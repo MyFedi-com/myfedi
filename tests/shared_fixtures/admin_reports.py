@@ -9,12 +9,13 @@ from tests.factories import make_instance, make_user
 
 @pytest.fixture
 def admin_client(app, db_session):
+    """The founder logged in, with the local instance and a remote one, for reports from each."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = make_instance('test.piefed.local')
     admin = make_user(local, 'theadmin', local=True)
-    assert admin.id == 1  # fact 347
+    assert admin.id == 1  # user 1 passes every permission check
     remote = make_instance('peer.example')
     db.session.commit()
     g.admin_ids = [admin.id]

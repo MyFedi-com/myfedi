@@ -1,5 +1,5 @@
-// The keyboard order of the chrome (MU13): the skip link first, then the brand and the mode switch, the header's
-// scheme button and site menu, the rail, and the main content; and every focused element shows a focus ring.
+// The modern UI by keyboard: the focus order of the chrome (skip link, brand, mode switch, scheme button and site menu,
+// rail) and its focus rings, live timelines, the language search box, and menus that stay inside the window.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { visit } from './pages.mjs';
@@ -53,7 +53,7 @@ test('focus is never hidden under the phone tab bar', async ({ page, context }) 
   }
 });
 
-// Microblog mode's Live (modern UI spec §4.2): reached and turned on and off by keyboard alone, its state announced.
+// Live is reached and turned on and off by keyboard alone, and its state announced.
 test('a timeline goes live and back by keyboard', async ({ page, context }) => {
   await visit(page, context, { path: '/timeline/local', signedIn: true });
   const live = page.locator('#live_link');
@@ -76,8 +76,8 @@ test('a timeline goes live and back by keyboard', async ({ page, context }) => {
   await expect(page.locator('#live_link')).toBeVisible();
 });
 
-// Every Live view's held posts (modern UI spec §9): the count is said through a polite status region, not by the pill,
-// and the pill inserts the posts by keyboard (Enter). The fragment route is answered here, and the page's clock is ours.
+// Every Live view's held posts: the count is said through a polite status region, not by the pill, and the pill inserts
+// the posts by keyboard (Enter). The fragment route is answered here, and the page's clock is ours.
 const HELD = [
   { name: 'timeline', path: '/timeline/local?live=1', route: '**/community/microblogs/live/posts**', item: 'li',
     id: 'entry-post-999999', cls: 'm-timeline-entry' },
@@ -193,8 +193,8 @@ for (const view of [{ name: 'modern' }, { name: 'classic', classic: true }]) {
   });
 }
 
-// A post's More actions menu stays inside the window (menu_fit.js): on a profile's notes and the home feed the button
-// sits near the card's start, and on a narrow window the panel, lined up with the button's end, ran off the left edge.
+// Where the More actions button sits near the card's start or the window is narrow, the panel lines up with the
+// button's end and would run off the left edge without menu_fit.js.
 for (const path of ['/u/ana', '/', '/post/1']) {
   test(`menus: every More actions panel opens inside the window (${path})`, async ({ page, context }) => {
     await visit(page, context, { path, signedIn: true });

@@ -1,8 +1,8 @@
-"""Only logged-in users see local-only content (plan B task 9, spec §3.4).
+"""Only logged-in users see local-only posts and comments.
 
-With `private_instance` off, anonymous visitors reach the web pages, RSS, the sitemap, link previews and the alpha
-API. Each leaves local-only posts and comments out: one asked for by its own URL is 404 as if it did not exist, and a
-list omits it. A logged-in user sees it everywhere, and an RSS reader with a member's `?token=` sees it in feeds.
+With `private_instance` off, anonymous visitors reach the web pages, RSS, the sitemap, link previews, the alpha API and
+NNTP. A local-only item asked for by its own URL is 404 there, and lists omit it. A logged-in user sees it, and an RSS
+feed includes it only for a member's `?token=`, never for a session.
 """
 import glob
 import json
@@ -52,9 +52,10 @@ def _content(post_or_reply, text):
 
 @pytest.fixture
 def scene(app, local_only_invisible_world, monkeypatch):
-    """On a public instance: the primary domain's `clearnet` community, in a topic and a public feed, holding a public post
-    and a local-only one (same tag, same link domain), and on the public post an ordinary reply and a local-only one.
-    alice has an RSS token."""
+    """A public instance. The primary domain's `clearnet` community, in a topic and a public feed, holds a public post
+    and a local-only one with the same tag and link domain. The public post has an ordinary reply and a local-only one.
+    alice has an RSS token.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the post page renders form.csrf_token()
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     site = db.session.get(Site, 1)
@@ -73,7 +74,7 @@ def scene(app, local_only_invisible_world, monkeypatch):
     feed.user_id = local_only_invisible_world.alice.id
     make_feed_item(feed, local_only_invisible_world.clearnet)
     local_only_invisible_world.alice.rss_token = 'alice-rss-token'
-    local_only_invisible_world.alice.ap_profile_id = f"{app.config['SERVER_URL']}/u/alice"   # what /u/alice/feed looks the account up by
+    local_only_invisible_world.alice.ap_profile_id = f"{app.config['SERVER_URL']}/u/alice"  # for her feed
     public = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.alice)
     hidden = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.alice, local_only=True)
     for post, text in ((public, 'PUBLICPOST'), (hidden, 'HIDDENPOST')):
@@ -114,8 +115,6 @@ def _member(app, user, path):
 def _text(response):
     return response.get_data(as_text=True)
 
-
-# One item, asked for by its own URL
 
 def test_an_anonymous_visitor_gets_404_for_a_local_only_post_page(app, scene):
     assert _anon(app, f'/post/{scene.hidden.id}').status_code == 404
@@ -175,7 +174,7 @@ def test_a_public_posts_cross_posts_omit_a_local_only_one(app, scene):
 
 def test_a_public_posts_link_preview_tags_are_unchanged(app, scene):
     page = _text(_anon(app, f'/post/{scene.public.id}'))
-    # Under search engines' 25 characters, the body follows what the post is and where (app/page_meta.py)
+    # A body this short is preceded by what the post is and where (app/page_meta.py).
     assert re.search(r'<meta name="description" content="PUBLICPOST, a post in [^"]* PUBLICPOST body" />', page)
     assert f'/post/{scene.public.id}/oembed' in page
     assert 'rel="alternate" type="application/activity+json"' in page
@@ -186,8 +185,6 @@ def test_a_local_only_post_page_offers_no_oembed_or_activitypub_alternate(app, s
     assert f'/post/{scene.hidden.id}/oembed' not in page
     assert 'rel="alternate" type="application/activity+json"' not in page
 
-
-# Lists
 
 @pytest.mark.parametrize('path', ['/home/new/all', '/c/clearnet', '/c/clearnet?content_type=comments', '/u/alice',
                                   '/tag/lotag', '/tags/posts/{tag}', '/d/{domain}', '/topic/things',
@@ -316,8 +313,6 @@ def test_the_api_modlog_leaves_entries_about_local_only_content_out_for_an_anony
     assert {('post_id', scene.hidden.id), ('comment_id', scene.hidden_reply.id)} <= _ids(member.json)
 
 
-# RSS: anonymous readers never, a member's token always
-
 RSS_PATHS = ['/index/feed/all', '/community/clearnet/feed', '/u/alice/feed', '/tag/lotag/feed', '/d/{domain}/feed',
              '/topic/things.rss', '/f/lofeed.rss']
 
@@ -361,8 +356,9 @@ def test_a_cached_feed_read_with_a_token_is_not_replayed_to_an_anonymous_reader(
 
 @pytest.fixture
 def filtering_reader(app, scene):
-    """alice blocks bob, sees NSFW and is a member of a private community in the topic: bob's post, an NSFW post and
-    the private community's post are what her own view of a feed changes."""
+    """alice blocks bob, sees NSFW and belongs to a private community in the topic. So her own view of a feed would
+    differ from an anonymous one by bob's post, an NSFW post and the private community's post.
+    """
     world = scene.world
     privy = make_community('privy', host=app.config['SERVER_NAME'])
     privy.private = True
@@ -382,8 +378,9 @@ def filtering_reader(app, scene):
 @pytest.mark.parametrize('path', ['/community/clearnet/feed', '/u/alice/feed', '/topic/things.rss'])
 def test_a_cached_feed_is_built_for_an_anonymous_reader_whoever_has_a_session(app, filtering_reader, path,
                                                                              monkeypatch):
-    """A cached feed's key holds the query string, not the session: a member's session must not shape what the next
-    anonymous reader of the same URL is given."""
+    """A cached feed's key holds the query string but not the session, so what a member's session changes would be
+    given to the next anonymous reader of the same URL.
+    """
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     _member(app, filtering_reader.alice, path)
     replayed = _titles(_client(app).get(path))
@@ -393,21 +390,21 @@ def test_a_cached_feed_is_built_for_an_anonymous_reader_whoever_has_a_session(ap
 
 
 def _titles(response):
-    """The test posts a feed lists."""
     return set(re.findall(r'<title>([A-Z]+POST)</title>', _text(response)))
 
 
 def test_a_cached_feed_read_with_a_token_is_built_for_the_token_user(app, filtering_reader, monkeypatch):
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     assert _titles(_client(app).get('/topic/things.rss', query_string={'token': 'alice-rss-token'})) == {
-        'PUBLICPOST', 'HIDDENPOST', 'NSFWPOST'}   # her block applies; the private community stays out of a topic
+        'PUBLICPOST', 'HIDDENPOST', 'NSFWPOST'}  # her block applies; a topic lists no private community
     assert _titles(_client(app).get('/topic/things.rss')) == {'PUBLICPOST', 'BOBPOST'}
 
 
 @pytest.fixture
 def every_feed_reader(app, filtering_reader):
-    """filtering_reader, plus a bot's post (alice does not ignore bots), every clearnet post on the tag and the link
-    domain the uncached feeds list by, and a private feed of alice's."""
+    """filtering_reader with a bot's post (alice does not ignore bots), the clearnet posts also on the tag and link
+    domain that the uncached feeds list by, and a private feed of alice's.
+    """
     world = filtering_reader.world
     bot = _post(app, world.clearnet, world.alice)
     _content(bot, 'BOTPOST')
@@ -426,7 +423,7 @@ def every_feed_reader(app, filtering_reader):
     return filtering_reader
 
 
-# Every RSS view, cached or not, and what alice's ?token= changes in it: (listed, left out). 404 for an unreadable feed.
+# What alice's ?token= changes in each uncached RSS view: (listed, left out). Without it, her private feed is 404.
 TOKEN_VIEWS = {
     '/index/feed/all': ({'PUBLICPOST', 'HIDDENPOST', 'NSFWPOST', 'BOTPOST'}, {'BOBPOST'}),
     '/f/lofeed.rss': ({'PUBLICPOST', 'HIDDENPOST', 'NSFWPOST', 'BOTPOST'}, {'BOBPOST'}),
@@ -439,8 +436,9 @@ TOKEN_VIEWS = {
 @pytest.mark.parametrize('path', list(TOKEN_VIEWS) + ['/community/clearnet/feed', '/u/alice/feed',
                                                      '/topic/things.rss'])
 def test_every_rss_view_reads_a_session_with_no_token_as_an_anonymous_reader(app, every_feed_reader, path):
-    """No session block, NSFW or bot setting, private feed or local-only post shapes an RSS body: feed URLs are
-    handed to readers that present no session, and a shared cache keeps what one reader was given."""
+    """A feed's URL is given to readers that have no session, and a shared cache keeps what one reader was given. So a
+    session's blocks, NSFW and bot settings, private feeds and local-only posts must not change it.
+    """
     path = path.format(domain=every_feed_reader.domain.id)
     session = _member(app, every_feed_reader.alice, path)
     anonymous = _client(app).get(path)
@@ -461,8 +459,9 @@ def test_every_rss_view_reads_a_token_as_its_user(app, every_feed_reader, path):
 @pytest.mark.parametrize('path', ['/index/feed/local', '/index/feed/popular', '/index/feed/all',
                                   '/index/feed/subscribed', '/f/lofeed.rss'])
 def test_a_members_token_lists_no_private_community_post(app, every_feed_reader, path):
-    """A token is a bearer secret, pasted into third-party readers: no RSS feed lists a private community, whoever's
-    token it carries. alice is a member of `privy`, which every one of these feeds would otherwise reach."""
+    """A token gets pasted into third-party readers, so no RSS feed lists a private community. alice is a member of
+    `privy`, and every one of these feeds would otherwise include it.
+    """
     privy = Community.query.filter_by(name='privy').one()
     privy.show_popular = privy.show_all = True
     privy.instance_id = every_feed_reader.world.clearnet.instance_id
@@ -475,8 +474,9 @@ def test_a_members_token_lists_no_private_community_post(app, every_feed_reader,
 
 @pytest.fixture
 def follow_sources(app, scene):
-    """alice follows a remote author and a remote booster and has joined the remote server's microblogs view. Each
-    source carries a public, a followers-only and an unlisted post, in communities alice is not a member of."""
+    """alice follows a remote author and a remote booster, and has joined the remote server's microblogs view. Each of
+    the three sources carries a public, a followers-only and an unlisted post, in communities alice has not joined.
+    """
     world = scene.world
     remote = make_instance('remote.example')
     author, booster, stranger = (make_user(remote, name) for name in ('authorx', 'boosterx', 'strangerx'))
@@ -506,22 +506,21 @@ FOLLOWED_RESTRICTED = {f'{source}{visibility}POST' for source in ('AUTHOR', 'BOO
 
 
 def test_a_subscribed_feed_by_token_lists_only_public_posts_from_follows_and_joined_servers(app, follow_sources):
-    """RSS lists only publicly listable content: a token is a bearer secret, and a followers-only or unlisted post
-    reaching it would reach whatever reader it was pasted into."""
+    """A token gets pasted into third-party readers, which must not receive a followers-only or unlisted post."""
     titles = _titles(_client(app).get('/index/feed/subscribed', query_string={'token': 'alice-rss-token'}))
     assert FOLLOWED_PUBLIC <= titles
     assert not titles & FOLLOWED_RESTRICTED, titles & FOLLOWED_RESTRICTED
 
 
 def test_the_logged_in_home_feed_still_shows_a_follow_its_followers_only_and_unlisted_posts(app, follow_sources):
-    """The HTML path is unchanged: there the follow sources admit what the viewer may see (visible_to_sql)."""
+    """A page in a session, unlike RSS, lists what the viewer may see."""
     with app.test_request_context('/'):
         g._login_user = follow_sources.alice
         post_ids = get_deduped_post_ids('', [follow_sources.world.clearnet.id], 'new', include_following=True)
         forget_login()
     titles = {post.title for post in Post.query.filter(Post.id.in_(post_ids))}
     assert FOLLOWED_PUBLIC | {'AUTHORFOLLOWERSPOST', 'AUTHORUNLISTEDPOST', 'BOOSTUNLISTEDPOST'} <= titles
-    # a boosted followers-only post is for its own author's followers; a joined server gives only public posts
+    # A boosted followers-only post is for its own author's followers. A joined server gives only public posts.
     assert not titles & {'BOOSTFOLLOWERSPOST', 'SERVERFOLLOWERSPOST', 'SERVERUNLISTEDPOST'}
 
 
@@ -534,7 +533,7 @@ def test_as_rss_reader_puts_the_session_user_back_afterwards(app, scene):
         assert g._login_user is scene.world.bob
         g.pop('_login_user')
         view()
-        assert '_login_user' not in g   # never loaded: it is looked up from the session when asked for
+        assert '_login_user' not in g  # never loaded, so it is still looked up from the session
     with app.test_request_context('/'):
         view()
     forget_login()
@@ -544,8 +543,7 @@ def test_as_rss_reader_puts_the_session_user_back_afterwards(app, scene):
 @pytest.mark.parametrize('path', list(TOKEN_VIEWS) + ['/community/clearnet/feed', '/u/alice/feed',
                                                      '/topic/things.rss'])
 def test_an_rss_request_looks_its_token_up_once(app, every_feed_reader, path):
-    """refuse_if_private_instance, as_rss_reader and local_only_visible_rss each ask who the token names; the
-    answer is kept for the request, so the account is queried once."""
+    """Three separate checks ask who the token names, so the answer is kept for the request."""
     path = path.format(domain=every_feed_reader.domain.id)
     lookups = []
 
@@ -561,8 +559,9 @@ def test_an_rss_request_looks_its_token_up_once(app, every_feed_reader, path):
 
 
 def test_a_kept_token_answer_is_not_carried_into_the_next_request(app, scene):
-    """g outlives a request where an app context is kept open (as in these tests): the answer belongs to one
-    request object."""
+    """`g` outlives a request while an app context is kept open, as in these tests, so the answer must belong to the
+    request.
+    """
     with app.test_request_context('/?token=alice-rss-token'):
         assert rss_token_user() is scene.alice
     with app.test_request_context('/'):
@@ -579,7 +578,7 @@ def _fail():
 
 @pytest.mark.parametrize('body, raised', [(_refuse, NotFound), (_fail, RuntimeError)])
 def test_as_rss_reader_puts_the_session_user_back_when_the_view_raises(app, scene, body, raised):
-    """An abort or an error reaches Flask's handlers after the decorator: the error page is the session user's."""
+    """The error page is made after the decorator returns, and it must be the session user's."""
     seen = []
     view = as_rss_reader(lambda: (seen.append(current_user.get_id()), body()))
     with app.test_request_context('/?token=alice-rss-token'):
@@ -602,8 +601,9 @@ def test_the_ical_feed_omits_a_local_only_event(app, scene):
 
 
 def test_an_ical_feed_a_logged_in_viewer_reads_is_not_for_shared_caches(app, scene):
-    """What a logged-in viewer is given can hold local-only events, which a shared cache would hand on to the next
-    reader of the URL. Anonymous readers all get the same calendar, which any cache may keep."""
+    """A logged-in viewer's calendar can hold local-only events, which a shared cache would give to the next reader of
+    the URL. Anonymous readers all get the same calendar, which any cache may keep.
+    """
     for post in (scene.public, scene.hidden):
         post.type = POST_TYPE_EVENT
         db.session.add(Event(post_id=post.id, start=post.posted_at, end=post.posted_at))
@@ -611,8 +611,8 @@ def test_an_ical_feed_a_logged_in_viewer_reads_is_not_for_shared_caches(app, sce
     for path in ('/community/clearnet/ical', f'/post/{scene.public.id}/ical'):
         assert _anon(app, path).headers['Cache-Control'] == 'public, max-age=3600', path
         assert _member(app, scene.alice, path).headers['Cache-Control'] == 'private, max-age=3600', path
-        # Vary: Cookie comes with every request that carries a session cookie (Flask's session interface adds it);
-        # StripCookieVaryForAnonymous takes it off a cookie-less request's response, by design, so a CDN may keep it
+        # Flask adds Vary: Cookie to the response to any request with a session cookie. StripCookieVaryForAnonymous
+        # removes it for a request without one, so that a CDN may keep the response.
         assert 'Cookie' in _member(app, scene.alice, path).headers.get('Vary', ''), path
         logged_out = _client(app)
         logged_out.set_cookie('session', 'not-a-session', domain=app.config['SERVER_NAME'])
@@ -630,8 +630,6 @@ def test_the_sitemap_omits_local_only_posts_even_for_a_logged_in_crawler(app, sc
         assert f'/post/{scene.public.id}' in _text(response)
         assert f'/post/{scene.hidden.id}' not in _text(response)
 
-
-# The alpha API: anonymous calls never, a token user always
 
 def _api(app, path, user=None, **query):
     headers = {'Authorization': bearer(user)} if user else {}
@@ -692,7 +690,6 @@ def test_an_anonymous_api_search_omits_local_only_content(app, scene):
 
 
 def test_resolve_object_finds_local_only_content_for_a_token_user_only(app, scene):
-    """A guard, not a change: resolve_object refuses every anonymous call (PERM-1)."""
     for obj in (scene.hidden, scene.hidden_reply):
         query = {'q': obj.ap_id}
         assert _api(app, 'resolve_object', **query).status_code == 400, obj
@@ -710,11 +707,11 @@ def test_an_api_post_view_names_no_local_only_cross_post_anonymously(app, scene)
     assert [item['post']['id'] for item in member['cross_posts']] == [scene.hidden.id]
 
 
-# NNTP: GROUP and ARTICLE answer before AUTHINFO, so an unauthenticated reader is anonymous
+# NNTP's GROUP and ARTICLE answer before AUTHINFO, so an unauthenticated reader counts as anonymous.
 
 @pytest.fixture
 def nntp_reader():
-    """Sets the authenticated account of this thread's NNTP connection, as _authenticate does."""
+    """Sets the authenticated account of this thread's NNTP connection, as `_authenticate` does."""
     def authenticate(user):
         _tl.user_id = user.id
     yield authenticate
@@ -733,14 +730,14 @@ def test_an_anonymous_nntp_reader_is_not_given_a_local_only_article(app, scene, 
         with pytest.raises(NNTPArticleNotFound):
             articles[message_id]
     index = CommunityArticleIndex(scene.world.clearnet.id, app, domain)
-    assert index.count == 4   # a count leaks nothing
+    assert index.count == 4  # the count may include them
     numbers = {index._id_map[('post', scene.hidden.id)], index._id_map[('reply', scene.hidden_reply.id)]}
     nntp_reader(scene.alice)
     assert 'HIDDENPOST body' in PieFedNNTPServer._fetch_body_and_headers(server, hidden_post)[0]
     assert PieFedNNTPServer._fetch_body_and_headers(server, hidden_reply)[0] == 'HIDDENREPLY body'
     assert articles[hidden_post].subject == 'HIDDENPOST'
     assert articles[hidden_reply].subject == 'Re: PUBLICPOST'
-    for number in numbers:   # read by the authenticated reader, so cached in the index every reader shares
+    for number in numbers:  # the authenticated reader cached them in the shared index
         assert index.get_info(number)
     _tl.__dict__.pop('user_id')
     for number in numbers:
@@ -749,8 +746,6 @@ def test_an_anonymous_nntp_reader_is_not_given_a_local_only_article(app, scene, 
     ordinary = index.get_info(index._id_map[('reply', scene.ordinary.id)])
     assert ordinary.subject == 'Re: PUBLICPOST'
 
-
-# The helpers
 
 def test_can_view_is_false_for_local_only_content_without_a_viewer(app, scene):
     assert not can_view(scene.hidden, None)
@@ -777,7 +772,7 @@ ARCHIVED_DIR = 'app/static/media/archived'
 
 @pytest.fixture
 def archive_dir():
-    """The archive files a test writes, removed afterwards."""
+    """Lists the archive files that a test has written, and removes them afterwards."""
     written = set(glob.glob(f'{ARCHIVED_DIR}/*'))
     yield lambda: set(glob.glob(f'{ARCHIVED_DIR}/*')) - written
     for path in set(glob.glob(f'{ARCHIVED_DIR}/*')) - written:
@@ -786,7 +781,7 @@ def archive_dir():
 
 
 def test_a_thread_holding_a_local_only_reply_is_not_archived(app, scene, archive_dir):
-    """An archive is a public file (S3_PUBLIC_URL or app/static/media/archived): it would publish the reply."""
+    """An archive is a public file, so it would publish the reply."""
     archive_post(scene.public.id, None)
     db.session.expire_all()
     assert db.session.get(Post, scene.public.id).archived is None
@@ -826,35 +821,36 @@ def _shown(entries):
 
 
 def test_an_archive_from_before_local_only_content_works_out_which_replies_are(app, scene):
-    """An archive written before 923e66349 has no 'local_only' key. Each reply is worked out as new_reply would,
-    and one that cannot be is treated as local-only."""
+    """An archive written before local-only content existed has no 'local_only' key. Each reply is then worked out as
+    new_reply would, and one that cannot be is treated as local-only.
+    """
     def entry(reply_id, author, replies=(), **extra):
         return {'id': reply_id, 'body': f'body {reply_id}', 'author_id': author, 'replies': list(replies), **extra}
     world = scene.world
     archived = [
-        entry(901, world.alice.id, [entry(902, world.alice.id)]),           # the primary domain: open
-        entry(903, world.onionite.id, [entry(904, world.alice.id)]),        # local-only author; a reply under it
+        entry(901, world.alice.id, [entry(902, world.alice.id)]),  # the primary domain: open
+        entry(903, world.onionite.id, [entry(904, world.alice.id)]),  # a local-only author, with a reply under it
         entry(905, 999_999),                                                 # no such author
         entry(906, None),                                                    # no author at all
         entry(907, world.alice.id, [entry(908, world.alice.id)], visibility='followers'),   # a stub's child
-        entry(909, world.onionite.id, local_only=False),                     # the key, when present, is the answer
+        entry(909, world.onionite.id, local_only=False),  # the key, when present, is the answer
     ]
     tree = mark_restricted(convert_archived_replies_to_tree(archived, scene.public), None)
     assert _shown(tree) == {901: True, 902: True, 903: False, 904: False, 905: False, 906: False, 907: False,
                            908: False, 909: True}
-    with onion_request(app):   # a member sees them on the onion
+    with onion_request(app):
         member = mark_restricted(convert_archived_replies_to_tree(archived, scene.public), scene.alice.id)
     assert _shown(member)[903] and _shown(member)[904]
-    # follow-up F6, N-m3: off the onion an archived local-only reply's ancestry cannot be read from the database, so
-    # it is hidden from a member too (fail closed)
+    # Off the onion the ancestry of an archived local-only reply cannot be read, so it is hidden from a member too.
     member = mark_restricted(convert_archived_replies_to_tree(archived, scene.public), scene.alice.id)
     assert not _shown(member)[903] and not _shown(member)[904]
 
 
 def test_one_archived_branch_works_its_root_out_from_its_real_parent(app, scene, monkeypatch):
-    """The comment permalink shows one branch of an archived thread. Its root, from an archive with no 'local_only'
-    key, is worked out from the parent it really has: under a local-only reply it is local-only, and under a
-    followers-only stub it cannot be worked out, so it is too."""
+    """The comment permalink shows one branch of an archived thread. If the branch's root has no 'local_only' key, it
+    is worked out from its real parent. Under a local-only reply it is local-only, and under a followers-only stub it
+    is treated so because it cannot be worked out.
+    """
     def entry(reply_id, replies=(), **extra):
         return {'id': reply_id, 'body': f'body {reply_id}', 'author_id': scene.alice.id, 'replies': list(replies),
                 **extra}
@@ -865,7 +861,7 @@ def test_one_archived_branch_works_its_root_out_from_its_real_parent(app, scene,
     scene.public.archived = 'archived.json.gz'
     for root, expected in ((912, {912: False, 913: False}), (915, {915: False}), (917, {917: True})):
         assert _shown(post_util.get_comment_branch(scene.public, root, 'top', None)) == expected, root
-    with onion_request(app):   # a member sees it on the onion; off it, fail closed (follow-up F6, N-m3)
+    with onion_request(app):
         assert _shown(post_util.get_comment_branch(scene.public, 912, 'top', scene.alice)) == {912: True, 913: True}
     assert _shown(post_util.get_comment_branch(scene.public, 912, 'top', scene.alice)) == {912: False, 913: False}
     assert post_util.get_comment_branch(scene.public, 999, 'top', None) == []

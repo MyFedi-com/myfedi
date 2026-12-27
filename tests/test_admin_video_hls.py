@@ -1,5 +1,5 @@
-"""/admin/video_hls (owner rulings H4, HL1-HL3, 2026-11-12): the HLS toggle, off by default, with its storage hint;
-a backfill button, refused while HLS is off; a delete button; and what HLS takes now."""
+"""/admin/video_hls: the switch for HLS copies of videos (off by default, with a hint of the storage they take), the
+backfill and delete buttons, and how much the copies take now."""
 import pytest
 
 from app import db
@@ -15,12 +15,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def queued(monkeypatch):
+    """The names of the tasks the page queued, instead of running them."""
     found = []
     monkeypatch.setattr('app.admin.hls_routes.task_selector', lambda key, **kw: found.append(key))
     return found
 
 
 def press(admin, action, **form):
+    """Post the page's form as the admin, with the button `action`."""
     client, token = admin
     forget_login()
     return client.post('/admin/video_hls', data={'csrf_token': token, 'action': action, **form})

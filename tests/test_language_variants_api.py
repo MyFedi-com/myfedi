@@ -1,4 +1,4 @@
-"""C3: the alpha API carries language variants."""
+"""The alpha API carries a post's or comment's language variants, except where the viewer may not see its text."""
 import pytest
 
 from app import db
@@ -14,6 +14,7 @@ FR = {'fr': {'title': 'Bonjour', 'body_html': '<p>bonjour</p>', 'cw': None}}
 
 @pytest.fixture
 def world(app, db_session):
+    """A remote community, an author in it and the author's post."""
     make_site()
     instance = make_instance(PEER)
     make_user(instance, 'community_owner')

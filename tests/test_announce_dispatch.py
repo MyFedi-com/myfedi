@@ -1,3 +1,8 @@
+"""process_announce_of_uri, which handles an Announce of a URI from a community or from a followed account, and
+undo_boost.
+
+Each activity must be logged exactly once, so most tests count the calls to log_incoming_ap."""
+
 import pytest
 
 from app.constants import APLOG_ANNOUNCE, APLOG_DUPLICATE, APLOG_FAILURE, APLOG_IGNORED, APLOG_SUCCESS
@@ -6,6 +11,7 @@ from tests.factories import make_community, make_follow, make_instance, make_pos
 
 @pytest.fixture
 def followed_booster(db_session):
+    """A remote account that a local user follows: only such an account's boosts are recorded."""
     instance = make_instance('m.example')
     booster = make_user(instance, 'booster')
     local = make_user(None, 'localuser', local=True)
@@ -15,12 +21,8 @@ def followed_booster(db_session):
 
 @pytest.fixture
 def log_spy(monkeypatch):
-    """Capture the (aplog_type, aplog_result, message) passed to log_incoming_ap.
-
-    LOG_ACTIVITYPUB_TO_DB defaults False (config.py:84), so log_incoming_ap is a
-    no-op under test unless intercepted here. This makes double-logging (or its
-    absence) on the microblog path observable and assertable.
-    """
+    """The (type, result, message) of each log_incoming_ap call. The real one writes nothing under test, because
+    LOG_ACTIVITYPUB_TO_DB is off by default."""
     calls = []
 
     def fake_log(id, aplog_type, aplog_result, saved_json, message=None, session=None):
@@ -40,13 +42,12 @@ def announce(actor_uri, object_uri):
 
 
 def make_owned_community(name):
-    """make_community() hardcodes owner user_id=1 and instance_id=1; both rows must exist."""
+    """make_community() sets user_id=1 and instance_id=1, and both rows must exist."""
     make_user(make_instance('owner.example'), 'community_owner')
     return make_community(name)
 
 
 def test_local_post_boost_is_recorded(db_session, followed_booster, monkeypatch):
-    """A followed account boosting a locally authored post records the boost"""
     from app.activitypub.util import process_announce_of_uri
     from app.models import PostBoost
     monkeypatch.setattr('app.activitypub.util.remote_object_to_json',
@@ -62,9 +63,6 @@ def test_local_post_boost_is_recorded(db_session, followed_booster, monkeypatch)
 
 
 def test_community_announce_of_local_content_is_ignored(db_session, monkeypatch, log_spy):
-    """The community path still discards duplicates of local content, logging
-    exactly the same type/result/message routes.py used to log at its old call
-    site, exactly once."""
     from app.activitypub.util import process_announce_of_uri
     monkeypatch.setattr('app.activitypub.util.resolve_remote_post',
                         lambda *args, **kwargs: pytest.fail('must not resolve local content'))
@@ -82,9 +80,6 @@ def test_community_announce_of_local_content_is_ignored(db_session, monkeypatch,
 
 
 def test_community_announce_of_remote_content_resolves(db_session, monkeypatch, log_spy):
-    """The community path still resolves remote content, logging exactly the
-    same success type/result routes.py used to log at its old call site,
-    exactly once."""
     from app.activitypub.util import process_announce_of_uri
     seen = []
     monkeypatch.setattr('app.activitypub.util.resolve_remote_post',
@@ -104,9 +99,6 @@ def test_community_announce_of_remote_content_resolves(db_session, monkeypatch, 
 
 
 def test_community_announce_resolution_failure_logs_once(db_session, monkeypatch, log_spy):
-    """The community path still logs a failure, with the same type/result/
-    message routes.py used to log at its old call site, exactly once -- not
-    twice, which was the regression this test guards against."""
     from app.activitypub.util import process_announce_of_uri
     monkeypatch.setattr('app.activitypub.util.resolve_remote_post',
                         lambda *args, **kwargs: None)
@@ -124,9 +116,7 @@ def test_community_announce_resolution_failure_logs_once(db_session, monkeypatch
 
 
 def test_community_announce_without_object_uri_logs_once(db_session, monkeypatch, log_spy):
-    """A malformed Announce (empty object string) on the community path is
-    rejected with its own distinct reason, logged exactly once, instead of
-    falling through to resolve_remote_post(None, ...)."""
+    """An empty object is refused with its own reason, instead of being looked up."""
     from app.activitypub.util import process_announce_of_uri
     monkeypatch.setattr('app.activitypub.util.resolve_remote_post',
                         lambda *args, **kwargs: pytest.fail('must not resolve a missing URI'))
@@ -143,9 +133,7 @@ def test_community_announce_without_object_uri_logs_once(db_session, monkeypatch
 
 
 def test_microblog_path_does_not_double_log_on_rejection(db_session, followed_booster, log_spy):
-    """process_microblog_announce logs one specific rejection reason for an
-    unfollowed actor; process_announce_of_uri must not add a second, generic
-    row on top of it (the bug this task fixes in routes.py)."""
+    """process_microblog_announce logs the reason itself, so its caller must not add a second, generic row."""
     from app.activitypub.util import process_announce_of_uri
     stranger = make_user(make_instance('stranger.example'), 'stranger')
 
@@ -158,9 +146,7 @@ def test_microblog_path_does_not_double_log_on_rejection(db_session, followed_bo
 
 
 def test_microblog_path_logs_a_boost_of_a_held_post_once(db_session, followed_booster, log_spy):
-    """A boost of a post already held here is recorded and logged as a success, once: it was recorded with no row
-    in the incoming-activity log (a Mastodon boost of a member's post, found replaying Mastodon's activities, spec
-    2026-12-11 §6.2), and process_announce_of_uri adds no row of its own on top."""
+    """The post is already here, so nothing is fetched, but the boost must still appear in the incoming log, once."""
     from app.activitypub.util import process_announce_of_uri
     author = make_user(None, 'localauthor2', local=True)
     post = make_post(make_community('news2'), author, 'https://test.piefed.local/c/news2/p/2/hello')
@@ -174,7 +160,6 @@ def test_microblog_path_logs_a_boost_of_a_held_post_once(db_session, followed_bo
 
 
 def test_undo_boost_removes_the_row(db_session, followed_booster):
-    """Un-boosting removes the PostBoost row and returns the post"""
     from app.activitypub.util import undo_boost
     from app.activitypub.objects import record_boost
     from app.models import PostBoost
@@ -190,14 +175,13 @@ def test_undo_boost_removes_the_row(db_session, followed_booster):
 
 
 def test_undo_boost_for_unknown_post_returns_none(db_session, followed_booster):
-    """An Undo for a post we do not have is ignored, not an error"""
     from app.activitypub.util import undo_boost
 
     assert undo_boost('https://other.example/notes/404', followed_booster) is None
 
 
 def test_undo_boost_twice_is_a_no_op(db_session, followed_booster):
-    """Remote instances re-send; the second Undo must not raise"""
+    """Remote instances send activities again."""
     from app.activitypub.util import undo_boost
     from app.activitypub.objects import record_boost
     author = make_user(make_instance('other.example'), 'bob')
@@ -209,7 +193,6 @@ def test_undo_boost_twice_is_a_no_op(db_session, followed_booster):
 
 
 def test_undo_boost_only_removes_the_undoing_users_boost(db_session, followed_booster):
-    """One user's Undo leaves another user's boost intact"""
     from app.activitypub.util import undo_boost
     from app.activitypub.objects import record_boost
     from app.models import PostBoost
@@ -226,9 +209,7 @@ def test_undo_boost_only_removes_the_undoing_users_boost(db_session, followed_bo
 
 
 def test_undo_boost_does_not_log(db_session, followed_booster, log_spy):
-    """undo_boost() must never log; the routes.py Undo branch is the sole
-    logger for this activity, exactly as undo_vote()'s call site is today.
-    Covers both the found-and-removed path and the target-not-found path."""
+    """The Undo branch of the inbox route logs this activity, so undo_boost must not."""
     from app.activitypub.util import undo_boost
     from app.activitypub.objects import record_boost
     author = make_user(make_instance('other.example'), 'bob')

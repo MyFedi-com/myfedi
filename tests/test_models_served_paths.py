@@ -1,25 +1,8 @@
-"""How a stored image path becomes a URL: `served_path` in `app/models.py`.
+"""`served_path`, which turns a stored image path into the path a browser fetches, and the methods of File, User,
+Community and Feed that use it.
 
-Every image a template shows goes through one of ten methods -- `File.view_url`,
-`medium_url`, `thumbnail_url`, `User.avatar_image`, `avatar_thumbnail`,
-`cover_image`, and `icon_image`/`header_image` on both Community and Feed -- and each
-of them has to turn a stored value into something a browser can fetch. Three kinds of
-value reach them: a path under the media root that this instance wrote, an absolute
-URL for a file kept in S3 or on a CDN, and `source_url`, which for anything federated
-in is a string A PEER CHOSE.
-
-D1363. There were two implementations. `File.view_url`, `medium_url` and
-`thumbnail_url` anchored the rewrite -- `value[4:] if value.startswith('app/')` --
-while seventeen places in the icon, header, avatar and cover methods used
-`value.replace('app/', '/')`, which rewrites that prefix ANYWHERE in the string. So
-one File could render two different URLs depending on which method the template
-called, and `app/static/media/app/x.png` -- a value a peer can put in `source_url` --
-was `/static/media//x.png` from one and `/static/media/app/x.png` from the other.
-
-Each of those seventeen sites was an `if startswith(...) / else` pair returning the
-rewritten value or the value itself, which is what `served_path` is; collapsing them
-removed thirty-four lines that no test could reach separately, which is why this file
-covers ten methods rather than one.
+A stored value is a path under the media root, an absolute URL (S3 or a CDN), or a `source_url`, which for a federated
+file is a string the peer chose. All the methods must read the same value the same way.
 """
 import pytest
 from flask import current_app, g
@@ -31,6 +14,7 @@ from app.media_paths import served_path
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The API baseline with no admins, and the server's base URL, which File's methods put in front."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -48,17 +32,13 @@ def a_file(**columns):
 
 
 class TestServedPath:
+    """Only a leading `app/` is removed."""
     def test_a_media_path_loses_its_root(self):
         assert served_path('app/static/media/posts/ab/cd/x.png') == \
             '/static/media/posts/ab/cd/x.png'
 
     def test_only_the_leading_occurrence_is_removed(self):
-        """The whole defect: `replace` took every one.
-
-        `app/` appearing again is not something this instance writes -- the shards
-        are two characters and the filename is last -- but `source_url` is a peer's
-        string and these methods hand it to the same rewrite.
-        """
+        """The shards of a path written here cannot hold a second `app/`, but a peer's `source_url` can."""
         assert served_path('app/static/media/app/x.png') == '/static/media/app/x.png'
 
     def test_a_value_that_merely_contains_the_root(self):
@@ -77,9 +57,8 @@ class TestServedPath:
 
     @pytest.mark.parametrize('value', [None, 5, [], {}])
     def test_a_value_that_is_not_a_string_comes_back_unchanged(self, value):
-        """These methods are all guarded by `is not None`, so this arm is
-        defensive -- and it is the arm that keeps a column holding something
-        unexpected from raising inside a template."""
+        """The callers all check for None; this keeps a column holding something unexpected from raising in a template.
+        """
         assert served_path(value) == value
 
     def test_the_root_on_its_own(self):
@@ -87,9 +66,9 @@ class TestServedPath:
 
 
 class TestAFilesUrls:
+    """`view_url`, `medium_url` and `thumbnail_url`, and what each falls back to."""
     def test_view_url_prefers_the_source(self, env):
-        """`source_url` first: the point of `view_url` is the original, wherever it
-        lives."""
+        """`view_url` is for the original, wherever it lives."""
         file = a_file(source_url='https://peer.test/original.png',
                       file_path='app/static/media/posts/ab/cd/local.webp')
 
@@ -102,7 +81,7 @@ class TestAFilesUrls:
             f'{env.server}/static/media/posts/ab/cd/local.webp'
 
     def test_view_url_of_an_absolute_local_path(self, env):
-        """A file already in S3: the stored value IS the url."""
+        """A file in S3: the stored value is the URL."""
         file = a_file(file_path='https://cdn.example/posts/ab/cd/local.webp')
 
         assert file.view_url() == 'https://cdn.example/posts/ab/cd/local.webp'
@@ -149,8 +128,6 @@ class TestAFilesUrls:
         assert a_file().thumbnail_url() == ''
 
     def test_the_three_agree_about_a_media_path(self, env):
-        """The defect was that they did not have to. One File, one stored value,
-        one answer."""
         path = 'app/static/media/app/x.png'
         file = a_file(file_path=path, thumbnail_path=path)
 
@@ -160,7 +137,9 @@ class TestAFilesUrls:
 
 
 class TestAUsersAvatarAndCover:
+    """`avatar_image`, `avatar_thumbnail` and `cover_image`."""
     def a_user(self, env, **files):
+        """The user with these files set: `files` maps the id column to a File."""
         user = env.baseline.user2
         for attribute, file in files.items():
             setattr(user, attribute, file.id)
@@ -210,8 +189,7 @@ class TestAUsersAvatarAndCover:
         assert env.baseline.user2.cover_image() == ''
 
     def test_a_peers_source_url_under_the_media_root(self, env):
-        """`source_url` is a peer's string and it reaches the same rewrite. One
-        answer, and the second `app/` left alone."""
+        """`source_url` is the peer's string, and its second `app/` is left alone."""
         file = a_file(source_url='app/static/media/app/evil.png')
         user = self.a_user(env, avatar_id=file)
 
@@ -219,7 +197,9 @@ class TestAUsersAvatarAndCover:
 
 
 class TestACommunitysIconAndHeader:
+    """A community's `icon_image` and `header_image`."""
     def a_community(self, env, **files):
+        """A community with these files set: `files` maps the id column to a File."""
         from tests.factories import make_community
 
         community = make_community('imaged')
@@ -255,8 +235,6 @@ class TestACommunitysIconAndHeader:
         assert community.icon_image() == 'https://peer.test/icon.png'
 
     def test_a_size_nobody_asks_for_gets_the_placeholder(self, env):
-        """Only 'default' and 'tiny' are handled, and the method ends at the
-        placeholder rather than raising."""
         file = a_file(file_path='app/static/media/communities/ab/cd/i.webp')
         community = self.a_community(env, icon_id=file)
 
@@ -287,11 +265,10 @@ class TestACommunitysIconAndHeader:
 
 
 class TestAFeedsIconAndHeader:
-    """The Feed copies, byte-identical to the Community ones before this round and
-    still separate methods afterwards -- so each needs its own test or a change to
-    one of them goes unnoticed."""
+    """Feed has its own copies of the Community methods, so each needs its own test."""
 
     def a_feed(self, env, **files):
+        """A feed with these files set: `files` maps the id column to a File."""
         from tests.factories import make_feed
 
         feed = make_feed(env.baseline.instance_local, 'imagedfeed')

@@ -1,10 +1,7 @@
 """tests/check_changed_line_coverage.py: the gate that fails a branch for every line it added and no test ran.
 
-The diff reader is replaced with canned `git diff --unified=0` text (the test
-container has no git history to read), so each test states the diff it is about
-and the coverage.json fragment it is judged against. `run_git` itself is
-exercised against a stub of subprocess.run, which is the only part that touches
-the outside world.
+The test container has no git history, so each test states its diff as canned `git diff --unified=0` text, with the
+coverage.json fragment it is judged against. `run_git` is tested over a stub of subprocess.run.
 """
 import json
 import subprocess
@@ -34,6 +31,7 @@ def report(**files):
 
 class TestParseAddedLines:
 
+    """Which lines a diff adds."""
     def test_a_multi_line_hunk_adds_every_line_in_its_range(self):
         assert gate.parse_added_lines(diff_for('app/a.py', (10, 3))) == {'app/a.py': {10, 11, 12}}
 
@@ -73,6 +71,7 @@ class TestParseAddedLines:
 
 class TestReportKeys:
 
+    """coverage.json names a file by its repository path or by its path in the container."""
     def test_both_key_styles_resolve_to_the_repository_path(self):
         files = {'app/a.py': {'x': 1}, '/app/app/b.py': {'x': 2}}
 
@@ -84,6 +83,7 @@ class TestReportKeys:
 
 class TestUncoveredAddedLines:
 
+    """Added lines judged against the report's missing lines."""
     def test_an_added_line_listed_as_missing_is_reported(self):
         data = report(app__a_py=([1, 2], [3, 4]))
 
@@ -133,6 +133,7 @@ class TestUncoveredAddedLines:
 
 class TestRunGit:
 
+    """The git call, and its failures as GateError."""
     def test_the_diff_is_asked_for_over_base_to_head_on_the_given_paths(self, monkeypatch):
         calls = []
 
@@ -165,6 +166,7 @@ class TestRunGit:
 
 @pytest.fixture
 def cov_path(tmp_path):
+    """Writes a report, as data or raw text, to a file and returns its path."""
     def write(data):
         path = tmp_path / 'coverage.json'
         path.write_text(data if isinstance(data, str) else json.dumps(data))
@@ -174,6 +176,7 @@ def cov_path(tmp_path):
 
 @pytest.fixture
 def canned_diff(monkeypatch):
+    """Installs the diff `main` will read and returns the list of (base, paths) it was asked for."""
     seen = []
 
     def install(text):
@@ -189,6 +192,7 @@ def canned_diff(monkeypatch):
 
 class TestMain:
 
+    """Exit codes: 0 all covered, 1 something uncovered, 2 cannot tell, which must never read as a pass."""
     def test_a_python_file_git_does_not_know_fails_closed(self, cov_path, canned_diff, monkeypatch, capsys):
         canned_diff('')
         monkeypatch.setattr(gate, 'untracked', lambda paths: {'app/new.py', 'app/notes.txt'})
@@ -303,6 +307,7 @@ def branch_report(path, executed, missing, missing_branches):
 
 class TestUncoveredAddedBranches:
 
+    """Untaken branches out of added lines."""
     def test_an_untaken_branch_out_of_an_added_line_is_reported(self):
         added = {'app/a.py': {3, 4}}
         data = branch_report('app/a.py', [3, 4, 5], [], [[3, 5], [9, -1]])
@@ -329,6 +334,7 @@ class TestUncoveredAddedBranches:
 
 class TestMainBranches:
 
+    """The --branches flag."""
     def test_an_untaken_branch_fails_and_is_named(self, cov_path, canned_diff, capsys):
         canned_diff(diff_for('app/a.py', (3, 1)))
         path = cov_path(branch_report('app/a.py', [3, 4], [], [[3, -1]]))

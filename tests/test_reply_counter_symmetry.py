@@ -1,25 +1,9 @@
-"""One gate, three paths: who counts as a reply for a community's counters.
+"""Who counts as a reply for a community's counters: whatever creating a reply adds, deleting it takes away.
 
-`new_reply` increments `post.reply_count`, `post.reply_count_cross_posted` and
-`community.post_reply_count` only `if not user.bot` (`app/models.py`), and
-`author.post_reply_count` always. Whatever creates a count has to be the same thing
-that removes it, and a reply can be deleted by three different routes:
-
-  * `delete_reply` in `app/shared/reply.py` -- the author deletes their own;
-  * `mod_remove_reply`, the same file -- a moderator removes it;
-  * `delete_post_or_comment` in `app/activitypub/util.py` -- it arrives as a Delete
-    from the peer that hosts the author.
-
-D1361. The third one kept `community.post_reply_count` OUTSIDE the gate, on both the
-delete and the restore. `new_reply` never added a bot's reply to that count, so
-every bot reply deleted through federation took one off a count it had never been in.
-Measured: a community at 0 went to -1. Its restore had the mirror error, so a
-delete-then-restore pair was lossless and only a plain delete -- the normal case --
-drifted.
-
-This file drives all three, plus the create, so the gate is asserted where it is set
-as well as where it is honoured. `tests/test_ap_moderation.py` holds the federated
-path's own tests; the point here is the AGREEMENT between paths.
+`new_reply` counts a bot's reply only against its author, not in the post's or the community's reply counts. The
+author's own delete (`delete_reply`) and a Delete arriving from the author's server (`delete_post_or_comment`) must keep
+the same rule, or a community's count drifts, below zero where bots are busy. tests/test_ap_moderation.py holds the
+federated path's other tests.
 """
 import pytest
 from flask import g
@@ -37,6 +21,7 @@ AUTHOR = 'https://remote.test/u/replier'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A remote author with a post in a community, with every reply counter at zero."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -59,6 +44,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 def counters(env):
+    """The post's, the community's and the author's reply counts, reread from the database."""
     for row in (env.post, env.community, env.author):
         db.session.refresh(row)
     return (env.post.reply_count, env.community.post_reply_count,
@@ -66,7 +52,7 @@ def counters(env):
 
 
 def a_reply_through_new(env, body='a reply'):
-    """Through `new_reply`, which is where the gate is set."""
+    """A reply made through `new_reply`, which sets the counters."""
     request_json = {'id': 'https://remote.test/c/1', 'type': 'Create',
                     'to': [PUBLIC],
                     'object': {'id': f'https://remote.test/r/{abs(hash(body)) % 99999}',
@@ -80,8 +66,7 @@ def a_reply_through_new(env, body='a reply'):
 
 
 class TestWhatCreatingAReplyCounts:
-    """The gate where it is set. Nothing pinned this, which is why a mutant that
-    removed it survived the first pass of this round."""
+    """What `new_reply` adds for a human and for a bot."""
 
     def test_a_human_reply_counts_everywhere(self, env):
         a_reply_through_new(env)
@@ -107,8 +92,7 @@ class TestWhatCreatingAReplyCounts:
 
 
 class TestTheAuthorDeletingTheirOwn:
-    """`delete_reply` -- the reference implementation. It has kept the community
-    counter inside the gate all along, which is how D1361 was identified."""
+    """`delete_reply`, the local path."""
 
     def delete(self, env, reply, monkeypatch):
         import app.shared.reply as shared_reply
@@ -137,8 +121,7 @@ class TestTheAuthorDeletingTheirOwn:
 
 
 class TestTheDeleteThatArrivesFromThePeer:
-    """`delete_post_or_comment`, which is where D1361 was. Driven from the same
-    create, so the two halves of the arithmetic are the same two halves."""
+    """`delete_post_or_comment` and `restore_post_or_comment`, the federated path."""
 
     def delete(self, env, reply):
         from app.activitypub.util import delete_post_or_comment
@@ -161,7 +144,6 @@ class TestTheDeleteThatArrivesFromThePeer:
         assert counters(env) == (0, 0, 0)
 
     def test_a_bot_reply_gives_back_only_its_author_count(self, env):
-        """The defect: this used to leave `community.post_reply_count` at -1."""
         env.author.bot = True
         db.session.commit()
         reply = a_reply_through_new(env)
@@ -172,8 +154,7 @@ class TestTheDeleteThatArrivesFromThePeer:
         assert counters(env) == (0, 0, 0)
 
     def test_three_bot_replies_deleted_leave_the_community_at_zero(self, env):
-        """What an instance running feed bots does every day. Each delete took one
-        off, so the count went as negative as the bots were busy."""
+        """One reply too many taken off per delete would show here as a negative count."""
         env.author.bot = True
         db.session.commit()
         replies = [a_reply_through_new(env, body=f'bot {index}')
@@ -205,9 +186,9 @@ class TestTheDeleteThatArrivesFromThePeer:
 
 
 class TestTheCrossPostedFloor:
-    """`if to_delete.post.reply_count_cross_posted:` on the federated delete -- the
-    one counter with a floor rather than a gate, because `new_reply` recomputes
-    it from the cross-post set instead of incrementing it."""
+    """The federated delete floors `reply_count_cross_posted` at zero instead of matching what was added: `new_reply`
+    recomputes that count from the cross-post set and never increments it.
+    """
 
     def test_it_does_not_go_below_zero(self, env):
         reply = make_post_reply(env.post, env.author)

@@ -1,9 +1,10 @@
-"""Bulk actions in the registration queue, the report queue, the users list and the communities list (usability D19).
+"""Bulk actions in the registration queue, the report queue, the users list and the communities list.
 
-Each list has a box per row and an action for the rows ticked. The first POST shows one confirmation with the count
-and the names, and changes nothing; the second, with `confirmed=1`, acts on each row through the same function and
-permission test as the row's own button. Rows no longer waiting, or not the actor's to act on, are skipped and
-counted.
+Each list has a box for each row that can be acted on, and actions for the rows ticked. The first POST shows one
+confirmation with the count and the names, and changes nothing; the second, with `confirmed=1`, acts on each row
+through the same function and permission test as the row's own button. Rows no longer waiting, or not the actor's to
+act on, are skipped and counted. The confirmation names only rows the actor may act on, because the ids are the
+poster's to choose.
 """
 import re
 
@@ -46,9 +47,6 @@ def _flashes(client):
     with client.session_transaction() as session:
         return [message for _category, message in session.get('_flashes', [])]
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Registrations
 
 def test_the_queue_has_a_box_per_application_and_the_bar(admin):
     client, local = admin
@@ -163,9 +161,6 @@ def test_a_long_list_names_fifty_and_counts_the_rest(admin):
     assert '<p>and 3 more.</p>' in html
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Reports
-
 def _report(status=REPORT_STATE_NEW, reasons='spam'):
     report = Report(reasons=reasons, description='', status=status, type=1, source_instance_id=1, reporter_id=1)
     db.session.add(report)
@@ -197,7 +192,7 @@ def test_resolving_several_reports(admin):
     html = _post(client, '/admin/reports/bulk', [report.id for report in reports] + [closed.id], 'resolve',
                  back='/admin/reports?sort=oldest').get_data(as_text=True)
     assert 'Resolve 3 reports?' in html and f'<li>#{reports[0].id}: first reason</li>' in html
-    assert f'<li>#{closed.id}' not in html   # not open: not named
+    assert f'<li>#{closed.id}' not in html
     assert 'value="/admin/reports?sort=oldest"' in html
 
     response = _post(client, '/admin/reports/bulk', [report.id for report in reports] + [closed.id], 'resolve', True,
@@ -236,9 +231,6 @@ def test_a_foreign_back_address_is_not_followed(admin):
     response = _post(client, '/admin/reports/bulk', [_report().id], 'resolve', True, back='https://evil.example/')
     assert response.headers['Location'].endswith('/admin/reports')
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Users
 
 def test_the_users_list_has_boxes_but_not_for_the_founder(admin):
     client, local = admin
@@ -281,7 +273,7 @@ def test_one_account_and_one_the_actor_may_not_delete(admin, monkeypatch):
 
 
 def test_the_single_buttons_still_work(admin):
-    """The bodies moved into approve_registration, deny_registration and delete_user_account."""
+    """The rows' own buttons share approve_registration, deny_registration and delete_user_account with the bulk bar."""
     client, local = admin
     approved, denied = _applicant(local, 'one'), _applicant(local, 'two')
     deleted = make_user(local, 'three', local=True)
@@ -290,15 +282,12 @@ def test_the_single_buttons_still_work(admin):
     client.post(f'/admin/approve_registrations/{approved.id}/approve', data=token)
     client.post(f'/admin/approve_registrations/{denied_id}/deny', data=token)
     client.post(f'/admin/user/{deleted.id}/delete', data=token)
-    client.post(f'/admin/approve_registrations/{approved.id}/approve', data=token)   # nothing waiting any more
+    client.post(f'/admin/approve_registrations/{approved.id}/approve', data=token)
     db.session.expire_all()
     assert UserRegistration.query.filter_by(user_id=approved.id).one().status == 1
     assert db.session.get(User, denied_id) is None
     assert db.session.get(User, deleted.id).banned
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The confirmation names only rows the actor may act on: ids are the poster's to choose
 
 def test_the_confirmation_names_no_application_the_actor_may_not_decide(admin, monkeypatch):
     client, local = admin
@@ -326,9 +315,6 @@ def test_the_confirmation_names_no_account_the_actor_may_not_delete(admin, monke
     assert '<li>notmine</li>' not in _post(client, '/admin/users/bulk', [other.id], 'delete').get_data(as_text=True)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Users: ban and mark verified
-
 def test_the_users_bar_offers_ban_and_verify(admin):
     client, _local = admin
     html = client.get('/admin/users').get_data(as_text=True)
@@ -346,7 +332,7 @@ def test_banning_several_asks_one_reason_and_logs_each(admin):
     html = _post(client, '/admin/users/bulk', ids, 'ban').get_data(as_text=True)
     assert 'Ban 4 accounts?' in html and 'id="bulk-reason"' in html and 'required' in html
     assert re.findall(r'<li>(.*?)</li>', re.search(r'<ul id="bulk-names">(.*?)</ul>', html, re.S).group(1)) == \
-        [user.link() for user in users]   # only those who may be banned now are named
+        [user.link() for user in users]
 
     html = _post(client, '/admin/users/bulk', ids, 'ban', True, reason='  ').get_data(as_text=True)
     assert 'Give a reason: it goes to the modlog.' in html and 'aria-invalid="true"' in html
@@ -408,7 +394,7 @@ def test_marking_several_verified(admin, monkeypatch):
 
 
 def test_marking_verified_skips_an_application_still_waiting(admin, monkeypatch):
-    """The bulk bar would set up an applicant whose application waits and skip the registration queue (§14.9)."""
+    """Setting up an applicant whose application still waits would skip the registration queue."""
     from tests.factories import make_user_registration
     client, local = admin
     applicant = make_user(local, 'applicant', local=True)
@@ -421,9 +407,6 @@ def test_marking_verified_skips_an_application_still_waiting(admin, monkeypatch)
     db.session.expire_all()
     assert db.session.get(User, applicant.id).verified is False and finalized == []
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Communities: delete, with the grace period (D8)
 
 def test_the_communities_list_has_boxes_and_the_bar(admin):
     from tests.factories import make_community

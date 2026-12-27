@@ -1,5 +1,6 @@
-"""The C2S feed and topic reads, stage 29 (spec docs/superpowers/specs/2026-12-26-c2s-feeds-topics-design.md G1-G6,
-G12): the owner lists their feeds and the server's, reads a feed's or a topic's posts, and reads the topic tree."""
+"""Feeds and topics through the C2S API. The owner of a token lists their own feeds and the server's, reads a feed's or
+a topic's posts, and reads the topic tree. Through the outbox they make, edit, delete, fill, follow and leave feeds.
+"""
 import json
 from itertools import count
 
@@ -20,6 +21,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, with tokens for `me` with one scope each, and a token for `other`."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'feedsme', local=True, with_keys=True)
     other = make_user(None, 'feedsother', local=True, with_keys=True)
@@ -49,6 +51,7 @@ def _path(world, suffix) -> str:
 
 
 def _all(world, suffix, token, query='?page=true') -> list[dict]:
+    """Every item of a collection, following `next` from page to page."""
     seen = []
     while True:
         response = _get(world, _path(world, suffix) + query, token)
@@ -66,6 +69,7 @@ def _names(items) -> list[str]:
 
 
 def _feed(name, owner=None, public=True, title=None, **columns):
+    """A local feed, with its owner as a member."""
     feed = make_local_feed(name, public=public, user=owner)
     feed.title = title or name
     for column, value in columns.items():
@@ -91,9 +95,6 @@ def _post(community, author):
     return post
 
 
-# ------------------------------------------------------------------------------------------------------------- G1
-
-
 def test_the_person_names_the_three_reads_in_streams_and_defines_the_terms(world):
     document = _get(world, f"/u/{world['me'].user_name}").get_json()
     assert document['feeds'] == f"{document['id']}/feeds/own"
@@ -111,9 +112,6 @@ def test_secure_mode_keeps_the_addresses_and_lets_a_bearer_read_them(world):
     assert {'feeds', 'feedDirectory', 'topics'} <= set(MINIMAL_ACTOR_FIELDS)
     for endpoint in ('user_feeds', 'user_feed_directory', 'user_feed_posts', 'user_topics', 'user_topic_posts'):
         assert f'activitypub.{endpoint}' in BEARER_READ_ENDPOINTS
-
-
-# ------------------------------------------------------------------------------------------------------------- G2
 
 
 def test_a_feed_item_names_it_with_its_flags_posts_and_the_communities_the_owner_may_see(world):
@@ -141,7 +139,7 @@ def test_a_dressed_feed_has_its_summary_icon_and_sensitivity_and_another_s_feed_
     assert item['summary'] == '<p>About</p>' and item['icon']['type'] == 'Image'
     assert item['source'] == {'content': 'About', 'mediaType': 'text/markdown'}
     assert item['icon']['url'].endswith('fd.png')
-    assert item['sensitive'] is False and item['nsfl'] is True and item['public'] is True   # NSFW alone, as G8 writes it
+    assert item['sensitive'] is False and item['nsfl'] is True and item['public'] is True  # NSFW alone
     assert item['subscribed'] is True and item['owned'] is False and item['communities'] == []
 
 
@@ -153,9 +151,6 @@ def test_an_untitled_feed_is_named_by_its_name(world):
     again = next(item for item in _all(world, 'feeds/own', world['follows']) if item['preferredUsername'] == 'fduntitled')
     assert feed['name'] == 'fduntitled' and again['name'] == 'fduntitled'
     assert 'summary' not in feed and 'source' not in feed
-
-
-# ------------------------------------------------------------------------------------------------------------- G3
 
 
 def test_the_own_list_holds_feeds_made_or_subscribed_to_by_title_and_pages(world, monkeypatch):
@@ -194,9 +189,6 @@ def test_a_cursor_naming_no_listed_feed_starts_at_the_first(world):
     assert _names(_all(world, 'feeds/own', world['follows'], '?page=true&max_id=x')) == ['fdone']
 
 
-# ------------------------------------------------------------------------------------------------------------- G4
-
-
 def test_a_feed_s_posts_are_its_communities_posts_newest_first(world, monkeypatch):
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 1)
     inside, outside = _community('fdinside'), _community('fdoutside')
@@ -215,9 +207,6 @@ def test_a_private_feed_of_another_and_an_unknown_one_answer_404(world):
     private = _feed('fdsecret', owner=world['other'], public=False)
     for feed_id in (private.id, 999999, 2147483648, 0):
         assert _get(world, _path(world, f'feeds/{feed_id}'), world['statuses']).status_code == 404
-
-
-# ------------------------------------------------------------------------------------------------------- G5 and G6
 
 
 def test_the_topic_tree_nests_sub_topics_with_the_communities_the_owner_may_see(world):
@@ -255,9 +244,6 @@ def test_a_topic_s_posts_are_its_communities_posts_and_an_unknown_one_answers_40
         assert _get(world, _path(world, f'topics/{topic_id}'), world['statuses']).status_code == 404
 
 
-# ------------------------------------------------------------------------------------------------------------ G12
-
-
 @pytest.mark.parametrize('suffix, scope', [('feeds/own', 'follows'), ('feeds/all', 'follows'), ('topics', 'follows'),
                                            ('feeds/{feed}', 'statuses'), ('topics/{topic}', 'statuses')])
 def test_each_read_refuses_no_token_another_s_token_and_a_token_without_its_scope(world, suffix, scope):
@@ -285,13 +271,12 @@ def test_a_browser_is_sent_to_the_person_s_page(world, suffix):
     assert response.status_code == 302 and response.headers['Location'].endswith(f"/u/{world['me'].user_name}")
 
 
-# ------------------------------------------------------------------------------------------------- G7-G11, the writes
-
 CONTEXT = 'https://www.w3.org/ns/activitystreams'
 
 
 @pytest.fixture
 def writer(world, monkeypatch):
+    """`world` with tokens that can write. Any fetch of a URL fails the test."""
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
@@ -322,6 +307,7 @@ def _member(world, feed) -> bool:
 
 
 def _items(feed) -> list[int]:
+    """The ids of the communities in a feed."""
     return sorted(item.community_id for item in FeedItem.query.filter_by(feed_id=feed.id))
 
 
@@ -416,6 +402,7 @@ def test_an_update_changes_only_what_it_names(writer):
 
 
 def test_an_update_keeps_an_empty_description_and_the_feed_s_pictures(writer):
+    """Fields the Update does not name are kept, which includes the icon."""
     community = _community('fdpic1')
     icon = File(file_path='/static/media/feeds/fdpic.png', source_url='https://pics.example/fdpic.png')
     db.session.add(icon)
@@ -512,7 +499,7 @@ def test_filling_a_feed_takes_write_statuses_and_saving_still_takes_write_bookma
 
 
 def test_the_website_s_page_of_a_person_s_feeds_keeps_its_address(writer):
-    """The owner's list lives at `feeds/own`: `/u/<name>/feeds` is still the website's page of a person's feeds."""
+    """The owner's list for apps is at `feeds/own`, because `/u/<name>/feeds` is a page of the website."""
     page = writer['client'].get(f"/u/{writer['other'].user_name}/feeds", headers={'Accept': 'text/html'})
     assert page.status_code == 200 and 'text/html' in page.content_type
 
@@ -535,8 +522,7 @@ def test_the_longest_title_and_address_are_kept(writer):
 
 
 def test_an_error_that_is_no_refusal_is_a_bare_500_with_nothing_kept(writer, monkeypatch):
-    """Only the shared code's own refusals (plain Exceptions) are told; anything else names nothing (a database error
-    would carry its SQL)."""
+    """Only the shared code's own refusals, which are plain Exceptions, are passed on. Any other could hold SQL."""
     community = _community('fdboom1')
 
     def broken(*args, **kwargs):
@@ -548,6 +534,7 @@ def test_an_error_that_is_no_refusal_is_a_bare_500_with_nothing_kept(writer, mon
 
 
 def test_an_nsfw_feed_reads_sensitive_and_not_nsfl(world):
+    """`sensitive` is about NSFW alone."""
     _feed('fdnsfw', owner=world['me'], nsfw=True)
     item = next(item for item in _all(world, 'feeds/own', world['follows']) if item['preferredUsername'] == 'fdnsfw')
     assert (item['sensitive'], item['nsfl']) == (True, False)

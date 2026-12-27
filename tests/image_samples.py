@@ -1,11 +1,8 @@
-"""Uploads that carry metadata the stored copy must not, for the tests of every path that re-encodes an image.
+"""Uploads that carry metadata the stored copy must not, for the tests of paths that re-encode an image.
 
-A phone's JPEG carries EXIF -- GPS position, camera make and model -- and often XMP. Pillow reads both into
-`img.info`, and they survive exif_transpose, convert and thumbnail. The pillow_avif writer copies them from
-`im.info` into the file it writes, so with MEDIA_IMAGE_FORMAT=AVIF the uploader's location was published with the
-image. A malformed EXIF block made the same writer raise `ValueError: Failed to encode image: Invalid Exif
-payload`, or write an AVIF Pillow cannot reopen. The two malformed samples are the fuzz findings, committed under
-tests/fuzz/corpus/upload_decode/ (the first byte there is the target's selector).
+A phone's JPEG carries EXIF (GPS position, camera make and model) and often XMP. Pillow reads both into `img.info`,
+and the AVIF writer copies them from there, so an AVIF copy would publish the uploader's location. A malformed EXIF
+block makes the same writer raise, or write a file Pillow cannot reopen.
 """
 
 import io
@@ -19,7 +16,7 @@ GPS_IFD = 0x8825
 MAKE = 0x010F
 XMP = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF/></x:xmpmeta>'
 
-# Every key Pillow reads EXIF or XMP into, across the formats these paths save.
+# Every key Pillow reads EXIF or XMP into, across the saved formats.
 METADATA_KEYS = ('exif', 'xmp', 'XML:com.adobe.xmp')
 
 
@@ -35,7 +32,8 @@ def jpeg_with_gps_exif(size=(16, 12)) -> bytes:
 
 
 def jpeg_with_malformed_exif(name: str) -> bytes:
-    """One of the fuzz findings' JPEGs: 'avif_invalid_exif_payload' or 'avif_unreadable_exif'."""
+    """A fuzz finding from tests/fuzz/corpus/upload_decode/, by file name (MALFORMED_EXIF): its first byte selects the
+    fuzz target and is no part of the image."""
     return (CORPUS / name).read_bytes()[1:]
 
 

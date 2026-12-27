@@ -1,38 +1,10 @@
-"""Subscribing to somebody else's blocklist, and the helpers around it.
+"""Subscribing to somebody else's blocklist: `retrieve_defederation_list`, `download_defeds` and its worker in
+app/utils.py. Also `move_file_to_s3`, `find_next_occurrence`, `filtered_out_communities` and `notif_id_to_string`.
 
-Sub-project 105 -- `retrieve_defederation_list`, `download_defeds` and its
-worker in `app/utils.py`, plus `move_file_to_s3`, `find_next_occurrence`,
-`filtered_out_communities` and `notif_id_to_string`.
-
-A defederation subscription is an instance saying "ban whoever they ban". The
-list therefore comes from a domain an admin chose to trust but does not
-control, and every row it produces becomes a `BannedInstances` row here -- so
-the shape of that answer decides who this instance will speak to.
-
-Three defects, measured first:
-
-* five keys read out of the remote's answer with no membership test, and one
-  answer assumed to be a list:
-  `instance_data['federated_instances']['blocked']` and `row['domain']` for a
-  Lemmy-compatible peer, `row['domain']` and the list itself for a
-  Mastodon-compatible one. Each was a `KeyError` or `TypeError` in a Celery
-  worker, which stopped the subscription updating AND left the task session
-  open, because the worker had no `try/finally` (D1295);
-* the worker looked for no existing row before inserting, and
-  `BannedInstances.domain` is not unique -- so a domain the remote names twice,
-  or a subscription downloaded twice from the admin screen, produced a second
-  row. The periodic sync deletes every subscription row before reloading, so
-  only the direct path could grow (D1296).
-
-One equivalent mutant: `if post.repeat is not None and post.repeat != 'none'`
-loses nothing if the `!= 'none'` is dropped, because none of the three inner
-branches matches 'none' and the function falls through to the same
-`timedelta(seconds=0)` either way.
-
-And `days_to_add_for_next_month` subtracted a datetime from a midnight
-datetime and read `.days`, so a monthly repeat scheduled for any time after
-midnight moved one day SHORT -- and one day further short the month after
-that (D1297).
+A subscription tells this instance to ban whoever another one bans. The list comes from a domain that an admin trusts
+but does not control, and each entry becomes a `BannedInstances` row, so its shape is never taken for granted: an
+unreadable answer is a failed fetch (None), not an empty list. `env` holds that domain's instance, DOMAIN, running
+Lemmy.
 """
 import os
 from datetime import timedelta
@@ -74,16 +46,20 @@ def env(app, api_baseline):
 
 
 def lemmy_says(*domains):
+    """A Lemmy answer that blocks `domains`."""
     return httpx.Response(200, json={'federated_instances': {
         'blocked': [{'domain': domain} for domain in domains]}})
 
 
 def mastodon_says(*domains):
+    """A Mastodon answer that blocks `domains`."""
     return httpx.Response(200, json=[{'domain': domain, 'severity': 'suspend'}
                                      for domain in domains])
 
 
 class TestReadingALemmyCompatibleList:
+    """The answer of Lemmy and of software with the same API."""
+
     def test_the_domains_it_names(self, env, http_mock):
         http_mock.get(LEMMY_URL).mock(
             return_value=lemmy_says('nasty.test', 'worse.test'))
@@ -92,14 +68,12 @@ class TestReadingALemmyCompatibleList:
 
     def test_an_answer_with_no_federated_instances_at_all(self, env,
                                                           http_mock):
-        """D1295. This was `KeyError: 'federated_instances'`."""
         http_mock.get(LEMMY_URL).mock(return_value=httpx.Response(200,
                                                                   json={}))
         assert retrieve_defederation_list(DOMAIN) == []
 
     def test_a_list_over_the_default_cap_is_read_under_its_own(self, env, http_mock):
-        """lemmy.world's answer is 768 KB today, so a big instance's can pass get_request's default 1 MiB: this
-        fetch is capped at DOMAIN_LIST_MAX_BYTES instead."""
+        """A big instance's list can pass get_request's default limit, so this fetch has a larger one."""
         linked = [{'domain': f'peer{n}.test'} for n in range(FETCH_MAX_BYTES // 20)]
         response = httpx.Response(200, json={'federated_instances': {'blocked': [{'domain': 'nasty.test'}],
                                                                      'linked': linked}})
@@ -142,9 +116,7 @@ class TestReadingALemmyCompatibleList:
         {'federated_instances': {'blocked': {'domain': 'nasty.test'}}},
     ])
     def test_federated_instances_of_the_wrong_shape(self, env, http_mock, body):
-        """A non-object `federated_instances`, or a non-list `blocked`, is an
-        answer this cannot read: it was `AttributeError` in the worker, and is
-        now a failed fetch, so the subscription's existing bans stay."""
+        """A failed fetch and not an empty list, so the subscription's bans stay."""
         http_mock.get(LEMMY_URL).mock(return_value=httpx.Response(200, json=body))
         assert retrieve_defederation_list(DOMAIN) is None
 
@@ -167,6 +139,8 @@ class TestReadingALemmyCompatibleList:
 
 
 class TestReadingAMastodonCompatibleList:
+    """The answer of Mastodon, and of software this instance knows nothing about."""
+
     @pytest.fixture(autouse=True)
     def mastodon(self, env):
         env.instance.software = 'mastodon'
@@ -178,13 +152,11 @@ class TestReadingAMastodonCompatibleList:
         assert retrieve_defederation_list(DOMAIN) == ['nasty.test']
 
     def test_a_row_with_no_domain(self, env, http_mock):
-        """D1295. This was `KeyError: 'domain'`."""
         http_mock.get(MASTODON_URL).mock(return_value=httpx.Response(
             200, json=[{'severity': 'suspend'}, {'domain': 'nasty.test'}]))
         assert retrieve_defederation_list(DOMAIN) == ['nasty.test']
 
     def test_an_answer_that_is_not_a_list(self, env, http_mock):
-        """D1295. This was `TypeError: string indices must be integers`."""
         http_mock.get(MASTODON_URL).mock(return_value=httpx.Response(
             200, json={'error': 'not available'}))
         assert retrieve_defederation_list(DOMAIN) is None
@@ -200,7 +172,6 @@ class TestReadingAMastodonCompatibleList:
         assert retrieve_defederation_list(DOMAIN) is None
 
     def test_an_instance_this_one_knows_nothing_about(self, env, http_mock):
-        """An unknown software falls to the Mastodon-compatible endpoint."""
         env.instance.software = ''
         db.session.commit()
         http_mock.get(MASTODON_URL).mock(
@@ -209,6 +180,8 @@ class TestReadingAMastodonCompatibleList:
 
 
 class TestWhatTheSubscriptionWrites:
+    """From the downloaded list to `BannedInstances`, and how the download is started."""
+
     @pytest.fixture
     def subscription(self, env):
         from app.models import DefederationSubscription
@@ -218,6 +191,7 @@ class TestWhatTheSubscriptionWrites:
         return subscription
 
     def banned(self, subscription):
+        """The domains banned by the subscription."""
         return {row.domain for row in BannedInstances.query.filter_by(
             subscription_id=subscription.id)}
 
@@ -245,17 +219,16 @@ class TestWhatTheSubscriptionWrites:
         assert self.banned(subscription) == {'nasty.test'}
 
     def test_a_domain_the_list_names_twice(self, env, subscription):
-        """D1296. Nothing looked for an existing row, and
-        `BannedInstances.domain` is not unique."""
+        """`BannedInstances.domain` is not unique, so the worker must look for a row first."""
         with patch('app.utils.retrieve_defederation_list',
                    return_value=['nasty.test', 'nasty.test']):
             download_defeds_worker(subscription.id, DOMAIN)
         assert BannedInstances.query.filter_by(domain='nasty.test').count() == 1
 
     def test_an_ipv6_host_is_stored_in_one_spelling(self, env, subscription):
-        """instance_banned compares canonical_host's spelling (compressed, unbracketed; owner ruling 2026-10-14).
-        The list's host was stored as given, so '[0:0::1]' was a ban no lookup reads, and a second spelling of
-        one address a second row. An allowlisted address in another spelling is still not banned."""
+        """instance_banned compares canonical_host's spelling, so a ban stored as '[0:0::1]' would never be read. The
+        allowlist is compared the same way.
+        """
         db.session.add(AllowedInstances(domain='2001:db8::7'))
         db.session.commit()
         with patch('app.utils.retrieve_defederation_list',
@@ -277,8 +250,7 @@ class TestWhatTheSubscriptionWrites:
 
     def test_a_replacing_download_drops_what_the_list_no_longer_names(
             self, env, subscription):
-        """D378, fixed. The periodic sync's `replace=True` swaps the
-        subscription's bans for the new list in the worker's one commit."""
+        """The periodic sync swaps the subscription's bans for the new list, in one commit."""
         with patch('app.utils.retrieve_defederation_list',
                    return_value=['old.test', 'kept.test']):
             download_defeds_worker(subscription.id, DOMAIN)
@@ -289,7 +261,7 @@ class TestWhatTheSubscriptionWrites:
 
     def test_a_failed_replacing_download_keeps_the_old_bans(self, env,
                                                             subscription):
-        """D378, fixed. Nothing is deleted until the new list is in hand."""
+        """Nothing is deleted until the new list is in hand."""
         with patch('app.utils.retrieve_defederation_list',
                    return_value=['old.test']):
             download_defeds_worker(subscription.id, DOMAIN)
@@ -301,9 +273,7 @@ class TestWhatTheSubscriptionWrites:
 
     def test_a_replacing_download_that_could_not_fetch_keeps_the_old_bans(
             self, env, subscription, caplog):
-        """D378 residue. A download that could not be fetched (None) is not
-        an empty list: the subscription's bans stay and the failure is
-        logged."""
+        """None is not an empty list: the bans stay and the failure is logged."""
         with patch('app.utils.retrieve_defederation_list',
                    return_value=['old.test']):
             download_defeds_worker(subscription.id, DOMAIN)
@@ -314,7 +284,7 @@ class TestWhatTheSubscriptionWrites:
 
     def test_a_replacing_download_of_an_empty_list_clears_the_bans(
             self, env, subscription):
-        """D378 residue. A list that is genuinely empty still replaces."""
+        """A list that is truly empty still replaces."""
         with patch('app.utils.retrieve_defederation_list',
                    return_value=['old.test']):
             download_defeds_worker(subscription.id, DOMAIN)
@@ -335,10 +305,6 @@ class TestWhatTheSubscriptionWrites:
         worker.delay.assert_called_once_with(7, DOMAIN, True)
 
 
-# --------------------------------------------------------------------------
-# moving a file into object storage
-# --------------------------------------------------------------------------
-
 def a_png():
     import io
 
@@ -349,6 +315,7 @@ def a_png():
 
 
 def a_file_on_disk(name):
+    """A small PNG under the media root."""
     directory = 'app/static/media/posts/aa/bb'
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, name)
@@ -358,8 +325,11 @@ def a_file_on_disk(name):
 
 
 class TestMovingAFileIntoObjectStorage:
+    """`move_file_to_s3` uploads a File's local paths, points the row at the bucket and removes the local copies."""
+
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
+        """A client for the test bucket, with the instance configured to use it."""
         for key, value in (('S3_ACCESS_KEY', 'key'),
                            ('S3_ACCESS_SECRET', 'secret'),
                            ('S3_ENDPOINT',
@@ -405,8 +375,7 @@ class TestMovingAFileIntoObjectStorage:
             'https://cdn.probeland.test/posts/aa/bb/already.png'
 
     def test_a_path_that_is_not_under_the_media_root(self, env, s3):
-        """The file EXISTS, so only the `app/static/media` test keeps it where
-        it is -- with a path that is not there, any mutant would look right."""
+        """The file exists, so only the check of its folder keeps it where it is."""
         os.makedirs('app/static/tmp', exist_ok=True)
         path = 'app/static/tmp/elsewhere.png'
         with open(path, 'wb') as handle:
@@ -472,11 +441,9 @@ class TestMovingAFileIntoObjectStorage:
                 os.unlink(path)
 
 
-# --------------------------------------------------------------------------
-# the small helpers
-# --------------------------------------------------------------------------
-
 class TestWhenAScheduledPostRepeats:
+    """How long after one occurrence the next one is."""
+
     def a_post(self, env, repeat, scheduled_for=None):
         community = make_community('probeland')
         db.session.commit()
@@ -496,9 +463,7 @@ class TestWhenAScheduledPostRepeats:
             timedelta(days=7)
 
     def test_monthly(self, env):
-        """D1297. The answer was taken from the difference between midnight
-        on the target day and the scheduled datetime, so a post with any time
-        of day on it moved one day short -- and again the month after."""
+        """A time of day must not cost a day: the count is from date to date."""
         from datetime import datetime
         post = self.a_post(env, 'monthly',
                            scheduled_for=datetime(2026, 1, 15, 12, 0))
@@ -511,8 +476,7 @@ class TestWhenAScheduledPostRepeats:
         assert find_next_occurrence(post) == timedelta(days=31)
 
     def test_monthly_from_the_thirty_first(self, env):
-        """February has no 31st, so the helper backs off to the last day it
-        does have."""
+        """February has no 31st, so the last day it does have is used."""
         from datetime import datetime
         post = self.a_post(env, 'monthly',
                            scheduled_for=datetime(2026, 1, 31, 9, 30))
@@ -538,6 +502,9 @@ class TestWhenAScheduledPostRepeats:
 
 
 class TestTheCommunitiesAnAccountFiltersOut:
+    """Communities whose name holds one of the account's keywords. The answer is cached, so each test clears the cache.
+    """
+
     def test_a_keyword_matching_a_name(self, env):
         make_community('sportsball')
         make_community('gardening')
@@ -588,6 +555,8 @@ class TestTheCommunitiesAnAccountFiltersOut:
 
 
 class TestWhatKindOfNotificationItIs:
+    """The name of the filter each kind of notification belongs to."""
+
     @pytest.mark.parametrize('notif_id,expected', [
         (NOTIF_USER, 'User'), (NOTIF_COMMUNITY, 'Community'),
         (NOTIF_TOPIC, 'Topic/feed'), (NOTIF_POST, 'Comment'),
@@ -602,7 +571,5 @@ class TestWhatKindOfNotificationItIs:
         assert notif_id_to_string(notif_id) == expected
 
     def test_a_kind_nobody_defined_has_none(self, env):
-        """There is no final else, so an id nobody has defined answers None --
-        pinned rather than changed, because a caller that formats the answer
-        would be showing 'None' either way."""
+        """Pinned as it stands: there is no fallback name."""
         assert notif_id_to_string(-99) is None

@@ -1,7 +1,5 @@
-"""Connected accounts P3: Facebook Pages (spec 2026-11-13-connected-accounts-design.md §2, §6; C1).
-
-respx plays the Graph API. There is no Facebook to run end to end: the owner's live check with a real Meta app
-(spec §11) is the end-to-end test.
+"""Connected accounts: Facebook Pages. respx plays the Graph API. There is no Facebook to run end to end, so only a
+live check with a real Meta app covers that.
 """
 import hashlib
 import hmac
@@ -66,10 +64,6 @@ def _png(tmp_path, name='a.png') -> SimpleNamespace:
     return SimpleNamespace(file_path=str(path), source_url=None, alt_text='a picture')
 
 
-# --------------------------------------------------------------------------
-# the app and the Graph API
-# --------------------------------------------------------------------------
-
 def test_facebook_is_configured_by_its_app(app, monkeypatch):
     service = FacebookService()
     monkeypatch.setitem(app.config, 'FACEBOOK_APP_ID', '')
@@ -113,10 +107,6 @@ def test_an_answer_that_is_not_json(app, fb, http_mock):
         graph('POST', 'x', None)
 
 
-# --------------------------------------------------------------------------
-# connecting
-# --------------------------------------------------------------------------
-
 def test_the_connect_button_sends_the_member_to_facebook(app, fb):
     url = fb.authorize_url(None, 'state-1', 'https://test.piefed.local/cb', {})
     parts = urlsplit(url)
@@ -148,6 +138,9 @@ def test_the_callback_offers_the_pages_the_member_may_post_to(app, fb, http_mock
 
 
 def signed_in(http_mock, listed, granted):
+    """Answer a whole sign-in: the Pages `/me/accounts` lists, and what `debug_token` says was granted. Returns the
+    `debug_token` route.
+    """
     http_mock.post(f'{GRAPH}/oauth/access_token').respond(200, json={'access_token': 'long'})
     http_mock.post(f'{GRAPH}/me').respond(200, json={'id': 'user-1'})
     http_mock.post(f'{GRAPH}/me/accounts').respond(200, json={'data': listed})
@@ -185,10 +178,6 @@ def test_a_callback_with_no_token_connects_nothing(app, fb, http_mock):
     with pytest.raises(Permanent):
         fb.finish(None, {'code': 'c'}, 'https://test.piefed.local/cb', {})
 
-
-# --------------------------------------------------------------------------
-# what a post becomes
-# --------------------------------------------------------------------------
 
 def test_the_message_is_the_text_and_the_link_back(app):
     assert message_of(a_post(title='Hi', body='there')) == 'Hi\n\nthere\n\nhttps://piefed.example/post/7'
@@ -248,11 +237,8 @@ def test_a_warning_goes_as_text(app, fb, http_mock, tmp_path):
     assert 'attached_media[0]' not in sent(feed)
 
 
-# --------------------------------------------------------------------------
-# video, by Graph's chunked upload (spec 18.3)
-# --------------------------------------------------------------------------
-
 def _video_post(monkeypatch, tmp_path, size=2500):
+    """A post with a stored video of `size` bytes, and those bytes."""
     video = tmp_path / 'v.mp4'
     video.write_bytes(bytes(range(256)) * (size // 256) + b'x' * (size % 256))
     monkeypatch.setattr('app.connections.content.media_local_path', lambda post: str(video))
@@ -329,10 +315,6 @@ def test_a_video_copy_is_edited_and_deleted_as_a_video(app, fb, http_mock):
     assert sent(route)['method'] == 'delete'
 
 
-# --------------------------------------------------------------------------
-# pausing before Graph refuses (spec 18.3)
-# --------------------------------------------------------------------------
-
 def test_an_app_nearly_out_of_calls_pauses_every_copy(app, fb, http_mock, redis_double):
     http_mock.post(f'{GRAPH}/x').respond(200, json={}, headers={
         'X-App-Usage': json.dumps({'call_count': 95, 'total_time': 10, 'total_cputime': 10})})
@@ -386,10 +368,6 @@ def test_the_service_asks_for_its_page(app, fb, redis_double):
     assert fb.paused_until(SimpleNamespace(remote_id='page-1')) is not None
     assert fb.paused_until(SimpleNamespace(remote_id='page-2')) is None
 
-
-# --------------------------------------------------------------------------
-# edits, deletes, disconnecting
-# --------------------------------------------------------------------------
 
 def test_an_edit_a_delete_and_a_revoke(app, fb, http_mock):
     edit = http_mock.post(f'{GRAPH}/page-1_9').respond(200, json={'success': True})

@@ -1,30 +1,8 @@
-"""A community's and a feed's refresh, against the shapes a peer may really send.
+"""The refresh of a community, a feed and a user against the awkward shapes a peer may send for `language`, `summary`
+and `publicKey`.
 
-D1355, which is D1354 for the other two actor types plus two shapes D1354 did not
-cover. `refresh_community_profile_task` and `refresh_feed_profile_task` read
-
-  * `activity_json['publicKey']['publicKeyPem']`,
-  * each entry of `activity_json['language']` as `['identifier']` and `['name']`,
-  * `activity_json['summary']` (or `['content']`) and then `.startswith('<')`,
-
-all outright. Measured through `refresh_community_profile_task`:
-
-    language=['en']                       TypeError: string indices must be
-                                          integers -- and a list of plain codes
-                                          is a shape peers send
-    language=[{'identifier': 'en'}]       KeyError: 'name'
-    language=[{'name': 'English'}]        KeyError: 'identifier'
-    language=[{'identifier': 5, ...}]     ProgrammingError: operator does not
-                                          exist: character varying = integer
-    language=[None] / [5]                 TypeError: not subscriptable
-    a 50-character identifier             DataError: value too long
-    publicKey absent / None / {}          KeyError / TypeError / KeyError
-    publicKey={'publicKeyPem': None}      stored the STRING 'None'
-    summary=5 / [] / {} / True            AttributeError: ... has no attribute
-                                          'startswith'
-
-A refresh task that raises leaves the community stale for ever: its name, icon,
-description, moderator list AND key all stop being picked up.
+A refresh task that raises leaves the actor stale for ever: its name, icon, description, moderator list and key all
+stop being picked up. So an unreadable value is skipped and the rest applied.
 """
 import pytest
 
@@ -40,6 +18,7 @@ PEM = '-----BEGIN PUBLIC KEY-----refreshed'
 
 
 class TestTheLanguageAPeerNames:
+    """`language_from_ap` called directly."""
     def test_a_proper_entry(self):
         assert language_from_ap({'identifier': 'en', 'name': 'English'}) == \
             ('en', 'English')
@@ -60,16 +39,16 @@ class TestTheLanguageAPeerNames:
         assert language_from_ap(value) is None
 
     def test_a_missing_name_falls_back_to_the_code(self):
-        """A language this instance can key on is worth keeping unnamed; without an
-        identifier there is nothing to key on at all."""
+        """A language with a code is worth keeping without a name. Without an identifier there is nothing to look it
+        up by.
+        """
         assert language_from_ap({'identifier': 'en'}) == ('en', 'en')
 
     def test_a_name_that_is_not_a_string_falls_back_too(self):
         assert language_from_ap({'identifier': 'en', 'name': 5}) == ('en', 'en')
 
     def test_the_code_is_capped_at_the_column(self):
-        """`Language.code` is String(5), and a longer identifier was a DataError at
-        commit that took the whole refresh with it."""
+        """`Language.code` is String(5). A longer value would be a DataError at commit and lose the whole refresh."""
         code, name = language_from_ap({'identifier': 'e' * 50, 'name': 'x'})
 
         assert len(code) == 5
@@ -81,7 +60,9 @@ class TestTheLanguageAPeerNames:
 
 
 class TestRefreshingACommunityWithAwkwardFields:
+    """refresh_community_profile_task with each of the three keys."""
     def refresh(self, http_mock, **fields):
+        """Refresh a remote community from a document with these fields, and return its row."""
         community = _remote_community()
         _serve(http_mock, community.ap_public_url, _group_document(fields=fields))
         refresh_community_profile_task(community.id, None)
@@ -127,8 +108,7 @@ class TestRefreshingACommunityWithAwkwardFields:
 
     def test_an_unusable_summary_falls_back_to_content(self, app, db_session,
                                                        http_mock):
-        """`summary` shadowed `content` by being PRESENT, whatever it held. The
-        first readable of the two is used now."""
+        """The first readable of the two is used, whether or not `summary` is present."""
         community = self.refresh(http_mock, summary=5, content='<p>from content</p>')
 
         assert community.description_html == '<p>from content</p>'
@@ -179,11 +159,12 @@ class TestRefreshingACommunityWithAwkwardFields:
 
 
 class TestRefreshingAFeedWithAwkwardFields:
-    """The feed task has the same three reads. No `following` route is registered:
-    the baseline document carries no `following` key, so the task never fetches
-    one, and http_mock rejects a route that goes unused."""
+    """No `following` route is registered: the document has no `following` key, so the task fetches none, and
+    http_mock rejects an unused route.
+    """
 
     def refresh(self, http_mock, **fields):
+        """Refresh a remote feed from a document with these fields, and return its row."""
         feed = _remote_feed()
         _serve(http_mock, feed.ap_public_url, _feed_document(fields=fields))
         refresh_feed_profile_task(feed.id)
@@ -223,8 +204,7 @@ class TestRefreshingAFeedWithAwkwardFields:
 
 
 class TestAnActorsSummaryOnRefresh:
-    """The user task's own copy of the summary read. D1354 covered its
-    `attachment` and its `publicKey`; this is the third read in the same task."""
+    """The user task's own reading of `summary`."""
 
     @pytest.mark.parametrize('summary', [5, [], {}, True, {'content': 'x'}])
     def test_a_summary_that_is_not_a_string(self, app, db_session, http_mock,
@@ -257,8 +237,7 @@ class TestAnActorsSummaryOnRefresh:
 
 
 class TestCreatingACommunityWithAwkwardLanguages:
-    """`actor_json_to_model`'s language loop, the second of the two. A community
-    arriving for the first time must not be refused over a language entry."""
+    """`actor_json_to_model` has its own language loop. A new community must not be refused over a language entry."""
 
     @pytest.fixture
     def peer(self, app, db_session, http_mock):

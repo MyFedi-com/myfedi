@@ -1,22 +1,7 @@
-"""The four admin community listings.
-
-`admin_communities` and its three filtered siblings -- `/communities/no-topic`,
-`/communities/low-quality`, `/communities/un-moderated` -- in `app/admin/routes.py`.
-None of them had been requested by a test.
-
-They are near-copies, and two differences between them are behaviour worth recording
-rather than defects:
-
-  * the main listing searches `title OR ap_id`; the three filtered ones search `title`
-    only, so looking for a community by its domain works on one page and finds nothing
-    on the other three;
-  * every one of them computes `prev_url` with `communities.has_prev and page != 1`,
-    and `has_prev` is already False on page 1, so the second test cannot change the
-    answer. A mutant dropping it survives, which is why none is written for it.
-
-The sort parameter goes through `safe_order_by` with an explicit allowlist, which has
-its own tests in `tests/test_safe_order_by.py`; what this file adds is that the admin
-route passes the allowlist rather than the user's string.
+"""The four admin community listings: all, no topic, low quality and un-moderated. Also renaming a local community on
+its admin edit page.
+The sort parameter goes through `safe_order_by`, which has its own tests in tests/test_safe_order_by.py; here it is
+shown that the main listing passes its allowlist.
 """
 import pytest
 from flask import g
@@ -46,12 +31,7 @@ def env(app, api_baseline):
 
 
 def csrf(app, client):
-    """A real CSRF token in the session and in the form.
-
-    The GET tests above need none; every POST does, and without it the answer is a
-    400 -- which is what six of the rename tests below first asserted their way
-    around.
-    """
+    """A real CSRF token in the session and in the form: every POST needs one."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -72,6 +52,8 @@ def a_community(name, **columns):
 
 
 class TestTheyAnswerAtAll:
+    """Who may open each listing."""
+
     @pytest.mark.parametrize('path', LISTINGS)
     def test_an_admin_gets_the_page(self, env, path):
         assert env.client.get(path).status_code == 200
@@ -96,6 +78,8 @@ class TestTheyAnswerAtAll:
 
 
 class TestWhichCommunitiesEachListingHolds:
+    """The filter of each listing."""
+
     def test_the_main_listing_holds_them_all(self, env):
         a_community('ordinaryone', topic_id=None, low_quality=False,
                     un_moderated=False)
@@ -110,8 +94,7 @@ class TestWhichCommunitiesEachListingHolds:
         topic = Topic(name='a topic', machine_name='a-topic', num_communities=1)
         db.session.add(topic)
         db.session.commit()
-        # names chosen NOT to be substrings of one another: 'topiced' is inside
-        # 'untopiced', so the first version of this test could not fail
+        # Neither name may be inside the other, because the assertions search the whole page.
         a_community('withouttopic', topic_id=None)
         a_community('hasatopic', topic_id=topic.id)
 
@@ -140,6 +123,8 @@ class TestWhichCommunitiesEachListingHolds:
 
 
 class TestTheSearchBox:
+    """`?search=` on each listing."""
+
     @pytest.mark.parametrize('path', LISTINGS)
     def test_a_search_narrows_the_list(self, env, path):
         a_community('wantedcommunity', topic_id=None, low_quality=True,
@@ -180,7 +165,7 @@ class TestTheSearchBox:
         assert 'MixedCase Title' in body
 
     def test_the_main_listing_also_searches_the_ap_id(self, env):
-        """`or_(title.ilike, ap_id.ilike)` -- searching by domain works here."""
+        """So a search by domain works on the main listing."""
         community = a_community('domainsearch')
         community.title = 'Nothing Like The Domain'
         community.ap_id = 'domainsearch@findme.example'
@@ -192,9 +177,7 @@ class TestTheSearchBox:
         assert 'Nothing Like The Domain' in body
 
     def test_the_filtered_listings_do_not_search_the_ap_id(self, env):
-        """Observed behaviour, not a defect claim: the three filtered listings search
-        the title alone, so a domain finds nothing there. Asserted so that making them
-        consistent is a deliberate change rather than an accident."""
+        """A domain finds nothing on them. Pinned so that making them alike is a deliberate change."""
         community = a_community('domainsearch2', low_quality=True)
         community.title = 'Nothing Like The Domain Either'
         community.ap_id = 'domainsearch2@findme2.example'
@@ -229,9 +212,7 @@ class TestTheSortParameter:
         'title SIDEWAYS',                      # an unknown direction
     ])
     def test_a_sort_the_allowlist_refuses_still_answers(self, env, sort_by):
-        """`safe_order_by` falls back rather than raising, so the page still renders --
-        which is why an admin cannot tell a rejected sort from an accepted one, and why
-        the allowlist has to be right."""
+        """It falls back to a default order instead of raising."""
         a_community('stillhere')
 
         response = env.client.get('/admin/communities',
@@ -245,15 +226,8 @@ class TestTheSortParameter:
                'post_reply_count', 'last_active']
 
     def two_communities_differing_in_everything(self, env):
-        """One community low in every sortable column and one high, so ASC and DESC
-        can be told apart for each field in the allowlist.
-
-        This is what the allowlist test needs and a status assertion does not give:
-        `safe_order_by` falls back to a default for a field it refuses, so a rejected
-        sort renders a 200 with the same rows. Only the ORDER distinguishes them --
-        the mutant that dropped `last_active` from the allowlist survived until this
-        existed.
-        """
+        """One community low in every sortable column and one high. A refused sort still renders a 200 with the same
+        rows, so only the order tells an allowed field from a refused one."""
         from datetime import datetime
 
         from app.models import Topic
@@ -281,7 +255,7 @@ class TestTheSortParameter:
             community.nsfw = flag
             community.last_active = when
         db.session.commit()
-        # every other community in the fixtures must sort between or outside these two
+        # Every other community must sort between these two, or outside them.
         for other in Community.query.filter(Community.id.notin_([low.id, high.id])):
             other.title = 'MMM other'
             other.topic_id = None
@@ -308,37 +282,25 @@ class TestTheSortParameter:
     @pytest.mark.parametrize('sort_by', ['id DESC', 'id ASC',
                                          'nonexistent_column ASC'])
     def test_a_refused_sort_falls_back_to_the_same_order(self, env, sort_by):
-        """`safe_order_by`'s else arm is `desc(...)` of the alphabetically FIRST
-        allowed field -- `content_retention` for this allowlist -- and not the
-        caller's field in either direction.
-
-        `id` is a real column deliberately left out of the allowlist, so `id ASC`
-        and `id DESC` must give the SAME order as each other and as a nonsense
-        field: that is what "the parameter was refused" looks like from outside.
-        Measured rather than assumed -- the first version of this test guessed
-        ascending and failed.
-        """
+        """The fallback is the alphabetically first allowed field, descending: `content_retention` here. `id` is a real
+        column left out of the allowlist, so both its directions give that same order."""
         low, high = self.two_communities_differing_in_everything(env)
 
         body = env.client.get('/admin/communities',
                               query_string={'sort_by': sort_by}).text
 
-        assert body.index('sorthigh') < body.index('sortlow')  # content_retention DESC
+        assert body.index('sorthigh') < body.index('sortlow')
 
     def test_an_unknown_direction_means_ascending(self, env):
-        """`title SIDEWAYS` is NOT a refused sort: the FIELD is allowed and only the
-        direction is unrecognised, and `safe_order_by` reads anything that is not
-        'desc' as ascending. Grouping it with the refused parameters above was wrong,
-        and the test said so."""
+        """This sort is not refused: the field is allowed, and any direction but 'desc' reads as ascending."""
         low, high = self.two_communities_differing_in_everything(env)
 
         body = env.client.get('/admin/communities',
                               query_string={'sort_by': 'title SIDEWAYS'}).text
 
-        assert body.index('sortlow') < body.index('sorthigh')  # 'AAA low' first
+        assert body.index('sortlow') < body.index('sorthigh')
 
     def test_the_two_directions_differ(self, env):
-        """Otherwise `safe_order_by`'s `desc` arm is never observed through a route."""
         first = a_community('aaasortfirst')
         first.title = 'AAA First'
         second = a_community('zzzsortlast')
@@ -355,9 +317,8 @@ class TestTheSortParameter:
 
 
 class TestPaging:
-    """`per_page=1000`, so the paging arms need more than a thousand rows to reach --
-    which no test should create. What is asserted is the page-1 answer: no next url and
-    no prev url, which is the arm every real request takes."""
+    """A page holds 500 or 1000 rows, too many to create here, so only the first page and one past the end are asked
+    for."""
 
     @pytest.mark.parametrize('path', LISTINGS)
     def test_page_one_offers_no_previous(self, env, path):
@@ -369,7 +330,6 @@ class TestPaging:
 
     @pytest.mark.parametrize('path', LISTINGS)
     def test_a_page_beyond_the_end_is_empty_rather_than_an_error(self, env, path):
-        """`error_out=False` on the paginate call."""
         a_community('beyond', topic_id=None, low_quality=True, un_moderated=True)
 
         response = env.client.get(path, query_string={'page': 99})
@@ -379,21 +339,9 @@ class TestPaging:
 
 
 class TestRenamingALocalCommunity:
-    """D1370. `admin_community_edit` writes `community.name` from the form's `url`
-    field, which is an editable input on the page.
-
-    `community.name` is half of a local community's ActivityPub identity, and
-    `admin_community_move` -- linked from this very page as "Convert to local
-    community" -- rewrites six URLs and `ap_domain` when it changes the name. This
-    route wrote the name alone, so a rename here left `ap_profile_id`,
-    `ap_public_url`, `ap_followers_url`, `ap_featured_url` and `ap_moderators_url`
-    pointing at `/c/<oldname>`, while `community.link()` and every page in the UI moved
-    to the new one. Outbound activities kept citing a URL that no longer resolved.
-
-    `-1` is the form's "no topic" choice, not 0, and `default_layout` accepts only
-    '', 'masonry' or 'masonry_wide' -- both learned by reading `form.errors`, since a
-    failed validation re-renders the page and looks like a refusal.
-    """
+    """`admin_community_edit` writes `community.name` from the form's `url` field. The name is half of a local
+    community's ActivityPub identity, so its URLs have to follow it: activities would otherwise cite one that no longer
+    resolves."""
 
     def edit(self, env, community, **overrides):
         data = {'csrf_token': csrf(env.app, env.client),
@@ -406,13 +354,8 @@ class TestRenamingALocalCommunity:
 
     @pytest.fixture(autouse=True)
     def undetermined_language(self, env):
-        """Every path that saves a community appends the `und` Language so that posts
-        with no language are accepted, and all four sites in the codebase assume the
-        row exists -- two of them dereference `.id` on it. It is created by the
-        database seed, so a test that saves a community has to have it too; without
-        it the append is `FlushError: Can't flush None value found in collection
-        Community.languages`.
-        """
+        """Every path that saves a community appends the `und` Language. The database seed creates the row in
+        production; without it the append of None is a FlushError."""
         from app.models import Language
 
         existing = Language.query.filter(Language.code == 'und').first()
@@ -455,7 +398,6 @@ class TestRenamingALocalCommunity:
         assert community.ap_moderators_url == f'{base}/moderators'
 
     def test_the_old_name_is_not_left_anywhere(self, env):
-        """The defect in one assertion: no column may still name the old URL."""
         community = self.a_local_community(env)
 
         self.edit(env, community, url='afterrename')
@@ -471,15 +413,11 @@ class TestRenamingALocalCommunity:
         self.edit(env, community, url='afterrename')
 
         assert env.client.get('/c/afterrename').status_code == 200
-        # 302, not 404: `/c/<actor>` redirects when it cannot resolve the name rather
-        # than refusing outright. What matters is that the old name no longer RENDERS
-        # the community -- measured, not assumed.
+        # Not a 404: `/c/<actor>` redirects when it cannot resolve the name.
         assert env.client.get('/c/beforerename').status_code != 200
 
     def test_saving_without_changing_the_name_leaves_the_urls_alone(self, env):
-        """The guard is `form.url.data != community.name`, so an ordinary save must not
-        rewrite anything -- including for a community whose stored URLs do not follow
-        the scheme this route would generate."""
+        """An ordinary save must not rewrite a stored URL, even one that does not follow this route's scheme."""
         community = self.a_local_community(env)
         community.ap_profile_id = 'https://test.piefed.local/c/beforerename?legacy=1'
         db.session.commit()
@@ -493,9 +431,7 @@ class TestRenamingALocalCommunity:
             'https://test.piefed.local/c/beforerename?legacy=1'
 
     def test_a_remote_communitys_urls_are_never_rewritten(self, env):
-        """A remote community's URLs belong to the server that publishes it, and the
-        template already warns its settings are overwritten from there. Renaming it
-        locally must not claim its identity for this instance."""
+        """A remote community's URLs belong to the server that publishes it."""
         community = a_community('remoteone')
         community.ap_id = 'remoteone@peer.example'
         community.ap_profile_id = 'https://peer.example/c/remoteone'

@@ -1,5 +1,5 @@
-"""Custom emoji in profiles, reactions, private messages, outgoing tags, the Mastodon client API and the name
-templates (spec 2026-12-10-mastodon-custom-emoji)."""
+"""Custom emoji in profiles, reactions, private messages, outgoing tags, the Mastodon client API and the name templates.
+"""
 from datetime import timedelta
 
 import httpx
@@ -53,8 +53,6 @@ def _learned(instance):
     return {(e.token, e.url) for e in Emoji.query.filter_by(instance_id=instance.id)}
 
 
-# --- profiles -----------------------------------------------------------------------------------------------------
-
 def _person(name='catperson', **fields):
     return peer_actor_json('Person', name=name, server=PEER,
                            fields={'inbox': f'https://{PEER}/users/{name}/inbox', 'name': 'Cat :blobcat:',
@@ -100,8 +98,6 @@ def test_a_refreshed_bio_is_drawn_with_its_emoji(scene, http_mock, fields):
     db.session.refresh(user)
     assert BLOB in user.about_html
 
-
-# --- reactions ----------------------------------------------------------------------------------------------------
 
 def test_an_emoji_react_learns_its_image_and_the_reaction_shows_it(app, scene, monkeypatch):
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *a, **k: None)
@@ -165,8 +161,6 @@ def test_a_reaction_shows_the_reactors_instances_image_then_ours(scene, on_reply
                      ('\U0001F44D', '', 1)}
 
 
-# --- private messages ---------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('fields', [{'content': '<p>hi :blobcat:</p>'},
                                     {'content': '<p>x</p>', 'source': {'content': 'hi :blobcat:'}}])
 @pytest.mark.parametrize('existing', [False, True])
@@ -184,8 +178,6 @@ def test_a_private_message_is_drawn_with_the_senders_emoji(app, scene, monkeypat
     assert BLOB in db.session.query(ChatMessage).one().body_html
 
 
-# --- outgoing -----------------------------------------------------------------------------------------------------
-
 def test_our_post_sends_one_tag_a_token_ours_first_in_any_case(scene):
     local = make_user(None, 'localauthor', local=True)
     post = make_post(scene['community'], local, ap_id=None)
@@ -200,8 +192,6 @@ def test_our_post_sends_one_tag_a_token_ours_first_in_any_case(scene):
     reply.body = 'hi :BLOBCAT:'
     assert [t['name'] for t in reply.tags_for_activitypub() if t['type'] == 'Emoji'] == [':blobcat:']
 
-
-# --- Mastodon client API ------------------------------------------------------------------------------------------
 
 def test_a_remote_status_gives_its_emoji_as_text_and_entities(app, scene):
     db.session.add_all([Emoji(instance_id=scene['peer'].id, token=':BlobCat:', url=BLOB),
@@ -242,8 +232,6 @@ def test_a_remote_accounts_emojis_are_its_instances(app, scene):
         assert custom_emojis([None, ''], author) == []
 
 
-# --- templates ----------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('source', [
     '{% from "_macros.html" import render_username %}{{ render_username(user) }}',
     '{% from "themes/dillo/_macros.html" import render_username %}{{ render_username(user) }}',
@@ -257,8 +245,6 @@ def test_the_author_line_draws_a_remote_persons_emoji(app, scene, source):
         html = render_template_string(source, user=author)
     assert '&lt;b&gt;Cat&lt;/b&gt; <img class="custom-emoji" alt=":blobcat:"' in html
 
-
-# --- relayed reactions: learned from the reactor's own server ------------------------------------------------------
 
 REACTION_ID = f'https://{PEER}/activities/like/1'
 RELAY = 'https://relay.example/c/cats'
@@ -293,8 +279,9 @@ def no_announce(monkeypatch):
 
 def test_a_relayed_reaction_with_an_unknown_emoji_is_learned_from_the_reactors_own_server(app, scene, http_mock,
                                                                                           no_announce):
-    """A community relays its members' votes in Announces, so without this a remote reactor's custom emoji was only
-    ever drawn as text. The relay's copy still teaches nothing: the image comes from the reactor's server's copy."""
+    """A community relays its members' votes in Announces. The relay's copy teaches nothing, so the image comes from the
+    copy on the reactor's own server.
+    """
     voter = _relayed_voter(scene)
     route = http_mock.get(REACTION_ID).mock(return_value=httpx.Response(200, json=_origin_copy(voter)))
     _relay(scene, voter)
@@ -388,9 +375,9 @@ def test_the_default_https_port_may_be_spelled_out(app, scene, http_mock, no_ann
     assert _learned(scene['peer']) == {(':blobcat:', BLOB)}
 
 
-# --- relayed reactions: an origin that failed is backed off, per instance ------------------------------------------
-
 class _Clock:
+    """Stands in for the `time` module, so a test can move past a backoff."""
+
     def __init__(self):
         self.now = 1_000_000.0
 

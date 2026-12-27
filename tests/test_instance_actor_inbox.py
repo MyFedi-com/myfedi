@@ -1,4 +1,5 @@
-"""Interop D24: /actor advertises /actor/inbox; a peer that ignores sharedInbox delivers there."""
+"""/actor advertises /actor/inbox, where a peer that ignores `sharedInbox` delivers. It is handled as the shared inbox.
+"""
 import pytest
 
 from app.activitypub import routes

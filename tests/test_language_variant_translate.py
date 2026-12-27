@@ -1,4 +1,4 @@
-"""C3: the translate buttons and routes act on the language variant the viewer sees."""
+"""The translate buttons and their routes act on the language variant the viewer sees."""
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +18,9 @@ FR_REPLY = {'title': None, 'body_html': '<p>bonjour</p>', 'cw': None}
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A signed-in viewer, and an English post with one English comment, each with a French variant. Returned as
+    `locals()`.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the post page's reply form needs csrf_token
     local = make_instance(app.config['SERVER_NAME'], software='piefed')
     cache.clear()
@@ -50,6 +53,7 @@ def logged_in_client(app, user):
 
 @pytest.fixture
 def client(app, world, monkeypatch):
+    """The viewer's client, with a translation server configured and a valid CSRF token on every request."""
     monkeypatch.setitem(app.config, 'TRANSLATE_ENDPOINT', 'http://lt.test')
     client = logged_in_client(app, world['viewer'])
     with app.test_request_context():
@@ -107,6 +111,7 @@ def test_an_item_without_a_language_translates_from_auto(world, client):
 
 
 def speaks(user, code):
+    """Set the language `user` reads, which decides whether a translate button is offered."""
     user.language_id = Language.query.filter_by(code=code).first().id
     db.session.commit()
 
@@ -166,8 +171,9 @@ def test_reply_translation_is_sanitised(world, client):
 
 
 def test_teaser_translate_also_translates_the_shown_preview(world, client):
-    """The teaser shows the body's first paragraph under the title; translating only the title left it untranslated.
-    The preview comes back as an out-of-band swap into the teaser's preview element."""
+    """The teaser shows the body's first paragraph under the title, so both are translated. The preview comes back as
+    an out-of-band swap into the teaser's preview element.
+    """
     with patch('app.post.routes.libretranslate_string', side_effect=lambda text, source, target: f'[{target}]{text}') as lt:
         html = client.post(f"/post_teaser/{world['post'].id}/translate").get_data(as_text=True)
     assert '<p>hello</p>' in [call.args[0] for call in lt.call_args_list]

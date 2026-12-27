@@ -1,9 +1,10 @@
-"""v1.9.3's Blocklist actors in the inbox (app/activitypub/routes.py, process_inbox_request) and in actor lookup
-(app/activitypub/actor.py).
+"""v1.9.3's Blocklist actors in the inbox (app/activitypub/routes.py), in actor lookup (app/activitypub/actor_lookup.py)
+and in actor refresh (app/activitypub/actor.py).
 
-A remote account Follows one of our blocklists to subscribe its instance to the list's changes, and Undoes the Follow
-to stop; a remote blocklist Accepts or Rejects our users' Follows, Announces Add/Remove when its accounts change, and
-its owner Deletes it."""
+A remote account Follows one of our blocklists to subscribe its instance to the changes, and Undoes the Follow to stop.
+A remote blocklist Accepts or Rejects our members' Follows and Announces an Add or Remove when its accounts change, and
+its owner Deletes it.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +26,9 @@ PEER = 'peer.example'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`mylist`, one of our lists, and `theirs`, a peer's list owned by `rem`. `bob` is a local member, and `sends`
+    records what is sent.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     make_site()
     local = make_instance('test.piefed.local', software='piefed')
@@ -70,6 +74,7 @@ def last_log():
 
 
 def logged(result, message=None):
+    """Assert the result and message of the last inbox log entry."""
     log = last_log()
     assert log is not None
     assert (log.result, log.exception_message) == (result, message), (log.result, log.exception_message)
@@ -78,8 +83,6 @@ def logged(result, message=None):
 def blocks_of(user) -> set:
     return {b.blocked_id for b in UserBlock.query.filter_by(blocker_id=user.id)}
 
-
-# ----- Follow / Undo of our blocklist -----
 
 def test_a_remote_follow_subscribes_and_is_accepted(world):
     activity = inbox_activity(world.rem, activity_type='Follow', object_uri=world.mylist.ap_profile_id)
@@ -133,8 +136,7 @@ def test_an_undo_follow_from_a_non_member_changes_nothing(world):
 
 
 def test_an_owners_membership_survives_an_undo_follow(world):
-    """The owner's BlocklistMember row is never taken away by an Undo (here the list is a remote one we hold a copy
-    of, and its remote owner is the one undoing)."""
+    """The list here is our copy of a remote one, and its remote owner is the one undoing."""
     db.session.add(BlocklistMember(user_id=world.rem.id, blocklist_id=world.theirs.id, is_owner=True))
     db.session.commit()
     dispatch(undo_follow(world.rem, world.theirs.ap_profile_id))
@@ -143,9 +145,8 @@ def test_an_owners_membership_survives_an_undo_follow(world):
     assert stored(world.theirs).subscriptions_count == 1
 
 
-# ----- Accept / Reject from a remote blocklist -----
-
 def our_follow(world, user):
+    """`user`'s pending Follow of the peer's list, its blocks applied. Returns the Follow activity."""
     join_request = BlocklistJoinRequest(user_id=user.id, blocklist_id=world.theirs.id)
     db.session.add_all([join_request, BlocklistMember(user_id=user.id, blocklist_id=world.theirs.id)])
     db.session.add(BlocklistItem(blocklist_id=world.theirs.id, user_id=world.troll.id))
@@ -186,13 +187,12 @@ def test_a_reject_of_a_pending_follow_with_no_membership(world):
     assert stored(world.theirs).subscriptions_count == 1
 
 
-# ----- Announce(Add/Remove) from a remote blocklist -----
-
 def announce(world, inner, **outer):
     return inbox_activity(world.theirs, activity_type='Announce', object_uri=None, object=inner, **outer)
 
 
 def change(world, kind='Add', account=None, **fields):
+    """An Add or Remove of one account by the peer's list, with `fields` changed."""
     inner = {'type': kind, 'id': f'https://{PEER}/activities/{kind.lower()}/1', 'actor': world.theirs.ap_profile_id,
              'object': {'type': 'Person', 'id': (account or world.spammer).ap_profile_id},
              'target': {'type': 'Collection', 'id': world.theirs.ap_following_url}}
@@ -246,8 +246,6 @@ def test_a_list_without_a_following_url_takes_no_change(world):
     logged('failure', 'Blocklist Add/Remove has wrong target')
 
 
-# ----- Delete of a remote blocklist -----
-
 def delete(world, actor, object_id, object_type='Blocklist'):
     return inbox_activity(actor, activity_type='Delete', object_uri=None,
                           object={'type': object_type, 'id': object_id})
@@ -279,8 +277,6 @@ def test_a_delete_from_anyone_but_the_owner_is_refused(world, who):
     db.session.expire_all()
     assert db.session.get(Blocklist, target.id) is not None
 
-
-# ----- actor lookup -----
 
 def test_a_local_blocklist_is_found_by_its_url(app, world):
     with app.test_request_context():

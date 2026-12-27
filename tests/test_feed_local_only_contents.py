@@ -1,9 +1,10 @@
-"""A feed shows, announces and accepts only the communities its viewer may see (plan F4, task 8; spec goal 9).
+"""A feed shows, announces and accepts only the communities its viewer may see.
 
 A clearnet feed may hold an onion community. Off the onion the shared local-only rule (`app.local_only.hidden_here`)
 hides that community, its posts and the posts an onion account wrote elsewhere, for every viewer: on the feed page, in
-its RSS, in the API's `feed_view` and post list, and in the community pickers. Adding such a community is refused as
-a missing one is, and no Add or Remove for a local-only community is sent to another server."""
+its RSS, in the API's `feed_view` and post list, and in the community pickers. Adding such a community is refused as a
+missing one is, and no Add or Remove for a local-only community is sent to another server.
+"""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -36,13 +37,14 @@ NOBODY = 2 ** 30
 
 @pytest.fixture(autouse=True)
 def public_site(site):
-    """Site.private_instance defaults true, which sends an anonymous reader of a feed page to the login page."""
+    """Opened, as a private instance sends an anonymous reader of a feed page to the login page."""
     site.private_instance = False
     db.session.commit()
     return site
 
 
 class World:
+    """The rows the `world` fixture makes, as attributes."""
     pass
 
 
@@ -72,8 +74,6 @@ def world(app, three_domains):
 def page(app, user, path, host=FIRST):
     return signed_get(app, user, path, host).get_data(as_text=True)
 
-
-# --- the feed page -----------------------------------------------------------------------------------------------
 
 def test_a_clearnet_feed_hides_its_onion_community_off_the_onion(app, world):
     html = page(app, world.first_account, '/f/mixed', FIRST)
@@ -107,8 +107,6 @@ def test_the_submit_picker_lists_no_hidden_community(app, world):
     assert 'firstgroup' in html and 'oniongroup' not in html
 
 
-# --- RSS and the API -----------------------------------------------------------------------------------------------
-
 def test_rss_omits_hidden_communities_and_posts(app, world):
     rss = get(app, '/f/mixed.rss', host=FIRST)
     assert rss.status_code == 200
@@ -135,8 +133,6 @@ def test_the_api_post_list_omits_hidden_communities_and_posts(app, world, endpoi
         titles = {p['post']['title'] for p in function(None, {'feed_id': world.feed.id, 'sort': 'New'}, world.first_account.id)['posts']}
     assert titles == {'first post'}
 
-
-# --- adding a community -------------------------------------------------------------------------------------------
 
 def add(app, user, host, feed, community_id):
     return Visitor(app, user, host).post('/feed/add_community',
@@ -179,8 +175,6 @@ def test_an_edit_off_the_onion_removes_a_community_it_could_see_and_keeps_one_it
     assert kept == {world.onion_group.id}
 
 
-# --- announcing -----------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('action', ['Add', 'Remove'])
 @pytest.mark.parametrize('group, expected', [('onion_group', 0), ('first_group', 1)])
 def test_an_onion_community_in_a_clearnet_feed_is_never_announced(app, world, three_domains_peer, monkeypatch, action, group,
@@ -196,8 +190,6 @@ def test_an_onion_community_in_a_clearnet_feed_is_never_announced(app, world, th
 
     assert len(sends) == expected   # the primary-domain community is announced, so the silence above is the rule's
 
-
-# --- membership: a feed never joins a member to a community outside the member's domain -----------------------------
 
 @pytest.fixture
 def subscribed(monkeypatch):
@@ -266,8 +258,6 @@ def test_copying_a_clearnet_feed_leaves_out_and_does_not_join_its_onion_communit
     assert subscribed() == {actor_handle(world.first_group)}
 
 
-# --- counts --------------------------------------------------------------------------------------------------------------
-
 def test_a_feeds_community_count_off_the_onion_leaves_out_hidden_communities(app, world):
     world.feed.num_communities = 2
     db.session.commit()
@@ -279,8 +269,6 @@ def test_a_feeds_community_count_off_the_onion_leaves_out_hidden_communities(app
         login_user(world.onion_account)
         assert shown_community_count(world.feed) == 2
 
-
-# --- parity -----------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('where, signed_in', [(FIRST, True), (FIRST, False), (SHOP, True), (ONION, True), (ONION, False)])
 def test_the_row_and_query_forms_agree_on_a_mixed_set_of_communities(app, world, where, signed_in):

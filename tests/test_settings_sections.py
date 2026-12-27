@@ -1,11 +1,5 @@
-"""The settings page grouped by what each setting is about (usability M12).
-
-The form had 35 fields under five headings that mixed things up: "Visibility" held who sees you and also
-hide_read_posts, which is what you see, and the filters page used "Visibility" for what you see. Now the settings page
-has five sections with in-page links (Privacy: who sees you; Feed and content: what you see, linking to Blocks &
-Filters; Appearance; Email; Time limits), the filters page heads its section "Hide from your feed", and the profile
-page folds its four extra field pairs behind "Add a profile field" until one is filled in. No field was added, removed
-or renamed.
+"""The settings page in five sections by what each setting is about, with links to each; the filters page's "Hide from
+your feed" heading; and the profile page's extra fields, folded until one is filled in.
 """
 import re
 from pathlib import Path
@@ -38,6 +32,7 @@ SECTIONS = {
 
 @pytest.fixture
 def member(app, db_session, monkeypatch):
+    """(client, user): signed in, and not user 1, who is an admin."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the pages render form.csrf_token
     db.session.get(Site, 1).private_instance = False
     db.session.commit()
@@ -53,6 +48,7 @@ def member(app, db_session, monkeypatch):
 
 
 def _sections(html):
+    """{section id: the names of the fields in it}."""
     found = {}
     for key, body in re.findall(r'<section id="([a-z]+)" aria-labelledby="\1-heading">(.*?)</section>', html, re.S):
         # a field by its inputs' names, or by its id: read_languages has no inputs while no language is stored
@@ -68,10 +64,8 @@ def test_every_field_of_the_form_is_in_exactly_one_section(app, member):
     assert sections == SECTIONS
     with app.test_request_context():
         fields = {field.name for field in SettingsForm(meta={'csrf': False})} - {'submit'}
-    # in the form class but never drawn on this page, before the regrouping either: Blocks & Filters has its own
-    # 'ui' is drawn only where the modern UI is offered, in Appearance (tests/test_modern_ui.py); 'profiles_layout'
-    # only on the modern settings page (modern UI P4: profile layouts are the modern profile's), as is
-    # 'reading_style' (calm reading §8: its Calm style changes only the modern UI)
+    # Fields of the form this page does not draw: some are on Blocks & Filters, 'ui' is drawn only where the modern UI
+    # is offered, and 'profiles_layout' and 'reading_style' only on the modern settings page
     never_shown = {'nsfw', 'nsfl', 'ignore_bots', 'reply_collapse_threshold', 'reply_hide_threshold', 'ui',
                    'profiles_layout', 'reading_style'}
     assert set().union(*SECTIONS.values()) == fields - never_shown
@@ -137,8 +131,8 @@ def test_a_filled_field_keeps_them_open(member):
 
 
 def test_a_find_a_setting_box_the_script_shows(member):
-    """settings_search.js narrows the page as one types. The box is drawn hidden, has no name, so nothing extra is
-    sent with the form, and its status line is read out."""
+    """settings_search.js narrows the page as one types. The box starts hidden because it needs the script, and has no
+    name, so nothing extra is sent with the form."""
     html = member[0].get('/user/settings').get_data(as_text=True)
     box = re.search(r'<div class="mb-3 settings_search" hidden>(.*?)</div>', html, re.S).group(1)
     assert '<label class="form-label" for="settings-search">Find a setting</label>' in box

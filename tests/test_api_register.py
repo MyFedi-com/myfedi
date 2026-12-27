@@ -1,7 +1,8 @@
-"""POST /api/alpha/user/register and GET /api/alpha/user/get_captcha: app-based registration.
+"""POST /api/alpha/user/register and GET /api/alpha/user/get_captcha: registration from an app.
 
-The web form's rules over a JSON body (app.auth.util.register_from_api). Rulings 2026-10-31: the captcha is Lemmy's
-get_captcha; registering is agreeing to the terms; the onion refuses; a jwt comes back when the account is usable now.
+The web form's rules over a JSON body (app.auth.util.register_from_api). The captcha has the shape of Lemmy's
+get_captcha, registering counts as agreeing to the terms, the onion refuses, and a jwt comes back only when the account
+is usable now.
 """
 from unittest.mock import patch
 
@@ -65,10 +66,6 @@ def _refused(response, message):
     assert User.query.filter_by(user_name='appuser').first() is None
 
 
-# --------------------------------------------------------------------------
-# A usable account, and what the response says
-# --------------------------------------------------------------------------
-
 def test_an_open_signup_returns_a_jwt_for_the_new_account(app, api):
     response = _post(api)
     assert response.status_code == 200
@@ -83,7 +80,7 @@ def test_an_open_signup_returns_a_jwt_for_the_new_account(app, api):
 
 
 def test_a_tos_url_does_not_block_an_app_signup(app, api):
-    """Registering is agreeing (ruling): the request has no terms field."""
+    """Registering is agreeing: the request has no terms field."""
     _site(tos='https://example.com/terms')
     assert _post(api).status_code == 200
 
@@ -130,10 +127,6 @@ def test_a_banned_address_gets_an_account_but_no_jwt(app, api):
     assert User.query.filter_by(user_name='appuser').one().banned is True
 
 
-# --------------------------------------------------------------------------
-# Closed doors
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('mode, question', [('Closed', ''), ('RequireApplication', '')])
 def test_a_closed_site_refuses(app, api, mode, question):
     _site(mode, question)
@@ -146,6 +139,7 @@ def test_the_onion_refuses(app, api):
 
 
 def _shop(registration_mode):
+    """Another domain of this instance, shop.example, with its own registration mode."""
     row = SiteDomain(domain='shop.example', is_primary=False, registration_mode=registration_mode)
     db.session.add(row)
     db.session.commit()
@@ -166,10 +160,6 @@ def test_the_alpha_api_switch_still_applies(app, api, monkeypatch):
     assert response.status_code == 400
     assert User.query.filter_by(user_name='appuser').first() is None
 
-
-# --------------------------------------------------------------------------
-# The web form's validation, field by field
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('overrides, message', [
     ({'password_verify': 'something-else'}, 'password2: Field must be equal to password.'),
@@ -220,10 +210,6 @@ def test_the_name_is_normalised_as_the_web_form_does(app, api):
     normalised.assert_called_once_with('appuser')
 
 
-# --------------------------------------------------------------------------
-# Captcha (ruling: Lemmy's get_captcha)
-# --------------------------------------------------------------------------
-
 def test_get_captcha_is_null_when_none_is_asked(app, api):
     response = api['client'].get('/api/alpha/user/get_captcha')
     assert response.status_code == 200 and response.get_json() == {'ok': None}
@@ -245,6 +231,7 @@ def test_get_captcha_returns_lemmys_shape(app, api):
 
 
 def _solved_captcha(api):
+    """A fresh captcha's uuid and its answer, read from the store."""
     uuid = api['client'].get('/api/alpha/user/get_captcha').get_json()['ok']['uuid']
     code = captcha_store().get('captcha_' + uuid)
     return uuid, code.decode() if isinstance(code, bytes) else code
@@ -265,12 +252,9 @@ def test_a_solved_captcha_registers_once(app, api):
     assert second.get_json()['message'] == 'captcha_incorrect'
 
 
-# --------------------------------------------------------------------------
-# Referral-code mode
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def referrer(api):
+    """Referral-code mode, and an admin who has a code to give."""
     _site(REFERRAL_MODE, 'Enter your referral code')
     admin = make_user(api['local'], 'adminuser', local=True)
     role = Role.query.filter_by(name='Admin').first() or Role(name='Admin', built_in=True)
@@ -296,7 +280,7 @@ def test_a_valid_code_registers_a_referred_usable_account(app, api, referrer):
 
 
 def test_a_code_opens_its_referrers_staff_only_domain(app, api, referrer):
-    shop = _shop('ReferralCode')   # opened by a code (RC11)
+    shop = _shop('ReferralCode')  # opened by a code
     referrer.site_domain_id = shop.id
     generate_code(referrer)
     db.session.commit()
@@ -307,7 +291,7 @@ def test_a_code_opens_its_referrers_staff_only_domain(app, api, referrer):
 
 
 def test_a_closed_domain_that_refuses_codes_refuses_a_valid_one(app, api, referrer):
-    """RC11a: with the domain's referral_codes off, its own member's code does not open it."""
+    """With the domain's `referral_codes` off, its own member's code does not open it."""
     shop = _shop('Closed')
     shop.referral_codes = False
     referrer.site_domain_id = shop.id

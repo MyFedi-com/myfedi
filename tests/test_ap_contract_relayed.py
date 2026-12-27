@@ -1,14 +1,12 @@
-"""What our community relays: a member on another server posts, comments, votes and deletes in one of our communities,
-and the community Announces each activity to the servers that follow it (`announce_activity_to_followers`), one
-Announce for every kind of server (spec 2026-12-11-federation-interop-contracts-design.md §5).
+"""What our community relays: a member on another server acts in one of our communities, and the community Announces
+each activity to the servers that follow it (`announce_activity_to_followers`), the same Announce to every kind of
+server.
 
-Lemmy 0.19.22's own samples (tests/fixtures/ap_documents/lemmy-0.19.22, read as test_ap_contract_lemmy_received reads
-them) arrive at our community as a Lemmy member sends them, and every relayed delivery is checked by the follower's
-inbox rules: Lemmy's (`lemmy_inbox`), Mbin's (`mbin_inbox`) and Mastodon's (`mastodon_inbox`, which fetches the
-activity an Announce names from the Lemmy server that sent it, as Lemmy serves it). PeerTube cannot follow an ordinary
-community (test_ap_contract_peertube_sent), so it is sent none.
-
-What a follower has no use for is pinned, by its own rules."""
+Lemmy 0.19.22's own samples, read as in test_ap_contract_lemmy_received, arrive as a Lemmy member sends them, and so do
+activities recorded from Mastodon and Mbin. Each relayed delivery is checked by the follower's inbox rules. PeerTube
+cannot follow an ordinary community (test_ap_contract_peertube_sent), so it is sent none. What a follower has no use for
+is listed, by its own rules.
+"""
 import pytest
 import respx
 
@@ -91,13 +89,12 @@ def mastodon_follower(origins: dict) -> Mastodon:
 
 
 FETCHED_ONLY = ('Mastodon takes only a status, a Create or an Announce there',)
-# (the relayed activity's type, its object's type) -> what Mastodon does not take of it: it fetches the activity the
-# Announce names and takes only a status, a Create or an Announce there (fetch_remote_status_service.rb:28-38). A
-# Lemmy member's edit, vote or deletion reaches a Mastodon server only from the member's own server.
-# (Lemmy names every undone vote a Like)
+# (the relayed activity's type, its object's type) -> what Mastodon does not take of it: it fetches the activity
+# the Announce names and takes only a status, a Create or an Announce there. A Lemmy member's edit, vote or
+# deletion reaches Mastodon only from the member's own server. (Lemmy names every undone vote a Like.)
 MASTODON_NOT_TAKEN = {('Update', 'Page'), ('Like', None), ('Dislike', None), ('Undo', 'Like'),
                       ('Delete', None), ('Undo', 'Delete')}
-# Mbin: no Undo of a Delete (ActivityHandler.php:251-279 routes none), as in test_ap_contract_mbin_sent
+# Mbin routes no Undo of a Delete, as in test_ap_contract_mbin_sent.
 MBIN_NOT_TAKEN = {('Undo', 'Delete'): 'routes no Undo of Delete'}
 
 
@@ -147,7 +144,7 @@ def test_mastodon_takes_a_relayed_post_or_comment_and_nothing_else(world, lemmy,
 
 
 def test_the_relay_skips_the_members_own_server(world, lemmy, sent):
-    """`announce_activity_to_followers`: the server the member is on already has it."""
+    """The member's own server already has the activity."""
     ds9 = Instance.query.filter_by(domain=DS9).one()
     ds9.inbox = f'https://{DS9}/inbox'
     make_community_member(make_user(ds9, 'ds9_follower'), world)
@@ -158,15 +155,14 @@ def test_the_relay_skips_the_members_own_server(world, lemmy, sent):
     assert ALPHA not in relayed_to_ds9 and relayed_to_ds9, relayed_to_ds9   # beta's, from enterprise, go there
 
 
-# --- what a Mastodon member does in our microblogs community, relayed --------------------------------------------
-
 MASTODON_STEPS = ('CreateNoteReply', 'UpdateNoteReply', 'LikePost', 'UndoLikePost', 'DeleteNoteReply')
 
 
 @pytest.fixture
 def microblogs(app, db_session, monkeypatch, redis_double):
-    """bob on Mastodon replies to alice's post in our microblogs community (the harness's recording,
-    test_ap_contract_mastodon_received), which a Lemmy and an Mbin server follow."""
+    """bob on Mastodon replies to alice's post in our microblogs community (the recording of
+    test_ap_contract_mastodon_received), which a Lemmy and an Mbin server follow.
+    """
     replay = mastodon_received.world.__wrapped__(app, db_session, monkeypatch, redis_double)
     w = next(replay)
     for software in ('lemmy', 'mbin'):
@@ -206,8 +202,6 @@ def test_mbin_takes_a_mastodon_members_activity_we_relay(microblogs, sent):
     for body in relayed(sent, 'mbin'):
         assert mbin_inbox(body, lambda url, path: kinds.get(url)) == [], body
 
-
-# --- what an Mbin member does in our community, relayed ------------------------------------------------------------
 
 MBIN_TO_US = [snapshot for snapshot in mbin_received.SNAPSHOTS
               if mbin_received.route(mbin_received.snapshot_name(snapshot)) == 'to us']
@@ -269,7 +263,7 @@ def test_another_mbin_takes_an_mbin_members_activity_we_relay(app, mbin_world, s
 
 
 def test_a_moderators_action_a_relay_forwarded_is_not_relayed_again(monkeypatch):
-    """Relayed content is never re-broadcast (the Create and Update paths): nor is a moderator's action."""
+    """Relayed content is never broadcast again, and that goes for a moderator's action too."""
     announced = []
     monkeypatch.setattr(routes, 'announce_activity_to_followers', lambda *args: announced.append(args))
     token = current_relay_id.set(7)

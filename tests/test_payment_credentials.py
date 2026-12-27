@@ -1,4 +1,4 @@
-"""Provider credentials are encrypted in the database, under a key from the environment (M1, C4)."""
+"""Payment provider credentials are encrypted in the database, under a key from the environment."""
 import pytest
 from cryptography.fernet import Fernet
 from flask import current_app

@@ -1,6 +1,7 @@
-"""A person's notifications and private messages in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §5): PieFed's
-notifications and the messages received, merged newest first and paged by cursor, each entry's view built for the
-person; marking one read marks its row; sending, editing, deleting and reporting a message are alpha's."""
+"""A person's notifications and private messages in Lemmy 1.0's API. PieFed's notifications and the messages received
+are merged into one list, newest first, and paged by cursor. A message is told apart by its negative id, so marking one
+read marks the right row.
+"""
 from datetime import timedelta
 
 import pytest
@@ -16,8 +17,11 @@ PAGED = 'PagedResponse<NotificationView>'
 
 @pytest.fixture
 def inbox(lemmy_v4):
+    """The shared world with three notifications (a reply, a mention, a new post) and one private message, a minute
+    apart.
+    """
     person, other = lemmy_v4['person'], make_user(None, 'lemmyfoursender', local=True)
-    person.created = other.created = utcnow() - timedelta(days=60)   # an account too new may not send a message
+    person.created = other.created = utcnow() - timedelta(days=60)  # an account too new may not send messages
     community = make_community('lemmyfourinbox')
     post = make_post(community, person, ap_id='https://test.piefed.local/post/fourinbox')
     reply = make_post_reply(post, other)
@@ -69,7 +73,7 @@ def test_a_list_pages_by_cursor(inbox):
     assert _kinds(first) == ['private_message', 'subscribed', 'mention'] and first['next_page']
     second = call(inbox, 'get', '/account/notification/list', {'limit': 3, 'page_cursor': first['next_page']}, PAGED)
     assert _kinds(second) == ['reply'] and 'next_page' not in second
-    walked, cursor = [], None   # one at a time: a page ending on a message, and one ending on a notification
+    walked, cursor = [], None  # one at a time, so that a page ends on a message and one on a notification
     for _ in range(5):
         page = call(inbox, 'get', '/account/notification/list', {'limit': 1, **({'page_cursor': cursor} if cursor
                                                                                  else {})}, PAGED)

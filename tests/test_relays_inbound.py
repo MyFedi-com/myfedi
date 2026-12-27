@@ -1,4 +1,6 @@
-"""Relay traffic in the inbox (spec: Recognising a relay delivery; What is kept)."""
+"""Relay traffic in the inbox: activities by a relay's own actor (Accept, Reject, Follow, and the Announce of
+LitePub-style relays), and which of the objects it announces are kept.
+"""
 import contextlib
 import uuid
 
@@ -20,7 +22,7 @@ pytestmark = pytest.mark.usefixtures('site', 'redis_double')
 
 @pytest.fixture(autouse=True)
 def site_key(site):
-    """The instance actor signs here (relays, the discovery sync): Site row 1 needs a key (plan C3)."""
+    """The instance actor signs here, so Site row 1 needs a key."""
     give_site_a_key()
 
 PEM = 'THE-RELAY-KEY'
@@ -55,6 +57,7 @@ def verifier(monkeypatch):
 
 @pytest.fixture
 def logs(monkeypatch):
+    """Record inbound's activity log as (kind, result, message)."""
     calls = []
     monkeypatch.setattr(inbound, 'log_incoming_ap',
                         lambda id, kind, result, saved, message=None, session=None: calls.append((kind, result, message)))
@@ -63,6 +66,7 @@ def logs(monkeypatch):
 
 @pytest.fixture
 def queued(monkeypatch):
+    """Record the announces queued for a worker as (args, queue)."""
     calls = []
     monkeypatch.setattr(inbound.process_relayed_announce, 'apply_async',
                         lambda args=None, queue=None, **kw: calls.append((args, queue)))
@@ -70,6 +74,7 @@ def queued(monkeypatch):
 
 
 def gate(app, activity, key_id=ACTOR + '#main-key'):
+    """Run relay_actor_gate on `activity` as if signed by `key_id`; None means the normal inbox handles it."""
     with app.test_request_context('/inbox', method='POST',
                                   headers={'Signature': f'keyId="{key_id}",algorithm="rsa-sha256",signature="x"'}):
         return inbound.relay_actor_gate(request, activity)
@@ -80,6 +85,7 @@ def activity(kind, obj, actor=ACTOR):
 
 
 class TestAcceptAndReject:
+    """A relay's answer to our Follow settles its pending row."""
 
     @pytest.mark.parametrize('state', [RELAY_PENDING, RELAY_ACCEPTED])
     @pytest.mark.parametrize('as_dict', [True, False])
@@ -130,6 +136,7 @@ class TestAcceptAndReject:
 
 
 class TestAnnounce:
+    """An accepted relay's Announce is queued once for fetching; anything else goes on to the normal inbox."""
 
     def test_an_announce_from_an_accepted_relay_is_queued(self, app, verifier, queued, monkeypatch):
         monkeypatch.setitem(app.config, 'DEBUG', False)
@@ -190,6 +197,7 @@ INSTANCE_ACTOR = 'https://test.piefed.local/actor'
 
 @pytest.fixture
 def accepts(monkeypatch):
+    """Record the Accepts queued in answer to a relay's Follow as (args, queue)."""
     calls = []
     monkeypatch.setattr(inbound.send_relay_follow_accept, 'apply_async',
                         lambda args=None, queue=None, **kw: calls.append((args, queue)))
@@ -259,6 +267,7 @@ class TestFollowBack:
 
 
 class TestNotARelayActor:
+    """The gate ignores actors that are not relays we subscribed to."""
 
     def test_an_actor_that_is_not_a_relay_is_left_alone(self, app, verifier):
         make_relay()
@@ -269,6 +278,7 @@ class TestNotARelayActor:
 
 
 class TestSignature:
+    """The stored key is checked first, and refetched at most once every five minutes when it does not match."""
 
     def test_a_bad_signature_refetches_the_key_once_and_a_good_retry_is_handled(self, app, verifier, monkeypatch):
         relay = make_relay(public_key='STALE')
@@ -334,6 +344,7 @@ class TestSignature:
 
 
 class TestThroughTheInbox:
+    """The same rules through POST /inbox with real signatures."""
 
     def test_a_really_signed_accept_is_handled_and_no_user_is_made(self, app, monkeypatch):
         monkeypatch.setitem(app.config, 'DEBUG', True)  # lets the test sign for a .local host
@@ -395,6 +406,7 @@ def note(uri=NOTE_URI, **fields):
 
 @pytest.fixture
 def fetch(monkeypatch):
+    """Stub the fetch of a relayed object: set `fetch.result` to the document, read `fetch.calls` for the URIs."""
     calls = []
 
     def fake(uri, retry_delay=3):
@@ -409,6 +421,7 @@ def fetch(monkeypatch):
 
 @pytest.fixture
 def logged(monkeypatch):
+    """Record inbound's activity log as (kind, result, message)."""
     calls = []
     monkeypatch.setattr(inbound, 'log_incoming_ap',
                         lambda id, kind, result, saved, message=None, session=None: calls.append((kind, result, message)))
@@ -428,6 +441,7 @@ def alice():
 
 
 class TestProcessRelayedAnnounce:
+    """The task that fetches an announced object and stores it, or drops it."""
 
     def test_a_top_level_note_becomes_a_microblog_post_recording_its_relay(self, app, fetch, logged, alice):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -588,6 +602,7 @@ def _banned_from_community(post, author, community):
 
 
 class TestRelayedRepliesAreRefusedWhereTheNormalPathRefuses:
+    """Each thread, community or author state that refuses a direct reply refuses a relayed one."""
 
     @pytest.mark.parametrize('breakage', [
         _delete_post, _lock_post, _archive_post, _private_community, _local_only_community, _banned_community,
@@ -628,6 +643,7 @@ class TestRelayedRepliesAreRefusedWhereTheNormalPathRefuses:
 
 
 class TestReplyTargetOpen:
+    """_reply_target_open: whether a post or reply still takes relayed replies."""
 
     def test_an_ordinary_post_and_reply_are_open(self, app, alice):
         post = make_post(make_community(), alice, 'https://other.example/notes/parent')
@@ -660,6 +676,7 @@ class TestReplyTargetOpen:
 
 
 class TestRelayedObjectAllowed:
+    """relayed_object_allowed: only top-level objects, known communities and replies to stored content."""
 
     def test_a_top_level_object_with_no_audience_is_allowed(self, app):
         assert inbound.relayed_object_allowed({'id': NOTE_URI}) == (True, '')
@@ -706,6 +723,7 @@ class TestRelayedObjectAllowed:
 
 
 class TestRelayedActivityAllowed:
+    """relayed_activity_allowed: which activity types are taken from a relay."""
 
     def test_a_boost_is_refused(self, app):
         assert inbound.relayed_activity_allowed({'type': 'Announce'}) == (False, 'relayed boost')

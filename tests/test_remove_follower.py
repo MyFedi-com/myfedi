@@ -1,6 +1,7 @@
-"""Ruling R3 (2026-11-30): a follower removed. Mastodon's POST /api/v1/accounts/:id/remove_from_followers and the web
-profile's followers tab both run app.shared.user.remove_follower: the follow's row goes with its counts, a remote
-follower's server gets a Reject of its Follow (as a refused request's does), and the answer is the Relationship."""
+"""Removing a follower. Mastodon's POST /api/v1/accounts/:id/remove_from_followers and the web profile's followers tab
+both run app.shared.user.remove_follower: the follow's row goes with its counts, a remote follower's server gets a
+Reject of its Follow, and the API answers with the Relationship.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +16,7 @@ from tests.v193_helpers import csrf, logged_in
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A local member with an app token that may write follows."""
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'removerme', local=True, with_keys=True)
     db.session.commit()
@@ -106,8 +108,6 @@ def test_it_needs_the_follows_write_scope(world):
     follower = _remote_follower(world['me'], 'scopedfollower')
     assert _remove(world, follower.id, {'Authorization': f'Bearer {reader}'}).status_code == 403
 
-
-# the web --------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
 def web(app, site, api_baseline):

@@ -1,15 +1,8 @@
-"""FINDING 1: retrieve_mods_and_backfill (app/community/util.py) builds backfilled
-post replies via new_reply() directly, never going through create_post_reply,
-so the followers/direct refusal that create_post_reply enforces was absent from
-this path entirely. reply_data fetched from an arbitrary remote host's `replies`
-collection landed in the database -- and was rendered to everyone -- regardless
-of its addressing.
+"""A followers-only or direct reply found while backfilling a remote community must not be stored, since it would be
+shown to everyone. The backfill makes replies without going through `create_post_reply`, so it needs that refusal
+itself.
 
-This test drives the real celery-task function (not a reimplementation of its
-loop), mocking only network I/O (remote_object_to_json), actor resolution
-(find_actor_or_create), and post creation (create_post, replaced with a
-pre-made local Post row) so the reply-backfill loop runs unmodified against a
-realistic Mastodon-shaped `replies` OrderedCollection.
+The real task runs. The network, actor lookup and post creation are replaced.
 """
 from app import db
 from tests.factories import make_community, make_instance, make_post, make_site, make_user
@@ -63,8 +56,7 @@ def test_followers_only_backfilled_reply_is_refused(db_session, monkeypatch):
                 'attributedTo': author.ap_profile_id,
                 'content': '<p>a followers-only reply</p>',
                 'inReplyTo': post.ap_id,
-                # Mastodon followers-only addressing: exactly one 'to', the actor's
-                # /followers collection, no Public anywhere.
+                # Mastodon's followers-only addressing: one `to`, the author's /followers collection, and no Public.
                 'to': ['https://remote.example/users/alice/followers'],
             }
         ],

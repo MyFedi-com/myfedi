@@ -66,7 +66,7 @@ def test_no_annual_report_is_made(world):
 
 
 def test_the_announcement_takes_no_reaction(world):
-    assert _call(world, 'put', '/api/v1/announcements/1/reactions/%F0%9F%91%8D').status_code == 404   # no banner
+    assert _call(world, 'put', '/api/v1/announcements/1/reactions/%F0%9F%91%8D').status_code == 404
     set_setting('announcement_html', '<p>Maintenance tonight</p>')
     for method in ('put', 'delete'):
         assert _call(world, method, '/api/v1/announcements/1/reactions/thumbsup').status_code == 422

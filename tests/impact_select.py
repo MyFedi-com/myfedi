@@ -80,8 +80,6 @@ def git(*args, **options):
     return done.stdout.decode(errors='replace')
 
 
-# --- what a file says -------------------------------------------------------------------------------------------------
-
 def mentions(*nodes):
     """The names some code uses: variables, attributes, keyword arguments, imports, the file names of templates, and the
     names within strings that are a (dotted) name, such as a patch target, or look like SQL."""
@@ -217,7 +215,7 @@ class Repository:
 
     def __init__(self, cache=None):
         self.cache = Path(cache) if cache else None
-        # another Python may parse, or this file outline, differently
+        # Another Python may parse, or another version of this file outline, differently.
         self.version = [sys.version, hashlib.sha256(Path(__file__).read_bytes()).hexdigest()]
         self.outlines, self.used, self.parsed = {}, set(), 0
         self.reader = None
@@ -298,8 +296,6 @@ def write(path, data):
     os.replace(name, path)
 
 
-# --- the map ----------------------------------------------------------------------------------------------------------
-
 def around(name):
     """The outermost function of a code object's qualified name; a lambda or comprehension belongs to it too."""
     return name.split('.<', 1)[0]
@@ -354,13 +350,14 @@ def merge(directory):
     return merged, passed, failed
 
 
-# --- the choice -------------------------------------------------------------------------------------------------------
-
 class Everything(Exception):
     """The whole suite, and why."""
 
 
 class Selection:
+    """The modules a change from tree `base` to tree `head` affects, each with the reasons (`why`). `run` it once; the
+    other methods are its steps, and any of them may raise Everything."""
+
     def __init__(self, repository, the_map, base, head):
         self.repository, self.map, self.base, self.head = repository, the_map, base, head
         self.why = defaultdict(set)   # reason -> modules
@@ -602,8 +599,6 @@ class Uses:
         return [*self.imports.get((module, name), ()), *((path, name) for path, _ in self.imports.get((module, '*'), ()))]
 
 
-# --- the command ------------------------------------------------------------------------------------------------------
-
 def store():
     return Path(git('rev-parse', '--path-format=absolute', '--git-common-dir').strip()) / 'test-impact'
 
@@ -709,6 +704,7 @@ def read_map():
 
 
 def load_map(now=None):
+    """The map, without the modules whose tree is gone. Raises Everything when there is none, or its baseline is old."""
     data = read_map()
     days = ((time.time() if now is None else now) - data['baseline']['time']) / 86400
     if days > BASELINE_DAYS:

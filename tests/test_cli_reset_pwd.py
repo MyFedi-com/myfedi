@@ -1,8 +1,4 @@
-"""`flask reset-pwd`: sets a local account's password, hidden and confirmed.
-
-Before: it read the password with input(), so it was echoed to the terminal, printed "Password is too short" and then
-set the short password anyway, and it could only reset user ID 1.
-"""
+"""`flask reset-pwd`: sets a local account's password, typed hidden and confirmed. Without --user it is user 1's."""
 import pytest
 
 from app import cli, db
@@ -12,12 +8,13 @@ from tests.factories import make_instance, make_user
 
 @pytest.fixture
 def commands(app, db_session):
-    cli.register(app)   # pyfedi.py registers the commands; the test app has none
+    cli.register(app)  # pyfedi.py registers the commands; the test app has none
     return app.test_cli_runner()
 
 
 @pytest.fixture
 def accounts(db_session):
+    """User 1, another local account and a remote one."""
     local = make_instance('test.piefed.local', software='piefed')
     remote = make_instance('remote.example', software='lemmy')
     first = make_user(local, 'firstadmin', local=True)
@@ -31,6 +28,7 @@ def accounts(db_session):
 
 
 def _checks(user_id, password):
+    """Whether `password` is now the stored password of `user_id`."""
     db.session.expire_all()
     return db.session.get(User, user_id).check_password(password)
 

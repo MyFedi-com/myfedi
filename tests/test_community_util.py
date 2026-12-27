@@ -1,27 +1,8 @@
-"""The helpers behind a community: tags, deletions, and federating them.
+"""The helpers behind a community in app/community/util.py, and the tag, flair and poll parsers in
+app/shared/post_fields.py: tags, deleting posts and replies and federating it, account lookups, the hashtag cloud,
+themes, and the WebFinger walk of `search_for_community`.
 
-Sub-project 94 -- `app/community/util.py`, everything except the two image
-functions and the backfill body, which are their own slices. The handle
-lookup was sub-project 87 (`tests/test_community_search.py`) and the backfill
-its slice B (`tests/test_community_backfill.py`).
-
-Three defects, measured first:
-
-* `tags_from_string` and `tags_from_string_old` read `tag[0]` on every
-  comma-separated piece. `news,` -- one trailing comma, the most natural typo
-  in a tags field -- and `,news` and `news,,sport` each produce an empty
-  piece, and `tag[0]` on it was `IndexError: string index out of range`. The
-  tags field on the post form is where this string comes from (D1279);
-* `delete_post_from_community_task` asked `current_user.has_blocked_instance`
-  while running in a Celery worker, where there is no request and
-  `current_user` is None. Deleting a post from a LOCAL community with remote
-  followers marked it deleted, committed, and then raised -- so the delete
-  never federated and the remote copies stayed up. The sibling task for
-  replies names the author instead, which is why only one of the two was
-  broken (D1280);
-* `send_to_remote_instance_task` guards `community` and then reads
-  `instance.inbox` unguarded, though the instance row can be gone by the time
-  a queued announce runs (D1281).
+Address handling is in tests/test_community_search.py and the backfill in tests/test_community_backfill.py.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -47,6 +28,7 @@ from tests.factories import (make_community, make_community_flair,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A local community with one local member, `author`, and one post by them."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -61,12 +43,8 @@ def env(app, api_baseline):
                            post=post, baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# tags and flair
-# --------------------------------------------------------------------------
-
 class TestTagsTypedIntoAForm:
-    """D1279. Every one of these is a string somebody can type."""
+    """Every one of these is a string somebody can type."""
 
     def test_one_tag(self, env):
         assert tags_from_string('news') == [{'type': 'Hashtag',
@@ -90,7 +68,6 @@ class TestTagsTypedIntoAForm:
     @pytest.mark.parametrize('tags', ['news,', ',news', 'news,,sport', ',',
                                       ',,', ' , ', ',,,news,,,'])
     def test_an_empty_piece_between_commas(self, env, tags):
-        """`tag[0]` on it was `IndexError: string index out of range`."""
         assert isinstance(tags_from_string(tags), list)
 
     def test_a_trailing_comma_still_yields_the_tag_before_it(self, env):
@@ -101,7 +78,7 @@ class TestTagsTypedIntoAForm:
 
 
 class TestTheOlderTagParser:
-    """The one the post form actually calls."""
+    """The one the post form and the API call. It returns Tag rows, not dicts."""
 
     def test_one_tag(self, env):
         assert [t.name for t in tags_from_string_old('news')] == ['news']
@@ -117,11 +94,9 @@ class TestTheOlderTagParser:
             assert tags_from_string_old('news,sport') == []
 
     def test_the_same_tag_twice_is_kept_once(self, env):
-        """D1282. The dedupe was `tag_to_append not in return_value`, which
-        compares OBJECTS, and `find_hashtag_or_create` queries without
-        flushing -- so the second `news` was a second pending Tag row. Nothing
-        stops that being written: `Tag.name` carries an index, not a unique
-        constraint."""
+        """`find_hashtag_or_create` queries without flushing and `Tag.name` is not unique, so a repeat would store a
+        second row. Repeats are found by name.
+        """
         assert len(tags_from_string_old('news,news')) == 1
         db.session.commit()
         assert Tag.query.filter_by(name='news').count() == 1
@@ -135,8 +110,6 @@ class TestTheOlderTagParser:
     @pytest.mark.parametrize('tags', [',news', 'news,,sport', ',', ',,',
                                       ' , ', ',,,news,,,'])
     def test_an_empty_piece_between_commas(self, env, tags):
-        """D1279. One trailing comma is stripped by the line above; none of
-        these is."""
         assert isinstance(tags_from_string_old(tags), list)
 
     def test_a_trailing_comma_still_yields_the_tag_before_it(self, env):
@@ -196,14 +169,9 @@ class TestWhenAPollEnds:
             end_poll_date(choice)
 
 
-# --------------------------------------------------------------------------
-# deleting, and telling the rest of the fediverse
-# --------------------------------------------------------------------------
-
 class TestDeletingAPost:
     @pytest.fixture
     def follower(self, env):
-        """A remote instance following this local community."""
         instance = env.baseline.instance_remote
         instance.inbox = 'https://remote.test/inbox'
         instance.dormant = False
@@ -225,8 +193,9 @@ class TestDeletingAPost:
         assert post.deleted_by == env.author.id
 
     def test_a_local_only_community_tells_nobody(self, env, follower):
-        """With a remote follower in the community: the local-only flag is
-        the only thing standing between the delete and the wire."""
+        """With a remote follower in the community, the local-only flag is the only thing that stops the delete from
+        being sent.
+        """
         env.community.local_only = True
         db.session.commit()
         with patch('app.community.util.send_post_request') as direct, \
@@ -250,10 +219,7 @@ class TestDeletingAPost:
 
     def test_a_local_community_announces_it_to_its_followers(self, env,
                                                              follower):
-        """D1280. This asked `current_user.has_blocked_instance` in a Celery
-        worker, where `current_user` is None, so the post was marked deleted
-        and committed and then the task raised -- the delete never left the
-        instance."""
+        """The task runs in a Celery worker, where `current_user` is None, so it must use the user it was given."""
         with patch('app.community.util.send_to_remote_instance') as send:
             delete_post_from_community_task(env.post.id, env.author.id)
         assert send.call_count == 1
@@ -355,7 +321,6 @@ class TestDeletingAReply:
         assert send.call_args.args[1]['object'] == reply.ap_id
 
     def test_an_instance_that_is_banned_is_not_told(self, env, reply):
-        """Of the instances following a local community, one this instance has banned is skipped."""
         instance = env.baseline.instance_remote
         instance.inbox = 'https://remote.test/inbox'
         instance.dormant = False
@@ -422,8 +387,7 @@ class TestSendingAnAnnounceToOneInstance:
         assert send.call_count == 0
 
     def test_an_instance_that_is_gone(self, env):
-        """D1281. `instance.inbox` on None was an AttributeError, and a
-        queued announce can outlive the row it names."""
+        """A queued announce can outlive the instance it names."""
         with patch('app.community.util.send_post_request') as send:
             send_to_remote_instance_task(999999, env.community.id,
                                          {'type': 'x'})
@@ -500,10 +464,6 @@ class TestSendingOneWithoutTouchingTheDatabase:
         task.delay.assert_called_once_with('inbox', 'key', 'id',
                                            {'type': 'x'})
 
-
-# --------------------------------------------------------------------------
-# the rest
-# --------------------------------------------------------------------------
 
 class TestFindingAccounts:
     def test_a_local_account_by_part_of_its_name(self, env):
@@ -601,7 +561,6 @@ class TestTheHashtagCloud:
         assert hashtags_used_in_communities([], None) is None
 
     def test_a_filter_across_several_that_matches_nothing(self, env):
-        """Every keyword of every filter is tried against the tag before it is kept."""
         self.a_tagged_post(env, 'news')
         cloud = hashtags_used_in_communities([env.community.id],
                                              {'first': ['nothing', 'else'], 'second': ['nope']})
@@ -614,7 +573,7 @@ class TestTheHashtagCloud:
 
 
 class TestTheRecentHashtags:
-    """v1.8.10's hashtags_recent: the tags of the last day's posts, without those the reader's filters block."""
+    """The tags of the last day's posts, without those the reader's filters block."""
 
     def test_a_tag_a_filter_blocks_is_left_out(self, env):
         TestTheHashtagCloud().a_tagged_post(env, 'spoilers')
@@ -694,26 +653,15 @@ class TestOddsAndEnds:
         delete.assert_called_once()
 
     def test_a_file_that_is_already_gone(self, env):
-        """The row can be deleted between the caller reading the id and
-        this running; `remove_file.delete_from_disk()` on None was an
-        AttributeError. No other file row is touched."""
+        """The row can go between the caller reading the id and this call. No other file row is touched."""
         before = File.query.count()
         remove_old_file(999999)
         assert File.query.count() == before
 
 
-# --------------------------------------------------------------------------
-# search_for_community's webfinger walk -- D1397
-# --------------------------------------------------------------------------
-
-
 class TestTheWebfingerWalk:
-    """The twin of `search_for_feed`'s walk (tests/test_feed_util.py holds the
-    other half). Both read a document fetched from a REMOTE host, at a hostname the
-    caller supplied, and both assumed a mapping with a `links` list.
-
-    Covered here for symmetry on purpose: repairing two twins and testing one is
-    how a twin comes to diverge again.
+    """The WebFinger document comes from a remote host, at a name the caller supplied, so its shape is not trusted.
+    `search_for_feed` has a twin of this walk, tested in tests/test_feed_util.py.
     """
 
     def _seed(self):
@@ -723,12 +671,12 @@ class TestTheWebfingerWalk:
         return instance
 
     @pytest.mark.parametrize('document', [
-        'not a document',   # `webfinger_json['links']` is a TypeError
+        'not a document',
         42,
         None,
-        ['links'],          # a list: `.get` is an AttributeError
-        {},                 # no `links` at all: a KeyError
-        {'links': 'https://remote.example/c/books'},   # iterated its CHARACTERS
+        ['links'],
+        {},
+        {'links': 'https://remote.example/c/books'},   # a string is iterable, one character at a time
         {'links': 42},
         {'links': None},
     ])
@@ -749,9 +697,7 @@ class TestTheWebfingerWalk:
 
     def test_a_links_entry_that_is_not_an_object_is_skipped(self, app,
                                                             db_session):
-        """The element rather than the list: `'rel' in <a string>` is a substring
-        test whose subscript raises, so one junk entry stopped the walk. A real
-        entry behind it must still be reached."""
+        """A junk entry must not stop the walk: the real entry behind it is still reached."""
         from unittest.mock import MagicMock, patch
         self._seed()
         webfinger = MagicMock()
@@ -777,9 +723,6 @@ class TestTheWebfingerWalk:
         assert found.id == community.id
 
     def test_a_self_link_with_no_href_is_skipped(self, app, db_session):
-        """`'href' not in links` -- the guard `search_for_feed` already had and
-        this twin did not, so a `rel: self` entry without an href was a KeyError
-        rather than a reason to keep walking."""
         from unittest.mock import MagicMock, patch
         self._seed()
         webfinger = MagicMock()

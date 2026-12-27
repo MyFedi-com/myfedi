@@ -1,6 +1,6 @@
-"""Migration a3c9e5f1b7d4: stored backfilled posts are re-ranked by when they were published (interop D24).
-
-The SQL is imported from the revision itself, so this tests the statement that ships."""
+"""Migration a3c9e5f1b7d4: stored backfilled posts are ranked again by when they were published. The SQL is imported
+from the revision itself, so this tests the statement that ships.
+"""
 import importlib.util
 import pathlib
 from datetime import timedelta
@@ -27,6 +27,7 @@ def _rerank_sql():
 
 @pytest.fixture
 def posts(db_session):
+    """A backfilled post still ranked by its arrival, and a live one with a ranking of its own."""
     instance = make_instance('tube.example', software='peertube')
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
     community = make_community('chan', host='tube.example')

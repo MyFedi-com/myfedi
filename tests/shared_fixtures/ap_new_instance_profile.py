@@ -10,6 +10,9 @@ from tests.test_ap_new_instance_profile import DOMAIN
 
 @pytest.fixture
 def ap_new_instance_profile_env(app, api_baseline, http_mock, monkeypatch):
+    """A newly met instance with no software, inbox or outbox recorded yet; its HTTP is mocked and
+    retries do not sleep.
+    """
     from types import SimpleNamespace
 
     g.admin_ids = []

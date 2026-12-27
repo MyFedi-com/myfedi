@@ -1,4 +1,4 @@
-"""The pages for roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md D5, D7)."""
+"""The admin pages for roles carried by subscription tiers."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -134,7 +134,7 @@ class TestSaving:
 
 
 class TestATreasurer:
-    """T5: a non-admin changes only roles whose every permission they hold."""
+    """A non-admin changes only roles whose every permission they hold."""
 
     def test_sees_a_role_they_cannot_change_as_fixed(self, env, treasurer):
         box = page(env, roles_path(env.knight)).find('input', attrs={'name': 'role', 'value': str(env.helper.id)})
@@ -183,8 +183,9 @@ class TestTheGrantsPanel:
 
 
 class TestATierGivingAPowerIsAdmins:
-    """T6 (owner 2026-11-16): a tier carrying a role the manager couldn't attach is Admin's alone, wherever it could be
-    handed out or repriced."""
+    """A tier carrying a role the manager couldn't attach is for admins alone, wherever it could be handed out or
+    repriced.
+    """
 
     @pytest.fixture
     def locked(self, env):
@@ -285,7 +286,7 @@ PROVIDERS_REFUSED = 'Only an admin can change the payment providers while Furcas
 
 
 class TestProvidersAreAdminsWhileATierGivesAPower:
-    """T8 (owner 2026-11-17): with provider credentials a manager could forge payments, and so a tier's power."""
+    """With the provider credentials a manager could forge payments, and so gain a tier's power."""
 
     @pytest.mark.parametrize('path', PROVIDER_PATHS, ids=['stripe', 'btcpay', 'paypal', 'stripe-import'])
     def test_a_manager_is_refused(self, env, treasurer, path):
@@ -319,7 +320,7 @@ class TestProvidersAreAdminsWhileATierGivesAPower:
 
 
 class TestTheRolesPagesNameTheTiers:
-    """Owner 2026-11-17: the subscriptions that give a role show on the Roles admin pages too."""
+    """The subscriptions that give a role show on the Roles admin pages too."""
 
     @pytest.fixture
     def given(self, env, admin):

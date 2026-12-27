@@ -1,22 +1,6 @@
-"""app/dev/routes.py -- the developer tools page and the ActivityPub replay form.
+"""The developer tools page and the ActivityPub replay form (`app/dev/routes.py`).
 
-MEASUREMENT BASIS. The module stood at 13.75% on the full-suite --cov=app run
-at 4e9ace8f0, carrying 96 missing statements and 42 missing arcs.
-
-BOTH ROUTES ARE BEHIND `if not current_app.debug: abort(404)`, and this suite
-runs with debug off -- measured, `PROBE h1 debug off: 404`, `debug on: 200`. The
-`dev_mode` fixture turns it on and puts it back, because a bare
-`app.debug = True` left behind changes how every later test's errors propagate.
-
-Three defects are pinned here:
-
-  P1  `deleted_topics` was initialised, reported, and never incremented, so the
-      tool deleted three topics and said it had deleted none.
-  P2  the topic generator called random.choice on an empty community list,
-      which is an IndexError and a 500 -- and an empty database is exactly what
-      a fresh dev instance is.
-  P3  two flashes interpolated before gettext saw them, so the catalog could
-      never match.
+Both answer 404 unless the server is in debug, which the tests are not, so most tests use the `dev_mode` fixture.
 """
 import pytest
 from unittest.mock import patch
@@ -33,7 +17,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def dev_mode(app):
-    """`current_app.debug` on for the test, and back to what it was after."""
+    """Turn `app.debug` on for the test and restore it after: left on, it changes how later tests' errors propagate."""
     was = app.debug
     app.debug = True
     yield app
@@ -81,20 +65,8 @@ def _submit(app, client, field, value='Go'):
         return client.post('/dev/tools', data={field: value, 'csrf_token': token})
 
 
-# --------------------------------------------------------------------------
-# P1: the counter that counted nothing
-# --------------------------------------------------------------------------
-
-
 def test_deleting_dev_topics_reports_how_many_went(app, db_session, dev_mode):
-    """Before the repair:
-
-        PROBE h3 flash: 0 Dev Topics Deleted.
-        PROBE h3 topics left: 0
-
-    -- every topic gone, the developer told none were. D736's shape: an action
-    observable only through a stale counter.
-    """
+    """The developer has only this message to go by."""
     instance, alice = _seed()
     for index in range(3):
         _topic(f'dev_Topic_{index:02d}')
@@ -112,12 +84,9 @@ def test_deleting_dev_topics_reports_how_many_went(app, db_session, dev_mode):
 
 def test_a_topic_that_still_has_communities_is_kept_and_counted_separately(app, db_session,
                                                                           dev_mode):
-    """Both counters at once: one topic deletable, one holding a community. The
-    fixture needs both or the message's two halves cannot be told apart.
-    """
+    """Both numbers at once."""
     instance, alice = _seed()
-    # TWO deletable and ONE occupied, so the two numbers in the message differ
-    # and a mutant swapping them is visible
+    # Two deletable and one occupied, so swapped numbers would show.
     _topic('dev_Topic_00')
     _topic('dev_Topic_01')
     occupied = _topic('dev_Topic_02')
@@ -138,9 +107,7 @@ def test_a_topic_that_still_has_communities_is_kept_and_counted_separately(app, 
 
 
 def test_topics_that_are_not_dev_topics_are_left_alone(app, db_session, dev_mode):
-    """The name filter, which is the only thing standing between this button
-    and a production topic list.
-    """
+    """The name filter is all that keeps this button away from a real topic list."""
     instance, alice = _seed()
     _topic('dev_Topic_00')
     _topic('Technology', 'technology')
@@ -153,18 +120,8 @@ def test_topics_that_are_not_dev_topics_are_left_alone(app, db_session, dev_mode
     assert [t.name for t in Topic.query.all()] == ['Technology']
 
 
-# --------------------------------------------------------------------------
-# P2: an empty database
-# --------------------------------------------------------------------------
-
-
 def test_populating_topics_with_no_communities_says_so(app, db_session, dev_mode):
-    """PROBE h2 exception: IndexError Cannot choose from an empty sequence.
-
-    A fresh dev instance has no communities, which is exactly when a developer
-    reaches for this page -- and the button above this one is what creates
-    them.
-    """
+    """A fresh instance has no communities, and choosing from an empty list would be a 500."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -178,28 +135,21 @@ def test_populating_topics_with_no_communities_says_so(app, db_session, dev_mode
 
 
 def test_populating_topics_with_communities_present_still_works(app, db_session, dev_mode):
-    """The other half of P2's inversion: a repair that refused every time would
-    pass the test above. Ten communities, because the generator picks ten.
-    """
+    """A guard that always refused would pass the test above. The generator picks ten communities."""
     instance, alice = _seed()
     for index in range(10):
         make_community(f'community{index:02d}')
     client = app.test_client()
     login(client, alice)
 
-    # random.choice picks WITH replacement, so left alone the ten picks can
-    # repeat and two topics can land on one community. Cycling makes the
-    # assignment one-to-one, which is what lets the per-topic assertions below
-    # say anything at all.
+    # `random.choice` can pick the same community twice. Cycling gives each topic its own, so the assertions per topic
+    # can hold.
     cursors = {}
 
     def cycling_choice(population):
-        # keyed by the population's CONTENTS: the route calls random.choice over
-        # communities and then over topics, and one shared cursor hands the
-        # second call a community. The key cannot read `.id` either -- patching
-        # `app.dev.routes.random.choice` patches the random MODULE, so every
-        # other caller inside the request arrives here too, including ones
-        # choosing from lists of strings.
+        # One cursor per population, because the route chooses from communities and then from topics. The key uses the
+        # text of the items, not `.id`: the patch reaches the whole `random` module, so other callers arrive here with
+        # lists of strings.
         key = tuple(str(item) for item in population)
         index = cursors.get(key, 0)
         cursors[key] = index + 1
@@ -212,24 +162,15 @@ def test_populating_topics_with_communities_present_still_works(app, db_session,
     assert response.status_code == 302
     assert Topic.query.count() == 10
     assert sorted(t.machine_name for t in Topic.query.all())[0] == 'dev-topic-00'
-    # each of the ten topics got its own community, and each topic's count was
-    # written back rather than left at the zero it was created with
+    # Each topic's count was written back, not left at zero.
     assigned = Community.query.filter(Community.topic_id.isnot(None)).all()
     assert len({c.topic_id for c in assigned}) == 10
     assert sorted(t.num_communities for t in Topic.query.all()) == [1] * 10
 
 
-# --------------------------------------------------------------------------
-# The gate, and the page itself
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('path', ['/dev/tools', '/dev/tools/activitypub'])
 def test_both_tools_are_a_404_when_the_server_is_not_in_debug(app, db_session, path):
-    """The gate is the only thing between a production instance and a button
-    that deletes communities, so both routes have a row -- and this one
-    deliberately does NOT use the dev_mode fixture.
-    """
+    """The only thing between a production instance and a button that deletes communities. No `dev_mode` here."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -240,9 +181,8 @@ def test_both_tools_are_a_404_when_the_server_is_not_in_debug(app, db_session, p
 
 @pytest.mark.parametrize('path', ['/dev/tools', '/dev/tools/activitypub'])
 def test_both_tools_need_the_instance_settings_permission(app, db_session, dev_mode, path):
-    """The second gate: debug alone is not enough. The user here is logged in
-    and has no permission, which is what separates this from the anonymous
-    redirect `login_required` would give.
+    """Debug alone is not enough. The user is logged in without the permission, so this is not `login_required`'s
+    redirect.
     """
     instance, alice = _seed()
     ordinary = make_user(instance, 'ordinary', local=True)
@@ -257,9 +197,7 @@ def test_both_tools_need_the_instance_settings_permission(app, db_session, dev_m
 
 
 def test_the_tools_page_renders_its_four_forms(app, db_session, dev_mode):
-    """The else arm at the end of the chain: a GET with no button pressed.
-    Naming the four forms is what makes a silently dropped button visible.
-    """
+    """Naming the four forms shows a dropped button."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -275,7 +213,6 @@ def test_the_tools_page_renders_its_four_forms(app, db_session, dev_mode):
 
 
 def test_the_inoculation_block_follows_the_site_setting(app, db_session, dev_mode):
-    """Both arms of the conditional that picks one at random or None."""
     instance, alice = _seed()
     site = db.session.get(Site, 1)
     client = app.test_client()
@@ -293,16 +230,8 @@ def test_the_inoculation_block_follows_the_site_setting(app, db_session, dev_mod
         assert render.call_args.kwargs['inoculation'] is not None
 
 
-# --------------------------------------------------------------------------
-# Populating and deleting communities
-# --------------------------------------------------------------------------
-
-
 def test_populating_communities_makes_thirty_the_caller_moderates(app, db_session, dev_mode):
-    """Thirty communities, each with the pressing user as owner and moderator
-    -- the membership is the part a developer needs, and a generator that made
-    the rows without it would pass a count.
-    """
+    """A developer needs the membership, which a count of communities would not show."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -318,9 +247,7 @@ def test_populating_communities_makes_thirty_the_caller_moderates(app, db_sessio
     assert communities[0].name == 'dev_Community_00'
     assert communities[0].local_only is True
     assert communities[0].ap_profile_id.endswith('/c/dev_community_00')
-    # thirty, not twenty-nine: each membership was added and then flushed by
-    # the NEXT iteration's commit, so the last one had nothing after it and was
-    # never written. This assertion is what found that.
+    # The last membership has no later commit to flush it, so it needs its own.
     memberships = CommunityMember.query.filter_by(user_id=alice.id).all()
     assert len(memberships) == 30
     assert all(m.is_owner and m.is_moderator for m in memberships)
@@ -328,10 +255,8 @@ def test_populating_communities_makes_thirty_the_caller_moderates(app, db_sessio
 
 def test_a_generated_community_named_for_memes_is_marked_low_quality(app, db_session,
                                                                      dev_mode):
-    """`low_quality='memes' in name` -- none of the thirty generated names
-    contains it, so the flag is always False here. Recorded as behaviour
-    rather than asserted as intent: the expression is copied from the real
-    community form, where the name comes from a person.
+    """No generated name contains "memes", so the flag is always False here. The expression comes from the community
+    form, where a person types the name.
     """
     instance, alice = _seed()
     client = app.test_client()
@@ -345,11 +270,7 @@ def test_a_generated_community_named_for_memes_is_marked_low_quality(app, db_ses
 
 
 def test_deleting_dev_communities_unsubscribes_and_removes_them(app, db_session, dev_mode):
-    """The delete path bans, stamps and then hands each community to the
-    admin module's unsubscribe-and-delete -- which is patched here, because
-    what it does is another module's business and this row is about which
-    communities reach it.
-    """
+    """The admin module's unsubscribe-and-delete is patched: what matters here is which communities reach it."""
     instance, alice = _seed()
     dev_one = make_community('dev_Community_00')
     dev_one.local_only = True
@@ -378,7 +299,6 @@ def test_deleting_dev_communities_unsubscribes_and_removes_them(app, db_session,
 
 
 def test_deleting_dev_communities_with_none_to_delete_says_so(app, db_session, dev_mode):
-    """ngettext's other arm, and the empty-list path through the loop."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -390,11 +310,6 @@ def test_deleting_dev_communities_with_none_to_delete_says_so(app, db_session, d
     assert response.status_code == 302
     assert deleter.call_count == 0
     assert '0' in str(flashed.call_args.args[0])
-
-
-# --------------------------------------------------------------------------
-# tools_activitypub
-# --------------------------------------------------------------------------
 
 
 def test_the_activitypub_form_renders(app, db_session, dev_mode):
@@ -428,10 +343,7 @@ def test_valid_activitypub_is_replayed_into_the_inbox(app, db_session, dev_mode)
 
 
 def test_invalid_json_is_refused_without_reaching_the_inbox(app, db_session, dev_mode):
-    """The JSONDecodeError arm. The replay is patched and asserted NOT to have
-    run, since a message saying "invalid" while the activity was replayed
-    anyway would be worse than either outcome.
-    """
+    """The replay is patched to show that it did not run."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)
@@ -449,30 +361,9 @@ def test_invalid_json_is_refused_without_reaching_the_inbox(app, db_session, dev
     assert flashed.call_args.args[1] == 'error'
 
 
-# --------------------------------------------------------------------------
-# Rows added to close mutation survivors
-# --------------------------------------------------------------------------
-
-
 def test_the_buttons_own_validate_call_is_belt_and_braces(app, db_session, dev_mode):
-    """TWO EQUIVALENT MUTANTS, PROVED.
-
-    Each button reads `form.<button>.data and form.validate()`, and these forms
-    carry nothing but a submit field and a CSRF token -- so `validate()` can
-    only ever fail on the token. **It never gets the chance**: `login_required`
-    (app/utils.py:1968-1980) validates the same token itself, on every POST,
-    and raises before the view runs. A request with a bad token therefore never
-    reaches the button at all, and dropping `and form.validate()` cannot be
-    observed.
-
-    Asserted as the behaviour that makes it so: a POST carrying a forged token
-    is refused by the decorator before the view runs, and nothing is created.
-
-    The refusal is a **400** since D958. It used to be the bare
-    `wtforms.validators.ValidationError` propagating to the 500 handler,
-    because `validate_csrf` raises that and no `CSRFProtect` is registered on
-    this app to convert it. The reasoning above is unchanged -- the token is
-    still checked before the view -- only what refusal looks like from outside.
+    """`login_required` checks the same token on every POST before the view runs, so the `form.validate()` beside each
+    button can never be what refuses.
     """
     instance, alice = _seed()
     client = app.test_client()
@@ -490,10 +381,7 @@ def test_the_buttons_own_validate_call_is_belt_and_braces(app, db_session, dev_m
 
 def test_a_banned_community_does_not_count_as_something_to_assign_topics_to(app, db_session,
                                                                             dev_mode):
-    """The empty-database guard counts UNBANNED communities, because a banned
-    one cannot take a topic -- so a database holding only banned communities is
-    still the empty case.
-    """
+    """A banned community cannot take a topic, so a database with only banned ones counts as empty."""
     instance, alice = _seed()
     banned = make_community('bannedcomm')
     banned.banned = True
@@ -510,10 +398,7 @@ def test_a_banned_community_does_not_count_as_something_to_assign_topics_to(app,
 
 
 def test_an_already_banned_dev_community_is_not_deleted_again(app, db_session, dev_mode):
-    """The delete query asks for unbanned communities, so a dev community
-    somebody has already banned is left alone -- without that operand it would
-    be handed to the unsubscribe-and-delete a second time.
-    """
+    """It would be handed to the unsubscribe-and-delete a second time."""
     instance, alice = _seed()
     live = make_community('dev_Community_00')
     live.local_only = True

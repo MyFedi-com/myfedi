@@ -1,18 +1,7 @@
-"""Property checks for the sidebars' box order (app/sidebar.py) and the admin buttons that change it
-(app/admin/sidebar_routes.py), and a user's own order and the buttons that change it (app/user/sidebar_routes.py).
+"""Property checks for the sidebars' box order (app/sidebar.py) and the buttons that change it.
 
-A stored order is text an admin's buttons wrote, but it is read on every page, so whatever is in the column must read
-as a usable order; and the button's value is posted form text.
-
-* sidebar_layout: random text as a stored order of each sidebar. No exception; every box of that sidebar exactly once,
-  in an order that `stored` writes and `layout` reads back unchanged.
-* sidebar_action: random text as a posted button over a random stored order. No exception; None (refused), or the
-  stored values of both sidebars after it, each a stored order of the first property's kind, or None (the inherited
-  order) for the sidebar a reset names. Only the sidebar the button names changes.
-* sidebar_user_action: the same over a user's order, with a random part of each sidebar's boxes offered. A result's
-  changed order reads, through `personal_layout`, as each offered box exactly once and nothing else.
-
-No database and no network.
+The stored order is read whenever a sidebar is drawn, so whatever is in the column must read as a usable order. A
+button's value is posted form text, for the admin's order and for a user's own. No database and no network.
 """
 
 from app.admin.sidebar_routes import apply_action
@@ -25,6 +14,7 @@ MAX_INPUT = 4096
 
 
 def _usable(value: str, area: str) -> None:
+    """Assert `value` reads as every box of the sidebar once, in an order that stores and reads back unchanged."""
     boxes = layout(value, area)
     assert sorted(name for name, _shown in boxes) == sorted(BOXES[area]), f'{value!r} read as {boxes!r}'
     assert all(isinstance(shown, bool) for _name, shown in boxes)
@@ -32,12 +22,14 @@ def _usable(value: str, area: str) -> None:
 
 
 def check_sidebar_layout(data: bytes) -> None:
+    """Any text at all reads as a usable order for each sidebar."""
     value = _text(data[:MAX_INPUT])
     for area in BOXES:
         _usable(value, area)
 
 
 def check_sidebar_action(data: bytes) -> None:
+    """A posted button is refused or changes only the sidebar it names; only a reset clears an order."""
     home, community, action = (_text(field) for field in _fields(data[:MAX_INPUT], 3))
     values = {'home': home, 'community': community}
     result = apply_action(values, values, action)
@@ -54,6 +46,7 @@ def check_sidebar_action(data: bytes) -> None:
 
 
 def check_sidebar_user_action(data: bytes) -> None:
+    """The same over a user's own order, with a random part of each sidebar's boxes offered to them."""
     home, community, action, picks = (_text(field) for field in _fields(data[:MAX_INPUT], 4))
     values = {'home': home or None, 'community': community or None}
     offered = {area: [(name, ord(picks[index]) % 4 != 1) for index, name in enumerate(BOXES[area])

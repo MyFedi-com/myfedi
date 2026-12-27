@@ -1,9 +1,9 @@
-"""C2S stage 18 (spec docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md §5): which posts get a copy (V1),
-the signed address an owner's read names (V2), what is remembered of a failed copy (V5), and keeping and deleting
-copies (V6).
+"""app/video_copy.py, the local copies of other servers' videos (spec
+docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md): which posts get one (the spec's V1), the signed address
+an owner's read names (V2), what is remembered of a failed copy (V5), and keeping and deleting copies (V6).
 
-The copy directory is a tmp_path put in VIDEO_COPY_DIR; Redis is `redis_double`'s fakeredis. File ages are set with
-`os.utime`, so nothing sleeps."""
+The copies are in a tmp_path and Redis is fakeredis. File ages are set with `os.utime`, so nothing sleeps.
+"""
 import os
 import time
 from itertools import count
@@ -33,20 +33,23 @@ _SERIAL = count(1)
 
 @pytest.fixture
 def store(app, tmp_path, monkeypatch, redis_double):
+    """The directory of the copies, with the feature on."""
     monkeypatch.setitem(app.config, 'VIDEO_COPY_DIR', str(tmp_path))
     return tmp_path
 
 
 @pytest.fixture
 def world(app, db_session):
+    """A PeerTube author, a local author, a reader and a community."""
     tube = make_instance('tube.example', software='peertube')
     return SimpleNamespace(author=make_user(tube, 'vcauthor'), local=make_user(None, 'vclocal', local=True),
                            reader=make_user(None, 'vcreader', local=True), group=make_community('vcgroup'))
 
 
 def video(world, url, ap_id='', author=None, **columns) -> Post:
-    """A video post of `author` (the remote one unless given) whose url is `url`, with its own id unless `ap_id` is
-    given (None: a local post's)."""
+    """A video post whose url is `url`, by a remote author unless `author` is given. It gets an id of its own unless
+    `ap_id` is given; None makes it a local post.
+    """
     author = author or world.author
     ap_id = f'https://tube.example/p/{next(_SERIAL)}' if ap_id == '' else ap_id
     post = make_post(world.group, author, ap_id, title='a video')
@@ -64,6 +67,7 @@ def peertube(world, **columns) -> Post:
 
 
 def aged(path, age, size=10):
+    """Write a file last modified `age` seconds ago."""
     path.write_bytes(b'x' * size)
     stamp = time.time() - age
     os.utime(path, (stamp, stamp))
@@ -74,9 +78,6 @@ def copy_of(store, post, age=60, size=10, source=None):
     """The post's copy, last played `age` seconds ago, made from `source` (its url unless given)."""
     source_path(store, post.id).write_text(post.url if source is None else source)
     return aged(copy_path(store, post.id), age, size)
-
-
-# ---------------------------------------------------------------------------------------------------------------- V1
 
 
 def test_a_video_file_on_another_server_is_copied(world):
@@ -96,7 +97,7 @@ def test_a_fediverse_video_is_copied_though_its_id_is_a_watch_page(world):
     'https://www.youtube.com/watch?v=x.mp4',         # a video site's page
     'https://tube.example/videos/watch/1',           # a watch page of a post not filed from that Video
     'https://files.example/v.html',                  # no video file
-    f'{HERE}/static/media/video/v.mp4',              # our own upload (M5 gives it)
+    f'{HERE}/static/media/video/v.mp4',  # our own upload, which needs no copy
     'ftp://files.example/v.mp4',                     # no http(s)
     '',
     None])
@@ -115,9 +116,6 @@ def test_our_own_post_whose_url_is_its_id_is_no_fediverse_video(world):
     assert not is_federated_video(post) and not is_copyable(post)
 
 
-# ----------------------------------------------------------------------------------------------------- the address
-
-
 def test_the_address_names_the_reader_and_checks_out_only_for_them(app):
     url = address(7, 42, HERE)
     prefix, signature = url.rsplit('/', 1)
@@ -131,12 +129,12 @@ def test_the_address_names_the_reader_and_checks_out_only_for_them(app):
 
 
 def clock(monkeypatch, now):
-    """The time app.video_copy sees (only it: the module's own name for `time`)."""
+    """Set the time that app.video_copy sees, and nothing else."""
     monkeypatch.setattr(video_copy, 'time', SimpleNamespace(time=lambda: now))
 
 
 def test_the_address_expires_a_day_after_it_is_given_rounded_up_to_the_hour(app, monkeypatch):
-    """G: VIDEO_COPY_ADDRESS_SECONDS (the Owner's day); the hour's rounding gives the reads of an hour one address."""
+    """VIDEO_COPY_ADDRESS_SECONDS is a day. Rounding to the hour gives all reads of an hour one address."""
     hour = 1_800_000_000 - 1_800_000_000 % 3600
     clock(monkeypatch, hour + 1)
     signature = address(7, 42, HERE).rsplit('/', 1)[1]
@@ -146,7 +144,7 @@ def test_the_address_expires_a_day_after_it_is_given_rounded_up_to_the_hour(app,
     clock(monkeypatch, hour + 3600 + 86400 - 1)
     assert reader_of(7, signature) == 42
     clock(monkeypatch, hour + 3600 + 86400)
-    assert reader_of(7, signature) is None   # expired
+    assert reader_of(7, signature) is None
 
 
 def test_the_lifetime_is_the_setting(app, monkeypatch):
@@ -189,11 +187,8 @@ def test_an_odd_limit_is_scaled_to_the_even_side_below_it():
     assert scaled(1920, 1080, 361) == (640, 360)
 
 
-# ---------------------------------------------------------------------------------------------------------------- V2
-
-
 def test_an_owners_read_names_the_copy_beside_the_link(world, store, monkeypatch):
-    clock(monkeypatch, 1_800_000_000)   # one hour for both addresses
+    clock(monkeypatch, 1_800_000_000)  # one hour for both addresses
     post = video(world, 'https://files.example/v.mp4')
     activity = {'object': {'attachment': [{'type': 'Link', 'href': post.url}]}}
     reader_media.for_reader(activity, post, world.reader)
@@ -241,9 +236,6 @@ def test_another_servers_document_gives_way_to_the_copy_named_once(world, store)
                                                               reader_media.reader_base(world.reader), {})]
 
 
-# ---------------------------------------------------------------------------------------------------------------- V5
-
-
 def test_a_failed_copy_is_remembered_for_an_hour(store, redis_double):
     assert not is_dead(5)
     remember_dead(5)
@@ -252,6 +244,8 @@ def test_a_failed_copy_is_remembered_for_an_hour(store, redis_double):
 
 def test_a_store_that_cannot_answer_remembers_nothing_and_says_alive(store, monkeypatch, caplog):
     class Down:
+        """A Redis that cannot be reached."""
+
         def __getattr__(self, name):
             def refuse(*args, **kwargs):
                 raise RedisConnectionError('down')
@@ -260,10 +254,7 @@ def test_a_store_that_cannot_answer_remembers_nothing_and_says_alive(store, monk
     remember_dead(5)
     assert not is_dead(5)
     assert 'could not remember post 5 as failed: ConnectionError' in caplog.text
-    forget(5)   # nothing to clear, and no error
-
-
-# ---------------------------------------------------------------------------------------------------------------- V6
+    forget(5)  # nothing to clear, and no error
 
 
 def test_a_copy_unplayed_for_a_week_is_deleted(world, store):
@@ -305,7 +296,7 @@ def test_the_copy_of_a_post_gone_or_no_longer_v1_is_deleted(world, store):
 
 
 def test_a_copy_not_made_from_the_posts_url_as_it_is_now_is_deleted(world, store):
-    """A: an edit the commit hook missed, or a copy whose source is not known."""
+    """An edit the commit hook missed, or a copy whose source is not known."""
     other = copy_of(store, video(world, 'https://files.example/a.mp4'), source='https://files.example/old.mp4')
     unknown = video(world, 'https://files.example/b.mp4')
     unknown_copy = aged(copy_path(store, unknown.id), 60)
@@ -318,7 +309,7 @@ def test_a_copy_not_made_from_the_posts_url_as_it_is_now_is_deleted(world, store
 
 
 def test_a_source_without_its_copy_goes_once_it_is_stale(world, store):
-    """Until then its copy may be being renamed into place, the source first."""
+    """Until then its copy may be on its way: the source is renamed into place first."""
     stale, fresh = aged(store / '5.src', TEMPORARY_MAX_AGE + 60), aged(store / '6.src', TEMPORARY_MAX_AGE - 60)
     beside = copy_of(store, video(world, 'https://files.example/a.mp4'), age=TEMPORARY_MAX_AGE + 60)
     stamp = time.time() - TEMPORARY_MAX_AGE - 60
@@ -333,7 +324,7 @@ def test_a_source_without_its_copy_goes_once_it_is_stale(world, store):
 def test_only_copies_and_temporary_files_are_looked_at(world, store):
     stale_tmp, fresh_tmp = store / ('.tmp-' + 'a' * 32), store / ('.tmp-' + 'b' * 32)
     aged(stale_tmp, TEMPORARY_MAX_AGE + 60, size=7)
-    aged(fresh_tmp, 3601, size=5)   # a copy may take longer than the onion cache's hour
+    aged(fresh_tmp, 3601, size=5)  # a copy may take longer than an hour to make
     others = [aged(store / name, 30 * DAY) for name in ('notes.txt', '01.mp4', '1.webm', 'a.mp4')]
     (store / '12.mp4').mkdir()
     os.symlink(store / 'notes.txt', store / '13.mp4')
@@ -385,17 +376,15 @@ def test_the_daily_command_evicts_and_logs_its_run(world, store, app):
     assert CronJobLog.query.filter_by(name='evict_video_copies').one()
 
 
-# ----------------------------------------------------------------------------------------- deleted or edited posts
-
-
 @pytest.fixture
 def queued(monkeypatch):
-    """The posts whose `forget_task` a commit queued, instead of running it: in a worker it runs after the commit,
-    and inline it would run inside it."""
+    """The posts whose `forget_task` a commit queued. It is recorded and not run: a worker runs it after the commit,
+    and inline it would run inside it.
+    """
     calls = []
 
     def apply_async(args, headers):
-        assert headers == {ACTING_HEADER: None}   # named, so no lookup in the committed session
+        assert headers == {ACTING_HEADER: None}  # named, so no lookup in the committed session
         calls.append(args[0])
     monkeypatch.setattr(forget_task, 'apply_async', apply_async)
     return calls
@@ -513,7 +502,7 @@ def test_a_change_outside_the_app_queues_nothing(world, store, monkeypatch, queu
     monkeypatch.setattr(video_copy, 'has_app_context', lambda: False)
     post.deleted = True
     db.session.commit()
-    assert queued == []   # eviction deletes it: its post is no longer V1
+    assert queued == []  # eviction deletes it: its post no longer qualifies
 
 
 def test_the_task_goes_to_the_copies_queue(app):
@@ -522,7 +511,9 @@ def test_the_task_goes_to_the_copies_queue(app):
 
 
 def test_a_named_domain_is_not_looked_up(app, monkeypatch):
-    """app.celery_acting: a caller that names the queuing domain (as the commit's queuing must) gets no lookup."""
+    """app.celery_acting: a commit's hook must name the queuing domain, since it cannot query in the session being
+    committed.
+    """
     def lookup():
         raise AssertionError('looked up')
     monkeypatch.setattr('app.celery_acting._queuing_domain_id', lookup)
@@ -533,7 +524,7 @@ def test_a_named_domain_is_not_looked_up(app, monkeypatch):
 
 
 def test_a_copy_still_made_from_the_posts_url_is_kept_by_the_task(world, store, redis_double):
-    """The task reads the post afresh: a change undone before it ran leaves a copy that is still right."""
+    """The task reads the post afresh, so a change undone before it ran leaves a copy that is still right."""
     post = video(world, 'https://files.example/v.mp4')
     copy = copy_of(store, post)
     remember_dead(post.id)

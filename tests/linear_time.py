@@ -6,27 +6,26 @@ for a core that other processes cause.
 """
 import time
 
-# Below this (per call) the ratio would compare clock noise. A run shorter than TARGET is
-# repeated within one measurement until the batch reaches it.
+# Below this (per call) the ratio would compare clock noise. A shorter run than TARGET is repeated until the batch
+# reaches it.
 FLOOR = 0.00001
 TARGET = 0.002
 MAX_LOOPS = 256
-# A scan under a millisecond can read one ratio of 9 in a run of 4s (seen at a lowered CPU clock), so a scan fails
-# only when every attempt is over the bound. A quadratic scan reads near factor squared (16) on every attempt.
+# A very short scan can read one ratio far too high, so it fails only when every attempt is over the bound. A quadratic
+# scan is over it every time.
 ATTEMPTS = 3
 
 
 def timed(call):
-    """CPU seconds the running thread spent in `call`. Wall time also counts the seconds the thread waited for a
-    core while other processes ran, which has nothing to do with the code under test."""
+    """CPU seconds the running thread spent in `call`. Wall time would also count its waits for a core."""
     started = time.thread_time()
     call()
     return time.thread_time() - started
 
 
 def per_call(call, repeats=5):
-    """CPU seconds of one `call`: the fastest of several runs, which drops a spike from garbage collection or a
-    cache eviction. A call that takes under TARGET is run in a batch, so the clock reads a few ticks of it."""
+    """CPU seconds of one `call`: the fastest of several runs, which drops a spike from garbage collection. A call that
+    takes under TARGET is run in a batch."""
     loops = 1
     while loops < MAX_LOOPS and timed(lambda: [call() for _ in range(loops)]) < TARGET:
         loops *= 2
@@ -36,12 +35,9 @@ def per_call(call, repeats=5):
 def grows_linearly(scan, make, small=20_000, factor=8, margin=3):
     """True if `scan` over `make(small * factor)` costs well under `factor` squared times `scan` over `make(small)`.
 
-    Linear work gives a ratio near `factor`, quadratic near `factor` squared; the bound is `margin` times `factor`.
-    A scan under a millisecond reads ratios up to twice `factor` on an idle machine and more with the suite's workers
-    beside it (a style scan read 10 at factor 4, 2026-11-13, failing the bound of 8 on every attempt), so linear work
-    has `margin` of headroom, and at factor 8 quadratic work (64) is still well over the bound (24).
-    `make(size)` builds an input of about `size` units. Time is the thread's CPU time, so load from other
-    processes cannot move the ratio. It passes when any of ATTEMPTS measurements is under the bound."""
+    `make(size)` builds an input of about `size` units. Linear work gives a ratio near `factor`, quadratic near `factor`
+    squared; the bound is `margin` times `factor`. Short scans read well above `factor` on a busy machine, so keep
+    `margin` generous and `factor` big enough that its square is still far over the bound."""
     little, big = make(small), make(small * factor)
     scan(little)   # warm caches and lazy imports before timing
     scan(big)

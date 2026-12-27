@@ -1,6 +1,7 @@
-"""A moderator's and an admin's part of Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §7): removing, locking
-and featuring, reports and their one queue, vote lists, bans and the modlog, each over v3's code and alpha's handlers
-with their permission checks, each answer lemmy-js-client 1.0's type."""
+"""A moderator's and an admin's part of Lemmy 1.0's API: removing, locking and featuring, reports and their one queue,
+warnings, vote lists, bans and the modlog. The requests go through the /api/v3 code and the alpha API's handlers with
+their permission checks, and answer in lemmy-js-client 1.0's type.
+"""
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +21,9 @@ from tests.lemmy_v4_client import bearer, call, refused
 
 @pytest.fixture
 def moderated(lemmy_v4):
+    """A community with a moderator, whose headers are the default, a member who wrote a post and a comment (`theirs`),
+    and someone to report them (`reporters`).
+    """
     moderator, author = make_user(None, 'lemmyfourmod', local=True), make_user(None, 'lemmyfourmodded', local=True)
     reporter = make_user(None, 'lemmyfourreporter', local=True)
     community = make_community('lemmyfourmodded')
@@ -85,6 +89,7 @@ def test_only_a_moderator_moderates(moderated, path, body):
 
 
 def _report_both(moderated):
+    """Report the post and the comment as the reporter, and return both report views."""
     post_report = call(moderated, 'post', '/post/report', {'post_id': moderated['post'].id, 'reason': 'Spam'},
                        'PostReportResponse', headers=moderated['reporters'])
     comment_report = call(moderated, 'post', '/comment/report', {'comment_id': moderated['reply'].id,
@@ -141,7 +146,7 @@ def test_the_one_report_queue(moderated):
          'PrivateMessageReportResponse', headers=moderated['reporters'])
     model = 'PagedResponse<ReportCombinedView>'
     listed = call(moderated, 'get', '/report/list', {}, model)
-    assert sorted(item['type_'] for item in listed['items']) == ['comment', 'post']   # messages are the admins'
+    assert sorted(item['type_'] for item in listed['items']) == ['comment', 'post']  # a message report is for admins
     admin = make_admin(make_user(None, 'lemmyfourreports', local=True))
     everything = call(moderated, 'get', '/report/list', {'unresolved_only': 'true'}, model, headers=bearer(admin))
     assert [item['type_'] for item in everything['items']] == ['private_message', 'comment', 'post']
@@ -151,7 +156,7 @@ def test_the_one_report_queue(moderated):
                   headers=bearer(admin))
     assert [item['type_'] for item in second['items']] == ['comment'] and second['prev_page'] == '1'
     for kind, expected in (('posts', ['post']), ('comments', ['comment']), ('private_messages', ['private_message']),
-                           ('communities', [])):   # none reported here
+                           ('communities', [])):
         found = call(moderated, 'get', '/report/list', {'type_': kind}, model, headers=bearer(admin))
         assert [item['type_'] for item in found['items']] == expected
     in_post = call(moderated, 'get', '/report/list', {'post_id': moderated['post'].id}, model, headers=bearer(admin))
@@ -190,12 +195,12 @@ WARNED = {'/post/warn': ('post_id', 'post', 'PostResponse'), '/comment/warn': ('
 
 @pytest.mark.parametrize('path', list(WARNED))
 def test_a_warning_is_the_admins_account_warning(moderated, path):
-    """Lemmy 1.0's warning of a post's or comment's author is PieFed's account warning (spec
-    2026-11-30-peertube-pixelfed-completion §14.12): told to the author, kept on their warnings page, by who
-    administers the author's account; a community's moderator alone has none to give."""
+    """Lemmy 1.0's warning of an author is PieFed's account warning, which only who administers the account may give: a
+    community's moderator may not.
+    """
     field, target, model = WARNED[path]
     body = {field: moderated[target].id, 'reason': 'Mind the rules'}
-    assert refused(moderated, 'post', path, body) == 'not_an_admin'   # a moderator, not an admin
+    assert refused(moderated, 'post', path, body) == 'not_an_admin'
     assert AccountWarning.query.count() == 0
     admin = make_admin(make_user(None, 'lemmyfourwarner', local=True))
     answered = call(moderated, 'post', path, body, model, headers=bearer(admin))
@@ -262,8 +267,8 @@ def test_a_moderator_lists_the_votes(moderated):
                     'PagedResponse<VoteView>')
     assert [(vote['creator']['id'], vote['is_upvote']) for vote in comments['items']] == [(voter.id, False)]
     assert refused(moderated, 'get', '/post/like/list', {'post_id': moderated['post'].id},
-                   headers=moderated['theirs']) == 'unknown'   # alpha's: not a moderator
-    assert refused(moderated, 'get', '/comment/like/list', {}) == 'unknown'   # no id
+                   headers=moderated['theirs']) == 'unknown'
+    assert refused(moderated, 'get', '/comment/like/list', {}) == 'unknown'
 
 
 def test_a_moderator_bans_from_the_community_for_a_time_and_lifts_it(moderated):
@@ -305,7 +310,7 @@ def test_the_modlog_is_one_list_of_lemmy_1_s_kinds(moderated):
     call(moderated, 'post', '/comment/remove', {'comment_id': reply.id, 'removed': True, 'reason': 'Rude'},
          'CommentResponse')
     db.session.add(ModLog(user_id=moderated['moderator'].id, type='mod', action='ban_user', public=True,
-                          target_user_id=None, reason='gone'))   # a site ban whose person was since deleted
+                          target_user_id=None, reason='gone'))  # a site ban whose person was since deleted
     db.session.commit()
     model = 'PagedResponse<ModlogView>'
     body = call(moderated, 'get', '/modlog', {}, model, headers={})
@@ -315,7 +320,7 @@ def test_the_modlog_is_one_list_of_lemmy_1_s_kinds(moderated):
     comment_entry = body['items'][0]
     assert comment_entry['target_comment']['id'] == reply.id and comment_entry['target_person']['id'] == \
         moderated['author'].id and comment_entry['modlog']['reason'] == 'Rude'
-    walked, cursor = [], None   # five entries (one of them left out, its person gone), two at a time
+    walked, cursor = [], None  # five entries, one of them left out because its person is gone
     for _ in range(3):
         paged = call(moderated, 'get', '/modlog', {'limit': '2', **({'page_cursor': cursor} if cursor else {})},
                      model, headers={})

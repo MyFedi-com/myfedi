@@ -1,24 +1,6 @@
-"""Round 271: the last one-line arms, across four modules.
-
-Nothing here is a cluster; every row is one line that answers one question, and they are grouped by
-what the answer is used for rather than by where it lives.
-
-    who may post here           `can_create_post`'s instance-ban arm -- a community on an instance
-                                the account has banned. This is a permission answer, and the last of
-                                its four refusals to have no row.
-    what an actor resolves to    `find_actor_or_create_cached` handed a DICT rather than a url,
-                                which is what an embedded actor object in a peer's activity is.
-    what already exists          `find_licence_or_create` and `find_hashtag_or_create` returning the
-                                existing row -- without which every post in a licence or a hashtag
-                                adds a duplicate.
-    what a boost undoes          `undo_boost` with no target, refused before any lookup.
-    what a delete recalculates   `calculate_cross_posts(delete_only=True)`, which takes a deleted
-                                post OUT of its cross-post siblings' lists.
-    the image format fallback    `make_image_sizes_async`'s `else: PNG` for an extension it has no
-                                rule for.
-    five small readers           `markdown_to_text`, `pending_communities`, `mime_type_using_head`'s
-                                empty answer, `User.get_id` for an anonymous visitor,
-                                `User.get_by_email`, and `Passkey.__repr__`.
+"""Small answers in `app/utils.py`, `app/models.py` and `app/activitypub/util.py`: who may post in a community on a
+banned instance, resolving an embedded actor, reusing a licence or a hashtag, undoing a boost, what a deletion takes out
+of a cross-post list, and a few readers of text, types and ids.
 """
 from unittest.mock import patch
 
@@ -51,26 +33,12 @@ def env(app, api_baseline):
                            baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# Who may post here
-# --------------------------------------------------------------------------
-
-
 class TestWhoMayPostInACommunity:
+    """`can_create_post` for a community on an instance the account is banned from."""
 
     def test_somebody_who_banned_the_communitys_instance_may_not_post(self, env):
-        """`if content.instance_id in banned_instances(user.id): return False`.
-
-        A BAN is the stronger of the two account-level settings -- a block hides the content, a ban
-        stops it federating -- so somebody who banned an instance must not have their post sent to a
-        community hosted there.
-
-        THAT LINE IS REDUNDANT, and provably: `communities_banned_from(user.id)` ONE LINE ABOVE it
-        joins `InstanceBan` to `Community` on `instance_id` and returns every community on a banned
-        instance, so the community's own id is already in that list. `InstanceBan.instance_id` is
-        part of that table's primary key, so there is no null-instance row to slip past the join
-        either. The refusal below is what this row asserts, whichever line produces it; the line is
-        kept because it states the instance-level rule where a reader of the function looks for it.
+        """Two checks in `can_create_post` refuse this: the account's banned communities already include every community
+        on a banned instance, and the instance is then checked by itself. The test cannot tell which one answered.
         """
         from app import cache
         from app.models import InstanceBan
@@ -81,8 +49,7 @@ class TestWhoMayPostInACommunity:
         remote_community = make_community('faraway', host='banned-by-me.example')
         remote_community.instance_id = peer.id
         db.session.commit()
-        # `banned_instances(user_id)` reads `InstanceBan`, the per-account list --
-        # `BannedInstances` is the INSTANCE-WIDE one an admin maintains.
+        # `InstanceBan` is one account's list. `BannedInstances` is the instance-wide one that an admin keeps.
         db.session.add(InstanceBan(user_id=env.author.id, instance_id=peer.id))
         env.author.verified = True
         env.author.private_key = '-----BEGIN PRIVATE KEY-----x'
@@ -92,14 +59,12 @@ class TestWhoMayPostInACommunity:
         assert can_create_post(env.author, remote_community) is False
 
     def test_somebody_with_no_ban_may_post(self, env):
-        """The control, so the row above refuses for the BAN rather than for the community being
-        remote."""
+        """The control: the refusal above is for the ban, not for the community being remote."""
         peer = make_instance('fine-by-me.example')
         db.session.commit()
         remote_community = make_community('friendly', host='fine-by-me.example')
         remote_community.instance_id = peer.id
-        # A LOCAL account is refused earlier unless it is verified and has a signing key --
-        # `user.verified is False or user.private_key is None` two arms above the one under test.
+        # A local account is refused earlier unless it is verified and has a signing key.
         env.author.verified = True
         env.author.private_key = '-----BEGIN PRIVATE KEY-----x'
         db.session.commit()
@@ -107,21 +72,11 @@ class TestWhoMayPostInACommunity:
         assert can_create_post(env.author, remote_community) is True
 
 
-# --------------------------------------------------------------------------
-# Resolving what a peer named
-# --------------------------------------------------------------------------
-
-
 class TestResolvingAnActorAPeerEmbedded:
+    """`find_actor_or_create_cached` given an actor object, or a url."""
 
     def test_an_embedded_actor_object_is_read_by_its_id(self, env):
-        """`if isinstance(actor, dict): actor = actor['id']`.
-
-        A peer may inline the whole actor document where a url is expected -- Mastodon does, in some
-        activities -- and everything below this line is string work (`.strip()`,
-        `validate_remote_actor`, a url lookup). Without it a dict reached `.strip()` as an
-        AttributeError out of whichever inbox or page asked.
-        """
+        """A peer may put the whole actor document where a url is expected, and the code below works on strings."""
         remote = make_user(env.baseline.instance_remote, 'embedded')
         remote.ap_profile_id = 'https://remote.piefed.test/u/embedded'
         remote.ap_public_url = 'https://remote.piefed.test/u/embedded'
@@ -148,9 +103,8 @@ class TestResolvingAnActorAPeerEmbedded:
 
 
 class TestFindingWhatAlreadyExists:
-    """Two `find_X_or_create` helpers whose EXISTING-row arm had no row. Each is called once per
-    incoming post that names a licence or a hashtag, so a helper that always created would add a
-    duplicate per post -- and `Tag` is what a hashtag page groups by.
+    """The helpers run for each licence or hashtag a post names, so one that always created would add a duplicate every
+    time.
     """
 
     def test_an_existing_licence_is_reused(self, env):
@@ -180,8 +134,7 @@ class TestFindingWhatAlreadyExists:
         assert Tag.query.filter_by(name='photography').count() == 1
 
     def test_the_hash_is_optional_and_the_display_form_is_kept(self, env):
-        """The `name`/`display_as` split: lookups fold case so `#Photography` and `#photography`
-        are one tag, and the display form is what a page shows."""
+        """Lookups ignore case. The display form is what a page shows."""
         tag = find_hashtag_or_create('Photography')
         db.session.commit()
 
@@ -190,15 +143,11 @@ class TestFindingWhatAlreadyExists:
 
 
 class TestUndoingABoost:
+    """`undo_boost`."""
 
     def test_a_boost_with_no_target_is_refused_before_any_lookup(self, env):
-        """`if not target_ap_id: return None`. The docstring says this function never logs, so the
-        caller distinguishes its refusals by the return value alone.
-
-        The seeded post is what makes the guard observable, and says what it is worth: `Post.ap_id`
-        is nullable, so without the guard `Post.get_by_ap_id(None)` runs as `ap_id IS NULL` and
-        matches SOME post -- and an Undo naming nothing would then remove a boost from whichever
-        post that is. `''` has no such row to find, so only the None case can show it.
+        """`Post.ap_id` is nullable. Without the guard, an Undo naming nothing would find a post with no `ap_id` and
+        remove a boost from it, so such a post is seeded here.
         """
         orphan = make_post(env.community, env.author, ap_id='https://test.piefed.local/o/1')
         db.session.commit()
@@ -217,11 +166,8 @@ class TestUndoingABoost:
         assert undo_boost('https://peer.example/statuses/never-seen', env.author) is None
 
     def test_a_boost_of_a_post_that_is_here_is_undone(self, env):
-        """The True side of both guards, without which neither row above says anything: `if True:`
-        and `if False:` on the first guard are indistinguishable while every input is refused.
-
-        The post is returned so the caller can log a result, which the docstring says is the only
-        way this function reports anything -- it never logs.
+        """The control for the refusals above. The caller logs the outcome, and the returned post is all it has to go
+        on.
         """
         post = make_post(env.community, env.author, ap_id='https://peer.example/statuses/1')
         db.session.commit()
@@ -237,12 +183,10 @@ class TestUndoingABoost:
 
 
 class TestWhatADeleteTakesOutOfItsSiblings:
+    """The cross-post lists of other posts after a deletion."""
 
     def test_a_deleted_post_is_removed_from_its_cross_posts(self, env):
-        """`calculate_cross_posts(delete_only=True)`, reached from `delete_post_or_comment`. The
-        sibling post's `cross_posts` list is rendered as "also posted in", so a deleted post left in
-        it is a link to a page that answers 404.
-        """
+        """The list is rendered as "also posted in", so a deleted post left in it is a dead link."""
         from app.activitypub.util import delete_post_or_comment
 
         first = make_post(env.community, env.author, ap_id='https://test.piefed.local/c/1')
@@ -267,17 +211,11 @@ class TestWhatADeleteTakesOutOfItsSiblings:
         assert db.session.get(Post, first.id).cross_posts == []
 
 
-# --------------------------------------------------------------------------
-# Five small readers
-# --------------------------------------------------------------------------
-
-
 class TestTurningMarkdownIntoText:
+    """`markdown_to_text`."""
 
     def test_an_empty_body_is_empty_text(self, env):
-        """`if not markdown_text or markdown_text == '': return ''`. The value comes from
-        `Post.body`, which is NULL for a link post -- and `None.replace` is the AttributeError this
-        guard exists for."""
+        """`Post.body` is NULL for a link post."""
         assert markdown_to_text(None) == ''
         assert markdown_to_text('') == ''
 
@@ -286,10 +224,10 @@ class TestTurningMarkdownIntoText:
 
 
 class TestTheCommunitiesSomebodyIsWaitingOn:
+    """`pending_communities`."""
 
     def test_a_pending_join_request_is_listed(self, env):
-        """`pending_communities` is what draws the "pending" state on a community's button, so the
-        list is read on every listing page."""
+        """Draws the "pending" state of a community's button."""
         from app.models import CommunityJoinRequest
 
         other = make_community('waitingland')
@@ -300,35 +238,23 @@ class TestTheCommunitiesSomebodyIsWaitingOn:
         assert pending_communities(env.author.id) == [other.id]
 
     def test_an_anonymous_visitor_is_waiting_on_nothing(self, env):
-        """`if user_id is None or user_id == 0`. `User.get_id()` answers 0 for an anonymous
-        visitor, which is why BOTH values are named in the guard rather than just None.
-
-        BOTH HALVES ARE EQUIVALENT MUTANTS, for the same reason in two shapes: without the guard the
-        query runs as `user_id IS NULL` or `user_id = 0`, and neither can match --
-        `CommunityJoinRequest.user_id` is a foreign key to `user.id`, and no row has either value. So
-        the answer is the empty list either way. The guard is kept for the query it saves on every
-        listing page, which is where this is read.
+        """`User.get_id()` answers 0 for an anonymous visitor. The guard only saves a query: no row can have either id.
         """
         assert pending_communities(None) == []
         assert pending_communities(0) == []
 
 
 def _answer(url, headers):
-    """An httpx.Response that can answer `raise_for_status`.
-
-    `get_request` and `mime_type_using_head` both call it, and a Response built with no `request=`
-    raises "Cannot call `raise_for_status` as the request instance has not been set on this
-    response" instead.
-    """
+    """A 200 answer to a HEAD request. `raise_for_status` needs the response to carry its request."""
     return httpx.Response(200, headers=headers,
                           request=httpx.Request('HEAD', url))
 
 
 class TestWhatAHeadRequestAnswers:
+    """`mime_type_using_head`."""
 
     def test_a_response_with_no_content_type_is_no_type(self, env):
-        """`else: return ''`. The empty string is what the callers read as "no answer" -- an
-        `is_image_url` that got None here would fall through to `.split('/')` on it."""
+        """Callers read the empty string as "no answer"."""
         from app import cache
 
         cache.delete_memoized(mime_type_using_head)
@@ -337,9 +263,7 @@ class TestWhatAHeadRequestAnswers:
             assert mime_type_using_head('https://peer.example/mystery') == ''
 
     def test_octet_stream_is_treated_as_no_type_too(self, env):
-        """The neighbouring arm, and the reason it exists: a server that answers
-        `application/octet-stream` has not identified the file, so claiming it as a type would let
-        the extension fallback be skipped."""
+        """Such a server has not identified the file, so the caller should fall back to the extension."""
         from app import cache
 
         cache.delete_memoized(mime_type_using_head)
@@ -359,10 +283,10 @@ class TestWhatAHeadRequestAnswers:
 
 
 class TestTwoSmallModelReaders:
+    """`User.get_id`, `User.get_by_email` and the text form of a `Passkey`."""
 
     def test_an_anonymous_visitor_has_the_id_zero(self, env):
-        """`User.get_id` answers 0 rather than None for an account that is not authenticated, and
-        several readers test for exactly that -- `pending_communities` above is one."""
+        """`pending_communities` is one of the readers that test for 0."""
         anonymous = User()
         anonymous.id = 7
 
@@ -370,8 +294,7 @@ class TestTwoSmallModelReaders:
             assert anonymous.get_id() == 0
 
     def test_an_account_is_found_by_email_after_stripping(self, env):
-        """`User.get_by_email` is the password-reset lookup, so the strip matters: an address
-        pasted with a trailing space would otherwise find nobody and the form would say so."""
+        """This is the password reset lookup, and an address is often pasted with a space."""
         env.author.email = 'last@example.test'
         db.session.commit()
 
@@ -379,8 +302,7 @@ class TestTwoSmallModelReaders:
         assert User.get_by_email('nobody@example.test') is None
 
     def test_a_passkey_describes_itself(self, env):
-        """`Passkey.__repr__` is what a shell session and a traceback show, and the device name is
-        the only thing distinguishing one of somebody's keys from another."""
+        """The device name is what tells a person's keys apart in a traceback or a shell."""
         passkey = Passkey(user_id=env.author.id, device='A phone',
                           passkey_id='a-passkey-id', public_key=b'y')
         db.session.add(passkey)

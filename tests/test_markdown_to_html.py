@@ -11,7 +11,7 @@ from tests.linear_time import grows_linearly
 
 CORPUS = pathlib.Path(__file__).parent / 'fuzz' / 'corpus'
 
-# LINK_PATTERN as it was before it was made linear, kept as the reference the rewrite must agree with.
+# The slower pattern that LINK_PATTERN replaced, kept as the reference it must agree with.
 OLD_LINK_PATTERN = re.compile(
     r"""
         \b
@@ -28,14 +28,15 @@ OLD_LINK_PATTERN = re.compile(
 
 
 def random_texts(fragments, count, longest, seed):
-    """`count` strings of up to `longest` fragments each, drawn from `fragments` with a fixed seed."""
+    """`count` strings of up to `longest` fragments each, the same on every run for the same `seed`."""
     chooser = random.Random(seed)
     return [''.join(chooser.choice(fragments) for _ in range(chooser.randint(0, longest))) for _ in range(count)]
 
 
 def corpus_texts(target, limit):
-    """Each committed seed of a fuzz target as text, cut to `limit` characters so an old, super-linear regex
-    still finishes on it."""
+    """Each committed seed of a fuzz target as text, cut to `limit` characters so that the slow reference regex
+    finishes.
+    """
     return [path.read_bytes().decode('utf-8', errors='replace')[:limit] for path in sorted((CORPUS / target).iterdir())]
 
 
@@ -520,7 +521,7 @@ And if you want to add your score to the database to help your fellow Bookworms 
         target_html = '<p>test <video class="responsive-video" controls="" loop="" muted="" playsinline="" preload="metadata"><source src="https://site.tld/video.webm" type="video/webm"/> Your browser does not support playing HTML5 video. <a href="https://site.tld/video.webm" rel="nofollow ugc" target="_blank">You can download a copy of the file instead.</a> Here is a description of the content: alt text here</video></p>\n'
         self.assertEqual(target_html, result)
 
-        # mov video (D476, fixed: a supported video format, played like mp4)
+        # mov video, played like mp4
         markdown = "test ![alt text here](https://site.tld/video.mov)"
         result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
         target_html = '<p>test <video class="responsive-video" controls="" loop="" muted="" playsinline="" preload="metadata"><source src="https://site.tld/video.mov" type="video/mp4"/> Your browser does not support playing HTML5 video. <a href="https://site.tld/video.mov" rel="nofollow ugc" target="_blank">You can download a copy of the file instead.</a> Here is a description of the content: alt text here</video></p>\n'
@@ -650,10 +651,9 @@ And if you want to add your score to the database to help your fellow Bookworms 
 
 
     def test_quotes_nested_past_the_depth_limit_render_that_deep(self):
-        """markdown2 recurses once per blockquote level, so 200 nested '>' (402 bytes) raised RecursionError out of
-        markdown_to_html (fuzz: markdown_to_html/blockquote_200_levels), and well before that its cost grows faster
-        than the square of the depth: one line of 128 levels took 0.9 s. A '>' past MARKDOWN_MAX_QUOTE_DEPTH levels
-        is now text (owner ruling 2026-10-13), so such a body renders that many levels deep."""
+        """markdown2 calls itself once per blockquote level, so deep nesting is slow and then a RecursionError. Past
+        MARKDOWN_MAX_QUOTE_DEPTH levels a '>' is text.
+        """
         markdown = ('>' * 200 + 'a\n') * 2
         result = markdown_to_html(markdown, test_env={'fn_string': 'fn-test'})
         depth = deepest = 0
@@ -670,18 +670,16 @@ And if you want to add your score to the database to help your fellow Bookworms 
         self.assertIn('<p>a\na</p>', result)
 
     def test_markdown_nested_past_markdown2s_recursion_renders_nothing(self):
-        """The RecursionError catch stays behind the depth limit: no input found reaches it with the limit on, so
-        markdown2 is made to raise it. Nothing renders, as before the limit."""
+        """No known input gets past the depth limit to a RecursionError, so markdown2 is made to raise one."""
         with mock.patch('app.utils.markdown2.Markdown.convert', side_effect=RecursionError):
             result = markdown_to_html('> a', test_env={'fn_string': 'fn-test'})
         self.assertEqual(result, '')
 
 
 class TestLinkPattern(unittest.TestCase):
-    """LINK_PATTERN is matched over every rendered body (markdown2's link-patterns extra) and inside every <...>
-    (escape_non_html_angle_brackets). Its host and rest-of-url parts overlapped, so a run of url characters with
-    nowhere to end backtracked cubically (fuzz: redos_link_pattern/*_then_quote,
-    markdown_preprocessors/escape_brackets_link_pump)."""
+    """LINK_PATTERN runs over every rendered body and inside every <...>, so it must take linear time on a run of url
+    characters that never ends as a link.
+    """
 
     FRAGMENTS = ['https://', 'http://', 'www.', 'w', 'a', '_', '-', '.', '/', '"', "'", ' ', '\n', '<', '>', '(',
                  ')', '))', '?', '!', ',', ':', '*', '~', ';', 'é', '//']
@@ -722,9 +720,9 @@ def pump(unit: str, size: int = 64 * 1024) -> str:
 
 
 class TestTheRenderCap(unittest.TestCase):
-    """Owner ruling 2026-10-13: remote markdown has no length cap on ingest, so markdown_to_html renders at most
-    MARKDOWN_RENDER_CAP characters, then '…'. The slowest shape known renders in about a second at that length (see
-    app/utils.py); the quadratic constructs are rewritten first (TestQuadraticConstructs)."""
+    """Remote markdown has no length limit when it arrives, so markdown_to_html renders at most MARKDOWN_RENDER_CAP
+    characters and then '…'.
+    """
 
     def test_a_text_past_the_cap_renders_its_first_characters_then_an_ellipsis(self):
         text = 'word ' * (MARKDOWN_RENDER_CAP // 5 + 100)
@@ -737,9 +735,9 @@ class TestTheRenderCap(unittest.TestCase):
         self.assertEqual(markdown_to_html(text, test_env=E), f'<p>{text}</p>\n')
 
     def test_the_cut_never_splits_a_stash_placeholder(self):
-        """The preprocessors stash code and links behind placeholders and restore them; the cut is made on the text
-        as given, before any of them runs, so a cut through code or a link renders exactly as the shortened text
-        would, and no placeholder is left in the output."""
+        """The preprocessors replace code and links with placeholders and restore them later. The cut is made before
+        they run, so cutting through code or a link leaves no placeholder in the output.
+        """
         for text, cap in (('`code span` tail', 5), ('```\nfenced\n```\ntail', 8),
                           ('[link](https://x.example/a) tail', 12),
                           ('<code>x</code> <a href="https://x.example/">y</a>', 22), ('> quoted `code` here', 12)):
@@ -749,10 +747,9 @@ class TestTheRenderCap(unittest.TestCase):
 
 
 class TestQuadraticConstructs(unittest.TestCase):
-    """markdown2 2.5.5 is quadratic (or worse) in several constructs; 64 KiB of '![a::b](' took 32 s, runs of '!['
-    7 s and of '<img ' 8 s. Owner ruling 2026-10-13: neutralise them before markdown2 sees them, leaving ordinary
-    markdown byte-identical (TestOrdinaryMarkdownIsUnchanged). Each pump is also a markdown_to_html fuzz seed,
-    replayed against the target's budget (fuzz: markdown_to_html/pump_*)."""
+    """markdown2 takes quadratic time or worse on several constructs, so they are made plain text before it sees them.
+    The same pumps are fuzz seeds for markdown_to_html.
+    """
 
     def test_unmatched_link_openers_are_text(self):
         for unit in ('![', '![a::b](', '[a]('):
@@ -773,7 +770,7 @@ class TestQuadraticConstructs(unittest.TestCase):
         for unit in ('<img ', '<div ', '<a ', '<http://', '<!--', '<?x'):
             result = neutralise_quadratic_markdown(pump(unit, 25_000))
             self.assertEqual(result.replace('&lt;', '<'), pump(unit, 25_000))
-            self.assertLessEqual(result.count('<'), 1, unit)   # the last scans only to the end, once
+            self.assertLessEqual(result.count('<'), 1, unit)  # the last one scans to the end only once
         ordinary = '<!DOCTYPE html><img src="x"> a < b <b>bold</b> <!-- note --> <?php ?> <div\nclass="x">'
         self.assertEqual(neutralise_quadratic_markdown(ordinary), ordinary)
 
@@ -819,9 +816,9 @@ class TestQuadraticConstructs(unittest.TestCase):
 
 
 class TestOrdinaryMarkdownIsUnchanged(unittest.TestCase):
-    """The differential behind 'leaves ordinary markdown byte-identical': over every committed markdown seed but
-    those built to be slow, and this repository's README and developer docs, markdown_to_html gives exactly what it
-    gives with both rewrites switched off. (The markdown tests above, unchanged, are the rest of it.)"""
+    """Renders the committed markdown seeds, this repository's README and its developer docs with the rewrites on and
+    off, and expects the same output.
+    """
 
     ROOT = pathlib.Path(__file__).parent.parent
 
@@ -829,7 +826,7 @@ class TestOrdinaryMarkdownIsUnchanged(unittest.TestCase):
         for target in ('markdown_to_html', 'markdown_preprocessors'):
             for path in sorted((CORPUS / target).iterdir()):
                 text = path.read_bytes()[1:].decode('utf-8', errors='replace')
-                # Not the pumps (64 KiB of one construct, built to be slow) or the 200- and 250-level quotes.
+                # Not the seeds built to be slow: the pumps and the very deep quotes.
                 if len(text) <= 4096 and '>' * 100 not in text.replace(' ', ''):
                     yield path.name, text
         for path in [self.ROOT / 'README.md', *sorted((self.ROOT / 'docs' / 'developer_docs').glob('*.md'))]:

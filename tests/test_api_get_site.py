@@ -1,3 +1,4 @@
+"""get_site (app/api/alpha/utils/site.py), signed out and signed in: only the second answer has `my_user`."""
 from flask import g
 from app import db
 

@@ -1,7 +1,8 @@
-"""The admin Themes page: list, copy, rename, retire, delete (custom themes plan, Task 5; spec §3.2, §3.5, §3.6).
+"""The admin Themes page: list, copy, rename, retire, edit and delete, and the theme customizer's address.
 
-Theme holders of a domain are `edit domain branding` holders on it, or for the default domain `change instance
-settings` holders (CT4). Every route checks that, and a theme is reached only through the domain that owns it."""
+Theme holders of a domain are `edit domain branding` holders on it, or for the default domain `change instance settings`
+holders. Every route under a domain checks that, and a theme is reached only through the domain that owns it.
+"""
 import hashlib
 import os
 
@@ -68,8 +69,6 @@ def themes_url(domain, rest=''):
     return f'/admin/domains/{domain.id}/themes{rest}'
 
 
-# --- Who may reach what (Review Focus 1) ---
-
 def test_a_holder_sees_the_themes_link_only_for_their_domain(custom_themes_admin_world):
     page = custom_themes_admin_world['holder'].get('/admin/domains').get_data(as_text=True)
     assert themes_url(custom_themes_admin_world['onion']) in page
@@ -97,7 +96,7 @@ def test_a_holder_cannot_reach_another_domains_themes(custom_themes_admin_world)
     assert holder.post(themes_url(default, '/copy'), source='forest').status_code == 403
     for action in ('rename', 'retire', 'unretire', 'delete'):
         assert holder.post(themes_url(default, f'/{day.id}/{action}'), name='Taken').status_code == 403
-        # through the domain they do hold: the theme is not that domain's, so it is not found
+        # through the domain they do hold, the theme is not found: it is not that domain's
         assert holder.post(themes_url(custom_themes_admin_world['onion'], f'/{day.id}/{action}'), name='Taken').status_code == 404
     assert holder.post(themes_url(custom_themes_admin_world['onion'], '/copy'), source=custom_identifier(day.id)).status_code == 400
     db.session.expire_all()
@@ -130,8 +129,6 @@ def test_a_post_without_a_csrf_token_is_refused(custom_themes_admin_world):
     assert response.status_code == 400
 
 
-# --- Viewing and copying ---
-
 def test_viewing_a_shipped_themes_css(custom_themes_admin_world):
     page = custom_themes_admin_world['holder'].get(themes_url(custom_themes_admin_world['onion'], '/shipped/forest')).get_data(as_text=True)
     assert 'Forest' in page
@@ -141,7 +138,7 @@ def test_viewing_a_shipped_themes_css(custom_themes_admin_world):
 
 
 def test_copying_a_shipped_theme(custom_themes_admin_world):
-    """Review Focus 5: the copy's relative @import resolves where the shipped theme's did."""
+    """The copy's relative @import must resolve where the shipped theme's did."""
     response = custom_themes_admin_world['holder'].post(themes_url(custom_themes_admin_world['onion'], '/copy'), source='hacker_bbs_amber')
     assert response.status_code == 302
     copy = db.session.query(CustomTheme).filter_by(site_domain_id=custom_themes_admin_world['onion'].id,
@@ -212,8 +209,6 @@ def test_copy_theme_refuses_another_domains_theme(custom_themes_admin_world):
         copy_theme(custom_identifier(custom_themes_admin_world['day'].id), custom_themes_admin_world['onion'].id, None)
 
 
-# --- Rename, retire ---
-
 def test_renaming(custom_themes_admin_world):
     night = custom_themes_admin_world['night']
     custom_themes_admin_world['holder'].post(themes_url(custom_themes_admin_world['onion'], f'/{night.id}/rename'), name='  Midnight  ')
@@ -258,8 +253,6 @@ def test_theme_actions_are_admin_only_in_the_modlog(custom_themes_admin_world):
     custom_themes_admin_world['holder'].post(themes_url(custom_themes_admin_world['onion'], f'/{custom_themes_admin_world["night"].id}/retire'))
     assert db.session.query(ModLog).filter_by(action='retire_theme').one().public is False
 
-
-# --- Delete (CT7, Review Focus 6) ---
 
 def use_as_domain_default(world, theme):
     config_of(world['onion']).default_theme = custom_identifier(theme.id)
@@ -314,8 +307,6 @@ def test_a_retired_theme_still_held_by_a_user_is_not_deleted(custom_themes_admin
     assert db.session.query(User).filter_by(theme=custom_identifier(night.id)).count() == 1
 
 
-# --- Shipped themes never change (CT1) ---
-
 def fingerprint():
     found = {}
     for root, _dirs, files in os.walk(THEMES_DIR):
@@ -337,8 +328,6 @@ def test_no_action_writes_under_the_shipped_themes(custom_themes_admin_world):
         holder.post(themes_url(onion, f'/{theme.id}/delete'))
     assert fingerprint() == before
 
-
-# --- Editing the CSS (Task 6, spec §3.8) ---
 
 def edit_url(domain, theme):
     return themes_url(domain, f'/{theme.id}/edit')
@@ -422,8 +411,6 @@ def test_css_the_form_refuses_is_not_saved(custom_themes_admin_world):
     assert db.session.get(CustomTheme, night.id).css == '.night{}'
 
 
-# --- The modern UI's theme and the customizer address (moved here from the Misc page) ---
-
 def soup(response):
     return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
 
@@ -498,8 +485,9 @@ def test_the_migration_makes_stored_theme_links_relative(custom_themes_admin_wor
 
 
 def test_the_page_reads_in_sections_with_the_instance_wide_setting_last(custom_themes_admin_world):
-    """Usability review 2026-12-05: the page's parts ran together, the instance-wide customizer address sat between
-    this domain's sections, and eight buttons in one unbreakable row squeezed the theme's name field."""
+    """The instance-wide customizer address comes last, so it does not sit among this domain's settings, and the
+    sections are spaced apart.
+    """
     body = soup(custom_themes_admin_world['admin'].get(themes_url(custom_themes_admin_world['onion'])))
     sections = [h.get_text() for h in body.find_all(['h2', 'h3'])]
     assert sections == ["This domain's themes", 'Import a theme', "The modern UI's theme",

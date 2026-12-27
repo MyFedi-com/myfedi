@@ -1,6 +1,7 @@
-"""Each member's own state in a conversation (spec 2026-11-10-pixelfed-app-design §6, rulings 2026-11-11): a message
-request until the recipient accepts or answers, unless they follow the sender; a hidden conversation, back in view
-with the next message; a muted one, whose messages notify nobody who muted it, whatever sent them."""
+"""Each member's own state in a conversation (app/chat/membership.py). It is a message request until the recipient
+accepts or answers, unless they follow the sender. A hidden conversation comes back with the next message, and a muted
+one notifies nobody who muted it.
+"""
 import pytest
 
 from app import db
@@ -14,8 +15,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def people(app):
+    """A local sender and recipient who do not follow each other."""
     local = make_instance('test.piefed.local', software='piefed')
-    make_user(local, 'burnseat', local=True)   # user 1 is the site's
+    make_user(local, 'burnseat', local=True)  # user 1 counts as an admin
     sender, recipient = make_user(local, 'sends', local=True), make_user(local, 'receives', local=True)
     return sender, recipient
 
@@ -35,7 +37,7 @@ def test_a_first_message_from_someone_not_followed_is_a_request(app, people):
     assert membership.member(conversation.id, sender.id).state == membership.ACTIVE
     assert membership.member(conversation.id, recipient.id).state == membership.REQUEST
     _send(app, conversation, sender)
-    assert _notifications(recipient) == 0   # a request notifies nobody (Pixelfed's own behaviour)
+    assert _notifications(recipient) == 0  # as Pixelfed does
 
 
 def test_one_from_someone_followed_is_not(app, people):
@@ -61,7 +63,7 @@ def test_answering_a_request_accepts_it(app, people):
     _send(app, conversation, recipient, 'hi back')
     assert membership.member(conversation.id, recipient.id).state == membership.ACTIVE
     _send(app, conversation, sender, 'and again')
-    assert _notifications(recipient) == 1   # from now on its messages notify
+    assert _notifications(recipient) == 1
 
 
 def test_accepting_makes_it_active(app, people):
@@ -94,8 +96,9 @@ def test_a_message_brings_a_hidden_conversation_back_for_both(app, people):
 
 
 def test_conversations_made_elsewhere_start_active_and_shown(app, people):
-    """Moderation notices, admin contact and the bot challenge make their conversations as before: active, so they
-    notify (the column defaults)."""
+    """Moderation notices, admin contact and the bot challenge make their conversations directly and rely on the column
+    defaults, so that they notify.
+    """
     sender, recipient = people
     conversation = make_conversation(sender, recipient)
     state = membership.member(conversation.id, recipient.id)

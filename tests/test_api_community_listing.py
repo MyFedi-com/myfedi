@@ -1,31 +1,6 @@
-"""The community API's listing and lifecycle half: the community list, one
-community, joining, leaving, blocking, creating, editing, subscribing and
-deleting.
-
-Sub-project 84, slice K -- the rest of `app/api/alpha/utils/community.py`,
-which this file closes. Seven defects, all measured first:
-
-* an account BANNED from a community rejoined it by asking. The web path
-  refuses this twice (`do_subscribe`, D991's shape); the API did not refuse
-  it at all, and the membership row it wrote put the community back into the
-  banned account's subscribed feed (D1209);
-* `hide_nsfw`, `hide_nsfl` and `hide_gen_ai` are not flags -- 0 is Show, 1 is
-  Hide completely, 2 is Blur, 3 is Semi-transparent -- and the listing read
-  all three for truthiness, so an account that had asked only for a BLURRED
-  thumbnail had every NSFW community removed from its listing (D1211);
-* `show_nsfl = show_nsfw` tied two separate account settings together: asking
-  for NSFW handed back the NSFL the reader had chosen to hide (D1212);
-* asked for 'Subscribed' or the moderating listings WITHOUT an account, the
-  endpoint fell through and answered with every community on the instance
-  (D1208);
-* four endpoints passed an unchecked community id to a shared function, which
-  answered `NoResultFound`, `AttributeError`, or -- for a block -- a
-  `ForeignKeyViolation` that poisoned the session and put the SQL in the
-  response (D1210);
-* leaving a community never joined answered "No row was found when one was
-  required" (D1213);
-* a community could be created with an EMPTY name, taking `/c/` for itself
-  (D1214, in `app/shared/community.py`).
+"""The community functions of the API (app/api/alpha/utils/community.py): the community list, one community, joining,
+leaving, blocking, creating, editing, subscribing and deleting. They are called directly with a bearer token, on top
+of `api_baseline`'s users and communities.
 """
 from unittest.mock import patch
 
@@ -59,8 +34,7 @@ def names(res):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`probeland` is local and `member` belongs to it; `stranger` belongs to
-    nothing."""
+    """`probeland` is local and `member` belongs to it. `stranger` belongs to nothing."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -76,8 +50,7 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def maker(app, api_baseline):
-    """An account that may create a community: verified, with keys, on an
-    instance whose languages are seeded."""
+    """An account that may create a community: it has keys, and the instance has languages."""
     user = api_baseline.user1
     user.private_key, user.public_key = a_keypair()
     for code, name in [('en', 'English'), ('und', 'Undetermined')]:
@@ -85,8 +58,6 @@ def maker(app, api_baseline):
     db.session.commit()
     return user
 
-
-# ------------------------------------------------------------- the listing
 
 class TestListing:
     def test_anonymous_sees_every_unbanned_community(self, env):
@@ -100,13 +71,11 @@ class TestListing:
     @pytest.mark.parametrize('type_', ['Subscribed', 'Moderating',
                                        'ModeratorView'])
     def test_a_listing_of_your_own_needs_an_account(self, env, type_):
-        """D1208. These fell through to the `else` arm and answered with EVERY
-        community on the instance."""
+        """Without an account these must not fall back to listing every community."""
         with pytest.raises(Exception, match='incorrect login'):
             get_community_list(None, {'type_': type_})
 
     def test_the_subscribed_listing_is_what_you_joined(self, env):
-        # api_baseline already puts `member` in community2.
         assert names(get_community_list(token(env.member),
                                         {'type_': 'Subscribed'})) == \
             ['community2', 'probeland']
@@ -153,7 +122,6 @@ class TestListing:
             get_community_list(token(env.stranger), {}))
 
     def test_a_community_you_are_banned_from_is_left_out(self, env):
-        """`api_baseline` bans user1 from community3."""
         assert 'community3' not in names(
             get_community_list(token(env.admin), {}))
 
@@ -195,10 +163,9 @@ class TestVisibilitySettings:
 
     @pytest.mark.parametrize('setting', [0, 2, 3])
     def test_show_blur_and_transparent_all_leave_them_in(self, rough, setting):
-        """D1211. 0 is Show, 1 is Hide completely, 2 is Blur, 3 is
-        Semi-transparent. Read for truthiness, 2 and 3 -- both of which are
-        ways of SHOWING something -- took the community out of the listing
-        altogether."""
+        """The settings are not flags: 0 is Show, 1 is Hide completely, 2 is Blur and 3 is Semi-transparent. Only 1
+        removes a community from the list.
+        """
         self.set(rough.stranger, hide_nsfw=setting, hide_nsfl=setting,
                  hide_gen_ai=setting)
         listed = names(get_community_list(token(rough.stranger), {}))
@@ -207,8 +174,7 @@ class TestVisibilitySettings:
         assert 'slopfarm' in listed
 
     def test_asking_for_nsfw_does_not_hand_back_nsfl(self, rough):
-        """D1212. `show_nsfl = show_nsfw` tied two separate settings together,
-        so a reader who had hidden NSFL was shown it for asking about NSFW."""
+        """The two are separate settings."""
         self.set(rough.stranger, hide_nsfw=1, hide_nsfl=1)
         listed = names(get_community_list(token(rough.stranger),
                                           {'show_nsfw': True}))
@@ -226,7 +192,6 @@ class TestVisibilitySettings:
         assert 'adultsonly' not in listed
 
     def test_an_anonymous_reader_asking_for_nsfw_gets_only_nsfw(self, rough):
-        """D1212, anonymously."""
         listed = names(get_community_list(None, {'show_nsfw': True}))
         assert 'adultsonly' in listed
         assert 'gorehouse' not in listed
@@ -238,17 +203,18 @@ class TestListingShape:
         assert names(get_community_list(None, {'q': 'nothing here'})) == []
 
     def test_a_query_matches_a_local_communitys_own_name(self, env):
-        """A local community has no ap_id, and its title need not say its name: a member who types the name they
-        know it by (`apps_join`, from its /c/ address) must find it."""
+        """A local community has no `ap_id`, and its title need not contain its name, which is what members know from
+        its /c/ address.
+        """
         named = make_community('room_by_name')
         named.title, named.ap_id = 'Somewhere else entirely', None
         db.session.commit()
         assert names(get_community_list(None, {'q': 'room_by_name'})) == ['room_by_name']
 
     def test_a_handle_that_looks_remote_is_searched_for(self, env):
-        """The `!name@host` form asks the resolver to fetch the community
-        first, then searches for what it found -- and the search is run on the
-        handle WITHOUT its leading '!', which is not part of any ap_id."""
+        """A handle like `!name@host` is first fetched through the resolver. The search then runs without the '!',
+        which is not part of any `ap_id`.
+        """
         env.community.ap_id = 'probeland@test.piefed.local'
         db.session.commit()
         with patch('app.api.alpha.utils.community.search_for_community') as go:
@@ -277,8 +243,8 @@ class TestListingShape:
 
         from app.models import utcnow
         now = utcnow()
-        # `last_active` runs the OTHER way from `created_at`, so the default
-        # sort cannot agree with 'New' or 'NewFederated' by accident.
+        # `last_active` runs the other way from `created_at`, so the default sort can't agree with 'New' or
+        # 'NewFederated' by accident
         ordered = Community.query.order_by(Community.id).all()
         for offset, community in enumerate(ordered):
             community.created_at = now - timedelta(days=10 - offset)
@@ -303,16 +269,12 @@ class TestListingShape:
         assert len(get_community_list(None, {'limit': 500})['communities']) == 2
 
 
-# -------------------------------------------------------------- one community
-
 class TestOneCommunity:
     def test_naming_neither_an_id_nor_a_name_is_refused(self, env):
         with pytest.raises(Exception, match='id or name required'):
             get_community(None, {})
 
     def test_an_id_that_is_not_a_number_is_refused_by_name(self, env):
-        """D1210. `int('abc')` reached the caller as "invalid literal for
-        int() with base 10: 'abc'"."""
         with pytest.raises(Exception, match='id must be a number'):
             get_community(None, {'id': 'abc'})
 
@@ -339,8 +301,7 @@ class TestOneCommunity:
         go.assert_called_once_with('!far@away.test')
 
     def test_a_handle_already_written_with_its_bang(self, env):
-        """The resolver wants exactly one leading '!', and a caller who wrote
-        one must not be handed '!!far@away.test'."""
+        """The resolver wants one leading '!', so none is added to a name that has it."""
         with patch('app.api.alpha.utils.community.search_for_community') as go:
             with pytest.raises(Exception, match='unknown community'):
                 get_community(token(env.member), {'name': '!far@away.test'})
@@ -353,11 +314,8 @@ class TestOneCommunity:
         go.assert_not_called()
 
 
-# ------------------------------------------------------- joining and leaving
-
 class TestFollow:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1210."""
         with pytest.raises(Exception, match='community not found'):
             post_community_follow(token(env.stranger),
                                   {'community_id': 999999, 'follow': True})
@@ -371,9 +329,7 @@ class TestFollow:
             user_id=env.stranger.id, community_id=env.community.id).count() == 1
 
     def test_an_account_banned_from_the_community_cannot_rejoin(self, env):
-        """D1209. The web path refuses this twice and the API did not refuse
-        it at all: the membership row went in, and the community came back
-        into the banned account's subscribed listing."""
+        """A ban must not be undone by joining again."""
         make_community_ban(env.stranger, env.community, banned_by=env.admin,
                            reason='spam')
         with pytest.raises(Exception, match='banned from this community'):
@@ -391,7 +347,6 @@ class TestFollow:
             user_id=env.member.id, community_id=env.community.id).count() == 0
 
     def test_leaving_a_community_never_joined_is_refused_by_name(self, env):
-        """D1213. `leave_community` reads the membership with `.one()`."""
         with pytest.raises(Exception, match='not a member'):
             post_community_follow(token(env.stranger),
                                   {'community_id': env.community.id,
@@ -426,11 +381,10 @@ class TestLeaveAll:
         assert remaining == [moderated.id]
 
     def test_leaving_a_remote_community_that_was_joined_properly(self, env):
-        """D1215's other arm: when the join DID leave a CommunityJoinRequest
-        behind, the Undo Follow names it and the row goes."""
+        """When joining left a CommunityJoinRequest, the Undo Follow names it and the row is deleted."""
         from app.models import CommunityJoinRequest
         from tests.factories import make_community_join_request
-        remote = env.baseline.community2   # ap_id is set, so not local
+        remote = env.baseline.community2  # it has an ap_id, so it is not local
         make_community_join_request(env.member, remote)
         post_community_leave_all(token(env.member))
         assert CommunityJoinRequest.query.filter_by(
@@ -460,9 +414,9 @@ class TestLeaveAll:
 
 class TestBlock:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1210. The block used to reach the database as an insert against a
-        community id that does not exist: a ForeignKeyViolation that poisoned
-        the session and put the SQL in the response."""
+        """Refused before the insert, whose foreign key error would break the session and show the SQL in the
+        response.
+        """
         with pytest.raises(Exception, match='community not found'):
             post_community_block(token(env.stranger),
                                  {'community_id': 999999, 'block': True})
@@ -480,7 +434,6 @@ class TestBlock:
 
 class TestSubscribe:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1210."""
         with pytest.raises(Exception, match='community not found'):
             put_community_subscribe(token(env.stranger),
                                     {'community_id': 999999,
@@ -509,8 +462,6 @@ class TestSubscribe:
 
 class TestDelete:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1210. `db.session.get(Community, ...)` answers None, and
-        `delete_community` read `is_owner` off it."""
         with pytest.raises(Exception, match='community not found'):
             post_community_delete(token(env.admin),
                                   {'community_id': 999999, 'deleted': True})
@@ -531,8 +482,6 @@ class TestDelete:
                                'deleted': False})
         assert db.session.get(Community, env.community.id).banned is False
 
-
-# ------------------------------------------------------ creating and editing
 
 class TestCreate:
     def test_an_account_with_no_keys_cannot_create(self, env):
@@ -573,8 +522,7 @@ class TestCreate:
         assert res['community_view']['community']['name'] == 'new_land'
 
     def test_a_name_that_slugifies_to_nothing_is_refused(self, maker, env):
-        """D1214. slugify('---') is '', and the empty name was accepted: a
-        community addressed as /c/, which nothing can link to."""
+        """slugify('---') is '', which would give the community the address /c/."""
         with pytest.raises(Exception, match='needs a name'):
             post_community(token(maker), {'name': '---', 'title': 'x'})
 
@@ -613,7 +561,7 @@ class TestEdit:
         assert community.rules == 'be kind'
 
     def test_every_field_at_once(self, maker, env):
-        make_community_member(env.admin, env.community, is_moderator=True)   # its text is its moderators'
+        make_community_member(env.admin, env.community, is_moderator=True)  # only a moderator may change the text
         put_community(token(env.admin),
                       {'community_id': env.community.id, 'title': 'elsewhere',
                        'description': 'a new place', 'rules': 'be kinder',
@@ -630,8 +578,7 @@ class TestEdit:
         assert community.question_answer is True
 
     def test_the_pictures_can_be_replaced(self, maker, env):
-        # is_image_url sends a HEAD request when the extension does not settle
-        # it, and make_image_sizes fetches and resizes the picture.
+        # `is_image_url` may send a HEAD request, and `make_image_sizes` fetches and resizes the picture
         with patch('app.shared.community.is_image_url', return_value=True), \
                 patch('app.shared.community.make_image_sizes') as sizes:
             put_community(token(env.admin),
@@ -645,10 +592,8 @@ class TestEdit:
 
     def test_the_pictures_already_set_are_kept(self, maker, env):
         from tests.factories import make_file
-        # Both a `file_path` AND a `source_url`: `edit_community` compares the
-        # url it is handed against BOTH, and a File carrying only a file_path
-        # makes `icon_url != community.icon.source_url` true for the value the
-        # endpoint sends and for None alike, which hides the difference.
+        # `edit_community` compares the url it is given with both the `file_path` and the `source_url`, so the file
+        # has both
         env.community.icon = make_file(file_path='/static/icon.png',
                                        source_url='https://cdn.test/icon.png')
         env.community.image = make_file(file_path='/static/banner.png',

@@ -1,17 +1,9 @@
-"""Interop C1, item 3 (EmojiReact): an Undo of an EmojiReact takes the reaction back,
-and every undo of a vote rebuilds the emoji_reactions cache.
+"""An Undo of an EmojiReact takes the reaction back, and every undo of a vote that carried an emoji rebuilds the
+emoji_reactions cache.
 
-Before this change the Undo dispatch had no EmojiReact arm: the activity fell through
-to 'Unmatched activity' and the reaction stayed. And `undo_vote` deleted the vote row
-without rebuilding `Post.emoji_reactions` / `PostReply.emoji_reactions`, so an Undo
-Like of a vote that carried an emoji (a Like with `content`, which `process_upvote`
-stores as the vote's emoji) left the reaction on the page.
-
-An inbound EmojiReact is a vote row with an emoji (`process_upvote` ->
-`Post.vote(user, 'upvote', emoji)`), one per user and target. Its Undo therefore takes
-that row back (`undo_reaction`), only when the row carries an emoji -- a plain Like is
-not a reaction -- and only when it still carries the emoji being undone: a user who has
-since switched to another reaction keeps the new one.
+An inbound EmojiReact is a vote row with an emoji, one per user and target. `undo_reaction` takes that row back only
+when it carries an emoji (a plain Like is not a reaction) and only when it still carries the emoji being undone: a user
+who has switched to another reaction keeps the new one. An Undo that names no emoji takes back whichever it holds.
 """
 from types import SimpleNamespace
 
@@ -32,9 +24,9 @@ PEER = 'peer.example'
 def scene(app, db_session, monkeypatch):
     """A remote community with a post and a reply, and two remote voters.
 
-    The voters come from `resolvable_remote_author`, so the dispatcher's actor lookup is a
-    pure database read. `announce_activity_to_followers` is recorded rather than run: the
-    Undo arm relays an undone vote, and the relay is not what these tests are about."""
+    The voters come from `resolvable_remote_author`, so the dispatcher's actor lookup only reads the database.
+    `announce_activity_to_followers` is recorded, not run.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     calls = record_moderation(monkeypatch, 'announce_activity_to_followers')
     instance = seed_community_owner(PEER)
@@ -51,9 +43,9 @@ def scene(app, db_session, monkeypatch):
 
 
 def react(user, target, emoji, effect=1.0):
-    """The state `Post.vote(user, 'upvote', emoji)` leaves: one upvote row carrying the
-    emoji, the counters moved, and the cache rebuilt. A negative `effect` gives a downvote
-    carrying an emoji instead."""
+    """Leave the state `Post.vote(user, 'upvote', emoji)` does: one vote row carrying the emoji, the counters moved
+    and the cache rebuilt. A negative `effect` gives a downvote carrying an emoji.
+    """
     if isinstance(target, Post):
         vote = make_post_vote(user, target, effect)
     else:
@@ -113,8 +105,6 @@ def test_an_undo_naming_another_emoji_keeps_the_current_reaction(scene):
 
 @pytest.mark.parametrize('content', [{'content': '🎉'}, {}])
 def test_an_undo_of_an_emoji_react_never_takes_back_a_plain_vote(scene, content):
-    """A plain Like is not a reaction, so an Undo of an EmojiReact -- naming an emoji or not -- leaves it,
-    logs that it changed nothing and relays nothing."""
     make_post_vote(scene.voter, scene.post, 1.0)
 
     dispatch(undo_activity(scene.voter, 'EmojiReact', scene.post.ap_id, **content))
@@ -149,7 +139,6 @@ def test_an_undo_of_an_emoji_react_without_content_takes_the_vote_back(scene):
 
 
 def test_an_undo_like_of_a_vote_with_an_emoji_rebuilds_the_cache(scene):
-    """The stale-cache defect the spec names for Undo Like: the row went, the 🎉 stayed."""
     react(scene.voter, scene.post, '🎉')
     react(scene.other, scene.post, '👍')
 
@@ -167,8 +156,9 @@ def test_an_undo_like_of_a_vote_with_an_emoji_on_a_reply_rebuilds_the_cache(scen
 
 
 def test_an_undo_like_of_a_plain_vote_leaves_the_cache_alone(scene):
-    """A vote with no emoji never touched the cache, so its undo does not write one: a post
-    nobody reacted to keeps `emoji_reactions` None rather than gaining []."""
+    """A vote with no emoji never touched the cache, so a post nobody reacted to keeps `emoji_reactions` None rather
+    than gaining [].
+    """
     make_post_vote(scene.voter, scene.post, 1.0)
 
     dispatch(undo_activity(scene.voter, 'Like', scene.post.ap_id))

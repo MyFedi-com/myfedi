@@ -1,5 +1,6 @@
-"""Interop D24: a community that discovery creates ("Open to join", the admin pre-load) is backfilled like one
-added by name, so it does not open empty."""
+"""A community that discovery creates is backfilled like one added by name, so it does not open empty, and its page says
+so while that runs.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,7 @@ pytestmark = pytest.mark.usefixtures('fresh_cache')
 
 @pytest.fixture
 def queued(monkeypatch):
+    """The community ids the discovery views queue a backfill for; nothing runs."""
     calls = []
     monkeypatch.setattr(views, 'queue_backfill', calls.append)
     return calls
@@ -24,6 +26,7 @@ def queued(monkeypatch):
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A client signed in as an ordinary verified user, with the user and a CSRF token."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     user = api_baseline.user1
@@ -89,7 +92,7 @@ def test_the_backfill_task_reads_the_actor_and_runs_the_community_backfill(app, 
     make_user(make_instance('world.example', software='piefed'), 'zqfounder', local=True)   # community.user_id 1
     community = make_community('zqbackfill', host='tube.example')
     community.ap_profile_id = 'https://tube.example/video-channels/zqbackfill'
-    community.ap_id = 'zqbackfill@tube.example'   # a remote community: a local one is never backfilled (plan C4)
+    community.ap_id = 'zqbackfill@tube.example'  # a remote community: a local one is never backfilled
     db.session.commit()
     actor = {'id': community.ap_profile_id, 'type': 'Group', 'attributedTo': [{'type': 'Person', 'id': 'x'}]}
     fetched, ran = [], []
@@ -113,7 +116,7 @@ def test_the_backfill_task_does_nothing_for_a_community_that_is_gone(app, db_ses
 
 @pytest.fixture
 def real_cache(app, monkeypatch):
-    """The tests run on NullCache; the in-progress flag needs a cache that keeps what it is given."""
+    """A cache that keeps what it is given, for the in-progress flag. The tests otherwise run on NullCache."""
     from cachelib import SimpleCache
     from app import cache
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
@@ -137,7 +140,7 @@ def test_a_queued_backfill_is_in_progress_until_the_task_ends(app, db_session, s
 def test_a_failing_backfill_still_ends_the_in_progress_state(app, db_session, site, real_cache, monkeypatch):
     make_user(make_instance('world.example', software='piefed'), 'zqfounder', local=True)
     community = make_community('zqbackfill', host='tube.example')
-    community.ap_id = 'zqbackfill@tube.example'   # a remote community: a local one is never backfilled (plan C4)
+    community.ap_id = 'zqbackfill@tube.example'  # a remote community: a local one is never backfilled
     db.session.commit()
     monkeypatch.setattr(backfill.backfill_discovered_community, 'delay', lambda community_id: None)
     monkeypatch.setattr(backfill, 'remote_object_to_json', lambda uri: None)

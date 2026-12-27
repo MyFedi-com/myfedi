@@ -1,4 +1,4 @@
-"""Mastodon's Status for a post or comment (plan W1.2; rulings M3, M5; the fields apps require are in plan W1.0)."""
+"""Mastodon's Status entity for a post or a comment, with the fields that apps cannot do without."""
 from itertools import count
 
 import pytest
@@ -166,6 +166,7 @@ def test_a_gallery_has_each_picture_in_order(mastodon_statuses_world):
 
 
 def test_a_page_counts_every_authors_statuses_once(mastodon_statuses_world, monkeypatch):
+    """One count query for the page, not one per row."""
     calls = []
     real = statuses_module.listable_counts
     monkeypatch.setattr(statuses_module, 'listable_counts', lambda *args: calls.append(args) or real(*args))

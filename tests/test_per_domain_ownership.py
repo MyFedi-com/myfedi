@@ -1,4 +1,6 @@
-"""Each local account and community belongs to one hosted domain (per-domain identity, plan B task 1)."""
+"""Each local account and community belongs to one hosted domain: the migration's backfill, names unique per domain,
+and the lookups from a row to its domain.
+"""
 import importlib.util
 from pathlib import Path
 

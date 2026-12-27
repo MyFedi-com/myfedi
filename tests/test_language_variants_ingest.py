@@ -1,4 +1,6 @@
-"""C3: Create and Update store language variants and the default language."""
+"""An incoming Create or Update stores the object's language variants and its default language, and a blocked phrase in
+any variant refuses the whole item.
+"""
 import contextlib
 
 import pytest
@@ -18,6 +20,7 @@ MAPS = {'content': '<p>hello there</p>',
 
 
 class _RedisLockOnlyDouble:
+    """The few redis calls a new or edited comment makes, with a lock that is always free."""
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -35,6 +38,7 @@ def redis_lock_only_double(monkeypatch):
 
 @pytest.fixture
 def world(app, db_session):
+    """A remote community, an author in it and the author's post, with English, French and German known to the site."""
     make_site()
     for code, name in (('en', 'English'), ('fr', 'Français'), ('de', 'Deutsch')):
         if not Language.query.filter_by(code=code).first():
@@ -63,6 +67,7 @@ def _note(n, **fields):
 
 
 def _new_reply(world, n, **fields):
+    """Take in a remote reply to the world's post."""
     community, author, parent = world
     return create_post_reply(store_ap_json=False, community=community, in_reply_to=parent.ap_id,
                              request_json=_create(_note(n, inReplyTo=parent.ap_id, **fields)), user=author)

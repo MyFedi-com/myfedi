@@ -1,5 +1,7 @@
-"""Complimentary membership (plan 2026-11-15-complimentary-membership.md, K1-K8): a hidden tier, given by admins and to
-every local account that holds no subscription, that never ends and is never paid for."""
+"""Complimentary membership: a hidden tier, given by admins and to every new local account that has never held a
+subscription, that never ends and is never paid for. Also covers the migrations that gave it to existing accounts and
+to admins.
+"""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
@@ -31,6 +33,7 @@ from tests.factories import admin_role, grant_permission, make_admin, make_user,
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A paid tier and a tip on sale through Stripe, and a local `member` with no subscription."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -55,6 +58,7 @@ def login(client, user):
 
 
 def post(env, path, **data):
+    """POST a form as the logged-in client, with a CSRF token."""
     with env.app.test_request_context():
         g.pop('csrf_token', None)   # the fixture's app context outlives each request: a token cached there has no session
         token = generate_csrf()
@@ -79,6 +83,7 @@ def paid_row(user, offer, status='active', reference='sub_1'):
 
 
 def paid_domain(env):
+    """Make this instance's domain a paid-membership one, where a member without a subscription lapses."""
     home = SiteDomain(domain=current_app.config['SERVER_NAME'], scheme='https', federates=True, is_primary=True,
                       paid_membership=True, registration_offer_id=env.tier.id, lapse_grace_days=3,
                       paid_since=utcnow() - timedelta(days=10))
@@ -98,7 +103,7 @@ class TestTheTier:
         assert complimentary_offer().id == complimentary_offer().id
 
     def test_it_is_never_offered(self, env):
-        complimentary_offer().active = True   # even switched on by hand: nobody can buy it
+        complimentary_offer().active = True   # even switched on by hand
         db.session.commit()
         offers_changed()
         with env.app.test_request_context():
@@ -257,7 +262,7 @@ class TestNoPayment:
         login(env.client, env.member)
         monkeypatch.setattr('app.payments.adapters.stripe_adapter.StripeAdapter.checkout',
                             lambda *args, **kwargs: 'https://checkout.example/s')
-        assert pay_link(post(env, f'/donations/checkout/{env.tier.id}')) == 'https://checkout.example/s'   # its summary (X4)
+        assert pay_link(post(env, f'/donations/checkout/{env.tier.id}')) == 'https://checkout.example/s'   # its summary
 
 
 class TestAdmin:
@@ -289,7 +294,7 @@ class TestAdmin:
         assert complimentary_of(env.member) is None
 
     def test_one_still_charged_by_a_provider_is_refused(self, env, treasurer):
-        """Their card would go on being charged, which complimentary membership declines (K5): cancel it first."""
+        """Their card would go on being charged, so the paid subscription must be cancelled first."""
         paid_row(env.member, env.tier)
         post(env, f'/admin/payments/complimentary/{env.member.id}', grant='1')
         assert complimentary_of(env.member) is None
@@ -347,7 +352,6 @@ class TestAdmin:
         assert env.client.get(f'/admin/payments/offers/{offer.id}/edit').status_code == 404
 
     def test_the_users_list_shows_a_referral_reward(self, env, treasurer):
-        """Organizer reward D4."""
         offer = Offer(provider_kind='btcpay', kind='subscription', title='Furcas', offer_group='tiers',
                       amount_minor=666, currency='usd', interval='month')
         db.session.add(offer)
@@ -366,7 +370,7 @@ class TestAdmin:
 
 
 class TestAdminsHoldIt:
-    """Every admin holds complimentary membership, kept so (plan 2026-11-16 X3)."""
+    """Every admin holds complimentary membership, and it cannot be ended while they are one."""
 
     def test_being_made_an_admin_grants_it(self, env):
         actor = make_admin(make_user(env.baseline.instance_local, 'boss', local=True))
@@ -400,6 +404,7 @@ class TestStatus:
 
 
 def load(name='complimentary_membership'):
+    """The migration module whose file name ends in `name`, loaded from its path because it is not importable."""
     path = next(Path(__file__).parent.parent.glob(f'migrations/versions/*_{name}.py'))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     migration = importlib.util.module_from_spec(spec)
@@ -410,6 +415,7 @@ def load(name='complimentary_membership'):
 class TestTheBackfill:
     @pytest.fixture
     def accounts(self, env):
+        """One account of each kind, then the migration taken back and run again over them."""
         local = env.baseline.instance_local
         made = SimpleNamespace(
             plain=env.member,
@@ -453,7 +459,7 @@ class TestTheBackfill:
         assert db.session.execute(text("SELECT count(*) FROM member_subscription")).scalar() == before
 
     def test_admins_hold_it_after_the_admins_migration(self, env, accounts):
-        """An admin who held a paid subscription missed the first backfill; X3's grants it (plan 2026-11-16)."""
+        """An admin who held a paid subscription missed the first backfill, so the second one covers them."""
         make_admin(accounts.paying)
         with Operations.context(MigrationContext.configure(db.session.connection())):
             load('admins_complimentary').upgrade()

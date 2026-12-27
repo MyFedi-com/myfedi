@@ -1,4 +1,6 @@
-"""C3: templates render the viewer's language variant (post page, comments, teasers in both themes)."""
+"""Post pages, comments and teasers (in both themes) show an item in the language variant the viewer asked for with
+`?lang=`. Post pages and comments also link to the other versions; teasers do not.
+"""
 import pytest
 from bs4 import BeautifulSoup
 from flask import g, render_template_string
@@ -15,6 +17,9 @@ FR_REPLY = {'title': None, 'body_html': '<p>salut</p>', 'cw': None}
 
 @pytest.fixture
 def page_world(app, db_session, monkeypatch):
+    """A signed-in viewer, and an English post with one English comment, each with a French variant. Returned as
+    `locals()`.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the post page's reply form needs csrf_token
     local = make_instance(app.config['SERVER_NAME'], software='piefed')
     cache.clear()
@@ -46,6 +51,7 @@ def logged_in_client(app, user):
 
 
 def page(app, world, path):
+    """The page as `viewer` sees it, parsed."""
     return BeautifulSoup(logged_in_client(app, world['viewer']).get(path).get_data(as_text=True), 'html.parser')
 
 
@@ -180,7 +186,7 @@ def test_the_lazy_load_trigger_carries_lang(page_world, app, monkeypatch):
 def test_continue_discussion_ajax_shows_the_requested_variant(page_world, app):
     post, reply = page_world['post'], page_world['reply']
     client = logged_in_client(app, page_world['viewer'])
-    client.get(f'/post/{post.id}')  # a csrf token is not required for the test client's POST here
+    client.get(f'/post/{post.id}')
     response = client.post(f'/post/{post.id}/comment/{reply.id}/ajax/abc?lang=fr', data={'csrf_token': 'x'})
     assert response.status_code == 200 and 'salut' in response.get_data(as_text=True)
 

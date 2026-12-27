@@ -1,17 +1,13 @@
-"""A sister domain's reply, vote and post are stored directly and reach remote followers from the right domain (plan C4
-task 5, spec 2026-10-19 per-domain identity §3.3 and the §5 required test).
+"""A reply, vote or post from one domain we host to another is stored directly, and remote followers get it from the
+right domain.
 
-The primary domain (the test app's SERVER_NAME) and shop.example share one database. A shop.example account commenting on a
-A primary-domain post in a primary-domain community is stored at once: nothing is sent to ourselves over the network. A remote
-server following the community gets what it would get if the two domains were separate servers: the community's
-Announce, signed by the community's own key, wrapping the shop account's Create. The fan-out is upstream PieFed's
-("exactly as if over the network"): the community, mentioned and parent authors, and only for a followers-only reply
-the author's followers.
+The primary domain and shop.example share one database, so nothing is sent to ourselves over the network. A remote
+server following the community gets what it would get from two separate servers: the community's Announce, signed with
+the community's key, wrapping the shop account's activity.
 
-Every action runs through the shared function its route calls (app/shared/reply.py, app/shared/post.py), in a
-request addressed to the actor's domain, with Celery eager. Every outbound request is recorded at the HTTP layer
-(respx), so "nothing reached a hosted domain" means no request reached httpx, and a signature asserted is one a peer
-would verify: the request is replayed into production's verifier, playing the peer.
+Actions run through the shared function their route calls, in a request to the actor's domain, with Celery eager.
+Outbound requests are recorded at the HTTP layer (respx), and a signature is checked by replaying the request into
+production's verifier.
 """
 import json
 from types import SimpleNamespace
@@ -53,10 +49,11 @@ def _peer(domain, software):
 
 
 @pytest.fixture
-def world(app, two_domains):  # -- two_domains is the imported fixture
-    """hal on the primary domain and sam on shop.example, a community on each (pit on the primary domain, wares on shop.example), each
-    with its own key, and rem on peer.example (Lemmy) following both. hal's post in pit and sam's post in wares, each
-    author subscribed to replies as make_post leaves them."""
+def world(app, two_domains):
+    """hal on the primary domain and sam on shop.example, a community on each (pit on the primary domain, wares on
+    shop.example), each with its own key, and rem on peer.example (Lemmy) following both. hal has a post in pit and sam
+    one in wares, each author subscribed to its replies.
+    """
     first = two_domains.domains[0]
     db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))
     db.session.commit()
@@ -91,16 +88,17 @@ def _reply(app, author, domain, post):
     return _act(app, domain, author, lambda: make_reply(payload, post, None, SRC_API, auth=bearer(author))[1])
 
 
-def _sent(wire):  # -- wire is the imported fixture
+def _sent(wire):
     """Each request that left the server: (url, body, keyId, the httpx request)."""
     return [(str(call.request.url), json.loads(call.request.content), _key_id(call.request), call.request)
             for call in wire.calls]
 
 
 def _nothing_hosted(wire):
+    """Assert that no request went to a domain we host. The log is checked too: post_request logs a refused hosted
+    delivery, or one to a hosted row's empty inbox, as a failure.
+    """
     assert [url for url, *_ in _sent(wire) if is_hosted_uri(url)] == []
-    # and nothing even addressed one of ours (post_request logs a refused hosted delivery, or one to a hosted row's
-    # empty inbox, as a failure): every activity handed to post_request was delivered
     assert [log.result for log in db.session.query(ActivityPubLog).filter_by(direction='out')] == \
         ['success'] * len(wire.calls)
 
@@ -129,12 +127,11 @@ def _the_announce(wire, inbox, community):
     return body, sent_request
 
 
-# -- a reply ----------------------------------------------------------------------------------------------------------
-
 def test_a_shop_users_reply_on_a_first_post_is_stored_and_announced_by_default_domains_community(app, world, no_http_to_hosted_wire,
                                                                                     monkeypatch):
-    # sam has a remote follower: a public comment goes to the community, not to the author's followers (plan rule,
-    # upstream PieFed), so their inbox gets nothing
+    """sam has a remote follower here, whose inbox must get nothing: a public comment goes to the community, not to its
+    author's followers.
+    """
     make_follow(world.sam, make_user(_peer('masto.example', 'mastodon'), 'max'), is_inward=True)
 
     reply = _reply(app, world.sam, world.shop, world.hello)
@@ -155,7 +152,6 @@ def test_a_shop_users_reply_on_a_first_post_is_stored_and_announced_by_default_d
     assert create['object']['inReplyTo'] == world.hello.public_url()
     assert create['audience'] == world.pit.public_url()
 
-    # hal, the post's author on the primary domain, is told here, not over the network
     notification = db.session.query(Notification).filter_by(user_id=world.hal.id).one()
     assert notification.author_id == world.sam.id
     assert notification.targets['comment_id'] == reply.id
@@ -184,14 +180,12 @@ def test_a_first_users_reply_in_a_shop_community_is_announced_by_the_shops_commu
 
 
 def test_the_announce_does_not_verify_under_the_repliers_key(app, world, no_http_to_hosted_wire, monkeypatch):
-    """The verifier above can say no: the Announce is the community's, not the replying account's."""
+    """Shows that `_verifies_at` can refuse."""
     _reply(app, world.sam, world.shop, world.hello)
     _, sent_request = _the_announce(no_http_to_hosted_wire, PEER_INBOX, world.pit)
     with pytest.raises(KeyMismatchError, match='Signature mismatch'):
         _verifies_at(monkeypatch, app, sent_request, world.sam.public_key)
 
-
-# -- a vote -----------------------------------------------------------------------------------------------------------
 
 def test_a_shop_users_vote_on_a_first_post_is_stored_and_announced_by_default_domains_community(app, world, no_http_to_hosted_wire,
                                                                                    monkeypatch):
@@ -225,10 +219,9 @@ def notifs(app, monkeypatch):
 
 def test_with_the_notifs_channel_a_shop_users_vote_is_published_for_the_peer_and_never_for_a_hosted_inbox(
         app, world, no_http_to_hosted_wire, notifs, monkeypatch):
-    """A vote on a local community goes through piefed_notifs (likes.py send_vote) when NOTIF_SERVER is set: the
-    second channel out of the server. A stale peer row whose inbox names shop.example follows pit too, the one way a
-    hosted inbox reaches the fan-out (hosted Instance rows are filtered and carry none): it is never published,
-    and the remote follower's delivery is, as the community's Announce."""
+    """With NOTIF_SERVER set, votes leave through piefed_notifs and not over HTTP. A stale peer row whose inbox names
+    shop.example follows pit too, which is the one way a hosted inbox can reach the fan-out.
+    """
     stale = make_instance('mirror.example', software='lemmy')
     stale.inbox = 'https://Shop.Example/inbox'
     make_community_member(make_user(stale, 'mira'), world.pit)
@@ -236,7 +229,7 @@ def test_with_the_notifs_channel_a_shop_users_vote_is_published_for_the_peer_and
     _act(app, world.shop, world.sam,
          lambda: vote_for_post(world.hello.id, 'upvote', True, None, SRC_API, auth=bearer(world.sam)))
 
-    assert no_http_to_hosted_wire.calls.call_count == 0   # nothing over httpx: the votes went to the channel
+    assert no_http_to_hosted_wire.calls.call_count == 0
     urls = [url for _, payload in notifs for url in payload['urls']]
     assert [url for url in urls if is_hosted_uri(url)] == []
     assert urls == [PEER_INBOX]
@@ -249,8 +242,7 @@ def test_with_the_notifs_channel_a_shop_users_vote_is_published_for_the_peer_and
 
 def test_with_the_notifs_channel_a_reply_still_goes_over_http_and_never_to_a_hosted_inbox(
         app, world, no_http_to_hosted_wire, notifs, monkeypatch):
-    """Only votes use the channel (likes.py is publish_async_posts' one outbound caller): a reply is still sent by
-    post_request, to the peer alone, with NOTIF_SERVER set."""
+    """An outgoing vote uses the channel; a reply does not."""
     _reply(app, world.sam, world.shop, world.hello)
 
     assert notifs == []
@@ -259,12 +251,11 @@ def test_with_the_notifs_channel_a_reply_still_goes_over_http_and_never_to_a_hos
     assert _verifies_at(monkeypatch, app, sent_request, world.pit.public_key) is True
 
 
-# -- a post -----------------------------------------------------------------------------------------------------------
-
 def test_a_shop_users_post_in_a_first_community_reaches_community_and_author_followers(app, world, no_http_to_hosted_wire,
                                                                                      monkeypatch):
-    """pages.py send_post: the community's followers and the author's piefed/mbin followers get the community's
-    Announce; any other follower (Mastodon here) the author's own Create."""
+    """The community's followers and the author's PieFed and Mbin followers get the community's Announce. Any other
+    follower, here Mastodon, gets the author's own Create.
+    """
     piefed_fan = make_user(_peer('pf.example', 'piefed'), 'pia')
     masto_fan = make_user(_peer('masto.example', 'mastodon'), 'max')
     for fan in (piefed_fan, masto_fan):

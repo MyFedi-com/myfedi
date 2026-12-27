@@ -1,6 +1,7 @@
-"""The header taglines (domain_config.taglines): one per line, set on the Site page; the modern interface's header
-shows one at random after the brand, as a fortune program picks one, and puts the search beside the mode pill at the
-far end. Blank shows none. A sister domain's blank taglines are the default domain's (MT3)."""
+"""The header taglines (domain_config.taglines): one per line, set on the Site page. The modern interface's header shows
+one at random after the brand, as a fortune program picks one, and puts the search beside the mode pill at the far end.
+Blank shows none. A sister domain's blank taglines are the default domain's.
+"""
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,9 +33,6 @@ REPO = Path(__file__).parent.parent
 def branding(**values) -> Branding:
     return Branding(**{**dict.fromkeys(Branding._fields, ''), **values})
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Picking one
 
 @pytest.mark.parametrize('taglines, listed', [
     ('', []),
@@ -71,9 +69,6 @@ def test_templates_may_read_the_tagline():
 def test_each_domain_has_taglines_and_the_first_starts_with_none():
     assert 'taglines' in TENANT_COLUMNS and DEFAULT_DOMAIN_VALUES['taglines'] == ''
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The header
 
 def header(app):
     forget_login()
@@ -132,9 +127,6 @@ def test_the_css_puts_the_search_at_the_far_end_and_shows_the_tagline_where_ther
     assert '.m-modes { margin-inline-start: auto; }' in phone
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The Site page
-
 def test_the_site_page_offers_the_taglines_beside_the_tagline():
     text = (REPO / 'app' / 'templates' / 'admin' / 'site.html').read_text()
     assert 'tenant_field(form.description, ' in text
@@ -178,9 +170,6 @@ def test_a_sister_domain_has_its_own_taglines_or_the_default_domains(admin_domai
     assert own_row(shop).taglines == ''
     assert branding_for(shop).tagline_list == ['First one']   # blank: the default domain's
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
 
 def test_the_migration_adds_and_drops_the_column(db_session):
     migration = load_migration('f2c6a8e1b4d7_domain_config_taglines.py')

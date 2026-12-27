@@ -1,6 +1,5 @@
-"""On a storefront that requires login, a logged-out request is refused unless its endpoint is listed (spec M11, plan S1-S3).
-
-The table of leaks in docs/superpowers/plans/2026-11-06-monetization-phase-3.md is what this was written against.
+"""On a storefront that requires login, a logged-out request is refused unless its endpoint is listed in OPEN or
+FEDERATION.
 """
 import re
 
@@ -28,6 +27,9 @@ def filled_in(rule) -> str:
 
 
 class TestTheLeaksItWasWrittenFor:
+    """The API, the sidebar and an instance's posts refuse a logged-out visitor, whatever headers are sent. A member's
+    token still opens the API, and the addresses that connected services fetch are not sent to log in.
+    """
     @pytest.mark.parametrize('url', ['/api/alpha/post/list', '/api/alpha/post?id=1', '/api/alpha/search?q=SECRET&type_=Posts',
                                      '/api/alpha/community/list', '/api/alpha/community?name=general'],
                              ids=['post-list', 'post', 'search', 'community-list', 'community'])
@@ -63,12 +65,13 @@ class TestTheLeaksItWasWrittenFor:
     @pytest.mark.parametrize('url', ['/connections/media/forged.jpg', '/connections/bluesky/client-metadata.json',
                                      '/connections/bluesky/jwks.json'])
     def test_a_connected_accounts_service_is_not_sent_to_log_in(self, app, private, url):
-        """Instagram fetches a post's picture, and Bluesky this site's documents, with no session: each view decides
-        (404 here: a forged token, and no Bluesky set up)."""
+        """Instagram fetches a post's picture and Bluesky this site's documents, all without a session, so each view
+        decides. Here they are 404: the token is forged and Bluesky is not set up.
+        """
         assert app.test_client().get(url).status_code == 404
 
     def test_an_activitypub_header_opens_no_page(self, app, private):
-        """Anybody can send the header. A view that isn't federation's answered it as if it were."""
+        """Anybody can send the header, so it opens only federation's own views."""
         response = app.test_client().get('/instance/peer.example/posts', headers={'Accept': 'application/activity+json'})
 
         assert response.status_code == 302
@@ -76,6 +79,7 @@ class TestTheLeaksItWasWrittenFor:
 
 
 class TestWhatStaysOpen:
+    """What a logged-out visitor, another server or a member still gets."""
     def test_an_app_can_still_find_out_how_to_log_in(self, app, private):
         assert app.test_client().get('/api/alpha/site').status_code == 200
 
@@ -102,7 +106,7 @@ class TestWhatStaysOpen:
         assert app.test_client().get('/index/feed').status_code == 404
 
     def test_a_cms_page_is_not_refused(self, app, private):
-        """No route means no endpoint, and the 404 handler is what serves a CMS page."""
+        """It has no endpoint to check, and the 404 handler serves CMS pages."""
         assert app.test_client().get('/no/such/page').status_code == 404
 
     def test_a_member_gets_through(self, app, private):
@@ -124,6 +128,7 @@ class TestAPublicInstance:
 
 
 class TestEveryRoute:
+    """Checks the lists against the app's URL map."""
     def test_every_listed_endpoint_exists(self, app):
         endpoints = {rule.endpoint for rule in app.url_map.iter_rules()}
 
@@ -131,7 +136,7 @@ class TestEveryRoute:
         assert FEDERATION - endpoints == set()
 
     def test_every_other_route_refuses_a_logged_out_request(self, app, private):
-        """Walks the URL map, every method. A new route passes this by being refused, unless somebody lists it above."""
+        """Tries every method of every route, so a new route must refuse or be listed."""
         client = app.test_client()
         served = []
         for rule in app.url_map.iter_rules():

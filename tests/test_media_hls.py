@@ -1,11 +1,9 @@
-"""Videos as HLS streams too (owner rulings H4, HL1-HL3, 2026-11-12): while the admin offers HLS (off by default), a
-ready video upload, once its renditions are made, gains HLS copies: each MP4 it has (the upload itself when its codecs
-play in HLS, then each rendition) repackaged, not encoded again, into one fragmented MP4 and its playlist, under
-`<name>_hls/` beside it with a master playlist, on disk or in the bucket. PeerTube's API lists the master as the
-video's streaming playlist while HLS is offered. Turning HLS on affects new uploads only; the admin's backfill makes
-the rest. Turning it off stops listing them and keeps the files; the admin's delete removes them all.
+"""Videos offered as HLS streams too, which is off by default. While the admin offers HLS, a ready video upload gains
+HLS copies once its renditions are made: each MP4 it has is repackaged, not encoded again, into one fragmented MP4 and
+its playlist, under `<name>_hls/` beside it with a master playlist, on disk or in the bucket.
 
-The tests run the real ffmpeg on the 1 s fixtures, from a private static tree (tests/test_media_probe.py's `env`)."""
+The tests run the real ffmpeg on the 1 s fixtures, from a private static tree.
+"""
 import os
 
 import pytest
@@ -31,11 +29,13 @@ FIX = probe_tests.FIX
 
 @pytest.fixture
 def hls_on(media_probe_env):
+    """The media_probe_env with HLS offered."""
     set_setting(HLS_SETTING, True)
     return media_probe_env
 
 
 def packaged(post):
+    """The post after make_hls has run on it."""
     post_id = post.id
     make_hls(False, post_id)
     db.session.expire_all()
@@ -43,12 +43,11 @@ def packaged(post):
 
 
 def rendered(env, fixture='video_720p.mp4', **columns):
+    """A ready upload of `fixture` with its renditions made, and the queued tasks cleared."""
     post = render(ready(env, fixture, **columns))
     env.tasks.clear()
     return post
 
-
-# names and records
 
 def test_the_names_are_beside_the_upload_and_derived_from_it():
     assert hls_directory('posts/ab/cd/abcdABCD1234567.mp4') == 'posts/ab/cd/abcdABCD1234567_hls'
@@ -71,8 +70,6 @@ def test_only_well_formed_variants_are_read(media_probe_env, entry):
     with_media(post, hls='not a list')
     assert hls_of(post) == []
 
-
-# when
 
 def test_hls_is_off_by_default(media_probe_env):
     post = rendered(media_probe_env)
@@ -109,8 +106,6 @@ def test_make_hls_and_the_admin_jobs_are_registered_with_task_selector(monkeypat
     assert seen == [('make_hls', {'send_async': True, 'post_id': 5}), ('backfill_hls', {'send_async': True}),
                     ('delete_all_hls', {'send_async': True})]
 
-
-# the copies
 
 def test_a_720p_upload_gains_a_master_and_a_variant_for_itself_and_each_rendition(hls_on):
     post = rendered(hls_on)
@@ -233,8 +228,6 @@ def test_ffmpeg_writing_nothing_is_a_failure(tmp_path, monkeypatch):
         ffmpeg.hls_package(os.path.join(FIX, 'video_h264.mp4'), str(tmp_path / 'a.m3u8'), str(tmp_path / 'a.mp4'), 5)
 
 
-# in the bucket
-
 def bucket_keys(s3):
     return {item['Key'] for item in s3.list_objects_v2(Bucket='pyfedi-test').get('Contents', [])}
 
@@ -286,8 +279,6 @@ def test_with_s3_a_post_gone_meanwhile_leaves_nothing_in_the_bucket(hls_on, medi
     assert not [name for name in bucket_keys(media_probe_s3) if name.startswith(hls_directory(key))]
 
 
-# deleting
-
 def test_a_deleted_post_takes_its_hls_copies(hls_on):
     post = packaged(rendered(hls_on))
     source = media_local_path(post)
@@ -306,8 +297,6 @@ def test_with_s3_a_deleted_post_takes_its_hls_copies_from_the_bucket(hls_on, med
     assert not [name for name in bucket_keys(media_probe_s3) if name.startswith(hls_directory(key))]
 
 
-# PeerTube's API
-
 def test_the_master_is_the_streaming_playlist_while_hls_is_offered(hls_on):
     post = packaged(rendered(hls_on))
     with hls_on.app.test_request_context():
@@ -324,8 +313,6 @@ def test_a_video_without_copies_has_no_streaming_playlist(hls_on):
     with hls_on.app.test_request_context():
         assert entities.video(post, whole=True)['streamingPlaylists'] == []
 
-
-# the admin's jobs
 
 def test_the_backfill_queues_every_video_that_wants_hls(hls_on):
     first, second = rendered(hls_on), packaged(rendered(hls_on, title='Second'))
@@ -364,8 +351,6 @@ def test_a_failing_make_hls_rolls_back(hls_on, monkeypatch):
     with pytest.raises(RuntimeError):
         make_hls(False, 1)
 
-
-# the edges
 
 def test_with_s3_a_store_failing_at_once_sends_nothing_back(hls_on, media_probe_s3, monkeypatch):
     removed = []

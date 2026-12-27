@@ -1,4 +1,6 @@
-"""Modern UI P3: Tube mode. The lens and kiosks (app/reads/tube.py, task 1), modes (task 2), the grid (task 3)."""
+"""Tube mode: which posts it shows (app/reads/tube.py), its grid and kiosks, the watch page, captions and chapters, and
+channels.
+"""
 from datetime import timedelta
 
 import pytest
@@ -21,6 +23,9 @@ HOST = 'test.piefed.local'
 
 @pytest.fixture
 def world(app, db_session):
+    """`build_world` with a video channel the member joined, a podcast and a remote channel they did not, and
+    `item(community, **columns)` to post a video or episode.
+    """
     world = build_world()
     channel = make_community('carpentry', kind=COMMUNITY_KIND_VIDEO_CHANNEL)
     channel.ap_id, channel.title = None, 'Carpentry'
@@ -57,6 +62,7 @@ def soup_of(response):
 
 
 class TestLens:
+    """app/reads/tube.py: what counts as a video or episode, and each kiosk's order."""
     def test_videos_and_audio_ready_ones_only(self, world):
         item = world['item']
         upload = item(world['channel'], media={'status': 'ready', 'duration_s': 125}, url=f'https://{HOST}/v.mp4')
@@ -109,6 +115,7 @@ def test_duration_label(seconds, label):
 
 
 class TestGrid:
+    """The page of cards."""
     def test_a_visitor_sees_trending_as_a_grid(self, app, world):
         post = world['item'](world['channel'], url=f'https://{HOST}/v.mp4', media={'status': 'ready', 'duration_s': 125})
         response, soup = fetch(app, '/tube')
@@ -143,8 +150,7 @@ class TestGrid:
     @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'},
                                          {'HX-Request': 'true', 'X-PF-UI': 'classic'}])
     def test_a_script_not_on_a_modern_page_goes_to_media(self, app, world, headers):
-        # the grid has no classic template: a modern viewer's script that is not a modern page's got a 500
-        # (TemplateNotFound: tube/grid.html)
+        # the grid has no classic template, so a script that is not a modern page's cannot be given it
         response, _soup = fetch(app, '/tube/recent', headers=headers)
         assert response.status_code == 302 and response.headers['Location'].endswith('/home/new/media')
 
@@ -180,8 +186,9 @@ class TestGrid:
         assert soup.find('article', id=f'tube-{blurred.id}').find('details', class_='m-filtered')
 
     def test_a_video_file_without_a_picture_shows_its_first_frame(self, app, world):
-        """The server could not make a picture (a host that refuses servers): the reader's browser reads the start of
-        the file, muted, and the card's link still takes the click."""
+        """The server may have no picture (a host that refuses servers): the reader's browser reads the start of the
+        file, muted, and the card's link still takes the click.
+        """
         post = world['item'](world['channel'], url='https://media.example/clip.mp4?x=1')
         webm = world['item'](world['channel'], url='https://media.example/clip.webm')
         _response, soup = fetch(app, '/tube/recent')
@@ -232,6 +239,7 @@ class TestGrid:
 
 
 def signed_in(app, user):
+    """A client for `user` and its CSRF token."""
     forget_login()
     client = app.test_client()
     login(client, user)
@@ -243,7 +251,9 @@ VTT = b'WEBVTT\n\n00:01.000 --> 00:02.000\n<b>Hello</b>\n'
 
 
 class TestCaptions:
+    """The author's page for caption tracks and chapters."""
     def video(self, world, **columns):
+        """A video on the channel, ready to play."""
         return world['item'](world['channel'], url=f'https://{HOST}/v.mp4', media={'status': 'ready'}, **columns)
 
     def test_the_author_adds_lists_serves_and_deletes_captions(self, app, world):
@@ -340,7 +350,9 @@ class TestCaptions:
 
 
 class TestWatchPage:
+    """The page a video or episode opens on."""
     def video(self, world, **columns):
+        """A ready video whose text holds a time and a link with a time in it."""
         media = {'status': 'ready', 'duration_s': 760, 'mime': 'video/mp4',
                  'renditions': [{'side': 480, 'width': 854, 'height': 480, 'bytes': 100}]}
         return world['item'](world['channel'], url=f'https://{HOST}/static/media/posts/ab/cd/v.mp4', media=media,
@@ -440,7 +452,7 @@ def test_link_timestamps(html, links):
 
 
 class TestCaptionSecurity:
-    """The P3 automatic security review (2026-12-01)."""
+    """Who may read a deleted post's captions, and who may no longer change a post's media."""
 
     def test_a_deleted_posts_captions_are_staffs(self, app, world):
         from app.models import MediaCaption
@@ -468,6 +480,7 @@ class TestCaptionSecurity:
 
 
 class TestChannels:
+    """A community that is a channel or a show, and one that is neither."""
     def test_a_video_channel_is_a_grid_in_tube_mode(self, app, world):
         post = world['item'](world['channel'], url=f'https://{HOST}/v.mp4', media={'status': 'ready', 'duration_s': 61})
         _response, soup = fetch(app, '/c/carpentry')
@@ -490,9 +503,10 @@ class TestChannels:
 
 
 class TestCaptionTrackGates:
-    """The P3 security review's findings 2 and 6 (2026-12-01): the post page's gates, and no shared caching."""
+    """A caption track passes the same gates as the post's page, and is never cached for others."""
 
     def track(self, world, community, **columns):
+        """The address of a caption track on a new video in this community."""
         from app.models import MediaCaption
         post = world['item'](community, url=f'https://{HOST}/v.mp4', media={'status': 'ready'}, **columns)
         caption = MediaCaption(post_id=post.id, language='en', label='E', vtt='WEBVTT\n')
@@ -509,7 +523,7 @@ class TestCaptionTrackGates:
         outsider = make_user(world['member'].instance, 'outsider', local=True)
         client, _token = signed_in(app, outsider)
         assert client.get(path).status_code == 403
-        client, _token = signed_in(app, world['member'])   # a member
+        client, _token = signed_in(app, world['member'])
         assert client.get(path).status_code == 200
 
     def test_an_nsfw_track_needs_a_login_and_is_never_cached_by_others(self, app, world):
@@ -522,7 +536,7 @@ class TestCaptionTrackGates:
 
 
 def test_a_video_url_with_an_unsafe_scheme_is_no_source():
-    """The URL-predicate sweep: a link is classified by its extension only after its scheme is checked."""
+    """A link is classified by its extension only after its scheme is checked."""
     from types import SimpleNamespace
     from unittest.mock import patch
     from app.modern_globals import video_sources

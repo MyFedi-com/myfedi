@@ -1,8 +1,8 @@
-"""Remote media on an onion page loads through the onion (onion media proxy spec 2026-10-19, section 3.1).
+"""Remote media on an onion page loads through the onion.
 
-The onion response rewrite points every remote media URL (`src`, `srcset`, `poster`, `data-*`, `style` url(...) on a
-media element, and a link to a media file) at the signed proxy, so the visitor's Tor browser asks only the onion.
-A remote embed (`iframe`, `embed`, `object`) becomes the placeholder and a plain link. Clearnet is unchanged.
+The onion response rewrite points every remote media URL (`src`, `srcset`, `poster`, `data-*`, `style` url(...), and a
+link to a media file) at the signed proxy, so the visitor's browser asks only the onion. A remote embed becomes a
+placeholder and a plain link. Clearnet pages are unchanged.
 """
 from unittest.mock import patch
 
@@ -31,6 +31,7 @@ def s3(app, monkeypatch):
 
 
 def on_onion(body):
+    """`body` as an HTML response comes out of the rewrite on the onion."""
     context = in_onion_request(current_app._get_current_object())
     try:
         return rewrite_response_for_storefront(Response(body, mimetype='text/html')).get_data(as_text=True)
@@ -39,7 +40,7 @@ def on_onion(body):
 
 
 def test_remote_img_is_proxied(app, storefront_presentation_onion):
-    out = on_onion(f'<img class="a b" src="{IMG}" alt="a"/>')   # class: a list in bs4, never a URL
+    out = on_onion(f'<img class="a b" src="{IMG}" alt="a"/>')   # class is a list in bs4, never a URL
     assert out == f'<img class="a b" src="{proxy_url(IMG)}" alt="a"/>'
 
 
@@ -80,7 +81,7 @@ BANNER = '<div class="banner" style="background-image:url(https://remote.test/b.
 
 
 def test_a_remote_banner_on_any_element_is_proxied_on_the_onion(app, storefront_presentation_onion):
-    # a community, feed or profile banner falls back to the remote source_url (review I-1)
+    # a community, feed or profile banner falls back to the remote source_url
     proxied = proxy_url('https://remote.test/b.jpg')
     assert on_onion(BANNER) == f'<div class="banner" style="background-image:url({proxied})"><h1>c</h1></div>'
     with app.test_request_context(base_url=f'https://{CANONICAL}'):
@@ -113,12 +114,12 @@ def test_local_and_s3_urls_untouched_by_the_proxy(app, storefront_presentation_o
 
 def test_scheme_relative_and_odd_spellings_of_a_remote_host(app, storefront_presentation_onion):
     assert on_onion('<img src="//lemmy.world/a.jpg"/>') == f'<img src="{proxy_url("https://lemmy.world/a.jpg")}"/>'
-    assert on_onion('<img src="https:\\\\lemmy.world/a.jpg"/>') == HIDDEN   # not fetchable as written: hidden
+    assert on_onion('<img src="https:\\\\lemmy.world/a.jpg"/>') == HIDDEN   # not fetchable as written, so hidden
 
 
 @pytest.mark.parametrize('body, shown', [
     ('<img src="https:lemmy.world/a.jpg"/>', HIDDEN),                   # no // after the scheme
-    ('<img src="///lemmy.world/a.jpg"/>', HIDDEN),                       # no authority as urlsplit reads it
+    ('<img src="///lemmy.world/a.jpg"/>', HIDDEN),                       # no authority, as urlsplit reads it
     ('<img srcset="/a.jpg 1x, https:lemmy.world/b.jpg 2x"/>', HIDDEN),
     ('<img style="background:url(https:lemmy.world/x.jpg)"/>', HIDDEN),
     ('<a href="https:lemmy.world/a.jpg">the picture</a>', 'the picture'),   # a link keeps its text
@@ -169,6 +170,7 @@ def test_a_page_without_any_known_host_is_still_parsed_on_the_onion(app, storefr
 
 
 def test_a_failure_hides_the_element(app, storefront_presentation_onion):
+    """Failing closed: an element that could not be rewritten must not load from its remote host."""
     with patch.object(storefront_links, 'proxy_url', side_effect=RuntimeError('boom')), \
             patch.object(current_app.logger, 'exception') as logged:
         assert on_onion(f'<p>a</p><img src="{IMG}"/>') == f'<p>a</p>{HIDDEN}'
@@ -181,7 +183,7 @@ def test_fetchable_refuses_a_url_urlsplit_rejects_without_raising(app, url):
 
 
 def test_a_style_url_urlsplit_rejects_does_not_raise(app):
-    # found by the onion_media_style campaign
+    # found by the onion_media_style fuzz campaign
     style = b'backgtpround:\\75rl(https://\x7f\xd1]\x9ast/a.png)'.decode(errors='replace')
     assert storefront_links._proxied_style(style) in (None, style)
 
@@ -196,7 +198,6 @@ def test_each_style_url_is_replaced_at_its_own_position(app):
 
 
 def test_a_style_keeps_its_relative_url_and_proxies_its_remote_one(app, storefront_presentation_onion):
-    # coverage test: passes against the existing code
     out = on_onion(f'<img src="/x.jpg" style="background:url(/static/a.png), url({IMG})"/>')
     assert 'url(/static/a.png)' in out
     assert proxy_url(IMG) in out

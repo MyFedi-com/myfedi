@@ -1,7 +1,6 @@
-"""The profile and community pages of a local-only actor do not advertise an ActivityPub id (final fix F4).
-
-The id 404s to every other server, so the alternate only tells a scraper the account or community is local-only,
-and on the primary domain names the onion. The post page already leaves it out for a local-only post.
+"""The profile and community pages of a local-only actor do not advertise an ActivityPub id. The id is 404 to every
+other server, so the link would only tell a scraper that the actor is local-only, and on the primary domain it would
+name the onion.
 """
 import pytest
 
@@ -25,10 +24,9 @@ def public(app, local_only_invisible_world):
     return local_only_invisible_world
 
 
-@pytest.mark.parametrize('path', ['/u/onionite', '/c/hidden'])   # the onion's, on the onion
+@pytest.mark.parametrize('path', ['/u/onionite', '/c/hidden'])
 def test_a_local_only_actor_page_has_no_activitypub_alternate(app, public, path):
-    """Signed in: a logged-out visitor is not shown the page at all (owner ruling 2026-10-21), and off the onion
-    nobody is (follow-up F6), so the page is read on the onion."""
+    """Read signed in and on the onion, because the pages are 404 to everyone else."""
     client = app.test_client()
     with client.session_transaction() as session:
         session.update({'_user_id': str(public.alice.id), '_fresh': True})

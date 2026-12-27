@@ -1,17 +1,12 @@
-"""RBAC build step 6: lint tests that keep the pre-RBAC checks from coming back.
+"""Checks of the source that keep permission checks sound:
 
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md, Tests and Schema (RB16):
+* no `is_staff` or `is_admin_or_staff` in `app/`;
+* no role constants, and no role found by its name or id;
+* `anywhere=True` never in a route, `shared/` or the API;
+* no scopable permission checked without the object it is about (`on=`) outside the menus, except the places listed in
+  UNSCOPED_ON_PURPOSE. A place that goes has to leave the list.
 
-* no `is_staff` / `is_admin_or_staff` anywhere in `app/`;
-* no role constants (`ROLE_STAFF`, `ROLE_ADMIN`, `ROLE_STAFF_NAME`, `ROLE_ADMIN_NAME`, `EDITABLE_ROLE_IDS`), and no
-  role found by its name or its id;
-* `anywhere=True` only in navigation code, never in routes, `shared/` or the API;
-* no scopable permission checked without the object it is about (`on=`) outside navigation code.
-
-Each test walks the source with `ast` for Python (a regex cannot tell a call from the same words in a docstring) and
-with a parenthesis-balanced scan for templates. What a later step removes is listed here, by file and count, and
-the test fails both when a new one appears and when one goes without being taken off the list. Step 8 emptied the
-lists of what it was to scope; what is left is instance-wide on purpose.
+Python is read with `ast`, because a regex can't tell a call from the same words in a docstring.
 """
 import ast
 import pathlib
@@ -23,7 +18,7 @@ from app.permissions import SCOPABLE_PERMISSIONS
 APP_ROOT = pathlib.Path(__file__).resolve().parent.parent / 'app'
 TEMPLATES = APP_ROOT / 'templates'
 
-# Navigation: the menus ask "does this user hold it anywhere", which is what a link should follow.
+# The menus ask "does this user hold it anywhere?", which is the right question for a link.
 NAV_TEMPLATES = {'templates/base.html', 'templates/admin/_nav.html', 'templates/admin/_tabbed_nav.html'}
 
 
@@ -76,10 +71,6 @@ def template_calls(text, function):
         yield text.count('\n', 0, match.start()) + 1, text[start:end + 1]
 
 
-# --------------------------------------------------------------------------
-# is_staff / is_admin_or_staff
-# --------------------------------------------------------------------------
-
 GONE = {'is_staff', 'is_admin_or_staff'}
 
 
@@ -99,10 +90,6 @@ def test_nothing_asks_is_staff_or_is_admin_or_staff():
     assert found == []
 
 
-# --------------------------------------------------------------------------
-# Role constants, and roles found by name or id
-# --------------------------------------------------------------------------
-
 ROLE_CONSTANTS = {'ROLE_STAFF', 'ROLE_ADMIN', 'ROLE_STAFF_NAME', 'ROLE_ADMIN_NAME', 'EDITABLE_ROLE_IDS'}
 
 
@@ -116,12 +103,11 @@ def test_no_role_constant_is_left():
 
 
 def role_lookups(path):
-    """Each place `path` finds a role by name or id, as the function it is in.
+    """The function around each place where `path` finds a role by name or id.
 
-    By name: `Role.name == ...` (or `!=`, `in`), `Role.query.filter_by(name=...)`, or a 'Admin' / 'Staff' literal
-    compared with anything. By id: `db.session.get(Role, 4)`, `Role.query.get(4)`, or `Role.id == 4`; an id the
-    admin chose (`db.session.get(Role, form.role.data)`) is not a fixed role. Creating a role (`Role(name=...)`) is
-    not finding one.
+    By name: `Role.name` compared with something, `Role.query.filter_by(name=...)`, or 'Admin' or 'Staff' compared with
+    anything. By id: `db.session.get(Role, 4)`, `Role.query.get(4)` or `Role.id == 4`. An id that the admin chose
+    (`form.role.data`) is not a fixed role, and creating a role is not finding one.
     """
     tree = parsed(path)
     owner = enclosing_functions(tree)
@@ -158,8 +144,9 @@ def role_lookups(path):
 
 
 def test_no_role_is_found_by_its_name_or_id():
-    """RB16: Admin is the built-in role, found by `Role.built_in`; every other role is whatever an admin made it,
-    so a name or an id says nothing about what it may do."""
+    """Admin is the built-in role, found by `Role.built_in`. Every other role is what an admin made of it, so its name
+    or id says nothing about what it may do.
+    """
     found = {}
     for path in python_files():
         where = role_lookups(path)
@@ -185,10 +172,6 @@ def test_the_role_lookup_lint_catches_each_form(tmp_path):
                                             'by_query_get']
 
 
-# --------------------------------------------------------------------------
-# anywhere=True is for menus
-# --------------------------------------------------------------------------
-
 def authorising(path):
     """Code that authorises an action: routes, the shared actions both the web and the API call, and the API."""
     name = rel(path)
@@ -205,22 +188,17 @@ def test_anywhere_is_asked_only_by_menus():
     assert found == []
 
 
-# --------------------------------------------------------------------------
-# A scopable permission names what it is about
-# --------------------------------------------------------------------------
-
 # About the whole instance on purpose: what is acted on has no home domain, so no scoped grant could reach it.
 UNSCOPED_ON_PURPOSE = {
     'community/routes.py': {'administer all communities': 1},   # fixup_from_remote: a remote community
-    # the person list (the web directory's own check, above) and a remote instance's people, moved here from
-    # instance/routes.py as directory_people, which the people page and Mastodon's directory both call
+    # the person list, and a remote instance's people for the people page and Mastodon's directory
     'reads/users.py': {'administer all users': 2},
     # a conversation, and so its reports: reporting one, and listing and resolving them
     'api/alpha/utils/private_message.py': {'administer all users': 5},
-    'lemmy/moderation.py': {'administer all users': 1},   # Lemmy's count of those message reports, as alpha's list
-    'lemmy/v4/moderation.py': {'administer all users': 1},   # Lemmy 1.0's list of those message reports, as v3's count
+    'lemmy/moderation.py': {'administer all users': 1},   # Lemmy's count of the reports of messages
+    'lemmy/v4/moderation.py': {'administer all users': 1},   # Lemmy 1.0's list of the same reports
     'lemmy/v4/images.py': {'administer all users': 1},   # the admin media page's deletion, an instance-wide permission
-    # deleting a report, which only an instance-wide holder sees afterwards (security review 2026-12-01)
+    # deleting a report, which only an instance-wide holder sees afterwards
     'shared/report.py': {'administer all users': 1},
 }
 
@@ -256,15 +234,11 @@ def test_the_template_scan_reads_nested_parentheses():
     assert [(n, '=' in a) for n, a in template_calls(text, 'user_access')] == [(1, True), (2, False)]
 
 
-# --------------------------------------------------------------------------
-# A route a scoped holder may open filters what it shows, or asks about what it acts on
-# --------------------------------------------------------------------------
-
 def held_anywhere_routes_that_neither_filter_nor_name_an_object():
-    """Each function under `@permission_held_anywhere(...)` must call `scope_for` (a list, filtered to the holder's
-    domains), `creatable_domains` (the add-user form, RB13), or ask `user_access(..., on=...)` / `may_act_on_user` (one
-    object, on its home domain). Otherwise a
-    holder on domain X would see, or act on, everything."""
+    """Each function under `@permission_held_anywhere(...)` that neither filters to the holder's domains (`scope_for`,
+    `creatable_domains`) nor asks about one object (`user_access(..., on=...)`, `may_act_on_user`). In such a route, a
+    holder on domain X would see or act on everything.
+    """
     found = []
     for path in python_files():
         for node in ast.walk(parsed(path)):

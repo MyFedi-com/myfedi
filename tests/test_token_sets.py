@@ -1,5 +1,6 @@
-"""Token sets as people edit them (modern UI plan P5 task 2): drafts, publishing, history, rollback, removal, the
-moderation log, and who may edit each kind of set."""
+"""Token sets as people edit them: drafts, publishing, history, rollback, removal, the moderation log, and who may edit
+each kind of set.
+"""
 import copy
 
 import pytest
@@ -163,7 +164,7 @@ class TestWhoMayEdit:
             cid, mod, member = world['community'].id, world['mod'], world['member']
             assert sets.may_edit('community', cid, mod)
             assert not sets.may_edit('community', cid, member)
-            assert not sets.may_edit('community', world['remote'].id, mod)   # remote: never themed here (MU9)
+            assert not sets.may_edit('community', world['remote'].id, mod)   # remote: never themed here
             assert not sets.may_edit('community', 999999, mod)
             assert sets.may_edit('profile', member.id, member) and sets.may_edit('user', member.id, member)
             assert not sets.may_edit('profile', mod.id, member) and not sets.may_edit('user', mod.id, member)
@@ -190,7 +191,7 @@ class TestWhoMayEdit:
 
 
 def test_a_deep_copy_of_the_defaults_is_what_is_kept(app, world):
-    """The draft is stored as sent: changing the caller's dict afterwards changes nothing kept."""
+    """Changing the caller's dict afterwards changes nothing kept."""
     data = copy.deepcopy(default_data())
     with app.test_request_context():
         sets.save_draft('user', world['member'].id, data)
@@ -202,7 +203,7 @@ def test_a_deep_copy_of_the_defaults_is_what_is_kept(app, world):
 
 
 class TestSecurityReviewP5:
-    """The P5 security review (2026-12-01)."""
+    """Races between edits, the order of the removal log, and what a public moderation log shows."""
 
     def test_two_first_saves_make_one_row(self, app, world):
         with app.test_request_context():

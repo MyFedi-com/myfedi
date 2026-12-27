@@ -1,6 +1,7 @@
-"""IP, e-mail domain and e-mail address blocks (app.shared.sign_up_blocks; owner instruction 2026-11-30): the admin's
-sign-up blocks page, Mastodon's `ip_blocks`, `email_domain_blocks` and `canonical_email_blocks`, and their refusal at
-sign-up, at an address change and at sign-in."""
+"""IP, e-mail domain and e-mail address blocks (app/shared/sign_up_blocks.py): the admin's sign-up blocks page,
+Mastodon's `ip_blocks`, `email_domain_blocks` and `canonical_email_blocks` endpoints, and the refusal at sign-up, at an
+address change and at sign-in.
+"""
 import hashlib
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -35,6 +36,9 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer whose role holds 'manage blocklists', with an admin-scoped token, and an ordinary member with a
+    password.
+    """
     staff = _role('Blockers', 'manage blocklists')
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -54,15 +58,13 @@ def _call(world, method, path, body=None, token=None):
                                          headers={'Authorization': f'Bearer {token or world.token}'})
 
 
-# Matching ------------------------------------------------------------------------------------------------------------
-
 def test_an_address_is_canonical_in_every_spelling():
     assert sign_up_blocks.canonical_email(' Jane.Doe+news@Mail.Example.Test. ') == 'janedoe@mail.example.test'
     digest = hashlib.sha256(b'janedoe@mail.example.test').hexdigest()
     assert sign_up_blocks.canonical_hash('janedoe@mail.example.test') == digest
     for nothing in (None, '', 'no-at-sign', '@example.test', 'someone@'):
         assert sign_up_blocks.canonical_email(nothing) is None and sign_up_blocks.canonical_hash(nothing) is None
-        # an address that cannot be read is refused at sign-up, as one whose domain cannot (the security review)
+        # an address that cannot be read is refused at sign-up
         assert sign_up_blocks.email_blocked(nothing) is bool(nothing)
     assert sign_up_blocks.canonical_email('+tag@example.test') is None
     assert sign_up_blocks.email_blocked('a@b@c')   # refused at sign-up; held, it is matched leniently
@@ -139,8 +141,6 @@ def test_an_ip_block_is_asked_at_once(world):
     assert '192.0.2.44' not in banned_ip_addresses()
 
 
-# Where an address is refused -----------------------------------------------------------------------------------------
-
 def test_sign_up_refuses_a_blocked_address(world, monkeypatch):
     from app.auth.util import email_or_username_refusal
     sign_up_blocks.add_email_domain_block(world.staffer, 'blocked.example.test')
@@ -196,8 +196,6 @@ def test_an_address_change_to_a_blocked_one_is_refused(world):
         sign_up_blocks.add_email_domain_block(world.staffer, 'mail.example.test')
         form.validate_email(SimpleNamespace(data=world.member.email))   # keeping one's own address is no change
 
-
-# Mastodon's admin API ------------------------------------------------------------------------------------------------
 
 def test_mastodon_ip_blocks(world):
     made = _call(world, 'post', '/api/v1/admin/ip_blocks', {'ip': '192.0.2.10/32', 'comment': 'spam'})
@@ -268,9 +266,8 @@ def test_blocks_need_the_permission_and_the_scope(world, kind):
     assert _call(world, 'put', '/api/v1/admin/ip_blocks/1', {}, token=token).status_code == 403
 
 
-# The web page --------------------------------------------------------------------------------------------------------
-
 def _logged_in(app, user):
+    """A client with `user` signed in and a CSRF token that matches its session, as `client.csrf`."""
     client = app.test_client()
     with app.test_request_context():
         g.pop('csrf_token', None)
@@ -310,8 +307,6 @@ def test_the_page_needs_manage_blocklists(world):
     response = _logged_in(world.flask, plain).get('/admin/sign_up_blocks')
     assert response.status_code == 302 and 'permission' in response.headers['Location']
 
-
-# The migration -------------------------------------------------------------------------------------------------------
 
 def test_the_migration_adds_and_removes_the_tables(world):
     migration = load_revision('9c4f2e7a1b53_*.py')

@@ -1,5 +1,5 @@
-"""Admin messaging (spec docs/superpowers/specs/2026-11-24-admin-messaging-design.md): the catalogue of every email,
-an admin's text for the built-in ones, and messages admins write, store, schedule and send."""
+"""Admin messaging: the catalogue of every email the site sends, an admin's own text for the built-in ones, and the
+messages admins write, store, schedule and send."""
 import os
 import re
 from datetime import timedelta
@@ -37,6 +37,8 @@ DEFAULT_HOST = 'test.piefed.local'
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A default domain and a second one, other.example, with a logged-in settings admin. Every existing account is
+    opted out of the newsletter, so only the members a test makes count as readers."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -51,12 +53,11 @@ def env(app, api_baseline):
     cache.clear()
     admin = make_user(api_baseline.instance_local, 'siteadmin', local=True)
     admin.email = 'admin@test.piefed.local'
-    admin.newsletter = False   # the admin's own opt-out never stops a test to themselves
+    admin.newsletter = False
     grant_permissions(admin, *INSTANCE_SETTINGS)
     db.session.commit()
     client = app.test_client()
     login(client, admin)
-    # Only the accounts a test makes count: every fixture account is local, verified and takes the newsletter
     for user in User.query.filter(User.id != admin.id):
         user.newsletter = False
     db.session.commit()
@@ -73,7 +74,7 @@ def login(client, user):
 
 def csrf(env, client=None):
     client = client or env.client
-    g.pop('csrf_token', None)   # generate_csrf keeps the last token in g, which outlives a request context here
+    g.pop('csrf_token', None)  # generate_csrf keeps the last token in g, which outlives a request context here
     with env.app.test_request_context():
         token = generate_csrf()
         raw = flask_session['csrf_token']
@@ -83,6 +84,7 @@ def csrf(env, client=None):
 
 
 def member(env, name, **fields):
+    """A local member who takes the newsletter, with an unsubscribe token; `fields` are set on the row."""
     user = make_user(env.baseline.instance_local, name, local=True)
     user.newsletter = True
     user.verification_token = f'tok{user.id}'
@@ -107,9 +109,9 @@ def reached(message):
 
 
 class Sent(list):
-    """send_email's calls, as dicts with the subject among the keyword arguments."""
+    """Stands in for `send_email`: a list of its calls, each a dict of its arguments with the subject among them."""
     def __call__(self, subject, *args, **kwargs):
-        if args:   # send_email(subject, sender, recipients, text_body, html_body, ...)
+        if args:
             kwargs.update(zip(('sender', 'recipients', 'text_body', 'html_body', 'reply_to'), args))
         self.append(dict(kwargs, subject=subject))
 
@@ -117,10 +119,9 @@ class Sent(list):
         return [mail for mail in self if address in mail['recipients']]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The catalogue (D1, D2)
-
 class TestTheCatalogue:
+    """The list of every email: complete, unique by key, and right about which may be edited."""
+
     def test_every_bundled_template_belongs_to_an_entry(self, app):
         named = {name for entry in CATALOGUE for name in entry.templates} | {'override'}
         folder = os.path.join(current_app.root_path, 'templates', 'email')
@@ -147,15 +148,14 @@ class TestTheCatalogue:
         assert 'Once a day, from 10 days before' in str(BY_KEY['subscription_expiring'].when)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Filling in placeholders (D5-D9)
-
 URL = Placeholder('url', 'a link', 'https://piefed.example/x', 'url')
 NAME = Placeholder('name', 'a name', 'Alex')
 LIST = Placeholder('items', 'a list', '- one', 'list', True)
 
 
 class TestPlaceholders:
+    """Checking the placeholders in a text, and filling them in as plain text and as HTML."""
+
     def test_found_but_not_escaped_braces(self):
         assert placeholders_in('{name} and {{name}} and {url}') == {'name', 'url'}
         assert placeholders_in(None) == set()
@@ -209,8 +209,8 @@ TOKEN_LINK = 'https://piefed.example/auth/reset_password/TOKEN'
 
 
 class TestSecretLinks:
-    """D23: a link carrying a sign-in token only ever stands as a link of its own, so an editor cannot send it to
-    their own server."""
+    """A link carrying a sign-in token may only stand as a link of its own, so an editor cannot have it sent to their
+    own server."""
 
     @pytest.mark.parametrize('body', [
         '{reset_url}', 'Open {reset_url}', 'Open {reset_url}.', 'Open {reset_url}, now', '[Reset it]({reset_url})',
@@ -257,7 +257,7 @@ class TestSecretLinks:
         assert fill_html('<a href="{reset_url}">a</a>', {}, {'reset_url': 'secret'}) == '<a href="{reset_url}">a</a>'
 
     def test_a_row_written_some_other_way_leaks_nothing(self, env):
-        """The checks at saving are not all there is: a row that skipped them is filled the same way."""
+        """Saving checks the text, but a row written without those checks must not leak the token either."""
         with home_storefront(env.admin):
             mail = compose('{reset_url}', '![x](https://evil.example/{reset_url}) [y](https://evil.example/?{reset_url})',
                            (SECRET,), {'reset_url': Value(TOKEN_LINK)})
@@ -268,6 +268,8 @@ class TestSecretLinks:
 
 
 class TestCompose:
+    """Building one email from Markdown and values: escaping, layout and the unsubscribe footer."""
+
     def test_markdown_values_and_layout(self, env):
         with home_storefront(env.admin):
             mail = compose('Hi\n{name}', '**Hello** {name}, [go]({url})', (NAME, URL),
@@ -302,15 +304,15 @@ class TestCompose:
         assert values['items'].html == '<ul><li>one</li><li>two</li></ul>'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The built-in emails in the admin's words (D3, D4)
-
 def override(key, subject, body):
     db.session.merge(EmailTemplate(key=key, subject=subject, body=body))
     db.session.commit()
 
 
 class TestBuiltInsUseTheAdminsText:
+    """Each built-in email uses the admin's text when there is one, and otherwise its default, named for the member's
+    domain."""
+
     def test_password_reset(self, env):
         user = member(env, 'forgetful')
         override('password_reset', 'Reset at {site_name}', 'Hi {name}: {reset_url}')
@@ -340,7 +342,7 @@ class TestBuiltInsUseTheAdminsText:
         assert [mail['subject'] for mail in sent] == [
             '[Test Site] Reset Your Password', '[Test Site] Please verify your email address',
             'Your application has been approved - welcome to Test Site']
-        assert sent[2]['list_unsubscribe'] is None   # the default welcome is as it was
+        assert sent[2]['list_unsubscribe'] is None
         assert 'The Test Site Team' in sent[0]['text_body'] and 'The Test Site Team' in sent[0]['html_body']
         assert 'The Test Site Team' in sent[1]['text_body'] and 'The Test Site Team' in sent[1]['html_body']
         assert 'PieFed' not in ''.join(mail['text_body'] + mail['html_body'] for mail in sent[:2])
@@ -416,7 +418,7 @@ class TestBuiltInsUseTheAdminsText:
         assert '/auth/register' in sent[0]['html_body']
 
     def test_community_invite_is_from_one_mailbox_whatever_the_inviter_is_called(self, env):
-        """The inviter's display name is theirs to choose: one with a comma made the From header two mailboxes."""
+        """The inviter chooses their display name: a comma in it, unquoted, would make the From header two mailboxes."""
         community = make_community('gardening', host=DEFAULT_HOST)
         env.admin.title = 'Zoë, Gardener "Prime"'
         db.session.commit()
@@ -440,6 +442,8 @@ class TestBuiltInsUseTheAdminsText:
 
 
 class TestTheUnreadNotificationsEmail:
+    """The `send_missed_notifs` command's email."""
+
     def setup_unread(self, env):
         user = member(env, 'away', email_unread=True, email_unread_sent=False, last_seen=utcnow() - timedelta(days=2))
         db.session.add(Notification(user_id=user.id, title='Somebody <replied>', url='/x', notif_type=NOTIF_POST,
@@ -487,10 +491,10 @@ class TestTheUnreadNotificationsEmail:
         assert values['notifications_url'].text.endswith('/notifications')
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Who a message reaches (D12-D14, MS4)
-
 class TestTheAudience:
+    """Which members each audience and filter reaches. A newsletter goes to those who take it, a service notice to
+    all."""
+
     def test_everyone_who_takes_the_newsletter(self, env):
         member(env, 'reader')
         member(env, 'optedout', newsletter=False)
@@ -579,10 +583,9 @@ class TestTheAudience:
         assert recipient_count(a_message(audience='filtered')) == 1
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Sending (D15-D18)
-
 class TestRendering:
+    """One reader's copy of a message, and its unsubscribe link."""
+
     def test_a_copy_names_its_reader_and_can_be_unsubscribed(self, env):
         user = member(env, 'reader')
         message = a_message(body='Hi {name} of {site_name} at {site_url}')
@@ -605,7 +608,7 @@ class TestRendering:
 
 
 class TestSendingFrom:
-    """MS6, D24: every copy from one picked domain, or each from the reader's home domain."""
+    """A message is sent from one picked domain, or each copy from its reader's home domain: name, links and logo."""
 
     def names(self, env):
         configure(env.default, name='Home Site')
@@ -739,6 +742,8 @@ class TestSendingFrom:
 
 
 class TestDispatch:
+    """Finding the messages that are due, claiming each once, and taking over one whose task died."""
+
     def test_only_what_is_due_is_claimed_once(self, env):
         due = a_message(status='scheduled', scheduled_for=utcnow() - timedelta(minutes=1))
         a_message(status='scheduled', scheduled_for=utcnow() + timedelta(hours=1))
@@ -762,7 +767,7 @@ class TestDispatch:
         task.delay.assert_called_once_with(due.id)
 
     def test_send_queue_sends_what_is_due(self, env):
-        """It runs every few minutes from cron (D15)."""
+        """It runs every few minutes from cron."""
         reader = member(env, 'reader')
         due = a_message(status='scheduled', scheduled_for=utcnow() - timedelta(minutes=1))
         if 'send-queue' not in env.app.cli.commands:
@@ -777,6 +782,8 @@ class TestDispatch:
 
 
 class TestDelivery:
+    """Sending a message: each recipient once, however often it runs, with failures recorded and the rest still sent."""
+
     def test_each_recipient_once_and_then_it_is_sent(self, env):
         first, second = member(env, 'first'), member(env, 'second')
         message = a_message(status='sending')
@@ -833,7 +840,7 @@ class TestDelivery:
         monkeypatch.setattr(messaging, 'utcnow', lambda: beats.append(1) or original())
         with patch('app.messaging.messages.send_email'):
             deliver(message.id)
-        assert len(beats) >= 3   # claim, sent, heartbeat (and the end)
+        assert len(beats) >= 3  # claim, sent, heartbeat (and the end)
 
     def test_nothing_to_do(self, env):
         assert deliver(123456) == 0
@@ -864,10 +871,8 @@ class TestDelivery:
         assert not unschedule(sending) and sending.status == 'sending'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The pages (D11, D18, D21, D22)
-
 def post(env, path, data=None, client=None, **fields):
+    """POST `data` and `fields` with a CSRF token, as the settings admin unless `client` is given."""
     data = dict(data or {}, csrf_token=csrf(env, client), **fields)
     return (client or env.client).post(path, data=data)
 
@@ -880,6 +885,8 @@ MESSAGE = {'subject': 'Hello', 'body': 'Hi {name}', 'audience': 'all'}
 
 
 class TestTheMessagingPage:
+    """The messaging page: what it lists, and who may open it and its actions."""
+
     def test_it_lists_every_email_and_when(self, env):
         override('welcome', 'W', 'w')
         a_message(subject='A draft')
@@ -892,7 +899,7 @@ class TestTheMessagingPage:
         assert 'Once a day, from 10 days before' in body
         assert body.index('Later') < body.index('A draft') < body.index('Sent one')
         assert 'Your text' in body and 'Service notice' in body and '1 failed' in body
-        assert '/admin/messaging/email/welcome' not in body   # needs `edit email templates`
+        assert '/admin/messaging/email/welcome' not in body
 
     def test_the_edit_links_with_the_permission(self, env):
         grant_permission(env.admin, 'edit email templates')
@@ -922,6 +929,8 @@ class TestTheMessagingPage:
 
 
 class TestWritingAMessage:
+    """The message form: saving, scheduling, testing and sending, and what it refuses."""
+
     def test_the_blank_form(self, env):
         body = text_of(env.client.get('/admin/messaging/new'))
         assert 'name="audience"' in body and 'other.example' in body
@@ -1043,6 +1052,8 @@ class TestWritingAMessage:
 
 
 class TestMessageActions:
+    """Unscheduling, deleting and duplicating a message."""
+
     def test_unschedule(self, env):
         message = a_message(status='scheduled', scheduled_for=utcnow() + timedelta(days=1))
         response = post(env, f'/admin/messaging/{message.id}/unschedule')
@@ -1080,9 +1091,12 @@ class TestMessageActions:
 
 
 class TestEditingABuiltIn:
+    """The page that edits a built-in email's text. The emails that carry a sign-in link need the built-in Admin
+    role."""
+
     @pytest.fixture(autouse=True)
     def may_edit(self, env):
-        make_admin(env.admin)   # the sign-in emails are the built-in Admin's (D23)
+        make_admin(env.admin)
 
     def test_the_page_says_when_and_offers_its_placeholders(self, env):
         body = text_of(env.client.get('/admin/messaging/email/subscription_expiring'))

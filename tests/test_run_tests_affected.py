@@ -1,5 +1,6 @@
-"""scripts/run_tests.sh --affected, and the recording a run of the whole suite makes, with podman-compose, npm and the
-selector replaced by stubs that note how they were called: which pytest runs, over what, with how many workers."""
+"""scripts/run_tests.sh --affected, and the recording a run makes, with podman-compose, npm and the selector replaced by
+stubs that note how they were called: which pytest runs, over what, with how many workers.
+"""
 import os
 import shutil
 import subprocess
@@ -32,6 +33,9 @@ if sys.argv[1] == 'tree':
 
 @pytest.fixture
 def run(tmp_path):
+    """`run(*args, **env)` runs the script in a scratch checkout. The stubs are steered by environment variables: CHOSEN
+    is what the selector prints, and PARALLEL, SERIAL and PLAIN are the exit statuses of the pytest phases. The result
+    also has `calls`, every stub call, and `pytests`, the pytest commands among them."""
     root, stubs = tmp_path / 'checkout', tmp_path / 'stubs'
     (root / 'scripts').mkdir(parents=True)
     (root / 'tests').mkdir()

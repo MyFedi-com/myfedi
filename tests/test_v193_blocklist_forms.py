@@ -1,5 +1,6 @@
-"""v1.9.3's blocklist form on a multi-domain site: a blocklist is named on the primary domain alone, so the url rules
-(app/blocklist/util.py) look for a namesake there; the form also refuses a name a local feed holds on any domain."""
+"""v1.9.3's blocklist form on a multi-domain site. A blocklist is named on the primary domain, so the url rules in
+app/blocklist/util.py look for a namesake there. The form also refuses a name that a local feed holds on any domain.
+"""
 import pytest
 
 from app.blocklist.forms import AddCopyBlocklistForm
@@ -11,6 +12,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 class _Field:
+    """The parts of a WTForms field that the url rules use."""
+
     def __init__(self, data):
         self.data, self.errors = data, []
 

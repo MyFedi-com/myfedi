@@ -1,5 +1,6 @@
-"""peertube_video (spec 2026-10-14 §4.3, amended §10 A15.4): a ready video upload in a local video_channel community
-as the PeerTube Video that is pushed and fetched."""
+"""`peertube_video`: a ready video upload in a local video_channel community as the PeerTube Video that is pushed and
+fetched.
+"""
 import uuid
 
 import pytest
@@ -20,6 +21,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def video_post(db_session):
+    """A ready video upload with a poster, in a local video channel."""
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True)
     community = make_community('chan', kind=COMMUNITY_KIND_VIDEO_CHANNEL)
@@ -125,7 +127,7 @@ def test_only_hashtags_of_two_to_thirty_characters_are_sent(video_post):
     make_post_flair(video_post, 'a flair')
     assert len(video_post.tags_for_activitypub()) == 5
     names = [tag['name'].lstrip('#') for tag in peertube_video(video_post)['tag']]
-    assert sorted(names) == ['ok', 't' * 30]   # post.tags has no order: the database's, which can differ
+    assert sorted(names) == ['ok', 't' * 30]   # post.tags has no set order
 
 
 def test_comments_off_is_policy_two_and_flags_are_sensitive(video_post):
@@ -207,7 +209,7 @@ def test_a_text_post_in_a_video_channel_is_a_page(video_post):
 
 
 def test_the_icon_size_survives_make_image_sizes_rewriting_the_file(video_post):
-    # make_image_sizes_async later writes the 1200 px medium size into File.width/height; the url is not resized
+    # make_image_sizes_async later writes the medium size into File.width/height; the url is not resized.
     video_post.image.width, video_post.image.height = 1200, 675
     icon = peertube_video(video_post)['icon'][0]
     assert (icon['width'], icon['height']) == (640, 360)

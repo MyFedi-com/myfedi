@@ -1,21 +1,5 @@
-"""Round 275: the last coverable lines.
-
-What is left in `app/` after this round is a short list that the findings ledger accounts for
-individually: the deferred `/admin/perf_test`, two arms of a WTForms `errors` tuple that need a
-ten-megabyte upload, and lines the schema or the control flow makes unreachable. These are the ones
-that remain reachable:
-
-    a cross-post appended        `calculate_cross_posts`' `elif len(ncp.cross_posts) < limit` body.
-                                 Round 265 covered the refusal at the limit; this is the arm that
-                                 does the work.
-    a detached actor             `user_view`'s `except DetachedInstanceError`, which exists because
-                                 `convert_archived_replies_to_tree` builds temporary User objects
-                                 that are not in a session.
-    an unknown icon format       `make_image_sizes_async`'s `else: PNG` for a community or user image
-                                 whose extension has no rule.
-    a refused downvote           `process_downvote`'s two IGNORED arms, which are what stop a vote
-                                 quota or a defederated instance from moving a score.
-    a search that fills in       `search_for_community`'s debug dispatch of the backfill.
+"""The lines that make a cross-post mutual, the profile fields of an author who is not in the session, the format an
+avatar is stored in, and downvotes from a peer that are refused.
 """
 from io import BytesIO
 from unittest.mock import patch
@@ -45,13 +29,11 @@ def env(app, api_baseline):
 
 
 class TestACrossPostAppendedToAnExistingList:
+    """What `Post.calculate_cross_posts` writes on the other post."""
 
     def test_a_post_below_the_limit_gains_the_newcomer(self, env):
-        """`elif len(ncp.cross_posts) < limit: ncp.cross_posts.append(self.id)`.
-
-        Round 265 covered the refusal for a post already at nine; this is the arm that does the work,
-        and the two together are what the limit MEANS. The list is rendered as "also posted in", so
-        this is the line that makes a cross-post mutual.
+        """This is what makes a cross-post mutual: the list is rendered as "also posted in". The refusal at the limit is
+        in tests/test_coverage_tail_265.py.
         """
         first = make_post(env.community, env.author, ap_id='https://test.piefed.local/xp/1')
         first.url = 'https://news.example/shared-story'
@@ -68,8 +50,7 @@ class TestACrossPostAppendedToAnExistingList:
         assert db.session.get(Post, first.id).cross_posts == [9001, second.id]
 
     def test_a_post_with_no_list_yet_is_given_one(self, env):
-        """The `if ncp.cross_posts is None` arm beside it: the column starts NULL, so the first
-        cross-post has to create the list rather than append to it."""
+        """The column starts NULL, so the first cross-post has to create the list."""
         first = make_post(env.community, env.author, ap_id='https://test.piefed.local/xp/3')
         first.url = 'https://news.example/another-story'
         first.cross_posts = None
@@ -86,17 +67,13 @@ class TestACrossPostAppendedToAnExistingList:
 
 
 class TestAnActorThatIsNotInASession:
-    """D1437, fixed (owner ruling). `user_view` read `user.extra_fields` straight off the object it was
-    given, behind an `except DetachedInstanceError` that could not fire: `extra_fields` is a DYNAMIC
-    relationship, and an object outside the session reads it as empty rather than raising. The
-    archived-thread path (`convert_archived_replies_to_tree`) builds exactly such temporary `User`
-    objects, so their authors silently lost their profile fields. The view now reads the fields off the
-    author attached to the current session, and the dead handler is gone.
+    """An archived thread is rendered from temporary `User` objects that are in no session. `extra_fields` is a dynamic
+    relationship, which such an object reads as empty without raising, so `user_view` must read the fields from the
+    attached row.
     """
 
     def test_extra_fields_are_read_for_a_temporary_author(self, env):
-        """An archived thread's author is a fresh `User()` carrying only the real id; its profile
-        fields come from the attached row."""
+        """The temporary author carries the real id and little else."""
         from app.api.alpha.views import user_view
 
         env.author.extra_fields.append(UserExtraField(label='Pronouns', text='they/them'))
@@ -124,9 +101,7 @@ class TestAnActorThatIsNotInASession:
         assert [field['label'] for field in view['extra_fields']] == ['Pronouns']
 
     def test_an_account_with_no_extra_fields_publishes_an_empty_list(self, env):
-        """The `if user.extra_fields:` guard's other side. Recorded as OBSERVED: the key is present
-        and empty rather than absent, because a default is set before this block -- so a client
-        reading it needs no `.get()`, and the guard only decides whether the loop runs."""
+        """The key is always there, so a client need not test for it."""
         from app.api.alpha.views import user_view
 
         view = user_view(env.author, variant=1)
@@ -135,13 +110,10 @@ class TestAnActorThatIsNotInASession:
 
 
 class TestAnIconFormatWithNoRule:
+    """The format `make_image_sizes_async` keeps or chooses for an avatar."""
 
     def _run(self, env, filename, content, content_type='image/png'):
-        """Resize one stored image, with the fetch answered locally.
-
-        Mirrors `tests/test_ap_make_image_sizes.py`'s own helper: the response carries a
-        content-type header, and whatever is written under `app/static` is removed afterwards.
-        """
+        """Resize one stored image, with the fetch answered from `content`, and remove what was written to disk."""
         import os
 
         import httpx
@@ -170,15 +142,10 @@ class TestAnIconFormatWithNoRule:
         return buffer.getvalue()
 
     def test_an_extension_with_no_rule_is_written_as_png(self, env):
-        """`else: medium_image_format = thumbnail_image_format = 'PNG'`.
-
-        For the `communities` and `users` directories the format is preserved rather than converted,
-        because an avatar is re-federated and peers cache it -- and the map beside this line names
-        four extensions. PNG is the fallback for the rest, and it is the right one: it is lossless,
-        so a format this instance has no rule for is not degraded on the way through.
+        """Avatars and community images keep their format instead of being converted. PNG is the fallback because it is
+        lossless.
         """
-        # `file_ext` is derived from the RESPONSE's content type, not from the url -- so the
-        # content type is what selects the arm, and `image/tiff` is the one with no rule.
+        # The extension comes from the response's content type, not from the url, and TIFF is a type with no rule.
         stored = self._run(env, 'avatar.tiff', self._png_bytes(),
                            content_type='image/tiff')
 
@@ -187,15 +154,13 @@ class TestAnIconFormatWithNoRule:
         assert stored.thumbnail_path.endswith('.png')
 
     def test_a_png_stays_a_png(self, env):
-        """The arm above it, so the row above is not passing merely because everything becomes
-        PNG."""
+        """Without this, the test above would pass if everything became PNG."""
         stored = self._run(env, 'avatar.png', self._png_bytes())
 
         assert stored.file_path.endswith('.png')
 
     def test_a_webp_is_preserved(self, env):
-        """The arm that says the map is read at all: a `.webp` avatar stays webp rather than
-        becoming the fallback."""
+        """Another format that is kept."""
         from PIL import Image as PILImage
 
         buffer = BytesIO()
@@ -207,10 +172,8 @@ class TestAnIconFormatWithNoRule:
 
 
 class TestADownvoteThisInstanceWillNotApply:
-    """`process_downvote`'s two IGNORED arms. A downvote moves a score that decides what every
-    reader sees first, so each refusal is a moderation or anti-abuse rule: a community that does not
-    allow downvotes, an account over its daily quota, an author who blocked the voter, or a
-    defederated instance.
+    """`process_downvote` ignores a Dislike it may not apply. The score decides what every reader sees first, so nothing
+    may move it by going around the community's settings or the vote quota.
     """
 
     @pytest.fixture
@@ -238,8 +201,7 @@ class TestADownvoteThisInstanceWillNotApply:
         return logged
 
     def test_a_community_that_forbids_downvotes_is_refused(self, voted, monkeypatch):
-        """The outer `else`: `can_downvote` said no, so the score does not move and the reason is
-        logged rather than the vote silently vanishing."""
+        """The reason is logged, so the vote does not vanish in silence."""
         voted.community.downvote_accept_mode = 4  # nobody
         db.session.commit()
         before = voted.post.down_votes
@@ -251,9 +213,10 @@ class TestADownvoteThisInstanceWillNotApply:
         assert logged[-1][1] == 'Cannot downvote this'
 
     def test_a_voter_over_the_daily_quota_is_refused(self, voted, monkeypatch):
-        """The INNER `else`, which is a different line with the same message -- the quota is what
-        stops one account burying a community's posts in an afternoon."""
-        # `votes_cast_today(...) < VOTE_QUOTA` (D501), so a quota of -1 refuses the first vote.
+        """The quota stops one account from burying a community's posts. This check is separate from the one above, with
+        the same message.
+        """
+        # The count must be below the quota, so -1 refuses the first vote.
         monkeypatch.setitem(current_app.config, 'VOTE_QUOTA', -1)
         before = voted.post.down_votes
 
@@ -264,17 +227,10 @@ class TestADownvoteThisInstanceWillNotApply:
         assert logged[-1][1] == 'Cannot downvote this'
 
     def test_an_allowed_downvote_moves_the_score(self, voted, monkeypatch):
-        """The control for both, without which either row would pass against a function that
-        refuses everything."""
+        """The control for the two refusals."""
         logged = self._dislike(voted, monkeypatch)
 
         db.session.expire_all()
         assert db.session.get(Post, voted.post.id).down_votes == 1
         assert logged[-1][1] is None
 
-
-# `search_for_community`'s own `if current_app.debug:` dispatch of the backfill (line 111) has no row
-# here: the handle form webfingers before reaching it, and the url form takes a different branch, so
-# covering it needs a webfinger fixture rather than a patch. The same dispatch pattern is covered in
-# three other places this session (rounds 266 and 270), and the line is listed in the findings entry
-# as outstanding rather than left unexplained.

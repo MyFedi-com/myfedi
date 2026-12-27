@@ -17,6 +17,7 @@ from tests.test_admin_site_profile import csrf, login
 
 @pytest.fixture
 def admin_domain_branding_admin(app, admin_domain_branding_domains):
+    """The browser session and CSRF token of an admin with the instance settings permissions, who is not user 1."""
     user = make_user(admin_domain_branding_domains['instance'], 'brandadmin', local=True)
     user.verified = True
     db.session.commit()

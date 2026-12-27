@@ -1,4 +1,4 @@
-"""Archived threads never store the content of a non-public reply (D18, Task 6)."""
+"""An archived thread stores a stub, not the content, of a reply that is not for everyone."""
 import glob
 import gzip
 import os
@@ -20,6 +20,7 @@ SECRET = 'secret reply'
 
 @pytest.fixture
 def archived(app, visibility_single_object_world):
+    """The public post archived, with a followers-only reply, its public child, a direct reply and an unlisted one."""
     w = visibility_single_object_world
     written = set(glob.glob(f'{ARCHIVED_DIR}/*'))
     w.reply_id, w.child_id = w.reply.id, w.public_child.id  # the rows are deleted by archiving
@@ -51,6 +52,7 @@ def archive_json(w):
 
 
 def stored(tree, reply_id):
+    """The entry of `reply_id` anywhere in the archived reply tree."""
     for entry in tree:
         if entry['id'] == reply_id:
             return entry

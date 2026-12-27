@@ -1,7 +1,8 @@
-"""Theme code: a custom theme's own scripts.js (theme code plan, Task 4; spec §3.3).
+"""Theme code: a custom theme's own scripts.js.
 
-A page in a custom theme with a script loads it from /theme/<id>/scripts.js, with the page's nonce, instead of its
-base theme's scripts.js; never both. A theme without a script keeps its base theme's."""
+A page in a custom theme with a script loads it from /theme/<id>/scripts.js, with the page's nonce, instead of its base
+theme's scripts.js; never both. A theme without a script keeps its base theme's.
+"""
 import re
 
 import pytest

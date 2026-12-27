@@ -1,7 +1,8 @@
-"""A quote post's status in the Mastodon API (Mastodon 4.5's `quote`): the post it quotes, shown when the web shows it
-the viewer (app.quotes.quote_state) and the API would let them read it, `accepted` with the quoted status; otherwise
-`unauthorized`, one answer for hidden, deleted and not here, so a quote reveals no post the viewer may not see. The
-quoted status's own quote is shallow (its id), as Mastodon's."""
+"""A quote post's status in the Mastodon API (Mastodon 4.5's `quote`). The quoted post is `accepted` with its status
+when the web would show it to the viewer (app.quotes.quote_state) and the API would let them read it. Otherwise the
+answer is `unauthorized` for hidden, deleted and unknown posts alike, so a quote reveals nothing. The quoted status's
+own quote is shallow (its id), as Mastodon's is.
+"""
 from itertools import count
 
 import pytest
@@ -95,7 +96,7 @@ def test_a_quoted_comment_whose_post_is_deleted_is_unauthorized_and_a_hidden_inn
 
 
 def test_a_quoted_post_the_api_would_not_let_the_viewer_read_is_not_embedded(world, monkeypatch):
-    """The web's card rules and the API's read check both gate it: here the API's refuses."""
+    """The web's card rules and the API's read check both gate it. Here only the API's refuses."""
     quoted = _remote_post(world['community'], world['author'])
     quoting = _remote_post(world['community'], world['author'], quote=quoted.ap_id)
     import app.mastodon.statuses as statuses

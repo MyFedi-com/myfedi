@@ -1,20 +1,8 @@
-"""Comment threads, and the routes that moderate a single reply.
+"""Comment threads, and the routes that act on a single reply: delete, restore, reply, options, report and edit.
 
-Sub-project 82, slice A -- the first of `app/post/routes.py`. Two defects,
-both measured:
-
-* every route that carries `/post/<post_id>/comment/<comment_id>` fetched the
-  two objects independently and never asked whether they belong together,
-  while making its authorization test against `post.community`. So a
-  moderator of ANY community could restore a deleted reply in another one,
-  undoing that community's moderators' removal (D1077). Eight routes carry
-  that pair; all eight now check it;
-* `continue_discussion` and its ajax twin rendered a PRIVATE community's
-  conversation to an anonymous reader, because the private-community check
-  `show_post` makes was never made on the routes that show the same content
-  one comment at a time (D1078). Measured: `PROBE ae4 anon status: 200 |
-  private body visible: True`. The reply options page and the report form had
-  the same hole, and the report form named the private post's title.
+Two rules are tested on routes under `/post/<post_id>/comment/<comment_id>`. The comment must belong to the post,
+because permissions are tested against the post's community: without that, a moderator of any community could act on a
+reply in another one. And a private community's conversation is refused to non-members, as it is on the post page.
 """
 from unittest.mock import patch
 
@@ -33,14 +21,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token that `client`'s session accepts."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -53,14 +41,13 @@ def csrf(app, client):
 
 
 def rendered(app):
-    """`continue_discussion` sets cache headers on what `render_template`
-    returns, so a patch that answers a bare string is
-    `AttributeError: 'str' object has no attribute 'headers'`. Answer a real
-    response instead."""
+    """A stand-in for `render_template` in the views that set headers on its result, which a plain string has none of.
+    """
     return app.response_class('rendered')
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -69,10 +56,7 @@ def as_user(app, user):
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """`make_post_reply` leaves `body_html` unset, and the reply teaser
-    template runs the stored HTML through `community_link_to_href` -- which
-    answers `TypeError: expected string or bytes-like object, got 'NoneType'`.
-    Any row that renders a thread has to set it."""
+    """A reply with `body_html` set. `make_post_reply` leaves it unset, and the reply teaser template fails on None."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -82,8 +66,7 @@ def a_reply(post, user, body='a reply', **columns):
 
 
 def elsewhere(app, name='elsewhere'):
-    """A second community, with its own post and its own author -- the other
-    half of every id-mismatch row."""
+    """A second community with its own post and author, for requests that pair ids from two conversations."""
     community = make_community(name)
     db.session.commit()
     author = make_user(instance(), f'{name}_author', local=True)
@@ -96,22 +79,14 @@ def elsewhere(app, name='elsewhere'):
 
 
 def private_community(app, name='secret'):
+    """`elsewhere`, with the community made private."""
     community, post, author = elsewhere(app, name)
     community.private = True
     db.session.commit()
     return community, post, author
 
 
-# --------------------------------------------------------------------------
-# D1078 -- the private-community check the comment pages never made
-# --------------------------------------------------------------------------
-
-
 def test_a_private_communitys_thread_is_refused_to_a_non_member(app, post_replies_env):
-    """D1078. `show_post` refuses a private community's post to anyone who is
-    not a member; `continue_discussion` shows the same content one comment at
-    a time and made no such check. Measured: `PROBE ae1 status: 200 | private
-    body visible: True`."""
     client, community, post, mod, author, outsider = post_replies_env
     secret, secret_post, member = private_community(app)
     reply = a_reply(secret_post, member, body='PRIVATEBODY')
@@ -125,8 +100,6 @@ def test_a_private_communitys_thread_is_refused_to_a_non_member(app, post_replie
 
 def test_a_private_communitys_thread_is_refused_to_an_anonymous_reader(app,
                                                                        post_replies_env):
-    """The worse half of D1078: no account at all was needed. Measured:
-    `PROBE ae4 anon status: 200 | private body visible: True`."""
     client, community, post, mod, author, outsider = post_replies_env
     secret, secret_post, member = private_community(app)
     reply = a_reply(secret_post, member, body='PRIVATEBODY')
@@ -139,8 +112,6 @@ def test_a_private_communitys_thread_is_refused_to_an_anonymous_reader(app,
 
 
 def test_a_member_still_reads_their_private_communitys_thread(app, post_replies_env):
-    """The guard has to let the members through, or it has broken the feature
-    it was added to protect."""
     client, community, post, mod, author, outsider = post_replies_env
     secret, secret_post, member = private_community(app)
     reply = a_reply(secret_post, member, body='PRIVATEBODY')
@@ -153,8 +124,6 @@ def test_a_member_still_reads_their_private_communitys_thread(app, post_replies_
 
 
 def test_the_ajax_thread_refuses_a_private_community(app, post_replies_env):
-    """D1078's second site. Measured: `PROBE ae2 status: 200 | private body
-    visible: True`."""
     client, community, post, mod, author, outsider = post_replies_env
     secret, secret_post, member = private_community(app)
     reply = a_reply(secret_post, member, body='PRIVATEBODY')
@@ -180,9 +149,7 @@ def test_the_reply_options_page_refuses_a_private_community(app, post_replies_en
 
 
 def test_the_report_form_refuses_a_private_community(app, post_replies_env):
-    """The report page names the post it is about, so a non-member learned a
-    private community's post title from it. Measured: `PROBE ae5 status: 200 |
-    title visible: True`."""
+    """The report page names the post it is about, so it would tell a non-member the title."""
     client, community, post, mod, author, outsider = post_replies_env
     secret, secret_post, member = private_community(app)
     reply = a_reply(secret_post, member)
@@ -195,9 +162,6 @@ def test_the_report_form_refuses_a_private_community(app, post_replies_env):
 
 
 def test_a_public_communitys_thread_is_not_refused(app, post_replies_env):
-    """The guard reads `post.community.private`, so it must not fire on the
-    ordinary case -- a mutation that drops the early return would otherwise
-    pass unnoticed."""
     client, community, post, mod, author, outsider = post_replies_env
     a_reply(post, author, body='a public reply')
 
@@ -208,15 +172,7 @@ def test_a_public_communitys_thread_is_not_refused(app, post_replies_env):
     assert b'a public reply' in response.data
 
 
-# --------------------------------------------------------------------------
-# The comment thread
-# --------------------------------------------------------------------------
-
-
 def test_a_comment_from_another_post_is_not_found(app, post_replies_env):
-    """D1077's read side: two ids in one URL with nothing tying them
-    together, so the page answered for a reply that is not part of this
-    conversation at all."""
     client, community, post, mod, author, outsider = post_replies_env
     other_community, other_post, other_author = elsewhere(app)
     other_reply = a_reply(other_post, other_author, body='somewhere else')
@@ -235,8 +191,7 @@ def test_a_polls_thread_carries_the_poll(app, post_replies_env):
     post.type = POST_TYPE_POLL
     db.session.commit()
     make_poll(post)
-    # Inserted out of order on purpose: a list that is inserted sorted looks
-    # sorted whether or not the query orders it (fact 499).
+    # Inserted out of order, so that only the query's ordering can put them right.
     make_poll_choice(post, 'no', sort_order=1)
     make_poll_choice(post, 'yes', sort_order=0)
     reply = a_reply(post, author)
@@ -417,7 +372,6 @@ def test_private_mods_are_not_named(app, post_replies_env):
 
 
 def test_the_ajax_thread_refuses_a_foreign_comment(app, post_replies_env):
-    """D1077's family: the same page, fetched by the front end."""
     client, community, post, mod, author, outsider = post_replies_env
     other_community, other_post, other_author = elsewhere(app)
     other_reply = a_reply(other_post, other_author, body='somewhere else')
@@ -485,11 +439,6 @@ def test_an_anonymous_ajax_thread_has_no_voting_history(app, post_replies_env):
     assert kwargs['recently_upvoted_replies'] == []
     assert kwargs['recently_downvoted_replies'] == []
     assert kwargs['reply_collapse_threshold'] == -10
-
-
-# --------------------------------------------------------------------------
-# D1077 -- deleting and restoring a reply
-# --------------------------------------------------------------------------
 
 
 def test_an_author_can_delete_their_own_reply(app, post_replies_env):
@@ -637,11 +586,7 @@ def test_a_stranger_cannot_delete_a_reply(app, post_replies_env):
 
 
 def test_a_reply_from_another_post_cannot_be_deleted(app, post_replies_env):
-    """D1077's second site. The route authorizes against `post.community` and
-    acts on `post_reply`, so without this check the two could disagree -- and
-    the mismatch reached `delete_reply`, which raises `Exception: Does not
-    have permission`. A 500 rather than a cross-community deletion, and only
-    because the helper happened to notice."""
+    """The user moderates the community of the post in the URL, not the community of the reply."""
     client, community, post, mod, author, outsider = post_replies_env
     other_community, other_post, other_author = elsewhere(app)
     other_reply = a_reply(other_post, other_author)
@@ -680,9 +625,7 @@ def test_the_delete_page_relabels_the_chain_box_for_an_ordinary_author(app,
     response = client.get(f'/post/{post.id}/comment/{reply.id}/delete')
 
     assert b'Delete all my comments in this chain' in response.data
-    # Only the text is observable: bootstrap-flask builds the <label> itself
-    # and takes `for` from `field.id`, so the `field_id` handed to `Label()`
-    # here reaches nothing (fact 505).
+    # bootstrap-flask takes `for` from `field.id`, so the `field_id` that the view gives `Label()` has no effect.
     assert b'for="also_delete_replies"' in response.data
 
 
@@ -799,11 +742,9 @@ def test_restoring_in_a_local_community_announces_to_its_remote_members(app,
 
 
 def test_a_reply_in_another_community_cannot_be_restored(app, post_replies_env):
-    """D1077. A moderator of ANY community could restore a reply in another
-    one -- undoing that community's moderators' removal -- by pairing their
-    own post id with its comment id. Every authorization test in the route is
-    made against `post.community`. Measured: a moderator of 'mine' restored a
-    deleted reply in 'theirs'."""
+    """Otherwise a moderator of any community could undo another community's removal, by pairing their own post id with
+    its comment id.
+    """
     client, community, post, mod, author, outsider = post_replies_env
     other_community, other_post, other_author = elsewhere(app)
     other_reply = a_reply(other_post, other_author, deleted=True,
@@ -821,8 +762,6 @@ def test_a_reply_in_another_community_cannot_be_restored(app, post_replies_env):
 
 
 def test_a_moderator_can_restore_a_reply_in_their_own_community(app, post_replies_env):
-    """The other end of D1077: the guard must not cost a moderator the power
-    the route exists to give them."""
     client, community, post, mod, author, outsider = post_replies_env
     reply = a_reply(post, author, deleted=True, deleted_by=mod.id)
     moderator = as_user(app, mod)
@@ -897,9 +836,6 @@ def test_a_stranger_cannot_restore_a_reply(app, post_replies_env):
 
 
 def test_the_author_cannot_undo_a_moderators_removal(app, post_replies_env):
-    """N3, fixed: the author arm restored any deleted reply of theirs, so an
-    author could undo a moderator's removal. As D421 ruled for posts, that is
-    a 403 and the reply stays removed."""
     client, community, post, mod, author, outsider = post_replies_env
     reply = a_reply(post, author, deleted=True, deleted_by=mod.id)
     token = csrf(app, client)
@@ -924,11 +860,6 @@ def test_restoring_is_not_a_get(app, post_replies_env):
     assert reply.deleted is True
 
 
-# --------------------------------------------------------------------------
-# The no-JavaScript reply form
-# --------------------------------------------------------------------------
-
-
 def test_the_reply_form_renders(app, post_replies_env):
     """`add_reply` is the form served when JavaScript is off, so it carries
     the comment being replied to and defaults to notifying its author."""
@@ -946,9 +877,9 @@ def test_the_reply_form_renders(app, post_replies_env):
 
 
 def test_the_reply_form_refuses_a_parent_from_another_post(app, post_replies_env):
-    """D1077 on the write side: without this the new reply would be attached
-    to a parent in a different post -- and a different community -- from the
-    one whose permissions were just checked."""
+    """Otherwise the new reply would hang from a parent in a different community from the one whose permissions were
+    checked.
+    """
     client, community, post, mod, author, outsider = post_replies_env
     other_community, other_post, other_author = elsewhere(app)
     other_reply = a_reply(other_post, other_author)
@@ -1109,11 +1040,6 @@ def test_a_refused_deep_reply_goes_back_to_the_thread_page(app, post_replies_env
 
     assert response.headers['Location'] == \
         f'/post/{post.id}/comment/{grandparent.id}'
-
-
-# --------------------------------------------------------------------------
-# The options page, the report form and the edit form
-# --------------------------------------------------------------------------
 
 
 def test_the_reply_options_page(app, post_replies_env):

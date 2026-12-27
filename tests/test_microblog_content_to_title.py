@@ -75,7 +75,7 @@ class TestMicroblogContentToTitle(unittest.TestCase):
         self.assertEqual(link, '')
 
     def test_a_lone_at_or_hash_in_the_text_is_kept(self):
-        """A lone '@' or '#' the author typed stays, with its spaces: only a link's own text is joined (I3)"""
+        """Only a link's own text is joined to its '@' or '#'."""
         title, link = microblog_content_to_title(
             '<p>Email me @ home and tag # this please today friend</p>')
         self.assertEqual(title, 'Email me @ home and tag # this please today friend')
@@ -122,8 +122,7 @@ class TestMicroblogContentToLink(unittest.TestCase):
         self.assertEqual(link, '/relative/path')
 
     def test_an_href_furl_cannot_parse_is_passed_over(self):
-        """furl raises ValueError on an unbalanced IPv6 bracket, and that escaped from creating a post out of a
-        peer's Note (fuzz: microblog_html/unparseable_link_host). Such an href names no page; the next one is used."""
+        """furl raises ValueError on an unbalanced IPv6 bracket, and that would lose the whole of a peer's Note."""
         link = microblog_content_to_link(
             '<p><a href="https://[x">a</a> <a href="https://other.org/b">b</a></p>', 'example.com')
         self.assertEqual(link, 'https://other.org/b')
@@ -153,15 +152,13 @@ if __name__ == '__main__':
 ], ids=['text-before-a-link', 'runs-in-the-text', 'loops-hashtag', 'mastodon-mention-and-hashtag',
         'punctuation-before-a-hashtag'])
 def test_a_derived_title_has_single_spaces(html, expected):
-    """P4 (Pixelfed spike 2026-10-28): get_text's separator joins a text node that ends in a space to the link after
-    it with a second space, and the title kept it (`Render album  #interop`). I3 (Loops spike 2026-10-30): the separator
-    split a Mastodon-style `#<span>tag</span>` into `# tag`, and the ' # ' replace then ate the space before it too
-    (`Loops probe oneinterop`)."""
+    """get_text's separator puts a second space between a text node that ends in one and the link after it, and splits a
+    Mastodon-style `#<span>tag</span>` into `# tag`.
+    """
     assert microblog_content_to_title(html) == (expected, '')
 
 
-# Federation contracts §6.2: a Mastodon status that mentions someone on another server was made a link post to the
-# mentioned profile (found replaying Mastodon's activities from the interop harness)
+# A mention of someone on another server, as Mastodon writes it.
 MENTION = ('<span class="h-card" translate="no"><a href="https://piefed.example/u/alice" class="u-url mention">'
            '@<span>alice</span></a></span>')
 
@@ -169,10 +166,10 @@ MENTION = ('<span class="h-card" translate="no"><a href="https://piefed.example/
 @pytest.mark.parametrize('html, tagged, link', [
     (f'<p>{MENTION} a mention</p>', (), None),
     (f'<p>{MENTION} see <a href="https://example.com/page">here</a></p>', (), 'https://example.com/page'),
-    # what is left of a mention once allowlist_html has dropped its classes: its text still names a person
+    # What is left of a mention once allowlist_html has dropped its classes: its text still names a person.
     ('<p><a href="https://piefed.example/u/alice">@alice</a> hi</p>', (), None),
     ('<p><a href="https://other.example/tags/news">#news</a> hi</p>', (), None),
-    # a mention or tag the status names in its `tag` list, whatever its text
+    # A mention or tag the status names in its `tag` list, whatever its text.
     ('<p><a href="https://piefed.example/u/alice">Alice</a> hi</p>', ('https://piefed.example/u/alice',), None),
     ('<p><a href="https://example.com/@someone/1">a post</a></p>', (), 'https://example.com/@someone/1'),
 ])

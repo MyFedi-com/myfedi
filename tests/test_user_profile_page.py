@@ -1,11 +1,7 @@
-"""The profile page, the notification list and the alert lists.
+"""The profile page, the notification list and the alert lists (app/user/routes.py).
 
-Sub-project 81, slice F. One defect, measured:
-
-* `/notifications?type=abc` was `ValueError: invalid literal for int() with
-  base 10: 'abc'` -- **D1043's shape at its second site** (D1068). Fixing
-  `notifications_all_read` one slice earlier did not touch this one, which is
-  fact 478's lesson repeating: the same feature has two ends.
+`env` gives a client signed in as `viewer`, `viewer` itself and `subject`, whose profile is shown. Most tests replace
+`render_template` and look at what the page was given.
 """
 from unittest.mock import patch
 
@@ -24,13 +20,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -45,13 +42,13 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     viewer = make_user(local, 'viewer', local=True)
     subject = make_user(local, 'subject', local=True)
     db.session.commit()
     for user in (viewer, subject):
         user.ap_profile_id = f'https://test.piefed.local/u/{user.user_name}'
-    # the profile's other rules, for a subject who shows everything (spec 2026-11-26-profile-privacy)
+    # a profile lists community posts and comments only when its owner shows them
     subject.profile_community_posts = subject.profile_comments = True
     db.session.commit()
     return as_user(app, viewer), viewer, subject
@@ -66,12 +63,8 @@ def a_notification(user, read=False, notif_type=NOTIF_REPLY, title='a notificati
     return notification
 
 
-# --------------------------------------------------------------------------
-# The profile page
-# --------------------------------------------------------------------------
-
-
 def show(app, client, actor='subject', query=''):
+    """The profile page's response, and the `render_template` mock that holds what it was given."""
     with patch('app.user.routes.render_template',
                return_value='rendered') as render:
         response = client.get(f'/u/{actor}{query}')
@@ -95,9 +88,9 @@ def test_a_profile_renders(app, env):
 
 @pytest.mark.parametrize('column', ['deleted', 'banned'])
 def test_an_anonymous_visitor_cannot_see_a_removed_profile(app, env, column):
-    """`if (user.deleted or user.banned) and current_user.is_anonymous` -- a
-    moderator needs the page to see what was removed; a passer-by does not.
-    By id, for the reason given below."""
+    """A moderator needs the page to see what was removed; a passer-by does not. By id, because /u/<name> does not find
+    a removed account at all.
+    """
     client, viewer, subject = env
     setattr(subject, column, True)
     db.session.commit()
@@ -113,13 +106,7 @@ def test_an_anonymous_visitor_cannot_see_a_removed_profile(app, env, column):
 ])
 def test_a_logged_in_visitor_is_told_why_a_profile_is_odd(app, env, column,
                                                           message):
-    """Two separate flashes; a row for one says nothing about the other.
-
-    Reached by ID, not by name: `activitypub.user_profile` -- the `/u/<name>`
-    route -- filters `deleted=False, banned=False` before it calls
-    `show_profile`, so these two flashes are unreachable through it.
-    `show_profile_by_id` uses `db.session.get` and does not filter, which is
-    the path a notification link takes."""
+    """By id, because /u/<name> leaves out deleted and banned accounts before the profile is shown."""
     client, viewer, subject = env
     setattr(subject, column, True)
     db.session.commit()
@@ -173,8 +160,7 @@ def test_a_profile_with_no_public_feeds_says_so(app, env):
 
 
 def test_the_profile_lists_followers_and_following(app, env):
-    """Two queries that differ only by `is_inward`, and both require `is_accepted`
-    -- a pending request is neither a follower nor someone followed."""
+    """The two queries differ only by `is_inward`, and both leave out a request still waiting for an answer."""
     client, viewer, subject = env
     follower = make_user(instance(), 'follower', local=True)
     followed = make_user(instance(), 'followed', local=True)
@@ -215,8 +201,7 @@ def test_a_banned_follower_is_not_listed(app, env):
 
 
 def test_the_profile_shows_posting_patterns_to_a_logged_in_visitor(app, env):
-    """Two raw SQL summaries behind `if current_user.is_authenticated`, so an
-    anonymous visitor gets empty lists rather than the queries."""
+    """Only a signed-in visitor costs the instance these two queries."""
     client, viewer, subject = env
     community = make_community('general')
     db.session.commit()
@@ -318,8 +303,6 @@ def test_a_profile_without_a_bio_is_described_by_whose_it_is(app, env):
 
 
 def test_a_profile_is_reachable_by_id(app, env):
-    """`show_profile_by_id` is the route the notification links use, and it
-    hands off to the same function."""
     client, viewer, subject = env
 
     with patch('app.user.routes.render_template',
@@ -338,11 +321,6 @@ def test_an_unknown_id_is_a_404(app, env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1068 -- the notification list
-# --------------------------------------------------------------------------
-
-
 def test_the_notification_list_shows_your_notifications(app, env):
     client, viewer, subject = env
     a_notification(viewer, title='mine')
@@ -357,8 +335,7 @@ def test_the_notification_list_shows_your_notifications(app, env):
 
 
 def test_the_unread_count_is_recalculated(app, env):
-    """The page corrects the counter as well as reading it, because the
-    counter is maintained by hand everywhere else."""
+    """The counter is kept by hand everywhere else, so this page puts it right."""
     client, viewer, subject = env
     a_notification(viewer, read=False)
     a_notification(viewer, read=True)
@@ -372,8 +349,7 @@ def test_the_unread_count_is_recalculated(app, env):
 
 
 def test_the_type_summary_counts_only_the_unread(app, env):
-    """`notification_types[...] += 0` for a read one -- the type still has to
-    appear in the list of filters, with a count of zero."""
+    """A read notification still lists its type among the filters, with a count of zero."""
     client, viewer, subject = env
     a_notification(viewer, read=True, notif_type=NOTIF_REPLY)
     a_notification(viewer, read=False, notif_type=NOTIF_COMMUNITY)
@@ -389,8 +365,7 @@ def test_the_type_summary_counts_only_the_unread(app, env):
 
 
 def test_a_default_notification_is_not_summarised(app, env):
-    """`if notification.notif_type != NOTIF_DEFAULT` -- the default type has
-    no filter of its own, so it would summarise as an unnamed bucket."""
+    """The default type has no filter of its own."""
     client, viewer, subject = env
     a_notification(viewer, notif_type=NOTIF_DEFAULT)
 
@@ -437,12 +412,9 @@ def test_the_type_filter(app, env):
 
 
 def test_a_junk_type_filter_shows_everything(app, env):
-    """D1068. `?type=abc` was `ValueError: invalid literal for int() with base
-    10: 'abc'` -- D1043's shape at its SECOND site, and fixing
-    `notifications_all_read` one slice earlier did not touch this one. An
-    unusable filter shows everything, which is what an absent filter already
-    does, and the filter is cleared so the page does not claim to be
-    filtered."""
+    """An unreadable filter shows everything, as an absent one does, and is cleared so that the page does not claim to
+    be filtered.
+    """
     client, viewer, subject = env
     a_notification(viewer, title='still here')
 
@@ -455,12 +427,8 @@ def test_a_junk_type_filter_shows_everything(app, env):
     assert render.call_args.kwargs['current_filter'] == ''
 
 
-# --------------------------------------------------------------------------
-# The alert lists
-# --------------------------------------------------------------------------
-
-
 def subscribe(user, entity_id, notif_type):
+    """An alert of `user` for the entity."""
     subscription = NotificationSubscription(user_id=user.id,
                                             entity_id=entity_id,
                                             type=notif_type, name='alert')
@@ -494,7 +462,6 @@ def test_the_reply_alerts_list(app, env):
     ('others', 'their reply'),
 ])
 def test_the_reply_alerts_can_be_narrowed(app, env, which, expected):
-    """Three arms over the same join, differing only by whose reply it is."""
     client, viewer, subject = env
     community = make_community('general')
     db.session.commit()
@@ -552,8 +519,7 @@ def test_the_community_alerts_list(app, env):
 ])
 def test_the_community_alerts_split_on_moderation(app, env, which, moderator,
                                                   expected):
-    """`is_moderator=True` for 'mine' and False for 'others' -- the same join
-    with the flag flipped, and a row for one arm cannot see the other."""
+    """The two lists differ only by the membership's moderator flag."""
     client, viewer, subject = env
     community = make_community('moderated')
     db.session.commit()
@@ -584,8 +550,7 @@ def test_somebody_elses_alerts_are_not_listed(app, env):
 
 
 def test_the_post_alerts_list(app, env):
-    """The `else` arm -- the default type, which is what `/alerts` with no
-    path lands on."""
+    """/alerts with no path is the list of post alerts."""
     from app.constants import NOTIF_POST
 
     client, viewer, subject = env
@@ -635,9 +600,7 @@ def test_the_post_alerts_can_be_narrowed(app, env, which, expected):
 
 
 def test_a_post_under_review_is_not_in_somebody_elses_alerts(app, env):
-    """The `others` arm is the only one that filters `status >
-    POST_STATUS_REVIEWING` -- somebody else's post that is still in the
-    review queue has not been published to this reader."""
+    """Somebody else's post that is still under review has not been published to this reader."""
     from app.constants import NOTIF_POST, POST_STATUS_REVIEWING
 
     client, viewer, subject = env
@@ -662,7 +625,7 @@ def test_a_post_under_review_is_not_in_somebody_elses_alerts(app, env):
     ('users', 'NOTIF_USER', 'User Alerts'),
 ])
 def test_the_other_alert_types(app, env, kind, notif_type, title):
-    """Three arms that ignore the filter entirely, each over its own table."""
+    """These three ignore the mine/others filter, and each reads a table of its own."""
     import app.constants as constants
 
     client, viewer, subject = env
@@ -737,9 +700,7 @@ def test_the_alerts_page_pages_in_smaller_blocks_on_low_bandwidth(app, env):
 
 
 def test_only_this_persons_public_feeds_are_listed(app, env):
-    """`filter_by(public=True).filter_by(user_id=user.id)` -- two filters, and
-    a row whose only public feed belongs to the profile's owner cannot see the
-    second one go."""
+    """The other public feed is the viewer's, so a query that forgot the owner would list it."""
     client, viewer, subject = env
     theirs = Feed(user_id=subject.id, title='Theirs', name='theirs',
                   public=True,
@@ -756,8 +717,7 @@ def test_only_this_persons_public_feeds_are_listed(app, env):
 
 
 def test_a_banned_account_they_follow_is_not_listed(app, env):
-    """The `following` query has its own `User.banned == False`, and the
-    followers row cannot see it -- they are two queries."""
+    """The followed accounts have a query of their own."""
     client, viewer, subject = env
     followed = make_user(instance(), 'followed', local=True)
     db.session.commit()
@@ -773,8 +733,7 @@ def test_a_banned_account_they_follow_is_not_listed(app, env):
 
 
 def test_somebody_elses_post_alerts_are_not_listed(app, env):
-    """The subscription join is scoped by `user_id` on EVERY arm, and the
-    community row cannot see the post arm's copy go."""
+    """Each kind of alert has a query of its own."""
     from app.constants import NOTIF_POST
 
     client, viewer, subject = env

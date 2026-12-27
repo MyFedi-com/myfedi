@@ -8,8 +8,9 @@ from tests.test_onion_feeds_hidden import World
 
 @pytest.fixture
 def onion_feeds_hidden_world(app, three_domains):
-    """An onion account owning a feed on the onion and a legacy one filed under the primary domain (ruling N-m8), and a
-    primary-domain account owning a feed of its own."""
+    """An onion account owning a feed on the onion and a legacy one filed under the primary domain, and a primary-domain
+    account owning a feed of its own.
+    """
     d = three_domains
     w = World()
     w.d = d

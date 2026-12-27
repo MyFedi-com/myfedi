@@ -1,5 +1,6 @@
-"""A person's relations from a Mastodon app (plan W1.3): follow, unfollow, block, unblock, relationships and follow
-requests, through the shared functions (mutes: tests/test_mutes.py)."""
+"""A person's relations from a Mastodon app: follow, unfollow, block, unblock, relationships and follow requests,
+through the shared functions. Mutes are in tests/test_mutes.py.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -37,7 +38,7 @@ def test_follow_and_unfollow_an_open_account(world):
     followed = _post(world, f'/api/v1/accounts/{other.id}/follow')
     assert followed.status_code == 200, followed.get_data(as_text=True)
     assert followed.get_json()['following'] is True and followed.get_json()['requested'] is False
-    assert _post(world, f'/api/v1/accounts/{other.id}/follow').get_json()['following'] is True   # idempotent
+    assert _post(world, f'/api/v1/accounts/{other.id}/follow').get_json()['following'] is True
     assert Notification.query.filter_by(user_id=other.id).count() == 1
     unfollowed = _post(world, f'/api/v1/accounts/{other.id}/unfollow')
     assert unfollowed.get_json()['following'] is False
@@ -100,7 +101,7 @@ def test_follow_requests_listed_authorized_and_rejected(world):
     assert accepted['followed_by'] is True and rejected['followed_by'] is False
     assert [call.args[1]['type'] for call in send.call_args_list] == ['Accept', 'Reject']
     assert _get(world, '/api/v1/follow_requests').get_json() == []
-    assert _post(world, f'/api/v1/follow_requests/{asking.id}/reject').status_code == 200   # answered again: still one
+    assert _post(world, f'/api/v1/follow_requests/{asking.id}/reject').status_code == 200   # already answered
     assert _post(world, '/api/v1/follow_requests/99999999/authorize').status_code == 404
     assert _post(world, '/api/v1/follow_requests/99999999999/authorize').status_code == 404
 

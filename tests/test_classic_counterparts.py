@@ -1,6 +1,7 @@
-"""Remote communities' themes (modern UI plan P5 task 6; spec §7.2, MU9, MU18): each shipped classic theme has a token
-counterpart that passes publication's checks, served at /tokens/classic/<name>.css, linked on a remote community's
-modern pages only when the admin allows it and the community's federated theme names one."""
+"""Remote communities' themes in the modern UI: each shipped classic theme has a token counterpart, served at
+/tokens/classic/<name>.css. A remote community's pages link it only when the admin allows it and the community's
+federated theme names one.
+"""
 import json
 import os
 from unittest.mock import patch
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session):
+    """test_token_sets' world, with its remote community themed `forest` and the modern UI on."""
     made = test_token_sets.world.__wrapped__(app, db_session)
     made['remote'].theme = 'forest'
     db.session.commit()
@@ -28,6 +30,7 @@ def world(app, db_session):
 
 
 class TestTheCounterparts:
+    """The token sets that ship."""
     def test_one_for_each_shipped_theme(self):
         assert classic_names() == frozenset(shipped_themes()) - {'piefed'}   # piefed is the plain default
 
@@ -51,6 +54,7 @@ class TestTheCounterparts:
 
 
 class TestTheRoute:
+    """/tokens/classic/<name>.css."""
     def test_served_for_good_under_its_digest(self, app, world):
         client = app.test_client()
         version = classic_set('forest')[1]
@@ -63,6 +67,7 @@ class TestTheRoute:
 
 
 class TestWhereItIsLinked:
+    """Which community pages link a counterpart, and for whom."""
     def test_only_when_the_admin_allows_it(self, app, world):
         context = ('community', world['remote'].id)
         with app.test_request_context('/'):

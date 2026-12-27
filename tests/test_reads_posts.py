@@ -1,9 +1,9 @@
-"""app/reads/posts.py: one query builder for post listings, with the raw-SQL fast path derived beside it.
+"""app/reads/posts.py: one query builder for the lists of posts, with a raw-SQL fast path beside it.
 
-Each test asks the builder directly and reads both what the query lists and, where the spelling has one, what the
-fast path lists, so the two are seen to agree. The two spellings (OFFSET_PAGES for get_post_list, KEYSET_PAGES for
-get_post_list2) keep the alpha listings' disagreements; the tests named after a divergence pin each one, so a ruling
-that unifies them changes a test on purpose rather than by accident.
+Most tests check what the query lists and, where the listing has a fast path, that it lists the same. The spellings
+(OFFSET_PAGES for the alpha API's get_post_list, ALPHA_KEYSET_PAGES for its get_post_list2, KEYSET_PAGES for the other
+keyset lists) keep the differences between those lists. Each test with "divergence" in its name pins one, so that it can
+only change on purpose.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -73,9 +73,8 @@ def build(listing=Listing(), user=None, restrictions=NONE, spelling=OFFSET_PAGES
     return post_listing(user, restrictions, listing, spelling, named)
 
 
-# ------------------------------------------------------------------ scopes
-
 class TestScopes:
+    """Which posts a listing covers: its type, or one community, feed, topic or author."""
     @pytest.mark.parametrize('spelling', SPELLINGS, ids=SPELLING_IDS)
     def test_the_front_page_is_every_community_that_asks_to_be_seen(self, world, spelling):
         built = build(Listing(sort='New'), spelling=spelling)
@@ -118,7 +117,7 @@ class TestScopes:
         assert listed(build(Listing(type='Subscribed'), user=world.reader)) == []
 
     def test_your_own_communities_need_a_viewer_or_are_the_front_page(self, world):
-        """The alpha callers refuse these first; asked of the builder, nobody's communities are the All listing."""
+        """The API refuses this before it asks the builder, which on its own answers with the All listing."""
         assert sorted(listed(build(Listing(type='Subscribed')))) == ['first', 'second', 'third']
 
     def test_one_community_by_id_or_by_name(self, world):
@@ -131,9 +130,9 @@ class TestScopes:
 
     @pytest.mark.parametrize('scope', ['Subscribed', 'Local', 'Popular', 'Moderating'])
     def test_a_community_narrows_whatever_the_scope(self, world, scope):
-        """Lemmy's rule, which its apps rely on: a community named by id or name is the listing, and `type_` is
-        ignored. Jerboa asks a community's page with type_=Subscribed&community_id=..., and was answered with the
-        reader's subscriptions under the community's header."""
+        """Lemmy's rule, and its apps rely on it: a community's page may ask for type_=Subscribed with a community_id,
+        and must not be answered with the reader's subscriptions.
+        """
         reader = world.reader
         by_id = build(Listing(type=scope, community_id=world.here.id, sort='New'), user=reader)
         named = and_(Community.name == 'here', Community.ap_domain == world.here.ap_domain)
@@ -184,9 +183,8 @@ class TestScopes:
         assert built.fast is None
 
 
-# ------------------------------------------------------------- restrictions
-
 class TestRestrictions:
+    """What the viewer's blocks, languages and memberships leave out."""
     @pytest.mark.parametrize('lists', ['person', 'community', 'instance', 'domain'])
     def test_each_block_holds_on_both_paths(self, world, lists):
         domain = make_domain('blocked.example')
@@ -241,9 +239,8 @@ class TestRestrictions:
         assert listed(signed_in) == fast_listed(signed_in) == ['first', 'second', 'third']
 
 
-# ------------------------------------------------------------------ search
-
 class TestSearch:
+    """A search by text or by url."""
     def test_a_url_search_keeps_the_fast_path(self, world):
         world.posts['second'].url = 'https://example.test/x'
         db.session.commit()
@@ -262,8 +259,7 @@ class TestSearch:
 
     @pytest.mark.parametrize('search_type', ['Posts', 'Url'])
     def test_a_search_reaches_communities_not_on_the_front_page(self, world, search_type):
-        """A search is not the front page: a microblogs community (show_all off) holds most of a member's short
-        posts, and a search for one found nothing while the home timeline showed it."""
+        """A microblogs community has show_all off, and holds most of a member's short posts."""
         world.here.show_all = False
         world.posts['first'].body = 'a needle in here'
         world.posts['first'].url = 'https://example.test/needle'
@@ -276,9 +272,8 @@ class TestSearch:
         assert listed(build(Listing(sort='New'))) == []   # still not on the front page
 
 
-# ----------------------------------------------------------- viewer filters
-
 class TestViewer:
+    """What the viewer's votes, bookmarks, settings and read posts change."""
     def test_liked_only_is_what_you_upvoted_not_your_own(self, world):
         make_post_vote(world.reader, world.posts['first'], 1)
         built = build(Listing(liked_only=True), user=world.reader)
@@ -372,9 +367,8 @@ class TestViewer:
         assert listed(built) == fast_listed(built) == ['first', 'second']
 
 
-# ------------------------------------------------------------- stickies
-
 class TestStickies:
+    """Which stickies come first in which listing."""
     def test_a_community_listing_puts_its_stickies_first(self, world):
         world.posts['third'].sticky = True
         db.session.commit()
@@ -395,9 +389,8 @@ class TestStickies:
         assert listed(ignored) == fast_listed(ignored) == ['first', 'second', 'third']
 
 
-# ------------------------------------------------------------------ sorts
-
 class TestSorts:
+    """The order of each sort, and the tiebreaks that keyset paging needs."""
     @pytest.mark.parametrize('spelling', SPELLINGS, ids=SPELLING_IDS)
     @pytest.mark.parametrize('sort, rank, tail', [('Hot', Post.ranking, (Post.posted_at,)),
                                                   ('Scaled', Post.ranking_scaled, (Post.ranking, Post.posted_at))],
@@ -462,7 +455,7 @@ class TestSorts:
 
     @pytest.mark.parametrize('sort', ['Relevance', 'Controversial'])
     def test_an_unordered_sort_orders_nothing_and_the_fast_path_still_reads(self, world, sort):
-        """D1225: with the stickies ignored there is no ORDER BY at all, and the raw SQL must not write one."""
+        """With stickies ignored there is no ORDER BY at all, and the raw SQL must not write an empty one."""
         built = build(Listing(sort=sort, ignore_sticky=True))
         assert built.boosted is None and built.fast.order_by == ()
         assert sorted(fast_listed(built)) == ['first', 'second', 'third']
@@ -472,9 +465,10 @@ class TestSorts:
                                              (KEYSET_PAGES, ['first', 'third']), (ALPHA_KEYSET_PAGES, ['third'])],
                          ids=['offset', 'keyset', 'alpha keyset'])
 def test_divergence_polls_and_events(world, spelling, shown):
-    """get_post_list lists polls and events; get_post_list2 leaves both out, as its clients show neither; the other
-    keyset lists (the C2S reads, the Mastodon API's timelines, the website's) list polls but not events (the Owner,
-    2026-12-26)."""
+    """get_post_list lists polls and events. get_post_list2 leaves out both, because its clients show neither. The other
+    keyset lists (client-to-server reads, the Mastodon API's timelines, the website's) list polls but not events (the
+    Owner's decision).
+    """
     world.posts['first'].type = POST_TYPE_POLL
     world.posts['second'].type = POST_TYPE_EVENT
     db.session.commit()
@@ -482,7 +476,6 @@ def test_divergence_polls_and_events(world, spelling, shown):
 
 
 def test_content_filters_come_with_the_scope(world, monkeypatch):
-    """The front page carries the viewer's home filters; a narrowed listing their post filters; nobody has none."""
     monkeypatch.setattr(posts_module, 'user_filters_home', lambda user_id: {'home': user_id})
     monkeypatch.setattr(posts_module, 'user_filters_posts', lambda user_id: {'posts': user_id})
     reader = world.reader

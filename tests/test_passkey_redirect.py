@@ -1,39 +1,10 @@
-"""Where a passkey login sends the visitor: `passkey_verification`'s `redirect`.
+"""Where a passkey login sends the visitor, and what its endpoints answer to a malformed body.
 
-D1373. The route ended
+The login page copies its `?next=` into the posted `redirect`, and `app/static/js/scripts.js` assigns the answer's
+`redirectTo` to `location.href`. An unchecked value would send the visitor to another site, or run `javascript:` in
+this site's origin just after they logged in.
 
-    login_user(user, remember=True)
-    redirect_to = redirect or '/'
-    return jsonify({'verified': True, 'redirectTo': redirect_to})
-
-with `redirect` taken straight from the posted body, and
-`app/static/js/scripts.js:1375` does
-
-    location.href = verificationJSON.redirectTo;
-
-filling `redirect` from `?next=` on the login page (scripts.js:1336). So
-`/auth/login?next=<anything>` decided where a visitor went the moment their
-passkey verified. Measured -- every one of these came back as itself:
-
-    https://evil.test/     //evil.test/x     ////evil.test
-    \\\\evil.test/x          /\\evil.test       https:/\\evil.test
-    http:evil.test         javascript:alert(1)
-
-The last one is not an open redirect. `location.href = 'javascript:alert(1)'`
-EXECUTES, in this site's origin, on a page whose session `login_user(...,
-remember=True)` has just authenticated -- so a crafted login link ran script as
-the victim, with their cookie.
-
-WHY IT SURVIVED. The password arm of the same login form sends the same `?next=`
-through `safe_redirect_target` and its comment says exactly why ("`?next=` is
-attacker-supplied and this is the login flow, so it gets the same origin check as
-every other user-influenced redirect target", app/auth/util.py:447). The passkey
-arm was added later and checked nothing. One control, two paths, implemented on
-one -- D1359's shape, on the login flow rather than the bot interstitial.
-
-`is_safe_redirect_target` is still the only implementation: `safe_redirect_target`
-defers to it, so this file asserts the route's answers AND that they agree with
-that function, which is what catches a third implementation appearing.
+`is_safe_redirect_target` is the one check for such targets, so the route's answers are also compared with it.
 """
 import pytest
 from flask import current_app
@@ -46,10 +17,10 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def verified(app, next_value, body=None):
-    """Complete a passkey login carrying `next_value` and return the JSON.
+    """Log alice in with a passkey, sending `next_value` as `redirect` (or `body` as the whole request), and return
+    the response.
 
-    `verify_authentication_response` is patched because the assertion is bound to
-    a real authenticator; the redirect is computed after it, which is the point.
+    The check of the assertion is patched because a real one needs an authenticator.
     """
     instance, alice = _seed()
     _passkey(alice)
@@ -94,8 +65,7 @@ class TestWhatWasServedAndIsNot:
     @pytest.mark.parametrize('next_value', HOSTILE)
     def test_the_value_is_not_echoed_anywhere_in_the_answer(self, app, db_session,
                                                            next_value):
-        """The status is not the assertion: what matters is that the string does
-        not reach `location.href`."""
+        """What matters is that the string never reaches `location.href`."""
         response = verified(app, next_value)
 
         assert b'evil.test' not in response.data
@@ -103,9 +73,7 @@ class TestWhatWasServedAndIsNot:
         assert b'data:' not in response.data
 
     def test_the_login_still_succeeds(self, app, db_session):
-        """A refused redirect must not refuse the login -- the passkey verified,
-        and dropping the user back at the login page would read as a broken
-        credential. `safe_redirect_target` replaces rather than raises."""
+        """The passkey was valid. Refusing the login as well would look like a broken credential."""
         response = verified(app, 'https://evil.test/')
 
         assert response.get_json()['verified'] is True
@@ -127,14 +95,12 @@ class TestWhatMustStillWork:
 
     @pytest.mark.parametrize('next_value', ['', None])
     def test_no_target_lands_on_the_front_page(self, app, db_session, next_value):
-        """`?next=` absent is the ordinary case -- most logins have no target --
-        and an empty string is what the query string gives when it is present and
-        blank. Both were already '/' and must stay '/'."""
+        """Most logins have no target, and `?next=` with no value gives an empty string."""
         assert verified(app, next_value).get_json()['redirectTo'] == '/'
 
 
 class TestTheRouteAgreesWithTheCanonicalCheck:
-    """The property that keeps a third implementation from appearing."""
+    """A second implementation of the check in the route would show up here as a different answer."""
 
     VALUES = HOSTILE + ['/', '/feed', '#frag', '?x=1', 'relative/path',
                         'https://test.piefed.local/x',
@@ -154,9 +120,7 @@ class TestTheRouteAgreesWithTheCanonicalCheck:
 
 
 class TestTheBodyThisEndpointIsPosted:
-    """D1373's other half. The route is unauthenticated and read four keys with
-    `request_json[...]`, so a body missing any of them was a 500 -- on an auth
-    endpoint anyone can reach."""
+    """The endpoint needs no login, so anyone can post any body to it. None may cause a 500."""
 
     @pytest.mark.parametrize('body', [
         {},
@@ -167,40 +131,30 @@ class TestTheBodyThisEndpointIsPosted:
     ])
     def test_a_body_missing_keys_is_answered_not_crashed(self, app, db_session,
                                                          body):
-        """Each of these raised KeyError on one of the four reads. What the
-        answer SAYS depends on the body -- a missing `redirect` is an ordinary
-        login that lands on '/' -- so this asserts only that the endpoint answers
-        rather than 500s, and that its answer is the JSON contract the client
-        parses."""
+        """What the answer says depends on the body: a missing `redirect` is an ordinary login. So this only asserts
+        that there is an answer and that it is the JSON the client expects.
+        """
         response = verified(app, None, body=body)
 
         assert response.status_code == 200
         assert 'verified' in response.get_json()
 
     def test_a_body_with_no_username_finds_nobody(self, app, db_session):
-        """`username` reached three separate `request_json["username"]` reads and
-        is one variable now. With no username the query must match no user rather
-        than match one whose column happens to be NULL -- `User.user_name == None`
-        is NULL in SQL and matches nothing, which is the behaviour relied on."""
+        """With no username the query must match nobody, not an account whose name is NULL."""
         response = verified(app, None, body={'redirect': '/', 'response': {}})
 
         assert response.get_json()['verified'] is False
 
     @pytest.mark.parametrize('body', [[], 'alice', 5, True])
     def test_a_body_that_is_not_an_object_is_refused(self, app, db_session, body):
-        """`get_json(force=True)` returns whatever parses, and `.get` on a list
-        is an AttributeError -- another 500 on an unauthenticated endpoint."""
+        """`get_json(force=True)` returns whatever parses, and a list has no `.get`."""
         response = verified(app, None, body=body)
 
         assert response.status_code == 400
 
     def test_an_unknown_user_is_answered_as_a_user_with_no_valid_passkeys(
             self, app, db_session):
-        """The `username` variable replaced three re-reads of the same key, one
-        of which built this message. The message must stay the one that does NOT
-        distinguish "no such account" from "that account's passkeys all failed" --
-        the enumeration property tests/test_passkeys.py pins for this endpoint,
-        and the reason its wording differs from the options endpoint's."""
+        """The message must not tell "no such account" from "that account's passkeys all failed"."""
         unknown = verified(app, '/', body={'username': 'nobody',
                                            'redirect': '/', 'response': {}})
 
@@ -210,9 +164,9 @@ class TestTheBodyThisEndpointIsPosted:
 
 
 class TestTheRegistrationTwin:
-    """`user_passkey_verification` (app/user/passkeys.py) read `response` and
-    `device` the same way, and wrote `device` into a String(50) column
-    unbounded."""
+    """The registration endpoint reads `response` and `device` from the body, and stores `device` in a String(50)
+    column.
+    """
 
     def _register(self, app, body):
         instance, alice = _seed()
@@ -242,8 +196,7 @@ class TestTheRegistrationTwin:
         assert response.status_code == 400
 
     def test_a_device_name_wider_than_the_column_is_cut(self, app, db_session):
-        """String(50). Unbounded this was a DataError at the commit, so the
-        passkey the user had just registered was lost with the request."""
+        """Without the cut the commit fails, and the passkey the user just registered is lost."""
         from app.models import Passkey
 
         alice, response = self._register(app, {'response': {},
@@ -262,9 +215,7 @@ class TestTheRegistrationTwin:
 
 
 class TestTheOptionsEndpointsBody:
-    """`passkey_options`, the unauthenticated endpoint the login flow calls
-    first. It read `request_json["username"]` three times, so the same body
-    shapes were the same 500."""
+    """`login_options`, the endpoint the login calls first. It needs no login either."""
 
     def _options(self, app, body):
         instance, alice = _seed()
@@ -276,16 +227,14 @@ class TestTheOptionsEndpointsBody:
         assert self._options(app, body).status_code == 400
 
     def test_a_body_with_no_username_is_answered(self, app, db_session):
-        """Answered as any unknown name is since D888: options offering one
-        decoy credential (D888 residue), not an error naming the account."""
+        """It is answered like an unknown name: options that offer one decoy credential, not an error."""
         response = self._options(app, {})
 
         assert response.status_code == 200
         assert len(response.get_json()['allowCredentials']) == 1
 
     def test_a_known_user_still_gets_a_challenge(self, app, db_session):
-        """The other direction: the shape test must not refuse the ordinary
-        body, which is the only one the site's own JS sends."""
+        """The body the site's own JavaScript sends must still work."""
         response = self._options(app, {'username': 'alice'})
 
         assert response.status_code == 200

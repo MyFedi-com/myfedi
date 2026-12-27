@@ -1,8 +1,8 @@
-"""Nothing is POSTed to, or fetched over ActivityPub from, a domain we host (plan C4 task 1).
+"""Nothing is POSTed to, or fetched over ActivityPub from, a domain we host.
 
-One server hosts every SiteDomain row and SERVER_NAME. An activity for one of them is stored directly, never sent
-over the network to ourselves, and an ActivityPub object on one of them is never fetched over HTTP. Every test
-watches the HTTP layer itself: a respx route that answers every outbound request, so "nothing was sent" means no
+One server hosts every SiteDomain row and SERVER_NAME. An activity for one of them is stored directly, never sent over
+the network to ourselves, and an ActivityPub object on one of them is never fetched over HTTP. The tests that send or
+fetch watch the HTTP layer itself: a respx route that answers every outbound request, so "nothing was sent" means no
 request reached httpx, not that a function returned early.
 """
 import json
@@ -29,13 +29,13 @@ from tests.factories import make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
 
-SERVER = 'test.piefed.local'   # SERVER_NAME: The primary domain in production
+SERVER = 'test.piefed.local'   # SERVER_NAME
 SHOP_INBOX = 'https://shop.example/inbox'
 ONION_INBOX = 'http://abc.onion/inbox'
 PEER_INBOX = 'https://peer.example/inbox'
 HOSTED_INBOXES = [SHOP_INBOX, f'https://{SERVER}/inbox', ONION_INBOX, 'HTTPS://Shop.Example:443/u/a/inbox']
 # The host httpx connects to is ours, however the URL spells it: userinfo, the Unicode or punycode spelling of an IDN
-# sister, upper case with a trailing dot and the default port (review I1, M1)
+# sister, upper case with a trailing dot and the default port
 EGRESS_SPELLINGS = ['https://x@shop.example/u/alice', f'https://x:y@{SERVER}/inbox', 'https://bücher.example/inbox',
                     'https://xn--caf-dma.example/inbox', 'HTTPS://SHOP.EXAMPLE.:443/']
 HOSTED_INBOXES += EGRESS_SPELLINGS
@@ -52,6 +52,7 @@ def _getaddrinfo_without_the_network(host, *args, **kwargs):
 
 @pytest.fixture
 def env(db_session):
+    """A primary domain, a sister, an onion and two IDN sisters, a peer, and `hal`, who has keys to sign with."""
     local = make_instance(SERVER, software='piefed')
     if db.session.query(SiteDomain).filter_by(is_primary=True).first() is None:
         db.session.add(SiteDomain(domain=SERVER, is_primary=True))
@@ -70,15 +71,15 @@ def env(db_session):
 
 
 def _like(n=1):
+    """A Like by hal of a peer's post."""
     return {'id': f'https://{SERVER}/activities/like/{n}', 'type': 'Like', 'actor': f'https://{SERVER}/u/hal',
             'object': 'https://peer.example/post/1'}
 
 
 def _out_logs():
+    """The log's outbound entries."""
     return db.session.query(ActivityPubLog).filter_by(direction='out').all()
 
-
-# -- is_hosted_uri ----------------------------------------------------------------------------------------------------
 
 def test_is_hosted_uri_names_every_domain_we_host_in_any_spelling(env):
     for uri in HOSTED_INBOXES + ['https://shop.example./x', 'http://ABC.onion:80/c/oc']:
@@ -89,8 +90,6 @@ def test_is_hosted_uri_names_every_domain_we_host_in_any_spelling(env):
                 'https://[shop.example/x', 'https://shop.example:abc/'):
         assert not is_hosted_uri(uri), uri
 
-
-# -- post_request -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('inbox', HOSTED_INBOXES)
 def test_an_activity_for_a_hosted_inbox_is_never_posted(env, no_http_to_hosted_wire, inbox):
@@ -123,8 +122,6 @@ def test_a_queued_retry_for_a_hosted_inbox_is_refused(env, no_http_to_hosted_wir
     assert [log.exception_message for log in _out_logs()] == [f'hosted domain, not sent: {SHOP_INBOX}']
     assert db.session.query(SendQueue).count() == 0   # sent once, refused, never queued again
 
-
-# -- ActivityPub fetches ----------------------------------------------------------------------------------------------
 
 HOSTED_OBJECT = 'https://Shop.Example/post/1'
 
@@ -177,12 +174,10 @@ def test_an_activitypub_get_of_a_remote_url_still_goes_out(env, no_http_to_hoste
     assert no_http_to_hosted_wire.calls.call_count == 1
 
 
-# -- discovery documents, whatever the Accept (review fix round 1, ruling 2) ------------------------------------------
-
 DISCOVERY_URLS = ['https://shop.example/.well-known/webfinger?resource=acct:alice@shop.example',
                   'https://x@shop.example/.well-known/host-meta', f'https://{SERVER}/.well-known/nodeinfo',
                   'https://shop.example/nodeinfo/2.1', 'https://Shop.Example/.WELL-KNOWN/WebFinger',
-                  # the path our routes answer, however it is spelled: percent-encoded or with a dot segment (N1)
+                  # the path our routes answer, however it is spelled: percent-encoded or with a dot segment
                   'https://shop.example/%6eodeinfo/2.0', 'https://shop.example/%2Ewell-known/webfinger',
                   'https://shop.example/x/../nodeinfo/2.0', 'https://shop.example/.well-known/x-nodeinfo2']
 
@@ -221,8 +216,6 @@ def test_a_uri_urlsplit_refuses_is_still_an_httpx_error(env, no_http_to_hosted_w
     assert no_http_to_hosted_wire.calls.call_count == 0
 
 
-# -- the piefed_notifs path (review M2) -------------------------------------------------------------------------------
-
 def test_publish_async_posts_leaves_out_every_hosted_inbox(env, monkeypatch, caplog):
     published = []
 
@@ -243,8 +236,9 @@ def test_publish_async_posts_leaves_out_every_hosted_inbox(env, monkeypatch, cap
 
 
 def test_server_name_is_hosted_when_no_row_names_it(db_session):
-    """SERVER_NAME's host is always served (as domain_for_host has it), even when the SiteDomain rows name only
-    other domains: a seed made under another SERVER_NAME, or SERVER_NAME changed since."""
+    """SERVER_NAME's host is always served (as domain_for_host has it), even when the SiteDomain rows name only other
+    domains: a seed made under another SERVER_NAME, or SERVER_NAME changed since.
+    """
     db.session.add(SiteDomain(domain='shop.example'))
     db.session.commit()
     clear_domain_cache()
@@ -257,7 +251,7 @@ def test_server_name_is_hosted_when_no_row_names_it(db_session):
 
 
 def test_the_hosted_destinations_are_parsed_once_until_the_domain_cache_is_cleared(env, monkeypatch):
-    """Review N3: is_hosted_uri parses the URI it is asked about, not every stored domain on every call."""
+    """is_hosted_uri parses the URI it is asked about, not every stored domain on every call."""
     parsed = []
     real = storefront._destination
 

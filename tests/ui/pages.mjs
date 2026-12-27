@@ -39,7 +39,7 @@ export const MODERN = [
   { name: 'forgot-password', path: '/auth/reset_password_request' },
   { name: 'modlog', path: '/modlog' },
 ];
-// Pages not ported yet, in the compatibility shell (MU20). None is left; one that a plugin or an upgrade brings goes here.
+// Pages still in the compatibility shell. None is now; one that a plugin or an upgrade brings goes here.
 export const SHELL = [];
 // Signed in as Ana (tests/ui/seed.py), through the login form.
 export const SIGNED_IN = [
@@ -137,7 +137,8 @@ export const CLASSIC = [
   { name: 'classic-home', path: '/', classic: true },
 ];
 
-// A page as a visitor sees it; `classic` asks for the classic UI with the switch's cookie.
+// Open `entry` signed in as it asks, in its mode and UI (set by cookie), and wait for the fonts; fails unless it
+// answers 200.
 export async function visit(page, context, entry) {
   if (entry.signedIn || entry.admin) {
     await context.addCookies(JSON.parse(readFileSync(entry.admin ? ADMIN_SESSION : SESSION, 'utf8')).cookies);

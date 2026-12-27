@@ -1,5 +1,6 @@
-"""C2S stage 12, blocking people and reporting (spec docs/superpowers/specs/2026-12-20-c2s-block-report-design.md §5):
-the owner's own list of the people they block, and what the outbox does with a Block, its Undo and a Flag."""
+"""Blocking people and reporting through the C2S API: the owner's list of the people they block, and what the outbox
+does with a Block, its Undo and a Flag.
+"""
 import json
 
 import pytest
@@ -23,6 +24,9 @@ ALL = 'read:blocks write:blocks write:reports'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Three local people, an admin, a remote person and a community, with a token for `me`. `tasks` records the tasks
+    that would tell other servers.
+    """
     tasks = []
     for module in (chat_util, shared_post, shared_reply, shared_user):
         monkeypatch.setattr(module, 'task_selector', lambda name, **kwargs: tasks.append((name, kwargs)))
@@ -52,6 +56,7 @@ def _base(world) -> str:
 
 
 def _read(world, address=None) -> dict:
+    """GET a document as the owner, checking that it is served as private."""
     response = _get(world, (address or _base(world)).replace('https://test.piefed.local', ''), world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.mimetype == AS and response.headers['Cache-Control'] == 'private, no-store'
@@ -59,10 +64,12 @@ def _read(world, address=None) -> dict:
 
 
 def _listed(world) -> list[str]:
+    """The people on the owner's list, by id."""
     return [item['id'] for item in _read(world, f'{_base(world)}?page=true')['orderedItems']]
 
 
 def _send(world, body, token=None):
+    """POST an activity to the owner's outbox."""
     return world['client'].post(f"/u/{world['me'].user_name}/outbox", data=json.dumps(body), content_type=AS,
                                 headers={'Authorization': f"Bearer {token or world['token']}"})
 
@@ -77,14 +84,12 @@ def _refused(response, status, error):
 
 
 def _flag(world, named, summary='Spam', **more):
+    """Report `named`, with the reasons in `summary`."""
     return _send(world, {'type': 'Flag', 'object': named, 'summary': summary, **more})
 
 
 def _blocks(world) -> list[int]:
     return [row.blocked_id for row in UserBlock.query.filter_by(blocker_id=world['me'].id)]
-
-
-# ------------------------------------------------------------------------------------------------- B1 and B2
 
 
 def test_the_person_names_the_list_under_the_feps_term(world):
@@ -107,7 +112,7 @@ def test_the_list_holds_the_people_blocked_latest_first_in_pages(world, monkeypa
     assert _read(world, f'{_base(world)}?page=true')['orderedItems'] == []
     first = make_user_block(world['me'], world['other'])
     second = make_user_block(world['me'], world['far'])
-    make_user_block(world['third'], world['me'])   # someone else's block of the owner is no business of theirs
+    make_user_block(world['third'], world['me'])  # someone else's block of the owner is never shown to them
     page = _read(world, f'{_base(world)}?page=true')
     [item] = page['orderedItems']
     assert (item['id'], item['type'], item['preferredUsername']) == (world['far'].public_url(), 'Person', 'brfar')
@@ -119,6 +124,7 @@ def test_the_list_holds_the_people_blocked_latest_first_in_pages(world, monkeypa
 
 
 def test_a_banned_person_stays_listed_and_a_deleted_one_does_not(world):
+    """A banned person is still blocked, so the owner must be able to see and undo it."""
     make_user_block(world['me'], world['other'])
     make_user_block(world['me'], world['third'])
     world['other'].banned, world['third'].deleted = True, True
@@ -139,10 +145,8 @@ def test_a_browser_goes_to_the_websites_settings(world):
     assert response.status_code == 302 and response.headers['Location'].endswith('/user/settings/filters')
 
 
-# ------------------------------------------------------------------------------------------------- B3 and B4
-
-
 def test_a_block_blocks_the_person_once_and_tells_nobody(world):
+    """Even when the client addresses the Block, nobody is told and the logged activity names no recipient."""
     named = world['other'].public_url()
     answer = _ok(_send(world, {'type': 'Block', 'object': named, 'to': [named]}))
     _ok(_send(world, {'type': 'Block', 'object': {'type': 'Person', 'id': named}}))
@@ -156,13 +160,13 @@ def test_a_block_blocks_the_person_once_and_tells_nobody(world):
 def test_who_cannot_be_blocked(world):
     _refused(_send(world, {'type': 'Block', 'object': world['admin'].public_url()}), 403,
              'You cannot block admin or staff')
-    # a community is blocked as stage 27 has it (spec 2026-12-26-c2s-mutes-filters-design F3)
     for named in (world['me'].public_url(), 'https://peer.example/u/nobody', None):
         _refused(_send(world, {'type': 'Block', 'object': named}), 422, 'unknown object')
     assert _blocks(world) == []
 
 
 def test_a_fault_while_blocking_is_not_called_a_refusal(world, monkeypatch):
+    """An exception that is not a deliberate refusal must not be passed on as one."""
     def broken(*_args):
         raise RuntimeError('a fault')
     monkeypatch.setattr(shared_user, 'block_another_user', broken)
@@ -175,7 +179,7 @@ def test_an_undo_unblocks_by_the_blocks_id_or_embedded(world):
     answer = _ok(_send(world, {'type': 'Undo', 'object': block['id']}))
     assert _blocks(world) == [] and answer['object']['type'] == 'Block' and 'to' not in answer
     make_user_block(world['me'], world['other'])
-    world['other'].banned = True   # banned since, and still theirs to unblock
+    world['other'].banned = True  # still theirs to unblock
     db.session.commit()
     _ok(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': named}}))
     assert _blocks(world) == []
@@ -192,9 +196,6 @@ def test_each_needs_its_scope(world, body):
     narrow, _ = tokens.issue_token(world['app'], world['me'], 'write:statuses write:follows')
     response = _send(world, body, narrow)
     assert response.status_code == 403 and 'insufficient_scope' in response.headers['WWW-Authenticate']
-
-
-# ------------------------------------------------------------------------------------------------- B5 to B7
 
 
 def _post(world, author='other'):
@@ -220,6 +221,7 @@ def test_a_post_and_a_comment_are_reported_as_the_website_does(world):
 
 
 def test_a_comment_reported_for_minor_abuse_alerts_the_administrators(world):
+    """The website alerts the administrators for this reason, so a report from an app must too."""
     reply = make_post_reply(_post(world), world['other'])
     reply.ap_id = 'https://test.piefed.local/comment/br2'
     db.session.commit()
@@ -237,6 +239,7 @@ def test_a_post_the_owner_may_not_read_is_unknown(world):
 
 
 def test_a_remote_authors_server_is_told_only_when_addressed(world):
+    """The reporter chooses whether the author's server hears of it, by addressing the author."""
     post = _post(world, 'far')
     _ok(_flag(world, post.ap_id))
     assert world['tasks'] == []
@@ -252,13 +255,14 @@ def test_a_person_is_reported_and_their_server_told_when_addressed(world):
     assert world['tasks'] == []
     _ok(_flag(world, far, to=[far]))
     _ok(_flag(world, far, content='A note', to=far))
-    _ok(_flag(world, world['other'].public_url(), to=[world['other'].public_url()]))   # nobody else's server to tell
+    _ok(_flag(world, world['other'].public_url(), to=[world['other'].public_url()]))
     assert [report.type for report in Report.query.all()] == [REPORT_TYPE_USER] * 4
     assert world['tasks'] == [('report_person', {'user_id': world['me'].id, 'reported_id': world['far'].id,
                                                  'summary': summary}) for summary in ('Spam', 'Spam - A note')]
 
 
 def test_an_assessed_person_is_answered_the_same_and_not_reported(world):
+    """An admin who has already assessed the person set `reports` to -1. The reporter is not told that."""
     world['other'].reports = -1
     db.session.commit()
     _ok(_flag(world, world['other'].public_url()))
@@ -275,6 +279,7 @@ def test_a_community_is_reported_and_nobody_elsewhere_told(world):
 
 
 def test_a_conversation_is_reported_with_the_others_messages_for_their_server(world):
+    """Only the messages the other person sent go to their server."""
     conversation = make_conversation(world['far'], world['me'])
     for number, (sender, to) in enumerate([('far', 'me'), ('me', 'far')]):
         db.session.add(ChatMessage(sender_id=world[sender].id, recipient_id=world[to].id, body='Hi', body_html='Hi',

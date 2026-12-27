@@ -1,6 +1,6 @@
-"""Subscriptions in PeerTube's API (plan W2.2a; spec 2026-11-09-peertube-login-design §3, V2): a channel is a community,
-subscribing joins it and unsubscribing leaves it through the shared functions; the subscriptions' videos are the
-joined communities' videos as the person sees them."""
+"""Subscriptions in PeerTube's API. A channel is a community; subscribing joins it and unsubscribing leaves it through
+the shared functions; the subscriptions' videos are the joined communities' videos as the person sees them.
+"""
 import uuid
 
 import pytest
@@ -114,8 +114,7 @@ def test_changing_subscriptions_needs_a_token_that_may_write(world):
 
 
 def test_a_person_banned_from_a_community_cannot_rejoin_it(world):
-    """The shared join refuses it for every caller (security review 2026-11-09): the alpha API refused it in its own
-    route, and this one did not."""
+    """The shared join refuses it, so every caller does."""
     make_community_ban(world['person'], world['other'])
     response = _call(world, 'post', '/api/v1/users/me/subscriptions', json={'uri': world['other'].name})
     assert response.status_code == 400 and 'banned' in response.get_json()['detail']

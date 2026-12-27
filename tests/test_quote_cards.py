@@ -1,4 +1,7 @@
-"""C2 quote cards: resolution and the card-or-line decision."""
+"""How a quoted post or comment is shown (app/quotes.py, post/_quote_card.html): as a card when the viewer may see it,
+or else as a line with its link only. Covers finding the quoted item, the card-or-line decision, the queries that a page
+of cards costs, and the pages, teasers and styles that show them.
+"""
 import re
 from collections import Counter
 from unittest.mock import patch
@@ -21,6 +24,7 @@ PEER = 'remote.test'
 
 @pytest.fixture
 def world(app, db_session):
+    """A post on another server that quotes a second one, both in a community here, and a local viewer."""
     local = make_instance(app.config['SERVER_NAME'], software='piefed')
     cache.clear()
     remote = make_instance(PEER)
@@ -135,7 +139,7 @@ def test_local_followers_only_target_needs_an_authorization(world):
     world['target'].ap_id = None
     world['target'].visibility = VISIBILITY_FOLLOWERS
     world['quoting'].quote_ap_id = f"https://{world['local'].domain}/post/{world['target'].id}"
-    # the viewer follows the author, so can_view passes; only authorization decides:
+    # the viewer follows the author, so `can_view` passes and only the authorization decides
     make_follow(world['viewer'], world['quoted_author'])
     db.session.commit()
     assert quote_state(world['quoting'], world['viewer'])['kind'] == 'line'
@@ -170,7 +174,7 @@ def test_priming_resolves_a_page_in_one_query_per_table(world, app):
 
 
 def test_priming_scan_matched_the_batch_select_it_counts(world, app):
-    """The query-count test's matcher must actually see the batch select, or it passes by seeing nothing."""
+    """The test above counts the batch select by its text. Without this one it could pass by matching nothing."""
     statements = []
     def listener(*args):
         return statements.append(args[2])
@@ -522,7 +526,9 @@ def test_scan_descends_plain_dicts_but_not_dict_like_objects(world):
 
 
 def test_the_card_style_outranks_the_body_blockquote_style_and_precedes_the_source_map():
-    """`.post_body blockquote` is (0,1,1): a bare `.quote_card` (0,1,0) lost its margin and border to it."""
+    """The specificity of `.post_body blockquote` is (0,1,1), so a bare `.quote_card` (0,1,0) would lose its margin and
+    border to it.
+    """
     from pathlib import Path
     static = Path(__file__).resolve().parent.parent / 'app' / 'static'
     css = (static / 'styles.css').read_text()
@@ -532,7 +538,9 @@ def test_the_card_style_outranks_the_body_blockquote_style_and_precedes_the_sour
 
 
 def test_a_blurred_card_or_line_is_blurred_by_a_style_rule():
-    """The teaser adds `blur` to the card inside an NSFW item the viewer blurs; without a rule a SFW card showed plain."""
+    """A teaser puts `blur` on the card inside an item that the viewer blurs. Without a rule for it, the card would show
+    plainly.
+    """
     import re
     from pathlib import Path
     static = Path(__file__).resolve().parent.parent / 'app' / 'static'

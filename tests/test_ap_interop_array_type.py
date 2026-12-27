@@ -1,9 +1,7 @@
-"""Interop C1 item 8 (docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md): an array-valued `type`.
+"""An array-valued `type` in an inbound activity, which JSON-LD allows.
 
-JSON-LD lets `type` be an array. The inbox compared it as a string, so an array activity type was dropped
-silently, and an array object type reached `'Unacceptable type (create): ' + object_type`, a TypeError that
-failed the Celery task. The inbox now reduces each array to one type on a copy it dispatches; the JSON that is
-stored, logged and LD-verified stays as it was sent.
+The inbox reduces an array to the one type it knows, on the copy it dispatches. An array that names none, or more than
+one, is refused. The JSON that is stored, logged and checked against an LD signature stays as it was sent.
 """
 import json
 
@@ -29,13 +27,11 @@ pytestmark = pytest.mark.usefixtures('redis_double')
 LOCAL_ACTOR = 'https://test.piefed.local/u/bob'
 
 
-# ---- normalise_activity_types ----------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('value, expected', [
     (['Like'], 'Like'),
-    (['litepub:EmojiReact', 'Like'], 'Like'),   # a type the inbox dispatches on beats an earlier unknown one
-    (['Foo', 'Bar'], 'Foo'),                     # none it dispatches on: the first string
-    ([7, 'Note'], 'Note'),                       # non-strings are skipped
+    (['litepub:EmojiReact', 'Like'], 'Like'),  # a type the inbox dispatches on beats an earlier unknown one
+    (['Foo', 'Bar'], 'Foo'),  # none it dispatches on: the first string
+    ([7, 'Note'], 'Note'),
 ])
 def test_an_array_activity_type_becomes_one_string(value, expected):
     activity = {'id': 'https://peer.example/a/1', 'type': value, 'actor': 'https://peer.example/u/alice',
@@ -88,16 +84,14 @@ def test_an_array_with_no_string_is_refused(holder):
 
 @pytest.mark.parametrize('document', [['id', 'type', 'actor', 'object'], 'id type actor object', None, 5])
 def test_a_document_that_is_not_an_object_is_refused(document):
-    """shared_inbox's minimum-fields gate is `'id' in request_json`, which a list or a string passes; this read
-    `.get` off it and raised AttributeError. Something that is not an object has no type. Found by the
-    ap_activity_types fuzz target."""
+    """A list or a string can pass shared_inbox's minimum-fields check (`'id' in request_json`), so it must not raise
+    here.
+    """
     assert normalise_activity_types(document) is None
 
 
-# ---- the dispatcher ----------------------------------------------------------------------------------------------
-
 def _create_setup(app, monkeypatch):
-    """The Create/Update arm's prerequisites, as tests/test_inbox_dispatch_create_update.py builds them."""
+    """What the Create/Update arm needs: a community that find_community always returns, and a remote author."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -168,10 +162,9 @@ def test_the_dispatcher_refuses_an_array_of_non_strings(app, db_session, monkeyp
     assert json.loads(log.activity_json)['type'] == [1, 2]
 
 
-# ---- shared_inbox and replay -------------------------------------------------------------------------------------
-
 @pytest.fixture
 def dispatched(app, monkeypatch):
+    """Record the inbox's calls to process_inbox_request instead of running them."""
     monkeypatch.setitem(app.config, 'DEBUG', True)
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     calls = []
@@ -198,8 +191,9 @@ def test_the_inbox_refuses_an_array_of_non_strings_before_anything_else(app, db_
 
 
 def test_the_inbox_reads_an_array_announce_type(app, db_session, dispatched):
-    """An Announce of an activity by a local actor is dropped as a duplicate. With `type: ['Announce']` the check
-    used to be skipped and the request went on to fail its signature checks instead."""
+    """An Announce of an activity by a local actor is dropped as a duplicate, before the signature checks this request
+    would fail.
+    """
     make_site()
     activity = {'id': 'https://peer.example/a/1', 'type': ['Announce'], 'actor': 'https://peer.example/c/news',
                 'object': {'id': 'https://test.piefed.local/activities/1', 'type': 'Create',
@@ -224,8 +218,9 @@ def test_the_inbox_reads_an_array_delete_type_for_an_account_deletion(app, db_se
 
 def test_the_ld_signature_is_checked_against_the_document_as_sent(app, signing_peer, dispatched,
                                                                   no_network_ld_signing):
-    """Only an LD signature, so it alone decides. It was made over `type: ['Like']`; checking it against a
-    normalised copy would fail with 400. The dispatcher gets the original and normalises its own copy."""
+    """The LD signature is the only one, and it was made over `type: ['Like']`: checking it against a normalised copy
+    would answer 400. The dispatcher gets the original and normalises its own copy.
+    """
     body = ld_signed_body(signing_peer, activity_type=['Like'])
     with app.test_client() as client:
         response = client.post('/inbox', data=body, headers=unsigned_but_precheck_clean_headers(body),
@@ -238,8 +233,9 @@ def test_the_ld_signature_is_checked_against_the_document_as_sent(app, signing_p
 
 
 def test_an_ld_signed_array_create_still_gets_its_origin_refetch(app, db_session, http_mock, monkeypatch):
-    """Review Focus: verify_ld_accepted_activity replaces a Create's object by its origin's copy, choosing by type.
-    Normalising after it would let `type: ['Create']` skip the refetch and be processed as sent."""
+    """verify_ld_accepted_activity replaces a Create's object by its origin's copy, choosing by type. Normalising
+    after it would let `type: ['Create']` skip the refetch and be processed as sent.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     make_site()
     actor = make_user(make_instance('peer.example'), 'alice')
@@ -265,8 +261,6 @@ def test_replay_reads_an_array_announce_type(app, db_session, monkeypatch):
     assert ActivityPubLog.query.one().exception_message == \
         'REPLAY: Activity about local content which is already present'
 
-
-# ---- stored and forwarded as sent --------------------------------------------------------------------------------
 
 def test_an_ld_signed_array_type_is_stored_as_sent(app, db_session, monkeypatch):
     """Replay re-verifies the LD signature against the stored JSON, so the array must still be there."""
@@ -336,8 +330,6 @@ def test_a_relayed_array_like_is_dispatched(app, db_session, monkeypatch):
     assert len(calls) == 1
 
 
-# ---- a gate and the handler behind it read the same type ----------------------------------------------------------
-
 @pytest.mark.parametrize('value', [['Create', 'Delete'], ['Like', 'Dislike'], ['ChatMessage', 'Note']])
 def test_an_array_naming_two_dispatched_types_is_refused(value):
     assert normalise_activity_types({'type': value, 'object': 'https://peer.example/o/1'}) is None
@@ -365,7 +357,7 @@ def test_an_ld_accepted_activity_with_an_array_type_is_refused():
 
 
 def test_an_ld_signed_array_self_delete_still_needs_the_origin_to_agree(app, db_session, monkeypatch):
-    """`type: ['Delete']` once skipped verify_ld_accepted_activity's origin check and purged the account."""
+    """An array type must not skip verify_ld_accepted_activity's origin check: that would purge the account."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     make_site()
     victim = make_user(make_instance('peer.example'), 'victim')
@@ -460,8 +452,9 @@ def test_an_ld_signed_create_is_processed_and_forwarded_with_the_origins_copy(ap
 
 
 def test_a_forward_from_inside_the_dispatcher_gets_the_verified_normalised_document(app, db_session, monkeypatch):
-    """A moderator's Update of a local community is forwarded by process_inbox_request itself. What it forwards is the
-    document the LD check returned, with one string type each -- never the array or the content sent with it."""
+    """A moderator's Update of a local community is forwarded by process_inbox_request itself. It forwards the
+    document the LD check returned, with one string type each, never the array or the content sent with it.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     local_community = make_community(host=app.config['SERVER_NAME'])
@@ -485,7 +478,7 @@ def test_a_forward_from_inside_the_dispatcher_gets_the_verified_normalised_docum
     assert checked[0]['type'] == 'Update' and checked[0]['object']['type'] == 'Group'
     args, _kwargs = calls['announce_activity_to_followers'][0]
     assert args[2]['type'] == 'Update' and args[2]['object']['type'] == 'Group'
-    # the relay is our own actor document after the verified edit was applied (final review M1)
+    # The relay is our own actor document, after the verified edit was applied.
     assert 'what the origin serves' in args[2]['object']['summary'] and 'spoofed' not in args[2]['object']['summary']
     assert activity['type'] == ['Update'] and activity['object']['summary'] == 'spoofed'
 

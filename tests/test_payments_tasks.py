@@ -1,4 +1,6 @@
-"""Telling a provider to cancel happens outside the webhook, and is retried (plan phase 1, Task 4)."""
+"""The background tasks that ask a provider to cancel or stop a subscription, outside the webhook, and retry when it
+fails.
+"""
 from unittest.mock import MagicMock, patch
 
 import pytest

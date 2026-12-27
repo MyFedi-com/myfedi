@@ -1,22 +1,8 @@
-"""app/chat/util.py's send_message, remote arm.
+"""send_message and update_message in app/chat/util.py: what a remote recipient is sent, and whom a message or an edit
+notifies.
 
-MEASUREMENT BASIS. The local arm is covered incidentally by the private
-message tests; before this file existed the REMOTE arm carried 7 missing
-statements and 5 missing arcs on the full-suite --cov=app run at f694a7dd4
-(util.py:40-45, :65-66, :73 and the 24->40 arc), and app/chat/util.py stood at
-49.3%.
-
-The arm has two independent guards over `recipient.instance.software`:
-
-    :40  lemmy or mbin      -> ap_type ChatMessage, anything else Note
-    :65  not lemmy and not piefed -> the object carries a Mention tag
-
-Four softwares are what it takes to make both operands of each guard
-load-bearing: lemmy (ChatMessage, no tag), mbin (ChatMessage, tag), piefed
-(Note, no tag), mastodon (Note, tag). Two rows would leave one operand of each
-guard untested.
-
-send_post_request is imported into app.chat.util, so it is patched THERE.
+The recipient's software decides two things apart: Lemmy and Mbin get a ChatMessage and everyone else a Note, and all
+but Lemmy and PieFed get a Mention tag. It takes the four software names used here to test both.
 """
 import pytest
 from unittest.mock import patch
@@ -30,11 +16,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def _seed(software):
-    """A local sender with a private key and a remote recipient on `software`.
-
-    The sender needs a private_key because the delivery call passes it
-    (util.py:73); make_user leaves it None unless asked, and a string is enough
-    here because send_post_request is patched and never signs.
+    """A local sender and a remote recipient on `software`. The private key can be any string, because delivery is
+    patched and nothing signs.
     """
     local = make_instance('test.piefed.local', software='piefed')
     burn = make_user(local, 'burnseat', local=True)
@@ -50,6 +33,7 @@ def _seed(software):
 
 
 def _send(app, sender, recipient, body='hello over there'):
+    """Start a conversation, send one message and return (conversation, reply, the patched delivery)."""
     conversation = make_conversation(sender, recipient)
     with app.test_request_context():
         with patch('app.chat.util.send_post_request') as delivery:
@@ -81,10 +65,7 @@ def test_the_remote_object_matches_the_recipients_software(app, db_session, soft
 
 
 def test_the_remote_message_is_delivered_to_the_recipients_inbox(app, db_session):
-    """The delivery arguments, which are what make the call a federation and
-    not merely a dict: the recipient's inbox, the SENDER's private key, and the
-    sender's public url with #main-key as the key id.
-    """
+    """Signed with the sender's key and addressed to the recipient."""
     sender, recipient = _seed('piefed')
 
     conversation, reply, delivery = _send(app, sender, recipient)
@@ -102,14 +83,7 @@ def test_the_remote_message_is_delivered_to_the_recipients_inbox(app, db_session
 
 
 def test_the_remote_message_threads_onto_the_senders_last_message(app, db_session):
-    """`inReplyTo` comes from conversation.last_ap_id(recipient.id)
-    (app/models.py:241-248), which walks the conversation's messages FROM THAT
-    SENDER and returns the first one carrying an ap_id.
-
-    An unseeded conversation gives '', so the earlier message is what makes the
-    lookup load-bearing -- and it is seeded from the RECIPIENT, since that is
-    whose id the call passes.
-    """
+    """`inReplyTo` is the last message the recipient sent, so the earlier message is seeded from the recipient."""
     sender, recipient = _seed('piefed')
     conversation = make_conversation(sender, recipient)
     earlier = ChatMessage(sender_id=recipient.id, recipient_id=sender.id,
@@ -128,10 +102,6 @@ def test_the_remote_message_threads_onto_the_senders_last_message(app, db_sessio
 
 
 def test_a_conversation_with_no_earlier_message_threads_onto_nothing(app, db_session):
-    """The other end of last_ap_id: no message from that sender means '', and
-    the object still goes out. Without this row the `return ''` at
-    app/models.py:247 would be untested from here.
-    """
     sender, recipient = _seed('piefed')
 
     conversation, reply, delivery = _send(app, sender, recipient)
@@ -140,10 +110,7 @@ def test_a_conversation_with_no_earlier_message_threads_onto_nothing(app, db_ses
 
 
 def test_the_remote_message_is_stored_and_addressed(app, db_session):
-    """The row the arm writes, which is the same row the local arm writes: the
-    recipient is filled in, and the ap_id is minted under this server's own
-    SERVER_URL even though the message is bound elsewhere.
-    """
+    """The ap_id is ours even though the message goes elsewhere."""
     sender, recipient = _seed('piefed')
 
     conversation, reply, delivery = _send(app, sender, recipient)
@@ -157,12 +124,8 @@ def test_the_remote_message_is_stored_and_addressed(app, db_session):
     assert stored.conversation_id == conversation.id
 
 
-# --------------------------------------------------------------------------
-# P1: an edited message federated as a NEW message
-# --------------------------------------------------------------------------
-
-
 def _edited(sender, recipient, conversation, ap_id='https://test.piefed.local/private_message/1'):
+    """A stored message that has been edited."""
     from app.models import utcnow
     reply = ChatMessage(sender_id=sender.id, recipient_id=recipient.id,
                         conversation_id=conversation.id, body='edited',
@@ -174,18 +137,7 @@ def _edited(sender, recipient, conversation, ap_id='https://test.piefed.local/pr
 
 
 def test_an_edited_message_federates_as_an_update(app, db_session):
-    """Before the repair the wrapper said Create while the activity id said
-    update, so a peer saw a second message rather than an edit:
-
-        PROBE b3 activity id: https://test.piefed.local/activities/update/odDGXrwdMmJXBH4
-        PROBE b3 activity type: Create
-        PROBE b3 object type: Note
-
-    app/shared/tasks/notes.py:187 and app/shared/tasks/pages.py:252 both read
-    `type = 'Create' if not edit else 'Update'`, and update_message is only ever
-    called on an edit (app/api/alpha/utils/private_message.py:193).
-
-    The inner type is asserted too: changing both would be a different bug.
+    """A Create would give the peer a second message instead of an edit. Only the wrapper changes type, not the object.
     """
     from app.chat.util import update_message
     sender, recipient = _seed('piefed')
@@ -203,7 +155,7 @@ def test_an_edited_message_federates_as_an_update(app, db_session):
 
 
 def _local_pair():
-    """A local sender and a LOCAL recipient, for update_message's other arm."""
+    """A local sender and a local recipient, for the arm that notifies instead of federating."""
     local = make_instance('test.piefed.local', software='piefed')
     burn = make_user(local, 'burnseat', local=True)
     assert burn.id == 1
@@ -217,9 +169,7 @@ def _local_pair():
 
 
 def test_editing_a_message_with_no_recipient_notifies_nobody(app, db_session):
-    """D761, fixed: `recipient_id` is nullable and update_message looked the
-    recipient up with .one(), so editing such a message raised NoResultFound.
-    With nobody to tell it now tells nobody."""
+    """`recipient_id` is nullable, so an edit must cope with nobody to tell."""
     sender, recipient = _local_pair()
     conversation = make_conversation(sender, recipient)
     reply = _edited(sender, recipient, conversation)
@@ -235,10 +185,6 @@ def test_editing_a_message_with_no_recipient_notifies_nobody(app, db_session):
 
 
 def test_editing_a_message_notifies_a_local_recipient(app, db_session):
-    """util.py:84-96. The notification's title says Updated rather than New,
-    which is the only thing separating this arm from send_message's, and the
-    recipient's badge is incremented.
-    """
     from app.chat.util import update_message
     from app.models import Notification, User
     sender, recipient = _local_pair()
@@ -266,9 +212,7 @@ def test_editing_a_message_notifies_a_local_recipient(app, db_session):
 ])
 def test_the_edited_object_matches_the_recipients_software(app, db_session, software,
                                                            ap_type, tagged):
-    """The same two guards send_message carries (util.py:98, :119), repeated in
-    update_message rather than shared -- so they need their own four rows.
-    """
+    """An edit builds its object in chat_message_ap_object, apart from send_message, so it needs its own four cases."""
     from app.chat.util import update_message
     sender, recipient = _seed(software)
     conversation = make_conversation(sender, recipient)
@@ -286,10 +230,7 @@ def test_the_edited_object_matches_the_recipients_software(app, db_session, soft
 
 
 def test_the_edit_carries_both_timestamps_and_the_senders_key(app, db_session):
-    """`published` is the message's ORIGINAL created_at and `updated` is its
-    edited_at (util.py:110-111), so a fixture whose two timestamps are equal
-    could not tell a mutant swapping them apart.
-    """
+    """The two timestamps differ, so that swapping them would fail."""
     from app.chat.util import update_message
     from app.models import utcnow
     from datetime import timedelta
@@ -315,6 +256,7 @@ def test_the_edit_carries_both_timestamps_and_the_senders_key(app, db_session):
 
 
 def _picture(name, alt='a picture'):
+    """An uploaded picture with alt text and a size."""
     picture = make_file(file_path=f'app/static/media/posts/aa/{name}.png',
                         source_url=f'https://test.piefed.local/static/media/posts/aa/{name}.png')
     picture.alt_text, picture.width, picture.height = alt, 320, 240
@@ -323,8 +265,9 @@ def _picture(name, alt='a picture'):
 
 
 def test_a_message_carries_its_pictures_in_order_and_federates_them(app, db_session):
-    """W1.4b2 (spec 2026-11-10-pixelfed-app-design §6): a message's pictures are its own, in the order given, and go
-    out as the object's attachment, one Document each, as a post's pictures do."""
+    """They go out as the object's attachment, one Document each, as a post's pictures do. They are given out of id
+    order to prove the order kept is the sender's.
+    """
     sender, recipient = _seed('pixelfed')
     first, second = _picture('one', 'the first'), _picture('two', 'the second')
     conversation = make_conversation(sender, recipient)
@@ -338,7 +281,7 @@ def test_a_message_carries_its_pictures_in_order_and_federates_them(app, db_sess
         ('Document', 'image/png', second.source_url, 'the second'),
         ('Document', 'image/png', first.source_url, 'the first')]
     assert attachment[0]['width'] == 320
-    assert chat_message_ap_object(reply, recipient)['attachment'] == attachment   # fetched or updated, the same
+    assert chat_message_ap_object(reply, recipient)['attachment'] == attachment  # an Update or a fetch gives the same
 
 
 def test_a_message_without_pictures_has_no_attachment(app, db_session):
@@ -349,7 +292,6 @@ def test_a_message_without_pictures_has_no_attachment(app, db_session):
 
 @pytest.mark.parametrize('state', ['muted', 'request'])
 def test_editing_a_message_does_not_notify_where_a_new_one_would_not(app, db_session, state):
-    # send_message asks membership.notifies (a request of theirs, or muted); an edit asks the same
     from app.chat import membership
     from app.chat.util import update_message
     from app.models import Notification, User

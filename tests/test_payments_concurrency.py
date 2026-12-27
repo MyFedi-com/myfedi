@@ -1,6 +1,7 @@
-"""A code's limits hold under concurrent use (paid membership G7, D8): two sessions on real connections, one holding a
-use of a code that is not yet committed while the other tries the same code. The second must wait for the first and
-then be refused; without the row lock it would read no use and go ahead, and the code would be used twice."""
+"""A code's limits hold under concurrent use. One session on a real connection holds an uncommitted use of a code while
+another tries the same code. The second must wait for the first and then be refused; without the row lock it would see
+no use, go ahead, and the code would be used twice.
+"""
 import threading
 from types import SimpleNamespace
 
@@ -29,7 +30,7 @@ def env(app, api_baseline):
 
 
 def holding_a_use(app, code_id: int, user_id: int, locked: threading.Event, release: threading.Event):
-    """Another session's use in progress: the code's row locked and a use written, not yet committed."""
+    """A thread that locks the code's row and writes a use, then commits only once `release` is set."""
     def run():
         with app.app_context():
             try:
@@ -45,7 +46,8 @@ def holding_a_use(app, code_id: int, user_id: int, locked: threading.Event, rele
 
 
 def racing(app, attempt):
-    """Run `attempt` in its own session; what it returned (as a bool), or None while it has not finished."""
+    """Run `attempt` in its own session. Returns the thread and a dict whose 'done' says whether the attempt succeeded.
+    """
     outcome = {}
 
     def run():
@@ -61,6 +63,7 @@ def racing(app, attempt):
 
 
 def race(env, code_id, attempt):
+    """Make the attempt while another session holds the code: whether it went ahead at once, and how it ended."""
     locked, release = threading.Event(), threading.Event()
     holder = holding_a_use(env.app, code_id, env.first.id, locked, release)
     holder.start()

@@ -1,6 +1,7 @@
-"""app.form_choices.select_choices: WTForms 3.3 deprecates (value, label) tuples and dicts of option groups as choices,
-and 3.4 removes them. The helper turns each shape the app declares into SelectChoice, and a field given its result
-renders exactly what the same field rendered from the tuples."""
+"""app.form_choices.select_choices turns each shape of choices the app declares into WTForms' SelectChoice. WTForms 3.3
+deprecates (value, label) tuples and dicts of option groups, and 3.4 removes them. A field given its result renders
+exactly what the same field rendered from the tuples.
+"""
 import warnings
 from collections import OrderedDict
 

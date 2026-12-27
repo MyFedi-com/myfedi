@@ -1,4 +1,6 @@
-"""ATProto P2: the pages for Bluesky accounts made here: the member's (§8) and the admins' (§9, §10)."""
+"""The pages for Bluesky accounts hosted here: the member's connections page, and the admins' pages for places, the
+waiting list and the switch for each domain.
+"""
 import json
 import re
 
@@ -25,21 +27,18 @@ def page(hosted_world) -> str:
 
 
 def post(hosted_world, path, **data):
+    """POST `data` with the session's CSRF token."""
     return hosted_world.client.post(path, data={'csrf_token': hosted_world.token, **data})
 
 
-# --------------------------------------------------------------------------
-# the member's page
-# --------------------------------------------------------------------------
-
 def test_the_page_offers_one_click_creation(hosted_world):
     body = page(hosted_world)
-    assert f'Create @author.{hosted_world.home}' in body and 'Connect Bluesky' not in body   # no OAuth key here
+    assert f'Create @author.{hosted_world.home}' in body and 'Connect Bluesky' not in body  # no OAuth key here
     assert 'name="label" value="author"' in body
     assert f'Create @author-2.{hosted_world.home}' in hosted_world.client.get(f'{PAGE}?label=author-2').data.decode()
     assert f'Create @author.{hosted_world.home}' in hosted_world.client.get(f'{PAGE}?label=founder').data.decode()
     assert post(hosted_world, '/user/settings/connections/bluesky/create', label='founder').location.endswith(
-        f'{PAGE}?label=author')   # someone else's name: offered their own
+        f'{PAGE}?label=author')  # someone else's name: offered their own
     assert SocialConnection.query.count() == 0
 
 
@@ -172,9 +171,9 @@ def test_a_birthdate_is_set_on_bluesky_and_not_kept(hosted_world):
         {'$type': hosted.PERSONAL_DETAILS, 'birthDate': '1990-02-03T00:00:00.000Z'}]
     assert 'Your birthdate is set on Bluesky.' in page(hosted_world)
     db.session.refresh(connection)
-    # The date in full: '1990' alone turns up by chance in the ciphertext, a token or a timestamp's microseconds
+    # The whole date: '1990' alone turns up by chance in the ciphertext, a token or a timestamp's microseconds.
     columns = ' '.join(str(getattr(connection, column.key)) for column in SocialConnection.__table__.columns
-                       if column.key != 'sealed_tokens')   # each value's own str: a date column's is 1990-02-03
+                       if column.key != 'sealed_tokens')  # each value's own str: a date column's is 1990-02-03
     assert '1990-02-03' not in json.dumps(open_tokens(connection)) and '1990-02-03' not in columns
 
 
@@ -217,12 +216,9 @@ def test_deleting_from_the_page(hosted_world):
     assert did not in hosted_world.pds.accounts and SocialConnection.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# the admins' pages
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def admin(hosted_world):
+    """`hosted_world` with its author made an admin."""
     from tests.factories import make_admin
     make_admin(hosted_world.author)
     return hosted_world
@@ -276,6 +272,7 @@ def test_admin_actions_refused(admin, monkeypatch):
 
 @pytest.fixture
 def shop(admin, monkeypatch):
+    """A second domain, for which the PDS gives handles too."""
     row = SiteDomain(domain=SHOP, scheme='https', federates=True, is_primary=False)
     db.session.add(row)
     db.session.commit()

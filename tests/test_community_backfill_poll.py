@@ -1,4 +1,6 @@
-"""Interop D24 proactive sync: a poll re-walks an outbox newest-first and stops at the first post already here."""
+"""Polling a community already here: the poll walks its outbox again, newest first, and stops at the first post it has
+stored. Also what a backfill reports when the outbox cannot be read.
+"""
 from types import SimpleNamespace
 
 from urllib.parse import urlparse
@@ -20,20 +22,23 @@ OUTBOX = 'https://tube.example/video-channels/zqchan/outbox'
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """User 1, who founds every community here."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture
 def channel(db_session):
+    """A PeerTube channel's community."""
     community = make_community('zqchan', host='tube.example')
     community.ap_profile_id = 'https://tube.example/video-channels/zqchan'
-    community.ap_id = 'zqchan@tube.example'   # a remote community: a local one is never backfilled (plan C4)
+    community.ap_id = 'zqchan@tube.example'  # a local community is never backfilled
     community.ap_outbox_url = OUTBOX
     db.session.commit()
     return community
 
 
 def announces(*video_ids):
+    """An outbox in PeerTube's shape, which announces each video by its id."""
     return {'type': 'OrderedCollection', 'orderedItems': [
         {'type': 'Announce', 'id': f'{v}/announce', 'object': v} for v in video_ids]}
 
@@ -76,10 +81,12 @@ def a_post(post_id):
 
 
 def lemmy_item(post_id, activity_id):
+    """An outbox entry in Lemmy's shape: an Announce around the Create."""
     return {'type': 'Announce', 'id': activity_id, 'object': {'type': 'Create', 'object': a_post(post_id)}}
 
 
 def castopod_item(post_id, activity_id):
+    """An outbox entry in Castopod's shape: the Create itself."""
     return {'type': 'Create', 'id': activity_id, 'object': a_post(post_id)}
 
 
@@ -89,7 +96,7 @@ def castopod_item(post_id, activity_id):
 @pytest.mark.parametrize('stop_at_known, expected_calls', [(True, 0), (False, 2)])
 def test_stop_at_known_reads_lemmy_and_castopod_shapes(channel, monkeypatch, shape, known_id, new_id,
                                                       stop_at_known, expected_calls):
-    channel.ap_profile_id = 'https://l.example/c/zqchan'   # not a PeerTube channel url
+    channel.ap_profile_id = 'https://l.example/c/zqchan'  # not a PeerTube channel url
     db.session.commit()
     author = make_user(channel.instance, 'zqauthor')
     make_post(channel, author, known_id)
@@ -120,6 +127,7 @@ def test_stop_at_known_reads_lemmy_and_castopod_shapes(channel, monkeypatch, sha
      'https://l.example/post/9'),
     ({'object': {'object': 'not-a-dict', 'id': 'https://l.example/p/1'}}, False, 'not-a-dict')])
 def test_stored_object_id(item, by_reference, expected):
+    """The id of the post an entry is about, or None when the entry has no usable one."""
     from app.community.backfill import _stored_object_id
     assert _stored_object_id(item, by_reference) == expected
 

@@ -1,11 +1,11 @@
-"""A post hidden from the whole site without being deleted: PeerTube's video blacklist (spec
-2026-11-30-peertube-pixelfed-completion §14.1, app.shared.site_hidden).
+"""A post hidden from the whole site without being deleted, which is PeerTube's video blacklist
+(app/shared/site_hidden.py).
 
-Every read leaves it out, and its comments with it, for every reader (its author and an admin too): the web's pages,
-lists, feeds and search, and the alpha, Lemmy, Mastodon, Pixelfed and PeerTube APIs; streaming is tested in
-tests/test_mastodon_streaming_visibility.py. Each list is checked against a control post that it does show, so an
-absence is never that of an empty answer. Only the moderators' list of hidden posts shows it, to who may show it
-again."""
+Reads leave it and its comments out, for every reader, its author and admins included: web pages, lists and search, and
+the alpha, Lemmy, Mastodon and PeerTube APIs. Streaming is in tests/test_mastodon_streaming_visibility.py. The API lists
+and the community page are checked against a control post that they do show, so an empty answer cannot pass. Only the
+admin list of hidden posts and PeerTube's blacklist have it, for those who may show it again.
+"""
 import uuid
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -44,7 +44,7 @@ def _role(name, *permissions):
 
 
 class _Anonymous:
-    """A browser signed in as nobody, as tests.test_per_domain_html_routes.Visitor is one signed in."""
+    """A browser with nobody signed in: the counterpart of tests.test_per_domain_html_routes.Visitor."""
 
     def __init__(self, app):
         self.client = app.test_client()
@@ -74,6 +74,9 @@ def _video(community, author, title):
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A hidden video and a shown one, alike but for the title, each with a comment and the same tag; their author, a
+    reader, an admin and a staffer. `headers(person)` signs in to the token APIs.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     staff = _role('Staff', 'remove and restore content')
     set_setting(admin_scopes.SETTING, staff.id)
@@ -105,8 +108,6 @@ def world(app, api_baseline, monkeypatch):
     return world
 
 
-# The rule ------------------------------------------------------------------------------------------------------------
-
 def test_the_post_and_its_comments_are_hidden_for_every_reader(world):
     for signed_in in (True, False):
         assert hidden_here(world.hidden, signed_in) and hidden_here(world.reply, signed_in)
@@ -125,8 +126,6 @@ def test_the_clause_and_the_raw_sql_agree_with_the_rule(world, signed_in):
         assert found == raw == {rows[0].id}
 
 
-# Who may hide, and what is recorded ----------------------------------------------------------------------------------
-
 def test_hiding_is_recorded_once_for_admins_only_and_showing_restores(world):
     entry = ModLog.query.filter_by(action='site_hide_post').one()
     assert entry.public is False and entry.post_id == world.hidden.id and entry.reason == 'not for here'
@@ -134,7 +133,7 @@ def test_hiding_is_recorded_once_for_admins_only_and_showing_restores(world):
     assert ModLog.query.filter_by(action='site_hide_post').count() == 1
     assert world.hidden.site_hidden_reason == 'a better reason' and world.hidden.site_hidden_by == world.admin.id
     site_hidden.show(world.hidden, world.admin)
-    site_hidden.show(world.hidden, world.admin)   # showing one that is shown does nothing
+    site_hidden.show(world.hidden, world.admin)
     assert world.hidden.site_hidden_at is None and world.hidden.site_hidden_reason is None
     assert ModLog.query.filter_by(action='site_show_post').count() == 1
     assert not hidden_here(world.hidden, True)
@@ -145,7 +144,7 @@ def test_an_instance_sticky_post_hidden_leaves_the_cached_stickies(world):
     db.session.commit()
     with world.flask.test_request_context('/'):
         g.pop('_login_user', None)
-        assert [post.id for post in get_instance_stickies([-1], 'new')] == [world.shown.id]   # cached now
+        assert [post.id for post in get_instance_stickies([-1], 'new')] == [world.shown.id]
         site_hidden.hide(world.shown, world.admin, '')
         assert get_instance_stickies([-1], 'new') == []
         site_hidden.show(world.shown, world.admin)
@@ -180,8 +179,6 @@ def test_a_shown_post_or_one_out_of_reach_is_not_found_to_show_again(world):
     assert site_hidden.hidden_post(world.reader, world.hidden.id) is None
     assert site_hidden.hidden_post(world.admin, world.hidden.id) is world.hidden
 
-
-# The web -------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('who', ['anonymous', 'reader', 'author', 'admin'])
 def test_the_post_page_and_its_comments_are_not_found_to_anyone(world, who):
@@ -232,7 +229,6 @@ def test_the_web_hides_a_post_and_the_admin_list_shows_it_again(world):
     assert world.shown.site_hidden_at is None
     with patch('app.post.routes.render_template', return_value=world.flask.response_class('rendered')):
         assert client.get(f'/post/{world.shown.id}').status_code == 200
-    # a post that is not hidden, and one nobody holds, are one 404
     for post_id in (world.shown.id, 2 ** 30):
         assert client.post(f'/admin/hidden_posts/{post_id}/show', data={}).status_code == 404
 
@@ -254,15 +250,14 @@ def test_the_web_refuses_who_may_not(world):
     reader = _logged_in(world.flask, world.reader)
     assert reader.get(f'/post/{world.shown.id}/site_hide').status_code == 403
     assert reader.post(f'/post/{world.shown.id}/site_hide', data={}).status_code == 403
-    assert reader.get('/admin/hidden_posts').status_code == 302   # to the permission page
+    assert reader.get('/admin/hidden_posts').status_code == 302
     assert reader.post(f'/admin/hidden_posts/{world.hidden.id}/show',
                        data={}).status_code == 404
     assert world.shown.site_hidden_at is None and world.hidden.site_hidden_at is not None
 
 
-# The APIs ------------------------------------------------------------------------------------------------------------
-
 def _listed(response, needle=HIDDEN, control=SHOWN) -> bool:
+    """Whether `needle` is in the answer, after asserting that the control is."""
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_data(as_text=True)
     assert control in body, body[:500]
@@ -303,8 +298,6 @@ def test_no_api_opens_it_or_its_comment(world, who):
         assert world.client.get(path, headers=headers).status_code in (400, 404), path
 
 
-# PeerTube's blacklist ------------------------------------------------------------------------------------------------
-
 def test_peertube_lists_blacklisted_videos(world):
     response = world.client.get('/api/v1/videos/blacklist', headers=world.headers(world.staffer))
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -333,12 +326,12 @@ def test_peertube_blacklists_updates_and_removes(world):
     assert world.shown.site_hidden_reason == 'r2'
     assert world.client.delete(path, headers=world.headers(world.staffer)).status_code == 204
     assert world.shown.site_hidden_at is None
-    for method in ('put', 'delete'):   # not hidden now: as an id nobody holds
+    for method in ('put', 'delete'):
         assert getattr(world.client, method)(path, json={}, headers=world.headers(world.staffer)).status_code == 404
 
 
 def test_peertube_refuses_who_may_not_and_what_is_not_a_video(world):
-    reader = world.headers(world.reader)   # no admin scopes are granted to them
+    reader = world.headers(world.reader)
     for method, path in (('get', '/api/v1/videos/blacklist'), ('post', f'/api/v1/videos/{world.shown.id}/blacklist'),
                          ('put', f'/api/v1/videos/{world.hidden.id}/blacklist'),
                          ('delete', f'/api/v1/videos/{world.hidden.id}/blacklist')):
@@ -355,8 +348,6 @@ def test_peertube_refuses_who_may_not_and_what_is_not_a_video(world):
                                headers=world.headers(world.staffer)).status_code == 404
     assert article.site_hidden_at is not None
 
-
-# The migration -------------------------------------------------------------------------------------------------------
 
 def test_the_migration_adds_and_drops_the_columns(world):
     migration = load_revision('c2e8f4a6b9d1_post_site_hidden.py')

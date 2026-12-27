@@ -10,7 +10,6 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 ADMIN = [
-    # admin_home: is_admin_or_staff (admin/routes.py 103)
     Row('admin.home', 'DDAAA', gate('/admin/')),
     # @permission_required('change instance settings')
     *[Row(f'admin.settings{path.replace("/", ".")}', 'DDDAA', gate(f'/admin{path}')) for path in (
@@ -20,9 +19,9 @@ ADMIN = [
     Row('admin.settings.activity_json', 'DDDAA', gate(lambda w: f'/admin/activity_json/{w.activity.id}')),
     Row('admin.settings.emoji_edit', 'DDDAA', gate(lambda w: f'/admin/emoji/{w.emoji.id}/edit')),
     Row('admin.settings.masquerade', 'DDDAA', gate(lambda w: f'/admin/masquerade/{w.target.id}')),
-    # admin_site with a sister domain picked (MT4): tenant_for(may_edit_branding), else permission_denied
+    # admin_site for a sister domain
     Row('admin.domain_branding', 'DDDAA', gate(lambda w: f'/admin/site?domain={w.shop.id}')),
-    # @permission_required('administer all communities'); since step 4, the permission split from it for each page
+    # the permissions split from 'administer all communities', one for each page
     *[Row(f'admin.communities{path.replace("/", ".")}', 'DDAAA', gate(f'/admin{path}')) for path in (
         '/communities', '/communities/no-topic', '/communities/low-quality', '/communities/un-moderated',
         '/topics', '/topic/add', '/content', '/blocked_images', '/blocked_image/add', '/media', '/votes',
@@ -34,7 +33,7 @@ ADMIN = [
     Row('admin.communities.blocked_image_edit', 'DDAAA',
         gate(lambda w: f'/admin/blocked_image/{w.blocked_image.id}/edit')),
     # @permission_required('administer all users')
-    # Staff holds `administer all users` on the primary domain, where this world's people are (owner ruling 2026-11-05)
+    # Staff holds it on the primary domain, where this world's people are
     *[Row(f'admin.users{path.replace("/", ".")}', 'DDAAA', gate(f'/admin{path}')) for path in (
         '/users', '/referrals', '/reports', '/users/add')],
     Row('admin.users.user_edit', 'DDAAA', gate(lambda w: f'/admin/user/{w.target.id}/edit')),
@@ -43,7 +42,7 @@ ADMIN = [
     # @permission_required('edit cms pages')
     Row('admin.pages', 'DDDAA', gate('/admin/pages')),
     Row('admin.pages.edit', 'DDDAA', gate(lambda w: f'/admin/pages/{w.page.id}/edit')),
-    # Admin only (RB5): it was @permission_required('change user roles'); /admin/roles replaced it in step 7
+    # Admin only
     Row('admin.permissions', 'DDDAA', gate('/admin/roles')),
 ]
 

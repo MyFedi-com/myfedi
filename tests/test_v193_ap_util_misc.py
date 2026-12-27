@@ -1,5 +1,6 @@
 """v1.9.3's smaller rules in app/activitypub/util.py: a community's contentRetention, a blocklist collection asked for
-by a remote address, and taking back a vote an account may no longer cast."""
+by a remote address, and taking back a vote the account may no longer cast.
+"""
 import pytest
 
 import app.activitypub.util as ap_util
@@ -13,6 +14,7 @@ PEER = 'peer.example'
 
 
 def remote_community():
+    """A community of the peer."""
     seed_community_owner(PEER)
     community = make_community('memes')
     community.ap_id = f'memes@{PEER}'
@@ -23,6 +25,7 @@ def remote_community():
 
 
 def group(**fields):
+    """The peer's Group document for `remote_community`, with `fields` added."""
     document = {'type': 'Group', 'id': f'https://{PEER}/c/memes', 'preferredUsername': 'memes', 'name': 'Memes',
                 'publicKey': {'publicKeyPem': '-----BEGIN PUBLIC KEY-----x'}}
     document.update(fields)
@@ -33,7 +36,7 @@ def group(**fields):
                                           ('soon', 7)])
 def test_only_a_sane_content_retention_is_stored(app, db_session, http_mock, sent, stored):
     community = remote_community()
-    community.content_retention = 7   # what it kept before: an insane value leaves it as it was
+    community.content_retention = 7  # a value out of range must leave this as it was
     db.session.commit()
     refresh_community_profile_task(community.id, group(contentRetention=sent))
     db.session.expire_all()
@@ -51,6 +54,7 @@ def test_no_collection_is_served_for_a_remote_blocklists_address(app):
 
 @pytest.fixture
 def voted(app, db_session):
+    """A local post and a remote account that may vote on it."""
     seed_community_owner(PEER)
     community = make_community('probeland')
     author = make_user(make_instance('test.piefed.local', software='piefed'), 'author', local=True)

@@ -1,47 +1,8 @@
-"""`admin_community_edit`: the GET pre-fill, and the round trip it is half of.
+"""`admin_community_edit`: the GET that fills the form in, and the POST that saves it.
 
-Twenty-six statements of the GET branch had never been executed by a test, on a page
-that writes twenty-three community settings. What makes those statements worth their
-own file is not their number: a setting the POST writes and the GET does not pre-fill
-is a setting that editing **anything else on the page** silently resets, because the
-form round-trips through the browser and an unfilled field posts back its default.
-
-THE CAMPAIGN HAS BEEN BITTEN BY THIS THREE TIMES. D701 was `feed_edit`'s NSFL
-pre-fill reading the NSFW column, so saving any edit to an NSFL feed cleared the flag.
-D702 was NSFW/NSFL taken past the site's switches. D675 was `is_instance_feed` taken
-from the caller. Each was one half of a pair disagreeing with the other half.
-
-SO THE RULE IS ASSERTED OVER THE SOURCE, not only exercised. `test_the_round_trip_is_
-complete` reads the function's AST and requires the two sets to match, which is a claim
-about every future field as well as today's twenty-three -- a behavioural test can only
-ever cover the fields it names.
-
-THE SWEEP THAT PRODUCED THAT RULE CAME BACK CLEAN, and is recorded here so nobody
-repeats it. Twenty-seven functions in `app/` both pre-fill a form and write a row from
-it. Nine round-trip exactly. The rest report a divergence that is an artefact of
-looking for `row.col = form.x.data`:
-
-  * `admin_site`, `admin_misc`, `admin_federation` write through
-    `set_setting('x', form.x.data)` and `db.session.execute`, not through an
-    attribute;
-  * `user_settings`' `compaction`, `low_bandwidth_mode`, `max_hours_per_day` and
-    `max_hours_change_restriction` are cookies -- `resp.set_cookie(...)`
-    (app/user/routes.py:692-700) -- pre-filled from `request.cookies`;
-  * `admin_community_edit`'s own `languages`, and `community_edit`'s, are written by
-    a DELETE plus `community.languages.append(...)`;
-  * `add_post`, `feed_copy` and `filter_selection` are create forms, where a
-    pre-fill is a default rather than the other half of a round trip;
-  * `password`, `role`, `hide`, `countries`, `announcement`, `referrer` and
-    `private` are each written somewhere other than an attribute assignment, or are
-    deliberately not persisted from this form.
-
-HARNESS FACTS. The `und` Language row must exist: every path that saves a community
-appends it, and `.append(None)` is `FlushError: Can't flush None value found in
-collection Community.languages` (the note tests/test_admin_upload_forms.py:46 and
-tests/test_admin_community_listings.py:407 both carry). `topic` takes `-1` for "no
-topic", not 0, and `default_layout` accepts only '', 'masonry' or 'masonry_wide' --
-a failed validation re-renders the page with a 200 and looks exactly like a refusal,
-so every POST here asserts the 302.
+A setting that the POST writes and the GET does not fill in is reset by editing anything else on the page, because an
+unfilled field posts back its default. So the two sets of fields are compared over the function's source, which covers
+future fields too. A failed validation re-renders the page with a 200, so every POST here asserts the 302.
 """
 import ast
 import inspect
@@ -55,9 +16,8 @@ from app import db
 from app.models import Community, Language, Site, Topic
 from tests.factories import make_community
 
-# Every field on EditCommunityForm that is neither a data field nor a control: the
-# two file inputs are read from `request.files`, the three lists are SelectField
-# choices, and `submit` is the button.
+# What EditCommunityForm holds besides data fields: two file inputs, read from `request.files`, three lists of choices
+# and the button.
 NOT_DATA_FIELDS = {'icon_file', 'banner_file', 'downvote_accept_modes', 'options',
                    'layouts', 'submit',
                    # a method on the class, not a field
@@ -99,7 +59,7 @@ def csrf(app, client):
 
 
 def _payload(app, client, community, **overrides):
-    """The minimum the form validates with, plus whatever a test names."""
+    """The least the form validates with, plus whatever a test names. `topic` takes -1 for "no topic", not 0."""
     data = {'csrf_token': csrf(app, client),
             'url': community.name, 'title': community.title or 'A Title',
             'description': '', 'rules': '', 'content_retention': -1,
@@ -130,11 +90,6 @@ def _captured_form(env, community=None, monkeypatch=None):
         response = env.client.get(f'/admin/community/{community.id}/edit')
     assert response.status_code == 200
     return captured['form']
-
-
-# --------------------------------------------------------------------------
-# The rule, over the source
-# --------------------------------------------------------------------------
 
 
 def _round_trip_sets():
@@ -169,15 +124,8 @@ def _round_trip_sets():
 
 
 def test_the_round_trip_is_complete():
-    """Every field the POST writes is pre-filled on GET, and every field pre-filled
-    is written.
-
-    The claim is about the pair, so it is asserted on the pair rather than on
-    twenty-three separate requests. `languages` is the one field written by
-    something other than an attribute assignment -- a DELETE and
-    `community.languages.append(...)` -- so it is added to the written set by name,
-    and `test_the_languages_round_trip_too` covers it behaviourally.
-    """
+    """Every field the POST writes is filled in on GET, and the other way round. `languages` is added by name, because
+    it is written by a DELETE and an append; test_the_languages_round_trip_too covers it."""
     written, prefilled = _round_trip_sets()
     written.add('languages')
 
@@ -185,12 +133,7 @@ def test_the_round_trip_is_complete():
 
 
 def test_every_data_field_on_the_form_is_part_of_the_round_trip():
-    """The other direction, which the AST pair cannot see: a field the template
-    renders and the route never reads is a control that does nothing.
-
-    Measured against the form class, so adding a field without wiring it fails here
-    rather than on an admin's first attempt to use it.
-    """
+    """A field that the form declares and the route never reads would be a control that does nothing."""
     from app.admin.forms import EditCommunityForm
 
     declared = {name for name in vars(EditCommunityForm)
@@ -201,18 +144,11 @@ def test_every_data_field_on_the_form_is_part_of_the_round_trip():
     assert declared - written == set()
 
 
-# --------------------------------------------------------------------------
-# The GET pre-fill, exercised
-# --------------------------------------------------------------------------
-
-
 class TestThePreFill:
+    """The form the GET hands to the template."""
+
     def test_every_field_arrives_holding_the_communitys_own_value(self, env):
-        """One request, twenty-three assertions. The values are all set to the
-        opposite of the column default first, so a pre-fill that returned a
-        default -- or that read the wrong column, which is what D701 was -- cannot
-        pass.
-        """
+        """Each value is set to something other than its default first, so a default or a wrong column would show."""
         community = env.community
         topic = Topic(name='Fediverse', machine_name='fediverse',
                       num_communities=1)
@@ -267,17 +203,12 @@ class TestThePreFill:
         assert form.downvote_accept_mode.data == 2
 
     def test_no_topic_is_none_rather_than_zero(self, env):
-        """`community.topic_id if community.topic_id else None`. The choice list
-        uses -1 for "no topic", so None is what leaves the select unchosen; 0 would
-        match no choice and render as the first one."""
+        """The choices use -1 for "no topic", so None leaves the select unchosen; 0 would match no choice."""
         assert env.community.topic_id is None
 
         assert _captured_form(env).topic.data is None
 
     def test_the_languages_arrive_as_the_ids_the_community_holds(self, env):
-        """`form.languages.data = community.language_ids()` -- a list, and the one
-        field of the round trip written by something other than an attribute
-        assignment."""
         english = Language.query.filter(Language.code == 'en').one()
         env.community.languages.append(english)
         db.session.commit()
@@ -285,16 +216,10 @@ class TestThePreFill:
         assert _captured_form(env).languages.data == [english.id]
 
     def test_a_remote_community_says_its_settings_will_be_overwritten(self, env):
-        """The one statement of the GET branch that is not a pre-fill. An admin
-        editing a remote community is told the server that publishes it will
-        overwrite what they save."""
+        """The server that publishes the community will overwrite what the admin saves."""
         from flask import get_flashed_messages
         remote = make_community('books', host='remote.example')
-        # `ap_id`, not just the host: `is_local()` is
-        # `self.ap_id is None or self.ap_profile_id.startswith(SERVER_URL)`
-        # (app/models.py:1841), and `make_community` leaves `ap_id` None -- so a
-        # community built with a remote host is still local until this is set, and
-        # a test that only changed the host would assert nothing.
+        # `is_local()` is True for any community without an `ap_id`, whatever its host.
         remote.ap_id = 'books@remote.example'
         db.session.commit()
         assert remote.is_local() is False
@@ -306,8 +231,6 @@ class TestThePreFill:
         assert any('remote community' in message for message in messages)
 
     def test_a_local_community_is_not_warned(self, env):
-        """The control: the warning is on `not community.is_local()`, so a fix that
-        flashed unconditionally would pass the row above."""
         from flask import get_flashed_messages
 
         with env.client:
@@ -320,16 +243,11 @@ class TestThePreFill:
         assert env.client.get('/admin/community/999999/edit').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# The POST half, for the fields whose round trip the AST cannot see
-# --------------------------------------------------------------------------
-
-
 class TestTheSaveHalf:
+    """What the POST stores, for what the comparison over the source cannot see."""
+
     def test_the_languages_round_trip_too(self, env):
-        """`languages` is written by a DELETE and an append, so the AST pair adds it
-        by name; this is the behaviour behind that name. `und` is appended
-        unconditionally so that posts carrying no language are still accepted."""
+        """`und` is always added, so that posts with no language are still accepted."""
         english = Language.query.filter(Language.code == 'en').one()
         undetermined = Language.query.filter(Language.code == 'und').one()
 
@@ -340,12 +258,8 @@ class TestTheSaveHalf:
             sorted([english.id, undetermined.id])
 
     def test_saving_replaces_the_languages_rather_than_adding_to_them(self, env):
-        """The DELETE. Without it every save would accumulate, and `und` -- appended
-        unconditionally by every save -- would be the first to double up.
-
-        The community starts holding both, and the save names only English: what
-        comes back is English plus the `und` the route adds, each once.
-        """
+        """Without the DELETE every save would add to the list, and `und`, which each save adds, would be there
+        twice."""
         english = Language.query.filter(Language.code == 'en').one()
         undetermined = Language.query.filter(Language.code == 'und').one()
         env.community.languages.append(english)
@@ -359,13 +273,7 @@ class TestTheSaveHalf:
             sorted([english.id, undetermined.id])
 
     def test_a_setting_survives_a_save_that_does_not_mention_it(self, env):
-        """What the round trip is FOR, asserted end to end: read the page, post it
-        back unchanged, and every setting is still what it was.
-
-        This is the failure D701 was -- a save that cleared a flag nobody touched --
-        and the only row here that would catch it in a field the AST test has not
-        been told about.
-        """
+        """The whole round trip: read the page, post it back unchanged, and every setting is what it was."""
         env.community.nsfw = True
         env.community.low_quality = True
         env.community.always_translate = True
@@ -385,12 +293,9 @@ class TestTheSaveHalf:
         assert env.community.posting_warning == 'mind the rules'
 
 
-# --------------------------------------------------------------------------
-# The topic counters, which the save keeps
-# --------------------------------------------------------------------------
-
-
 class TestTheTopicCounts:
+    """`num_communities` of the topics a save moves a community between."""
+
     def _topic(self, name, count=0):
         topic = Topic(name=name.title(), machine_name=name,
                       num_communities=count)
@@ -399,9 +304,7 @@ class TestTheTopicCounts:
         return topic
 
     def test_moving_a_community_recounts_both_topics(self, env):
-        """`if community.topic_id != old_topic_id:` -- the new topic gains one and
-        the old one loses one, each recounted from the table rather than
-        incremented, so a count that had drifted is corrected."""
+        """Each count is taken from the table, not incremented, so one that had drifted is corrected."""
         old = self._topic('fediverse', count=99)
         new = self._topic('microblogging', count=0)
         env.community.topic_id = old.id
@@ -414,8 +317,6 @@ class TestTheTopicCounts:
         assert db.session.get(Topic, old.id).num_communities == 0
 
     def test_clearing_the_topic_recounts_the_one_it_left(self, env):
-        """`form.topic.data if form.topic.data > 0 else None`, and then only the old
-        topic to recount."""
         old = self._topic('fediverse', count=99)
         env.community.topic_id = old.id
         db.session.commit()
@@ -427,8 +328,7 @@ class TestTheTopicCounts:
 
     def test_a_save_that_does_not_move_the_community_leaves_the_counts_alone(
             self, env):
-        """The guard. `num_communities` is seeded to a value the recount cannot
-        produce, so a route that recounted unconditionally would change it."""
+        """The count is seeded to a value that a recount cannot give."""
         topic = self._topic('fediverse', count=99)
         env.community.topic_id = topic.id
         db.session.commit()
@@ -438,26 +338,8 @@ class TestTheTopicCounts:
         assert db.session.get(Topic, topic.id).num_communities == 99
 
     def test_the_missing_old_topic_guard_cannot_fire(self, env):
-        """THE ROUND'S RESIDUAL. `topic = db.session.get(Topic, old_topic_id)` is
-        followed by `if topic:`, and that `if` can never be false.
-
-        Two things make the state it guards against unreachable, and this test is
-        the proof rather than an assertion about the route:
-
-        * `Community.topic_id` is a real foreign key, so an id no Topic row holds
-          cannot be stored at all --
-          `ForeignKeyViolation: Key (topic_id)=(999999) is not present in table
-          "topic"`;
-        * `Topic.communities` is `cascade="all, delete-orphan"`
-          (app/models.py:1124), so deleting a topic deletes its communities. The
-          first attempt at this row deleted the topic and got a **404** from the
-          edit page, because the community being edited had gone with it.
-
-        So `old_topic_id` either names a live Topic or is None, and None never
-        reaches the lookup -- `if old_topic_id:` guards it one line above. Fact 75
-        CAUSE 5, unreachable data, with the schema doing the guaranteeing. The guard
-        stays: it costs one line and the relationship could gain a different cascade.
-        """
+        """The route's `if topic:` cannot be false: a foreign key refuses an id with no Topic row, and deleting a topic
+        deletes its communities."""
         topic = self._topic('fediverse')
         env.community.topic_id = topic.id
         db.session.commit()
@@ -477,14 +359,7 @@ class TestTheTopicCounts:
         assert db.session.get(Community, community_id) is None
 
 
-# --------------------------------------------------------------------------
-# Who may do it
-# --------------------------------------------------------------------------
-
-
 def test_the_page_needs_the_permission(app, api_baseline):
-    """`permission_required('administer communities pages')`. An ordinary account is
-    refused before any of the above runs."""
     from tests.factories import make_user
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
@@ -503,14 +378,10 @@ def test_the_page_needs_the_permission(app, api_baseline):
 
 
 
-# --------------------------------------------------------------------------
-# While an admin's deletion waits (usability D8)
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('ticked', [False, True])
 def test_while_a_deletion_waits_the_banned_box_is_what_a_restore_puts_back(env, ticked):
-    """The community stays hidden whatever the box says: only Restore unhides it. The box, pre-filled from and saved
-    to the waiting deletion, is what the restore will put back."""
+    """The community stays hidden whatever the box says, because only Restore unhides it. The box is filled in from, and
+    saved to, the waiting deletion."""
     from app.admin.community_deletion import schedule_deletion
     from app.models import CommunityDeletion
     schedule_deletion(env.community, env.baseline.user1, 'closing it')

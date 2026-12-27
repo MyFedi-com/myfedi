@@ -1,11 +1,10 @@
-"""A Celery task acts as the domain that queued it (plan C3, ruling b: app.celery_acting).
+"""A Celery task acts as the domain that queued it (app.celery_acting).
 
-A task runs in a worker, with no request: the domain it fetches as (its User-Agent, the instance actor that signs a
-signed fetch) comes from its message headers, stamped when it was queued. Under the suite's eager Celery a task runs
-inside its caller's request, which would hide whether the stamp is read at all, so `queued` keeps each task's
-published call (ActingTask.apply_async's eager branch hands Task.apply the same headers a broker message carries)
-and `run` runs it later with no request of any kind: what it names then came from the headers alone, through the
-same task_prerun/task_postrun handlers a worker runs.
+A worker has no request. The domain it fetches as (its User-Agent, and the instance actor that signs) comes from the
+task's message headers, stamped when it was queued. Under the suite's eager Celery a task runs inside its caller's
+request, which would hide whether the stamp is read. So `queued` keeps each published call, with the headers a broker
+message would carry, and `run` runs it later with no request, through the task_prerun and task_postrun handlers a worker
+uses.
 """
 import contextlib
 import threading
@@ -44,6 +43,10 @@ from tests.two_domains import FIRST, request_on
 
 
 class Domains:
+    """The primary domain, the onion and a federating shop.example, with a user on each of the two that federate and a
+    remote one.
+    """
+
     def __init__(self, two):
         db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))
         db.session.commit()
@@ -86,6 +89,7 @@ def run(entry):
 
 
 def _signed_in(app, user):
+    """Push a request by `user` (None for a signed-out one); the caller pops it."""
     context = app.test_request_context()
     context.push()
     if user is not None:
@@ -95,7 +99,7 @@ def _signed_in(app, user):
 
 @pytest.mark.parametrize('who, ua', [('shop_user', shop_ua), ('first_user', first_ua), (None, first_ua)])
 def test_a_queued_profile_refresh_names_the_domain_that_queued_it(app, domains, router, queued, who, ua):
-    """A shop account's page queues a refresh of a remote profile: the worker's fetch is the shop's."""
+    """A shop account's page queues a refresh of a remote profile, and the worker's fetch is the shop's."""
     fetched = router.get(ACTOR_URL).respond(404)
     context = _signed_in(app, getattr(domains, who) if who else None)
     try:
@@ -138,7 +142,7 @@ def test_a_failing_task_leaves_no_domain_behind(app, domains, queued):
 
 def _shop_post_mentioning_dave(domains):
     community = make_community('news', 'lemmy.example')
-    community.local_only = True   # the post goes nowhere: only the mention lookup is made
+    community.local_only = True   # so that only the mention lookup goes out
     post = Post(user_id=domains.shop_user.id, community_id=community.id, title='hello', body='hi @dave@remote.example',
                 instance_id=domains.shop.instance_id)
     db.session.add(post)
@@ -155,14 +159,16 @@ def _mention_lookup_routes(router):
 
 
 def _seen(webfinger, actor):
+    """Who made each fetch: the User-Agents of the WebFinger, unsigned and signed requests, and the key that signed."""
     unsigned, signed = (call.request for call in actor.calls)
     return (webfinger.calls.last.request.headers['User-Agent'], unsigned.headers['User-Agent'],
             signed.headers['User-Agent'], _key_id(signed))
 
 
 def test_a_shop_posts_mention_lookup_is_the_shops_inline_and_queued_alike(app, domains, router, queued, monkeypatch):
-    """A shop account's post: its mentions are looked up (WebFinger, then a signed actor fetch) as the shop, whether
-    the post task runs in the request (send_async=False) or in a worker."""
+    """The mentions are looked up (WebFinger, then a signed actor fetch) as the shop, whether the post task runs in the
+    request or in a worker.
+    """
     monkeypatch.setattr('app.user.utils.time.sleep', lambda seconds: None)
     post = _shop_post_mentioning_dave(domains)
     expected = (shop_ua(app), shop_ua(app), shop_ua(app), SHOP_KEY_ID)
@@ -205,9 +211,9 @@ def test_a_first_posts_mention_lookup_is_default_domains(app, domains, router, q
 @pytest.mark.parametrize('host', [SHOP, FIRST])
 def test_an_activity_queued_from_a_sister_inbox_is_processed_as_that_domain(app, domains, signing_peer, queued,
                                                                            monkeypatch, host):
-    """The inbox queues process_inbox_request; queued from shop.example's inbox, its fetches are the shop's."""
+    """The inbox queues process_inbox_request, and its fetches are those of the domain whose inbox it was."""
     activity = inbox_activity(signing_peer, activity_type='Follow', object_uri=domains.shop_user.public_url())
-    monkeypatch.setitem(app.config, 'DEBUG', True)   # signing for a test host needs DEBUG; processing inline does not
+    monkeypatch.setitem(app.config, 'DEBUG', True)   # signing for a test host needs DEBUG
     _uri, headers, body = HttpSignature.signed_request(f'https://{host}/inbox', activity, signing_peer.private_key,
                                                        f'{signing_peer.ap_profile_id}#main-key', send_via_async=True)
     monkeypatch.setitem(app.config, 'DEBUG', False)
@@ -225,8 +231,9 @@ def test_the_discovery_credits_stay_the_defaults_inside_a_shop_task(app, domains
 
 
 def test_a_task_queued_with_no_app_context_is_the_defaults(app, domains):
-    """The stamp reads the database; with no app context (a fresh thread has none) there is none to read, and the
-    task is the primary domain's."""
+    """The stamp reads the database, which a fresh thread cannot do without an app context, so the task is the primary
+    domain's.
+    """
     found = []
     thread = threading.Thread(target=lambda: found.append(_queuing_domain_id()))
     thread.start()
@@ -247,19 +254,15 @@ def test_a_postrun_for_a_task_that_never_started_acting_is_a_no_op():
     assert 'never-ran' not in _runs
 
 
-# --------------------------------------------------------------------------
-# Fix round 2: instance-level tasks are the primary domain's, whoever queued them
-# --------------------------------------------------------------------------
-
 PROBE_URL = f'{REMOTE}/objects/probe'
 
 
 class _Stop(Exception):
-    """Ends a task once the probe has fetched: only what it fetched as is under test."""
+    """Ends a task once the probe has fetched: only whom it fetched as is under test."""
 
 
 def _probe(*_args, **_kwargs):
-    """A fetch as the task's acting domain (unsigned, then signed on the 401), made where the task begins."""
+    """Fetch as the task's acting domain, unsigned and then signed on the 401."""
     remote_object_to_json(PROBE_URL, retry_delay=0)
     raise _Stop()
 
@@ -272,7 +275,7 @@ def _poll_row(domains):
 
 
 INSTANCE_LEVEL = [
-    # (task, the name its body calls first, which the probe stands in for, its arguments)
+    # The task, a name its body calls early, which the probe replaces, and its arguments.
     (reconcile_sync_task, 'app.discovery.sync.reconcile_sync', lambda domains: ()),
     (poll_synced_community, 'app.discovery.sync.run_backfill', _poll_row),
     (import_bans_task, 'app.admin.routes.get_task_session', lambda domains: ('{}',)),
@@ -294,8 +297,8 @@ INSTANCE_LEVEL = [
 def test_an_instance_level_task_a_shop_admin_queues_is_the_defaults(app, domains, router, queued, monkeypatch, task,
                                                                      hook, arguments):
     """Relays, the discovery sync, ban and defederation imports, topic imports and the maintenance probes are the
-    instance's housekeeping: queued from a request a shop-home admin makes (stamped shop), each still fetches as
-    The primary domain, unsigned and signed."""
+    instance's housekeeping. Queued by an admin of the shop, and stamped so, each still fetches as the primary domain.
+    """
     route = router.get(PROBE_URL).mock(side_effect=lambda request: httpx.Response(
         404 if 'Signature' in request.headers else 401))
     monkeypatch.setattr(hook, _probe)
@@ -306,18 +309,19 @@ def test_an_instance_level_task_a_shop_admin_queues_is_the_defaults(app, domains
     finally:
         context.pop()
     [entry] = queued
-    assert entry[3]['headers'][ACTING_HEADER] == domains.shop.id   # the stamp is the shop's...
+    assert entry[3]['headers'][ACTING_HEADER] == domains.shop.id   # the stamp is the shop's
     with contextlib.suppress(_Stop):   # a task that records its failures (the sync poll) does not re-raise it
         run(entry)
     unsigned, signed = (call.request for call in route.calls)   # the probe ran: two fetches
-    assert unsigned.headers['User-Agent'] == signed.headers['User-Agent'] == first_ua(app)   # ...the work the primary domain's
+    assert unsigned.headers['User-Agent'] == signed.headers['User-Agent'] == first_ua(app)
     assert _key_id(signed) == FIRST_KEY_ID
     assert acting_domain() == domains.first and not _runs
 
 
 def test_a_relayed_announce_queued_from_a_shop_inbox_is_fetched_as_the_default(app, domains, router, queued):
-    """A relay is the primary domain's: an Announce it delivers to a sister's inbox (an anonymous request there acts
-    as the sister, and the task is stamped so) is still fetched as the primary domain. The task's own flow, unpatched."""
+    """A relay is the primary domain's, even when it delivers to a sister domain's inbox. The task's own flow runs here,
+    with nothing patched.
+    """
     route = router.get(PROBE_URL).mock(side_effect=lambda request: httpx.Response(
         404 if 'Signature' in request.headers else 401))
     with request_on(app, domains.shop):

@@ -1,7 +1,9 @@
 """The Mbin contract (tests/fixtures/ap_contracts/mbin.json, interop/mbin_rules.py) and its inbox routing
-(tests/mbin_inbox.py) against Mbin's own verdicts (spec 2026-12-11-federation-interop-contracts-design.md §3.3 and
-§3.4): what Mbin 1.11.2 sends, its own tests' snapshots, is what another Mbin reads, so each must pass, save those its
-own inbox has no use for. Then each rule read by hand refuses what Mbin refuses."""
+(tests/mbin_inbox.py) against Mbin's own verdicts.
+
+What Mbin sends, as its own test snapshots record it, is what another Mbin reads, so each must pass, except those its
+inbox has no use for. Then each rule read by hand refuses what Mbin refuses.
+"""
 import json
 
 import pytest
@@ -15,7 +17,7 @@ K = 'https://kbin.test'
 
 
 def test_the_contract_file_is_what_the_rules_write():
-    """tests/fixtures/ap_contracts/mbin.json is `python3 -m interop.mbin_rules`'s output: an edit to the rules shows."""
+    """The file is the output of `python3 -m interop.mbin_rules`, never edited by hand."""
     assert contract('mbin') == json.loads(json.dumps(mbin_rules.contract()))
 
 
@@ -36,18 +38,18 @@ def mbin_world(url: str, path: str) -> str | None:
 
 
 def mbin_collections(url: str) -> str | None:
-    """Mbin's own magazine's collections (Repository/MagazineRepository.php:567-597, the local branch)."""
+    """Mbin's own magazine's collections, as its MagazineRepository answers for a local one."""
     return {f'{K}/m/test/moderators': 'moderators', f'{K}/m/test/pinned': 'featured'}.get(url)
 
 
-# what Mbin sends that its own inbox does nothing with, each for the reason the routing gives
+# What Mbin sends that its own inbox does nothing with, each with the reason the routing gives.
 NOT_TAKEN = {
     'UndoBoostEntry': 'no Undo of an Announce', 'UndoBoostEntryComment': 'no Undo of an Announce',
     'UndoBoostPost': 'no Undo of an Announce', 'UndoBoostPostComment': 'no Undo of an Announce',
     'AnnounceUndoBoostEntry': 'no Undo of an Announce', 'AnnounceUndoBoostEntryComment': 'no Undo of an Announce',
     'AnnounceUndoBoostPost': 'no Undo of an Announce', 'AnnounceUndoBoostPostComment': 'no Undo of an Announce',
-    # a magazine's answer to a Follow: Mbin subscribes at once (Service/MagazineManager.php:128), so it reads no Accept
-    # from a Group (I/FollowHandler.php:80), and a Reject from one fails handleReject(User $actor) (:88)
+    # A magazine's answer to a Follow. Mbin subscribes at once, so it reads no Accept from a Group, and a Reject from
+    # one fails its handler, which takes only a User.
     'AcceptFollowMagazine': 'is a Group, not a User', 'RejectFollowMagazine': 'is a Group, not a User',
 }
 
@@ -74,6 +76,7 @@ def create(**changes) -> dict:
 
 
 def people(url: str, path: str) -> str | None:
+    """Who the URLs of the hand-written activities are."""
     return {'https://piefed.example/u/alice': 'Person', 'https://piefed.example/c/books': 'Group',
             'https://piefed.example/actor': 'Application'}.get(url)
 
@@ -157,8 +160,9 @@ def test_an_activity(document, problem):
 
 
 def test_an_announced_activity_is_read_as_mbin_unwraps_it():
-    """AH:169-193: a Group's Announce is unwrapped; the activity it holds must pass on its own, and its id's origin
-    is its own actor's, not the Group's (AH:354-357)."""
+    """A Group's Announce is unwrapped. The activity it holds must pass on its own, and its id's origin is its own
+    actor's, not the Group's.
+    """
     announce = {'id': 'https://piefed.example/activities/announce/1', 'type': 'Announce',
                 'actor': 'https://piefed.example/c/books', 'object': create(content='')}
     assert any('no body' in problem for problem in mbin_inbox(announce, resolve=people))

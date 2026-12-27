@@ -42,9 +42,6 @@ def branding(**values) -> Branding:
     return Branding(**{**dict.fromkeys(Branding._fields, ''), **values})
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# What a branding shows
-
 @pytest.mark.parametrize('values, header, header_dark', [
     ({}, PIEFED_LOGO, PIEFED_LOGO),
     ({'logo': '/m/a_100.png', 'logo_152': '/m/a_152.png'}, '/m/a_152.png', '/m/a_152.png'),
@@ -83,9 +80,6 @@ def test_the_onion_drops_an_offsite_dark_logo():
     assert (safe.logo_dark, safe.logo_dark_152) == ('', '')
     assert safe.header_logo_dark == safe.header_logo
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What each domain inherits
 
 DARK = dict(logo_dark='/static/media/logo_Dark1_100.png', logo_dark_152='/static/media/logo_Dark1_152.png')
 
@@ -133,9 +127,6 @@ def test_a_domain_with_its_own_dark_logo_alone_shows_the_sites_logo_and_its_dark
     assert shown.header_logo_dark == '/static/media/logo_Own02.svg'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# What pages show
-
 def header_images(body: str) -> list[str]:
     brand = re.search(r'<a class="navbar-brand".*?</a>', body, re.S).group(0)
     return re.findall(r'<img [^>]*>', brand)
@@ -171,9 +162,6 @@ def test_the_css_shows_the_image_that_matches_the_mode():
     assert re.search(r'\[data-bs-theme=dark\] img\.logo_light \{\s*display: none;\s*\}', compiled)
     assert re.search(r'\[data-bs-theme=dark\] img\.logo_dark \{\s*display: inline;\s*\}', compiled)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The site profile's dark mode icon
 
 def site_save(admin, icon=None, icon_dark=None, **fields):
     client, token = admin
@@ -249,9 +237,6 @@ def test_a_refused_icon_takes_the_dark_icon_uploaded_with_it(admin_domain_brandi
     assert site_dark_logo() == ('', '')
     assert media_files(admin_domain_branding_media) == set()
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A domain's dark mode logo
 
 def test_a_domain_uploads_and_removes_its_dark_logo(admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
     shop = admin_domain_branding_domains['shop']
@@ -330,12 +315,9 @@ def test_the_branding_page_shows_the_dark_logo(admin_domain_branding_admin, admi
     assert f'<img src="{own_row(shop).logo_dark}" alt="The dark mode logo" height="50">' in body
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
-
 def test_the_migration_adds_and_drops_the_dark_logo_columns(db_session):
     migration = load_migration('*_dark_mode_logo.py')
-    later = DomainConfigMigrations()   # it folded these columns into domain_config
+    later = DomainConfigMigrations()  # this migration folded these columns into domain_config
     db.session.commit()
 
     def columns(table):

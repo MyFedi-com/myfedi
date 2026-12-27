@@ -1,6 +1,6 @@
-// Tests of the classic reaction picker in app/static/js/scripts.js (setupReactionDialog; spec
-// 2026-12-10-favourite-emoji): one delegated click handler sends any emoji, search results included, and the search box
-// fetches results as the member types, in place of the category grid. Run: npm run test:js.
+// Tests of the classic reaction picker in app/static/js/scripts.js (setupReactionDialog): one delegated click handler
+// sends any emoji, search results included, and the search box fetches results as the member types, in place of the
+// category grid. Run: npm run test:js.
 //
 // scripts.js is a classic script, so it runs in a vm context with a small fake document, as in scripts_compat.
 import { test } from 'node:test';
@@ -26,6 +26,10 @@ function fake(props = {}) {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+/**
+ * A page with a reaction button and the picker's dialog. `answers` maps a URL to the body fetched from it, `timers`
+ * holds the delayed functions, and shown() names the grids on show.
+ */
 function picker() {
     const requests = [];
     const timers = [];

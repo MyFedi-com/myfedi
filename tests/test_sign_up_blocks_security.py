@@ -1,9 +1,11 @@
-"""The security review of app.shared.sign_up_blocks (2026-11-30), each finding's test failing on the code before it:
+"""What a holder of 'manage blocklists' cannot do with sign-up blocks (app/shared/sign_up_blocks.py), and how far a
+block reaches:
 
-1. a block may not shut out an account the person could not act on (an admin, a role holder, the first account);
-2. an address is matched in one normal form, its domain in IDNA (punycode), on both sides;
-3. a block stops an account's live web session and its tokens, as a ban does;
-4. 'manage blocklists' removes only the IP blocks it made; an IP ban made by a user ban needs the ban permission."""
+- a block may not shut out an account they could not act on (an admin, a role holder, the first account);
+- an address is matched in one normal form, its domain in punycode, on both sides;
+- a block stops an account's live web session and its tokens, as a ban does;
+- they remove only the IP blocks a blocklist made; one made by a user ban needs the ban permission.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -30,6 +32,9 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A blocker whose role holds only 'manage blocklists', with an admin-scoped token, and an ordinary member with an
+    address and an IP.
+    """
     blockers = _role('Blockers', 'manage blocklists')
     set_setting(admin_scopes.SETTING, blockers.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -44,9 +49,8 @@ def world(app, api_baseline):
                            token=tokens.issue_token(registered, blocker, ADMIN_SCOPES)[0])
 
 
-# 1. Hierarchy ------------------------------------------------------------------------------------------------------
-
 def _boss(name, email, ip=None):
+    """An admin with this address and IP."""
     boss = make_admin(make_user(None, name, local=True))
     boss.email = email
     boss.ip_address = ip
@@ -102,8 +106,6 @@ def test_mastodon_answers_the_hierarchy_refusal(world):
     assert response.status_code == 422
 
 
-# 2. One normal form ------------------------------------------------------------------------------------------------
-
 def test_a_unicode_address_meets_its_punycode_block_and_the_reverse(world):
     sign_up_blocks.add_email_domain_block(world.blocker, 'xn--bcher-kva.example.test')
     assert sign_up_blocks.email_blocked('a@bücher.example.test')
@@ -130,8 +132,6 @@ def test_an_ip_is_matched_in_one_form(world, raw, ip):
         assert user_ip_banned()
 
 
-# 3. Live sessions and tokens ---------------------------------------------------------------------------------------
-
 def test_a_block_ends_a_live_session_and_live_tokens(world):
     access = tokens.issue_token(world.registered, world.member, 'read')[0]
     jwt = world.member.encode_jwt_token()
@@ -148,8 +148,6 @@ def test_a_block_ends_a_live_session_and_live_tokens(world):
                 authorise_api_user(auth)
 
 
-# 4. Whose IP ban it is ---------------------------------------------------------------------------------------------
-
 def test_a_ban_made_ip_ban_is_not_the_blocklists_to_remove(world):
     banned = IpBan(ip_address='192.0.2.70', notes='banned user used it')
     db.session.add(banned)
@@ -164,7 +162,7 @@ def test_a_ban_made_ip_ban_is_not_the_blocklists_to_remove(world):
     assert response.status_code == 403 and db.session.get(IpBan, banned.id) is not None
     made = sign_up_blocks.add_ip_block(world.blocker, '192.0.2.71')
     assert made.source == 'sign_up_block'
-    sign_up_blocks.remove_ip_block(world.blocker, made)   # its own it removes
+    sign_up_blocks.remove_ip_block(world.blocker, made)
 
 
 def test_the_ban_permission_removes_a_ban_made_ip_ban(world):
@@ -194,7 +192,7 @@ def test_the_web_page_refuses_removing_a_ban_made_ip_ban(world):
 
 
 def test_existing_ip_bans_are_the_bans(world):
-    """Every row before the column came from a ban (a user ban, or a banned account's new address)."""
+    """Every row older than the `source` column came from a ban, so the migration marks it as one."""
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import inspect, text

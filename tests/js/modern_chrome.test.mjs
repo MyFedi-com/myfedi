@@ -9,6 +9,7 @@ import {
 } from '../../app/static/js/modern_chrome.js';
 import { Document, h } from './fake_dom.mjs';
 
+/** A Storage holding `values`; `data` is what it now holds. */
 function storage(values = {}) {
     const data = { ...values };
     return {
@@ -23,6 +24,7 @@ const blocked = {
     setItem() { throw new Error('SecurityError'); },
 };
 
+/** An element with attributes, one listener per event, and a <span> for its text. */
 function element({ dataset = {}, text = '' } = {}) {
     const attributes = {};
     const listeners = {};
@@ -38,6 +40,7 @@ function element({ dataset = {}, text = '' } = {}) {
     };
 }
 
+/** A page with the scheme and rail buttons, unless left out, and one rail link per name (null: a link with no span). */
 function page({ scheme = true, rail = true, links = [] } = {}) {
     const root = element();
     const button = scheme ? element({ dataset: { choice: 'auto', auto: 'System', light: 'Light', dark: 'Dark' } }) : null;
@@ -166,6 +169,7 @@ test('a page without the rail button is left alone', () => {
     assert.equal(setupRail(page({ rail: false }).document, storage()), false);
 });
 
+/** A page with the site menu open; `inside` is a node within it. */
 function menuPage({ menu = true } = {}) {
     const listeners = {};
     const summary = { focused: false, focus() { this.focused = true; } };
@@ -248,6 +252,7 @@ test('before paint, blocked storage leaves the page as it is', () => {
 });
 
 
+/** A page of side cards, each [id, open]. */
 function sideCards(cards) {
     const document = new Document();
     for (const [id, open] of cards) {

@@ -1,45 +1,8 @@
-"""D1399: two unauthenticated ActivityPub endpoints, one of which authorised anything.
+"""Two unauthenticated ActivityPub endpoints: `/quote_boost_auth` and `/activitypub/externalInteraction`.
 
-`/quote_boost_auth` is the `result` URL of a FEP-044f `Accept`. `process_quote_boost`
-(app/activitypub/util.py:4095) decides whether to accept a `QuoteRequest` -- the quoted
-object must exist here and its author must be local -- and then sends an `Accept` whose
-`result` points at this endpoint. A peer dereferences that URL to CHECK the
-authorisation, which is the whole reason it exists.
-
-It checked nothing. Measured before the repair:
-
-    GET /quote_boost_auth?stamp=abc                ValueError: substring not found
-    GET /quote_boost_auth?stamp=                   ValueError: substring not found
-    GET /quote_boost_auth?stamp=no-semicolon-here  ValueError: substring not found
-    GET /quote_boost_auth                          404
-    GET /quote_boost_auth?stamp=https://evil.test/p/1;https://evil.test/p/2
-        200  {"type": "QuoteAuthorization",
-              "interactionTarget": "https://evil.test/p/1",
-              "interactingObject": "https://evil.test/p/2",
-              "attributedTo": "https://test.piefed.local"}
-    GET /quote_boost_auth?stamp=anything;anything
-        200  interactionTarget: "anything"
-
-Two defects in six lines. `stamp.index(';')` raised for any stamp without one, and the
-`is None` guard above it ruled out only an absent parameter -- so `?stamp=` was a 500
-as well (D1389's shape, a guard that rules out absent and nothing else). And the
-authorisation itself was unconditional: this instance told a peer it had authorised a
-quote of a post it does not host, for a caller who invented both halves of the stamp.
-The condition `process_quote_boost` had checked was neither carried in the stamp nor
-re-asked.
-
-THE RESIDUAL, recorded because it needs a table rather than a guard: nothing persists
-WHICH `QuoteRequest`s were accepted. So the endpoint can now confirm that the target is
-a local post whose author is local, and it still cannot tell "this author approved this
-quote" from "this post exists". A caller may name any local post beside any remote one.
-Closing that means storing the accepted requests in `process_quote_boost` and looking
-them up here -- a schema change, out of a coverage round's scope, and the guard added
-here is strictly the condition that was already decided and then thrown away.
-
-`/activitypub/externalInteraction` is the second endpoint, and the same family as the
-`else: abort(404)` that `feed_moderators_route` and `feed_followers` were given: both of
-its arms fell off the end of the view and returned None, which Flask answers with
-`TypeError: The view function ... did not return a valid response`.
+`/quote_boost_auth` is the `result` URL of a FEP-044f `Accept`, which a peer dereferences to check that a quote was
+authorised. Its stamp is `<quoted id>;<quoting id>`, and anyone can make one up. So it answers only for a quote that
+`process_quote_boost` accepted and recorded, of a public post or reply by a local author. Everything else is a 404.
 """
 import pytest
 from flask import g
@@ -55,15 +18,14 @@ pytestmark = pytest.mark.usefixtures('site')
 HOST = 'test.piefed.local'
 PEER = 'peer.test'
 
-# Stamps that never reach a lookup. '' and the no-separator values were the 500s; the
-# last two are a separator with nothing on one side of it.
+# Stamps that never reach a lookup: empty, without a separator, or with nothing on one side of it.
 UNUSABLE_STAMPS = ['abc', '', 'no-semicolon-here', 'https://test.piefed.local/post/1',
                    ';', ';https://peer.test/p/2', 'https://test.piefed.local/post/1;']
 
 
 @pytest.fixture
 def env(app, db_session):
-    """A local post and reply whose authors are local, plus a remote post."""
+    """A local post and reply whose authors are local, plus a post by a remote author."""
     from types import SimpleNamespace
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -75,13 +37,8 @@ def env(app, db_session):
     author = make_user(local, 'author', local=True)
     community = make_community('general')
     db.session.commit()
-    # A LOCAL post still carries an `ap_id`, and it is this instance's own url:
-    # `Post.generate_ap_id` (app/models.py:3356) sets
-    # `<SERVER_URL>/c/<community>@<domain>/p/<id>/<slug>` for every post this
-    # instance creates, and `get_by_ap_id` matches that column and nothing else. A
-    # fixture leaving it None is a row the product cannot produce (fact 781) -- and
-    # one that makes `get_by_ap_id` answer None for every local post, so the control
-    # rows below would have failed while looking like the guard refusing them.
+    # A local post carries this instance's own url as its `ap_id`, as `Post.generate_ap_id` sets it. Without one
+    # `get_by_ap_id` would not find it, and the tests that expect an approval would fail for the wrong reason.
     post = make_post(community, author,
                      f'https://{HOST}/c/general@{HOST}/p/1/a-local-post',
                      title='A LOCAL POST')
@@ -102,7 +59,7 @@ def _auth(env, stamp):
 
 
 def _approve(quoted, quoting_uri):
-    """The row process_quote_boost writes when it Accepts a QuoteRequest (R205)."""
+    """The row process_quote_boost writes when it accepts a QuoteRequest."""
     if isinstance(quoted, Post):
         db.session.add(QuoteAuthorization(post_id=quoted.id, quoting_uri=quoting_uri))
     else:
@@ -123,62 +80,36 @@ def _accept_a_quote_request(env, quoted_ap_id, quoting_uri):
     return send
 
 
-# --------------------------------------------------------------------------
-# The stamp's shape
-# --------------------------------------------------------------------------
-
-
 class TestTheStamp:
+    """The stamp's shape: both halves must be there."""
     def test_an_absent_stamp_is_a_404(self, env):
-        """The one case the original guard did cover."""
         assert env.client.get('/quote_boost_auth').status_code == 404
 
     @pytest.mark.parametrize('stamp', UNUSABLE_STAMPS)
     def test_a_stamp_that_does_not_split_is_a_404(self, env, stamp):
-        """`stamp.index(';')` was `ValueError: substring not found` for every one of
-        these, and `?stamp=` reached it because `is None` is not `not stamp`."""
         assert _auth(env, stamp).status_code == 404
 
     def test_the_absent_and_empty_stamps_are_refused_the_same_way(self, env):
-        """THE ROUND'S RESIDUAL, and an EQUIVALENT MUTANT rather than a gap.
-
-        `if not stamp:` guards `stamp.partition(';')` against an absent parameter,
-        where `None.partition` is an AttributeError. Mutating it to `if stamp is None:`
-        survives every test, and no test can kill it: the only input the two spellings
-        disagree about is `''`, and `''` passes the mutated guard, partitions to
-        `('', '', '')` and is refused by the both-halves check on the next line -- the
-        same 404, for the same caller, with no observable difference.
-
-        So the two programs are the same program. `not stamp` is kept because it says
-        what it means at the point a reader looks for it, and this row records why its
-        mutant is expected to live rather than leaving a survivor unexplained.
-        """
         assert env.client.get('/quote_boost_auth').status_code == 404
         assert _auth(env, '').status_code == 404
 
     def test_a_real_target_with_no_quoting_object_is_refused(self, env):
-        """The row that separates the two-halves guard from the lookup below it.
-
-        Every other unusable stamp is refused by the lookup anyway -- the left half
-        names no local post -- so a mutant deleting `if not local_post_id or not
-        remote_post_id` survived all of them. This one names a REAL local post and
-        leaves the quoting object empty, which the lookup would happily authorise: a
-        QuoteAuthorization whose `interactingObject` is ''.
+        """The other unusable stamps are refused by the lookup anyway, because their left half names no local post.
+        This one names a real one, so only the check for both halves refuses it.
         """
         response = _auth(env, f'{env.post.profile_id()};')
 
         assert response.status_code == 404
 
     def test_a_quoting_object_with_no_target_is_refused(self, env):
-        """The mirror, for the other operand of the same guard."""
         response = _auth(env, f';https://{PEER}/p/2')
 
         assert response.status_code == 404
 
     def test_the_separator_is_the_first_one(self, env):
-        """`partition`, so a remote url containing its own `;` keeps it rather than
-        being cut at the last separator. The target is what this instance vouches
-        for, so it is the half that must not shift."""
+        """A quoting url may hold its own `;`, so the split is at the first one. The quoted id is what this instance
+        vouches for and must not shift.
+        """
         remote = f'https://{PEER}/p/9;extra'
         _approve(env.post, remote)
 
@@ -190,15 +121,11 @@ class TestTheStamp:
         assert body['interactingObject'] == remote
 
 
-# --------------------------------------------------------------------------
-# What the endpoint will and will not vouch for
-# --------------------------------------------------------------------------
-
-
 class TestWhatItAuthorises:
+    """Which quoted objects the endpoint vouches for. The first three refusals have no quote recorded, so the check for
+    a recorded one would refuse them too.
+    """
     def test_a_post_this_instance_does_not_host_is_refused(self, env):
-        """The defect. This answered 200 with a `QuoteAuthorization` attributed to
-        this server, naming a post on another one."""
         response = _auth(env, f'https://evil.test/p/1;https://{PEER}/p/2')
 
         assert response.status_code == 404
@@ -209,17 +136,15 @@ class TestWhatItAuthorises:
         assert response.status_code == 404
 
     def test_a_local_post_by_a_remote_author_is_refused(self, env):
-        """`process_quote_boost` requires `post.author.is_local()` before it ever
-        issues one of these URLs, so the endpoint requires it too. A post in a local
-        community written by a remote account is the case that separates "we host the
-        row" from "our user wrote it"."""
+        """The post is in a local community but its author is remote. `process_quote_boost` never accepts a quote of
+        such a post, so the endpoint must not vouch for one.
+        """
         response = _auth(env, f'{env.remote_post.profile_id()};https://{PEER}/p/2')
 
         assert response.status_code == 404
 
     def test_a_local_post_by_a_local_author_is_authorised(self, env):
-        """The control. A repair that refused everything would pass every row above
-        and break the feature."""
+        """The control: a check that refused everything would pass every refusal above."""
         _approve(env.post, f'https://{PEER}/p/2')
         response = _auth(env, f'{env.post.profile_id()};https://{PEER}/p/2')
 
@@ -230,9 +155,6 @@ class TestWhatItAuthorises:
         assert body['interactingObject'] == f'https://{PEER}/p/2'
 
     def test_a_local_reply_is_authorised_too(self, env):
-        """`process_quote_boost` falls back to `PostReply.get_by_ap_id`, so this does
-        as well -- a quote of a comment is authorised the same way as a quote of a
-        post."""
         _approve(env.reply, f'https://{PEER}/p/2')
         response = _auth(env, f'{env.reply.profile_id()};https://{PEER}/p/2')
 
@@ -241,8 +163,9 @@ class TestWhatItAuthorises:
 
     @pytest.mark.parametrize('which', ['post', 'reply'])
     def test_a_followers_only_object_is_not_vouched_for_even_if_recorded(self, env, which):
-        """Amendment B (S7.4): its canQuote names only the author, so a QuoteAuthorization row written before the
-        guard in process_quote_boost does not make this answer for it."""
+        """A followers-only object's canQuote names only its author, so even a recorded QuoteAuthorization must not be
+        honoured.
+        """
         quoted = getattr(env, which)
         _approve(quoted, f'https://{PEER}/p/2')
         quoted.visibility = 'followers'
@@ -256,9 +179,7 @@ class TestWhatItAuthorises:
         assert response.headers['Content-Type'] == 'application/activity+json'
 
     def test_the_id_echoes_the_stamp_it_was_asked_about(self, env):
-        """The `id` is this same URL, percent-encoded, so a consumer can tell two
-        authorisations apart. It is built from the two halves rather than from the raw
-        query string."""
+        """The `id` is this same URL, percent-encoded, so a consumer can tell two authorisations apart."""
         _approve(env.post, f'https://{PEER}/p/2')
         response = _auth(env, f'{env.post.profile_id()};https://{PEER}/p/2')
 
@@ -269,9 +190,7 @@ class TestWhatItAuthorises:
 
 
 class TestOnlyARecordedApprovalIsAuthorised:
-    """R205, owner ruling: the residual above is closed. process_quote_boost records each
-    QuoteRequest it Accepts -- the quoted post or reply, the quoting object's URI and when
-    -- and the endpoint answers only for a recorded one, 404 otherwise."""
+    """process_quote_boost records each QuoteRequest it accepts, and the endpoint answers only for a recorded one."""
 
     def test_accepting_a_quote_request_records_the_approval(self, env):
         _accept_a_quote_request(env, env.post.ap_id, f'https://{PEER}/p/2')
@@ -303,8 +222,8 @@ class TestOnlyARecordedApprovalIsAuthorised:
         assert _auth(env, f'{env.post.profile_id()};https://{PEER}/p/2').status_code == 200
 
     def test_a_quote_nobody_approved_is_a_404(self, env):
-        """The residual: a real local post by a local author, named beside a quoting
-        object this instance never accepted a request from."""
+        """A real local post by a local author, beside a quoting object this instance never accepted a request from.
+        """
         assert _auth(env, f'{env.post.profile_id()};https://{PEER}/p/2').status_code == 404
 
     def test_an_approval_for_another_quoting_object_does_not_carry_over(self, env):
@@ -319,11 +238,8 @@ class TestOnlyARecordedApprovalIsAuthorised:
 
 
 def test_the_endpoint_asks_the_same_question_process_quote_boost_asks():
-    """The pair, over the source. `process_quote_boost` decides whether to issue one of
-    these URLs and the endpoint decides whether to honour one, and the two must ask the
-    same thing -- a Post or PostReply by ap_id, then `author.is_local()`. This is the
-    producer/consumer rule of D1398 and round 203 applied to a decision rather than a
-    field.
+    """`process_quote_boost` decides whether to issue one of these URLs and the endpoint whether to honour it, so both
+    must look up a Post or PostReply by ap_id and require a local author. This checks their source for both calls.
     """
     import ast
     import inspect
@@ -332,6 +248,7 @@ def test_the_endpoint_asks_the_same_question_process_quote_boost_asks():
     import app.activitypub.util as util
 
     def reads(function_source):
+        """The attribute names used in a function's source."""
         tree = ast.parse(function_source.lstrip())
         names = set()
         for node in ast.walk(tree):
@@ -347,15 +264,9 @@ def test_the_endpoint_asks_the_same_question_process_quote_boost_asks():
         assert required in producer, required
 
 
-# --------------------------------------------------------------------------
-# /activitypub/externalInteraction
-# --------------------------------------------------------------------------
-
-
 class TestTheExternalInteractionHandOff:
+    """The page another server sends a visitor to, to join the community named by `uri`."""
     def test_a_missing_uri_is_a_404_not_a_crash(self, env):
-        """Fell off the end of the view and returned None:
-        `TypeError: The view function ... did not return a valid response`."""
         assert env.client.get('/activitypub/externalInteraction').status_code == 404
 
     @pytest.mark.parametrize('uri', ['', '   '])
@@ -366,9 +277,9 @@ class TestTheExternalInteractionHandOff:
         assert response.status_code == 404
 
     def test_a_uri_naming_no_community_is_a_404(self, env):
-        """The second arm, and the second None. `find_actor_or_create_cached` is
-        patched because the question here is what the route does with the answer, not
-        how it fetches one -- an unpatched call would try the network."""
+        """`find_actor_or_create_cached` is patched because it would try the network; the question is what the route
+        does with its answer.
+        """
         with patch('app.activitypub.routes.find_actor_or_create_cached',
                    return_value=None):
             response = env.client.get('/activitypub/externalInteraction',
@@ -377,9 +288,9 @@ class TestTheExternalInteractionHandOff:
         assert response.status_code == 404
 
     def test_a_uri_naming_something_that_is_not_a_community_is_a_404(self, env):
-        """`community_only=True` is passed, and the return is still checked: the
-        redirect below builds a `/community/<link>/subscribe` url, so anything that is
-        not a Community would send the caller to a page about the wrong thing."""
+        """The redirect builds a community url, so the route checks the type of what it was given although it asks
+        with `community_only=True`.
+        """
         with patch('app.activitypub.routes.find_actor_or_create_cached',
                    return_value=env.author):
             response = env.client.get('/activitypub/externalInteraction',
@@ -388,7 +299,6 @@ class TestTheExternalInteractionHandOff:
         assert response.status_code == 404
 
     def test_a_community_is_redirected_to_its_subscribe_page(self, env):
-        """The control."""
         with patch('app.activitypub.routes.find_actor_or_create_cached',
                    return_value=env.community) as lookup:
             response = env.client.get(
@@ -396,7 +306,6 @@ class TestTheExternalInteractionHandOff:
                 query_string={'uri': f'https://{HOST}/c/general'})
 
         assert response.status_code == 302
-        # The community page, where Join is a CSRF-checked form: subscribe is
-        # POST-only since D994's sibling fix, so a hand-off cannot join by GET.
+        # The community page, where Join is a CSRF-checked form: a hand-off cannot join by GET.
         assert response.headers['Location'] == f'/c/{env.community.link()}'
         assert lookup.call_args.kwargs == {'community_only': True}

@@ -1,5 +1,6 @@
-"""The C2S community reads, stage 6 (spec docs/superpowers/specs/2026-12-20-c2s-communities-read-design.md §5): the
-owner lists the communities they joined, browses the ones this server knows, and reads a community's posts."""
+"""The C2S community reads: the owner of a token lists the communities they joined, browses the ones this server knows,
+and reads a community's posts.
+"""
 from itertools import count
 
 import pytest
@@ -20,6 +21,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, and tokens for `me` with one scope each: `follows` for the lists, `statuses` for the posts."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'groupsme', local=True, with_keys=True)
     other = make_user(None, 'groupsother', local=True, with_keys=True)
@@ -64,6 +66,7 @@ def _path(world, suffix) -> str:
 
 
 def _all(world, suffix, token, query='?page=true') -> list[dict]:
+    """Every item of a collection, following `next` from page to page."""
     seen = []
     while True:
         response = _get(world, _path(world, suffix) + query, token)
@@ -76,11 +79,12 @@ def _all(world, suffix, token, query='?page=true') -> list[dict]:
 
 
 def _names(items) -> list[str]:
-    """This file's communities among `items` (the baseline fixture makes its own), in order."""
+    """This file's communities among `items`, in order. The baseline fixture makes some of its own."""
     return [item['preferredUsername'] for item in items if item['preferredUsername'].startswith('gr')]
 
 
 def _uncache(user):
+    """Forget what is memoised about whom and what the user blocks."""
     for helper in (communities_banned_from, blocked_communities, blocked_or_banned_instances):
         cache.delete_memoized(helper, user.id)
 
@@ -91,9 +95,6 @@ def _post(community, author, **columns):
         setattr(post, column, value)
     db.session.commit()
     return post
-
-
-# ------------------------------------------------------------------------------------------------------- K1 and K2
 
 
 def test_the_person_names_both_reads_lists_them_in_streams_and_defines_the_terms(world):
@@ -126,9 +127,6 @@ def test_a_community_item_names_it_as_everywhere_with_its_posts_and_joined(world
     assert items['grdressed']['summary'] == '<p>About</p>'
     assert items['grdressed']['icon']['type'] == 'Image'
     assert items['grdressed']['icon']['url'].startswith('http') and items['grdressed']['icon']['url'].endswith('gr.png')
-
-
-# ------------------------------------------------------------------------------------------------------------- K3
 
 
 def test_the_joined_list_is_by_title_case_ignored_and_pages_by_a_cursor(world, monkeypatch):
@@ -166,9 +164,6 @@ def test_a_cursor_that_does_not_name_a_joined_community_is_the_first_page(world)
         assert _names(page['orderedItems']) == ['grone'] and page['id'].endswith('?page=true')
 
 
-# ------------------------------------------------------------------------------------------------------------- K4
-
-
 def test_the_directory_is_most_members_first_marks_joined_and_pages(world, monkeypatch):
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 2)
     small = _community('grsmall', members=1)
@@ -184,6 +179,9 @@ def test_the_directory_is_most_members_first_marks_joined_and_pages(world, monke
 
 
 def test_the_directory_keeps_the_alpha_apis_gates(world):
+    """The directory must hide what the alpha API hides: private, banned and blocked communities, and those the owner's
+    content settings hide.
+    """
     other_instance = Instance(domain='blocked.example', software='lemmy')
     db.session.add(other_instance)
     db.session.commit()
@@ -201,7 +199,7 @@ def test_the_directory_keeps_the_alpha_apis_gates(world):
     _community('grnsfw', nsfw=True)
     _community('grnsfl', nsfl=True)
     _community('grgenai', ai_generated=True)
-    world['me'].hide_nsfw, world['me'].hide_nsfl, world['me'].hide_gen_ai = 0, 0, 0   # Show (new accounts hide)
+    world['me'].hide_nsfw, world['me'].hide_nsfl, world['me'].hide_gen_ai = 0, 0, 0  # 0 is Show; new accounts hide
     db.session.commit()
     _uncache(world['me'])
     assert sorted(_names(_all(world, 'communities/all', world['follows']))) == \
@@ -209,7 +207,7 @@ def test_the_directory_keeps_the_alpha_apis_gates(world):
     world['me'].hide_nsfw, world['me'].hide_nsfl, world['me'].hide_gen_ai = 1, 1, 1
     db.session.commit()
     assert sorted(_names(_all(world, 'communities/all', world['follows']))) == ['grmemberprivate', 'grshown']
-    world['me'].hide_nsfw, world['me'].hide_nsfl, world['me'].hide_gen_ai = 2, 3, 2   # blur and the like still show
+    world['me'].hide_nsfw, world['me'].hide_nsfl, world['me'].hide_gen_ai = 2, 3, 2  # blurring still lists them
     db.session.commit()
     assert sorted(_names(_all(world, 'communities/all', world['follows']))) == \
         ['grgenai', 'grmemberprivate', 'grnsfl', 'grnsfw', 'grshown']
@@ -230,12 +228,9 @@ def test_the_directory_searches_name_title_and_id_and_keeps_q_in_its_links(world
     assert collection['id'].endswith('/communities/all?q=cooking')
     assert collection['first'].endswith('/communities/all?page=true&q=cooking')
     assert _names(_all(world, 'communities/all', world['follows'], '?page=true&q=0%25%20r')) == ['grliteral']
-    assert _names(_all(world, 'communities/all', world['follows'], '?page=true&q=grl_teral')) == []   # _ is literal
+    assert _names(_all(world, 'communities/all', world['follows'], '?page=true&q=grl_teral')) == []  # _ is literal
     _community('grlong', title='w' * 100)
-    assert _names(_all(world, 'communities/all', world['follows'], '?page=true&q=' + 'w' * 150)) == ['grlong']   # cut
-
-
-# ------------------------------------------------------------------------------------------------------------- K5
+    assert _names(_all(world, 'communities/all', world['follows'], '?page=true&q=' + 'w' * 150)) == ['grlong']  # cut
 
 
 def test_a_communitys_posts_newest_first_joined_or_not_without_comments(world, monkeypatch):
@@ -253,9 +248,9 @@ def test_a_communitys_posts_newest_first_joined_or_not_without_comments(world, m
     items = _all(world, suffix, world['statuses'])
     assert [item['object']['id'] for item in items] == [post.ap_id for post in reversed(posts)]
     expected = create_activity_of(posts[2])
-    expected['object']['comments'] = f"{_base(world)}/posts/{posts[2].id}/comments"   # stage 7's C1
-    expected['object']['attributedTo'] = reader_media.person_inline(posts[2].author, 'https://test.piefed.local')   # media M3
-    expected['object'].update(c2s.reader_state(posts[2], world['me']))   # stage 22's V1, B3, S1
+    expected['object']['comments'] = f"{_base(world)}/posts/{posts[2].id}/comments"
+    expected['object']['attributedTo'] = reader_media.person_inline(posts[2].author, 'https://test.piefed.local')
+    expected['object'].update(c2s.reader_state(posts[2], world['me']))
     assert items[0] == expected
 
 
@@ -263,9 +258,6 @@ def test_a_community_they_may_not_see_or_that_does_not_exist_is_404(world):
     hidden = _community('grhiddenposts', private=True)
     for community_id in (hidden.id, 99999999, 2 ** 40):
         assert _get(world, _path(world, f'communities/{community_id}?page=true'), world['statuses']).status_code == 404
-
-
-# ------------------------------------------------------------------------------------------------------------- K6
 
 
 @pytest.mark.parametrize('suffix, scope', [('communities', 'read:follows'), ('communities/all', 'read:follows'),
@@ -306,6 +298,7 @@ def test_secure_mode_lets_the_owner_read_and_refuses_anyone_else_as_unsigned(wor
 
 
 def test_secure_modes_minimal_person_document_names_both(world):
+    """An app that reads only the minimal document must still find the lists."""
     assert 'communities' in MINIMAL_ACTOR_FIELDS and 'communityDirectory' in MINIMAL_ACTOR_FIELDS
     db.session.get(Site, 1).require_signed_fetch = True
     db.session.commit()

@@ -1,4 +1,6 @@
-"""S2.2: a verified signature whose keyId names another host is accepted only via an LD signature or a relay."""
+"""A verified signature whose keyId names another host than the actor's is accepted only via an LD signature or a
+relay.
+"""
 import json
 import logging
 
@@ -19,6 +21,7 @@ pytestmark = pytest.mark.usefixtures('redis_double')
 
 @pytest.fixture
 def dispatched(app, monkeypatch):
+    """The calls that reach process_inbox_request, which is replaced; ActivityPub logging is on."""
     monkeypatch.setitem(app.config, 'DEBUG', True)
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     calls = []
@@ -50,7 +53,7 @@ def test_a_key_id_on_another_host_is_refused_and_logged(app, signing_peer, dispa
                                     'https://peer.example:443/users/alice#main-key',
                                     'https://peer.example/users/alice/main-key'])
 def test_case_port_and_path_differences_are_the_same_host(app, signing_peer, dispatched, key_id):
-    """Review Focus 3 (case, default port) and Review Focus 1 (GoToSocial path keyId)."""
+    """Case, a default port, and GoToSocial's path keyId."""
     response = _post(app, inbox_activity(signing_peer), signing_peer.private_key, key_id)
     assert response.status_code == 200 and len(dispatched) == 1
 
@@ -59,9 +62,9 @@ def test_case_port_and_path_differences_are_the_same_host(app, signing_peer, dis
                                     'http://peer.example:443/users/alice#main-key',
                                     'https://peer.example:80/users/alice#main-key'])
 def test_a_key_id_on_another_port_of_the_host_is_another_origin(app, signing_peer, dispatched, key_id):
-    """RFC 6454: a non-default port is another origin, another server (audit L6). The comparison read host_of,
-    which drops any port, so a keyId on peer.example:8443 passed as peer.example. A port is default only for its
-    scheme: :443 over http is not https's."""
+    """RFC 6454: a non-default port is another origin, so another server. A port is default only for its scheme: :443
+    over http is not https's.
+    """
     response = _post(app, inbox_activity(signing_peer), signing_peer.private_key, key_id)
     assert response.status_code == 400 and dispatched == []
     assert ActivityPubLog.query.one().exception_message == 'Signature keyId host does not match actor'

@@ -1,5 +1,5 @@
-"""Mastodon's timelines, a status and its thread (plan W1.2; rulings M2-M5). Paging is by max_id, since_id and min_id
-with a Link header, which every app follows (plan W1.0 inventory)."""
+"""Mastodon's timelines, a status and its thread. Paging is by max_id, since_id and min_id with a Link header.
+"""
 import re
 from datetime import datetime, timedelta
 from itertools import count
@@ -134,8 +134,7 @@ def test_only_media_local_and_remote(world):
 
 
 def test_a_tag_timeline_has_a_microblog_post_carrying_it(world):
-    """A microblog post's hashtag (#tag in a member's short post) leads its tag's timeline: Mastodon apps open a tag
-    from such a post, and the home timeline already shows it."""
+    """Mastodon apps open a tag from a member's short post, and the home timeline shows such a post already."""
     microblogs = make_community('tlmicro', kind=COMMUNITY_KIND_MICROBLOGS)
     microblogs.show_all = False   # a microblogs community is not in the All listing
     tagged = _post(world, author=world['friend'], minutes=1, community=microblogs)
@@ -153,8 +152,7 @@ def test_a_tag_timeline_is_the_posts_carrying_it(world):
 
 
 def test_a_tag_timeline_takes_local_and_remote_as_the_public_one_does(world):
-    """Mastodon's tag timeline takes `local` and `remote` (apps' "this server only" switch on a hashtag, and the
-    hashtag:local stream asks the same): they narrow it as they narrow the public timeline. Both were ignored."""
+    """Apps have a "this server only" switch on a hashtag, and the hashtag:local stream asks the same."""
     elsewhere = make_instance('tlremote.example')
     visitor = make_user(elsewhere, 'tlvisitor')
     abroad = make_community('tlabroad', host='tlremote.example')
@@ -174,7 +172,7 @@ def test_a_tag_timeline_takes_local_and_remote_as_the_public_one_does(world):
 
 
 def test_home_is_the_people_followed_and_oneself_posts_and_comments(world):
-    """M2: people only; a community joined is a list."""
+    """People only: a community joined is a list instead."""
     theirs = _post(world, author=world['friend'], minutes=1)
     mine = _post(world, author=world['me'], minutes=2)
     _post(world, author=world['stranger'], minutes=3)
@@ -257,16 +255,16 @@ def test_an_accounts_statuses_are_its_posts_and_comments(world):
 
 
 def test_pixelfeds_profile_grid_gets_only_photos_and_videos(world):
-    """Pixelfed's app asks an account's statuses with `_pe=1` and shows those whose pf_type is a photo, an album or a
-    video, dropping the rest after the page arrives. Pixelfed itself has no text statuses to drop; a PieFed member
-    with a page of text posts and comments would show an empty grid, so `_pe=1` asks for media alone."""
+    """Pixelfed's app asks with `_pe=1` and drops anything but photos, albums and videos after the page arrives. Without
+    the narrowing, a member with a page of text posts would show an empty grid.
+    """
     picture = make_file(source_url='https://cdn.example/grid.png')
     image = _post(world, author=world['friend'], minutes=1, type=POST_TYPE_IMAGE, image_id=picture.id)
     texts = [_post(world, author=world['friend'], minutes=2 + n) for n in range(3)]
     _reply(world, texts[0], world['friend'], minutes=9)
     path = f"/api/v1/accounts/{world['friend'].id}/statuses"
     assert _ids(_get(world, path, _pe='1', limit='2')) == _sid(image)
-    assert len(_ids(_get(world, path, limit='2'))) == 2   # without it, a Mastodon app gets every kind
+    assert len(_ids(_get(world, path, limit='2'))) == 2   # without it, every kind
 
 
 def test_a_status_by_its_id(world):
@@ -329,7 +327,7 @@ def test_a_comments_context_is_its_chain_up_and_its_replies_down(world):
     top = _reply(world, post, world['friend'], minutes=1)
     middle = _reply(world, post, world['stranger'], minutes=2, parent=top)
     below = _reply(world, post, world['friend'], minutes=3, parent=middle)
-    _reply(world, post, world['friend'], minutes=4)   # another branch
+    _reply(world, post, world['friend'], minutes=4)
     context = _get(world, f'/api/v1/statuses/{ids.status_id(middle)}/context').get_json()
     assert [status['id'] for status in context['ancestors']] == _sid(post, top)
     assert [status['id'] for status in context['descendants']] == _sid(below)
@@ -359,8 +357,9 @@ def test_on_a_private_instance_timelines_need_a_persons_token(app, private):
 
 
 def test_the_paging_links_and_the_licence_share_one_link_header(world, monkeypatch):
-    """OkHttp's header('Link') answers only the last Link header (Mastodon Android, plan W1.0): the RSL licence link
-    added after the view joins the timeline's, so the next page is never lost behind it."""
+    """OkHttp's header('Link'), which Mastodon for Android uses, answers only the last Link header. The RSL licence link
+    therefore joins the timeline's, or the next page would be lost behind it.
+    """
     monkeypatch.setitem(world['client'].application.config, 'ALLOW_AI_CRAWLERS', False)
     _post(world)
     response = _get(world, '/api/v1/timelines/public')
@@ -370,8 +369,9 @@ def test_the_paging_links_and_the_licence_share_one_link_header(world, monkeypat
 
 
 def test_a_bound_naming_a_status_the_viewer_may_not_read_tells_nothing_of_it(world):
-    """Its id's own second is the bound, as for a deleted status: the page is the same whether or not the hidden
-    status exists, so paging cannot probe for it or for when it was posted."""
+    """The bound is the id's own second, as for a deleted status. The page is the same whether or not the hidden status
+    exists, so paging cannot probe for it.
+    """
     before, hidden, after = (_post(world, minutes=minute) for minute in range(3))
     hidden.posted_at = START + timedelta(minutes=1, seconds=0.75)
     hidden.visibility = VISIBILITY_FOLLOWERS
@@ -381,11 +381,6 @@ def test_a_bound_naming_a_status_the_viewer_may_not_read_tells_nothing_of_it(wor
     db.session.delete(hidden)
     db.session.commit()
     assert _ids(_get(world, '/api/v1/timelines/public', max_id=raw), (before, after)) == shown == _sid(before)
-
-
-# --------------------------------------------------------------------------
-# The microblog feed setting (app.microblog_feed, spec 2026-11-21-microblog-feed-setting)
-# --------------------------------------------------------------------------
 
 
 def _feed_rows(world, author):
@@ -439,7 +434,7 @@ def test_followers_only_content_is_not_narrowed_by_the_setting(world):
 
 
 def test_a_remote_person_has_no_setting_and_shows_all(world):
-    """A remote account's posts and comments, however they reached us, are all shown: the setting is ours to keep."""
+    """The setting is only for local people."""
     remote = make_user(make_instance('remote.example'), 'tlremote')
     remote.microblog_feed = 'microblog'   # the column default, which a remote row also carries
     make_follow(world['me'], remote)

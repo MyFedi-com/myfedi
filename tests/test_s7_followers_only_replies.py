@@ -1,6 +1,7 @@
-"""Amendment B, S7.3: a local reply under a followers-only post (or reply) is followers-only too, as Mastodon does.
-It goes to the replier's accepted followers and the parent's author, never to Public, never Announced. Its Delete
-follows it."""
+"""A local reply under a followers-only post or reply is followers-only too, as on Mastodon. It goes to the replier's
+accepted followers, the parent's author and the people it mentions, never to Public, and is never Announced. Its Delete
+follows it.
+"""
 import copy
 import json
 from types import SimpleNamespace
@@ -21,6 +22,8 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 class Sent(list):
+    """Stands in for `send_post_request`, recording each delivery's inbox, body and key id."""
+
     def __call__(self, inbox, body, private_key, key_id, *args, **kwargs):
         self.append(SimpleNamespace(inbox=inbox, body=copy.deepcopy(body), key_id=key_id))
 
@@ -73,11 +76,6 @@ def _reply(w, body='agreed @carol@peer4.example and @carl@peer4.example', visibi
     return reply
 
 
-# --------------------------------------------------------------------------
-# new_reply: inheritance on the local path
-# --------------------------------------------------------------------------
-
-
 def test_a_local_reply_under_a_followers_only_post_is_followers_only(db_session):
     w = _world()
     reply = new_reply(w.replier, w.post, None, 'hi', '<p>hi</p>', True, None, False, False)
@@ -104,11 +102,6 @@ def test_a_local_reply_under_a_public_reply_stays_public(db_session):
     assert reply.visibility == VISIBILITY_PUBLIC
 
 
-# --------------------------------------------------------------------------
-# send_reply
-# --------------------------------------------------------------------------
-
-
 def test_a_followers_only_reply_goes_to_follower_and_mention_hosts_once_each(db_session, sent):
     """carol and carl share peer4: one delivery, not two."""
     w = _world()
@@ -117,7 +110,7 @@ def test_a_followers_only_reply_goes_to_follower_and_mention_hosts_once_each(db_
 
 
 def test_its_addressing_has_no_public_and_names_the_parent_author(db_session, sent):
-    """R-FOCC: cc is the parent author and the mentions, never the follower list."""
+    """cc is the parent author and the mentions, never the follower list."""
     w = _world()
     send_reply(_reply(w).id, None, session=db.session)
     assert sent
@@ -213,15 +206,9 @@ def test_a_reply_to_a_remote_authors_followers_only_reply_reaches_that_author(db
 
 
 def test_a_public_reply_is_still_announced(db_session, sent):
-    """Control: the open path is unchanged."""
     w = _world(post_visibility=VISIBILITY_PUBLIC)
     send_reply(_reply(w, body='open', visibility=VISIBILITY_PUBLIC).id, None, session=db.session)
     assert any(s.body['type'] == 'Announce' and s.inbox == 'https://peer3.example/inbox' for s in sent)
-
-
-# --------------------------------------------------------------------------
-# followers_only_reply_instances and the Delete
-# --------------------------------------------------------------------------
 
 
 def test_followers_only_reply_instances_adds_a_remote_parent_author(db_session):
@@ -268,8 +255,8 @@ def test_deleting_a_followers_only_reply_reaches_its_audience(db_session, sent, 
 
 @pytest.mark.parametrize('task', [deletes.delete_reply, deletes.restore_reply], ids=['delete', 'restore'])
 def test_a_moderator_removal_of_a_followers_only_reply_is_the_repliers(db_session, sent, task):
-    """R-FODELETE: sent as the replier, to the replier's audience and mentions, reason kept local; the moderator's
-    own follower host (peer7) never saw the reply."""
+    """Sent as the replier, to the replier's audience and mentions, reason kept local; the moderator's own follower host
+    (peer7) never saw the reply."""
     w = _world()
     mod = make_user(w.replier.instance, 'mod', local=True)
     make_follow(mod, make_user(_peer('peer7.example'), 'modfan'), is_inward=True)
@@ -285,7 +272,7 @@ def test_a_moderator_removal_of_a_followers_only_reply_is_the_repliers(db_sessio
 
 
 def test_deleting_a_remote_authors_followers_only_reply_sends_nothing(db_session, sent):
-    """We cannot reach a remote author's followers; the local community's fan-out stays skipped (E9)."""
+    """We cannot reach a remote author's followers, and the local community's fan-out stays skipped."""
     w = _world(remote_parent_author=True)
     reply = make_post_reply(w.post, w.author, 'theirs')
     reply.visibility = VISIBILITY_FOLLOWERS
@@ -321,7 +308,7 @@ def test_a_moderator_removal_of_a_followers_only_reply_in_a_remote_community_is_
 
 def test_deleting_a_remote_authors_followers_only_reply_in_a_remote_community_keeps_the_ordinary_path(db_session,
                                                                                                     sent):
-    """R-a: a remote author's reply in a remote community has that community as its home."""
+    """A remote author's reply in a remote community has that community as its home."""
     w = _world(remote_parent_author=True)
     reply = make_post_reply(w.post, w.author, 'theirs')
     reply.visibility = VISIBILITY_FOLLOWERS

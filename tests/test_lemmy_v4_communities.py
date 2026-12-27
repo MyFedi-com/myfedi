@@ -1,7 +1,7 @@
-"""Communities in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §7, §9 V3): each endpoint over v3's code,
-alpha's handlers or the community report page's shared function, with their permission checks; Lemmy's visibility and
-vote settings taken where PieFed has the same and refused where not; tags are PieFed's flair; every answer
-lemmy-js-client 1.0's type."""
+"""Communities in Lemmy 1.0's API: reading, making, editing, listing, moderating and reporting them, each with the
+permission check of the code it shares. Lemmy's visibility and vote settings are taken where PieFed has the same and
+refused where it does not, and Lemmy's tags are PieFed's flair. Answers are in lemmy-js-client 1.0's types.
+"""
 from datetime import timedelta
 
 from unittest.mock import patch
@@ -19,9 +19,10 @@ from tests.lemmy_v4_client import bearer, call, refused
 
 @pytest.fixture
 def world(lemmy_v4):
+    """The shared world, whose person owns a community, with an ordinary member of it (`theirs`)."""
     owner, member = lemmy_v4['person'], make_user(None, 'lemmyfourmember', local=True)
-    owner.private_key, owner.public_key = a_keypair()   # a community's owner signs its activities
-    owner.created = utcnow() - timedelta(days=2)   # a day old, as creating a community asks (web and API)
+    owner.private_key, owner.public_key = a_keypair()  # a community's owner signs its activities
+    owner.created = utcnow() - timedelta(days=2)  # creating a community needs an account a day old
     community = make_community('lemmyfourowned')
     db.session.add(CommunityMember(user_id=owner.id, community_id=community.id, is_moderator=True, is_owner=True))
     db.session.add(CommunityMember(user_id=member.id, community_id=community.id))
@@ -82,7 +83,7 @@ def test_a_setting_piefed_has_not_is_refused_and_changes_nothing(world):
 
 def test_a_downvote_setting_read_back_unchanged_changes_nothing(world):
     community = world['community']
-    community.downvote_accept_mode = DOWNVOTE_ACCEPT_TRUSTED   # reads as `subscribed`
+    community.downvote_accept_mode = DOWNVOTE_ACCEPT_TRUSTED  # Lemmy's name for it is `subscribed`
     db.session.commit()
     call(world, 'put', '/community', {'community_id': community.id, 'post_downvotes': 'subscribed',
                                       'comment_downvotes': 'subscribed'}, 'CommunityResponse')
@@ -118,7 +119,7 @@ def test_a_feeds_communities_are_listed(world):
 def test_a_random_community_is_one_the_person_may_see(world, monkeypatch):
     body = call(world, 'get', '/community/random', {'type_': 'subscribed', 'show_nsfw': 'false'}, 'CommunityResponse')
     assert body['community_view']['community']['id'] == world['community'].id
-    monkeypatch.setattr('app.lemmy.v4.communities.random.randint', lambda low, high: high + 5)   # past the end
+    monkeypatch.setattr('app.lemmy.v4.communities.random.randint', lambda low, high: high + 5)  # past the last page
     assert call(world, 'get', '/community/random', {'type_': 'subscribed'}, 'CommunityResponse')
     db.session.query(CommunityMember).filter_by(user_id=world['owner'].id).delete()
     db.session.commit()
@@ -200,7 +201,7 @@ def test_a_tag_is_refused_to_someone_who_does_not_moderate(world):
                                                      'color': 'blue'}) == 'invalid_request'
     assert refused(world, 'delete', '/community/tag', {'tag_id': 999999, 'delete': True}) == 'unknown'
     body = call(world, 'get', '/community', {'id': community.id}, 'GetCommunityResponse')
-    assert body['community_view']['tags'][0]['color'] == 'color01'   # another colour than Lemmy's ten
+    assert body['community_view']['tags'][0]['color'] == 'color01'  # the default: '#123456' is none of Lemmy's ten
 
 
 @pytest.mark.parametrize('path, field', [('/community/icon', 'icon_url'), ('/community/banner', 'banner_url')])
@@ -251,7 +252,7 @@ def test_a_community_is_reported_to_the_admins_and_resolved(world, api_baseline)
         'not_an_admin'
     admin = bearer(api_baseline.user1)
     reopened = call(world, 'put', '/community/report/resolve', {'report_id': report.id, 'resolved': False},
-                    'CommunityReportResponse', headers=admin)   # open already: answered as it is
+                    'CommunityReportResponse', headers=admin)  # open already: answered as it is
     assert reopened['community_report_view']['community_report']['resolved'] is False
     resolved = call(world, 'put', '/community/report/resolve', {'report_id': report.id, 'resolved': True,
                                                                 'conclusion': 'Gone'},
@@ -259,9 +260,9 @@ def test_a_community_is_reported_to_the_admins_and_resolved(world, api_baseline)
     assert resolved['community_report_view']['community_report']['resolved'] is True
     assert report.status == REPORT_STATE_RESOLVED
     call(world, 'put', '/community/report/resolve', {'report_id': report.id, 'resolved': True},
-         'CommunityReportResponse', headers=admin)   # already closed: answered as it is
+         'CommunityReportResponse', headers=admin)  # closed already: answered as it is
     reopened = call(world, 'put', '/community/report/resolve', {'report_id': report.id, 'resolved': False},
-                    'CommunityReportResponse', headers=admin)   # the queue's Reopen (§14.12)
+                    'CommunityReportResponse', headers=admin)
     assert reopened['community_report_view']['community_report']['resolved'] is False
     assert report.status == REPORT_STATE_NEW
     assert ModLog.query.filter_by(action='reopen_report').count() == 1
@@ -291,7 +292,7 @@ def test_making_communities_shares_alphas_bucket(onion_guard_limits_limited_app,
     with onion_guard_limits_limited_app.app_context():
         person = make_user(None, 'lemmyfourcommunitylimit', local=True, with_keys=True)
         person.verified = True
-        person.created = utcnow() - timedelta(days=2)   # a day old, as creating a community asks
+        person.created = utcnow() - timedelta(days=2)  # creating a community needs an account a day old
         db.session.commit()
         headers, away = bearer(person), {'REMOTE_ADDR': '203.0.113.9'}
         client = onion_guard_limits_limited_app.test_client()

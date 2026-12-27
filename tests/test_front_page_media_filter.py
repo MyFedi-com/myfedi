@@ -1,4 +1,4 @@
-"""Interop D24: the Media tab shows only PeerTube and Castopod posts, with All's guards."""
+"""The Media tab: posts from PeerTube and Castopod communities and image posts, with the guards of the All tab."""
 import pytest
 
 from app import db
@@ -11,6 +11,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def media(front_page_view_filters_env):
+    """The front page environment, and four PeerTube communities: an open one, a private one the reader belongs to, one
+    that is left out of All, and a low-quality one.
+    """
     tube = make_instance('tube.example', software='peertube')
     for name, private, show_all, low_quality in (('tube_open', False, True, False), ('tube_private', True, True, False),
                                                  ('tube_silenced', False, False, False), ('tube_low', False, True, True)):
@@ -45,13 +48,12 @@ def test_the_nav_offers_the_tab(media):
     assert "/home/new/media" in html and ">Media<" in html.replace(" ", "").replace("\n", "") and "Videos & Podcasts<" not in html
 
 
-# --- galleries (spec 2026-10-30 G2): image posts join the tab, the microblog gate lifted for them alone ---
-
 @pytest.fixture
 def galleries(media):
+    """`media` with image posts in several communities, and in the microblogs community a photo and a text post."""
     microblogs = make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS)
-    microblogs.show_all = microblogs.show_popular = False   # as in production: the relays' 38,000 posts a day
-    media.communities['local_private'].show_all = True       # in All, so only membership keeps it from anyone
+    microblogs.show_all = microblogs.show_popular = False  # as they are by default for the microblogs community
+    media.communities['local_private'].show_all = True  # in All, so only membership keeps it from anyone
     db.session.commit()
     for name, community, image, microblog in (
             ('pixelfed photo', microblogs, True, True), ('toot', microblogs, False, True),
@@ -81,7 +83,7 @@ def low_quality(galleries):
     return galleries
 
 
-# one reader per test: within a test, a signed-in _titles after an anonymous one still renders for the anonymous reader
+# One reader per test: within a test, a signed-in _titles after an anonymous one still renders for the anonymous reader.
 def test_low_quality_hides_gallery_posts_from_anonymous_readers(low_quality):
     assert 'photo in local_open' not in _titles(low_quality, 'media')
 

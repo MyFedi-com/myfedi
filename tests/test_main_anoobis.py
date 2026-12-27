@@ -1,37 +1,6 @@
-"""The bot-challenge interstitial: `anoobis` in `app/main/routes.py`.
-
-`check_anoobis` sends an anonymous visitor here with `?next=<the path they asked
-for>`, and `anoobis.html` puts that value straight into
-
-    location.href = '{{ next }}';
-
-so whatever this route accepts is where an anonymous visitor's browser goes. It had
-no tests.
-
-D1359. The guard was a second implementation of the origin check, and a weaker one:
-
-    f = furl(next)
-    if next and (f.host is None or f.host == SERVER_NAME) and \\
-            (f.scheme is None or f.scheme.startswith('http')):
-
-`f.host is None` accepts everything furl reads as having no authority, and a browser
-does not agree with furl about what that means. Measured against furl, each of these
-was served -- an open redirect on the one page whose job is to bounce a visitor
-onward:
-
-    \\\\evil.test/x      host=None            browsers fold \\ to /, so this is
-                                            //evil.test/x -- protocol-relative
-    /\\evil.test        host=None            the same, as /\\ -> //
-    https:/\\evil.test  host=None, https     -> https://evil.test
-    http:evil.test     host=None, http      scheme-relative; Chrome resolves it
-                                            as http://evil.test/
-
-`is_safe_redirect_target` is THE origin check: `back()` and all three of
-`referrer()`'s sources already go through it, and its docstring names the
-back()/referrer() divergence that having two implementations produced. This route
-uses it now, which is why this file asserts the four bypasses AND the agreement
-between the route and the function -- a third implementation appearing is the thing
-to catch.
+"""The bot challenge page, `anoobis` in app/main/routes.py. A visitor arrives with `?next=<path>` and the page's script
+sends the browser there, so any value this route accepts is where an anonymous visitor goes. It must accept exactly
+what `is_safe_redirect_target` does, the one check that the site's other redirects use.
 """
 import re
 
@@ -61,8 +30,9 @@ def served(env, next_value):
 
 
 class TestTheFourBypasses:
-    """D1359. Each of these is a value furl reads as hostless and a browser reads
-    as somebody else's origin."""
+    """furl reads each of these as having no host, but a browser goes to evil.test: it reads a backslash as a slash,
+    and `http:evil.test` as an absolute URL.
+    """
 
     @pytest.mark.parametrize('next_value', [
         '\\\\evil.test/x',
@@ -80,14 +50,13 @@ class TestTheFourBypasses:
         'http:evil.test',
     ])
     def test_the_value_never_reaches_the_page(self, env, next_value):
-        """The status is not the whole assertion: what matters is that the string
-        does not end up in `location.href`."""
         response = served(env, next_value)
 
         assert b'evil.test' not in response.data
 
 
 class TestWhatWasAlreadyRefused:
+    """Values that name another site or a scheme that is not http."""
     @pytest.mark.parametrize('next_value', [
         'https://evil.test/',
         '//evil.test/x',
@@ -102,9 +71,9 @@ class TestWhatWasAlreadyRefused:
 
 
 class TestWhatMustStillWork:
+    """Values the site itself may send, and a missing or empty one."""
     def test_the_path_check_anoobis_sends(self, env):
-        """`check_anoobis` redirects here with `next=request.path`, so a root
-        relative path is the only value the site itself ever produces."""
+        """`check_anoobis` sends `request.path`, so the site itself only ever produces a path."""
         response = served(env, '/c/news')
 
         assert response.status_code == 200
@@ -119,23 +88,17 @@ class TestWhatMustStillWork:
         assert served(env, f'https://{env.host}/c/news').status_code == 200
 
     def test_no_next_at_all_is_an_empty_answer(self, env):
-        """`if next is None: return ''` -- not a 403, and not a page. Asserted
-        because it is the one path that returns neither."""
         response = env.client.get('/anoobis')
 
         assert response.status_code == 200
         assert response.data == b''
 
     def test_an_empty_next_is_refused(self, env):
-        """`next` is present but falsy, so it reaches the guard rather than the
-        early return, and `if next and ...` refuses it."""
         assert served(env, '').status_code == 403
 
 
 class TestTheRouteAgreesWithTheCanonicalCheck:
-    """The property that keeps a third implementation from appearing: for every
-    value, the route's answer and `is_safe_redirect_target`'s answer match.
-    """
+    """A second check of its own would drift from the shared one, so the two answers must match for every value."""
 
     VALUES = [
         '/', '/c/news', '/post/1?x=1', '/search?q=%23tag', '#frag', '?x=1',
@@ -160,9 +123,11 @@ class TestTheRouteAgreesWithTheCanonicalCheck:
 
 
 class TestThePageItself:
+    """What the page gives its script."""
     def test_the_challenge_is_rendered_for_the_script(self, env, monkeypatch):
-        """The signed challenge, its salt and bits, `next` and where to send the answer: a page served without
-        them cannot be solved, so the visitor would be stuck at the interstitial (app/static/js/anoobis.js)."""
+        """The script (app/static/js/anoobis.js) needs all of these. Without them the visitor could not get past the
+        page.
+        """
         monkeypatch.setitem(current_app.config, 'ANOOBIS_DIFFICULTY_DESKTOP', 17)
 
         html = served(env, '/c/news').get_data(as_text=True)

@@ -1,14 +1,12 @@
-"""The second security review of the sign-up blocks (2026-11-30): one normaliser, its values stored, every check on
-them. Each test failed on the code before it.
+"""The one normal form that sign-up blocks and IP bans are matched in (app/email_address.py), stored with each account
+and each IP ban and kept up to date.
 
-A. `User.email_domain` and `User.email_canonical_hash`, and `IpBan.ip`, are stored in the one normal form
-   (app.email_address) and kept up to date on every change; sign-up, sign-in, session, token and the pre-check before a
-   block read them, so the pre-check finds every account the block will stop, and an existing address that does not
-   parse is still matched (leniently), never let through.
-B. Domains are IDNA2008 (UTS-46, non-transitional); at sign-up a domain whose IDNA2003 form differs (ß, ς, ZWJ/ZWNJ)
-   is refused.
-C. A user ban that meets a blocklist's row for its address makes the row the ban's; a row whose address belongs to a
-   banned account is the ban permission's to lift, whatever made it."""
+Sign-in, sessions, tokens and the check before a block is made read the stored values, so that check finds every account
+the block would stop. An existing address that does not parse is still matched, leniently. Domains are IDNA2008, and
+sign-up refuses one that IDNA2003 reads differently (ß, ς, joiners).
+
+An IP ban that a user ban made, or that covers a banned account's address, is not the blocklist's to remove.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -51,8 +49,6 @@ def _person(name, email, admin=False):
     return person
 
 
-# A. Stored, and kept up to date ------------------------------------------------------------------------------------
-
 def test_an_accounts_address_is_kept_in_its_normal_form(world):
     person = _person('nfkept', 'Jane.Doe+x@BÜCHER.example.test')
     assert person.email_normal_domain == 'xn--bcher-kva.example.test'
@@ -89,8 +85,6 @@ def test_the_pre_check_finds_a_protected_unicode_account_by_its_punycode_block(w
         sign_up_blocks.add_email_domain_block(world.blocker, 'ñdr.example.test')
 
 
-# B. IDNA2008 -------------------------------------------------------------------------------------------------------
-
 def test_a_unicode_domain_and_its_punycode_are_one(world):
     assert stored_domain('a@bücher.example.test') == stored_domain('a@xn--bcher-kva.example.test')
     admin = make_admin(_person('nfadm2', 'a@adm2.other.test'))
@@ -107,11 +101,9 @@ def test_a_deviation_character_is_refused_at_sign_up(world, domain):
 
 
 def test_a_deviation_domain_is_stored_as_idna2008(world):
-    """ß stays ß in IDNA2008 (xn--strae-oqa), where IDNA2003 made it ss: a block of one does not reach the other."""
+    """IDNA2008 keeps ß where IDNA2003 made it ss, so a block of one does not reach the other."""
     assert stored_domain('a@straße.example.test') == 'xn--strae-oqa.example.test'
 
-
-# C. Whose IP ban it is ---------------------------------------------------------------------------------------------
 
 def test_a_user_ban_takes_over_a_blocklists_row_for_its_address(world):
     from app.utils import record_ip_ban
@@ -141,7 +133,9 @@ def test_an_ip_ban_keeps_its_address_in_one_form(world):
 
 
 def test_the_ban_flows_record_through_one_function(world, monkeypatch):
-    """shared.user.ban_user and both sign-in arms' "banned account, new address" use record_ip_ban."""
+    """Banning a user and both sign-ins of a banned account must go through `record_ip_ban`, which takes over a
+    blocklist's row.
+    """
     import inspect as source
     from app.auth import util as auth_util
     from app.shared import auth as shared_auth
@@ -150,13 +144,11 @@ def test_the_ban_flows_record_through_one_function(world, monkeypatch):
         assert 'IpBan(' not in source.getsource(module)
 
 
-# The migration -----------------------------------------------------------------------------------------------------
-
 def test_the_migration_backfills_and_removes_the_stored_forms(world):
     migration = load_revision('*_stored_normal_forms.py')
     blocker_id = world.blocker.id
     db.session.commit()
-    db.session.close()   # the session holds no lock on the tables the migration alters
+    db.session.close()   # the session must hold no lock on the tables the migration alters
     with db.engine.connect() as connection:
         with Operations.context(MigrationContext.configure(connection)):
             migration.downgrade()
@@ -175,14 +167,15 @@ def test_the_migration_backfills_and_removes_the_stored_forms(world):
 
 
 def test_a_domain_idna2003_cannot_read_is_refused_at_sign_up(world):
-    """U+2061 is ignored by UTS-46 and prohibited by IDNA2003: the two read the domain differently."""
+    """UTS-46 ignores U+2061 and IDNA2003 prohibits it, so the two read the domain differently."""
     assert stored_domain('a@a⁡b.example.test') == 'ab.example.test'
     assert sign_up_domain('a@a⁡b.example.test') is None
 
 
 def test_a_banned_account_at_a_blocked_address_makes_the_row_the_bans(world):
-    """The web sign-in's arm (app.auth.util.handle_banned_user): a banned account's address is recorded or taken
-    over; an account refused only for its address records nothing."""
+    """A banned account's sign-in records or takes over its address. An account that is only refused for its address
+    records nothing.
+    """
     from flask import g
     from app.auth.util import handle_banned_user
     from app.models import Site

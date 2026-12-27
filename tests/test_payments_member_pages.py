@@ -1,4 +1,4 @@
-"""/donations: paying and stopping paying (plan phase 1, Task 7)."""
+"""/donations: what is on offer there, paying, coming back from the provider, and stopping paying."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,6 +21,7 @@ from tests.factories import make_user, pay_link
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A site with Stripe configured and one monthly offer, and two members."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
@@ -40,6 +41,7 @@ def login(client, user):
 
 
 def post(env, path, **data):
+    """POST with a valid CSRF token."""
     with env.app.test_request_context():
         token = generate_csrf()
         raw = flask_session['csrf_token']
@@ -113,8 +115,9 @@ class TestStrangers:
         assert 'Log in to donate regularly' in body and f'/donations/checkout/{env.offer.id}' not in body
 
     def test_a_code_left_in_the_browser_takes_nothing_off_a_guests_gift(self, env):
-        """Codes are an account's (paid membership D3): a member's held code, still in the session after they have
-        gone, is no discount for whoever gives once from that browser."""
+        """Codes are an account's: one a member left in the session is no discount for a guest who gives from that
+        browser.
+        """
         public_site()
         env.offer.kind, env.offer.interval = 'donation', None
         db.session.add(PromoCode(code='twenty', kind='percent', percent=20))
@@ -341,7 +344,7 @@ class TestCheckout:
         login(env.client, env.member)
         page = env.client.get('/donations/return/failure').get_data(as_text=True)
         assert 'Payment not completed' in page and 'Nothing has changed on your account.' in page
-        assert 'Log in to try again' not in page   # already in: that is for somebody joining
+        assert 'Log in to try again' not in page   # already signed in: that is for somebody joining
 
     def test_a_checkout_begun_before_this_release_comes_back(self, env):
         login(env.client, env.member)
@@ -361,7 +364,7 @@ class TestCancelling:
             response = post(env, f'/donations/subscriptions/{row.id}/cancel')
         assert response.status_code == 302
         cancel.assert_called_once_with('sub_1', api_key='sk_test')
-        # charged no more, and what was paid for runs to the end of its month (plan 2026-11-15 B6)
+        # Charged no more, and what was paid for runs to the end of its month.
         assert row.status == 'active' and row.ends_at > utcnow() and env.member.is_donor()
 
     def test_a_provider_refusal_changes_nothing(self, env):

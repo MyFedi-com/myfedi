@@ -1,5 +1,4 @@
-"""GET and POST /oauth/authorize: the person signs in here, sees what the app asks for, and allows or denies it
-(plan W0.2 step 3; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5)."""
+"""GET and POST /oauth/authorize: the person signs in here, sees what the app asks for, and allows or denies it."""
 from base64 import urlsafe_b64encode
 from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
@@ -20,6 +19,7 @@ CHALLENGE = urlsafe_b64encode(sha256(VERIFIER.encode()).digest()).rstrip(b'=').d
 
 @pytest.fixture
 def world(app, api_baseline):
+    """An app with two redirects (its own and out-of-band), a local person and a client."""
     registered, _secret = tokens.register_app('Phanpy', [CALLBACK, OOB], 'read write follow push',
                                               'https://phanpy.social')
     user = make_user(None, 'oauthconsent', local=True)
@@ -28,6 +28,7 @@ def world(app, api_baseline):
 
 
 def _query(world, **overrides):
+    """The request's query; `overrides` replaces parameters, and None leaves one out."""
     query = {'response_type': 'code', 'client_id': world['app'].client_id, 'redirect_uri': CALLBACK,
              'scope': 'read write', 'state': 'xyz'}
     query.update(overrides)
@@ -35,11 +36,13 @@ def _query(world, **overrides):
 
 
 def _signed_in(world):
+    """The client, signed in as the person."""
     login(world['client'], world['user'])
     return world['client']
 
 
 def _approve(world, approve=True, **overrides):
+    """Answer the consent page: allow, or deny when `approve` is false."""
     client = _signed_in(world)
     token = csrf(world['flask'], client)
     field = 'approve' if approve else 'deny'
@@ -48,6 +51,7 @@ def _approve(world, approve=True, **overrides):
 
 
 def _location_query(response):
+    """The query of the address the response redirects to."""
     return parse_qs(urlsplit(response.headers['Location']).query)
 
 
@@ -121,7 +125,6 @@ def test_every_scope_a_client_to_server_app_needs_has_a_label():
 
 
 def test_the_mute_and_filter_scopes_are_labelled(world):
-    """C2S stage 27 (spec 2026-12-26-c2s-mutes-filters-design §4.5a): an app asking for them says what they do."""
     query = _query(world, scope='read:mutes write:mutes read:filters write:filters')
     page = _signed_in(world).get('/oauth/authorize', query_string=query).get_data(as_text=True)
     assert 'See the people you have muted <code>read:mutes</code>' in page
@@ -246,7 +249,7 @@ def test_an_error_never_goes_to_a_redirect_the_app_did_not_register(world, overr
 
 
 def test_an_error_is_shown_here_if_the_redirect_it_names_is_not_the_apps(world, monkeypatch):
-    """Our own check, whatever Authlib attaches to an error."""
+    """Our own check of the redirect, whatever Authlib attaches to an error."""
     def refuse(**_kwargs):
         raise InvalidScopeError(redirect_uri='https://evil.example/cb')
 

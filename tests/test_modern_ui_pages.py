@@ -1,7 +1,9 @@
-"""Modern UI P1 tasks 6-13: the ported pages, rendered by their real routes with the modern UI on.
+"""The main ported pages (home, community, post, profile, compose, search, notifications, settings) and their fragments,
+rendered by their real routes with the modern UI on.
 
-Each page is fetched signed out and signed in, and checked for its landmarks, its one h1, the controls the mockups
-give it, and that it is the modern template, not the compatibility shell.
+Pages are checked for their landmarks, one h1 and controls, as the visitors and members who may see them, and for being
+the modern template, not the compatibility shell. `build_world`, `fetch` and `is_ported` are shared with the other
+test_modern_ui_* files.
 """
 import re
 from pathlib import Path
@@ -21,6 +23,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session):
+    """`build_world`'s dict: the member, the community and the post."""
     return build_world()
 
 
@@ -44,6 +47,7 @@ def build_world():
 
 
 def fetch(app, path, user=None, **kwargs):
+    """(response, parsed page) for `path` as `user` or a visitor."""
     forget_login()
     client = app.test_client()
     if user is not None:
@@ -54,11 +58,13 @@ def fetch(app, path, user=None, **kwargs):
 
 
 def is_ported(soup):
+    """Whether the page is a modern template of its own, not a classic one in the compatibility shell."""
     main = soup.find('main', id='m-main')
     return main is not None and 'm-compat' not in (main.get('class') or []) and not soup.find(id='outer_container')
 
 
 class TestHome:
+    """The home page and its feed."""
     @pytest.mark.parametrize('who', [None, 'member'])
     def test_it_is_the_modern_home(self, app, world, who):
         response, soup = fetch(app, '/', world.get(who))
@@ -109,6 +115,7 @@ class TestHome:
 
 
 class TestCommunity:
+    """A community's page for a visitor, a member and an outsider."""
     def path(self, world):
         return f"/c/{world['community'].link()}"
 
@@ -197,6 +204,8 @@ class TestCommunity:
 
 
 class TestPost:
+    """A post's page: reading, replying, comments turned off, a deleted post, a hidden score, and comments loaded late.
+    """
     def path(self, world):
         return f"/post/{world['post'].id}"
 
@@ -264,7 +273,7 @@ class TestPost:
         assert response.status_code == 200, response.status_code
         assert soup.find('h1').get_text(strip=True) == 'Deleted by the author'
         assert 'where do I start' not in soup.get_text()
-        assert 'THE BENCH' not in str(soup)   # not in a label, nor the page's title (D1085)
+        assert 'THE BENCH' not in str(soup)   # not in a label, nor the page's title
         _response, lazy = fetch(app, f"/post/{world['post'].id}/lazy_replies/abc", reader)
         assert lazy.find('h1').get_text(strip=True) == 'Comments on a deleted post' and 'THE BENCH' not in str(lazy.find('main'))
 
@@ -290,7 +299,9 @@ class TestPost:
 
 
 class TestInlineReply:
+    """The reply form that opens under a comment, and the new reply that lands nested under it."""
     def setup(self, app, world):
+        """A signed-in client, its token, a parent comment and the address of its reply form."""
         from tests.factories import make_post_reply, make_user
         from tests.test_admin_site_profile import csrf
         parent = make_post_reply(world['post'], world['member'], body='first')
@@ -335,7 +346,9 @@ class TestInlineReply:
 
     @pytest.mark.parametrize('language_id', ['0', '-3', '99999999999', '2147483647', 'en', ''])
     def test_a_language_that_names_nothing_falls_back(self, app, world, language_id):
-        """Pre-existing: an id naming no language was a 500 (an IntegrityError, then a TypeError in its handler)."""
+        """The language is a number the sender chooses, so one naming no language falls back instead of failing the
+        reply.
+        """
         from app.models import PostReply
         client, token, parent, path = self.setup(app, world)
         response = client.post(path, data={'csrf_token': token, 'body': f'reply [{language_id}]', 'language_id': language_id},
@@ -346,9 +359,11 @@ class TestInlineReply:
 
 
 class TestMenus:
+    """The More menus of a post and of a comment."""
     HX = {'HX-Request': 'true', 'X-PF-UI': 'modern'}
 
     def items(self, soup):
+        """What the menu offers, without the buttons inside a confirmation."""
         return [item.get_text(' ', strip=True) for item in soup.find('ul', class_='m-menu-list').find_all(['a', 'summary', 'button'])
                 if not item.find_parent('details', class_='m-confirm') or item.name == 'summary']
 
@@ -379,7 +394,7 @@ class TestMenus:
         assert any(item.startswith('Ban post author') for item in items)
 
     def groups(self, soup):
-        """Each group's heading ('' for none) and its items, in order."""
+        """Each group as (heading, '' for none; its items in order; whether it is the danger group)."""
         out = []
         for group in soup.find('ul', class_='m-menu-list').find_all('li', class_='m-menu-group', recursive=False):
             heading = group.find('span', class_='m-menu-heading')
@@ -389,8 +404,9 @@ class TestMenus:
         return out
 
     def test_the_menu_is_grouped_with_deleting_last(self, app, world):
-        """Usability, 2026-12-05: one flat list of up to twenty items, Delete first under the pointer. Now the
-        reader's items, Hide and block, Moderation, then Delete apart; a group with nothing in it is not shown."""
+        """The reader's items come first, then Hide and block, Moderation, and Delete apart, so Delete is not the first
+        thing under the pointer. A group with nothing in it is not shown.
+        """
         from tests.factories import make_community_member, make_user
         mod = make_user(world['member'].instance, 'groupmod', local=True)
         db.session.commit()
@@ -406,13 +422,11 @@ class TestMenus:
         assert groups[-1] == ('', ['Delete'], True)
         moderation = soup.find('span', string='Moderation').find_next_sibling('ul')
         assert moderation['aria-label'] == 'Moderation'   # the heading is for the eye; the list carries the name
-        # the author: their own items first, no moderation group, nothing to block
         _response, soup = fetch(app, f"/post/{world['post'].id}/options_menu", world['member'], headers=self.HX)
         groups = self.groups(soup)
         assert [heading for heading, _items, _danger in groups] == ['', 'Hide and block', '']
         assert groups[0][1][:3] == ['Edit', 'Flair and labels', 'Move to another community']
         assert groups[1][1] == ['Hide this post from me', 'Show less from woodworking', 'Report to moderators']
-        # a visitor: no headings at all but the one for reporting
         _response, soup = fetch(app, f"/post/{world['post'].id}/options_menu", headers=self.HX)
         assert [heading for heading, _items, _danger in self.groups(soup)] == ['', 'Hide and block']
 
@@ -463,6 +477,7 @@ class TestMenus:
 
 
 class TestThreadFragments:
+    """Pieces of a thread that load in place. A deep comment and the crossposts are pages of their own too."""
     HX = {'HX-Request': 'true', 'X-PF-UI': 'modern'}
 
     def test_continuing_a_thread_as_a_page_and_in_place(self, app, world):
@@ -506,6 +521,7 @@ class TestThreadFragments:
 
 
 class TestProfile:
+    """A person's profile as a visitor, another member and its owner see it."""
     def path(self, world):
         return f"/u/{world['member'].link()}"
 
@@ -523,7 +539,7 @@ class TestProfile:
         panels = soup.find(class_='m-panels').find_all('section', class_='m-panel')
         assert sum('m-panel-first' in p['class'] for p in panels) == 1
         assert signed_in.find('article', id=f"post_{world['post'].id}")   # what a visitor sees is the route's (privacy)
-        assert not soup.find(class_='m-front-actions')   # nothing to do as a visitor
+        assert not soup.find(class_='m-front-actions')
 
     def test_another_member_can_follow_and_block(self, app, world):
         from tests.factories import make_user
@@ -563,6 +579,7 @@ class TestProfile:
 
 
 class TestCompose:
+    """The compose forms for each type of post, choosing a community first, and the reply form as a page."""
     def test_a_discussion_form(self, app, world):
         response, soup = fetch(app, f"/community/{world['community'].link()}/submit/discussion", world['member'])
         assert response.status_code == 200 and is_ported(soup), response.status_code
@@ -617,6 +634,7 @@ class TestCompose:
 
 
 class TestSearch:
+    """The search page: its form, the results keeping the query, and what it says when nothing matches."""
     def test_the_start_page(self, app, world):
         response, soup = fetch(app, '/search')
         assert response.status_code == 200 and is_ported(soup)
@@ -641,7 +659,9 @@ class TestSearch:
 
 
 class TestNotifications:
+    """The notifications page has a row for every type of notification, and marking one read answers with its row."""
     def notify(self, world, notif_type, subtype=None, **targets):
+        """A notification of this type for the member; `targets` replaces keys of the usual ones."""
         from app.models import Notification
         base = {'gen': '0', 'post_id': world['post'].id, 'post_title': 'THE BENCH', 'author_user_name': 'member',
                 'community_name': 'woodworking', 'comment_body': 'a **reply**', 'post_body': 'a body',
@@ -703,7 +723,9 @@ class TestNotifications:
 
 
 class TestSettings:
+    """The settings and profile forms have every control of classic's, and what cannot be undone asks first."""
     def names(self, soup):
+        """The names of the controls in the page's main form."""
         form = next(f for f in soup.find_all('form') if f.find(attrs={'name': 'submit'}) or f.find('button', attrs={'name': 'submit'}))
         return {c['name'] for c in form.find_all(['input', 'select', 'textarea', 'button']) if c.get('name')}
 

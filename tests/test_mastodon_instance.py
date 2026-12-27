@@ -1,6 +1,6 @@
-"""Mastodon's instance documents, which an app reads before anyone signs in, to size its composer and uploads
-(plan W1.1; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.2; Tusky needs v2's `domain` and
-`version`, plan W1.0)."""
+"""Mastodon's instance documents, which an app reads before anyone signs in, to size its composer and uploads. Tusky
+needs v2's `domain` and `version`.
+"""
 import pytest
 from flask import current_app
 
@@ -75,8 +75,9 @@ def test_both_are_open_on_a_private_instance(app, private, path):
 
 
 def test_streaming_is_named_only_when_it_is_on(app, site, monkeypatch):
-    """Spec §9.7: with STREAMING_URL empty no streaming URL is named and apps poll; set, both documents name it, its
-    {domain} each domain's own."""
+    """With STREAMING_URL empty no URL is named and apps poll. Set, both documents name it, with {domain} filled in by
+    the domain asked.
+    """
     assert _get(app, '/api/v1/instance')['urls'] == {}
     assert _get(app, '/api/v2/instance')['configuration']['urls'] == {}
     monkeypatch.setitem(app.config, 'STREAMING_URL', 'wss://{domain}')
@@ -94,7 +95,8 @@ def test_an_onion_domain_names_no_streaming(app, site, monkeypatch):
 
 
 def test_v2_names_the_api_level_of_the_release_it_claims(app, site):
-    """Spec §10: 4.3.0, whose api_versions is {"mastodon": 2} (grouped notifications); apps gate their features on
-    the number rather than the version string (Mastodon's Android and iOS apps, Moshidon, Phanpy)."""
+    """Mastodon 4.3.0's level is 2 (grouped notifications). Apps gate their features on this number rather than on the
+    version string.
+    """
     assert _get(app, '/api/v2/instance')['api_versions'] == {'mastodon': 2}
     assert 'api_versions' not in _get(app, '/api/v1/instance')

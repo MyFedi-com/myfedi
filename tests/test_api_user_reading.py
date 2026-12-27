@@ -1,13 +1,5 @@
-"""The user API's reading half: one person, the person list, the replies and
-mentions feeds, uploaded media, and the unread counters.
-
-Sub-project 84, slice D -- `app/api/alpha/utils/user.py`. One defect,
-measured:
-
-* `get_user_replies`'s "everything, read and unread" branch appended
-  `result[0]['comment_id']` with none of the membership test its sibling
-  makes, so one notification of the right subtype carrying no `comment_id`
-  broke the whole endpoint with `KeyError: 'comment_id'` (D1184).
+"""The user API's reading half (app/api/alpha/utils/user.py): one person, the person list, the replies and mentions
+feeds, uploaded media and the unread counters.
 """
 import pytest
 from flask import current_app, g
@@ -38,8 +30,7 @@ def a_notification(reader, author, subtype, targets, read=False,
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`reader` is the account asking; `author` wrote the comment it is being
-    told about."""
+    """`reader` is the account asking; `author` wrote the comment it is told about."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     reader = api_baseline.user2
@@ -49,11 +40,6 @@ def env(app, api_baseline):
     reply.body_html = '<p>a reply</p>'
     db.session.commit()
     return reader, author, reply, api_baseline
-
-
-# --------------------------------------------------------------------------
-# D1184 -- a notification carrying no comment id
-# --------------------------------------------------------------------------
 
 
 def test_the_replies_feed_carries_what_you_were_told_about(app, env):
@@ -69,10 +55,9 @@ def test_the_replies_feed_carries_what_you_were_told_about(app, env):
 
 
 def test_a_notification_with_no_comment_id_does_not_break_the_feed(app, env):
-    """D1184. The read/unread branch appended `result[0]['comment_id']` with
-    none of the membership test its sibling makes, and `targets` is a
-    free-form JSON dict that several subtypes fill differently. Measured:
-    `PROBE bg3 outcome: KeyError: 'comment_id'`."""
+    """`targets` is free-form JSON that each subtype fills differently, so a missing `comment_id` must skip that one
+    notification and not fail the whole feed.
+    """
     from app.api.alpha.utils.user import get_user_replies
 
     reader, author, reply, baseline = env
@@ -87,7 +72,7 @@ def test_a_notification_with_no_comment_id_does_not_break_the_feed(app, env):
 
 
 def test_a_mention_with_no_comment_id_does_not_break_it_either(app, env):
-    """D1184's twin, on the mentions query."""
+    """The mentions query, which is separate."""
     from app.api.alpha.utils.user import get_user_replies
 
     reader, author, reply, baseline = env
@@ -114,7 +99,7 @@ def test_the_unread_feed_leaves_out_what_has_been_read(app, env):
 
 
 def test_an_unread_notification_with_no_comment_id_is_skipped(app, env):
-    """The sibling branch, which always had the test."""
+    """The unread list is built by a branch of its own."""
     from app.api.alpha.utils.user import get_user_replies
 
     reader, author, reply, baseline = env
@@ -152,8 +137,7 @@ def test_a_top_level_comment_on_a_followed_post_is_a_reply_too(app, env):
 @pytest.mark.parametrize('sort,first', [('Hot', 'ranked'), ('Top', 'voted'),
                                         ('Old', 'older'), ('New', 'newer')])
 def test_the_replies_feed_sorts(app, env, sort, first):
-    """Each sort puts a different comment at the top, so a row asserting only
-    the count cannot tell them apart."""
+    """Each sort puts a different comment first; a count alone could not tell them apart."""
     from datetime import timedelta
 
     from app.api.alpha.utils.user import get_user_replies
@@ -215,11 +199,6 @@ def test_the_replies_page_length_is_capped(app, env):
     assert len(answer['replies']) == 2
 
 
-# --------------------------------------------------------------------------
-# One person
-# --------------------------------------------------------------------------
-
-
 def test_a_person_is_read_by_id(app, env):
     from app.api.alpha.utils.user import get_user
 
@@ -233,9 +212,7 @@ def test_a_person_is_read_by_id(app, env):
 
 
 def test_a_local_person_is_read_by_bare_name(app, env):
-    """A local account's `ap_domain` is NULL, and the filter compares
-    `func.lower(User.ap_domain)` against None -- which SQLAlchemy renders as
-    IS NULL, so the lookup resolves."""
+    """A local account's `ap_domain` is NULL, and the lookup has to match that."""
     from app.api.alpha.utils.user import get_user
 
     reader, author, reply, baseline = env
@@ -246,8 +223,7 @@ def test_a_local_person_is_read_by_bare_name(app, env):
 
 
 def test_a_local_person_is_read_by_full_name(app, env):
-    """`name@this-instance` is the same person: the domain is dropped when it
-    is ours."""
+    """The domain is dropped when it is ours."""
     from app.api.alpha.utils.user import get_user
 
     reader, author, reply, baseline = env
@@ -272,8 +248,6 @@ def test_a_remote_person_is_read_by_their_full_name(app, env):
 
 
 def test_a_deleted_account_cannot_be_found_by_name(app, env):
-    """`User.deleted == False` in the lookup: a deleted account is gone from
-    the by-name path, not merely hidden in the list."""
     from app.api.alpha.utils.user import get_user
 
     reader, author, reply, baseline = env
@@ -322,8 +296,7 @@ def test_a_persons_content_comes_with_them_when_it_is_asked_for(app, env):
 
 
 def test_saved_only_answers_with_what_this_account_saved(app, env):
-    """`saved_only` drops the person filter, because what is being asked for
-    is the CALLER's bookmarks rather than anybody's authorship."""
+    """With nothing saved the list is empty, although `author` is named."""
     from app.api.alpha.utils.user import get_user
 
     reader, author, reply, baseline = env
@@ -332,11 +305,6 @@ def test_saved_only_answers_with_what_this_account_saved(app, env):
                                       'saved_only': True})
 
     assert answer['posts'] == []
-
-
-# --------------------------------------------------------------------------
-# The person list
-# --------------------------------------------------------------------------
 
 
 def test_the_person_list_carries_the_local_accounts(app, env):
@@ -446,17 +414,12 @@ def test_a_deleted_account_is_not_listed(app, env):
     assert author.id not in [u['person']['id'] for u in listed['users']]
 
 
-# --------------------------------------------------------------------------
-# Media
-# --------------------------------------------------------------------------
-
-
 def test_the_media_list_carries_this_accounts_uploads(app, env):
     from app.api.alpha.utils.user import get_user_media
 
     reader, author, reply, baseline = env
-    # The stored name differs from the url's last segment, or a row cannot
-    # tell `file.file_name` from the fallback that derives one from the url.
+    # The stored name differs from the url's last segment, so `file.file_name` can be told from the fallback that
+    # takes the name from the url.
     file = make_file(file_path='uploads/a.png',
                      source_url='https://test.piefed.local/uploads/stored.png')
     file.file_name = 'what they called it.png'
@@ -522,8 +485,7 @@ def test_the_media_page_length_is_capped(app, env):
 
 
 def test_the_media_list_needs_somebody_to_ask_for_it(app, env):
-    """A bearer token that does not authorise falls back to the web session,
-    and an anonymous caller has neither."""
+    """A token that does not authorise falls back to the web session, and here there is none."""
     from app.api.alpha.utils.user import get_user_media
 
     reader, author, reply, baseline = env
@@ -536,8 +498,7 @@ def test_the_media_list_needs_somebody_to_ask_for_it(app, env):
 
 
 def test_a_web_session_stands_in_for_a_token(app, env):
-    """The fallback: a caller inside a logged-in web session gets their own
-    media even when the Authorization header is unusable."""
+    """A caller in a signed-in web session gets their own media even when the Authorization header is unusable."""
     from flask_login import login_user
 
     from app.api.alpha.utils.user import get_user_media
@@ -553,11 +514,6 @@ def test_a_web_session_stands_in_for_a_token(app, env):
         answer = get_user_media('Bearer not-a-jwt', {})
 
     assert len(answer['media']) == 1
-
-
-# --------------------------------------------------------------------------
-# The counters
-# --------------------------------------------------------------------------
 
 
 def test_nothing_unread_is_all_zeroes(app, env):
@@ -633,8 +589,7 @@ def test_the_details_endpoint_answers_about_the_caller(app, env):
 
 
 def test_a_caller_may_name_their_own_page_length(app, env):
-    """`limit` defaults to 20 for this endpoint and is passed through to the
-    post and comment lists it builds."""
+    """`limit` is passed on to the post and comment lists the endpoint builds."""
     from app.api.alpha.utils.user import get_user
 
     reader, author, reply, baseline = env
@@ -662,9 +617,7 @@ def test_the_replies_feed_carries_how_you_voted(app, env, effect, expected):
 
 
 def test_the_saved_list_is_not_narrowed_to_the_person_asked_about(app, env):
-    """`saved_only` drops `person_id` from the query it hands on, because
-    what is being asked for is this account's bookmarks -- which are usually
-    somebody else's posts."""
+    """The bookmarks are the caller's, and they are usually of somebody else's posts."""
     from app.api.alpha.utils.user import get_user
     from app.models import PostBookmark
 
@@ -679,8 +632,7 @@ def test_the_saved_list_is_not_narrowed_to_the_person_asked_about(app, env):
 
 
 def test_a_reply_already_read_is_marked_as_read_in_the_feed(app, env):
-    """The read/unread branch collects the ids whose notification is read, and
-    the comment_reply half of each row carries that back."""
+    """Each row carries the read state of its own notification."""
     from app.api.alpha.utils.user import get_user_replies
 
     reader, author, reply, baseline = env
@@ -701,8 +653,9 @@ def test_a_reply_already_read_is_marked_as_read_in_the_feed(app, env):
 
 
 def test_a_message_that_notified_nobody_is_counted_unread_all_the_same(app, env):
-    """A message request, or a muted conversation's message, makes no notification (spec 2026-11-10-pixelfed-app-
-    design §6) but is listed unread: the count is of the messages, not of their notifications."""
+    """A message request, or a message in a muted conversation, makes no notification but is listed as unread, so the
+    messages are counted and not their notifications.
+    """
     from app.api.alpha.utils.user import get_user_unread_count
 
     reader, author, reply, baseline = env

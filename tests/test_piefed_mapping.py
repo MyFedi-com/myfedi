@@ -1,4 +1,6 @@
-"""The pure mapping between FediTest's view of a PieFed account or note and PieFed's own (interop/conformance/piefed_mapping.py)."""
+"""The mapping between FediTest's view of an account or note and PieFed's own (interop/conformance/piefed_mapping.py).
+It is pure: no database and no server.
+"""
 import html
 
 import pytest
@@ -8,8 +10,10 @@ from interop.conformance.piefed_mapping import (acct_to_userid, libpq_dsn, masto
 
 
 def _rendered(content, title):
-    """What PieFed federates for a microblog post titled `title` whose body is `content`: app/activitypub/serializers/microblog.py
-    note_content leaves the title out only when the body already starts with it as whole words."""
+    """What PieFed federates for a microblog post titled `title` with the body `content`. As note_content in
+    app/activitypub/serializers/microblog.py does, it leaves the title out only when the body already starts with it
+    as whole words.
+    """
     body = ''.join(f'<p>{html.escape(p)}</p>' for p in content.split('\n\n'))
     if content.startswith(title) and (len(content) == len(title) or not content[len(title)].isalnum()):
         return body

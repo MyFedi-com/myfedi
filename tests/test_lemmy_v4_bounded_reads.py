@@ -1,8 +1,7 @@
-"""Lemmy 1.0's merged lists read a bounded number of rows, however deep a cursor or large a limit (spec
-2026-11-30-lemmy-v4-design §4). The finding: the modlog and the notification list merged several lists by reading
-the first `page × limit` rows of each, so a caller naming a deep page made every list read that many rows. Each now
-pages by a keyset cursor (the last entry it answered), reading at most `limit + 1` rows of each list; alpha's modlog
-itself takes no limit above PAGE_LENGTH."""
+"""Lemmy 1.0's merged lists (the modlog and the notifications) read a bounded number of rows, however deep the cursor
+or large the limit. A caller could otherwise make every merged list read thousands of rows by naming a deep page. The
+cursor is the last entry answered, so each list needs at most `limit + 1` rows.
+"""
 from datetime import timedelta
 
 import pytest
@@ -35,6 +34,7 @@ def logged(lemmy_v4):
 
 
 def _walk(world, path, model, limit):
+    """Every page of a list, following its cursors to the end."""
     seen, cursor = [], None
     for _ in range(10):
         body = call(world, 'get', path, {'limit': limit, **({'page_cursor': cursor} if cursor else {})}, model)
@@ -104,9 +104,9 @@ def test_the_notifications_page_by_their_last_entry_reading_a_page_each(notified
 
 
 def test_a_modlog_cursor_names_a_position_and_tells_nothing_of_hidden_entries(logged):
-    """The second finding: the cursor was a ModLog id the server looked up, so an entry the reader may not see answered
-    otherwise than an id nobody holds, and paged from its hidden time. A cursor is a position now: nothing is looked
-    up by it, a hidden entry's id is refused as any other text, and no page shows a hidden entry."""
+    """If the cursor were an entry's id that the server looks up, a hidden entry's id would answer differently from an
+    id nobody holds. It is a position in time instead, so nothing is looked up by it, and no page shows a hidden entry.
+    """
     hidden = ModLog(user_id=1, type='mod', action='ban_user', public=False, target_user_id=1, reason='secret',
                     created_at=utcnow() - timedelta(minutes=2, seconds=30))
     db.session.add(hidden)

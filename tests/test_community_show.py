@@ -1,26 +1,8 @@
-"""`show_community` -- the page a browser reaches at /c/<name>.
+"""`show_community`, the page a browser reaches at /c/<name>: who may see it, the viewer's flags, which posts and
+comments are listed, sorting, layout, paging, caching, breadcrumbs and events.
 
-Sub-project 80, slice F. Four defects, all measured:
-
-* the comments view listed the discussion under posts the posts view refuses
-  to show -- a post a moderator had removed, and a post still awaiting review
-  (D1005). `Community.replies` is every PostReply in the community with no
-  join to Post at all;
-* the breadcrumb walk up the topic tree read `.parent_id` off a `None` row
-  when a parent topic had been deleted, and would walk forever on a cycle;
-  same walk, same two faults, over feeds (D1006);
-* `community.instance.gone_forever` on a remote community with no instance
-  row, which `Community.instance_id` being nullable makes reachable (D1007).
-
-Two things about the fixtures, both of which cost a run to find:
-
-* `Site.private_instance` defaults to **True** (`app/models.py:4014`), so an
-  anonymous request to any page is redirected to the login form before the
-  route runs. Every row here that is about an anonymous visitor turns it off.
-* the page is reached through `activitypub.community_profile`, which looks a
-  local community up by `ap_profile_id` **and** `ap_id=None`, and a remote one
-  by `ap_id` alone. A remote community therefore has to be visited at
-  `/c/<name>@<host>`, not through `url_for(... actor=community.name)`.
+Most tests patch render_template and read the context it was given. A remote community must be visited at
+/c/<name>@<host>, because the route finds it by `ap_id` alone.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -41,7 +23,6 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -61,6 +42,7 @@ def url(app, endpoint, **values):
 
 
 def public_instance():
+    """Turn off `private_instance` on the Site row, so an anonymous request reaches the page and not the login form."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -68,8 +50,9 @@ def public_instance():
 
 
 def show(app, client, community, query=''):
-    """GET the community page with render_template patched, and return the
-    mock so a row can read the context the template would have had."""
+    """GET the community page with render_template patched. Returns the response and the mock, whose arguments are the
+    template's context.
+    """
     with patch('app.community.routes.render_template',
                return_value='rendered') as render:
         response = client.get(url(app, 'activitypub.community_profile',
@@ -82,9 +65,9 @@ def context(render, name):
 
 
 def moderator(user, community, owner=False):
-    """The fixture already made `author` a member, and CommunityMember's
-    primary key is (user_id, community_id), so a second row is a
-    UniqueViolation. Promote the row that exists."""
+    """Promote the user's membership row, making one only if there is none: `community_show_env` already made `author`
+    a member, and (user_id, community_id) is the primary key.
+    """
     from app.models import CommunityMember
 
     member = CommunityMember.query.filter_by(user_id=user.id,
@@ -107,15 +90,8 @@ def a_post(community, author, number=1, **columns):
     return post
 
 
-# --------------------------------------------------------------------------
-# Who may see the page at all
-# --------------------------------------------------------------------------
-
-
 def test_a_banned_community_is_not_found(app, community_show_env):
-    """`if community.banned: abort(404)` -- 404 rather than 403, because a
-    banned community should not be distinguishable from one that never
-    existed."""
+    """404 and not 403, so a banned community cannot be told from one that never existed."""
     client, community, author = community_show_env
     community.banned = True
     db.session.commit()
@@ -127,8 +103,7 @@ def test_a_banned_community_is_not_found(app, community_show_env):
 
 
 def test_a_private_community_refuses_a_non_member(app, community_show_env):
-    """`Community.private` is invite-only access control, and this is the page
-    a browser actually reaches."""
+    """A private community is invite-only, and this is the page a browser reaches."""
     client, community, author = community_show_env
     community.private = True
     db.session.commit()
@@ -143,7 +118,6 @@ def test_a_private_community_refuses_a_non_member(app, community_show_env):
 
 
 def test_a_private_community_admits_a_member(app, community_show_env):
-    """The other side of that condition."""
     client, community, author = community_show_env
     community.private = True
     db.session.commit()
@@ -164,10 +138,9 @@ def test_a_private_community_admits_a_member(app, community_show_env):
 ])
 def test_an_anonymous_visitor_and_adult_communities(app, community_show_env, content_warning,
                                                     flags, redirected):
-    """Two configurations, and they differ. With `CONTENT_WARNING` on, the
-    template puts an interstitial in front of NSFW content, so only NSFL
-    communities are hidden from anonymous visitors; with it off, both are.
-    A row for one configuration says nothing about the other."""
+    """With `CONTENT_WARNING` on, an interstitial covers NSFW content, so only NSFL communities are hidden from
+    anonymous visitors. With it off, both are.
+    """
     client, community, author = community_show_env
     for column, value in flags.items():
         setattr(community, column, value)
@@ -175,10 +148,7 @@ def test_an_anonymous_visitor_and_adult_communities(app, community_show_env, con
 
     app.config['CONTENT_WARNING'] = content_warning
     if content_warning:
-        # `login_required_if_private_instance` sends every visitor without the
-        # `warned` cookie to /content_warning before the route runs
-        # (app/utils.py:1930), so the cookie is what lets a row reach the
-        # community's own nsfw/nsfl handling at all.
+        # Without the `warned` cookie every visitor is redirected to /content_warning before the route runs.
         client.set_cookie('warned', '1', domain='test.piefed.local')
     try:
         response, render = show(app, client, community)
@@ -194,9 +164,7 @@ def test_an_anonymous_visitor_and_adult_communities(app, community_show_env, con
 
 
 def test_the_login_redirect_names_the_community_to_come_back_to(app, community_show_env):
-    """`next_url = "/c/" + (community.ap_id if community.ap_id else
-    community.name)` -- the point of the redirect is that logging in lands the
-    visitor back where they were."""
+    """Logging in must land the visitor back on the community."""
     client, community, author = community_show_env
     community.nsfl = True
     db.session.commit()
@@ -204,11 +172,6 @@ def test_the_login_redirect_names_the_community_to_come_back_to(app, community_s
     response, _render = show(app, client, community)
 
     assert 'next=/c/general' in response.headers['Location']
-
-
-# --------------------------------------------------------------------------
-# The viewer's relationship to the community
-# --------------------------------------------------------------------------
 
 
 def test_a_moderator_is_told_they_are_one(app, community_show_env):
@@ -223,8 +186,6 @@ def test_a_moderator_is_told_they_are_one(app, community_show_env):
 
 
 def test_an_owner_is_both(app, community_show_env):
-    """`is_owner` is a separate flag read from the same rows, so an owner has
-    to be both."""
     client, community, author = community_show_env
     moderator(author, community, owner=True)
     login(client, author)
@@ -246,8 +207,6 @@ def test_an_admin_is_told_they_are_one(app, community_show_env):
 
 
 def test_an_anonymous_visitor_is_none_of_the_three(app, community_show_env):
-    """The `else:` arm. All three flags drive moderation controls in the
-    template."""
     client, community, author = community_show_env
 
     _response, render = show(app, client, community)
@@ -258,8 +217,6 @@ def test_an_anonymous_visitor_is_none_of_the_three(app, community_show_env):
 
 
 def test_a_banned_moderator_loses_the_moderation_controls(app, community_show_env):
-    """The `and community.id not in communities_banned_from(...)` conjunct: a
-    moderator banned from their own community is not offered the tools."""
     client, community, author = community_show_env
     moderator(author, community)
     db.session.add(CommunityBan(user_id=author.id, community_id=community.id,
@@ -289,8 +246,6 @@ def test_a_banned_visitor_is_told_so(app, community_show_env):
 
 
 def test_a_temporary_ban_names_the_date(app, community_show_env):
-    """`if ban_details.ban_until:` -- a ban with an end date says when, and
-    that is the whole difference between the two messages."""
     client, community, author = community_show_env
     until = utcnow() + timedelta(days=3)
     db.session.add(CommunityBan(user_id=author.id, community_id=community.id,
@@ -306,8 +261,9 @@ def test_a_temporary_ban_names_the_date(app, community_show_env):
 
 
 def test_a_banned_instance_bans_the_visitor_from_the_community(app, community_show_env):
-    """A second, independent route to `banned_from_community`: the viewer has
-    banned the instance the community lives on."""
+    """A second, independent route to `banned_from_community`: the viewer has banned the instance the community lives
+    on.
+    """
     from app.models import InstanceBan
 
     client, community, author = community_show_env
@@ -323,13 +279,7 @@ def test_a_banned_instance_bans_the_visitor_from_the_community(app, community_sh
     assert context(render, 'banned_from_community') is True
 
 
-# --------------------------------------------------------------------------
-# Moderators in the sidebar
-# --------------------------------------------------------------------------
-
-
 def test_the_moderators_are_listed(app, community_show_env):
-    """A moderator row puts its user in the sidebar list."""
     client, community, author = community_show_env
     moderator(author, community)
 
@@ -339,9 +289,7 @@ def test_the_moderators_are_listed(app, community_show_env):
 
 
 def test_a_founder_without_a_moderator_row_is_not_listed(app, community_show_env):
-    """D174, fixed (owner ruling): `community_moderators` returns only real
-    community_member moderator rows; `community.user_id` without one is no
-    longer synthesised into the list."""
+    """Only moderator rows count: `community.user_id` without one does not add its user to the list."""
     client, community, author = community_show_env
     community.user_id = author.id
     db.session.commit()
@@ -352,7 +300,7 @@ def test_a_founder_without_a_moderator_row_is_not_listed(app, community_show_env
 
 
 def test_private_mods_are_not_listed(app, community_show_env):
-    """`community.private_mods` hides the list; it does not stop the page."""
+    """Hiding the list must not stop the page."""
     client, community, author = community_show_env
     moderator(author, community)
     community.private_mods = True
@@ -375,21 +323,19 @@ def test_a_deleted_moderator_is_not_listed(app, community_show_env):
 
 
 def an_admin_who_is_not_a_mod(community):
-    """The viewer cannot be one of the moderators under test: Flask-Login's
-    request handling stamps `last_seen` on the CURRENT user, so an admin who
-    is also a mod makes themselves active again just by loading the page."""
+    """An admin to view the page as. A moderator under test cannot be the viewer: loading a page stamps `last_seen` on
+    the current user, which would make them active again.
+    """
     admin = make_user(instance(), 'sysadmin', local=True)
     db.session.commit()
     grant_permission(admin, 'change instance settings')
-    admin.roles[0].built_in = True   # the built-in Admin role (RB16)
+    admin.roles[0].built_in = True   # the built-in Admin role
     db.session.commit()
     return admin
 
 
 def test_a_community_whose_mods_are_all_inactive_is_flagged(app, community_show_env):
-    """`un_moderated` drives an admin-only warning, and is computed only for
-    an admin or staff member -- the count of inactive mods against the count
-    of mods."""
+    """The flag drives a warning, shown only to those who may moderate all communities."""
     client, community, author = community_show_env
     moderator(author, community)
     founder = db.session.get(User, 1)
@@ -420,8 +366,7 @@ def test_a_community_with_an_active_mod_is_not_flagged(app, community_show_env):
 
 
 def test_an_ordinary_visitor_never_sees_the_flag(app, community_show_env):
-    """The flag is computed behind `current_user.is_admin() or
-    current_user.is_staff()`, so for anyone else it stays at its default."""
+    """Without that permission the flag stays at its default, even when the moderators are inactive."""
     client, community, author = community_show_env
     moderator(author, community)
     author.last_seen = utcnow() - timedelta(days=90)
@@ -444,11 +389,6 @@ def test_user_flair_is_collected_for_the_sidebar(app, community_show_env):
     assert context(render, 'user_flair') == {author.id: 'Regular'}
 
 
-# --------------------------------------------------------------------------
-# Which posts are listed
-# --------------------------------------------------------------------------
-
-
 def titles(render, key='posts'):
     listing = render.call_args.kwargs[key]
     return [item.title for item in listing.items]
@@ -464,8 +404,6 @@ def test_the_communitys_posts_are_listed(app, community_show_env):
 
 
 def test_another_communitys_posts_are_not(app, community_show_env):
-    """`Post.query.filter(Post.community_id == community.id)` -- the one filter
-    the whole listing rests on."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     elsewhere = make_community('elsewhere')
@@ -478,8 +416,6 @@ def test_another_communitys_posts_are_not(app, community_show_env):
 
 
 def test_an_events_listing_shows_only_events(app, community_show_env):
-    """`content_type=events` narrows the same query to `Post.type ==
-    POST_TYPE_EVENT`."""
     from app.constants import POST_TYPE_EVENT
 
     client, community, author = community_show_env
@@ -503,8 +439,7 @@ def test_a_removed_post_is_not_listed(app, community_show_env, column):
 
 
 def test_a_post_under_review_is_not_listed(app, community_show_env):
-    """`Post.status > POST_STATUS_REVIEWING` -- a post held for review has
-    never been public."""
+    """A post held for review has never been public."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, status=POST_STATUS_REVIEWING)
@@ -520,9 +455,9 @@ def test_a_post_under_review_is_not_listed(app, community_show_env):
 ])
 def test_an_anonymous_visitor_and_adult_posts(app, community_show_env, content_warning,
                                               hidden):
-    """The two configurations filter differently, exactly as the community
-    gate above does: with `CONTENT_WARNING` on, NSFW posts stay and the
-    template warns; with it off they are filtered out."""
+    """As for the community itself: with `CONTENT_WARNING` on, NSFW posts stay listed and the template warns; with it
+    off they are filtered out.
+    """
     client, community, author = community_show_env
     plain = a_post(community, author, 1)
     nsfw = a_post(community, author, 2, nsfw=True)
@@ -547,8 +482,7 @@ def test_an_anonymous_visitor_and_adult_posts(app, community_show_env, content_w
 
 
 def test_an_anonymous_visitor_does_not_see_bots(app, community_show_env):
-    """`Post.from_bot == False` for anonymous visitors only -- a logged-in
-    user's own `ignore_bots` preference decides for them."""
+    """Only for anonymous visitors: a logged-in user's `ignore_bots` decides for them."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, from_bot=True)
@@ -566,13 +500,8 @@ def test_an_anonymous_visitor_does_not_see_bots(app, community_show_env):
 ])
 def test_a_logged_in_visitors_content_preferences(app, community_show_env, preference,
                                                   column):
-    """Four independent preferences, four independent filters.
-
-    Each row asserts BOTH directions, because three of the four default to a
-    value that already hides the post -- so a row that only set the preference
-    to 1 would pass against a filter that ignored the preference entirely.
-    Every other preference is cleared so that a filter reading the wrong
-    column is not covered by another filter doing the same job.
+    """Each preference is checked off and on, with the others cleared: some default to a value that already hides the
+    post, and a filter reading the wrong column must not be covered by another.
     """
     client, community, author = community_show_env
     a_post(community, author, 1)
@@ -593,13 +522,9 @@ def test_a_logged_in_visitors_content_preferences(app, community_show_env, prefe
 
 
 def test_a_logged_in_visitor_without_the_preference_sees_both(app, community_show_env):
-    """The control for the four rows above: with the preferences off, none of
-    those posts is filtered.
-
-    The defaults are NOT off -- `hide_nsfw` and `hide_nsfl` default to 1 and
-    `hide_gen_ai` to 2 (`app/models.py:993-995`), and only `ignore_bots`
-    starts at 0. Each filter tests `== 1`, so `hide_gen_ai = 2` means "label
-    it", not "hide it". A control row has to clear them explicitly."""
+    """The control for the test above. The preferences are cleared explicitly because `hide_nsfw` and `hide_nsfl`
+    default to hiding.
+    """
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, nsfw=True, nsfl=True, from_bot=True,
@@ -617,8 +542,6 @@ def test_a_logged_in_visitor_without_the_preference_sees_both(app, community_sho
 
 
 def test_read_posts_can_be_hidden(app, community_show_env):
-    """`hide_read_posts` joins `read_posts` and keeps only the rows with no
-    match."""
     from app.models import read_posts
 
     client, community, author = community_show_env
@@ -637,8 +560,7 @@ def test_read_posts_can_be_hidden(app, community_show_env):
 
 
 def test_a_tag_filter_overrides_hide_read_posts(app, community_show_env):
-    """`if current_user.hide_read_posts and not tag:` -- asking for a tag is
-    asking for everything with that tag, read or not."""
+    """Asking for a tag is asking for everything with that tag, read or not."""
     from app.models import Tag, post_tag, read_posts
 
     client, community, author = community_show_env
@@ -661,8 +583,7 @@ def test_a_tag_filter_overrides_hide_read_posts(app, community_show_env):
 
 
 def test_a_hidden_post_is_not_listed(app, community_show_env):
-    """`hidden_posts` is an unconditional filter for a logged-in visitor --
-    no preference guards it."""
+    """No preference guards this filter."""
     from app.models import hidden_posts
 
     client, community, author = community_show_env
@@ -731,11 +652,6 @@ def test_a_blocked_user_hides_their_posts(app, community_show_env):
     assert titles(render) == ['post 1']
 
 
-# --------------------------------------------------------------------------
-# Flair and tags
-# --------------------------------------------------------------------------
-
-
 def flair_on(post, community, name='Question'):
     from app.models import post_flair
 
@@ -761,9 +677,7 @@ def test_a_flair_filter_narrows_the_listing(app, community_show_env):
 
 
 def test_an_unknown_flair_filters_nothing(app, community_show_env):
-    """`if flair_id:` -- `find_flair_id` returns None for a name this
-    community does not have, and the listing is then unfiltered rather than
-    empty."""
+    """The listing is then unfiltered, not empty."""
     client, community, author = community_show_env
     a_post(community, author, 1)
 
@@ -789,8 +703,7 @@ def test_blocked_flair_hides_its_posts(app, community_show_env):
 
 
 def test_asking_for_blocked_flair_shows_it(app, community_show_env):
-    """`if bf.community_flair_id != flair_id` -- the block is dropped for the
-    flair the visitor has explicitly asked to see."""
+    """The block is dropped for the flair the visitor explicitly asks to see."""
     client, community, author = community_show_env
     flaired = a_post(community, author, 2)
     flair = flair_on(flaired, community)
@@ -824,8 +737,6 @@ def test_a_tag_filter_narrows_the_listing(app, community_show_env):
 
 
 def test_an_unknown_tag_filters_nothing(app, community_show_env):
-    """`if tag_record:` -- the same shape as the flair lookup, and the same
-    consequence when it misses."""
     client, community, author = community_show_env
     a_post(community, author, 1)
 
@@ -834,14 +745,8 @@ def test_an_unknown_tag_filters_nothing(app, community_show_env):
     assert titles(render) == ['post 1']
 
 
-# --------------------------------------------------------------------------
-# Sticky posts and sorting
-# --------------------------------------------------------------------------
-
-
 def test_sticky_posts_are_listed_separately(app, community_show_env):
-    """`sticky_posts` and `posts` are two queries over the same filters, split
-    on `Post.sticky`, so a sticky post must appear in one and not the other."""
+    """Two queries over the same filters: a sticky post must appear in one and not in the other."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, sticky=True)
@@ -876,8 +781,7 @@ def test_the_date_sorts(app, community_show_env, sort, expected):
     ('top_1y', timedelta(days=200)),
 ])
 def test_the_windowed_top_sorts_drop_older_posts(app, community_show_env, sort, within):
-    """Each `top_*` sort is a different window, and every one of them filters
-    as well as orders -- a post outside the window is not listed at all."""
+    """Each `top_*` sort filters as well as orders: a post outside its window is not listed at all."""
     client, community, author = community_show_env
     inside = a_post(community, author, 1, posted_at=utcnow() - within)
     outside = a_post(community, author, 2,
@@ -891,7 +795,6 @@ def test_the_windowed_top_sorts_drop_older_posts(app, community_show_env, sort, 
 
 
 def test_top_all_has_no_window(app, community_show_env):
-    """`top_all` is the one `top_*` sort that does not filter by date."""
     client, community, author = community_show_env
     a_post(community, author, 1, posted_at=utcnow() - timedelta(days=4000),
            up_votes=5)
@@ -903,8 +806,7 @@ def test_top_all_has_no_window(app, community_show_env):
 
 
 def test_the_active_sort_hides_posts_with_no_replies(app, community_show_env):
-    """`sort=active` filters `Post.reply_count > 0` -- the only sort that
-    changes which posts exist rather than only their order."""
+    """The only sort that filters by something other than date."""
     client, community, author = community_show_env
     a_post(community, author, 1, reply_count=2)
     a_post(community, author, 2, reply_count=0)
@@ -915,8 +817,7 @@ def test_the_active_sort_hides_posts_with_no_replies(app, community_show_env):
 
 
 def test_the_scaled_sort_falls_back_to_the_default(app, community_show_env):
-    """`if sort == 'scaled': sort = ''` -- the community page has no scaled
-    ranking, and an unrecognised sort would order by nothing at all."""
+    """The community page has no scaled ranking, and a sort it cannot use would order by nothing."""
     client, community, author = community_show_env
     a_post(community, author, 1)
 
@@ -926,8 +827,6 @@ def test_the_scaled_sort_falls_back_to_the_default(app, community_show_env):
 
 
 def test_a_logged_in_visitors_default_sort_is_used(app, community_show_env):
-    """The default for the `sort` parameter is the viewer's own setting, so a
-    plain visit to the page is already sorted the way they asked."""
     client, community, author = community_show_env
     author.default_sort = 'new'
     db.session.commit()
@@ -936,11 +835,6 @@ def test_a_logged_in_visitors_default_sort_is_used(app, community_show_env):
     _response, render = show(app, client, community)
 
     assert context(render, 'sort') == 'new'
-
-
-# --------------------------------------------------------------------------
-# The comments view, and D1005
-# --------------------------------------------------------------------------
 
 
 def bodies(render):
@@ -972,11 +866,9 @@ def test_a_deleted_comment_is_not_listed(app, community_show_env):
 
 
 def test_replies_to_a_removed_post_are_not_listed(app, community_show_env):
-    """D1005. `Community.replies` is every PostReply in the community, with no
-    join to Post, so the comments view listed the discussion under a post a
-    moderator had removed -- the post itself is refused by the posts view two
-    lines away. Measured before the fix:
-    `PROBE s1 replies shown: ['reply to a removed post']`."""
+    """`Community.replies` holds every reply in the community, so without a join to Post the comments view would show
+    the discussion under a post that the posts view refuses.
+    """
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     make_post_reply(post, author, body='reply to a removed post')
@@ -989,8 +881,7 @@ def test_replies_to_a_removed_post_are_not_listed(app, community_show_env):
 
 
 def test_replies_to_a_post_under_review_are_not_listed(app, community_show_env):
-    """D1005's second half, and the one with the larger blast radius: a post
-    awaiting review has never been public, and its replies were."""
+    """A post awaiting review has never been public, so its replies must not be either."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     make_post_reply(post, author, body='reply to a pending post')
@@ -1003,8 +894,7 @@ def test_replies_to_a_post_under_review_are_not_listed(app, community_show_env):
 
 
 def test_replies_to_a_published_post_are_still_listed(app, community_show_env):
-    """The control for the two rows above: the join D1005 adds must not hide
-    the ordinary case."""
+    """The control for the two tests above: the join must not hide the ordinary case."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     make_post_reply(post, author, body='an ordinary reply')
@@ -1015,9 +905,7 @@ def test_replies_to_a_published_post_are_still_listed(app, community_show_env):
 
 
 def test_an_anonymous_visitor_does_not_see_adult_or_bot_comments(app, community_show_env):
-    """PostReply has no `nsfl` column (`app/models.py:2892`), so the comments
-    branch filters `nsfw` and `from_bot` only -- fewer filters than the posts
-    branch, and not an omission."""
+    """PostReply has no `nsfl` column, so this branch filters only `nsfw` and `from_bot`."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     make_post_reply(post, author, body='plain')
@@ -1151,11 +1039,6 @@ def test_top_all_comments_have_no_window(app, community_show_env):
     assert bodies(render) == ['old but popular']
 
 
-# --------------------------------------------------------------------------
-# Layout, paging and caching
-# --------------------------------------------------------------------------
-
-
 def test_the_community_chooses_the_default_layout(app, community_show_env):
     client, community, author = community_show_env
     community.default_layout = 'masonry'
@@ -1187,8 +1070,7 @@ def test_the_query_parameter_overrides_the_communitys_layout(app, community_show
 
 
 def test_low_bandwidth_drops_the_layout_entirely(app, community_show_env):
-    """The `low_bandwidth` cookie sets `post_layout = None`, which the template
-    reads as "no cards, no images"."""
+    """The template reads a layout of None as "no cards, no images"."""
     client, community, author = community_show_env
     client.set_cookie('low_bandwidth', '1', domain='test.piefed.local')
 
@@ -1203,8 +1085,7 @@ def test_low_bandwidth_drops_the_layout_entirely(app, community_show_env):
 ])
 def test_the_masonry_layouts_page_in_larger_blocks(app, community_show_env, layout,
                                                    expected):
-    """`per_page` is 200 for masonry and 300 for masonry_wide, because the
-    layout only looks right when it is full."""
+    """The masonry layouts only look right when they are full."""
     client, community, author = community_show_env
     a_post(community, author, 1)
 
@@ -1214,8 +1095,7 @@ def test_the_masonry_layouts_page_in_larger_blocks(app, community_show_env, layo
 
 
 def test_a_visitors_page_length_is_respected_when_smaller(app, community_show_env):
-    """`if current_user.page_length and current_user.page_length < per_page` --
-    the preference may shorten the page, never lengthen it."""
+    """The preference may shorten the page, never lengthen it."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     author.page_length = 3
@@ -1240,8 +1120,7 @@ def test_a_larger_page_length_is_ignored(app, community_show_env):
 
 
 def test_a_second_page_offers_a_link_back(app, community_show_env):
-    """`prev_url` is suppressed on page 1 (`and page != 1`), so a row for it
-    has to ask for page 2."""
+    """Only page 2 and later have a link back."""
     client, community, author = community_show_env
     author.page_length = 1
     db.session.commit()
@@ -1270,8 +1149,7 @@ def test_the_first_page_offers_only_a_link_forward(app, community_show_env):
 
 
 def test_the_comments_view_pages_separately(app, community_show_env):
-    """The next/prev pair is built from `comments` rather than `posts` in the
-    comments branch, and a row over posts cannot see that."""
+    """In the comments view the links are built from the comments, not the posts."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     for number in range(120):
@@ -1284,9 +1162,7 @@ def test_the_comments_view_pages_separately(app, community_show_env):
 
 
 def test_an_anonymous_visitor_gets_a_public_cache(app, community_show_env):
-    """Anonymous responses carry an ETag and a public cache directive; a
-    logged-in one must not, or a shared cache serves one visitor's page to
-    another."""
+    """A logged-in response must not be public, or a shared cache would serve one visitor's page to another."""
     client, community, author = community_show_env
 
     response, render = show(app, client, community)
@@ -1308,8 +1184,6 @@ def test_a_logged_in_visitor_gets_a_private_cache(app, community_show_env):
 
 
 def test_an_unchanged_page_is_a_304(app, community_show_env):
-    """`request_etag_matches` short-circuits the whole function for an
-    anonymous visitor whose ETag still matches."""
     client, community, author = community_show_env
     first, render = show(app, client, community)
     etag = first.headers['ETag']
@@ -1325,9 +1199,9 @@ def test_an_unchanged_page_is_a_304(app, community_show_env):
 
 
 def test_a_logged_in_visitor_never_gets_a_304(app, community_show_env):
-    """The 304 is gated on `current_user.is_anonymous`, because the page
-    differs per visitor -- so the same ETag that short-circuits an anonymous
-    request must still render for a logged-in one."""
+    """The page differs per visitor, so an ETag that answers an anonymous request with a 304 must still render for a
+    logged-in one.
+    """
     client, community, author = community_show_env
     login(client, author)
     _first, render = show(app, client, community)
@@ -1341,11 +1215,6 @@ def test_a_logged_in_visitor_never_gets_a_304(app, community_show_env):
 
     assert response.status_code == 200
     assert second_render.call_args is not None
-
-
-# --------------------------------------------------------------------------
-# Breadcrumbs, related communities, and D1006
-# --------------------------------------------------------------------------
 
 
 def crumbs(render):
@@ -1375,8 +1244,7 @@ def test_a_communitys_topic_is_in_the_breadcrumbs(app, community_show_env):
 
 
 def test_the_whole_topic_path_is_walked(app, community_show_env):
-    """The walk climbs `parent_id` until it runs out, and the list is reversed
-    so the root comes first."""
+    """The root topic comes first."""
     client, community, author = community_show_env
     root = Topic(name='Science', machine_name='science')
     db.session.add(root)
@@ -1393,10 +1261,7 @@ def test_the_whole_topic_path_is_walked(app, community_show_env):
 
 
 def test_a_topic_whose_parent_has_been_deleted_is_not_a_500(app, community_show_env):
-    """D1006. `db.session.get` returns None for a `parent_id` pointing at a
-    topic that no longer exists, and the next iteration read `.parent_id` off
-    it. Measured: `AttributeError: 'NoneType' object has no attribute
-    'parent_id'`."""
+    """`Topic.parent_id` has no foreign key, so it can name a topic that no longer exists."""
     client, community, author = community_show_env
     orphan = Topic(name='Orphan', machine_name='orphan', parent_id=9999)
     db.session.add(orphan)
@@ -1411,9 +1276,7 @@ def test_a_topic_whose_parent_has_been_deleted_is_not_a_500(app, community_show_
 
 
 def test_a_topic_cycle_does_not_walk_forever(app, community_show_env):
-    """The other way that loop does not end. Two topics each naming the other
-    as parent is a database a migration or a hand-edit can produce, and the
-    page would hang rather than fail."""
+    """Two topics that name each other as parent would otherwise hang the page."""
     client, community, author = community_show_env
     first = Topic(name='First', machine_name='first')
     second = Topic(name='Second', machine_name='second')
@@ -1464,15 +1327,8 @@ def test_a_community_in_a_public_feed_leads_back_to_feeds(app, community_show_en
 
 
 def test_a_feed_cycle_does_not_walk_forever(app, community_show_env):
-    """D1006's second site: the same walk, over `parent_feed_id`.
-
-    Only the cycle half is reachable here. `feed.parent_feed_id` carries a
-    foreign key (`feed_parent_feed_id_fkey`), so a dangling parent cannot be
-    stored -- the `if feed is None: break` on that walk is defence against the
-    constraint being relaxed, not a live case. `Topic.parent_id` has no such
-    constraint, which is why the topic walk above CAN be given a missing
-    parent. A feed naming itself as its own parent satisfies the key and
-    walked forever.
+    """The same walk, over `parent_feed_id`. Its foreign key rules out a missing parent, but a feed naming itself as
+    its own parent satisfies the key.
     """
     client, community, author = community_show_env
     feed = Feed(user_id=1, title='News', name='news', public=True,
@@ -1490,8 +1346,7 @@ def test_a_feed_cycle_does_not_walk_forever(app, community_show_env):
 
 
 def test_the_visitors_own_feed_is_named(app, community_show_env):
-    """`user_has_feeds` and `current_feed_id` drive the "add to feed" control,
-    and only the feed that already contains this community counts."""
+    """These drive the "add to feed" control: only a feed that already contains this community counts."""
     client, community, author = community_show_env
     feed = Feed(user_id=author.id, title='Mine', name='mine',
                 ap_profile_id='https://test.piefed.local/f/mine')
@@ -1509,8 +1364,7 @@ def test_the_visitors_own_feed_is_named(app, community_show_env):
 
 
 def test_a_feed_without_this_community_is_not_named(app, community_show_env):
-    """`if current_feed is not None:` -- the visitor has feeds, but none of
-    them holds this community."""
+    """The visitor has feeds, but none of them holds this community."""
     client, community, author = community_show_env
     feed = Feed(user_id=author.id, title='Mine', name='mine',
                 ap_profile_id='https://test.piefed.local/f/mine')
@@ -1525,14 +1379,8 @@ def test_a_feed_without_this_community_is_not_named(app, community_show_env):
     assert context(render, 'current_feed_title') == 'None'
 
 
-# --------------------------------------------------------------------------
-# Events, votes, and the dead-instance warning
-# --------------------------------------------------------------------------
-
-
 def test_upcoming_events_are_listed(app, community_show_env):
-    """The raw SQL reads the `event` table, orders by start and takes five, so
-    a past event must not appear."""
+    """Only events still to come are listed, but `has_events` counts past ones too."""
     from app.constants import POST_TYPE_EVENT
     from app.models import Event
 
@@ -1562,8 +1410,6 @@ def test_a_community_with_no_events_says_so(app, community_show_env):
 
 
 def test_a_logged_in_visitors_votes_are_loaded(app, community_show_env):
-    """`recently_upvoted` and `recently_downvoted` are empty lists for an
-    anonymous visitor rather than a query."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     from app.models import PostVote
@@ -1596,6 +1442,7 @@ def test_a_local_community_is_never_dead(app, community_show_env):
 
 
 def remote_community(name='general', host='other.example', gone=False):
+    """A community whose `ap_id` is on `host`. `gone` marks that instance as gone forever."""
     other = make_instance(host, software='piefed')
     other.gone_forever = gone
     community = make_community(name, host=host)
@@ -1633,9 +1480,7 @@ def test_a_community_on_a_live_remote_instance_does_not_warn(app, community_show
 
 
 def test_a_remote_community_with_no_instance_row_is_not_a_500(app, community_show_env):
-    """D1007. `Community.instance_id` is nullable (`app/models.py:575`), so
-    `community.instance.gone_forever` was an `AttributeError` -- measured. An
-    unknown instance is not a dead one."""
+    """`Community.instance_id` is nullable, and an unknown instance is not a dead one."""
     client, _local_community, author = community_show_env
     community = remote_community('remote')
     community.instance_id = None
@@ -1650,9 +1495,7 @@ def test_a_remote_community_with_no_instance_row_is_not_a_500(app, community_sho
 
 
 def test_a_visitor_with_no_default_sort_gets_the_default(app, community_show_env):
-    """`if sort is None: sort = ''` -- `User.default_sort` is nullable, and
-    the parameter's default is that column, so a visitor who has never chosen
-    one arrives here with None and no `order_by` would be applied at all."""
+    """`User.default_sort` is nullable, and a sort of None would order by nothing."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     author.default_sort = None
@@ -1666,8 +1509,6 @@ def test_a_visitor_with_no_default_sort_gets_the_default(app, community_show_env
 
 
 def test_the_whole_feed_path_is_walked(app, community_show_env):
-    """The feed walk climbs `parent_feed_id` the way the topic walk climbs
-    `parent_id`, and the crumbs come out root-first."""
     client, community, author = community_show_env
     parent = Feed(user_id=1, title='World', name='world', public=True,
                   ap_profile_id='https://test.piefed.local/f/world')
@@ -1687,10 +1528,7 @@ def test_the_whole_feed_path_is_walked(app, community_show_env):
 
 
 def test_a_logged_in_visitor_does_not_see_removed_posts(app, community_show_env):
-    """The posts branch filters `Post.deleted` TWICE -- once for anonymous
-    visitors and once for logged-in ones -- and a row for the anonymous filter
-    says nothing about the other. Deleting the logged-in one changed nothing
-    any assertion could see until this row existed."""
+    """Removed posts are filtered separately for anonymous and logged-in visitors, so each needs its own test."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, deleted=True)
@@ -1702,7 +1540,6 @@ def test_a_logged_in_visitor_does_not_see_removed_posts(app, community_show_env)
 
 
 def test_a_logged_in_visitor_does_not_see_posts_under_review(app, community_show_env):
-    """The other half of that same duplicated filter."""
     client, community, author = community_show_env
     a_post(community, author, 1)
     a_post(community, author, 2, status=POST_STATUS_REVIEWING)
@@ -1714,8 +1551,7 @@ def test_a_logged_in_visitor_does_not_see_posts_under_review(app, community_show
 
 
 def test_a_logged_in_visitor_does_not_see_deleted_comments(app, community_show_env):
-    """`PostReply.deleted` is filtered twice as well, in the two arms of the
-    comments branch."""
+    """The comments view also filters deleted comments separately for the two kinds of visitor."""
     client, community, author = community_show_env
     post = a_post(community, author, 1)
     make_post_reply(post, author, body='a reply')

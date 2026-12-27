@@ -1,24 +1,8 @@
-"""The community's syndication surfaces: RSS out, iCal out, RSS in.
+"""A community's syndication: RSS out, iCal out, and the RSS feeds it imports from.
 
-Sub-project 80, slice G. Five defects, all measured:
-
-* a moderator of ANY community could rewrite -- or delete -- another
-  community's incoming RSS feed, because `feed_id` and `community_id` both
-  came from the URL and nothing tied them together (D1010). The feed's url is
-  the input to the background fetcher that creates posts in that other
-  community, so this was a cross-community content-ingest takeover, and the
-  delete arm removes every post the feed created;
-* an unknown `feed_id` was an `AttributeError`, not a 404 (D1011);
-* `community_rss_feeds` fell off the end of the function for a non-moderator
-  and for a name that does not resolve, which Flask reports as a 500 rather
-  than as the refusal it meant (D1012);
-* the RSS feed answered `304 Not Modified` for a PRIVATE community, because
-  the conditional-request check ran before the access check (D1013);
-* one event post with no `Event` row failed the whole iCal calendar (D1014).
-
-`/community` is the blueprint's url_prefix, so `@bp.route('/community/<id>/
-feed/<id>')` is served at `/community/community/<id>/feed/<id>`. That doubling
-is real and the rows use the real paths.
+The import routes are served under /community/community/<id>/feed/<id>, doubled because the blueprint's prefix is
+/community. Their `feed_id` and `community_id` both come from the URL, so they must check that the feed belongs to the
+community.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -37,7 +21,6 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -50,7 +33,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A valid CSRF token for a form post, with its raw value put in the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -64,14 +47,15 @@ def csrf(app, client):
 
 @pytest.fixture
 def env(app, db_session, monkeypatch):
-    """Two communities. The viewer moderates the first and has no standing in
-    the second -- which is the whole point of D1010."""
+    """Two communities on a public instance. The client is logged in as a moderator of the first who has no standing in
+    the second.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     mod = make_user(local, 'mod', local=True)
     mod.verified = True
     mod.private_key = 'a private key'
@@ -114,11 +98,6 @@ def feed_payload(token, **overrides):
     return data
 
 
-# --------------------------------------------------------------------------
-# RSS out
-# --------------------------------------------------------------------------
-
-
 def test_the_rss_feed_lists_the_communitys_posts(app, env):
     client, mine, theirs, mod = env
     a_post(mine, mod, 1)
@@ -131,7 +110,7 @@ def test_the_rss_feed_lists_the_communitys_posts(app, env):
 
 
 def test_a_remote_communitys_page_links_to_a_feed_that_resolves(app, env):
-    """The page's rss_feed link was built from a URL; the feed route takes the `name@host` handle."""
+    """The page's link must use the `name@host` handle, which is what the feed route takes."""
     client, mine, theirs, mod = env
     remote = make_community('remote', host='other.example')
     remote.ap_id = 'remote@other.example'
@@ -147,8 +126,6 @@ def test_a_remote_communitys_page_links_to_a_feed_that_resolves(app, env):
 
 
 def test_a_remote_community_is_found_by_its_handle(app, env):
-    """`if '@' in actor:` picks the `ap_id` lookup; without it a remote
-    community's feed is a 404."""
     client, mine, theirs, mod = env
     remote = make_community('remote', host='other.example')
     remote.ap_id = 'remote@other.example'
@@ -167,8 +144,7 @@ def test_an_unknown_community_has_no_feed(app, env):
 
 
 def test_a_banned_communitys_feed_is_not_served(app, env):
-    """`banned=False` is part of both lookups, so a banned community is a 404
-    rather than a refusal."""
+    """404 and not 403: a banned community is not found at all."""
     client, mine, theirs, mod = env
     mine.banned = True
     db.session.commit()
@@ -189,13 +165,9 @@ def test_a_private_communitys_feed_is_refused(app, env):
 
 
 def test_a_private_community_is_refused_even_with_a_matching_etag(app, env):
-    """D1013. The 304 used to be answered BEFORE the access check, so a client
-    holding an ETag from before the community was made private got `304 Not
-    Modified` where a fresh request got 403. Measured:
-    `PROBE r5 private feed with matching etag: 304`.
-
-    The ETag is `{id}_{hash(last_active)}`, so the 304 also confirmed the
-    community's current `last_active` to anyone who could guess it."""
+    """The access check must come before the 304. A client holding an ETag from before the community was made private
+    must be refused, and a guessed ETag must not confirm the community's `last_active`.
+    """
     client, mine, theirs, mod = env
     a_post(mine, mod, 1)
     anonymous = app.test_client()
@@ -212,7 +184,6 @@ def test_a_private_community_is_refused_even_with_a_matching_etag(app, env):
 
 
 def test_an_unchanged_feed_is_a_304(app, env):
-    """The conditional request still works for a community that allows it."""
     client, mine, theirs, mod = env
     a_post(mine, mod, 1)
     anonymous = app.test_client()
@@ -230,7 +201,6 @@ def test_an_unchanged_feed_is_a_304(app, env):
     {'from_bot': True},
 ])
 def test_the_feed_omits_what_the_page_omits(app, env, columns):
-    """The three filters the RSS query carries, one row each."""
     client, mine, theirs, mod = env
     a_post(mine, mod, 1)
     a_post(mine, mod, 2, **columns)
@@ -242,8 +212,7 @@ def test_the_feed_omits_what_the_page_omits(app, env, columns):
 
 
 def test_a_score_filter_narrows_the_feed(app, env):
-    """`?score=` is the only query parameter the feed takes, and it is what
-    `@cache.cached(query_string=True)` exists for."""
+    """The response is cached by query string, so the filter must come from the query."""
     client, mine, theirs, mod = env
     a_post(mine, mod, 1, score=10)
     a_post(mine, mod, 2, score=1)
@@ -273,8 +242,7 @@ def test_the_feed_carries_the_communitys_icon_and_description(app, env):
 
 
 def test_a_community_without_an_icon_or_description_still_has_a_feed(app, env):
-    """Both `else:` arms. feedgen raises "Required fields not set" for an
-    empty subtitle, which is why the fallback is a space rather than ''."""
+    """feedgen refuses an empty subtitle, so the fallback is a space."""
     client, mine, theirs, mod = env
     a_post(mine, mod, 1)
     mine.description = None
@@ -288,8 +256,6 @@ def test_a_community_without_an_icon_or_description_still_has_a_feed(app, env):
 
 
 def test_a_post_with_a_media_url_carries_media_content(app, env):
-    """RSSFeed attaches a post's url as media:content, typed by
-    `mimetype_from_url` when it can be."""
     client, mine, theirs, mod = env
     a_post(mine, mod, 1, url='https://example.com/audio.mp3')
 
@@ -311,8 +277,7 @@ def test_a_post_with_a_page_url_is_media_content_typed_as_html(app, env):
 
 
 def test_a_post_with_a_slug_is_linked_by_it(app, env):
-    """`if post.slug:` -- the factory leaves `slug` None, which is the fallback
-    arm, so the ordinary case needs a row of its own."""
+    """The factory leaves `slug` None, so a slug has to be set here."""
     client, mine, theirs, mod = env
     post = a_post(mine, mod, 1)
     post.slug = '/post/1/a-nice-title'
@@ -332,11 +297,6 @@ def test_a_post_without_a_slug_falls_back_to_its_id(app, env):
     response = app.test_client().get(f'/community/{mine.name}/feed')
 
     assert f'/post/{post.id}'.encode() in response.data
-
-
-# --------------------------------------------------------------------------
-# iCal out
-# --------------------------------------------------------------------------
 
 
 def an_event(community, author, number, start=None, end=None):
@@ -361,8 +321,7 @@ def test_the_ical_feed_lists_the_communitys_events(app, env):
 
 
 def test_the_ical_feed_names_the_community(app, env):
-    """`X-WR-CALNAME` is spliced into the serialized calendar by hand, and the
-    filename comes from the same name."""
+    """X-WR-CALNAME is spliced into the serialized calendar by hand, not written by the library."""
     client, mine, theirs, mod = env
     an_event(mine, mod, 1)
 
@@ -403,11 +362,7 @@ def test_the_ical_feed_omits_what_the_page_omits(app, env, columns):
 
 
 def test_an_event_post_with_no_event_row_is_skipped(app, env):
-    """D1014. `post.event` is a relationship, and a POST_TYPE_EVENT post whose
-    Event row is missing made `post.event.start` an AttributeError -- which
-    failed the WHOLE calendar, not that one entry. Measured:
-    `PROBE r6 RAISED: AttributeError 'NoneType' object has no attribute
-    'start'`."""
+    """One event post without an Event row must not fail the whole calendar."""
     client, mine, theirs, mod = env
     an_event(mine, mod, 1)
     a_post(mine, mod, 2, type=POST_TYPE_EVENT)
@@ -447,11 +402,6 @@ def test_a_remote_communitys_calendar_is_found_by_handle(app, env):
     assert response.status_code == 200
 
 
-# --------------------------------------------------------------------------
-# RSS in -- the feeds a community imports from
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_sees_the_communitys_feeds(app, env):
     client, mine, theirs, mod = env
     a_feed(mine, title='Mine')
@@ -477,9 +427,7 @@ def test_only_this_communitys_feeds_are_listed(app, env):
 
 
 def test_a_non_moderator_is_refused_the_feed_list(app, env):
-    """D1012. This used to fall off the end of the function and return None,
-    which Flask reports as `TypeError: The view function ... did not return a
-    valid response` -- a 500 where a refusal was meant. Measured."""
+    """A refusal must be a 403: a view that returns nothing is a 500."""
     client, mine, theirs, mod = env
     stranger = make_user(instance(), 'stranger', local=True)
     db.session.commit()
@@ -492,7 +440,6 @@ def test_a_non_moderator_is_refused_the_feed_list(app, env):
 
 
 def test_an_unknown_community_has_no_feed_list(app, env):
-    """D1012's other arm, and the same 500 before the fix."""
     client, mine, theirs, mod = env
 
     response = client.get('/community/nonexistent/rss_feeds')
@@ -501,8 +448,7 @@ def test_an_unknown_community_has_no_feed_list(app, env):
 
 
 def test_an_admin_sees_any_communitys_feeds(app, env):
-    """`or current_user.is_admin()` -- an admin moderates nothing and still
-    reaches the page."""
+    """An admin moderates nothing here and still reaches the page."""
     client, mine, theirs, mod = env
     a_feed(theirs, title='Theirs')
     admin = app.test_client()
@@ -528,11 +474,6 @@ def test_a_banned_user_cannot_reach_the_feed_list(app, env):
     assert render.call_args is None
 
 
-# --------------------------------------------------------------------------
-# D1010 -- whose feed is it
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_can_edit_their_own_communitys_feed(app, env):
     client, mine, theirs, mod = env
     feed = a_feed(mine, title='Before')
@@ -549,11 +490,9 @@ def test_a_moderator_can_edit_their_own_communitys_feed(app, env):
 
 
 def test_a_moderator_cannot_edit_another_communitys_feed(app, env):
-    """D1010. `feed_id` and `community_id` both come from the URL and nothing
-    tied them together, so a moderator of any community could rewrite another
-    community's feed -- and the url is what the background fetcher polls to
-    create posts in THAT community. Measured:
-    `PROBE r1 their feed is now: Taken over https://attacker.example/feed.xml`."""
+    """The feed's URL is what the background fetcher polls to create posts in the other community, so rewriting it
+    would be a cross-community takeover.
+    """
     client, mine, theirs, mod = env
     feed = a_feed(theirs, title='Theirs')
     token = csrf(app, client)
@@ -569,9 +508,7 @@ def test_a_moderator_cannot_edit_another_communitys_feed(app, env):
 
 
 def test_a_moderator_cannot_delete_another_communitys_feed(app, env):
-    """D1010's second site, and the destructive one: `delete_dependencies()`
-    deletes every post the feed created. Measured:
-    `PROBE r2 their feed still exists? False`."""
+    """Deleting a feed also deletes every post it created."""
     client, mine, theirs, mod = env
     feed = a_feed(theirs, title='Theirs')
     token = csrf(app, client)
@@ -585,8 +522,7 @@ def test_a_moderator_cannot_delete_another_communitys_feed(app, env):
 
 
 def test_a_caller_who_moderates_nothing_there_is_refused_with_a_403(app, env):
-    """Not a moderator of `theirs` and not an admin: the refusal fell off the end of the view, which returned None,
-    and Flask answered a 500. Found by the RBAC parity table (tests/test_rbac_parity.py)."""
+    """A refusal must be a 403: a view that returns nothing is a 500."""
     client, mine, theirs, mod = env
     feed = a_feed(theirs, title='Theirs')
     token = csrf(app, client)
@@ -613,7 +549,7 @@ def test_a_moderator_can_delete_their_own_communitys_feed(app, env):
 
 
 def test_the_delete_form_asks_first(app, env):
-    """A GET renders the confirmation rather than deleting."""
+    """A GET renders the confirmation and deletes nothing."""
     client, mine, theirs, mod = env
     feed = a_feed(mine, title='Mine')
 
@@ -628,8 +564,6 @@ def test_the_delete_form_asks_first(app, env):
 
 
 def test_an_unknown_feed_id_is_a_404(app, env):
-    """D1011. `rss_feed.title = form.name.data` on a None row was
-    `AttributeError: 'NoneType' object has no attribute 'title'`."""
     client, mine, theirs, mod = env
     token = csrf(app, client)
 
@@ -663,8 +597,7 @@ def test_a_new_feed_is_created(app, env):
 
 
 def test_a_feed_can_carry_flair(app, env):
-    """`flair_id` is `-1` for "none" and an id otherwise, and the two are
-    handled by the same expression in both arms."""
+    """The form sends -1 for no flair and an id otherwise."""
     client, mine, theirs, mod = env
     flair = CommunityFlair(community_id=mine.id, flair='Imported',
                            text_color='#000000', background_color='#ffffff')
@@ -680,8 +613,7 @@ def test_a_feed_can_carry_flair(app, env):
 
 
 def test_editing_a_feed_resets_its_error_count(app, env):
-    """`error_count = 0` on save is what revives a feed the fetcher has given
-    up on, and it is the one field the form does not carry."""
+    """Saving is what revives a feed the fetcher has given up on."""
     client, mine, theirs, mod = env
     feed = a_feed(mine)
     feed.error_count = 12
@@ -717,7 +649,6 @@ def test_the_edit_form_opens_on_the_stored_feed(app, env):
 
 
 def test_the_new_feed_form_opens_empty(app, env):
-    """`if rss_feed:` -- the add form has nothing to pre-fill from."""
     client, mine, theirs, mod = env
 
     with patch('app.community.routes.render_template',
@@ -741,9 +672,7 @@ def test_a_non_moderator_cannot_reach_the_edit_form(app, env):
 
 
 def test_the_feature_can_be_turned_off(app, env, monkeypatch):
-    """`and current_app.config['RSS_FEEDS']` gates the edit form as well as
-    the "add" button, so an instance with the feature off refuses the form
-    rather than only hiding the link to it."""
+    """The setting must refuse the form, not only hide the link to it."""
     client, mine, theirs, mod = env
     monkeypatch.setitem(app.config, 'RSS_FEEDS', False)
     response = client.get(f'/community/community/{mine.id}/feed/new')
@@ -779,11 +708,9 @@ def test_a_banned_user_cannot_delete_a_feed(app, env):
 
 
 def test_a_non_event_post_that_has_an_event_row_is_still_omitted(app, env):
-    """`Post.type == POST_TYPE_EVENT` and D1014's `if post.event is None:
-    continue` overlap: an ordinary post has no Event row, so the nil guard
-    hides it even when the type filter is gone. The discriminating case is a
-    post that HAS an Event row and is no longer an event -- which is what a
-    post whose type was changed after creation looks like."""
+    """An ordinary post usually has no Event row and would be skipped for that alone, so only a post that has one and
+    changed type proves the type filter.
+    """
     client, mine, theirs, mod = env
     an_event(mine, mod, 1)
     changed = a_post(mine, mod, 2, type=POST_TYPE_EVENT)

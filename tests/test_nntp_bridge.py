@@ -1,10 +1,9 @@
 """The PieFed side of the NNTP bridge (app/nntp/server.py): communities as newsgroups, posts and replies as articles,
 the per-reader group list, NEWNEWS, and posting articles and follow-ups through the API.
 
-The protocol layer (app/nntp/nntpserver.py) is tested elsewhere; these tests call the PieFed server's methods, and one
-drives a real connection handler over a socket pair, the way a newsreader's session reaches it. Articles posted here
-are shaped as a newsreader writes them (RFC 5536 headers, blank line, body). Audit 2026-12-12: the posting path was
-untested.
+The protocol layer (app/nntp/nntpserver.py) is tested in test_nntpserver.py; these tests call the PieFed server's
+methods, and a few drive a real connection handler over a socket pair, the way a newsreader's session reaches it.
+Articles posted here are shaped as a newsreader writes them (RFC 5536 headers, blank line, body).
 """
 import datetime
 import socket
@@ -41,6 +40,9 @@ def _signed_out():
 
 @pytest.fixture
 def bridge(app, db_session):
+    """A server over one group with three articles: a post, a reply by the reader, and a reply to that. The reader has a
+    password.
+    """
     instance = make_instance(SERVER, software='piefed')
     make_user(instance, 'founder', local=True)
     reader = make_user(instance, 'reader', local=True, with_keys=True)   # a local poster needs its keys
@@ -66,20 +68,18 @@ def bridge(app, db_session):
 
 
 def sign_in(bridge):
+    """The bearer token of the reader."""
     return bridge.server.auth_user('reader', PASSWORD)
 
 
 def article(newsgroups, subject, body, references=None):
+    """The lines of an article as a newsreader sends it."""
     headers = [f'From: reader <reader@{SERVER}>', f'Newsgroups: {newsgroups}', f'Subject: {subject}',
                'Message-ID: <draft.1@newsreader.example>', 'User-Agent: ExampleReader/1.0']
     if references:
         headers.append(f'References: {references}')
     return '\n'.join(headers) + '\n\n' + body
 
-
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
 
 def test_group_names_are_reversed_and_sanitised():
     assert _sanitize_group_name('Tech News.Lemmy.World') == 'world.lemmy.tech_news'
@@ -145,10 +145,6 @@ def test_a_group_reports_its_numbers():
     full = PieFedNNTPGroup(1, 'tech.a.example', 'Tech', datetime.datetime(2026, 1, 1), 3)
     assert (full.short_description, full.low, full.high) == ('Tech', 1, 3)
 
-
-# --------------------------------------------------------------------------
-# Groups
-# --------------------------------------------------------------------------
 
 def test_the_group_list_counts_undeleted_posts_and_replies_of_public_unbanned_communities(bridge):
     gone = make_post(bridge.tech, bridge.author, None, title='deleted')
@@ -220,10 +216,6 @@ def test_refresh_drops_caches_older_than_their_lifetime(bridge, monkeypatch):
     bridge.server.refresh()
     assert bridge.server._groups_cache is None and bridge.server._user_groups_cache == {}
 
-
-# --------------------------------------------------------------------------
-# Articles
-# --------------------------------------------------------------------------
 
 def test_the_index_numbers_a_communitys_articles_by_date(bridge):
     index = CommunityArticleIndex(bridge.tech.id, bridge.app, SERVER)
@@ -357,10 +349,6 @@ def test_newnews_skips_an_article_the_reader_may_not_have(bridge):
     assert f'<reply-{bridge.reply.id}@{SERVER}>' not in found and len(found) == 2
 
 
-# --------------------------------------------------------------------------
-# Posting
-# --------------------------------------------------------------------------
-
 def test_a_new_article_becomes_a_post_in_the_named_community(bridge):
     token = sign_in(bridge)
     index = bridge.server._get_index(bridge.tech.id)
@@ -370,7 +358,7 @@ def test_a_new_article_becomes_a_post_in_the_named_community(bridge):
     post = Post.query.filter_by(title='From the newsreader').one()
     assert post.community_id == bridge.tech.id and post.user_id == bridge.reader.id
     assert post.body == 'Posted over NNTP.'
-    assert bridge.server._community_indices.get(bridge.tech.id) is not index   # invalidated
+    assert bridge.server._community_indices.get(bridge.tech.id) is not index
 
 
 def test_an_article_without_a_subject_is_posted_as_no_subject(bridge):
@@ -472,10 +460,6 @@ def test_an_image_post_whose_image_has_no_url_is_sent_without_an_attachment(brid
     assert result.body.count('Content-Type:') == 1   # the text part alone
     assert 'Content-Transfer-Encoding: base64' not in result.body and 'Hello newsgroup' in result.body
 
-
-# --------------------------------------------------------------------------
-# A connection
-# --------------------------------------------------------------------------
 
 def session(bridge, *commands):
     """Run a whole newsreader session through PieFedNNTPConnectionHandler over a socket pair, in this thread."""

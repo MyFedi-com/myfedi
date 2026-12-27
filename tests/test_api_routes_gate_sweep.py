@@ -1,18 +1,9 @@
-"""Every alpha API route's refusal, reached rather than stepped over.
+"""Every documented alpha API route refuses while the API is off, and for all but six the gate is what refuses it. The
+Lemmy V3 placeholders are not gated and are left out.
 
-Sub-project 107 -- a second sweep over `app/api/alpha/routes.py`. Sub-project
-85's slice A already pins the property that NOTHING answers while the API is
-off; it sends empty bodies, so most routes are refused by schema validation
-before the `if not enable_api()` line is reached, and those lines stayed
-uncovered -- about ninety of them, one per route.
-
-This sweep builds a minimal VALID payload for each route from the marshmallow
-schema flask-smorest recorded on it, so the request gets past validation and
-the gate is what answers. That covers the refusal on every route, and it means
-a route whose gate is missing is caught by name rather than by a property
-holding for the wrong reason.
-
-No defect found: every route refuses.
+test_api_routes_gate.py sends empty bodies, so schema validation refuses many routes before `enable_api()` runs. This
+sweep builds a minimal valid payload from the marshmallow schemas flask-smorest recorded on each route, so the request
+gets past validation. A route with no gate is then caught by name.
 """
 from datetime import date, datetime
 
@@ -29,6 +20,7 @@ GATE = 'alpha api is not enabled'
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A client, with the API left off."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -38,7 +30,7 @@ def env(app, api_baseline):
 
 
 def a_value(field):
-    """Something the field will accept, whatever it is."""
+    """A value that `field` accepts, by its validators and then its type."""
     validators = getattr(field, 'validate', None) or []
     if not isinstance(validators, (list, tuple, set)):
         validators = [validators]   # a single validator is not a list
@@ -69,14 +61,15 @@ def a_value(field):
     return 'x'
 
 
-# Schemas whose `validates_schema` wants one of several optional fields: the one sent. v1.9.3's activity alert
-# routes take "at least one" of six ids, none of them required, so `{}` is refused before the gate is reached.
+# Schemas whose `validates_schema` wants one of several optional fields, and the one to send. Without it `{}` is
+# refused before the gate is reached.
 ONE_OF_OPTIONAL = {'ActivityAlertRequest': 'post_id'}
 
 
 def minimal_payload(schema, one_of: bool = True):
-    """Every required field on `schema`, and (unless `one_of` is False: a caller that sends one of them itself) the one
-    optional field ONE_OF_OPTIONAL names for it, and nothing else."""
+    """Every required field on `schema` and nothing else, except the optional field ONE_OF_OPTIONAL names for it. Pass
+    `one_of=False` when the caller sends one of those itself.
+    """
     instance = schema() if isinstance(schema, type) else schema
     payload = {}
     for name, field in instance.fields.items():
@@ -93,7 +86,7 @@ def documented_routes(app):
         if not path.startswith('/api/alpha'):
             continue
         if rule.endpoint.split('.')[0] == 'api_alpha':
-            continue            # a Lemmy-V3 placeholder, deliberately ungated
+            continue  # a Lemmy V3 placeholder, deliberately ungated
         if '<' in path:
             continue            # none of the gated routes take a path segment
         view = app.view_functions[rule.endpoint]
@@ -105,6 +98,7 @@ def documented_routes(app):
 
 
 def send(client, method, path, parameters):
+    """Send the smallest valid request that `documented_routes` says this route takes."""
     query = {}
     body = {}
     for parameter in parameters:
@@ -119,11 +113,9 @@ def send(client, method, path, parameters):
 
 
 class TestEveryRouteRefusesWhenTheApiIsOff:
+    """The sweep, with the API off and then on."""
     def test_each_one_says_so_by_name(self, env):
-        """The payloads are built to PASS validation, so the gate is what
-        answers. Anything that still fails validation is listed rather than
-        ignored -- a route that cannot be reached here is one this sweep does
-        not speak for."""
+        """A route that validation refuses is counted, not ignored: this sweep says nothing about it."""
         refused, unreached, answered = [], [], []
         for method, path, parameters in documented_routes(env.app):
             response = send(env.client, method, path, parameters)
@@ -136,20 +128,11 @@ class TestEveryRouteRefusesWhenTheApiIsOff:
                 unreached.append(f'{method} {path} -> {response.status_code}')
         assert answered == []
         assert len(refused) > 110, f'only {len(refused)} reached the gate'
-        # All but six reach the gate. The six that do not are the three
-        # upload endpoints, which want a multipart file rather than JSON, two
-        # GETs whose synthesised id has to name a row that exists, and
-        # v1.8.10's POST /post/scheduled, whose synthesised scheduled_for is
-        # not in the future; the first five are covered by name in
-        # tests/test_api_routes_*.py.
+        # Six are refused before the gate: the three uploads, which want a multipart file; two GETs whose made-up id
+        # has to name a row; and POST /post/scheduled, whose made-up date is not in the future.
         assert len(unreached) == 6, unreached
 
-    # With the API ON, these two run a keyset query over `post`, and
-    # sqlakeyset warns once per nullable column it is ordering by. Those
-    # warnings are a recorded outstanding item (seven `Post` columns want a
-    # migration) and the suite counts them; this sweep must not add copies of
-    # them to that count. Both routes are swept with the API OFF above, and
-    # both have their own test files.
+    # Left out with the API on. It is swept with the API off above, and has its own tests in test_api_post_list2.py.
     NOISY = {'/api/alpha/post/list2'}
 
     def test_and_none_of_them_says_so_when_it_is_on(self, env, monkeypatch):
@@ -166,6 +149,7 @@ class TestEveryRouteRefusesWhenTheApiIsOff:
 
 
 class TestTheSweepItself:
+    """The payload builder: a wrong payload would leave the sweep with routes it never reaches."""
     def test_it_covers_more_than_ninety_routes(self, env):
         assert len(documented_routes(env.app)) > 90
 

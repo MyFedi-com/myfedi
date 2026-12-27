@@ -1,16 +1,8 @@
-"""What this instance sends peers for a poll, a deleted comment, and a vote.
+"""The documents this instance sends peers for a post (a poll and an event included) and a comment: `post_to_page` and
+`comment_model_to_json` in `app/activitypub/util.py`. Also `is_vote`, which recognises a vote among activities.
 
-Sub-project 123 -- `post_to_page`'s Question branch, `comment_model_to_json`'s
-deleted arms and `is_vote`, all in `app/activitypub/util.py`.
-
-`post_to_page` builds the document a peer receives for one of our posts, so an
-exception in it means the post never federates -- quietly, because the failure is
-inside a send task and the post looks perfectly correct locally. Two values it
-read were reachable as None (D1337).
-
-The existing tests of this function double it out
-(`tests/test_ap_content_objects.py` replaces it to test the ROUTE that serves it),
-which is right for them and left the branch itself unasserted.
+An exception in `post_to_page` means the post never federates, and quietly: it is raised inside a send task, while the
+post looks correct locally.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -30,6 +22,7 @@ from tests.factories import (make_community, make_community_member, make_post,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A community, a local member as its author, and one post."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -45,6 +38,7 @@ def env(app, api_baseline):
 
 
 def a_poll(post, mode='single', end_poll='soon', choices=('yes', 'no')):
+    """Turn `post` into a poll. `end_poll` is 'soon' for tomorrow, or the value to store."""
     poll = Poll(post_id=post.id, mode=mode, local_only=False,
                 end_poll=utcnow() + timedelta(days=1) if end_poll == 'soon'
                 else end_poll)
@@ -58,6 +52,7 @@ def a_poll(post, mode='single', end_poll='soon', choices=('yes', 'no')):
 
 
 class TestAPollGoingOut:
+    """A poll is sent as a Question."""
     def test_a_single_choice_poll_is_a_question(self, env):
         a_poll(env.post, mode='single')
         page = post_to_page(env.post)
@@ -100,16 +95,12 @@ class TestAPollGoingOut:
 
 
 class TestAPollThisInstanceCannotDescribe:
-    """D1337. Both of these raised, and the post then never federated."""
+    """Such a post is sent as an ordinary Page instead of raising."""
 
     def test_a_poll_with_no_end_time_is_sent_as_an_ordinary_post(self, env):
-        """`Poll.end_poll` is nullable, and `app/shared/post.py` sets it only when
-        the caller supplied one -- while the API schema marks `mode` and `choices`
-        required and `end_poll` not. `ap_datetime(None)` was
-        `AttributeError: 'NoneType' object has no attribute 'isoformat'`.
-
-        It goes out as a Page: `new_post` refuses a Question with no endTime
-        (D1330), so sending one asks the other end to drop the poll anyway."""
+        """`Poll.end_poll` is nullable, and a caller may leave it out. `new_post` refuses a Question with no endTime,
+        so sending one would only make the other end drop the poll.
+        """
         a_poll(env.post, end_poll=None)
         page = post_to_page(env.post)
         assert page['type'] == 'Page'
@@ -118,7 +109,6 @@ class TestAPollThisInstanceCannotDescribe:
         assert 'endTime' not in page
 
     def test_a_post_typed_as_a_poll_with_no_poll_row(self, env):
-        """`AttributeError: 'NoneType' object has no attribute 'mode'`."""
         env.post.type = POST_TYPE_POLL
         db.session.commit()
         page = post_to_page(env.post)
@@ -135,16 +125,10 @@ class TestAPollThisInstanceCannotDescribe:
         assert 'published' in page
 
     def test_who_the_post_is_attributed_to(self, env):
-        """`attributedTo` is `post.author.ap_public_url`, the COLUMN, while
-        `comment_model_to_json` calls `public_url()`, which falls back to
-        `SERVER_URL/u/<name>` when the column is empty.
-
-        For a local user the column is filled by `finalize_user_setup`
-        (app/utils.py:2950-2952), which registration runs -- so the two agree in
-        practice. They disagree for a user who never went through it: their posts
-        would go out with `attributedTo: null` while their comments federate
-        normally. Recorded rather than repaired, because the setup function is the
-        invariant and this test pins both readings."""
+        """For a post it is the `ap_public_url` column; for a comment it is `public_url()`, which falls back to the
+        user's url here when the column is empty. The two agree because `finalize_user_setup` fills the column at
+        registration. A user without it would send posts with `attributedTo: null`.
+        """
         env.author.ap_public_url = 'https://test.piefed.local/u/user2'
         db.session.commit()
         env.post.type = POST_TYPE_POLL
@@ -158,6 +142,7 @@ class TestAPollThisInstanceCannotDescribe:
 
 
 class TestTheOtherPostTypes:
+    """Everything that is not a poll or an event is a Page."""
     def test_an_ordinary_post_is_a_page(self, env):
         assert post_to_page(env.post)['type'] == 'Page'
 
@@ -186,6 +171,7 @@ class TestTheOtherPostTypes:
 
 
 class TestACommentGoingOut:
+    """A comment is sent as a Note, whose content says who removed it once it is deleted."""
     def test_an_ordinary_comment(self, env):
         reply = make_post_reply(env.post, env.author, body='a comment')
         reply.body_html = '<p>a comment</p>'
@@ -225,8 +211,7 @@ class TestACommentGoingOut:
         assert data['source']['content'] == 'Deleted by moderator'
 
     def test_a_deleted_comment_with_no_deleter_recorded(self, env):
-        """`deleted_by` is nullable, and None is not the author's id, so this
-        reads as a moderator's removal."""
+        """`deleted_by` is nullable, and None is not the author's id, so this reads as a moderator's removal."""
         reply = make_post_reply(env.post, env.author, body='a comment')
         reply.body_html = '<p>a comment</p>'
         reply.deleted = True
@@ -237,6 +222,7 @@ class TestACommentGoingOut:
 
 
 class TestRecognisingAVote:
+    """A Like or Dislike, alone or inside an Announce."""
     @pytest.mark.parametrize('activity,expected', [
         ({'type': 'Like'}, True),
         ({'type': 'Dislike'}, True),
@@ -256,18 +242,17 @@ class TestRecognisingAVote:
         assert is_vote(activity) is expected
 
     def test_it_never_raises(self):
-        """Its `except Exception: return False` is what makes the unguarded
-        `activity['object']['type']` above it safe, so the property is that
-        nothing gets out."""
+        """`is_vote` reads a peer's activity, so no shape of it may raise."""
         for activity in (None, [], 'a string', 5, {'type': 'Announce', 'object': 5},
                          {'type': 'Announce', 'object': []}):
             assert is_vote(activity) is False
 
 
 class TestAnEventGoingOut:
-    """D1338, the same two reachable Nones as the poll branch one above it."""
+    """Both times and the timezone of an Event are nullable, and a missing one must not raise."""
 
     def an_event(self, post, start='soon', end='later', timezone='Europe/London'):
+        """Turn `post` into an event. `start` and `end` default to the next two days, or are the values to store."""
         from app.models import Event
 
         event = Event(post_id=post.id, timezone=timezone,
@@ -287,8 +272,7 @@ class TestAnEventGoingOut:
         assert page['timezone'] == 'Europe/London'
 
     def test_an_event_with_no_end_time(self, env):
-        """An end time is optional in the document, and `new_post` reads it with
-        `.get` (D1339), so a peer running PieFed takes the event without one."""
+        """An end time is optional: `new_post` takes an event without one."""
         self.an_event(env.post, end=None)
         page = post_to_page(env.post)
         assert page['type'] == 'Event'
@@ -296,9 +280,7 @@ class TestAnEventGoingOut:
         assert 'endTime' not in page
 
     def test_an_event_with_no_start_time_is_sent_as_an_ordinary_post(self, env):
-        """`ap_datetime(None)` was `AttributeError: 'NoneType' object has no
-        attribute 'isoformat'`, and `app/shared/post.py` sets `start` only when
-        the caller supplied one."""
+        """`Event.start` is set only when the caller supplied one."""
         self.an_event(env.post, start=None)
         page = post_to_page(env.post)
         assert page['type'] == 'Page'
@@ -307,8 +289,6 @@ class TestAnEventGoingOut:
         assert 'endTime' not in page
 
     def test_an_events_more_info_url_is_an_extra_link_attachment(self, env):
-        """R223, fixed (owner ruling): the 'More info' link is federated as an
-        extra Link attachment named 'More info'."""
         event = self.an_event(env.post)
         event.more_info_url = 'https://info.example/event'
         db.session.commit()
@@ -318,7 +298,6 @@ class TestAnEventGoingOut:
         assert {'type': 'Link', 'href': 'https://info.example/event', 'name': 'More info'} in page['attachment']
 
     def test_a_post_typed_as_an_event_with_no_event_row(self, env):
-        """`AttributeError: 'NoneType' object has no attribute 'start'`."""
         env.post.type = POST_TYPE_EVENT
         db.session.commit()
         page = post_to_page(env.post)
@@ -333,11 +312,7 @@ class TestAnEventGoingOut:
         assert 'published' in page
 
     def test_an_event_with_no_timezone(self, env):
-        """`Event.timezone` is nullable and nothing here requires it.
-
-        D306, fixed (owner ruling): a property the event does not have is left
-        out rather than sent as a null, here as in send_post.
-        """
+        """`Event.timezone` is nullable. A property the event does not have is left out, not sent as a null."""
         self.an_event(env.post, timezone=None)
         page = post_to_page(env.post)
         assert page['type'] == 'Event'
@@ -349,8 +324,9 @@ class TestAnEventGoingOut:
 
 
 class TestTheDateFormat:
-    """Audit F11: `ap_datetime` appended '+00:00' to whatever isoformat() gave, so an aware datetime came out as
-    '...+00:00+00:00', which RFC 3339 parsers (Lemmy's chrono, Mbin) refuse. Naive datetimes are UTC here (utcnow)."""
+    """`ap_datetime` must add exactly one offset: RFC 3339 parsers, such as Lemmy's, refuse '...+00:00+00:00'. Naive
+    datetimes are UTC here (utcnow).
+    """
 
     @pytest.mark.parametrize('moment, expected', [
         (datetime(2026, 12, 12, 9, 30, 5), '2026-12-12T09:30:05+00:00'),

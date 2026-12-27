@@ -1,17 +1,6 @@
-"""Resolving a community from a handle somebody typed.
-
-Sub-project 87 -- `search_for_community` in `app/community/util.py`. This is
-the function that turns `!name@server` into a Community row, fetching the
-remote one over WebFinger if this instance has never seen it. Every address
-it is given comes from outside: a URL segment (`/c/<actor>/subscribe`), a
-search box, or an API query parameter.
-
-One defect, measured first:
-
-* `name, server = address[1:].split('@')` unpacked whatever it was given, so
-  `!name` was `ValueError: not enough values to unpack` and `!a@b@c` was
-  `too many values to unpack` -- a 500 from a crafted URL, where "no such
-  community" was the answer (D1258).
+"""`search_for_community`: resolving `!name@server` to a Community, through WebFinger when this instance has never seen
+it. The addresses come from outside (a URL segment, a search box, an API parameter), so a malformed one must answer
+None and never raise.
 """
 import httpx
 import pytest
@@ -25,6 +14,7 @@ from tests.factories import make_community, make_instance
 
 @pytest.fixture
 def env(app, api_baseline):
+    """`baseline` is the api_baseline rows, `server` this instance's own domain."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -34,22 +24,20 @@ def env(app, api_baseline):
 
 
 class TestAnAddressThatIsNotOne:
-    """D1258. Each of these is a handle a URL or a search box can produce."""
+    """Handles a URL or a search box can produce."""
 
     @pytest.mark.parametrize('address', [
-        '!nowhere',           # no server
-        '!a@b@c',             # two servers
-        '!',                  # nothing at all
-        '!name@',             # no server, with the marker
-        '!@example.test',     # no name
-        '!@',                 # neither
+        '!nowhere',
+        '!a@b@c',
+        '!',
+        '!name@',
+        '!@example.test',
+        '!@',
     ])
     def test_it_is_answered_with_nothing(self, env, address):
         assert search_for_community(address, allow_fetch=False) is None
 
     def test_an_address_with_no_marker_is_not_looked_up(self, env):
-        """Only `!name@server` is a community handle; anything else is left
-        alone, and the function answers None by falling off the end."""
         assert search_for_community('nowhere@example.test',
                                     allow_fetch=False) is None
 
@@ -76,9 +64,9 @@ class TestACommunityThisInstanceHosts:
                                     allow_fetch=False) is None
 
     def test_a_remote_community_is_not_mistaken_for_a_local_one(self, env):
-        """The local lookup requires `ap_id is None`: a row for a REMOTE
-        community whose profile happens to sit under this server's name is not
-        this instance's own."""
+        """The row has this server's domain but also an `ap_id`, which marks it as remote, so the local lookup skips
+        it.
+        """
         community = make_community('probeland', host=env.server)
         community.ap_profile_id = f"https://{env.server}/c/probeland"
         community.ap_id = f'probeland@{env.server}'
@@ -123,8 +111,6 @@ class TestInstancesThisOneWillNotTalkTo:
 
 
 class TestAskingTheRemoteInstance:
-    """What WebFinger says, and what this instance does with it."""
-
     def test_a_webfinger_that_answers_404(self, env, http_mock):
         http_mock.get('https://remote.test/.well-known/webfinger').mock(
             return_value=httpx.Response(404))
@@ -132,7 +118,7 @@ class TestAskingTheRemoteInstance:
 
     def test_a_webfinger_that_does_not_answer_at_all(self, env, http_mock,
                                                      monkeypatch):
-        """The lookup is tried twice, with a pause between; both fail here."""
+        """The lookup is tried once: a request path never sleeps and retries."""
         monkeypatch.setattr('app.community.util.sleep', lambda seconds: None)
         http_mock.get('https://remote.test/.well-known/webfinger').mock(
             side_effect=httpx.ConnectError('no route'))

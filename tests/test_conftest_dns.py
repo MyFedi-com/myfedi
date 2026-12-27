@@ -1,7 +1,7 @@
-"""The suite's hosts are under the reserved names .test, .example and .invalid (RFC 2606, RFC 6761 §6.2, §6.5),
-which no resolver may answer. The suite answers them itself, at once, as a resolver does: a code path that resolves
-one (is_invalid_get_request_uri's private-address check) must not wait on whatever resolver the machine running
-the tests has, which on the remote test host took 20s to say no."""
+"""tests/conftest.py answers for the names .test, .example and .invalid itself, at once, as a resolver would. They are
+reserved and nothing may answer for them, but code that resolves a host must not wait on the resolver of the machine
+running the tests, which can take many seconds to say no.
+"""
 import socket
 
 import pytest

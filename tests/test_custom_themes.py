@@ -1,4 +1,6 @@
-"""Custom themes per domain: storage and identifiers (custom themes plan, Task 1)."""
+"""Custom themes per domain: their identifiers, which domain a theme counts on, the constraints on the tables, and the
+migration.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -43,8 +45,8 @@ def test_custom_identifier_round_trips_and_fits_a_theme_column():
 
 @pytest.mark.parametrize('name, expected', [
     ('forest', True), ('hacker_bbs_amber', True), ('hpt-fruits', True),
-    ('piefed', False),                    # no directory: a theme, but not a shipped one
-    ('hacker_bbs_shared', False),         # a directory with no <name>.json
+    ('piefed', False),  # no directory: a theme, but not a shipped one
+    ('hacker_bbs_shared', False),  # a directory with no <name>.json
     ('nope', False), ('', False), (None, False), ('custom:1', False),
     ('../themes/forest', False), ('forest/', False), ('.', False), ('..', False),
 ])
@@ -102,7 +104,7 @@ def test_deleting_a_domain_deletes_its_themes_and_their_files(two_domains):
 def test_names_are_unique_per_domain_ignoring_case(two_domains):
     default, onion = two_domains.domains
     make_theme(onion, name='Dusk')
-    make_theme(default, name='Dusk')     # another domain may use the same name
+    make_theme(default, name='Dusk')  # another domain may use the same name
     with pytest.raises(IntegrityError):
         make_theme(onion, name='dusk')
     db.session.rollback()
@@ -156,7 +158,7 @@ def test_migration_drops_and_makes_the_tables(db_session):
     db.session.commit()
     try:
         with Operations.context(MigrationContext.configure(db.session.connection())):
-            later.downgrade()   # theme code's table refers to custom_theme: it goes first and comes back last
+            later.downgrade()  # theme code's table refers to custom_theme: it goes first and comes back last
             migration.downgrade()
             assert not inspect(db.session.connection()).has_table('custom_theme')
             assert not inspect(db.session.connection()).has_table('custom_theme_file')

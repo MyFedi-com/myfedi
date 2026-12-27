@@ -1,6 +1,7 @@
-"""What PeerTube's app shows a person about their own account and videos, and about the instance (spec
-2026-11-30-peertube-pixelfed-completion §3.1): the avatar, a comment's replies, the comments on their own videos, a
-video's statistics (none counted), the file token, a download, and the instance's counts."""
+"""What PeerTube's app shows a person about their own account and videos, and about the instance: the avatar, a
+comment's replies, the comments on their own videos, a video's statistics (none are counted), the file token, a
+download, and the instance's counts.
+"""
 import io
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,8 +21,6 @@ from tests.peertube_world import a_video, build, call, token_for
 def world(app, api_baseline):
     return build(app, 'ptcr')
 
-
-# the avatar
 
 def test_an_avatar_is_picked_through_the_profile_pages_upload(world):
     with patch('app.peertube.creator.replace_avatar') as replaced:
@@ -47,8 +46,6 @@ def test_an_avatar_is_removed(world):
     assert removed.call_args.args[0].id == world['person'].id
     assert call(world, 'delete', '/api/v1/users/me/avatar', headers=None).status_code == 401
 
-
-# a comment's replies
 
 def test_a_comments_replies_are_its_direct_children_as_trees(world):
     post = world['post']
@@ -93,8 +90,6 @@ def test_replies_of_a_comment_not_shown_are_not_found(world):
     assert call(world, 'get', '/api/v1/videos/99999999/comments/1/replies').status_code == 404
 
 
-# comments on my videos
-
 def test_the_comments_on_my_videos_newest_first(app, world):
     mine = a_video(app, world['community'], world['person'], 'Mine')
     other = a_video(app, world['community'], world['person'], 'Mine too')
@@ -119,8 +114,6 @@ def test_the_comments_on_my_videos_newest_first(app, world):
     assert call(world, 'get', '/api/v1/users/me/videos/comments?isHeldForReview=true').get_json()['total'] == 0
     assert call(world, 'get', '/api/v1/users/me/videos/comments', headers=None).status_code == 401
 
-
-# statistics, the token, the download
 
 @pytest.mark.parametrize('path, expected', [
     ('stats/overall', {'averageWatchTime': 0, 'totalWatchTime': 0, 'totalViewers': 0, 'viewersPeak': 0,
@@ -158,7 +151,7 @@ def test_a_download_goes_to_the_largest_file_stored_here(app, world):
 def _remote_file(app, world, url):
     post = a_video(app, world['community'], world['author'], 'Elsewhere')
     post.url = url
-    post.extensions = {}   # no media record: a post whose URL is itself a video file (V1)
+    post.extensions = {}   # no media record: a post whose URL is itself a video file
     db.session.commit()
     return post
 
@@ -168,8 +161,9 @@ def _remote_file(app, world, url):
                                  'JaVaScRiPt:alert(1)//x.mp4'],
                          ids=['peer-https', 'peer-http', 'javascript', 'data', 'javascript-case'])
 def test_a_download_never_redirects_off_this_site(app, world, url):
-    """The security finding: the download redirected to whatever URL a video's file had, a peer's own or a post's
-    `javascript:` or `data:` URL, an open redirect on our domain. PeerTube makes downloads of its own files alone."""
+    """Anything else would be an open redirect on our domain, even to a post's `javascript:` or `data:` URL. PeerTube
+    too offers downloads of its own files alone.
+    """
     post = _remote_file(app, world, url)
     response = call(world, 'get', f'/download/videos/generate/{post.id}', headers=None)
     assert response.status_code == 404 and 'Location' not in response.headers
@@ -177,13 +171,10 @@ def test_a_download_never_redirects_off_this_site(app, world, url):
 
 
 def test_a_download_of_a_video_with_no_file_is_not_found(world, monkeypatch):
-    """No file is a 404, never an IndexError's 500."""
     monkeypatch.setattr('app.peertube.creator.entities.files', lambda post: [])
     response = call(world, 'get', f"/download/videos/generate/{world['post'].id}", headers=None)
     assert response.status_code == 404
 
-
-# the instance
 
 def test_the_instances_counts(app, world):
     cache.clear()
@@ -211,7 +202,7 @@ def test_stats_need_a_token_on_a_private_instance(world, api_baseline):
 
 
 def test_on_an_onion_a_video_is_an_upload_alone(world, monkeypatch):
-    """V1: a remote file is never offered on an onion, where a viewer must reach nothing but the onion."""
+    """A viewer of an onion must reach nothing but the onion, so a remote file is never offered there."""
     monkeypatch.setattr(entities, 'current_storefront', lambda: SimpleNamespace(is_onion=True))
     assert 'LOWER(POST.URL)' not in str(entities.playable_clause()).upper()
     monkeypatch.setattr(entities, 'current_storefront', lambda: SimpleNamespace(is_onion=False))

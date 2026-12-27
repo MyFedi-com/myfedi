@@ -1,26 +1,10 @@
-"""`task_selector` -- the dispatcher every task in this package routes through.
+"""`task_selector`, which queues the tasks of `app/shared/tasks` that its TASKS table names.
 
-`app/shared/tasks/__init__.py`. Until this file existed two of its statements were
-not covered: the debug override (`:63` below; the numbers are of that time) and the
-SYNCHRONOUS dispatch arm (`:68`).
+Celery runs eagerly under test, so a queued task and a directly called one both run at once. Only the return value tells
+them apart: a queued call returns None, a direct one the task's own result. The tests here therefore assert on the
+return.
 
-WHY THOSE TWO AND NOT THE OTHERS. `tests/conftest.py` sets `task_always_eager`,
-so `:66`'s `.delay()` already runs synchronously in every test that goes
-through this function -- which is exactly why `:66` was covered and `:68` was
-not. And `current_app.debug` is False under test, so `:63` never ran.
-
-THE TWO ARMS ARE INDISTINGUISHABLE BY SIDE EFFECT AND DISTINGUISHABLE ONLY BY
-RETURN VALUE. Under eager Celery both `:66` and `:68` execute the task
-synchronously, so "the task ran" is true under either. `:66` falls off the end
-and returns None; `:68` returns the task's own return value. Every test here
-asserts on the RETURN, because asserting the task ran would pass under both
-arms -- the vacuous shape this campaign exists to catch.
-
-HOW THE STUB REACHES THE DISPATCHER. `task_selector` looks a task up in Celery's
-registry (`celery.tasks`) by name when it is called, so a stub put there under
-the task's name is what it finds. The stub cannot be used to exercise `:66`,
-which calls `.delay()` on a Celery task object a plain function does not have --
-but `:66` needs no test, having been covered incidentally all along.
+`task_selector` looks the task up by name in Celery's registry at call time, so a stub put there is what it calls.
 """
 
 import importlib
@@ -40,10 +24,8 @@ _SENTINEL = object()
 
 
 def _stub_report_post(monkeypatch):
-    """Register a recording stub under `report_post`'s name.
-
-    Returns `SimpleNamespace(calls=[])`; the stub appends its kwargs and
-    returns `_SENTINEL`, which is what makes `:68`'s return observable.
+    """Register a stub under `report_post`'s name. It appends its kwargs to the returned object's `calls` and returns
+    `_SENTINEL`, which shows that the task was called directly.
     """
     record = SimpleNamespace(calls=[])
 
@@ -57,12 +39,6 @@ def _stub_report_post(monkeypatch):
 
 def test_send_async_false_dispatches_synchronously_and_returns(
         db_session, monkeypatch):
-    """`:68`, reached by `send_async=False`.
-
-    THE RETURN IS THE ASSERTION. `:66` returns None; `:68` returns the task's
-    value. Asserting only that the stub was called would pass under either arm,
-    because `task_always_eager` makes `.delay()` synchronous too.
-    """
     record = _stub_report_post(monkeypatch)
 
     result = task_selector('report_post', send_async=False, user_id=1,
@@ -75,20 +51,8 @@ def test_send_async_false_dispatches_synchronously_and_returns(
 
 def test_debug_forces_synchronous_dispatch_despite_send_async_true(
         db_session, monkeypatch):
-    """`:63`, and the arc `(62,63)`.
-
-    THIS TEST IS ALSO A `:68` TEST, AND THAT IS THE POINT. `:63` sets
-    `send_async = False`, so `:65` then takes the else arm. Passing
-    `send_async=True` and still getting `_SENTINEL` back is what proves the
-    override happened -- with debug False, the same call would take `:66` and
-    return None.
-
-    The stub records what it was called with, so the assertion also pins that
-    the OVERRIDDEN value is what reaches the task, not the caller's `True`.
-
-    Flask's `debug` is a property backed by `config['DEBUG']` (see
-    `flask.Flask.debug`'s getter/setter in Flask 3.1.3), so setting the config
-    key is what `current_app.debug` actually reads at `:62`.
+    """`send_async=True` still returns the task's result in debug mode, so the call was direct. Flask's `debug` reads
+    `config['DEBUG']`.
     """
     record = _stub_report_post(monkeypatch)
     monkeypatch.setitem(current_app.config, 'DEBUG', True)
@@ -101,12 +65,7 @@ def test_debug_forces_synchronous_dispatch_despite_send_async_true(
 
 
 def test_an_unknown_task_key_raises_KeyError(db_session, monkeypatch):
-    """`TASKS[task_key]` with a key the dict does not carry.
-
-    A dispatcher's failure mode for a typo'd key, asserted by a NATURAL raise
-    rather than an injected one. This is the behaviour that makes a
-    misspelled key loud at the call site instead of silently doing nothing.
-    """
+    """A misspelled key must fail at the call site, not silently do nothing."""
     _stub_report_post(monkeypatch)
 
     with pytest.raises(KeyError):

@@ -1,8 +1,8 @@
-"""The urls the AI-detection admin notifications store go by account id, and an old `/u/<name>` url is resolved when
-followed (follow-up F1, fix round 1).
+"""The links in AI-detection admin notifications go by account id, and an old `/u/<name>` link is resolved when
+followed.
 
-`notify_admin(.., f'/u/{user.link()}', ..)` stored a name that is bare on the storefront the post came over, so an admin
-following it on the other domain reached a namesake."""
+A bare name means a different account on each domain, so an admin following `/u/<name>` from another domain would reach
+a namesake."""
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -27,6 +27,7 @@ THREE_AI = [json.dumps({'detection': 'ai'})] * 3
 
 
 def verdict():
+    """The AI detector's answer: sure enough to count as AI."""
     return MagicMock(status_code=200, json=lambda: {'confidence': 0.9, 'detection_result': 'ai'})
 
 
@@ -105,6 +106,7 @@ def test_posts_mostly_written_by_a_person_bring_no_ban(models_post_new_branches_
 
 @pytest.fixture
 def bobs(two_domains):
+    """Two accounts named bob, one on the default domain and one on the onion."""
     first, onion = two_domains.domains
     return SimpleNamespace(first=two_domains.local_user('bob', first), onion=two_domains.local_user('bob', onion))
 
@@ -144,7 +146,7 @@ def test_an_admin_following_the_onion_bobs_notification_reaches_the_onion_bob(ap
         session['_fresh'] = True
     response = client.get(f'/notification/{notification.id}/goto', base_url='http://abc.onion')
     assert response.headers['Location'].endswith(f'/user/{bobs.onion.id}')
-    # follow-up F6: off the onion it is followed nowhere, as its page would answer, with no Location to name it
+    # Off the onion its account is not named: the link answers 404, with no Location to give it away.
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(admin.id)

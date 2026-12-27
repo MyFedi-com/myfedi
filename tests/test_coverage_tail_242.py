@@ -1,21 +1,6 @@
-"""Round 242: what an incoming post triggers, and what an outgoing reply addresses.
-
-Two clusters in `app/models.py`.
-
-`new_post` is the federated ingest path: a peer's Create becomes a Post here. Two of its
-blocks had no rows, and both act on somebody else's content:
-
-    the cross-post stripper   Lemmy inserts a "cross-posted from: https://..." line into
-                              the body of a link post; PieFed has its own cross-post UI, so
-                              the line is removed and the HTML re-rendered
-    the suspicious-domain     a Domain row can be flagged `notify_mods` or
-    notifications             `notify_admins`, and a post from it raises a notification to
-                              each -- the moderators of the community, then the site admins
-                              who are not already among them
-
-`PostReply.in_reply_to` and `PostReply.to` are the other half: they decide what an OUTGOING
-reply names as its parent and who it is addressed to. A top-level reply points at the post;
-a nested one points at the reply above it, and the two arms are separate lookups.
+"""A federated link post and a reply. A new post loses the "cross-posted from" line Lemmy adds, and one that links to a
+flagged domain notifies the moderators, the admins or both. A reply sent out names what it answers and is addressed to
+its author.
 """
 from types import SimpleNamespace
 
@@ -34,12 +19,10 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def ingest(db_session, http_mock):
-    """An author, a community, and the Site row `new_post` reaches through
-    `blocked_phrases()`.
+    """An author, a community and the Site row.
 
-    `new_post` runs `fixup_url` / `is_image_url` over the peer's link, and those issue a
-    HEAD request -- respx refuses anything unmocked, so the link's host is served here.
-    `assert_all_called=False` because not every row in this file reaches the fetch.
+    Storing a link post fetches the link, and respx refuses any request that is not mocked, so the link's host is
+    served here. Not every test gets as far as the fetch, so an unused route is allowed.
     """
     http_mock.head('https://news.example/story').respond(
         200, headers={'Content-Type': 'text/html'})
@@ -53,11 +36,8 @@ def ingest(db_session, http_mock):
 
 
 def a_link_create(url, body='a shared story', title='A shared link'):
-    """A Create wrapping a Page with a link, which is what makes `new_post` take the
-    POST_TYPE_LINK branch the cross-post stripper lives in.
-
-    `body` has a default because `create_post` refuses an object with no `content` at all;
-    every row here wants a post that arrives.
+    """A Create of a Page with a link, which becomes a link post. `body` has a default because an object with no
+    content at all is refused.
     """
     obj = {
         'id': 'https://m.example/users/alice/statuses/1',
@@ -65,13 +45,11 @@ def a_link_create(url, body='a shared story', title='A shared link'):
         'name': title,
         'attributedTo': 'https://m.example/users/alice',
         'to': [PUBLIC],
-        # `new_post` takes the url from an ATTACHMENT, not from the object's own `url`
-        # key -- a Link attachment is the Lemmy < 0.19.4 shape.
+        # the link is an attachment, as Lemmy sent it before 0.19.4
         'attachment': [{'type': 'Link', 'href': url}],
     }
     if body is not None:
-        # `new_post` reads the body only when `content` is present; `source` is what makes
-        # it prefer the peer's own markdown over the rendered HTML (D1346).
+        # `source` makes the ingest take the peer's own markdown rather than the HTML
         obj['content'] = f'<p>{body}</p>'
         obj['source'] = {'content': body, 'mediaType': 'text/markdown'}
     return {
@@ -82,15 +60,9 @@ def a_link_create(url, body='a shared story', title='A shared link'):
     }
 
 
-# --------------------------------------------------------------------------
-# The cross-post line Lemmy adds
-# --------------------------------------------------------------------------
-
-
 class TestTheCrossPostedFromLine:
-    """Lemmy writes `cross-posted from: https://...` into the body of a link post. PieFed
-    shows cross-posts in its own UI, so the line is stripped on the way in -- and the HTML
-    is re-rendered from the stripped markdown, not patched.
+    """Lemmy writes `cross-posted from: https://...` into the body of a link post. PieFed shows cross-posts in its own
+    UI, so the line is dropped and the HTML is rendered again from what is left.
     """
 
     def test_the_line_is_removed_and_the_html_rebuilt(self, ingest):
@@ -105,14 +77,11 @@ class TestTheCrossPostedFromLine:
         assert post is not None
         assert 'cross-posted from' not in post.body
         assert 'the part a reader wrote' in post.body
-        # The HTML is regenerated, so the stripped line cannot survive in the rendered
-        # copy -- which is what a reader actually sees.
+        # the HTML is what a reader sees
         assert 'cross-posted from' not in post.body_html
 
     def test_the_double_spaced_spelling_is_removed_too(self, ingest):
-        """Both spellings are matched: `cross-posted from: ` and `cross-posted from:  `
-        with two spaces. Lemmy has emitted both, and a stripper that knew only one would
-        leave the other in every body."""
+        """Lemmy has written it with one space and with two."""
         body = ('cross-posted from:  https://lemmy.example/post/99\n'
                 '\n'
                 'the part a reader wrote')
@@ -124,8 +93,7 @@ class TestTheCrossPostedFromLine:
         assert 'cross-posted from' not in post.body
 
     def test_a_body_without_the_line_is_left_alone(self, ingest):
-        """The guard. Re-rendering every body would be a silent rewrite of other people's
-        content, so the block runs only when the phrase is present."""
+        """Rendering every body again would rewrite other people's content without a reason."""
         body = 'just an ordinary body with a link to https://news.example/story in it'
 
         post = create_post(False, ingest.community,
@@ -135,13 +103,8 @@ class TestTheCrossPostedFromLine:
         assert post.body == body
 
     def test_an_html_body_is_not_re_rendered_as_markdown(self, ingest):
-        """Why the guard is worth having, in the one shape where the difference is visible.
-
-        A peer that sends HTML rather than markdown gets `body_html = allowlist_html(...)`
-        and `body = html_to_text(...)`, so the two are NOT a markdown round trip. Rebuilding
-        `body_html` from `body` -- which is what the stripper does after removing a line --
-        would throw the peer's markup away. Here there is no cross-post line, so it must not
-        happen: the anchor survives.
+        """The body of a peer that sends HTML is only a text version of it. Rendering the HTML again from that would
+        lose the markup, so with no cross-post line the link must survive.
         """
         activity = a_link_create('https://news.example/story', body=None)
         activity['object']['content'] = (
@@ -153,8 +116,7 @@ class TestTheCrossPostedFromLine:
         assert '<a href="https://news.example/story"' in post.body_html
 
     def test_only_the_offending_lines_go(self, ingest):
-        """The filter is per LINE, so a body whose other lines mention the same domain
-        keeps them."""
+        """A line that merely mentions the same server stays."""
         body = ('cross-posted from: https://lemmy.example/post/99\n'
                 'see also https://lemmy.example/post/12\n'
                 'and the rest')
@@ -168,15 +130,9 @@ class TestTheCrossPostedFromLine:
         assert 'cross-posted from' not in post.body
 
 
-# --------------------------------------------------------------------------
-# Notifications about a suspicious domain
-# --------------------------------------------------------------------------
-
-
 class TestAPostFromAFlaggedDomain:
-    """An admin can flag a `Domain` so that a post linking to it notifies the community's
-    moderators, the site's admins, or both. This is the FEDERATED path -- the post arrived
-    from a peer -- so it is the one where nobody here chose to publish the link.
+    """An admin can flag a domain, so that a post linking to it notifies the community's moderators, the admins, or
+    both.
     """
 
     @pytest.fixture
@@ -199,8 +155,6 @@ class TestAPostFromAFlaggedDomain:
         return {(n.user_id, n.subtype) for n in Notification.query.all()}
 
     def test_nothing_is_raised_for_an_unflagged_domain(self, flagged):
-        """The control. Both flags default off, and a notification per link post would be
-        noise on every community."""
         self._ingest(flagged)
 
         assert self._notified() == set()
@@ -218,9 +172,7 @@ class TestAPostFromAFlaggedDomain:
         assert notification.url == post.ap_id
 
     def test_a_remote_moderator_is_not_told(self, flagged):
-        """D288, fixed (owner ruling): the third copy of this loop gets the same
-        `is_local()` gate as `edit_post`'s and the federated Update's -- a remote
-        moderator can never see a Notification row on this instance."""
+        """A remote moderator can never see a notification on this instance."""
         remote_mod = make_user(flagged.author.instance, 'remotemod')
         make_community_member(remote_mod, flagged.community, is_moderator=True)
         flagged.domain.notify_mods = True
@@ -232,12 +184,8 @@ class TestAPostFromAFlaggedDomain:
         assert {user_id for user_id, _ in self._notified()} == {flagged.moderator.id}
 
     def test_the_admins_are_told(self, flagged):
-        """`Site.admins()` -- a separate loop with its own flag, so an instance can watch a
-        domain site-wide without telling every community's moderators.
-
-        `Site.admins()` reads `g.admin_ids` when the request context has it, which is the
-        shortcut `before_request` fills in; naming the account there is how a row says who
-        the admins are without building roles.
+        """The admins have a flag of their own, so a domain can be watched without telling every moderator. The account
+        is named an admin through `g.admin_ids`.
         """
         admin = make_user(None, 'siteadmin', local=True)
         db.session.commit()
@@ -250,8 +198,7 @@ class TestAPostFromAFlaggedDomain:
         assert (admin.id, 'post_from_suspicious_domain') in self._notified()
 
     def test_nobody_is_told_twice(self, flagged):
-        """`already_notified`. An admin who also moderates the community is in both loops,
-        and two identical notifications for one post is what the set prevents."""
+        """An admin who also moderates the community is on both lists."""
         g.admin_ids = [flagged.moderator.id]
         flagged.domain.notify_mods = True
         flagged.domain.notify_admins = True
@@ -262,9 +209,6 @@ class TestAPostFromAFlaggedDomain:
         assert Notification.query.filter_by(user_id=flagged.moderator.id).count() == 1
 
     def test_a_banned_domain_refuses_the_post_outright(self, flagged):
-        """The line below the notifications: a banned domain raises rather than storing the
-        post, so the two are not alternatives -- a domain can notify AND be banned, and the
-        notification is written first."""
         flagged.domain.banned = True
         flagged.domain.notify_mods = True
         db.session.commit()
@@ -274,8 +218,7 @@ class TestAPostFromAFlaggedDomain:
         assert post is None
 
     def test_an_accepted_post_counts_towards_the_domains_total(self, flagged):
-        """The `else`. `Domain.post_count` is what the domain listing sorts on, so it must
-        count the posts that were kept and not the ones that were refused."""
+        """The total counts posts that were kept."""
         before = flagged.domain.post_count
 
         self._ingest(flagged)
@@ -284,15 +227,9 @@ class TestAPostFromAFlaggedDomain:
         assert flagged.domain.post_count == before + 1
 
 
-# --------------------------------------------------------------------------
-# What a reply addresses
-# --------------------------------------------------------------------------
-
-
 class TestWhatAReplyPointsAt:
-    """`in_reply_to` and `to` are read when a reply is sent OUT. Each has two arms -- the
-    reply is either top-level or nested -- and each arm looks somewhere different, so a
-    mistake sends a reply addressed to the wrong person or threaded under the wrong object.
+    """A top-level reply answers the post, and a nested one the reply above it. A mistake would thread the reply under
+    the wrong object, or address it to the wrong person.
     """
 
     @pytest.fixture
@@ -318,25 +255,21 @@ class TestWhatAReplyPointsAt:
         assert seeded.parent.in_reply_to() == seeded.post.ap_id
 
     def test_a_nested_reply_points_at_the_reply_above_it(self, seeded):
-        """Not at the post: threading in every other implementation follows
-        `inReplyTo`, so a nested reply naming the post would flatten the thread for
-        everybody who receives it."""
+        """Other software threads by `inReplyTo`, so naming the post would flatten the thread for everybody who
+        receives it.
+        """
         assert seeded.child.in_reply_to() == seeded.parent.ap_id
 
     def test_a_top_level_reply_is_addressed_to_the_posts_author(self, seeded):
         assert seeded.parent.to() == seeded.author.public_url()
 
     def test_a_nested_reply_is_addressed_to_the_parent_replys_author(self, seeded):
-        """The person being answered, who is NOT the post's author -- which is why the two
-        arms look at different objects and why the fixture gives each a different
-        account."""
+        """The person answered is not the post's author."""
         assert seeded.child.to() == seeded.replier.public_url()
         assert seeded.child.to() != seeded.post.author.public_url()
 
     def test_the_relative_time_falls_back_to_english_for_an_unknown_locale(self, seeded):
-        """`posted_at_localized` asks pendulum for a locale that comes from the request, so
-        a locale pendulum does not know is a `ValueError` on a rendered page. The fallback
-        is English rather than an error."""
+        """The locale comes from the request, and pendulum raises a ValueError for one it does not know."""
         assert seeded.parent.posted_at_localized('en') != ''
         assert seeded.parent.posted_at_localized('not-a-locale') == \
             seeded.parent.posted_at_localized('en')

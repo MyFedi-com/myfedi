@@ -1,5 +1,8 @@
-"""The bot challenge's optional classifier (app/anoobis.py, docs/anoobis-classifier.md): a verdict per signed-out
-request to a guarded page, the notes it is sent, the hidden link to the tarpit, and the counts."""
+"""The bot challenge's optional classifier (app/anoobis.py, docs/anoobis-classifier.md): a verdict for signed-out
+requests to guarded pages, the events it is told about, the hidden link and the honeypot that lead to the tarpit, the
+check for ancient browsers on open pages, and the counts on the admin home.
+
+The classifier is played by respx."""
 import json
 import logging
 import re
@@ -29,6 +32,7 @@ GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.
 
 @pytest.fixture(autouse=True)
 def fresh_client(monkeypatch):
+    """Clears app.anoobis's module-level state: the HTTP client, the log timer and the parsed robots.txt."""
     monkeypatch.setattr(anoobis, '_client', None)
     monkeypatch.setattr(anoobis, '_last_logged', None)
     monkeypatch.setattr(anoobis, '_robots', {})
@@ -36,6 +40,8 @@ def fresh_client(monkeypatch):
 
 @pytest.fixture
 def classifier(on, monkeypatch):   # noqa: F811 - pytest fixture
+    """The challenge with a classifier and a tarpit configured. Yields the respx router that answers for the
+    classifier."""
     monkeypatch.setitem(on.config, 'ANOOBIS_CLASSIFIER_URL', BASE + '/')
     monkeypatch.setitem(on.config, 'ANOOBIS_CLASSIFIER_TOKEN', 'secret-token')
     monkeypatch.setitem(on.config, 'ANOOBIS_TARPIT_URL', '/maze/')
@@ -46,6 +52,7 @@ def classifier(on, monkeypatch):   # noqa: F811 - pytest fixture
 
 @pytest.fixture
 def redis(app):
+    """The Redis client, with no usage counts before or after the test."""
     client = app_pkg.redis_client
     if client is None:   # pragma: no cover - the suite always runs with Redis
         pytest.skip('no Redis')
@@ -67,8 +74,6 @@ def context(app, user_agent=DESKTOP, headers=None, address='203.0.113.7'):
                                     environ_base={'REMOTE_ADDR': address})
 
 
-# --- the decision ------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('cls, tarpit, outcome', [
     (anoobis.LEGIT, '/maze/', anoobis.PAGE), (anoobis.HUMAN, '/maze/', anoobis.CHALLENGE),
     (anoobis.MALICIOUS, '/maze/', anoobis.TARPIT), (anoobis.MALICIOUS, '', anoobis.CHALLENGE),
@@ -82,7 +87,7 @@ def test_the_verdict_decides(classifier, on, monkeypatch, cls, tarpit, outcome):
 
 
 def test_the_classifier_replaces_the_allowlist(classifier, on):  # noqa: F811
-    """A Googlebot user agent is no longer enough: the classifier said it came from elsewhere."""
+    """A crawler's user agent is not enough when the classifier says it came from elsewhere."""
     answer(classifier, anoobis.MALICIOUS, ['forged-crawler'])
     with context(on, GOOGLEBOT):
         assert anoobis.decision() == anoobis.TARPIT
@@ -201,8 +206,6 @@ def test_note_trap(classifier, on, respond, trapped):  # noqa: F811
         assert anoobis.note_trap() is trapped
 
 
-# --- the routes ---------------------------------------------------------------------------------------------------------
-
 def test_a_guarded_page_redirects_a_malicious_client_to_the_tarpit(classifier, on):  # noqa: F811
     answer(classifier, anoobis.MALICIOUS, ['listed'])
     response = on.test_client().get('/modlog', headers={'User-Agent': DESKTOP})
@@ -271,7 +274,8 @@ def test_the_hidden_link_spares_a_verified_crawler(classifier, on):  # noqa: F81
 
 
 def test_a_copied_link_traps_nobody_else(classifier, on):  # noqa: F811
-    """Security review 2026-12-06: the link posted to the fediverse must not list the servers fetching its preview."""
+    """A hidden link copied into a post must not get the servers that fetch its preview listed, so it works only for the
+    client it was made for."""
     trap = classifier.post('/v1/trap').respond(json={'listed': True})
     client = on.test_client()
     mastodon = 'http.rb/5.2.0 (Mastodon/4.3.2; +https://mastodon.example/)'
@@ -321,8 +325,6 @@ def test_robots_disallows_the_challenge_and_the_tarpit(on, monkeypatch):  # noqa
     assert '\nDisallow: /anoobis\n' in text and '/maze/' not in text
 
 
-# --- the counts ---------------------------------------------------------------------------------------------------------
-
 def verdict(app, cls, signals=(), address='203.0.113.7'):
     with app.test_request_context('/', environ_base={'REMOTE_ADDR': address}), \
             patch('app.usage_stats.utcnow', return_value=NOW):
@@ -344,8 +346,7 @@ def test_verdicts_are_counted_per_class_and_signal(app, redis):
 
 
 def test_a_signal_is_counted_under_each_class_it_came_with(app, redis):
-    """The same signal behind two classes is two rows, each under its own class: one list of signals sorted by
-    count across every class read as if it belonged to whichever class came above it."""
+    """A signal seen with two classes is counted under each, not once for both."""
     verdict(app, anoobis.MALICIOUS, ['ancient-browser', 'stale-browser'])
     verdict(app, anoobis.MALICIOUS, ['ancient-browser'])
     verdict(app, anoobis.HUMAN, ['stale-browser'])
@@ -360,7 +361,7 @@ def test_a_signal_is_counted_under_each_class_it_came_with(app, redis):
 
 
 def test_signals_recorded_without_their_class_come_last(app, redis):
-    """Hours recorded before signals carried their class ("signal:<name>") stay in the window for a day."""
+    """Hours recorded by an older version, which did not note the class, stay in the window for a day."""
     verdict(app, anoobis.HUMAN, ['listed'])
     app_pkg.redis_client.hincrby(VERDICTS_KEY.format(hour=hour_bucket(NOW)), 'signal:stale-browser', 50)
     usage = anonymous_usage_24h(NOW)
@@ -407,7 +408,7 @@ def test_a_redis_failure_is_logged(app, redis):
 
 
 def test_without_redis_nothing_is_counted(app, monkeypatch, caplog):
-    """Returned before anything is computed or logged: a Redis that fails is logged (above); none is not a failure."""
+    """A Redis that fails is logged, but having none is not a failure."""
     monkeypatch.setattr(app_pkg, 'redis_client', None)
     monkeypatch.setattr('app.usage_stats.hour_bucket', lambda *args: pytest.fail('counted without a Redis'))
     with caplog.at_level(logging.WARNING):
@@ -444,8 +445,7 @@ def test_the_admin_home_lists_the_verdicts(admin_home):  # noqa: F811
 
 
 def test_signals_recorded_without_their_class_come_under_a_heading_of_their_own(admin_home):  # noqa: F811
-    """Signals counted before they carried their class ("signal:<name>") come last (_verdicts). Set in under no
-    heading, they read as the last class's: 393 "ancient-browser" under 55 solved challenges."""
+    """Without a heading they would read as signals of the class above them."""
     usage = AnonymousUsage(5, 1, 0, 5, 24, [], {'class:likely-human': 20, 'signal:likely-human:stale-browser': 4,
                                                 'event:passed': 3, 'signal:ancient-browser': 393,
                                                 'signal:stale-browser': 270},
@@ -469,8 +469,6 @@ def test_without_classless_signals_there_is_no_heading_for_them(admin_home):  # 
 def test_the_admin_home_has_no_verdict_table_without_verdicts(admin_home):  # noqa: F811
     assert 'usage-verdicts' not in home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, []))
 
-
-# --- robots.txt ----------------------------------------------------------------------------------------------------------
 
 ROBOTS = """Sitemap: https://example.com/sitemap.xml
 User-Agent: *
@@ -572,15 +570,13 @@ def test_robots_is_not_noted_for_members(classifier, on):  # noqa: F811
     assert not noted.called
 
 
-# --- the honeypot link -------------------------------------------------------------------------------------------------
-
 CROSS_SITE_CLICK = {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-User': '?1', 'Sec-Fetch-Mode': 'navigate'}
 
 
 @pytest.fixture
 def honeypot_store(app):
-    """The honeypot's own hits and bans, cleared on both sides: three visits from the test client's address would
-    ban it from every other test's pages for four weeks."""
+    """Clears the honeypot's hits and bans before and after: a few visits would ban the test client's address from every
+    other test's pages."""
     store = app_pkg.state_redis_client
 
     def clear():
@@ -683,8 +679,6 @@ def test_the_honeypot_without_a_classifier_only_counts(on, redis, honeypot_store
     usage = anonymous_usage_24h(anoobis_now())
     assert usage.verdicts == {} and usage.trap_hits == 1
 
-
-# --- an ancient browser on what gets no verdict (the Owner, 2026-12-13: tarpitted everywhere) ------------------------------
 
 ANCIENT = {'ancient': True}
 

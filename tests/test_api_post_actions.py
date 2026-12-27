@@ -1,27 +1,6 @@
-"""The post API's actions: voting, saving, subscribing, writing, editing,
-deleting, reporting, moderating, flair and poll votes.
-
-Sub-project 84, slice L -- `app/api/alpha/utils/post.py` without the listing.
-Five defects, all measured first:
-
-* FOURTEEN endpoints read attributes off a lookup that answers None, so
-  naming a post, community or report that does not exist was
-  `'NoneType' object has no attribute 'community'` rather than an answer --
-  D1194 and D1202's shape, a third time (D1218);
-* `put_post_report_resolve` tested `not report.suspect_post_id and
-  report.suspect_post_reply_id`, which refuses a report against a COMMENT
-  and lets every other kind through: a report against a person, a community
-  or a conversation names neither, so it walked past the guard and died on
-  `community.moderators()` with `in_community_id` None (D1217);
-* `post_post` and `put_post` both tested `language_id < 2` on a value that
-  can be None -- `site_language_id()` answers None on an instance whose
-  languages are not seeded, and `Post.language_id` is nullable (D1219);
-* `put_post` defaulted the body to `post.body`, which is NULL for every link
-  and image post, and `edit_post` runs a regex over it: no bodyless post
-  could be edited at all, not even to fix its title (D1220);
-* `post_post_feature` bound neither `post` nor `user_id` for a `feature_type`
-  that is neither Community nor Local, so the response it then built was an
-  UnboundLocalError (D1221).
+"""The post functions of the API (app/api/alpha/utils/post.py) apart from the listing: voting, saving, subscribing,
+writing, editing, deleting, reporting, moderating, flair and poll votes. They are called directly with a bearer token,
+on the shared `api_post_actions_env`.
 """
 from unittest.mock import patch
 
@@ -66,11 +45,7 @@ def with_permission(user, permission):
     return user
 
 
-# ------------------------------------------------ the id nobody holds (D1218)
-
 class TestAPostNobodyHolds:
-    """D1218. Every one of these read an attribute off `db.session.get(...)`
-    without testing it first."""
 
     @pytest.mark.parametrize('call, data', [
         (put_post, {'post_id': MISSING, 'title': 'x'}),
@@ -109,8 +84,6 @@ class TestAPostNobodyHolds:
                                     {'report_id': MISSING, 'resolved': True})
 
 
-# -------------------------------------------------------------------- voting
-
 class TestVoting:
     def test_an_upvote(self, api_post_actions_env):
         res = post_post_like(token(api_post_actions_env.stranger),
@@ -143,9 +116,9 @@ class TestVoting:
                                         post_id=api_post_actions_env.post.id).one().effect == 1
 
     def test_the_request_can_override_the_account_setting(self, api_post_actions_env):
-        """`private` decides the `federate` argument, which is what tells the
-        rest of the fediverse the vote happened -- the response looks the same
-        either way, so the task's own argument is what has to be read."""
+        """The response is the same either way, so the task's `federate` argument is read. It decides whether other
+        instances hear of the vote.
+        """
         api_post_actions_env.stranger.vote_privately = True
         db.session.commit()
         with patch('app.shared.post.task_selector') as task:
@@ -164,7 +137,7 @@ class TestVoting:
         assert task.call_args.kwargs['federate'] is False
 
     def test_a_vote_sent_private_stays_marked_unfederated(self, api_post_actions_env):
-        """`liked` counts only votes send_vote marked `federated_like`; a private vote never reaches send_vote."""
+        """`liked` counts only votes that send_vote marked `federated_like`; a private vote never reaches send_vote."""
         post_post_like(token(api_post_actions_env.stranger),
                        {'post_id': api_post_actions_env.post.id, 'score': 1, 'private': True})
         assert PostVote.query.filter_by(user_id=api_post_actions_env.stranger.id,
@@ -193,8 +166,6 @@ class TestSaveAndSubscribe:
             user_id=api_post_actions_env.stranger.id, entity_id=api_post_actions_env.post.id).count() == 0
 
 
-# -------------------------------------------------------- writing and editing
-
 class TestWriting:
     def test_a_post_with_nothing_but_a_title(self, api_post_actions_env):
         res = post_post(token(api_post_actions_env.author),
@@ -205,11 +176,8 @@ class TestWriting:
         assert post.nsfw is False
 
     def test_a_before_post_create_plugin_can_rewrite_the_title_and_body(self, api_post_actions_env):
-        """D811, fixed (owner ruling 2026-09-30). The call site used to discard
-        `fire_hook`'s return, so a before-hook could not do what `fire_hook`
-        documents. The returned title and content now become the post's; the
-        identity and routing fields (user, community, type) are not the
-        plugin's to change and still come from the request.
+        """Only the title and the content are the plugin's to change; user, community and type still come from the
+        request.
         """
         def rewrite(hook_name, data=None, **kwargs):
             if hook_name != 'before_post_create':
@@ -228,8 +196,7 @@ class TestWriting:
         assert post.user_id == api_post_actions_env.author.id
 
     def test_a_url_makes_it_a_link_post(self, api_post_actions_env):
-        # A link post asks the far end what it is: is_image_url sends a HEAD
-        # request and opengraph_parse fetches the page for a thumbnail.
+        # Both would make a request: a HEAD for the url, and the page for a thumbnail
         with patch('app.shared.post.is_image_url', return_value=False), \
                 patch('app.shared.post.opengraph_parse', return_value=None):
             res = post_post(token(api_post_actions_env.author),
@@ -240,8 +207,7 @@ class TestWriting:
             Post, res['post_view']['post']['id']).type == POST_TYPE_LINK
 
     def test_a_given_og_image_is_the_link_posts_thumbnail(self, api_post_actions_env):
-        """v1.8.10's og_image_url: a client that already has the page's image names it, and the page is not
-        fetched for one."""
+        """A client that already has the page's image can name it."""
         with patch('app.shared.post.is_image_url', return_value=False), \
                 patch('app.shared.post.opengraph_parse') as fetched, \
                 patch('app.shared.post.url_to_thumbnail_file',
@@ -292,8 +258,7 @@ class TestWriting:
             Post, res['post_view']['post']['id']).type == POST_TYPE_EVENT
 
     def test_an_instance_with_no_language_seeded(self, api_post_actions_env):
-        """D1219. `site_language_id()` answers None there, and `None < 2` is a
-        TypeError -- so on such an instance NO post could be written."""
+        """`site_language_id()` returns None there."""
         db.session.get(Site, 1).language_id = None
         Language.query.delete()
         db.session.commit()
@@ -320,8 +285,7 @@ class TestWriting:
 
 class TestEditing:
     def test_a_post_with_no_body_can_still_be_edited(self, api_post_actions_env):
-        """D1220. `post.body` is NULL for every link and image post, and
-        `edit_post` runs a regex substitution over whatever it is given."""
+        """`post.body` is NULL for every link and image post."""
         api_post_actions_env.post.body = None
         api_post_actions_env.post.body_html = None
         db.session.commit()
@@ -330,7 +294,6 @@ class TestEditing:
         assert res['post_view']['post']['title'] == 'a new title'
 
     def test_a_post_whose_language_is_null_can_still_be_edited(self, api_post_actions_env):
-        """D1219, on the editing side: `Post.language_id` is nullable."""
         api_post_actions_env.post.language_id = None
         db.session.commit()
         put_post(token(api_post_actions_env.author),
@@ -355,9 +318,7 @@ class TestEditing:
         assert post.ai_generated is True
 
     def test_a_language_already_set_is_kept(self, api_post_actions_env):
-        # `fr`, not `en`: language ids below 2 are the "undetermined" range
-        # this endpoint replaces with the site's own, so a test using the
-        # first seeded language would exercise the fallback instead.
+        # `fr`, as ids below 2 mean "undetermined" and are replaced by the site's language
         french = Language.query.filter_by(code='fr').one()
         assert french.id >= 2
         api_post_actions_env.post.language_id = french.id
@@ -367,9 +328,7 @@ class TestEditing:
         assert db.session.get(Post, api_post_actions_env.post.id).language_id == french.id
 
     def test_the_alt_text_already_on_the_picture_is_kept(self, api_post_actions_env):
-        # The post needs a url: `edit_post` only writes the alt text back when
-        # `url and post.image`, and it writes whatever it was handed -- so a
-        # bodyless default of '' would WIPE the description that is there.
+        # `edit_post` writes the alt text only for a post with a url and an image, so the post needs both
         from tests.factories import make_file
         picture = make_file(file_path='/static/p.png')
         picture.alt_text = 'a picture of something'
@@ -441,8 +400,6 @@ class TestDeleting:
         assert db.session.get(Post, api_post_actions_env.post.id).deleted is False
 
 
-# ------------------------------------------------------------------ reporting
-
 class TestReporting:
     def test_a_report_is_written(self, api_post_actions_env):
         res = post_post_report(token(api_post_actions_env.stranger),
@@ -457,8 +414,7 @@ class TestReporting:
 class TestRemoteReporting:
     @pytest.fixture
     def remote_author(self, api_post_actions_env, api_baseline):
-        """A post written by an account on another instance: `report_remote`
-        decides whether that instance is told."""
+        """A post by an account on another instance; `report_remote` decides whether that instance is told."""
         elsewhere = make_user(api_baseline.instance_remote, 'faraway')
         post = make_post(api_post_actions_env.community, elsewhere,
                          ap_id='https://remote.test/p/1')
@@ -583,11 +539,7 @@ class TestReportResolution:
         return Report.query.filter_by(suspect_post_id=api_post_actions_env.post.id).one()
 
     def test_a_report_against_a_person_is_not_this_endpoints_business(self, api_post_actions_env):
-        """D1217. The guard read `not suspect_post_id AND
-        suspect_post_reply_id`, so it refused a report against a comment and
-        let a report against a person, a community or a conversation straight
-        through -- to die on `community.moderators()` with `in_community_id`
-        None."""
+        """It names no post, so there is no community whose moderators could resolve it."""
         against_a_person = Report(reporter_id=api_post_actions_env.stranger.id, reasons='spam',
                                   type=0, suspect_user_id=api_post_actions_env.author.id)
         db.session.add(against_a_person)
@@ -631,8 +583,6 @@ class TestReportResolution:
                                     {'report_id': report.id, 'resolved': True})
 
 
-# ----------------------------------------------------------------- moderating
-
 class TestModerating:
     def test_locking_and_unlocking(self, api_post_actions_env):
         post_post_lock(token(api_post_actions_env.moderator),
@@ -650,7 +600,7 @@ class TestModerating:
 
         post_post_hide(token(env.stranger), {'post_id': env.post.id, 'hidden': True})
         assert hidden() is True
-        post_post_hide(token(env.stranger), {'post_id': env.post.id, 'hidden': True})   # twice is still one row
+        post_post_hide(token(env.stranger), {'post_id': env.post.id, 'hidden': True})  # twice is still one row
         assert db.session.get(User, env.stranger.id).hidden_post.count() == 1
         post_post_hide(token(env.stranger), {'post_id': env.post.id, 'hidden': False})
         assert hidden() is False
@@ -660,7 +610,7 @@ class TestModerating:
         post_post_remove(token(api_post_actions_env.moderator),
                          {'post_id': api_post_actions_env.post.id, 'removed': True})
         assert db.session.get(Post, api_post_actions_env.post.id).deleted is True
-        # The reason is what the modlog shows the community afterwards.
+        # The reason is what the modlog shows afterwards
         assert ModLog.query.filter_by(action='delete_post').one().reason == \
             'Removed by mod'
         post_post_remove(token(api_post_actions_env.moderator),
@@ -695,9 +645,6 @@ class TestModerating:
                                'feature_type': 'Local'})
 
     def test_a_feature_type_that_is_neither_is_refused_by_name(self, api_post_actions_env):
-        """D1221. Neither arm bound `post` or `user_id`, so the response built
-        below them was `UnboundLocalError: cannot access local variable
-        'post'`."""
         with pytest.raises(Exception, match='feature_type must be'):
             post_post_feature(token(api_post_actions_env.admin),
                               {'post_id': api_post_actions_env.post.id, 'featured': True,

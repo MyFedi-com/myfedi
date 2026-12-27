@@ -1,11 +1,10 @@
-"""v1.8.10's admin analytics name accounts from raw SQL: /admin/votes (vote targeting and namesakes),
+"""The admin analytics that name accounts from raw SQL: /admin/votes (vote targeting and namesakes),
 /admin/votes_for_noone, /admin/serial_downvoters, /admin/high_posts_per_day, /admin/no_link_diversity, and an
 account's /u/<actor>/voting_patterns (the accounts it votes on and is voted on by).
 
-No clearnet viewer, admins included, sees an onion account (follow-up F6 ruling; owner ruling 2026-11-01 that these
-pages follow it). Each list leaves out a row naming an account hidden here, as voter or as target, and the onion
-still sees its own. /admin/votes' findings are cached for an hour, so each storefront has its own entry: the onion's
-must never be served on the clearnet.
+No clearnet viewer, admins included, sees an onion account. Each list leaves out a row naming an account hidden here,
+as voter or as target, and the onion still sees its own. /admin/votes' findings are cached, so each storefront has its
+own entry: the onion's must never be served on the clearnet.
 """
 from datetime import timedelta
 
@@ -57,8 +56,8 @@ def burst(voter, author, n=10):
     downvoting, targeting (every vote on one account, too fast to be human) and, as both are called bob, a namesake."""
     community = Community.query.filter(Community.site_domain_id == author.site_domain_id,
                                        Community.title.like('% art')).one()
-    # One clock minute, whenever the test runs: vote_targeting.sql's rate is votes over the distinct minutes they fall
-    # in, so ten votes across a minute's end read as five a minute, under its six, and the test failed now and then
+    # One clock minute, whenever the test runs: vote_targeting.sql counts votes per distinct minute, so a burst that
+    # crossed a minute's end would fall under its threshold.
     minute = utcnow().replace(second=0, microsecond=0) - timedelta(minutes=1)
     for i in range(n):
         post = make_post(community, author, f'https://{community.id}.example/post/{author.id}-{i}', title=f'b{i}')
@@ -118,7 +117,7 @@ def test_accounts_that_vote_for_no_one_leave_out_the_onions(app, admins, monkeyp
 
 
 def test_high_posts_per_day_leaves_out_the_onions(app, admins, monkeypatch):
-    onion, first = on_both(app, monkeypatch, admins, '/admin/high_posts_per_day')   # the scene's ONIONPOST
+    onion, first = on_both(app, monkeypatch, admins, '/admin/high_posts_per_day')  # the scene has the post
 
     assert admins.onion_bob.id in [row.user_id for row in onion['rows']]
     assert admins.onion_bob.id not in [row.user_id for row in first['rows']]

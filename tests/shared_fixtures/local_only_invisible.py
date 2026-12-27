@@ -11,10 +11,11 @@ from tests.factories import make_community, make_instance, make_user
 
 @pytest.fixture
 def local_only_invisible_world(app, db_session):
-    """The primary domain (the primary domain) and an onion that does not federate, each with an account and a community.
+    """The primary domain and an onion that does not federate, each with an account and a community.
 
-    alice and bob are the primary domain accounts; onionite is the onion's. `clearnet` is the primary domain's community, `hidden`
-    the onion's. alice owns both communities."""
+    alice and bob are the primary domain's accounts; onionite is the onion's. `clearnet` is the primary domain's
+    community, `hidden` the onion's. alice owns both communities.
+    """
     make_instance(app.config['SERVER_NAME'])   # the local instance, id 1
     default = db.session.query(SiteDomain).filter_by(is_primary=True).first()
     if default is None:
@@ -32,7 +33,7 @@ def local_only_invisible_world(app, db_session):
     onionite.ap_profile_id = onionite.ap_public_url = 'http://abc.onion/u/onionite'
     for user in (alice, bob, onionite):
         user.last_seen = utcnow()
-        # their profiles show every post and comment, as these tests were written for (spec 2026-11-26-profile-privacy)
+        # their profiles show every post and comment, which these tests rely on
         user.profile_community_posts = user.profile_comments = True
     clearnet = make_community('clearnet', host=app.config['SERVER_NAME'])
     hidden = make_community('hidden', host='abc.onion')

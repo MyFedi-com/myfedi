@@ -1,10 +1,8 @@
-"""A gallery post's pictures go out in order: the Note's Documents and the fetched Page's (Pixelfed R5, spec
-2026-11-01 G-4).
+"""A gallery post's pictures federate in order: the Documents of its Note and of the fetched Page.
 
-The pictures are `post.gallery` by weight 0.., leaving out the rows that only remember a blocked image
-(GALLERY_BLOCKED_WEIGHT); `post.image` is the thumbnail and never one of them (G-2). The Page form adds v1.8.10's Link
-to the post's page; the Note form does not. The push path's Page is pinned in tests/test_shared_tasks_send_post.py.
-"""
+The pictures are `post.gallery` by weight, without the rows that only remember a blocked image (GALLERY_BLOCKED_WEIGHT).
+`post.image` is the thumbnail and never one of them. The Page also ends with a Link to the post; the Note does not. The
+pushed Page is tested in tests/test_shared_tasks_send_post.py."""
 from app import db
 from app.activitypub.serializers.microblog import note_attachments
 from app.activitypub.util import post_to_page
@@ -16,7 +14,8 @@ OURS = 'https://test.piefed.local/static/media/posts/ab/cd'
 
 
 def _gallery(post, *images):
-    """`images` (source_url, alt) are the gallery at weight 0.., with a composite thumbnail and one blocked row."""
+    """Makes `post` a gallery of `images` (source_url, alt), in order, with a composite thumbnail and one blocked
+    row."""
     pictures = [File(source_url=url, alt_text=alt, width=10, height=10) for url, alt in images]
     thumbnail = File(source_url=f'{OURS}/composite.webp', width=10, height=10)
     blocked = File(source_url=f'{OURS}/blocked.png')
@@ -62,7 +61,7 @@ def test_the_note_carries_a_document_per_picture(db_session):
     assert note_attachments(post) == [
         {'type': 'Document', 'mediaType': 'image/png', 'url': f'{OURS}/a.png', 'name': 'a', 'width': 10, 'height': 10},
         {'type': 'Document', 'mediaType': 'image/jpeg', 'url': f'https://test.piefed.local/media/jpeg/{second.id}.jpg',
-         'name': 'b', 'width': 10, 'height': 10},   # our WebP as its JPEG (R3)
+         'name': 'b', 'width': 10, 'height': 10},  # a WebP of ours is sent as its JPEG
         {'type': 'Document', 'mediaType': 'image/gif', 'url': f'{OURS}/c.gif', 'name': '', 'width': 10, 'height': 10},
     ]
 

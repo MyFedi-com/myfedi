@@ -1,9 +1,8 @@
-"""A federated body links the users it Mentions (app/activitypub/serializers/microblog.py link_mentions).
-
-PieFed links an `@name@host` handle only when showing it on its own pages (the person_links template filter), so the
-HTML it federated carried every Mention as plain text: Mastodon showed `@bob@mastodon.test` unlinked, though the
-Mention tag delivered it. Each outgoing body now links the handles of the users it carries Mention tags for, to the
-same href, in Mastodon's h-card markup."""
+"""A body sent to other servers links the users it mentions (link_mentions in
+app/activitypub/serializers/microblog.py). The app stores a handle as plain text and links it only when showing its own
+pages, and Mastodon does not link a handle from the Mention tag alone. So each outgoing body links its mentioned
+handles to their tag's href, in Mastodon's h-card markup.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -45,7 +44,7 @@ def test_every_mention_and_every_use_is_linked():
 
 
 def test_a_handle_nobody_is_mentioned_as_stays_text():
-    """A local-only account federated_mentions dropped, or a handle that resolved to nobody: no tag, so no link."""
+    """A handle that found nobody, or a local-only account, has no Mention tag, so there is nothing to link to."""
     assert link_mentions('<p>hello @ozzy@abc.onion and @bob@mastodon.example</p>', [BOB]) == \
         f'<p>hello @ozzy@abc.onion and {card(BOB_URL, "@bob@mastodon.example")}</p>'
 
@@ -73,14 +72,12 @@ def test_markup_with_nothing_to_link_comes_back_as_it_was(html, mentions):
     assert link_mentions(html, mentions) is html
 
 
-# -- Every outgoing body: the pushed Page and comment, the microblog Note (pushed and fetched), the fetched Page and
-# comment -----------------------------------------------------------------------------------------------------------
-
 def _remote(instance, name='remoteuser'):
     return make_user(instance, name, local=False)
 
 
 def _peer():
+    """The remote server that the borrowed `_seed` functions make."""
     return db.session.query(Instance).filter_by(domain='peer.example').one()
 
 
@@ -122,7 +119,7 @@ def test_a_microblog_note_links_its_mentions(db_session):
 
     note = microblog_note(post, [bob])
 
-    assert note['content'] == f'<p>Hello there</p><p>hi {card(bob.public_url(), "@bob@mastodon.example")}</p>'   # after its title
+    assert note['content'] == f'<p>Hello there</p><p>hi {card(bob.public_url(), "@bob@mastodon.example")}</p>'
 
 
 def test_a_fetched_page_and_comment_link_their_stored_mentions(db_session):
@@ -141,9 +138,9 @@ def test_a_fetched_page_and_comment_link_their_stored_mentions(db_session):
 
 
 def test_a_fetched_body_whose_handle_names_nobody_stored_stays_text(db_session):
-    """Answering a fetch never fetches (stored_mentioned_users), so an unknown handle is not linked."""
+    """Answering a fetch never makes one, so a handle not stored here stays as it is."""
     local = make_instance('test.piefed.local', software='piefed')
-    alice = make_user(local, 'alice', local=True)   # before the community, whose user_id is 1
+    alice = make_user(local, 'alice', local=True)  # made before the community, which user 1 owns
     post = make_post(make_community('c1'), alice, ap_id='https://test.piefed.local/post/1')
     post.body, post.body_html = 'hi @nobody@peer.example', '<p>hi @nobody@peer.example</p>'
     db.session.commit()

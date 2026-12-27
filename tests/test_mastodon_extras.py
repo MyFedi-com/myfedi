@@ -1,5 +1,6 @@
 """The small Mastodon reads apps make at startup and from their menus: lists, custom emojis, preferences, filters,
-followed tags, markers (plan W1.2)."""
+followed tags and markers.
+"""
 import pytest
 
 from app import db
@@ -67,7 +68,6 @@ def test_preferences_are_mastodons_defaults(world):
 
 
 def test_nobody_is_suggested(world):
-    """Trends are computed now (tests/test_mastodon_admin_metrics.py); suggestions stay empty."""
     response = _get(world, '/api/v2/suggestions', token=False)
     assert response.status_code == 200 and response.get_json() == []
 
@@ -82,7 +82,7 @@ def test_trends_answer_a_list_to_nobody_signed_in(world, path):
 def test_saving_markers_is_taken_and_keeps_nothing(world):
     response = world['client'].post('/api/v1/markers', headers={'Authorization': f"Bearer {world['token']}"},
                                     json={'home': {'last_read_id': '1'}})
-    assert response.status_code == 403   # a read token cannot write
+    assert response.status_code == 403
     writer, _refresh = tokens.issue_token(world['app'], world['me'], 'read write')
     response = world['client'].post('/api/v1/markers', headers={'Authorization': f'Bearer {writer}'},
                                     json={'home': {'last_read_id': '1'}})

@@ -1,33 +1,12 @@
-"""What this instance learns about one it has just heard of.
+"""`new_instance_profile_task` in `app/activitypub/util.py`: what this instance learns about a domain it has just heard
+of.
 
-Sub-project 100 -- `new_instance_profile_task` in `app/activitypub/util.py`.
-It runs the first time an activity arrives from a domain nobody here has seen:
-it asks for the domain's actor document, then `/api/v3/site` for the list of
-that instance's admins, then `/.well-known/nodeinfo` for what software it
-runs. Every answer is the remote instance's own, and the task runs in a Celery
-worker, so anything it raises is a traceback in a log and an Instance row that
-stays empty -- no inbox to deliver to, no software recorded.
+The task asks for the domain's actor document, then `/api/v3/site` for its admins, then `/.well-known/nodeinfo` for its
+software. Every answer is the remote instance's own and may have any shape. Anything the task raised would leave the
+rest of the Instance row unfilled.
 
-Two defects, measured first:
-
-* `instance.outbox = instance_json['outbox']` -- the line immediately above it
-  membership-tests `inbox`, and this one did not. An Application actor with no
-  outbox was `KeyError: 'outbox'`, so nothing about that instance was learned,
-  not even its software (D1290);
-* `admin['person']['actor_id']` -- whatever `/api/v3/site` answered. An entry
-  with no person was `KeyError: 'person'` (D1290).
-
-One equivalent mutant: removing the `if 'software' in node_json` guard
-survives, because the `KeyError` it would raise is swallowed by the bare
-`except: return` around it and the software is left unset either way.
-
-An instance's admins are the accounts it may name as having admin power over
-ITS OWN communities (`Community.is_instance_admin` reads
-`InstanceRole.instance_id == self.instance_id`). A remote instance naming an
-actor on a third domain therefore gives away only its own authority, which is
-why that is not filtered -- and `User.is_instance_admin`, the check that grants
-power over an account's own instance, reads the account's OWN `instance_id`,
-so a role held for somebody else's instance grants nothing there.
+The admins an instance names are not filtered by domain. A role gives power only over the naming instance's own
+communities, so naming an actor elsewhere gives away only its own authority.
 """
 from unittest.mock import patch
 
@@ -51,7 +30,7 @@ NODE = f'https://{DOMAIN}/nodeinfo/2.0'
 
 
 def answer(env, actor=None, site=None, nodeinfo=None, node=None):
-    """Mock the three (or four) requests the task makes, in order."""
+    """Mock the three (or four) requests the task makes, in order. An answer left out is a 404."""
     env.http.get(ACTOR).mock(return_value=actor if actor is not None
                              else httpx.Response(404))
     env.http.get(SITE).mock(return_value=site if site is not None
@@ -63,9 +42,9 @@ def answer(env, actor=None, site=None, nodeinfo=None, node=None):
 
 
 def only_the_actor(env, response):
-    """For the answers that stop the task before it asks anything else --
-    `http_mock` runs with assert_all_called, so a route registered and never
-    requested fails the test."""
+    """For the answers that stop the task before it asks anything else. `http_mock` runs with assert_all_called, so a
+    route registered and never requested fails the test.
+    """
     env.http.get(ACTOR).mock(return_value=response)
 
 
@@ -92,6 +71,7 @@ def software(name='Lemmy', version='0.19.5'):
 
 
 class TestLookingAnInstanceUpByName:
+    """find_instance_by_domain."""
     def test_by_its_domain(self, ap_new_instance_profile_env):
         assert find_instance_by_domain(DOMAIN) == ap_new_instance_profile_env.instance
 
@@ -103,6 +83,7 @@ class TestLookingAnInstanceUpByName:
 
 
 class TestHowTheLookupIsDispatched:
+    """In debug the task runs inline; otherwise it is queued."""
     def test_in_debug_it_runs_here_and_now(self, ap_new_instance_profile_env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
         with patch('app.activitypub.util.new_instance_profile_task') as task:
@@ -124,6 +105,7 @@ class TestHowTheLookupIsDispatched:
 
 
 class TestWhatTheActorDocumentSays:
+    """The inbox and outbox, taken from the root actor document or assumed."""
     def test_an_application_names_both_its_boxes(self, ap_new_instance_profile_env):
         answer(ap_new_instance_profile_env, actor=an_application())
         new_instance_profile_task(ap_new_instance_profile_env.instance.id)
@@ -140,8 +122,7 @@ class TestWhatTheActorDocumentSays:
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN}/inbox'
 
     def test_one_that_names_no_outbox(self, ap_new_instance_profile_env):
-        """D1290. This was `KeyError: 'outbox'`, and it killed the task before
-        the software was ever asked for."""
+        """The missing outbox must not stop the task before the software is asked for."""
         answer(ap_new_instance_profile_env, actor=httpx.Response(200, json={
             'type': 'Application', 'inbox': f'https://{DOMAIN}/inbox'}),
                nodeinfo=nodeinfo_links(), node=software())
@@ -157,9 +138,9 @@ class TestWhatTheActorDocumentSays:
         f'https://{DOMAIN}./inbox',
     ], ids=['other-host', 'userinfo', 'trailing-dot'])
     def test_an_inbox_on_another_host_is_not_taken(self, ap_new_instance_profile_env, inbox):
-        """The owner ruling of 2026-10-11 (interop C1): a remote actor's inbox is trusted only on its own host. An
-        instance's announces are delivered to this inbox, so a peer naming another host's would have them posted
-        there; the instance's /inbox is assumed instead, as for a document that names none."""
+        """A remote actor's inbox is trusted only on its own host. This inbox receives an instance's announces, so a
+        peer naming another host's would have them posted there. The instance's own /inbox is assumed instead.
+        """
         answer(ap_new_instance_profile_env, actor=an_application(inbox=inbox))
         new_instance_profile_task(ap_new_instance_profile_env.instance.id)
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN}/inbox'
@@ -177,8 +158,7 @@ class TestWhatTheActorDocumentSays:
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN.upper()}:8443/shared'
 
     def test_something_that_is_not_an_application(self, ap_new_instance_profile_env):
-        """Most software answers with something else, and its inbox is at
-        /inbox regardless."""
+        """Most software answers with something else, and its inbox is at /inbox regardless."""
         answer(ap_new_instance_profile_env, actor=httpx.Response(200, json={'type': 'Service'}))
         new_instance_profile_task(ap_new_instance_profile_env.instance.id)
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN}/inbox'
@@ -189,9 +169,9 @@ class TestWhatTheActorDocumentSays:
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN}/inbox'
 
     def test_a_homepage_over_the_default_cap_is_read_as_not_json(self, ap_new_instance_profile_env):
-        """The root page with an AP Accept header is often an HTML homepage, which can pass get_request's default
-        1 MiB: it is fetched under PAGE_MAX_BYTES, so it is read (and is not JSON) rather than refused, and the
-        refresh goes on."""
+        """The root page is often an HTML homepage, which can pass get_request's default cap. It is fetched under the
+        larger PAGE_MAX_BYTES, so it is read (and is not JSON) rather than refused, and the task goes on.
+        """
         answer(ap_new_instance_profile_env, actor=httpx.Response(200, text='<html>' + 'x' * FETCH_MAX_BYTES + '</html>'))
         new_instance_profile_task(ap_new_instance_profile_env.instance.id)
         assert reload(ap_new_instance_profile_env).inbox == f'https://{DOMAIN}/inbox'
@@ -229,6 +209,7 @@ class TestWhatTheActorDocumentSays:
 
 
 class TestWhoTheInstanceSaysItsAdminsAre:
+    """The InstanceRole rows made from the site endpoint's list of admins."""
     def an_admin(self, actor_id):
         return {'person': {'actor_id': actor_id}}
 
@@ -272,7 +253,6 @@ class TestWhoTheInstanceSaysItsAdminsAre:
         assert self.roles(ap_new_instance_profile_env) == []
 
     def test_an_entry_with_no_person(self, ap_new_instance_profile_env, their_admin):
-        """D1290. This was `KeyError: 'person'`."""
         answer(ap_new_instance_profile_env, actor=an_application(), site=httpx.Response(200, json={
             'admins': [{'name': 'nobody'},
                        self.an_admin(their_admin.ap_profile_id)]}),
@@ -326,6 +306,7 @@ class TestWhoTheInstanceSaysItsAdminsAre:
 
 
 class TestWhatSoftwareTheInstanceRuns:
+    """The software and version, read through nodeinfo's two documents."""
     def test_it_is_read_from_nodeinfo(self, ap_new_instance_profile_env):
         answer(ap_new_instance_profile_env, actor=an_application(), nodeinfo=nodeinfo_links(),
                node=software('Lemmy', '0.19.5'))
@@ -347,9 +328,9 @@ class TestWhatSoftwareTheInstanceRuns:
         assert reload(ap_new_instance_profile_env).software == 'lemmy'
 
     def test_a_schema_it_does_not_know_is_not_even_fetched(self, ap_new_instance_profile_env):
-        """Driven through `get_request` rather than respx, because what is
-        asserted is that a request is NOT made -- and `http_mock` fails a
-        route it registered and nobody called."""
+        """The witness is a request that is NOT made, and `http_mock` fails a route that was registered and never
+        called. So `get_request` is patched instead.
+        """
         asked = []
 
         def record(url, *args, **kwargs):

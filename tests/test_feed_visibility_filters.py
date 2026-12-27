@@ -1,42 +1,10 @@
-"""Both-direction coverage for get_deduped_post_ids' visibility filters --
-the WHERE clauses that keep OTHER PEOPLE'S content out of a viewer's feed
-(app/utils.py:3847-3924). A defect here shows a user posts from an account
-they blocked, a domain they blocked, or a community they were banned from --
-a safety failure, not an annoyance -- which is why every filter below gets a
-PAIR of tests rather than one: an absence test alone would also pass for a
-filter that excluded EVERYTHING, so it cannot by itself prove the filter is
-doing anything targeted. Each class' docstring names the exact production
-lines whose deletion fails ONLY that class' absence test, leaving its
-presence test green.
+"""The filters of get_deduped_post_ids that keep blocked and banned content out of a viewer's feed.
 
-Two traps this file works around (see the task-4 brief):
+Each filter has a pair of tests: the post is absent when the viewer blocked it, and present when not. The first alone
+would also pass for a filter that dropped everything. No post here has cross_posts, so dedupe_post_ids never removes one
+and an absence is always the filter's.
 
-**LIMIT 1000** -- the query truncates at 1000 rows rather than filtering.
-Every fixture below seeds one or two posts, nowhere near that cutoff.
-
-**dedupe_post_ids runs AFTER this query** and collapses cross-posts that
-share a `Post.cross_posts` entry (app/utils.py:3709-3713: the merge branch
-only fires `if post_id[1]`, i.e. a non-empty cross_posts list). `make_post`
-(tests/factories.py) never sets `cross_posts` -- it is left at its column
-default, NULL -- and nothing in this file calls `Post.calculate_cross_posts()`
-or otherwise populates it. So dedupe's merge branch never triggers for any
-post seeded here, and a post's absence from a result is therefore always
-attributable to a WHERE clause, never to deduping. Distinct `ap_id`/`url`
-values per post (via distinct per-test hostnames) rule out the one other way
-two rows could look like cross-posts to begin with.
-
-Every viewer below also sets `hide_nsfw = 0` and `hide_nsfl = 0` right after
-creation. Both column-default to 1 ("on", app/models.py:984-985) for a fresh
-user, and this file never sets `nsfw`/`nsfl` on any post, so the coupling is
-inert for every assertion here today -- but task 5
-(tests/test_feed_display_preferences.py) found that an over-broadened
-hide_nsfw/hide_nsfl clause (`app/utils.py:3882-3885` rewritten to exclude
-everything once the preference is on) fails presence tests here as
-collateral, not because of anything this file is testing: 9 of these 17
-tests failed before this fix (all presence halves; the 8 absence halves are
-unaffected since they already expect the post to be absent), 0 after. Left
-unfixed, the next test added here that DOES carry an nsfw/nsfl post would be
-silently filtered by this coupling with no obvious cause.
+Every viewer turns hide_nsfw and hide_nsfl off. Both default to on, and would quietly drop a post marked NSFW or NSFL.
 """
 from app import db
 from tests.factories import (ban_user_from_community, feed_ids, make_community, make_community_block,
@@ -46,20 +14,14 @@ from tests.factories import (ban_user_from_community, feed_ids, make_community, 
 
 
 class TestFilteredOutCommunities:
-    """filtered_out_communities (app/utils.py:3848-3852): the viewer's own
-    `community_keyword_filter`, ILIKE-matched against Community.name/title.
-    Both tests seed an identical community+post; they differ only in whether
-    the viewer's keyword filter matches the community's name. Mutation that
-    fails the absent test: deleting the `if len(filtered_out_community_ids):`
-    block at 3842-3844 (or the `if current_user.is_authenticated:` guard
-    around it). The present test seeds a keyword that matches nothing, so
-    that mutation leaves it passing -- there was nothing to filter back in.
+    """The viewer's `community_keyword_filter`, matched against community names and titles. In the second test the
+    keyword matches nothing.
     """
 
     def test_a_filtered_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('fltout.example')
         viewer = make_user(None, 'fltoutviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'fltoutauthor', local=True)
         community = make_community('fltoutmatch')
@@ -74,7 +36,7 @@ class TestFilteredOutCommunities:
     def test_an_unfiltered_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('fltoutpresent.example')
         viewer = make_user(None, 'fltoutpviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'fltoutpauthor', local=True)
         community = make_community('fltoutpresent')
@@ -88,23 +50,15 @@ class TestFilteredOutCommunities:
 
 
 class TestBlockedOrBannedInstancesCommunitySide:
-    """blocked_or_banned_instances, applied to the COMMUNITY's own
-    instance_id (app/utils.py:3854-3858): `c.instance_id NOT IN
-    :filtered_out_instance_ids`. The post's own instance is kept UNBLOCKED in
-    both tests (author stays local, instance id 1, matching the community's
-    default before it is moved) so this isolates the community-side clause
-    from the post-side clause the next class covers -- only the COMMUNITY's
-    host instance is reassigned and blocked. Mutation that fails the absent
-    test: deleting the `if bi := blocked_or_banned_instances(...)` block at
-    3846-3850 (both its `c.instance_id` and `p.instance_id` appends -- see the
-    post-side class for why that second append is separately exercised).
+    """A blocked instance that hosts the community. The author is local, so only the community's side of the filter can
+    act.
     """
 
     def test_a_blocked_communitys_instance_post_is_absent(self, app, db_session, redis_double):
-        make_instance('csblkhome.example')  # id 1: viewer's and author's instance
-        remote = make_instance('csblkremote.example')  # id 2: community's instance
+        make_instance('csblkhome.example')  # id 1: the viewer's and the author's
+        remote = make_instance('csblkremote.example')  # the community's
         viewer = make_user(None, 'csblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'csblkauthor', local=True)
         community = make_community('csblkcomm')
@@ -121,14 +75,13 @@ class TestBlockedOrBannedInstancesCommunitySide:
         make_instance('csokhome.example')
         remote = make_instance('csokremote.example')
         viewer = make_user(None, 'csokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'csokauthor', local=True)
         community = make_community('csokcomm')
         community.instance_id = remote.id
         db.session.commit()
         post = make_post(community, author, 'https://csokhome.example/posts/1')
-        # no instance block
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -136,25 +89,18 @@ class TestBlockedOrBannedInstancesCommunitySide:
 
 
 class TestBlockedOrBannedInstancesPostSide:
-    """blocked_or_banned_instances, applied to the POST's own instance_id
-    (app/utils.py:3904-3906): `(p.instance_id NOT IN :instance_ids OR
-    p.instance_id is null)`. The community's own instance is kept UNBLOCKED
-    (community stays on the default local instance, id 1, from
-    make_community's hardcoded instance_id=1) so this isolates the post-side
-    clause from the previous class' community-side clause -- only the
-    AUTHOR's (and so the post's) instance is remote and blocked. Mutation
-    that fails the absent test: deleting the `if instance_ids :=
-    blocked_or_banned_instances(...)` block at 3896-3888.
+    """A blocked instance that hosts the post's author. The community is local, so only the post's side of the filter
+    can act.
     """
 
     def test_a_blocked_authors_instance_post_is_absent(self, app, db_session, redis_double):
-        make_instance('psblkhome.example')  # id 1: viewer's and community's instance
-        remote = make_instance('psblkremote.example')  # id 2: author's instance
+        make_instance('psblkhome.example')  # id 1: the viewer's and the community's
+        remote = make_instance('psblkremote.example')  # the author's
         viewer = make_user(None, 'psblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(remote, 'psblkauthor', local=False)
-        community = make_community('psblkcomm')  # stays on instance 1
+        community = make_community('psblkcomm')
         post = make_post(community, author, 'https://psblkremote.example/posts/1')
         make_instance_block(viewer, remote)
 
@@ -166,12 +112,11 @@ class TestBlockedOrBannedInstancesPostSide:
         make_instance('psokhome.example')
         remote = make_instance('psokremote.example')
         viewer = make_user(None, 'psokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(remote, 'psokauthor', local=False)
         community = make_community('psokcomm')
         post = make_post(community, author, 'https://psokremote.example/posts/1')
-        # no instance block
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -179,16 +124,12 @@ class TestBlockedOrBannedInstancesPostSide:
 
 
 class TestBlockedDomains:
-    """blocked_domains (app/utils.py:3901-3903): `(p.domain_id NOT IN
-    :domain_ids OR p.domain_id is null)`. Mutation that fails the absent
-    test: deleting the `if domains_ids := blocked_domains(...)` block at
-    3893-3885.
-    """
+    """The domains a viewer blocked, against the domain the post links to."""
 
     def test_a_blocked_domains_post_is_absent(self, app, db_session, redis_double):
         make_instance('domblk.example')
         viewer = make_user(None, 'domblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'domblkauthor', local=True)
         community = make_community('domblkcomm')
@@ -205,7 +146,7 @@ class TestBlockedDomains:
     def test_an_unblocked_domains_post_is_present(self, app, db_session, redis_double):
         make_instance('domokhome.example')
         viewer = make_user(None, 'domokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'domokauthor', local=True)
         community = make_community('domokcomm')
@@ -213,7 +154,6 @@ class TestBlockedDomains:
         post = make_post(community, author, 'https://domokhome.example/posts/1')
         post.domain_id = domain.id
         db.session.commit()
-        # no domain block
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -221,16 +161,12 @@ class TestBlockedDomains:
 
 
 class TestBlockedCommunities:
-    """blocked_communities (app/utils.py:3907-3909): `p.community_id NOT IN
-    :blocked_community_ids`. Mutation that fails the absent test: deleting
-    the `if blocked_community_ids := blocked_communities(...)` block at
-    3899-3891.
-    """
+    """The communities a viewer blocked."""
 
     def test_a_blocked_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('commblk.example')
         viewer = make_user(None, 'commblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'commblkauthor', local=True)
         community = make_community('commblkcomm')
@@ -244,12 +180,11 @@ class TestBlockedCommunities:
     def test_an_unblocked_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('commokhome.example')
         viewer = make_user(None, 'commokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'commokauthor', local=True)
         community = make_community('commokcomm')
         post = make_post(community, author, 'https://commokhome.example/posts/1')
-        # no community block
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -257,20 +192,12 @@ class TestBlockedCommunities:
 
 
 class TestBlockedUsers:
-    """blocked_users (app/utils.py:3911-3913): `p.user_id NOT IN
-    :blocked_accounts`. One of this task's two Step-3 discrimination targets:
-    deleting the `if blocked_accounts := blocked_users(...)` block at
-    3903-3905 makes ONLY test_a_blocked_authors_post_is_absent fail --
-    test_an_unblocked_authors_post_is_present keeps passing, because nothing
-    was filtering its post to begin with. Measured counts are in
-    task-4-report.md.
-    """
+    """The accounts a viewer blocked."""
 
     def test_a_blocked_authors_post_is_absent(self, app, db_session, redis_double):
-        """Fails if the blocked_accounts clause is removed."""
         make_instance('userblk.example')
         viewer = make_user(None, 'userblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'userblkauthor', local=True)
         community = make_community('userblkcomm')
@@ -282,16 +209,13 @@ class TestBlockedUsers:
         assert post.id not in ids
 
     def test_an_unblocked_authors_post_is_present(self, app, db_session, redis_double):
-        """The other direction. Without it, a filter excluding EVERYTHING
-        would also pass -- the absence test alone cannot tell those apart."""
         make_instance('userokhome.example')
         viewer = make_user(None, 'userokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'userokauthor', local=True)
         community = make_community('userokcomm')
         post = make_post(community, author, 'https://userokhome.example/posts/1')
-        # no user block
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -299,18 +223,12 @@ class TestBlockedUsers:
 
 
 class TestCommunitiesBannedFrom:
-    """communities_banned_from (app/utils.py:3915-3917): `p.community_id NOT
-    IN :banned_from`. The other Step-3 discrimination target: deleting the
-    `if banned_from := communities_banned_from(...)` block at 3907-3909 makes
-    ONLY test_a_banned_from_communitys_post_is_absent fail --
-    test_an_unbanned_communitys_post_is_present keeps passing. Measured
-    counts are in task-4-report.md.
-    """
+    """The communities a viewer is banned from."""
 
     def test_a_banned_from_communitys_post_is_absent(self, app, db_session, redis_double):
         make_instance('banblk.example')
         viewer = make_user(None, 'banblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'banblkauthor', local=True)
         community = make_community('banblkcomm')
@@ -324,12 +242,11 @@ class TestCommunitiesBannedFrom:
     def test_an_unbanned_communitys_post_is_present(self, app, db_session, redis_double):
         make_instance('banokhome.example')
         viewer = make_user(None, 'banokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'banokauthor', local=True)
         community = make_community('banokcomm')
         post = make_post(community, author, 'https://banokhome.example/posts/1')
-        # no community ban
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -337,26 +254,14 @@ class TestCommunitiesBannedFrom:
 
 
 class TestBlockedFlair:
-    """The direct CommunityFlairBlock / post_flair query (app/utils.py:3918-
-    3918), reached only when `community_ids[0] != -1` -- the first two tests
-    below pass a specific community id, never [-1], to stay on this branch.
-    Mutation that fails the absent test: deleting the `if blocked_flair:`
-    block at 3913-3916 (or the query at 3911-3912 that feeds it).
-
-    A third test below takes the guard's OTHER arm: `community_ids[0] == -1`
-    short-circuits the whole flair-filter block (app/utils.py:3918's `if
-    community_ids[0] != -1:` going False), so a flair the viewer HAS blocked
-    still lets its post through when the request is for -- as the show_all
-    query builds -- every community. Mutation that fails it: deleting the
-    `if community_ids[0] != -1:` guard itself (collapsing the two arms into
-    one, so the -1 request pays the query cost and the filter suddenly does
-    apply there too).
+    """The post flairs a viewer blocked, which apply in the feed of named communities and not in the "All" feed
+    (`community_ids=[-1]`).
     """
 
     def test_a_blocked_flairs_post_is_absent(self, app, db_session, redis_double):
         make_instance('flairblk.example')
         viewer = make_user(None, 'flairblkviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'flairblkauthor', local=True)
         community = make_community('flairblkcomm')
@@ -371,13 +276,12 @@ class TestBlockedFlair:
     def test_an_unblocked_flairs_post_is_present(self, app, db_session, redis_double):
         make_instance('flairokhome.example')
         viewer = make_user(None, 'flairokviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'flairokauthor', local=True)
         community = make_community('flairokcomm')
         post = make_post(community, author, 'https://flairokhome.example/posts/1')
-        make_post_flair(post, name='spoiler')  # flair exists, but is not blocked
-        # no flair block
+        make_post_flair(post, name='spoiler')
 
         ids = feed_ids(app, viewer, [community.id])
 
@@ -385,17 +289,10 @@ class TestBlockedFlair:
 
     def test_a_blocked_flairs_post_is_present_when_querying_all_communities(
             self, app, db_session, redis_double):
-        """community_ids=[-1] ('all communities', c.show_all is true) takes
-        the `if community_ids[0] != -1:` guard's False arm at app/utils.py:3918,
-        so the flair-block filter never runs -- a post whose flair the viewer
-        blocked is still returned. This is real, by-design behaviour (flair
-        blocks are inherently community-scoped) rather than an oversight, and
-        it is worth pinning on its own terms: someone tightening the guard to
-        also cover -1 would silently change what "every community" means.
-        """
+        """Flair blocks belong to a community, so the "All" feed does not read them. This pins that."""
         make_instance('flairallhome.example')
         viewer = make_user(None, 'flairallviewer', local=True)
-        viewer.hide_nsfw = 0  # default 1 -- keep the nsfw filter off for filters that don't test it
+        viewer.hide_nsfw = 0
         viewer.hide_nsfl = 0
         author = make_user(None, 'flairallauthor', local=True)
         community = make_community('flairallcomm')

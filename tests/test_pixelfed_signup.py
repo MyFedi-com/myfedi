@@ -1,8 +1,10 @@
-"""Ruling R5 (2026-11-30): Pixelfed's in-app sign-up (O6 replaced), from PieFed's own mailer. The web step mails a
-six-digit code (app.main.app_signup, app.shared.signup_code), kept only as an HMAC, short-lived, checked in constant time,
-with an attempt cap and per-address and per-IP limits; the app checks it (POST /api/auth/app-code-verify) and sends it
-with the account's details (POST /api/auth/onboarding), which register_user_from_api makes under the web form's rules.
-A token only for an account that may sign in now."""
+"""Pixelfed's in-app sign-up (app.main.app_signup, app.shared.signup_code).
+
+A web step mails a six-digit code, kept only as an HMAC, short-lived, with an attempt cap and limits per address and
+per IP. The app checks the code (POST /api/auth/app-code-verify), then sends it with the account's details (POST
+/api/auth/onboarding), which makes the account under the web form's rules. A token is given only to an account that
+may sign in now.
+"""
 import hmac
 import re
 from unittest.mock import patch
@@ -24,6 +26,9 @@ AWAY = {'REMOTE_ADDR': '203.0.113.31'}
 
 @pytest.fixture
 def world(app, api_baseline):
+    """An open site with every mail and account-setup step replaced; `sent` holds the code mails. The codes and
+    counters it leaves in Redis are deleted afterwards.
+    """
     _open(api_baseline.site)
     sent = []
     with patch('app.shared.signup_code.send_email', side_effect=lambda *args, **kwargs: sent.append(kwargs)), \
@@ -43,10 +48,12 @@ def _open(site, mode='Open', question='', private=False):
 
 
 def _ask(world, address=ADDRESS, path='/i/app-email-verify', environ=None, **fields):
+    """Submit the web step for `address`, which mails a code."""
     return world['client'].post(path, data={'email': address, **fields}, environ_base=environ or {})
 
 
 def _code(world) -> str:
+    """The code in the last mail sent."""
     return re.search(r'\b(\d{6})\b', world['sent'][-1]['text_body']).group(1)
 
 
@@ -62,16 +69,15 @@ def _onboard(world, code, address=ADDRESS, **extra):
 
 
 def _wrong(code: str) -> str:
+    """A well-formed code that is not `code`."""
     return '000000' if code != '000000' else '111111'
 
-
-# the web step ------------------------------------------------------------------------------------------------------
 
 def test_the_web_step_mails_a_code_and_links_back_to_the_app_without_redirecting(world):
     page = world['client'].get('/i/app-email-verify')
     assert page.status_code == 200 and 'name="email"' in page.get_data(as_text=True)
     response = _ask(world, ' NewComer@Example.com ')
-    assert response.status_code == 200   # never a redirect: only to this site's own pages is one made
+    assert response.status_code == 200  # not a redirect, although the page links to the app's own scheme
     body = response.get_data(as_text=True)
     assert 'pixelfed://verifyEmail?status=success&amp;email=newcomer%40example.com&amp;expires_in=900' in body, body[body.find('app_return') - 200:body.find('app_return') + 300]
     (mail,) = world['sent']
@@ -122,7 +128,7 @@ def test_the_captcha_is_asked_when_the_web_form_asks_it(world):
     assert 'name="captcha' in world['client'].get('/i/app-email-verify').get_data(as_text=True)
     assert 'pixelfed://' not in _ask(world).get_data(as_text=True)   # without it, nothing is sent
     assert world['sent'] == []
-    set_setting('captcha_kind', 'proof')   # the proof-of-work is the web form's own step: not offered here
+    set_setting('captcha_kind', 'proof')  # the web form's own step, not offered here
     assert world['client'].get('/i/app-email-verify').status_code == 404
 
 
@@ -154,8 +160,6 @@ def test_someone_signed_in_does_not_sign_up_again(world, api_baseline):
         assert world['client'].post('/api/auth/app-code-verify', json={}, headers=headers).status_code == 404
         assert world['client'].post('/api/auth/onboarding', json={}, headers=headers).status_code == 404
 
-
-# checking the code ---------------------------------------------------------------------------------------------------
 
 def test_the_right_code_checks_out_and_a_wrong_one_does_not(world):
     _ask(world)
@@ -197,8 +201,6 @@ def test_a_malformed_check_is_laravels_validation_answer(world, fields):
     response = world['client'].post('/api/auth/app-code-verify', json=fields)
     assert response.status_code == 422 and response.get_json()['errors']
 
-
-# the account --------------------------------------------------------------------------------------------------------
 
 def test_onboarding_makes_a_verified_account_and_a_token_of_its_own_client(world):
     _ask(world)
@@ -285,10 +287,9 @@ def test_an_account_banned_at_birth_gets_no_token(world, monkeypatch):
     assert OAuthToken.query.count() == 0
 
 
-# the limits --------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def limited(onion_guard_limits_limited_app, api_baseline):
+    """A client of the app with the rate limiter on, its counters cleared before and after."""
     _open(api_baseline.site)
     with onion_guard_limits_limited_app.app_context():
         limiter.reset()

@@ -1,6 +1,7 @@
-"""Each domain's configuration (spec 2026-11-20-multitenant-domain-config-design.md): the default domain's row, a sister's
-row inheriting what it leaves blank (MT3), `Site` and `SiteDomain` reading and writing their old names through it,
-`g.site` as the request's domain's view, and migration b9e4d2a7c1f6, which moved the values into it."""
+"""Each domain's configuration: the default domain's row, a sister's row inheriting what it leaves blank, `Site` and
+`SiteDomain` reading and writing their old names through it, `g.site` as the request's domain's view, the settings that
+belong to a domain, and the migrations that moved the values into it.
+"""
 import gc
 import importlib.util
 from datetime import datetime
@@ -27,15 +28,13 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def sister(**values) -> SiteDomain:
+    """A sister domain, with a configuration row only when `values` sets something in it."""
     row = SiteDomain(domain='sister.example', scheme='https', federates=True, **values)
     db.session.add(row)
     db.session.commit()
     clear_domain_cache()
     return row
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The default domain's row
 
 def test_the_default_domains_row_starts_with_the_sites_old_defaults(site):
     db.session.query(DomainConfig).delete()
@@ -66,7 +65,7 @@ def test_a_rolled_back_first_row_is_made_again(site):
 
 
 def _statements():
-    """The SQL each statement run inside the `with` block sent, in order."""
+    """A context manager giving the SQL statements sent inside it, in order."""
     sent = []
 
     def note(conn, cursor, statement, parameters, context, executemany):
@@ -83,7 +82,9 @@ def _statements():
 
 
 def test_the_default_domains_row_is_read_once_per_session(site):
-    """The identity map holds rows weakly: a first row nothing else held was collected and read again on every call."""
+    """The identity map holds rows weakly, so unless something keeps the row it is collected and read again on every
+    call.
+    """
     default_config()
     db.session.commit()
     db.session.close()
@@ -104,8 +105,9 @@ def test_a_first_row_deleted_since_it_was_kept_is_not_handed_out(site):
 
 
 def test_the_domain_list_reads_only_the_columns_it_holds(site):
-    """One join of domain_config, unaliased (an alias of the wide table rebuilds every column per call), reading the
-    own columns alone, not two whole configuration rows."""
+    """One join of domain_config, unaliased because an alias of the wide table rebuilds every column per call, and only
+    the own columns, not two whole configuration rows.
+    """
     db.session.add(SiteDomain(domain=ONION, scheme='http', federates=False))
     db.session.commit()
     with _statements() as sent:
@@ -134,9 +136,6 @@ def test_site_reads_and_writes_the_default_domains_row(site):
     assert (row.enable_nsfw, row.name) == (True, 'Renamed')
     assert 'name' not in {column.name for column in Site.__table__.columns}
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A sister domain's row
 
 def test_a_sister_with_no_row_inherits_everything(site):
     row = sister()
@@ -169,9 +168,6 @@ def test_the_default_domains_values_are_its_own_none_included(site):
     assert resolve(None, default_config())['tos_url'] is None
     assert set(resolve(None, default_config())) == set(TENANT_COLUMNS)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A domain's own storefront settings
 
 def test_a_domains_own_settings_default_when_unset(site):
     row = sister()
@@ -210,9 +206,6 @@ def test_a_config_lookup_without_a_domain_is_none():
     assert own_config(None) is None
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# What is memoised, and when it goes
-
 def test_a_commit_that_writes_a_configuration_clears_the_memo(app, site, monkeypatch):
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     row = sister()
@@ -238,9 +231,6 @@ def test_a_commit_writing_no_configuration_clears_nothing(site):
     db.session.commit()
     assert CHANGED not in db.session.info
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# g.site
 
 def test_g_site_is_the_requests_domains_view(app, site):
     site.name = 'First name'
@@ -274,9 +264,6 @@ def test_writing_to_the_view_writes_nothing_else(site):
     view.registration_mode = 'Open'
     assert default_config().registration_mode != 'Open'
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Migration b9e4d2a7c1f6
 
 def load():
     path = next(Path(__file__).parent.parent.glob('migrations/versions/b9e4d2a7c1f6_domain_config.py'))
@@ -374,9 +361,6 @@ def test_the_upgrade_without_a_site_or_default_row_makes_no_first_row(app, db_se
         db.session.rollback()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Settings that are each domain's (phase 1b)
-
 def test_a_domain_setting_is_the_requests_domains(app, site):
     row = sister()
     set_setting('announcement', 'First news')
@@ -392,7 +376,7 @@ def test_a_domain_setting_is_the_requests_domains(app, site):
 
 
 def test_the_default_domains_row_holds_each_readers_default(site):
-    """MT3: no NULL on the default domain's row means anything, so no reader's own default decides."""
+    """No NULL on the default domain's row means anything, so no reader's own default decides."""
     assert {name: getattr(default_config(), name) for name in SETTING_COLUMNS} == SETTING_DEFAULTS
     assert get_setting('elevator_pitch', 'fallback') == ''
 
@@ -404,8 +388,9 @@ def test_a_null_on_the_default_domains_row_is_still_the_callers_default(site):
 
 
 def test_every_reader_takes_the_same_default(app):
-    """Each `get_setting(<a domain's setting>, <default>)` in the app passes SETTING_DEFAULTS' value, so the value the
-    default domain's row starts with is the one every reader took before."""
+    """Each `get_setting(<a domain's setting>, <default>)` in the app passes the value in SETTING_DEFAULTS, so a reader
+    gives the same answer with and without the default domain's row.
+    """
     import ast
     import app.constants as constants
     import app.referral as referral
@@ -489,7 +474,9 @@ def settings_migration():
 
 @pytest.fixture
 def settings_schema(app, db_session):
-    """The schema before migration c3f7a1e9d5b8, the default domain's row there as it was then: no setting's value."""
+    """The schema before migration c3f7a1e9d5b8, with the default domain's row holding no setting's value, as it did
+    then.
+    """
     default_config()
     db.session.commit()
     db.session.execute(text(f'UPDATE domain_config SET {", ".join(name + " = NULL" for name in SETTING_COLUMNS)}'))
@@ -521,7 +508,7 @@ def test_the_upgrade_moves_each_key_of_the_right_type(settings_schema):
     row = connection.execute(text('SELECT * FROM domain_config WHERE site_domain_id IS NULL')).mappings().one()
     assert (row['announcement'], row['captcha_enabled'], row['max_video_upload_bytes'], row['logo_512']) == \
         ('News', False, 5000000000, '/static/media/512.png')
-    # Of the wrong type, too long, or not JSON: dropped, as a missing key was
+    # Of the wrong type, too long, or not JSON: dropped, as a missing key is.
     assert (row['number_of_admins'], row['referral_generators'], row['email_verification'], row['elevator_pitch']) == \
         (None, None, None, None)
     assert keys(connection) == {'crawl_known_instances': 'true'}   # an instance-wide key stays

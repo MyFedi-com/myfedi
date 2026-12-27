@@ -1,5 +1,6 @@
-"""Pixelfed seeding (spec 2026-10-29): the instance actor follows the top N opted-in Pixelfed people per server, and
-their posts land in microblogs. One discovery_person_sync row per followed account, and the admin's N."""
+"""The rows behind Pixelfed seeding, where the instance actor follows the most followed opted-in Pixelfed people of each
+server: one discovery_person_sync row per followed account, the setting for how many, and the table's migration.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -29,8 +30,6 @@ def remote_person(name='erin', host='pixelfed.example'):
     db.session.commit()
     return user
 
-
-# --- the row ---
 
 def test_a_row_defaults_to_no_follow_sent(db_session):
     erin = remote_person()
@@ -72,8 +71,6 @@ def test_the_row_goes_with_its_account_and_outlives_its_entry(db_session):
     assert db.session.get(DiscoveryPersonSync, erin_id) is None
 
 
-# --- the setting (owner ruling S3: its own, default 0) ---
-
 def test_the_default_is_zero(db_session):
     assert people_per_host() == 0
 
@@ -84,8 +81,6 @@ def test_a_stored_value_is_held_to_the_range(db_session, stored, expected):
     set_setting('discovery_people_per_host', stored)
     assert people_per_host() == expected
 
-
-# --- the migration ---
 
 def load_migration():
     spec = importlib.util.spec_from_file_location('discovery_person_sync_migration', MIGRATION)

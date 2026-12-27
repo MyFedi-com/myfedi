@@ -1,45 +1,9 @@
-"""D1403: a peer's Event link rendered as an href, with no scheme checked.
+"""The links in a peer's Event are kept only if they are http or https.
 
-An Event carries three URLs a peer supplies, and all three were read with `_as_text` --
-which checks the value is a string and trims it to the column's width, and says nothing
-about its scheme. One of them is rendered as a link (`post/_post_full.html:219`):
-
-    <a href="{{ event.online_link }}" target="_blank" rel="nofollow ugc">
-        {{ event.online_link }} <span class="fe fe-external"></span>
-    </a>
-
-so a peer sending `onlineLink: "javascript:alert(document.domain)"` got a clickable
-`javascript:` href on the post page. Measured straight out of `new_post`:
-
-    PROBE  stored online_link:                'javascript:alert(document.domain)'
-           stored external_participation_url: 'javascript:alert(2)'
-           stored buy_tickets_link:           'javascript:alert(3)'
-
-`rel="nofollow ugc"` does not stop a scheme from executing, and `target="_blank"` opens
-it in a new tab -- it is a stored XSS needing one click, the same class as D1381 (a
-stored XSS in the feed listing) and D1373 (`?next=javascript:` on the passkey flow).
-The other two fields are stored unrendered today; a template linking them later would
-have inherited the hole, which is why all three are fixed rather than only the one.
-
-THE TWO PRODUCERS DISAGREED, which is this campaign's most common shape. The LOCAL form
-requires a scheme -- `CreateEventForm.online_link` carries
-`Regexp(r'^https?://', message='URLs need to start with "http://"" or "https://"')` and
-round 207 gave it `validate_online_link` on top -- while the federated path read the
-same field through `_as_text`. `_as_url` is now the rule for both, at all six ingest
-sites: three in `new_post` and three in `update_post_from_activity`.
-
-WHY A BAD URL IS DROPPED RATHER THAN REFUSED. The rest of the event is still worth
-ingesting, and None is exactly what these columns hold for an event that named no link
-at all -- so the template's `{% if event.online %}` block renders an empty href rather
-than a dangerous one, and nothing downstream meets a shape it has not already seen.
-
-WHAT THE SWEEP THAT FOUND IT LOOKED AT. Every `href`/`src`/`action` in `app/templates`
-whose value is a bare `{{ expression }}` rather than `url_for(...)`: 343 sites, grouped
-by expression. Most are `community.icon_image()`, `file.view_url()` and similar --
-values this instance computes. `{{ field.text }}` (a user's extra profile field, also
-peer-supplied) IS guarded, by `{% if field.text.startswith('http') %}` in
-`user/show_profile.html:181`. `{{ event.online_link }}` was the one with no guard at
-either end.
+The post page puts the online link straight into an `href`, so a stored `javascript:` url would run in the reader's
+browser at one click. `_as_url` checks every link of an Event, on Create and on Update, as the local form checks its
+own. A bad link is dropped and the rest of the event is kept: None is what the column holds for an event that names no
+link.
 """
 import contextlib
 
@@ -56,9 +20,8 @@ pytestmark = pytest.mark.usefixtures('site')
 PEER = 'peer.test'
 HOST = 'test.piefed.local'
 
-# Schemes a browser will act on from an href, and shapes that are not links at all.
-# `javascript:` is the one that executes; the rest are here because a guard narrowed to
-# that single word would pass them.
+# Schemes a browser will act on from an href, and shapes that are not links at all. More than `javascript:`, so that a
+# guard for that word alone fails.
 NOT_HTTP_URLS = [
     'javascript:alert(document.domain)',
     'JavaScript:alert(1)',
@@ -71,8 +34,7 @@ NOT_HTTP_URLS = [
     '/relative/path',
     'example.test/no-scheme',
     'httpjavascript:alert(1)',
-    # A valid scheme present but not at the start, which is what separates
-    # `startswith` from `in`.
+    # A valid scheme that is not at the start: a check with `in` would pass these.
     "javascript:fetch('https://evil.example/steal')",
     'data:text/html,<a href="https://ok.example">x</a>',
     ' javascript:alert(1)',
@@ -88,8 +50,7 @@ HTTP_URLS = [
 
 
 class _RedisLockOnlyDouble:
-    """`update_post_from_activity` takes a redis lock around the update. Only `.lock()`
-    is needed here, and tests/test_ap_update_pair.py documents the same double."""
+    """Stands in for Redis: `update_post_from_activity` takes a lock, and new content sets a timestamp."""
 
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
@@ -108,6 +69,7 @@ def redis_lock_only_double(monkeypatch):
 
 @pytest.fixture
 def env(app, db_session):
+    """An open site, and a peer's author with a community to post to."""
     from types import SimpleNamespace
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -125,6 +87,7 @@ def env(app, db_session):
 
 
 def _event_activity(env, **object_fields):
+    """A Create of an online Event by the peer's author; `object_fields` override its fields."""
     fields = {'id': f'https://{PEER}/events/1', 'type': 'Event',
               'name': 'An event', 'attributedTo': env.author.ap_profile_id,
               'audience': env.community.ap_profile_id,
@@ -135,17 +98,14 @@ def _event_activity(env, **object_fields):
 
 
 def _ingested(env, **object_fields):
+    """The Event row stored from such a Create."""
     post = new_post(env.author, env.community, _event_activity(env, **object_fields))
     db.session.commit()
     return Event.query.filter_by(post_id=post.id).first()
 
 
-# --------------------------------------------------------------------------
-# The rule
-# --------------------------------------------------------------------------
-
-
 class TestTheCoercion:
+    """`_as_url` itself."""
     @pytest.mark.parametrize('value', HTTP_URLS)
     def test_an_http_url_is_kept(self, value):
         assert _as_url(value) == value
@@ -157,34 +117,23 @@ class TestTheCoercion:
     @pytest.mark.parametrize('value', [None, 42, True, ['https://example.test'],
                                        {'href': 'https://example.test'}])
     def test_a_value_that_is_not_a_string_is_dropped(self, value):
-        """Inherited from `_as_text`, and asserted here so a rewrite of `_as_url` that
-        stopped delegating still refuses these."""
         assert _as_url(value) is None
 
     def test_the_column_width_is_still_applied(self):
-        """`_as_url` passes `limit` through to `_as_text`, so a peer choosing a url
-        longer than the column cannot turn the ingest into a DataError at commit."""
+        """A url longer than the column must not fail the ingest with a DataError at commit."""
         long_url = 'https://example.test/' + 'a' * 5000
 
         assert len(_as_url(long_url, 1024)) == 1024
 
     def test_the_scheme_is_checked_after_trimming(self):
-        """Order matters only one way round: trimming cannot turn a non-url into a url,
-        but it could turn a url into a prefix of one -- which still starts with the
-        scheme, so it is kept. Stated because a reader might expect the opposite."""
+        """A url cut to the column's width still starts with its scheme, so it is kept."""
         assert _as_url('https://example.test/x', 10) == 'https://ex'
 
 
-# --------------------------------------------------------------------------
-# new_post, the first ingest path
-# --------------------------------------------------------------------------
-
-
 class TestIngestingANewEvent:
+    """The links of an Event that arrives in a Create."""
     @pytest.mark.parametrize('value', NOT_HTTP_URLS)
     def test_an_online_link_that_is_not_an_http_url_is_dropped(self, env, value):
-        """The defect. `javascript:alert(document.domain)` was stored verbatim and
-        rendered as a clickable href."""
         event = _ingested(env, onlineLink=value)
 
         assert event is not None
@@ -192,8 +141,6 @@ class TestIngestingANewEvent:
 
     @pytest.mark.parametrize('value', NOT_HTTP_URLS)
     def test_the_other_two_links_are_dropped_too(self, env, value):
-        """Stored unrendered today. Fixed with the one that is rendered, because a
-        template linking them later would inherit the hole and nothing would say so."""
         event = _ingested(env, externalParticipationUrl=value,
                           buyTicketsLink=value)
 
@@ -201,8 +148,7 @@ class TestIngestingANewEvent:
         assert event.buy_tickets_link is None
 
     def test_a_real_link_is_kept(self, env):
-        """The control. A fix that dropped every link would pass every row above and
-        break online events."""
+        """The control: a fix that dropped every link would pass the tests above."""
         event = _ingested(env, onlineLink='https://meet.example/room',
                           externalParticipationUrl='https://tickets.example/e/1',
                           buyTicketsLink='http://shop.example/t/1')
@@ -212,9 +158,7 @@ class TestIngestingANewEvent:
         assert event.buy_tickets_link == 'http://shop.example/t/1'
 
     def test_the_rest_of_the_event_still_arrives(self, env):
-        """A bad link is dropped, not refused: the event is still worth having. The
-        `startTime` is what makes the post an Event at all, so this row also proves the
-        branch ran rather than bailing out."""
+        """`startTime` is what makes the post an Event, so the type also proves that the Event branch ran."""
         from app import constants
         event = _ingested(env, onlineLink='javascript:alert(1)',
                           timezone='Europe/London', participantCount=7)
@@ -226,24 +170,16 @@ class TestIngestingANewEvent:
         assert db.session.get(Post, event.post_id).type == constants.POST_TYPE_EVENT
 
     def test_an_event_naming_no_link_is_unchanged(self, env):
-        """None is what the column already held for an event with no link, which is
-        why dropping a bad one introduces no new state downstream."""
         event = _ingested(env)
 
         assert event.online_link is None
 
 
-# --------------------------------------------------------------------------
-# update_post_from_activity, the second
-# --------------------------------------------------------------------------
-
-
 class TestUpdatingAnEvent:
+    """The links of an Event that a later Update changes."""
     @pytest.fixture
     def existing(self, env, redis_lock_only_double):
-        """An event already ingested with a good link, so an Update carrying a bad one
-        has something to overwrite -- the failure worth catching is a stored-good value
-        being replaced by a stored-dangerous one."""
+        """An event already stored with good links, for an Update to overwrite."""
         event = _ingested(env, onlineLink='https://meet.example/room',
                           buyTicketsLink='https://shop.example/t/1',
                           externalParticipationUrl='https://tickets.example/e/1')
@@ -280,8 +216,6 @@ class TestUpdatingAnEvent:
             'https://meet.example/other'
 
     def test_an_update_that_omits_a_link_leaves_it_alone(self, env, existing):
-        """Each field is behind `if '<key>' in event_json:`, so an Update that says
-        nothing about a link must not clear one."""
         from app.activitypub.util import update_post_from_activity
         post, event = existing
 
@@ -294,10 +228,9 @@ class TestUpdatingAnEvent:
 
 
 class TestTheMoreInfoLink:
-    """R223, fixed (owner ruling): an event's 'More info' link travels as an
-    extra Link attachment named 'More info', and is read back from the same --
-    into Event.more_info_url, not into the post's url, scheme-checked like the
-    event's other links."""
+    """An event's 'More info' link travels as an extra Link attachment with that name. It is read back into
+    Event.more_info_url, not into the post's url, and its scheme is checked like the others'.
+    """
 
     MORE_INFO = {'type': 'Link', 'href': 'https://info.example/e', 'name': 'More info'}
 
@@ -330,20 +263,8 @@ class TestTheMoreInfoLink:
         assert Event.query.filter_by(post_id=post.id).one().more_info_url is None
 
 
-# --------------------------------------------------------------------------
-# The template, and the local form it now agrees with
-# --------------------------------------------------------------------------
-
-
 def test_the_template_links_the_online_link_with_no_guard_of_its_own():
-    """Why the ingest is the boundary rather than the template.
-
-    `post/_post_full.html` renders `event.online_link` straight into an `href` -- no
-    `startswith('http')` in the way, unlike `user/show_profile.html`'s treatment of a
-    user's extra field. That is the reason `_as_url` has to be exact; this row fails if
-    a template gains a guard and the reader of this file should then be told the
-    boundary moved.
-    """
+    """Why `_as_url` has to be exact: the template puts the link into an `href` with no check of its own."""
     from pathlib import Path
 
     template = (Path(__file__).resolve().parent.parent
@@ -353,9 +274,7 @@ def test_the_template_links_the_online_link_with_no_guard_of_its_own():
 
 
 def test_the_local_form_requires_the_same_scheme():
-    """The two producers of an Event, asserted as a pair. `CreateEventForm` has always
-    required `^https?://`; the federated path now does the same, so a link stored by
-    either route means the same thing."""
+    """An event is made by the local form or by a peer, and both must require the same scheme."""
     from app.community.forms import CreateEventForm
 
     validators = CreateEventForm.online_link.kwargs['validators']

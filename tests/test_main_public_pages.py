@@ -1,10 +1,5 @@
-"""The public pages this instance serves to anyone: robots.txt, security.txt,
-the sitemap, the licensing file, the PWA manifest, the service worker, the
-instance actor, and the static pages beside them.
-
-Sub-project 86, slice A -- `app/main/routes.py`'s public surface. These are
-the endpoints a crawler, a fediverse peer or a browser reaches without an
-account, and none of them had a test.
+"""The public pages that a crawler, a browser or a fediverse peer reads without an account: robots.txt, security.txt,
+the manifest, the instance actor, About and Privacy, and the canonical URL that each page names.
 """
 import html
 import json
@@ -31,15 +26,14 @@ def env(app, api_baseline):
 
 
 class TestWhatCrawlersAskFor:
+    """robots.txt and security.txt."""
     def test_robots_txt(self, env):
         response = env.client.get('/robots.txt')
         assert response.status_code == 200
         assert response.mimetype == 'text/plain'
 
     def test_security_txt_names_the_domains_own_contact(self, env):
-        """RFC 9116: Contact and Expires are required. The contact is this
-        domain's Site page address, never a fixed one (the template used to
-        name upstream's)."""
+        """RFC 9116 requires Contact and Expires. The contact is the one set for this domain, never a fixed address."""
         from datetime import datetime, timedelta, timezone
         from app import cache
         from app.models import default_config
@@ -106,9 +100,9 @@ class TestWhatCrawlersAskFor:
     (None, None),
     ('', None),
     ('   ', None),
-    ('admin@piefed.example\nExpires: 2099-01-01T00:00:00Z', None),   # field injection
+    ('admin@piefed.example\nExpires: 2099-01-01T00:00:00Z', None),  # field injection
     ('admin @piefed.example', None),
-    ('http://piefed.example/security', None),   # RFC 9116: https only
+    ('http://piefed.example/security', None),  # RFC 9116: https only
     ('javascript:alert(1)', None),
     ('not an address', None),
     ('admin@localhost', None),
@@ -122,6 +116,7 @@ def test_what_a_site_contact_becomes_in_security_txt(stored, contact):
 
 
 class TestWhatBrowsersAskFor:
+    """The manifest and the keyboard shortcuts page."""
     @pytest.mark.parametrize('path', ['/manifest.json',
                                       '/static/manifest.json'])
     def test_the_manifest(self, env, path):
@@ -134,6 +129,7 @@ class TestWhatBrowsersAskFor:
 
 
 def canonical_of(body):
+    """The one URL that a page's canonical link and og:url both name."""
     import re
     link = re.search(r'<link rel="canonical" href="([^"]+)"', body)
     og = re.search(r'<meta property="og:url" content="([^"]+)"', body)
@@ -142,8 +138,7 @@ def canonical_of(body):
 
 
 class TestTheHomePageCanonical:
-    """The home page names one URL for search engines, so its sort, filter and stray query strings do not look like
-    many pages to a search engine."""
+    """The home page names one URL without stray query strings, or search engines would take it for many pages."""
 
     @pytest.mark.parametrize('path, expected', [
         ('/', '/'),
@@ -172,9 +167,9 @@ def a_sister(domain='sister.example', **columns):
 
 
 class TestTheSitePagesOnASisterDomain:
-    """Every hosted domain serves the site's own pages alike, so each named itself and search engines filed one copy
-    per domain, splitting the site's standing between them. A sister domain's copy now names the default domain's
-    page as canonical (owner ruling 2026-12-20)."""
+    """Every hosted domain serves the site's own pages. If each copy named itself as canonical, search engines would
+    split the site's standing between them, so all of them name the default domain's page.
+    """
 
     @pytest.mark.parametrize('path, expected', [
         ('/', '/'),
@@ -192,8 +187,9 @@ class TestTheSitePagesOnASisterDomain:
         assert canonical_of(body) == f"https://{current_app.config['SERVER_NAME']}{expected}"
 
     def test_a_default_domain_the_admin_chose_is_the_one_named(self, app, env):
-        """The default domain need not be the primary one (spec 2026-12-05-default-domain-design.md): then even the
-        primary domain's copy names the chosen default's page."""
+        """The default domain need not be the primary one. Then even the primary domain's copy names the default's
+        page.
+        """
         chosen = a_sister('chosen.example')
         db.session.get(Site, 1).default_domain_id = chosen.id
         db.session.commit()
@@ -205,6 +201,7 @@ class TestTheSitePagesOnASisterDomain:
 
 
 class TestTheStaticPages:
+    """The About and Privacy pages and the login link."""
     def test_the_about_page(self, env):
         response = env.client.get('/about')
         assert response.status_code == 200
@@ -217,8 +214,7 @@ class TestTheStaticPages:
         assert response.status_code == 200
 
     def test_the_about_page_describes_itself_to_search_and_previews(self, env):
-        """It had no description, no canonical link, the bare site name as
-        its title and a relative og:image, which link previews ignore."""
+        """Link previews ignore a relative og:image."""
         import re
         body = env.client.get('/about').data.decode()
         title = re.search(r'<title>(.*?)</title>', body).group(1)
@@ -260,6 +256,7 @@ class TestTheStaticPages:
 
 
 class TestTheInstanceActor:
+    """The document at `/actor`, which other servers fetch to verify this one."""
     def test_the_actor(self, env):
         response = env.client.get('/actor')
         assert response.status_code == 200
@@ -277,17 +274,13 @@ class TestTheInstanceActor:
         assert actor['publicKey']['publicKeyPem'] == 'a public key'
 
     def test_the_actor_has_a_name(self, env):
-        """Castopod builds a stored actor from `$actorPayload->name` with no property check
-        (modules/Fediverse/Helpers/fediverse_helper.php, create_actor_from_uri). Under its
-        production error_reporting a missing `name` is a warning turned exception, so a Follow
-        from an actor without one is refused before it is accepted (interop D24 proactive sync)."""
+        """Castopod reads `name` without checking that it is there, and refuses a Follow from an actor that has none."""
         actor = env.client.get('/actor').get_json()
         assert isinstance(actor.get('name'), str) and actor['name']
 
     @pytest.mark.parametrize('path', ['/actor', '/'])
     def test_each_instance_actor_says_when_the_site_was_created(self, env, path):
-        """Lemmy 0.19's `Instance` type requires `published`: without it Lemmy cannot read the actor at all
-        (tests/test_ap_contract_lemmy_served.py)."""
+        """Lemmy 0.19 cannot read the actor without `published` (tests/test_ap_contract_lemmy_served.py)."""
         env.site.created_at = datetime(2025, 3, 4, 5, 6, 7)
         db.session.commit()
         cache.clear()
@@ -296,8 +289,7 @@ class TestTheInstanceActor:
 
     @pytest.mark.parametrize('path', ['/actor', '/'])
     def test_a_site_with_no_dates_leaves_them_out_instead_of_failing(self, env, path):
-        """A `Site()` never saved has neither date; `ap_datetime(None)` raised, so the document every peer fetches
-        first answered 500."""
+        """Every peer fetches this document first, so missing dates must not break it."""
         env.site.created_at = env.site.updated = None
         cache.clear()
         response = env.client.get(path, headers={'Accept': 'application/activity+json'})
@@ -306,8 +298,7 @@ class TestTheInstanceActor:
 
 
 class TestTheDiagnosticEndpoints:
-    """Every `/test_*` route is `@debug_mode_only`, which is a 403 in
-    production. These rows are what says so."""
+    """`@debug_mode_only` refuses every `/test_*` route in production."""
 
     @pytest.mark.parametrize('path', [
         '/test', '/test_email', '/test_redis', '/test_ip', '/test_s3',

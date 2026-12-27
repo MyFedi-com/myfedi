@@ -1,15 +1,5 @@
-"""Round 259: a microblog's derived title, and the files a deleted post takes with it.
-
-Two clusters in `app/models.py`.
-
-`new_post`'s microblog branch has no `name` to use as a title, so it DERIVES one from the body --
-and then reads that derived title for the `[NSFL]` / `[NSFW]` markers a Mastodon poster writes by
-hand. Those two lines are content labels set from a peer's text.
-
-`Post.delete_dependencies` removes the files a post owns. The video arm and the archive arm both
-build an S3 key from a URL (D1343's repair), and both are shared values: cross-posts are found by
-url equality, so up to ten Post rows can name one video. The rows here pin which key is asked for
-and when nothing is asked for at all.
+"""A microblog's derived title, labels and link in `create_post`, and the files `Post.delete_dependencies` removes with
+a post: the video in object storage and the archived replies.
 """
 import os
 from types import SimpleNamespace
@@ -42,10 +32,10 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def ingest(db_session, http_mock):
-    """A remote author and a community `new_post` can attach a microblog to.
+    """A remote author and a community to attach a microblog to.
 
-    `http_mock` is present because the ingest path fetches any link it finds in the body;
-    `assert_all_called` is relaxed since most rows here have no link.
+    The ingest fetches any link in the body, so `http_mock` is needed; most tests have no link, so unused routes are
+    allowed.
     """
     http_mock._assert_all_called = False
     author = make_user(make_instance('m.example'), 'alice')
@@ -55,10 +45,8 @@ def ingest(db_session, http_mock):
 
 
 def _delete_recording_s3(post):
-    """`post.delete_dependencies()` with the S3 task recorded and the filesystem left alone.
-
-    The keys reach the task through `.delay(...)` when the app is not in debug, which is how the
-    suite runs -- so a plain function double records nothing.
+    """Run `post.delete_dependencies()` with the disk left alone, and return the S3 keys it asked to delete. Outside
+    debug the task is called through `.delay`, so the recorder answers that too.
     """
     asked = []
 
@@ -78,7 +66,7 @@ def _delete_recording_s3(post):
 
 
 def a_note(content, fields=None):
-    """A Create wrapping a titleless Note, which is what makes `new_post` derive a title."""
+    """A Create wrapping a Note without a title, so a title is derived."""
     obj = {
         'id': 'https://m.example/users/alice/statuses/1',
         'type': 'Note',
@@ -92,15 +80,8 @@ def a_note(content, fields=None):
             'type': 'Create', 'to': [PUBLIC], 'object': obj}
 
 
-# --------------------------------------------------------------------------
-# A microblog's derived title
-# --------------------------------------------------------------------------
-
-
 class TestTheTitleAMicroblogGets:
-    """A Note has no `name`, so the title is derived from the body -- and then read back for
-    the markers a poster types into the text themselves.
-    """
+    """A Note has no `name`, so the title comes from the body, and is then read for the labels a poster typed."""
 
     def test_the_title_comes_from_the_body(self, ingest):
         post = create_post(False, ingest.community,
@@ -111,9 +92,7 @@ class TestTheTitleAMicroblogGets:
         assert 'a sentence long enough to become a title' in post.title
 
     def test_an_nsfl_marker_in_the_derived_title_sets_the_flag(self, ingest):
-        """`[NSFL]`, `(NSFL)` or `[COMBAT]` in the derived title. A Mastodon poster has no NSFL
-        field to set, so the convention is to type it -- and this instance's readers filter on
-        the column, not on the text."""
+        """A Mastodon poster has no NSFL field, so the convention is to type it. Readers filter on the column."""
         post = create_post(False, ingest.community,
                            a_note('<p>[NSFL] something upsetting at some length</p>'),
                            ingest.author)
@@ -129,7 +108,6 @@ class TestTheTitleAMicroblogGets:
         assert post.nsfl is True
 
     def test_the_marker_is_matched_without_regard_to_case(self, ingest):
-        """`title.upper()`. Somebody typing `[nsfl]` means the same thing."""
         post = create_post(False, ingest.community,
                            a_note('<p>[nsfl] something upsetting at some length</p>'),
                            ingest.author)
@@ -138,8 +116,7 @@ class TestTheTitleAMicroblogGets:
 
     @pytest.mark.parametrize('marker', ['[NSFW]', '(NSFW)'])
     def test_an_nsfw_marker_sets_the_other_flag(self, ingest, marker):
-        """A separate `if`, not an `elif` -- a post can be both, and they are different
-        filters."""
+        """Separate checks: a post can carry both labels."""
         post = create_post(False, ingest.community,
                            a_note(f'<p>{marker} something explicit at some length</p>'),
                            ingest.author)
@@ -157,8 +134,7 @@ class TestTheTitleAMicroblogGets:
         assert post.nsfw is True
 
     def test_an_ordinary_microblog_carries_neither(self, ingest):
-        """The control. Both markers are absent from almost every post, and setting either
-        wrongly hides content from everybody who filters on it."""
+        """The control: a wrong label hides the post from everybody who filters on it."""
         post = create_post(False, ingest.community,
                            a_note('<p>an ordinary sentence of some length</p>'),
                            ingest.author)
@@ -167,17 +143,14 @@ class TestTheTitleAMicroblogGets:
         assert post.nsfw is False
 
     def test_a_heading_that_is_a_link_becomes_the_posts_url(self, ingest):
-        """`if link != '': post.url = link`. `microblog_content_to_title` returns a link only
-        for an `<h1>` whose text is wrapped in an anchor -- the shape a WordPress or Ghost
-        actor sends -- and THAT link is preferred over anything found in the body below."""
+        """A WordPress or Ghost post arrives with its title as a linked `<h1>`. That link wins over any in the body."""
         ingest.http_mock.head('https://m.example/articles/1').respond(
             200, headers={'Content-Type': 'text/html'})
         ingest.http_mock.get('https://m.example/articles/1').respond(
             200, headers={'Content-Type': 'text/html'}, text='<html></html>')
 
-        # The heading's link is on the AUTHOR'S OWN host and the body's is not. That matters:
-        # the body fallback below excludes the author's host, so only the heading arm can
-        # produce this url -- without it the body link wins and the assertion fails.
+        # The heading's link is on the author's own host, which the search through the body leaves out, so only the
+        # heading can give this url.
         post = create_post(
             False, ingest.community,
             a_note('<h1><a href="https://m.example/articles/1">A Published Article</a>'
@@ -189,8 +162,7 @@ class TestTheTitleAMicroblogGets:
         assert 'A Published Article' in post.title
 
     def test_a_link_in_the_body_becomes_the_posts_url(self, ingest):
-        """`microblog_content_to_link`. A Note that is mostly a link is a link post here, which
-        is what makes it show a thumbnail and join a cross-post group."""
+        """A Note about a link becomes a link post, with a thumbnail and cross-posts."""
         ingest.http_mock.head('https://news.example/story').respond(
             200, headers={'Content-Type': 'text/html'})
         ingest.http_mock.get('https://news.example/story').respond(
@@ -205,15 +177,9 @@ class TestTheTitleAMicroblogGets:
         assert post.url == 'https://news.example/story'
 
 
-# --------------------------------------------------------------------------
-# The files a deleted post takes with it
-# --------------------------------------------------------------------------
-
-
 class TestWhatADeletedVideoPostRemoves:
-    """D1343's repair: the S3 key is derived from the url with `s3_key_from_url`, not the url
-    itself. The rows assert WHICH key is asked for, because asking for the url deletes nothing
-    and leaves every mirrored video in the bucket.
+    """The S3 key is derived from the url. Asking for the url itself would delete nothing and leave the video in the
+    bucket.
     """
 
     @pytest.fixture
@@ -227,11 +193,7 @@ class TestWhatADeletedVideoPostRemoves:
         return env
 
     def _delete(self, env, post):
-        """Run the deletion with the S3 task intercepted and the disk untouched.
-
-        The task is dispatched as `delete_from_s3.delay(...)` outside debug, so the recorder has
-        to answer on the `.delay` attribute as well as on the call itself.
-        """
+        """Run the deletion and return the S3 keys it asked for."""
         return _delete_recording_s3(post)
 
     def test_the_key_is_derived_from_the_url(self, s3_on):
@@ -246,8 +208,6 @@ class TestWhatADeletedVideoPostRemoves:
         assert asked == [['videos/ab/cd/clip_longname.mp4']]
 
     def test_a_video_post_with_no_url_asks_for_nothing(self, s3_on):
-        """`and self.url`. A video post whose url never arrived has no object to delete, and
-        `s3_key_from_url(None)` would be the error."""
         post = make_post(s3_on.community, s3_on.author,
                          ap_id='https://test.piefed.local/v/2')
         post.type = POST_TYPE_VIDEO
@@ -257,9 +217,7 @@ class TestWhatADeletedVideoPostRemoves:
         assert self._delete(s3_on, post) == []
 
     def test_a_post_that_is_not_a_video_asks_for_nothing(self, s3_on):
-        """`self.type == POST_TYPE_VIDEO`. A link post's url is somebody else's page, and
-        deriving an S3 key from it would ask the bucket for an object named after a third
-        party's path."""
+        """A link post's url is somebody else's page."""
         post = make_post(s3_on.community, s3_on.author,
                          ap_id='https://test.piefed.local/v/3')
         post.url = 'https://news.example/story'
@@ -268,10 +226,9 @@ class TestWhatADeletedVideoPostRemoves:
         assert self._delete(s3_on, post) == []
 
     def test_an_image_post_mirrored_to_the_bucket_is_not_deleted_by_this_arm(self, s3_on):
-        """The type test matters even for a url that IS in our bucket. An image post's file is
-        owned by its `File` row and deleted through `image.delete_from_disk`, so asking for the
-        object here as well would delete it twice -- and `url` is shared between cross-posts,
-        so the second ask could be for a file another post still shows."""
+        """An image post's file belongs to its `File` row, which deletes it. The url can also be shared with a
+        cross-post that still shows the image.
+        """
         from app.constants import POST_TYPE_IMAGE
 
         post = make_post(s3_on.community, s3_on.author,
@@ -283,8 +240,6 @@ class TestWhatADeletedVideoPostRemoves:
         assert self._delete(s3_on, post) == []
 
     def test_nothing_is_asked_for_when_s3_is_not_configured(self, env):
-        """`_store_files_in_s3()`. Most instances store locally, and the whole arm is behind
-        that test."""
         post = make_post(env.community, env.author,
                          ap_id='https://test.piefed.local/v/4')
         post.type = POST_TYPE_VIDEO
@@ -295,10 +250,7 @@ class TestWhatADeletedVideoPostRemoves:
 
 
 class TestWhatADeletedArchivedPostRemoves:
-    """An archived post's replies live in a file rather than in the database, so deleting the
-    post has to delete that file -- from S3 when the instance stores there, from disk when it
-    does not.
-    """
+    """An archived post's replies live in a file, in S3 or on disk."""
 
     @pytest.fixture
     def archived(self, env):
@@ -331,8 +283,7 @@ class TestWhatADeletedArchivedPostRemoves:
         assert asked == [['archives/1.json.gz']]
 
     def test_the_archived_replies_go_with_the_post(self, archived):
-        """`ArchivedPostReply` rows are the database half of the archive, and they are deleted
-        whether or not the file is."""
+        """These rows go whether or not the file exists."""
         archived.post.archived = 'app/static/media/archives/nothing-here.json.gz'
         post_id = archived.post.id
         db.session.commit()
@@ -342,8 +293,6 @@ class TestWhatADeletedArchivedPostRemoves:
         assert ArchivedPostReply.query.filter_by(post_id=post_id).count() == 0
 
     def test_a_local_archive_file_is_unlinked(self, archived, tmp_path):
-        """The `elif os.path.isfile(...)` arm, for an instance storing locally. The path is
-        written for real and its disappearance is the assertion."""
         path = tmp_path / 'archive.json.gz'
         path.write_bytes(b'archived replies')
         archived.post.archived = str(path)
@@ -354,8 +303,6 @@ class TestWhatADeletedArchivedPostRemoves:
         assert not os.path.isfile(path)
 
     def test_a_post_that_was_never_archived_asks_for_nothing(self, archived):
-        """`if self.archived:` -- the column is NULL for every live post, which is almost all
-        of them."""
         archived.post.archived = None
         db.session.commit()
 

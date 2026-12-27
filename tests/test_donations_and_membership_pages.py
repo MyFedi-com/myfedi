@@ -1,5 +1,6 @@
-"""/donations is upstream's donation page; membership is managed in Settings -> Subscription, and the day's bitcoin
-price is shown with BTCPay buttons and by [btcprice N] (plan 2026-11-16-donations-and-membership-pages.md, DM1-DM5)."""
+"""/donations is upstream's donation page; membership is managed in Settings, Subscription. The day's bitcoin price is
+shown with BTCPay buttons and by the shortcode [btcprice N].
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -25,6 +26,9 @@ from tests.factories import make_user
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A paid domain with three offers (a membership tier, a regular donation and a one-off tip), a day's bitcoin rate,
+    and a local member with no subscription.
+    """
     monkeypatch.setitem(current_app.config, 'PAYMENT_SECRETS_KEY', Fernet.generate_key().decode())
     monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
     g.admin_ids = []
@@ -64,6 +68,7 @@ def login(env, user=None):
 
 
 def page(env, body, url='/subscribe'):
+    """A published CMS page."""
     db.session.add(CmsPage(url=url, title='Subscribe', body=body, body_html=markdown_to_html(body)))
     db.session.commit()
     cms_nav_links_changed()
@@ -74,6 +79,7 @@ def get(env, path):
 
 
 def post(env, path, **data):
+    """Post to the site with a CSRF token."""
     with env.app.test_request_context():
         g.pop('csrf_token', None)
         token = generate_csrf()
@@ -84,6 +90,7 @@ def post(env, path, **data):
 
 
 def holding(env, offer, reference='sub_1', **values):
+    """An active subscription of the member to `offer`."""
     row = MemberSubscription(user_id=env.member.id, offer_id=offer.id, provider_kind=offer.provider_kind,
                              provider_reference=reference, status='active', created_at=utcnow() - timedelta(days=3),
                              **values)
@@ -93,6 +100,7 @@ def holding(env, offer, reference='sub_1', **values):
 
 
 class TestWhatATierIs:
+    """`is_tier` tells a membership tier from a donation."""
     def test_a_subscription_in_a_domains_membership_group(self, env):
         assert is_tier(env.tier) and not is_tier(env.regular) and not is_tier(env.once)
 
@@ -104,6 +112,9 @@ class TestWhatATierIs:
 
 
 class TestDonationsIsUpstreams:
+    """/donations offers and manages donations only. Of membership it says one thing: a complimentary member is told
+    that theirs is complimentary, and is offered nothing.
+    """
     def test_its_heading_text_and_piefeds_section(self, env):
         login(env)
         body = get(env, '/donations')
@@ -150,6 +161,7 @@ class TestDonationsIsUpstreams:
 
 
 class TestSettingsSubscription:
+    """The Subscription tab in Settings: who sees it, and what a member can do there."""
     SETTINGS = '/user/settings/subscription'
 
     def test_a_visitor_is_shown_no_tab(self, env):
@@ -161,7 +173,7 @@ class TestSettingsSubscription:
         assert answer.status_code == 302 and '/auth/login' in answer.headers['Location']
 
     def test_it_is_a_settings_tab(self, env, monkeypatch):
-        monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)   # a settings form draws its token
+        monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)  # a settings form draws its token
         login(env)
         body = get(env, '/user/settings/filters')
         assert f'href="{self.SETTINGS}"' in body
@@ -248,6 +260,7 @@ class TestSettingsSubscription:
 
 
 class TestThePlansPage:
+    """Where links to the plans lead: the page holding a tier's checkout button, else /donations."""
     def test_the_page_with_a_checkout_button(self, env):
         page(env, f'Our plans [checkout {env.tier.id}]')
         with env.app.test_request_context():
@@ -275,6 +288,7 @@ class TestThePlansPage:
 
 
 class TestBitcoinPrice:
+    """The bitcoin amount beside a BTCPay button and in the shortcode."""
     def test_beside_each_btcpay_button(self, env):
         page(env, f'[checkout {env.tier.id}]')
         login(env)

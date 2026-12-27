@@ -1,18 +1,8 @@
-"""app/topic/routes.py -- the topic page, its feed, and the forms around it.
+"""The topic page, its RSS feed, and the submit, notification and suggestion pages around it (app/topic/routes.py).
 
-MEASUREMENT BASIS. The module stood at 48.197% on the full-suite --cov=app run
-at c60264813, carrying 96 missing statements and 62 missing arcs.
-
-Two defects are pinned here and repaired together:
-
-  P1  `has_next_page = len(post_ids) > page + 1 * page_length` -- `*` binds
-      tighter than `+`, so from page 1 on the reader is offered a next page
-      that renders nothing. Page 0 agrees by arithmetic accident, which is why
-      it survived. The same line is repaired in app/feed/routes.py.
-  P2  a crafted community_id reached int() unguarded and was a 500.
-
-Facts 292-294 apply: render_template is patched for anything that renders,
-POST routes need a real CSRF token, and the site fixture supplies g.site.
+render_template is patched wherever the page's arguments are what matters. The `app` fixture's context outlives a
+request, and Flask-Login keeps answering as the first request's user, so a test that needs a different user is a
+separate test.
 """
 import pytest
 from unittest.mock import patch
@@ -43,11 +33,8 @@ def csrf(app, client):
 
 
 def _seed():
-    """Two local users and an open instance.
-
-    Site.private_instance defaults True (app/models.py:4000) and show_topic is
-    decorated with login_required_if_private_instance, so an anonymous test
-    would otherwise measure the decorator.
+    """An open instance with two ordinary users, alice and bob. Id 1 goes to another user, because id 1 is always an
+    admin.
     """
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
@@ -89,43 +76,28 @@ def _posts(community, author, count, prefix='post'):
 
 
 def _aged(user, days=30):
-    """suggest_topics is gated on current_user.trustworthy(), which is false for
-    an account created within 7 days whose reputation is under 100 (fact 307).
-    """
+    """Make the account older than a week, as `trustworthy()` asks before it lets someone suggest a topic."""
     user.created = utcnow() - __import__('datetime').timedelta(days=days)
     db.session.commit()
     return user
 
 
-# --------------------------------------------------------------------------
-# P1: the next-page link
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize('page, total, expects_next', [
-    (0, 30, True),    # 30 posts, page 0 shows 20 -- there IS a second page
-    (1, 30, False),   # page 1 shows the last 10 -- there is NOT a third
-    (1, 45, True),    # page 1 shows 20 of 45 -- there IS a third
+    (0, 30, True),    # page 0 shows 20: there is a second page
+    (1, 30, False),   # page 1 shows the last 10: there is no third
+    (1, 45, True),    # page 1 shows 20 of 45: there is a third
 ])
 def test_the_next_link_appears_only_when_a_next_page_exists(app, db_session, page,
                                                             total, expects_next,
                                                             monkeypatch):
-    """Before the repair, `page + 1 * page_length` read as `page +
-    page_length`, so page 1 of 30 posts offered a page 2 that renders nothing:
-
-        PROBE t1 page=1 total=30 actual_next=True intended_next=False
-
-    Page 0 agrees under both readings, so the middle row is the one that
-    pins the defect and the other two keep the repair honest.
+    """Pages count from 0. The middle row catches the precedence slip `page + 1 * page_length`, which is right on page 0
+    only.
     """
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
     _posts(community, alice, total)
-    # monkeypatch, not a bare assignment: `app` is session-scoped, so a plain
-    # write leaks this value into every test that runs after it in this
-    # process. It cost two parallel-only failures in
-    # tests/test_feed_reading_routes.py, which expects the site's 100.
     monkeypatch.setitem(app.config, 'PAGE_LENGTH', 20)
     client = app.test_client()
 
@@ -141,10 +113,6 @@ def test_the_previous_link_appears_on_every_page_but_the_first(app, db_session, 
     topic = _topic()
     community = _community_in(topic)
     _posts(community, alice, 45)
-    # monkeypatch, not a bare assignment: `app` is session-scoped, so a plain
-    # write leaks this value into every test that runs after it in this
-    # process. It cost two parallel-only failures in
-    # tests/test_feed_reading_routes.py, which expects the site's 100.
     monkeypatch.setitem(app.config, 'PAGE_LENGTH', 20)
     client = app.test_client()
 
@@ -155,15 +123,9 @@ def test_the_previous_link_appears_on_every_page_but_the_first(app, db_session, 
         assert render.call_args.kwargs['prev_url'] is not None
 
 
-# --------------------------------------------------------------------------
-# P2: a crafted community_id
-# --------------------------------------------------------------------------
-
 
 def _submitter(user):
-    """topic_create_post sits behind validation_required AND approval_required
-    (fact 292's neighbourhood), so its user needs verified and a private_key.
-    """
+    """topic_create_post asks for a verified and approved account, so the user needs `verified` and a private key."""
     user.verified = True
     user.private_key = 'a-private-key'
     db.session.commit()
@@ -171,10 +133,7 @@ def _submitter(user):
 
 
 def test_a_community_id_that_is_not_a_number_does_not_crash(app, db_session):
-    """PROBE t3 exception: ValueError invalid literal for int() with base 10:
-    'not-a-number'. A crafted request earns a page, not a traceback -- the
-    value reads as absent and the route renders the chooser it already has.
-    """
+    """The value reads as absent, and the page shows the chooser again."""
     instance, alice, bob = _seed()
     _submitter(alice)
     topic = _topic()
@@ -191,9 +150,7 @@ def test_a_community_id_that_is_not_a_number_does_not_crash(app, db_session):
 
 
 def test_a_real_community_id_still_redirects_to_the_join_page(app, db_session):
-    """The other half of P2's inversion: a repair that dropped the branch would
-    pass the test above.
-    """
+    """The control: a route that ignored every community_id would pass the test above."""
     instance, alice, bob = _seed()
     _submitter(alice)
     topic = _topic()
@@ -206,22 +163,14 @@ def test_a_real_community_id_still_redirects_to_the_join_page(app, db_session):
         response = client.post(f'/topic/{topic.machine_name}/submit',
                                data={'community_id': str(community.id), 'csrf_token': token})
 
-    # 307, not 302: join_then_add is POST-only (D994), so the browser has to
-    # re-post this form, CSRF token included.
+    # 307, not 302: join_then_add is POST-only, so the browser has to post this form again, CSRF token included
     assert response.status_code == 307
     assert response.headers['Location'] == f'/community/{community.link()}/join_then_add'
 
 
-# --------------------------------------------------------------------------
-# show_topic: the topic tree and its breadcrumbs
-# --------------------------------------------------------------------------
-
 
 def test_a_nested_path_builds_a_breadcrumb_for_every_level(app, db_session):
-    """The trail is built by walking the url's parts, and the LAST crumb gets
-    an empty url because it is the page you are on. Two levels are what make
-    that distinction visible.
-    """
+    """The last crumb has an empty URL because it is the page you are on."""
     instance, alice, bob = _seed()
     parent = _topic('technology')
     child = _topic('fediverse', parent=parent)
@@ -248,10 +197,7 @@ def test_a_path_naming_no_topic_is_a_404(app, db_session):
 
 
 def test_a_topic_showing_its_children_gathers_their_communities(app, db_session):
-    """show_posts_in_children walks the whole subtree through
-    get_all_child_topic_ids, so the fixture is three levels deep: a post in the
-    GRANDCHILD is what proves the recursion rather than one hop.
-    """
+    """The post is in a grandchild, which proves the recursion rather than one hop."""
     instance, alice, bob = _seed()
     parent = _topic('technology', show_posts_in_children=True)
     child = _topic('fediverse', parent=parent)
@@ -268,8 +214,6 @@ def test_a_topic_showing_its_children_gathers_their_communities(app, db_session)
 
 
 def test_a_topic_not_showing_children_ignores_their_posts(app, db_session):
-    """The false arm of the same flag, and the row that keeps it load-bearing.
-    """
     instance, alice, bob = _seed()
     parent = _topic('technology', show_posts_in_children=False)
     child = _topic('fediverse', parent=parent)
@@ -285,9 +229,7 @@ def test_a_topic_not_showing_children_ignores_their_posts(app, db_session):
 
 
 def test_the_sub_topic_list_is_the_immediate_children_in_name_order(app, db_session):
-    """sub_topics is ONE level, unlike the post gathering above, and it is
-    ordered by name -- so the fixture creates them in the wrong order.
-    """
+    """The topics are made out of name order, and one is a grandchild, which must not be listed."""
     instance, alice, bob = _seed()
     parent = _topic('technology')
     _topic('zulu', parent=parent)
@@ -318,10 +260,6 @@ def test_get_all_child_topic_ids_returns_the_whole_subtree(app, db_session):
     assert unrelated.id not in ids
 
 
-# --------------------------------------------------------------------------
-# show_topic: which communities and posts are visible
-# --------------------------------------------------------------------------
-
 
 def test_a_banned_community_contributes_nothing(app, db_session):
     instance, alice, bob = _seed()
@@ -346,8 +284,7 @@ def _private_community_fixture():
     topic = _topic()
     private = _community_in(topic, 'privatecomm', private=True)
     _posts(private, alice, 1, prefix='secret')
-    # community_membership_private (app/utils.py:5359-5364) reads `is_banned is
-    # false` in raw SQL, which does not match NULL, so the row has to say so
+    # community_membership_private asks for `is_banned is false`, which does not match NULL
     db.session.add(CommunityMember(user_id=alice.id, community_id=private.id,
                                    is_banned=False))
     db.session.commit()
@@ -355,18 +292,7 @@ def _private_community_fixture():
 
 
 def test_a_private_community_is_hidden_from_a_stranger(app, db_session):
-    """ONE AUTHORISATION PHASE PER TEST, AND THE REASON IS THE HARNESS.
-
-    This pair used to be one test that read the page anonymously and then
-    logged in. It cannot be: **a manual session login does not take on any
-    client created after an anonymous request has already been served in the
-    same test.** Measured -- two logged-in clients in one test are fine, and a
-    login-first client is fine, but after one anonymous request the next
-    client's `current_user.get_id()` reads None inside the route although the
-    session it was given holds `_user_id`. Flask-Login's session protection is
-    'basic' here, so that is not the cause and the cause is not established;
-    what is established is the shape. Fact 315.
-    """
+    """Separate from the member's test because one test can only have one user (see the file header)."""
     topic, alice = _private_community_fixture()
 
     with patch('app.topic.routes.render_template', return_value='rendered') as render:
@@ -378,9 +304,6 @@ def test_a_private_community_is_hidden_from_a_stranger(app, db_session):
 
 
 def test_a_private_community_is_shown_to_one_of_its_members(app, db_session):
-    """The other half, in its own test for the reason above. The private
-    community's ids are threaded into the post query as a bind parameter, so
-    this is the row that proves the parameter carries the membership."""
     topic, alice = _private_community_fixture()
     client = app.test_client()
     login(client, alice)
@@ -394,10 +317,7 @@ def test_a_private_community_is_shown_to_one_of_its_members(app, db_session):
 
 
 def test_a_community_with_no_subscribers_is_left_out_of_the_sidebar(app, db_session):
-    """topic_communities filters on total_subscriptions_count > 0 while the
-    post query does not, so a community with no subscribers still contributes
-    posts -- which is what this row records.
-    """
+    """Its posts are still listed."""
     instance, alice, bob = _seed()
     topic = _topic()
     quiet = _community_in(topic, 'quiet', total_subscriptions_count=0)
@@ -410,10 +330,6 @@ def test_a_community_with_no_subscribers_is_left_out_of_the_sidebar(app, db_sess
     assert list(render.call_args.kwargs['topic_communities']) == []
     assert [p.title for p in render.call_args.kwargs['posts']] == ['quiet 0']
 
-
-# --------------------------------------------------------------------------
-# show_topic: the comments tab and the reader's own settings
-# --------------------------------------------------------------------------
 
 
 def _reply(community, author, post, body='a comment', **kwargs):
@@ -446,10 +362,7 @@ def test_the_comments_tab_lists_the_topics_comments(app, db_session):
 
 
 def test_an_anonymous_reader_never_sees_bot_or_deleted_comments(app, db_session):
-    """The anonymous comment filter is three predicates in one call, so the
-    fixture supplies one comment of each kind plus a good one -- with a single
-    comment, any subset of the filter would pass.
-    """
+    """One comment for each thing the filter leaves out, and one it keeps."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -467,9 +380,6 @@ def test_an_anonymous_reader_never_sees_bot_or_deleted_comments(app, db_session)
 
 
 def test_a_reader_who_wants_bots_and_nsfw_sees_them(app, db_session):
-    """The authenticated arm reads the reader's own preferences, so the two
-    flags are turned OFF here -- the opposite of the anonymous defaults above.
-    """
     instance, alice, bob = _seed()
     alice.ignore_bots = 0
     alice.hide_nsfw = 0
@@ -511,10 +421,6 @@ def test_a_reader_who_hides_bots_and_nsfw_does_not_see_them(app, db_session):
 
 
 def test_a_blocked_author_and_a_blocked_instance_are_filtered_from_comments(app, db_session):
-    """Two filters that only run when the reader has something blocked, so the
-    fixture blocks one user and one instance and leaves a third comment
-    visible.
-    """
     from tests.factories import make_instance_block, make_user_block
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
@@ -540,11 +446,7 @@ def test_a_blocked_author_and_a_blocked_instance_are_filtered_from_comments(app,
 @pytest.mark.parametrize('sort', ['', 'hot', 'new', 'active', 'old', 'top', 'top_12h',
                                   'top_1w', 'top_1m', 'top_1y', 'top_all'])
 def test_every_comment_sort_is_accepted(app, db_session, sort):
-    """Eleven named sorts, each its own branch. The assertion is that the page
-    renders and the query ran -- what each one orders by is the database's
-    business, and asserting an order would need a fixture per sort without
-    telling us anything the branch does not.
-    """
+    """Only that the page renders: the order of each sort is not checked."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -560,9 +462,6 @@ def test_every_comment_sort_is_accepted(app, db_session, sort):
 
 
 def test_a_time_limited_sort_drops_older_comments(app, db_session):
-    """top_12h is the shortest window, so one comment inside it and one outside
-    is what proves the filter rather than the ordering.
-    """
     from datetime import timedelta
     instance, alice, bob = _seed()
     topic = _topic()
@@ -592,18 +491,11 @@ def test_an_unknown_content_type_is_a_400(app, db_session):
     ('masonry_wide', 300),
 ])
 def test_a_masonry_layout_asks_for_a_longer_page(app, db_session, layout, expected_length, monkeypatch):
-    """Both layout branches change page_length, which is visible through the
-    next link: with fewer posts than the long page holds, there is no next
-    page at all.
-    """
+    """Seen through the next link: 25 posts fit on the longer page, so there is none."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
     _posts(community, alice, 25)
-    # monkeypatch, not a bare assignment: `app` is session-scoped, so a plain
-    # write leaks this value into every test that runs after it in this
-    # process. It cost two parallel-only failures in
-    # tests/test_feed_reading_routes.py, which expects the site's 100.
     monkeypatch.setitem(app.config, 'PAGE_LENGTH', 20)
     client = app.test_client()
 
@@ -615,24 +507,13 @@ def test_a_masonry_layout_asks_for_a_longer_page(app, db_session, layout, expect
 
 
 def test_a_low_bandwidth_reader_gets_a_short_page_and_no_layout(app, db_session, monkeypatch):
-    """The low_bandwidth cookie decides two things at once -- the page length
-    and the default layout -- so both are asserted.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
     _posts(community, alice, 25)
-    # monkeypatch, not a bare assignment: `app` is session-scoped, so a plain
-    # write leaks this value into every test that runs after it in this
-    # process. It cost two parallel-only failures in
-    # tests/test_feed_reading_routes.py, which expects the site's 100.
     monkeypatch.setitem(app.config, 'PAGE_LENGTH', 100)
     client = app.test_client()
-    # THE COOKIE'S DOMAIN HAS TO BE THE APP'S SERVER_NAME. Fact 300 records
-    # that this client "delivers no cookies at all"; it does, but only when the
-    # jar's domain matches the host the client requests, which is
-    # config['SERVER_NAME'] -- test.piefed.local -- and not localhost. A
-    # Cookie: header is dropped outright, so the jar is the only way in.
+    # the test client sends a cookie only to the host it was set for, which is SERVER_NAME and not localhost
     client.set_cookie('low_bandwidth', '1', domain='test.piefed.local')
 
     with patch('app.topic.routes.render_template', return_value='rendered') as render:
@@ -643,21 +524,11 @@ def test_a_low_bandwidth_reader_gets_a_short_page_and_no_layout(app, db_session,
 
 
 def test_a_readers_own_page_length_wins_when_it_is_shorter(app, db_session, monkeypatch):
-    """`if current_user.page_length and current_user.page_length < page_length`
-    -- both operands matter, so the shorter preference is applied and a LONGER
-    one is ignored.
-    """
+    """A longer preference is ignored."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
-    # 25 posts, so a LONGER preference than the site's is visible: under the
-    # repair the site's 20 wins and there is a next page, and a mutant that
-    # took the preference unconditionally would show 50 per page and none
     _posts(community, alice, 25)
-    # monkeypatch, not a bare assignment: `app` is session-scoped, so a plain
-    # write leaks this value into every test that runs after it in this
-    # process. It cost two parallel-only failures in
-    # tests/test_feed_reading_routes.py, which expects the site's 100.
     monkeypatch.setitem(app.config, 'PAGE_LENGTH', 20)
     alice.page_length = 10
     db.session.commit()
@@ -668,8 +539,8 @@ def test_a_readers_own_page_length_wins_when_it_is_shorter(app, db_session, monk
         client.get(f'/topic/{topic.machine_name}?page=2')
         assert render.call_args.kwargs['next_url'] is None       # 25 posts, 10 per page
 
-        # a LONGER preference is ignored, and page 0 is where that shows: the
-        # site's 20 leaves a second page, while 50 would swallow all 25 posts
+        # page 0 is where a longer preference would show: 50 a page would take in all 25 posts, and the site's 20 does
+        # not
         alice.page_length = 50
         db.session.commit()
         client.get(f'/topic/{topic.machine_name}?page=0')
@@ -677,10 +548,7 @@ def test_a_readers_own_page_length_wins_when_it_is_shorter(app, db_session, monk
 
 
 def test_the_scaled_sort_is_read_as_the_default(app, db_session):
-    """`if sort == 'scaled': sort = ''` -- the topic page has no scaled sort, so
-    a reader whose default is scaled gets the default listing rather than an
-    empty one.
-    """
+    """The topic page has no scaled sort, so a reader whose default it is gets the default listing."""
     instance, alice, bob = _seed()
     alice.default_sort = 'scaled'
     db.session.commit()
@@ -698,10 +566,6 @@ def test_the_scaled_sort_is_read_as_the_default(app, db_session):
 
 
 def test_a_logged_in_reader_gets_their_voting_history(app, db_session):
-    """The authenticated block fills four values the template needs; anonymous
-    readers get empty ones. Both rows are here because the else arm is what
-    every anonymous test above exercises without asserting.
-    """
     from tests.factories import make_post_vote
     instance, alice, bob = _seed()
     topic = _topic()
@@ -732,15 +596,8 @@ def test_an_anonymous_reader_gets_no_voting_history(app, db_session):
     assert render.call_args.kwargs['content_filters'] == {}
 
 
-# --------------------------------------------------------------------------
-# show_topic_rss
-# --------------------------------------------------------------------------
-
 
 def test_the_feed_carries_the_topics_posts(app, db_session):
-    """The feed is built by hand, entry by entry, so the assertions read the
-    XML rather than the route's arguments -- there is no render call to inspect.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -753,16 +610,13 @@ def test_the_feed_carries_the_topics_posts(app, db_session):
     assert response.status_code == 200
     assert response.headers['Content-Type'] == 'application/rss+xml'
     assert 'ETag' in response.headers
-    assert response.headers['Cache-Control'].startswith('public, max-age=')   # v1.8.10: cached by post rate
+    assert response.headers['Cache-Control'].startswith('public, max-age=')   # cached by post rate
     assert '<title>news 0</title>' in body
     assert '<title>news 1</title>' in body
     assert f'{topic.name} on ' in body
 
 
 def test_a_feed_entry_links_to_the_posts_slug_or_its_id(app, db_session):
-    """Both arms of `if post.slug`. The two posts differ only in whether they
-    carry one, and the urls they produce are different shapes.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -779,10 +633,7 @@ def test_a_feed_entry_links_to_the_posts_slug_or_its_id(app, db_session):
 
 
 def test_a_feed_entry_carries_its_url_as_media_content_with_its_type(app, db_session):
-    """Since v1.8.10 the shared RSSFeed puts every post url in media:content (RSS's enclosure would need a
-    length), typed when the path names one: an image as image/jpeg, an HTML page as text/html, a post with
-    no url as nothing.
-    """
+    """RSS's own enclosure would need a length. The type comes from the URL's path."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -825,10 +676,6 @@ def test_the_feed_of_a_topic_that_keeps_to_itself_omits_child_posts(app, db_sess
 
 
 def test_the_feed_never_carries_a_private_communitys_posts(app, db_session):
-    """The feed's own SQL has no membership parameter at all -- it is public by
-    construction -- so a private community's post must not appear even for a
-    member, and there is no logged-in variant of this route to try.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     private = _community_in(topic, 'privatecomm', private=True)
@@ -847,16 +694,9 @@ def test_a_feed_for_no_topic_is_a_404(app, db_session):
     assert client.get('/topic/nosuchtopic.rss').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# topic_create_post, topic_notification, suggest_topics, suggestion_denied
-# --------------------------------------------------------------------------
-
 
 def test_the_submit_page_lists_the_topics_communities_and_its_childrens(app, db_session):
-    """The two lists are built separately -- the topic's own communities and
-    those of its children -- and each is ordered by title, so the fixture
-    creates them in the wrong order.
-    """
+    """The communities are made out of title order, because each list is ordered by title."""
     instance, alice, bob = _seed()
     _submitter(alice)
     parent = _topic('technology')
@@ -900,9 +740,6 @@ def test_submitting_to_an_unknown_community_is_a_404(app, db_session):
 
 
 def test_the_notification_toggle_subscribes_and_unsubscribes(app, db_session):
-    """The route is a toggle, so both directions are one test -- and the second
-    POST proves the delete arm rather than a second row being created.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     client = app.test_client()
@@ -924,10 +761,8 @@ def test_the_notification_toggle_subscribes_and_unsubscribes(app, db_session):
 
 
 def test_the_notification_toggle_fires_on_a_GET_as_well(app, db_session):
-    """D782: the route accepts GET and mutates on it, so any <img src> pointed
-    at this url toggles a logged-in reader's subscription. The template's href
-    is the no-JS fallback and hx-post is the path a browser with JS takes.
-    Recorded as behaviour; the refusal is a product decision.
+    """The route changes state on a GET, for a browser without JavaScript that follows the link. The cost is that an
+    <img src> pointing here toggles a logged-in reader's subscription.
     """
     instance, alice, bob = _seed()
     topic = _topic()
@@ -988,9 +823,7 @@ def test_the_suggestion_form_renders_for_a_trustworthy_reader(app, db_session):
 
 
 def test_a_new_account_cannot_suggest_topics(app, db_session):
-    """trustworthy() is false for an account created within 7 days whose
-    reputation is under 100 (fact 307), which is what every fresh fixture user
-    is -- so this row needs no setup at all, and the row above needs ageing.
+    """`trustworthy()` is false for an account less than a week old with a reputation under 100, as a new test user is.
     """
     instance, alice, bob = _seed()
     client = app.test_client()
@@ -1031,9 +864,6 @@ def test_the_denial_page_renders(app, db_session):
 
 
 def test_an_unrecognised_comment_sort_leaves_the_order_to_the_database(app, db_session):
-    """The sort chain has no else, so a sort nobody defined falls through it
-    and the query is paginated unordered. That fall-through is its own arc.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -1049,11 +879,7 @@ def test_an_unrecognised_comment_sort_leaves_the_order_to_the_database(app, db_s
 
 
 def test_a_content_warning_site_hides_only_bots_and_deletions_from_anonymous_readers(app, db_session):
-    """The CONTENT_WARNING arm of the anonymous comment filter drops the nsfw
-    predicate -- a site that shows a warning interstitial has already asked the
-    reader about it. The config is patched at the MODULE's current_app, since
-    setting it on the app would also arm whatever else reads it.
-    """
+    """A site that shows a content warning has already asked the reader about nsfw content."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -1063,11 +889,8 @@ def test_a_content_warning_site_hides_only_bots_and_deletions_from_anonymous_rea
     _reply(community, bob, post, 'plain one')
     client = app.test_client()
 
-    # Setting the config itself arms login_required_if_private_instance, which
-    # reads the same key and redirects to /content_warning before the route runs
-    # (fact 299's shape). Patching the MODULE's current_app leaves the
-    # decorator's own view of the config alone and gives the route the value
-    # under test.
+    # Only the route module's current_app is replaced: in the app's own config, CONTENT_WARNING would also make
+    # login_required_if_private_instance redirect before the route runs.
     from unittest.mock import MagicMock
     module_app = MagicMock()
     module_app.config = dict(app.config, CONTENT_WARNING='this site contains adult content')
@@ -1081,20 +904,8 @@ def test_a_content_warning_site_hides_only_bots_and_deletions_from_anonymous_rea
 
 
 def test_the_closing_abort_is_unreachable(app, db_session):
-    """THE MODULE'S ONE RESIDUAL, PROVED.
-
-    show_topic ends `if current_topic: ... else: abort(404)` at :211, and
-    `current_topic` is the loop variable `topic` assigned at :66. The loop runs
-    over `topic_path.split('/')`, and **str.split never returns an empty list**
-    -- the emptiest answer is `['']`, one iteration. That iteration either
-    finds a topic or aborts at :63. So reaching :211 with a falsy
-    `current_topic` is impossible: the only path that leaves it falsy has
-    already raised.
-
-    Demonstrated on the value rather than argued: the empty path gives one
-    part, and the route answers 404 from the loop's abort -- the flask 404, not
-    the closing one, which nothing can distinguish from the outside, hence the
-    split assertion below as the actual proof.
+    """show_topic's last `else: abort(404)` cannot run. str.split never returns an empty list, so the loop over the path
+    has either found a topic or already answered 404.
     """
     instance, alice, bob = _seed()
     client = app.test_client()
@@ -1104,15 +915,9 @@ def test_the_closing_abort_is_unreachable(app, db_session):
     assert client.get('/topic/').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# Rows added to close mutation survivors
-# --------------------------------------------------------------------------
-
 
 def test_a_path_in_capitals_with_padding_still_finds_its_topics(app, db_session):
-    """`url_part.strip().lower()` -- urls arrive from links people type and
-    from peers that capitalise, and every machine_name is stored lower case.
-    """
+    """People type these links, and a machine_name is stored in lower case."""
     instance, alice, bob = _seed()
     parent = _topic('technology')
     _topic('fediverse', parent=parent)
@@ -1127,10 +932,7 @@ def test_a_path_in_capitals_with_padding_still_finds_its_topics(app, db_session)
 
 
 def test_a_three_level_breadcrumb_accumulates_the_path(app, db_session):
-    """`existing_url = breadcrumb.url` is what makes the trail cumulative, and
-    it only shows from the THIRD level: with two, the first crumb is the root
-    and the second is the page itself, so nothing has accumulated yet.
-    """
+    """Three levels, because with two the trail has nothing to accumulate yet."""
     instance, alice, bob = _seed()
     parent = _topic('technology')
     child = _topic('fediverse', parent=parent)
@@ -1146,9 +948,7 @@ def test_a_three_level_breadcrumb_accumulates_the_path(app, db_session):
 
 
 def test_the_sidebar_lists_the_busiest_community_first(app, db_session):
-    """order_by(desc(total_subscriptions_count)) -- the fixture creates them in
-    ascending order, so the arrival order cannot satisfy the assertion.
-    """
+    """The communities are made in the opposite order."""
     instance, alice, bob = _seed()
     topic = _topic()
     _community_in(topic, 'quiet', total_subscriptions_count=1)
@@ -1162,9 +962,6 @@ def test_the_sidebar_lists_the_busiest_community_first(app, db_session):
 
 
 def test_the_comments_tab_shows_only_this_topics_comments(app, db_session):
-    """The comment query is filtered to the topic's communities, and the only
-    way to see that is a comment in a community belonging to ANOTHER topic.
-    """
     instance, alice, bob = _seed()
     topic = _topic()
     other_topic = _topic('cooking')
@@ -1183,10 +980,7 @@ def test_the_comments_tab_shows_only_this_topics_comments(app, db_session):
 
 
 def test_a_url_with_no_recognisable_type_is_not_enclosed(app, db_session):
-    """`if type and not type.startswith('text/')` -- the first operand is what
-    keeps a url mimetype_from_url cannot classify from reaching .startswith on
-    None, so this row is a crash test as much as a filter test.
-    """
+    """The URL's type cannot be guessed, and that must not fail the feed."""
     instance, alice, bob = _seed()
     topic = _topic()
     community = _community_in(topic)
@@ -1202,19 +996,8 @@ def test_a_url_with_no_recognisable_type_is_not_enclosed(app, db_session):
 
 
 def test_the_private_community_placeholder_and_the_banned_filter_are_redundant(app, db_session):
-    """TWO OF THE ROUND'S THREE EQUIVALENT MUTANTS, PROVED.
-
-    show_topic's own SQL asks for `banned is false` and `(private is false OR id
-    IN :private_communities)`, and then hands the surviving ids to
-    get_deduped_post_ids -- which asks BOTH again (app/utils.py: 'c.banned is
-    false' unconditionally, and 'c.private is false' for an anonymous reader).
-    So dropping either from the route's query changes nothing that reaches the
-    page, and the placeholder `[0, 0]` for a reader with no private memberships
-    is likewise unobservable: `IN (0)` and `IN (0, 0)` select the same nothing.
-
-    This test asserts the OUTCOME the duplication guarantees -- a banned
-    community and a private one both contribute nothing to an anonymous
-    reader -- so it still fails if the day comes that the util's filters move.
+    """Both show_topic and get_deduped_post_ids leave out banned and private communities. This checks the outcome, so it
+    holds whichever of them does it.
     """
     instance, alice, bob = _seed()
     topic = _topic()
@@ -1233,7 +1016,7 @@ def test_the_private_community_placeholder_and_the_banned_filter_are_redundant(a
 
 
 def test_the_topic_feed_can_be_narrowed_to_one_language(app, db_session):
-    """v1.8.10's ?lang= on a topic's feed: a post's language_code(), 'en' for one with no language."""
+    """A post with no language counts as English."""
     instance, alice, bob = _seed()
     french = Language(code='fr', name='French')
     db.session.add(french)
@@ -1251,10 +1034,6 @@ def test_the_topic_feed_can_be_narrowed_to_one_language(app, db_session):
     assert b'post 1' in whole_feed and b'post 0' in whole_feed
 
 
-# --------------------------------------------------------------------------
-# the canonical link: one page per topic listing, not one per option
-# --------------------------------------------------------------------------
-
 
 def _canonical(render):
     from urllib.parse import urlsplit
@@ -1266,7 +1045,7 @@ def _canonical(render):
 @pytest.mark.parametrize('query', ['', '?sort=new', '?sort=hot&layout=masonry&content_type=posts&flair=x',
                                    '?page=0&layout=list', '?microblog_mode=1&sort=top'])
 def test_every_option_of_a_topics_first_page_names_the_bare_topic_as_canonical(app, db_session, query):
-    """Search engines filed /topic/<path>?sort=...&layout=... as duplicates without a user-selected canonical."""
+    """Otherwise search engines file each sort and layout option as another copy of the page."""
     _seed()
     topic = _topic()
     _community_in(topic)
@@ -1288,8 +1067,9 @@ def test_a_sister_domain_names_the_default_domain_s_topic_page(app, db_session):
 
 
 def _sister_request_canonical(app, path, module):
-    """The canonical a listing names when a sister domain serves it: the default domain's page (owner ruling
-    2026-12-20), so search engines index one copy instead of one per domain."""
+    """The canonical a listing names when a sister domain serves it. It should be the default domain's page, so that
+    search engines index one copy instead of one per domain.
+    """
     from app import cache
     from app.models import SiteDomain
     from app.storefront import clear_domain_cache
@@ -1303,7 +1083,7 @@ def _sister_request_canonical(app, path, module):
 
 
 def test_a_later_page_of_a_topic_keeps_its_page_in_the_canonical(app, db_session):
-    """Topic pages count from 0, so ?page=1 is the second page and keeps its parameter."""
+    """Topic pages count from 0, so ?page=1 is the second page."""
     _seed()
     topic = _topic()
     _community_in(topic)
@@ -1316,7 +1096,7 @@ def test_a_later_page_of_a_topic_keeps_its_page_in_the_canonical(app, db_session
 
 
 def test_the_comments_listing_keeps_its_content_type_in_the_canonical(app, db_session):
-    """content_type=comments lists comments, a different page from the posts, so it is not folded into it."""
+    """The comments are a different page from the posts."""
     _seed()
     topic = _topic()
     _community_in(topic)
@@ -1343,7 +1123,7 @@ def test_a_sub_topics_canonical_is_its_normalised_path(app, db_session):
 
 
 def test_the_topic_page_writes_the_canonical_link(app, db_session):
-    """Not patched: the page itself carries <link rel="canonical">."""
+    """The template is not patched here: the page itself carries the link."""
     _seed()
     topic = _topic()
     _community_in(topic)

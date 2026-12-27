@@ -1,24 +1,7 @@
-"""Signing up with an OAuth provider.
+"""Signing up and in through an OAuth provider: app/auth/oauth_util.py, and the Mastodon callback in app/auth/routes.py,
+which has to ask for an email address because Mastodon gives none.
 
-Sub-project 83, slice C -- `app/auth/oauth_util.py` and the Mastodon form arm
-of `app/auth/routes.py`. Six defects, all measured:
-
-* every first-time Google or Discord sign-up ended in `TypeError: The view
-  function ... did not return a valid response`, because
-  `handle_user_verification` returned None on the ordinary registration path
-  -- after the account had been created and logged in (D1138);
-* `find_new_username` took the email's local part VERBATIM as the user name,
-  so an OAuth sign-in minted names the registration form refuses: `admin`,
-  and names outside USER_NAME_CHARSET_RE (D1139);
-* the same function's uniqueness test was case SENSITIVE while every other
-  one is not, so `person` was created beside `Person` (D1140);
-* the Mastodon arm asks the visitor for an email, because Mastodon does not
-  supply one, and nothing checked whether that address was already somebody's
-  -- two accounts ended up holding one (D1141);
-* a visitor on a banned IP had no account yet, so nothing refused them: a row
-  was written with `banned=True` and then logged in (D1142);
-* a provider that hands back no email at all answered `AttributeError:
-  'NoneType' object has no attribute 'lower'` (D1143).
+Most tests replace `get_token_and_user_info`, which makes every network call to a provider.
 """
 from unittest.mock import MagicMock, patch
 
@@ -36,7 +19,7 @@ pytestmark = pytest.mark.usefixtures('site', 'oauth_providers_configured')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance row for `domain`, made if the `site` fixture has not made it already."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -52,6 +35,7 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """An anonymous client, and a local member `Person` (capitalised on purpose). User id 1 goes to a founder first."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.registration_mode = 'Open'
@@ -59,7 +43,7 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1
     person = make_user(local, 'Person', local=True)
     person.email = 'person@example.com'
     db.session.commit()
@@ -67,8 +51,9 @@ def env(app, db_session):
 
 
 def oauth_says(**user_info):
-    """What the provider told us. `get_token_and_user_info` is the seam: it
-    holds every network call the three providers make."""
+    """Make the provider answer with this profile. `get_token_and_user_info` holds every network call the three
+    providers make.
+    """
     info = {'id': 'remote-1', 'email': 'someone@example.com',
             'username': 'Someone'}
     info.update(user_info)
@@ -77,45 +62,34 @@ def oauth_says(**user_info):
 
 
 def no_setup():
-    """`finalize_user_setup` generates keys and writes files; every row that
-    registers somebody stands it down."""
+    """Skip `finalize_user_setup`, which generates keys. Use it in every test that registers somebody."""
     return patch('app.auth.oauth_util.finalize_user_setup')
 
 
-# --------------------------------------------------------------------------
-# D1139, D1140 -- the name an OAuth signup gets
-# --------------------------------------------------------------------------
-
-
 def test_the_email_local_part_becomes_the_user_name(app, env):
-    """The feature itself, which the guards below must not break."""
     client, person = env
 
     assert find_new_username('newcomer@example.com') == 'newcomer'
 
 
 def test_a_reserved_user_name_cannot_be_taken_through_oauth(app, env):
-    """D1139. `admin` is the name `process_registration_form` reserves, and
-    `find_new_username` answered it happily. Measured: `PROBE av1 admin
-    exists: True`."""
+    """The registration form reserves `admin`, and OAuth must not be a way around that."""
     client, person = env
 
     assert find_new_username('admin@evil.example') != 'admin'
 
 
 def test_characters_outside_the_charset_are_dropped(app, env):
-    """D1139. USER_NAME_CHARSET_RE is letters, digits and underscore, because
-    a local user name is interpolated into an actor URL, a webfinger answer
-    and a feed regex. Measured: `PROBE av2 names: ['founder', 'Person',
-    'we.ird+chars!']`."""
+    """A local user name goes into an actor URL, a webfinger answer and a feed regex, so only letters, digits and
+    underscores are allowed.
+    """
     client, person = env
 
     assert find_new_username('we.ird+chars!@evil.example') == 'weirdchars'
 
 
 def test_a_name_too_short_to_register_is_replaced(app, env):
-    """`Length(min=3)` is the registration form's rule. A local part that
-    cannot meet it after the charset is applied gets a random name instead."""
+    """The registration form asks for at least three characters. A local part left shorter gets a random name."""
     client, person = env
 
     name = find_new_username('a.b@example.com')
@@ -125,8 +99,7 @@ def test_a_name_too_short_to_register_is_replaced(app, env):
 
 
 def test_a_blocked_word_in_the_local_part_is_replaced(app, env):
-    """The registration path refuses these outright; here there is nobody to
-    tell, so the signup gets a name that does not carry the word."""
+    """The registration form refuses such a name. Here there is nobody to tell, so the account gets a random one."""
     client, person = env
 
     with patch('app.auth.oauth_util.actor_contains_blocked_words',
@@ -138,9 +111,7 @@ def test_a_blocked_word_in_the_local_part_is_replaced(app, env):
 
 
 def test_a_name_already_held_in_another_case_is_not_reused(app, env):
-    """D1140. The check was `User.user_name == local_part` -- case sensitive
-    -- while `find_user` lowers both sides and takes `.first()`. Measured:
-    `PROBE av3 person-ish names: ['Person', 'person']`."""
+    """`find_user` ignores case, so `person` beside `Person` would make a login ambiguous."""
     client, person = env
 
     name = find_new_username('person@other.example')
@@ -150,8 +121,6 @@ def test_a_name_already_held_in_another_case_is_not_reused(app, env):
 
 
 def test_a_community_name_is_not_available_either(app, env):
-    """`RegistrationForm.validate_user_name` refuses a name a community
-    holds; the OAuth path never asked."""
     client, person = env
     make_community('general')
     db.session.commit()
@@ -160,7 +129,6 @@ def test_a_community_name_is_not_available_either(app, env):
 
 
 def test_a_feed_name_is_not_available_either(app, env):
-    """The third of the form's three queries."""
     client, person = env
     make_local_feed('newsfeed')
     db.session.commit()
@@ -169,8 +137,7 @@ def test_a_feed_name_is_not_available_either(app, env):
 
 
 def test_a_remote_account_of_the_same_name_does_not_block_it(app, env):
-    """`ap_id == None` in all three queries: only LOCAL names are ours to
-    hand out."""
+    """Only names held by local accounts are taken."""
     client, person = env
     make_user(make_instance('remote.example'), 'remoteperson')
     db.session.commit()
@@ -179,8 +146,7 @@ def test_a_remote_account_of_the_same_name_does_not_block_it(app, env):
 
 
 def test_a_name_that_stays_taken_falls_back_to_a_random_one(app, env):
-    """A thousand attempts and then `gibberish(10)`, so the loop cannot spin
-    forever on an instance where every candidate collides."""
+    """The number of attempts is limited, so the loop cannot run forever when every candidate is taken."""
     client, person = env
 
     with patch('app.auth.oauth_util.user_name_is_taken', return_value=True):
@@ -188,11 +154,6 @@ def test_a_name_that_stays_taken_falls_back_to_a_random_one(app, env):
 
     assert len(name) == 10
     assert not name.startswith('newcomer')
-
-
-# --------------------------------------------------------------------------
-# The small helpers
-# --------------------------------------------------------------------------
 
 
 def test_no_country_is_not_a_blocked_country(app, env):
@@ -216,8 +177,7 @@ def test_a_country_that_is_not_on_the_list_is_allowed(app, env):
 
 
 def test_an_unconfigured_provider_yields_nothing(app, env):
-    """`getattr(oauth, provider, None)` is None when the instance has not
-    configured that provider, and the caller flashes one generic failure."""
+    """The caller shows one general failure for this."""
     client, person = env
 
     with patch('app.auth.oauth_util.oauth', MagicMock(spec=[])):
@@ -238,8 +198,7 @@ def test_the_token_and_the_profile_come_back_together(app, env):
 
 
 def test_a_provider_that_raises_yields_nothing(app, env):
-    """Whatever the OAuth client raises stays inside this function: the
-    caller gets one message that names nothing (D1136's shape)."""
+    """The exception may hold a secret, so the caller learns only that it failed."""
     client, person = env
     provider = MagicMock()
     provider.authorize_access_token.side_effect = Exception('token secret=abc')
@@ -310,8 +269,7 @@ def test_a_closed_instance_sends_them_to_the_login_page(app, env):
 
 
 def test_applications_with_no_question_are_closed_too(app, env):
-    """`RequireApplication` with nothing to ask is a mode nobody can satisfy,
-    so it is treated as closed."""
+    """Nobody can answer an application with no question, so the mode counts as closed."""
     client, person = env
     site = db.session.get(Site, 1)
     site.registration_mode = 'RequireApplication'
@@ -327,11 +285,6 @@ def test_applications_with_no_question_are_closed_too(app, env):
     assert response.headers['Location'] == '/auth/login'
 
 
-# --------------------------------------------------------------------------
-# D1142 -- a visitor with no account yet was never asked about the ban
-# --------------------------------------------------------------------------
-
-
 def test_an_ordinary_visitor_is_not_refused(app, env):
     client, person = env
 
@@ -340,10 +293,9 @@ def test_an_ordinary_visitor_is_not_refused(app, env):
 
 
 def test_a_banned_ip_may_not_register(app, env):
-    """D1142. `handle_oauth_authorize` sends an EXISTING banned account to
-    `handle_banned_user`; a visitor who had no account yet was written into
-    the database with `banned=True` and then logged in. Measured: `PROBE av5
-    outcome: ... | created: True | banned: True`."""
+    """A visitor with no account has no `banned` flag to check. Without this refusal they would get an account and be
+    logged in to it.
+    """
     client, person = env
 
     with app.test_request_context('/'):
@@ -380,17 +332,7 @@ def test_a_banned_visitor_gets_no_account_from_the_provider(app, env):
     assert User.query.count() == before
 
 
-# --------------------------------------------------------------------------
-# D1138, D1143 -- what the callback answers
-# --------------------------------------------------------------------------
-
-
 def test_a_brand_new_account_is_registered_and_sent_to_onboarding(app, env):
-    """D1138. This used to `return None`, and a Flask view that returns None
-    is a 500 -- after the account had been created and logged in. Measured:
-    `PROBE av4 outcome: TypeError: The view function for
-    'auth.google_authorize' did not return a valid response ... | user
-    created: True`."""
     client, person = env
 
     with oauth_says(email='brand-new@example.com'):
@@ -405,10 +347,7 @@ def test_a_brand_new_account_is_registered_and_sent_to_onboarding(app, env):
 
 
 def test_a_provider_that_gives_us_no_email_is_refused(app, env):
-    """D1143. Mastodon's `accounts/verify_credentials` does not return an
-    email, and `email.lower()` answered `AttributeError: 'NoneType' object
-    has no attribute 'lower'`. Measured: `PROBE av7 outcome: AttributeError:
-    'NoneType' object has no attribute 'lower'`."""
+    """A provider may leave the email out, and an account cannot be made without one."""
     client, person = env
 
     with oauth_says(email=None):
@@ -422,7 +361,6 @@ def test_a_provider_that_gives_us_no_email_is_refused(app, env):
 
 
 def test_an_email_that_is_already_somebodys_is_refused(app, env):
-    """The provider-supplied end of D1141, which has always been checked."""
     client, person = env
 
     with oauth_says(email='person@example.com'):
@@ -472,8 +410,7 @@ def test_a_declined_country_stops_the_callback(app, env):
 
 
 def test_an_account_that_already_has_this_provider_id_is_logged_in(app, env):
-    """`finalize_user_login`: the last-seen, IP and country columns are
-    written before the session is handed out."""
+    """The login also records when the person was last seen."""
     client, person = env
     person.google_oauth_id = 'remote-1'
     person.finished_onboarding = True
@@ -502,7 +439,7 @@ def test_a_banned_account_is_refused_at_the_callback(app, env):
 
 
 def test_the_founder_is_not_locked_out_by_an_ip_ban(app, env):
-    """`user.id != 1`: whoever set the instance up keeps a way back in."""
+    """User id 1 set the site up and always keeps a way back in."""
     client, person = env
     founder = db.session.get(User, 1)
     founder.google_oauth_id = 'remote-1'
@@ -531,8 +468,7 @@ def test_a_deleted_account_is_refused_at_the_callback(app, env):
 
 
 def test_an_application_instance_sends_a_new_account_to_the_queue(app, env):
-    """The other arm of `handle_user_verification`: the account exists but
-    waits, and the ban-check task is asked about it."""
+    """The account exists but waits for approval, and the task that checks applications is queued for it."""
     client, person = env
     site = db.session.get(Site, 1)
     site.registration_mode = 'RequireApplication'
@@ -550,14 +486,8 @@ def test_an_application_instance_sends_a_new_account_to_the_queue(app, env):
     assert task.call_args.args[0] == 'check_application'
 
 
-# --------------------------------------------------------------------------
-# initialize_new_user
-# --------------------------------------------------------------------------
-
-
 def test_a_provider_that_gives_no_display_name_gets_the_user_name(app, env):
-    """"Sometimes OAuth doesn't give us one" -- the row falls back rather
-    than leaving a blank byline."""
+    """Falling back to the user name avoids a blank byline."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -572,8 +502,7 @@ def test_a_provider_that_gives_no_display_name_gets_the_user_name(app, env):
 
 
 def test_content_warning_instances_start_people_seeing_everything(app, env):
-    """`CONTENT_WARNING` means the instance warns rather than hides, so the
-    new account does not start with NSFW filtered out."""
+    """With CONTENT_WARNING the site warns rather than hides, so a new account does not start with NSFW filtered out."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -589,14 +518,8 @@ def test_content_warning_instances_start_people_seeing_everything(app, env):
     assert user.hide_nsfw == 0
 
 
-# --------------------------------------------------------------------------
-# D1141 -- the Mastodon form, the one arm that asks for an email
-# --------------------------------------------------------------------------
-
-
 def test_the_mastodon_form_is_shown_once_the_provider_answers(app, env):
-    """Mastodon gives no email, so `handle_oauth_authorize` renders a form
-    for one and parks the profile in the session."""
+    """Mastodon gives no email, so the callback shows a form for one and keeps the profile in the session."""
     client, person = env
 
     with oauth_says(email=None, id='remote-9'):
@@ -608,11 +531,7 @@ def test_the_mastodon_form_is_shown_once_the_provider_answers(app, env):
 
 
 def test_an_email_somebody_else_holds_is_refused_on_the_form(app, env):
-    """D1141. Nothing checked the address this form collects, so two
-    accounts ended up holding one. Measured: `PROBE av6 status: 302 |
-    accounts holding that email: 2 | names: ['Person', 'person']`.
-    Login-by-email, the reset request and the resend form all take
-    `.first()`."""
+    """Login by email, the reset request and the resend form all expect one account per address."""
     client, person = env
     with client.session_transaction() as session:
         session['user_info'] = {'id': 'remote-9', 'username': 'Someone'}
@@ -629,7 +548,7 @@ def test_an_email_somebody_else_holds_is_refused_on_the_form(app, env):
 
 
 def test_the_mastodon_form_registers_an_account_with_a_free_email(app, env):
-    """The feature the check above must not break."""
+    """The refusal above must not stop an ordinary sign-up."""
     client, person = env
     with client.session_transaction() as session:
         session['user_info'] = {'id': 'remote-9', 'username': 'Someone'}
@@ -646,7 +565,7 @@ def test_the_mastodon_form_registers_an_account_with_a_free_email(app, env):
 
 
 def test_a_banned_visitor_gets_no_account_from_the_mastodon_form(app, env):
-    """D1142's second site."""
+    """The same refusal as for the callback, on the form."""
     client, person = env
     with client.session_transaction() as session:
         session['user_info'] = {'id': 'remote-9', 'username': 'Someone'}
@@ -664,9 +583,9 @@ def test_a_banned_visitor_gets_no_account_from_the_mastodon_form(app, env):
 
 
 def test_a_refused_email_can_be_corrected(app, env):
-    """The profile stays in the session across the refusal, or the visitor's
-    second attempt falls through to a provider handshake that has already
-    been spent."""
+    """The provider's token is already spent. If the profile left the session with the refusal, a second attempt would
+    ask the provider again and fail.
+    """
     client, person = env
     with client.session_transaction() as session:
         session['user_info'] = {'id': 'remote-9', 'username': 'Someone'}
@@ -683,9 +602,9 @@ def test_a_refused_email_can_be_corrected(app, env):
 
 
 def test_a_form_that_does_not_validate_is_shown_again(app, env):
-    """A POST that fails the form's own validators used to fall through to
-    `handle_oauth_authorize`, which asks the provider for a token it has
-    already spent -- so the visitor was told the OAuth server was at fault."""
+    """Going on to `handle_oauth_authorize` would ask the provider for a token already spent, and blame the OAuth
+    server.
+    """
     client, person = env
     with client.session_transaction() as session:
         session['user_info'] = {'id': 'remote-9', 'username': 'Someone'}

@@ -1,9 +1,7 @@
-"""A private community's comments are for its members, as its posts are.
-
-/api/alpha refused a private community's post to a non-member (get_post) but answered its comments to anyone, signed
-in or not, through both reply reads: /post/replies (get_post_replies) and /comment/list (get_reply_list). Found by the
-API-completeness work's shared read layer (W0.1 step 3, divergence 2). The texts are the post listings' own: an
-anonymous reader is asked to sign in, a signed-in non-member is told membership is required."""
+"""A private community's comments are for its members, as its posts are, in both reply reads of /api/alpha:
+/post/replies (get_post_replies) and /comment/list (get_reply_list). The refusals are the post listings' own: an
+anonymous reader is asked to sign in, and a signed-in non-member is told that membership is required.
+"""
 import json
 from types import SimpleNamespace
 
@@ -28,15 +26,16 @@ def token(user):
 
 @pytest.fixture
 def world(app, api_baseline):
-    """A private community with a post and a members-only reply, beside an open one; its member, and a reader who
-    is a member of neither."""
+    """A private community with a post and a members-only reply, beside an open one; its member, and a reader who is a
+    member of neither.
+    """
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     private = make_community('hushhush')
     private.private = True
     public = make_community('townsquare')
     author = make_user(api_baseline.instance_local, 'insider', local=True)
-    author.profile_community_posts = author.profile_comments = True   # shows everything on its profile (spec 2026-11-26-profile-privacy)
+    author.profile_community_posts = author.profile_comments = True   # show everything on the profile
     reader = make_user(api_baseline.instance_local, 'outsider', local=True)
     make_community_member(author, private)
     make_community_member(author, public)
@@ -50,6 +49,7 @@ def world(app, api_baseline):
 
 
 def shown(answer) -> bool:
+    """Whether the members-only reply is anywhere in an API answer."""
     return SECRET in json.dumps(answer, default=str)
 
 
@@ -58,6 +58,7 @@ READER_IDS = ['anonymous', 'non-member']
 
 
 def auth_of(world, who):
+    """The bearer token of the named user of `world`, or None for an anonymous reader."""
     return None if who is None else token(getattr(world, who))
 
 

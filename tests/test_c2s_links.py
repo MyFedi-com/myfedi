@@ -1,5 +1,6 @@
-"""C2S stage 26 (spec docs/superpowers/specs/2026-12-25-c2s-links-design.md): the owner's `proxyUrl` (L1-L4, L7) and
-a tag's posts (L5)."""
+"""Two C2S reads about links: the owner's `proxyUrl`, which turns an address into the object it names, and a tag's
+posts.
+"""
 import logging
 from datetime import timedelta
 from itertools import count
@@ -26,6 +27,9 @@ PEER = 'peer26.example'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A remote person, two local people, a community and a token for `me`. `fetched` records the addresses that would
+    be fetched, and any real fetch fails the test.
+    """
     fetched = []
 
     def no_fetch(*args, **kwargs):
@@ -53,6 +57,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _proxy(world, url=None, *, token=None, body=None, content_type='application/x-www-form-urlencoded'):
+    """POST to the owner's proxy: `url` as its one id, or a `body` as given."""
     headers = {'Accept': AS, 'Content-Type': content_type}
     if token is not False:
         headers['Authorization'] = f"Bearer {token or world['token']}"
@@ -82,9 +87,6 @@ def _post(world, community=None, author=None, ap_id=None, **columns):
     return post
 
 
-# ------------------------------------------------------------------------------------------------------------ L1
-
-
 def test_the_actor_names_the_proxy_and_the_tag_read(world):
     document = world['client'].get(f"/u/{world['me'].user_name}", headers={'Accept': AS}).get_json()
     assert document['endpoints']['proxyUrl'] == f"{document['id']}/proxy"
@@ -94,9 +96,6 @@ def test_the_actor_names_the_proxy_and_the_tag_read(world):
     assert terms['highlight'] == {'@id': 'c2s:highlight', '@type': '@id'}
     assert 'proxyUrl' in MINIMAL_ACTOR_ENDPOINT_NAMES and 'tagPosts' in MINIMAL_ACTOR_FIELDS
     assert 'activitypub.user_tag' in BEARER_READ_ENDPOINTS
-
-
-# ------------------------------------------------------------------------------------------------------------ L2
 
 
 def test_a_held_post_is_its_create_as_the_owners_reads_list_it(world):
@@ -152,6 +151,7 @@ def test_an_address_not_held_is_fetched_as_a_post(world, monkeypatch):
 
 
 def test_a_fetched_comment_is_its_own_row_highlighted(world, monkeypatch):
+    """The fetch answers with the comment's post, so the comment must be looked up again."""
     post = _post(world)
     reply = make_post_reply(post, world['alice'])
     reply.ap_id = f'https://{PEER}/comment/10'
@@ -168,7 +168,7 @@ def test_an_address_that_is_not_a_post_is_fetched_as_an_actor(world, monkeypatch
     monkeypatch.setattr(c2s_proxy, 'find_actor_or_create', lambda url: world['fetched'].append(url) or bob)
     answer = _found(world, f'https://{PEER}/@bob26')
     assert answer['id'] == bob.ap_profile_id
-    assert world['fetched'] == [f'https://{PEER}/@bob26', f'https://{PEER}/@bob26']   # as a post, then as an actor
+    assert world['fetched'] == [f'https://{PEER}/@bob26', f'https://{PEER}/@bob26']  # as a post, then as an actor
 
 
 def test_an_address_that_names_nothing_anywhere_is_not_found(world):
@@ -177,6 +177,7 @@ def test_an_address_that_names_nothing_anywhere_is_not_found(world):
 
 
 def test_each_resolve_is_logged_without_the_address_or_token(world, caplog):
+    """What a person looks up is private, and a token is a secret."""
     with caplog.at_level(logging.INFO):
         _not_found(world, f'https://{PEER}/secret-path')
         _found(world, world['alice'].ap_profile_id)
@@ -186,10 +187,8 @@ def test_each_resolve_is_logged_without_the_address_or_token(world, caplog):
                    for record in caplog.records)
 
 
-# ------------------------------------------------------------------------------------------------------------ L3
-
-
 def test_what_the_owners_reads_would_not_show_is_not_found(world):
+    """Saying more than "not found" would reveal that a hidden object is held here."""
     gone = _post(world, ap_id=f'https://{PEER}/post/11', deleted=True)
     assert gone.deleted
     _not_found(world, f'https://{PEER}/post/11')
@@ -250,9 +249,6 @@ def test_a_body_without_one_id_is_refused(world, body, content_type):
     assert (response.status_code, response.get_json()) == (400, {'error': 'Send one https id'})
 
 
-# ------------------------------------------------------------------------------------------------------------ L4
-
-
 def test_the_proxy_is_its_owners_with_read_statuses(world):
     url = world['alice'].ap_profile_id
     assert _proxy(world, url, token=False).status_code == 401
@@ -271,13 +267,14 @@ def test_the_proxy_is_its_owners_with_read_statuses(world):
 def test_the_proxy_answers_the_limits_refusal_before_reading_the_body(world, monkeypatch):
     refusal = ({'error': 'Too many requests'}, 429)
     monkeypatch.setattr(c2s_proxy, 'limited', lambda owner: refusal)
-    response = _proxy(world, body='')   # a body that would be refused, so the limit is answered first
+    response = _proxy(world, body='')  # refused too, were it read first
     assert (response.status_code, response.get_json()) == (429, {'error': 'Too many requests'})
     assert world['fetched'] == []
 
 
 @pytest.fixture
 def limited_app(onion_guard_limits_limited_app):
+    """An app context with the rate limiter on."""
     with onion_guard_limits_limited_app.app_context():
         limiter.reset()
         limiter.enabled = True
@@ -294,8 +291,8 @@ def test_an_account_may_make_30_requests_a_minute(limited_app):
         assert [c2s_proxy.limited(owner) for _ in range(30)] == [None] * 30
         body, status = c2s_proxy.limited(owner)
         assert (status, body.get_json()) == (429, {'error': 'Too many requests'})
-        assert 0 < int(body.headers['Retry-After']) <= 61   # the minute's window reset, rounded up
-        assert c2s_proxy.limited(someone) is None   # each account its own
+        assert 0 < int(body.headers['Retry-After']) <= 61  # the window's reset, rounded up
+        assert c2s_proxy.limited(someone) is None  # each account has its own
 
 
 def test_a_limit_with_no_reset_answers_429_without_retry_after(limited_app, monkeypatch):
@@ -306,9 +303,6 @@ def test_a_limit_with_no_reset_answers_429_without_retry_after(limited_app, monk
             c2s_proxy.limited(owner)
         body, status = c2s_proxy.limited(owner)
         assert status == 429 and 'Retry-After' not in body.headers
-
-
-# ------------------------------------------------------------------------------------------------------------ L5
 
 
 def _tag(world, query: str) -> str:
@@ -323,6 +317,7 @@ def _get(world, path, token=None):
 
 
 def _walk(world, path: str) -> list[str]:
+    """The ids of every post in the collection at `path`, page after page."""
     response = _get(world, path)
     assert response.status_code == 200, response.get_data(as_text=True)
     url = response.get_json()['first']
@@ -335,6 +330,7 @@ def _walk(world, path: str) -> list[str]:
 
 
 def _tagged(world, name, hours_ago, **columns):
+    """A post with the tag `name`, posted `hours_ago`."""
     tag = Tag.query.filter_by(name=name).first() or Tag(name=name, display_as=name)
     post = _post(world, **columns)
     post.posted_at = utcnow() - timedelta(hours=hours_ago)

@@ -1,4 +1,6 @@
-"""tests/test_inbox_dispatch_undo_moderation.py"""
+"""The inbox dispatcher's Undo of a Lock (a post or a comment is opened again) and of a Block with a target (a site ban
+or a community ban is lifted). The Undo of a Block without a target is in test_inbox_dispatch_block.py.
+"""
 import logging
 
 from sqlalchemy import inspect as sa_inspect
@@ -20,7 +22,7 @@ def undo_lock_activity(actor, target_ap_id, **outer):
 
 
 def _seed_lockable_post(host='peer.example'):
-    """A community whose owner is also a moderator, plus a locked post."""
+    """A locked post and a moderator of its community. Returns (instance, mod, community, author, post)."""
     instance = seed_community_owner(host)
     mod = make_user(instance, 'mod')
     community = make_community(host=host)
@@ -33,9 +35,6 @@ def _seed_lockable_post(host='peer.example'):
 
 
 def test_a_successful_post_unlock_logs_success_and_nothing_else(app, db_session, monkeypatch):
-    """FIX 3. The failure log now fires only when NEITHER a post nor a reply
-    was found, so a successful post unlock records exactly one row.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     record_moderation(monkeypatch, 'add_to_modlog')
@@ -52,10 +51,6 @@ def test_a_successful_post_unlock_logs_success_and_nothing_else(app, db_session,
 
 
 def test_an_unlock_records_the_reason_carried_on_the_inner_lock(app, db_session, monkeypatch):
-    """D111, fixed. The reason was read from the outer Undo's summary, so one
-    carried on the inner Lock (where the Undo/Delete sibling reads it) never
-    reached the modlog.
-    """
     instance, mod, community, author, post = _seed_lockable_post()
     calls = record_moderation(monkeypatch, 'add_to_modlog')
     activity = undo_lock_activity(mod, post.ap_id)
@@ -68,10 +63,6 @@ def test_an_unlock_records_the_reason_carried_on_the_inner_lock(app, db_session,
 
 
 def test_an_unlock_of_something_that_exists_nowhere_logs_not_found(app, db_session, monkeypatch):
-    """The failure log's remaining reason to exist: neither a post nor a reply
-    matched. Paired with the test above so the guard cannot be dropped in
-    either direction.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
 
@@ -84,12 +75,7 @@ def test_an_unlock_of_something_that_exists_nowhere_logs_not_found(app, db_sessi
 
 
 def test_the_comment_url_branch_selects_a_reply_directly(app, db_session, monkeypatch):
-    """FIX 2. The membership test now runs against `target_ap_id`, the string,
-    so an id containing '/comment/' selects PostReply WITHOUT first trying
-    Post.get_by_ap_id. Proved by seeding a Post whose ap_id is identical to the
-    reply's: if the else fallback were still running it would find that post
-    first and unlock IT instead.
-    """
+    """A post with the same `ap_id` would be found first if '/comment/' in the URL were ignored."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     decoy = make_post(community, author, 'https://peer.example/comment/1')
@@ -106,30 +92,16 @@ def test_the_comment_url_branch_selects_a_reply_directly(app, db_session, monkey
 
     db.session.expire_all()
     assert db.session.get(type(reply), reply_id).replies_enabled is True
-    assert db.session.get(type(decoy), decoy_id).comments_enabled is False  # decoy untouched
+    assert db.session.get(type(decoy), decoy_id).comments_enabled is False
 
 
 def test_a_nodebb_reply_whose_url_contains_post_still_falls_back_to_the_reply(
         app, db_session, monkeypatch):
-    """FIX 2 REGRESSION. NodeBB replies carry '/post/' in their ap_id --
-    app/activitypub/util.py:1984 calls this out by name as a misleading hint
-    -- so routing every '/post/' id to Post.get_by_ap_id alone loses replies
-    that live at such an id. Both canonical resolvers in this codebase keep
-    a PostReply fallback for exactly this case: find_reply_parent
-    (util.py:1970-1994) and _find_liked_object_id (util.py:2007-2022). Fix 2
-    dropped that fallback from the Undo/Lock '/post/' branch; this restores
-    it there, scoped to Undo/Lock only -- the sibling Lock arm has the same
-    gap and is deliberately left untouched (registered as a separate
-    finding, not this task's to fix).
-
-    No Post carries this ap_id, only the PostReply does, so a correct
-    fallback must reach the reply and log success; the pre-fix code finds
-    neither object and logs 'Unlock: post not found' instead.
-    """
+    """NodeBB's replies have '/post/' in their ids, so a miss among the posts must go on to the replies."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     reply = make_post_reply(post, author)
-    reply.ap_id = 'https://peer.example/post/999'  # NodeBB-style: '/post/' but not a Post row
+    reply.ap_id = 'https://peer.example/post/999'
     reply.replies_enabled = False
     db.session.commit()
     reply_id = reply.id
@@ -145,36 +117,10 @@ def test_a_nodebb_reply_whose_url_contains_post_still_falls_back_to_the_reply(
 
 
 def test_unlocking_a_comment_records_the_reply_author_and_community(app, db_session, monkeypatch):
-    """FIX 1, the twin of D97. The modlog entry now reads its author and
-    community off `post_reply`, not off the always-None `post`. add_to_modlog
-    is doubled so the arguments can be inspected -- which is only safe now that
-    evaluating them no longer raises.
-
-    The reply is authored by a DISTINCT `replier`, not `_seed_lockable_post`'s
-    post `author` -- if the reply shared its post's author, asserting
-    `target_user` identity would pass under both `post.author` and
-    `post_reply.author`, and only the absence of an `AttributeError` would
-    actually prove the fix. `community` can never discriminate the same way,
-    however the reply is authored: a reply always shares its post's
-    community, so `post.community` and `post_reply.community` are the same
-    object on every path through this arm -- that half of the assertion is
-    included for completeness, not as evidence of the fix.
-
-    The captured kwargs are the real objects the dispatcher's own independent
-    session (get_task_session()) loaded and, per routes.py's `finally:
-    session.close()`, that session is closed before dispatch() returns here.
-    Its objects were already expired by an intervening session.commit()
-    before the (mocked) call captured them, so reading a plain attribute
-    like `.id` off them re-triggers a load against a closed session and
-    raises DetachedInstanceError. `sa_inspect(obj).identity[0]` reads the
-    primary-key tuple SQLAlchemy stores on the instance's state at load
-    time, which survives both expiration and detachment -- the same
-    reasoning and pattern test_inbox_dispatch_lock_delete.py:266-274 already
-    uses for this exact reason.
-    """
+    """The reply's author is not the post's, so the modlog must name the right one."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
-    replier = make_user(instance, 'replier')  # distinct from `post.author`
+    replier = make_user(instance, 'replier')
     reply = make_post_reply(post, replier)
     reply.ap_id = 'https://peer.example/comment/1'
     reply.replies_enabled = False
@@ -197,20 +143,7 @@ def test_unlocking_a_comment_records_the_reply_author_and_community(app, db_sess
 
 
 def test_unlocking_a_comment_re_enables_the_descendant_subtree(app, db_session, monkeypatch):
-    """The whole reason the raw-SQL `update post_reply set replies_enabled =
-    :replies_enabled where path @> ARRAY[:parent_id]` exists (routes.py:1805):
-    unlocking a reply must re-enable its descendants too, not just the reply
-    itself. 5c's sibling `test_a_moderator_can_lock_a_comment`
-    (tests/test_inbox_dispatch_lock_delete.py) asserts the LOCK direction
-    propagates to a child reply; no test on the unlock side seeded a child at
-    all, so this statement was executed but never behaviourally checked.
-
-    `child_reply.path` follows new_reply()'s own convention
-    (app/models.py:3016-3023): a root reply's path is `[0, self.id]`, a
-    child's is its parent's path with its own id appended -- the same
-    convention tests/test_inbox_dispatch_lock_delete.py's
-    `_seed_lockable_comment` uses.
-    """
+    """Descendants are found by `path`, which holds the ids from the root reply down to the reply itself."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     parent_reply = make_post_reply(post, author)
@@ -221,7 +154,7 @@ def test_unlocking_a_comment_re_enables_the_descendant_subtree(app, db_session, 
 
     child_reply = make_post_reply(post, author)
     child_reply.path = [0, parent_reply.id, child_reply.id]
-    child_reply.replies_enabled = False  # seeded explicitly False, not left at the column default
+    child_reply.replies_enabled = False
     db.session.commit()
     parent_id, child_id = parent_reply.id, child_reply.id
 
@@ -236,9 +169,6 @@ def test_unlocking_a_comment_re_enables_the_descendant_subtree(app, db_session, 
 
 
 def test_unlocking_without_permission_logs_failure(app, db_session, monkeypatch):
-    """The permission guard, which is NOT defective. A user who is neither
-    moderator nor instance admin gets FAILURE and no unlock.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     outsider = make_user(instance, 'outsider')
@@ -247,18 +177,13 @@ def test_unlocking_without_permission_logs_failure(app, db_session, monkeypatch)
     dispatch(undo_lock_activity(outsider, post.ap_id))
 
     db.session.expire_all()
-    assert db.session.get(type(post), post_id).comments_enabled is False  # untouched
+    assert db.session.get(type(post), post_id).comments_enabled is False
     logs = ActivityPubLog.query.order_by(ActivityPubLog.id).all()
     assert logs[0].result == 'failure'
     assert logs[0].exception_message == 'Unlock: Does not have permission'
 
 
 def test_unlocking_a_comment_without_permission_logs_failure(app, db_session, monkeypatch):
-    """The `post_reply` branch's OWN permission-denied log (routes.py:1814),
-    a distinct statement from the post branch's identical string at :1801.
-    `test_unlocking_without_permission_logs_failure` above only ever drives a
-    POST through this guard -- this is its untested twin on the reply side.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     reply = make_post_reply(post, author)
@@ -271,7 +196,7 @@ def test_unlocking_a_comment_without_permission_logs_failure(app, db_session, mo
     dispatch(undo_lock_activity(outsider, reply.ap_id))
 
     db.session.expire_all()
-    assert db.session.get(type(reply), reply_id).replies_enabled is False  # untouched
+    assert db.session.get(type(reply), reply_id).replies_enabled is False
     logs = ActivityPubLog.query.order_by(ActivityPubLog.id).all()
     assert logs[0].result == 'failure'
     assert logs[0].exception_message == 'Unlock: Does not have permission'
@@ -279,22 +204,10 @@ def test_unlocking_a_comment_without_permission_logs_failure(app, db_session, mo
 
 def test_undo_lock_of_a_url_shaped_like_neither_post_nor_comment_falls_back_to_a_post(
         app, db_session, monkeypatch):
-    """The `else:` fallback (routes.py:1787-1790), taken when `target_ap_id`
-    contains neither '/post/' nor '/comment/' -- a Mastodon-style status URL
-    is the real-world shape that lands here. This branch was always
-    reachable; what Task 9 (D105) changed is that it stopped being the
-    ONLY reachable branch. Pre-fix, the '/post/' and '/comment/' membership
-    tests ran against the surrounding dict, which never matched, so every
-    id -- including genuinely '/post/'- and '/comment/'-shaped ones -- fell
-    through to this same `else`. Post-fix, this branch is reached only by an
-    id shaped like neither hint string. This half of the fallback
-    (`Post.get_by_ap_id` hits) is the one the '/post/' branch's own NodeBB
-    regression test does NOT exercise, since that test's whole point is a
-    `Post` lookup that MISSES.
-    """
+    """A Mastodon status URL says neither '/post/' nor '/comment/', so posts are tried first and then replies."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
-    post.ap_id = 'https://peer.example/statuses/1'  # neither '/post/' nor '/comment/'
+    post.ap_id = 'https://peer.example/statuses/1'
     db.session.commit()
     post_id = post.id
 
@@ -308,15 +221,10 @@ def test_undo_lock_of_a_url_shaped_like_neither_post_nor_comment_falls_back_to_a
 
 def test_undo_lock_of_a_url_shaped_like_neither_post_nor_comment_falls_back_to_a_reply(
         app, db_session, monkeypatch):
-    """The `else:` fallback's other half: when `Post.get_by_ap_id` misses,
-    `PostReply.get_by_ap_id` is tried next -- the same two-step shape the
-    '/post/' branch's own NodeBB fallback uses (see the regression test
-    above), here on a target that matches neither hint string at all.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, mod, community, author, post = _seed_lockable_post()
     reply = make_post_reply(post, author)
-    reply.ap_id = 'https://peer.example/statuses/2'  # neither '/post/' nor '/comment/'
+    reply.ap_id = 'https://peer.example/statuses/2'
     reply.replies_enabled = False
     db.session.commit()
     reply_id = reply.id
@@ -329,23 +237,16 @@ def test_undo_lock_of_a_url_shaped_like_neither_post_nor_comment_falls_back_to_a
     assert log.result == 'success'
 
 
-# --- Task 10: the Undo/Block arm (routes.py:1819-1869) -- both unban paths ---
-
-
 def undo_block_activity(actor, blocked_ap_id, target, **outer):
-    """An Undo wrapping a Block. `target` lives on the INNER object here,
-    unlike the Block arm (test_inbox_dispatch_block.py) where it sits on the
-    outer activity.
-    """
+    """An Undo by `actor` of their Block. `target`, a site's or a community's address, belongs to the inner Block."""
     return inbox_activity(actor, activity_type='Undo',
                           object={'type': 'Block', 'object': blocked_ap_id,
                                   'target': target}, **outer)
 
 
 def _seed_site_unban(host='peer.example', grant_admin=True):
-    """Unblocker and unblocked share ONE instance, and unblocked is remote --
-    the only combination that reaches the ordinary site-unban write, since the
-    is_local() and cross-instance checks both return before it.
+    """An instance, its admin and a banned remote user of the same instance: the only combination that reaches the
+    ordinary site unban.
     """
     instance = make_instance(host)
     unblocker = make_user(instance, 'admin')
@@ -360,11 +261,6 @@ def _seed_site_unban(host='peer.example', grant_admin=True):
 
 
 def test_site_unban_clears_banned_and_the_expiry(app, db_session, monkeypatch):
-    """The ordinary site-unban write. Both columns are seeded to non-default
-    values first, so clearing them is real evidence. This is the path whose
-    correct use of `banned_until` was the decisive evidence in D91 that the
-    Block arm's `ban_until` was a typo.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, victim = _seed_site_unban()
     victim_id = victim.id
@@ -380,7 +276,6 @@ def test_site_unban_clears_banned_and_the_expiry(app, db_session, monkeypatch):
 
 
 def test_site_unban_by_a_non_admin_is_refused(app, db_session, monkeypatch):
-    """`is_instance_admin()` guard, checked before locality."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, victim = _seed_site_unban(grant_admin=False)
     victim_id = victim.id
@@ -388,14 +283,13 @@ def test_site_unban_by_a_non_admin_is_refused(app, db_session, monkeypatch):
     dispatch(undo_block_activity(unblocker, victim.ap_profile_id, f'https://{instance.domain}'))
 
     db.session.expire_all()
-    assert db.session.get(User, victim_id).banned is True  # untouched
+    assert db.session.get(User, victim_id).banned is True
     log = ActivityPubLog.query.one()
     assert log.result == 'failure'
     assert log.exception_message == 'Does not have permission'
 
 
 def test_site_unban_of_an_unknown_user_is_ignored(app, db_session, monkeypatch):
-    """No User row matches the lowercased ap_profile_id."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, victim = _seed_site_unban()
 
@@ -408,7 +302,7 @@ def test_site_unban_of_an_unknown_user_is_ignored(app, db_session, monkeypatch):
 
 
 def test_site_unban_of_a_local_user_delegates_to_unban_user(app, db_session, monkeypatch, caplog):
-    """`unblocked.is_local()` -- delegates and returns before the direct write."""
+    """`unban_user` is doubled, so the user staying banned shows that the arm lifts nothing itself."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, _ = _seed_site_unban()
     victim = make_user(None, 'victim2', local=True)
@@ -423,15 +317,14 @@ def test_site_unban_of_a_local_user_delegates_to_unban_user(app, db_session, mon
 
     assert len(calls['unban_user']) == 1
     db.session.expire_all()
-    assert db.session.get(User, victim_id).banned is True  # delegate was doubled
+    assert db.session.get(User, victim_id).banned is True
     log = ActivityPubLog.query.one()
     assert log.exception_message == 'Remote Admin in unbanning one of our users from their site'
-    assert log.activity_json  # the admin activity log holds the whole activity
+    assert log.activity_json
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]  # nothing for an admin to act on: no error mail
 
 
 def test_site_unban_of_a_user_on_a_third_instance_is_only_monitored(app, db_session, monkeypatch, caplog):
-    """`unblocked.instance_id != unblocker.instance_id` -- no unban at all."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, unblocker, _ = _seed_site_unban()
     other = make_instance('third.example')
@@ -449,14 +342,11 @@ def test_site_unban_of_a_user_on_a_third_instance_is_only_monitored(app, db_sess
     assert db.session.get(User, victim_id).banned is True
     log = ActivityPubLog.query.one()
     assert log.exception_message == 'Remote Admin is unbanning a user of a different instance from their site'
-    assert log.activity_json  # the admin activity log holds the whole activity
+    assert log.activity_json
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]  # nothing for an admin to act on: no error mail
 
 
 def test_community_unban_delegates_to_unban_user(app, db_session, monkeypatch):
-    """target.count('/') >= 4 selects the community branch. The unblocker is
-    seeded as a moderator so the permission guard passes.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     mod = make_user(instance, 'mod')
@@ -478,7 +368,6 @@ def test_community_unban_delegates_to_unban_user(app, db_session, monkeypatch):
 
 
 def test_community_unban_without_permission_is_refused(app, db_session, monkeypatch):
-    """Neither moderator nor instance admin."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     outsider = make_user(instance, 'outsider')
@@ -498,17 +387,7 @@ def test_community_unban_without_permission_is_refused(app, db_session, monkeypa
 
 
 def test_community_unban_by_an_instance_admin_who_is_not_a_moderator_succeeds(app, db_session, monkeypatch):
-    """The guard's OTHER half: `not community.is_moderator(unblocker) and not
-    community.is_instance_admin(unblocker)`. This fixture makes
-    `is_instance_admin` True (an InstanceRole naming the COMMUNITY's home
-    instance, per Community.is_instance_admin's own instance_id,
-    app/models.py:752-757 -- not the unblocker's own instance_id) and
-    `is_moderator` False (no CommunityMember row at all). The sibling test
-    immediately above, `test_community_unban_without_permission_is_refused`,
-    seeds an outsider -- neither moderator nor admin -- so it cannot
-    distinguish dropping this second conjunct from dropping the whole guard;
-    this is the one that can.
-    """
+    """The role is on the community's home instance."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     admin = make_user(instance, 'admin')
@@ -532,20 +411,8 @@ def test_community_unban_by_an_instance_admin_who_is_not_a_moderator_succeeds(ap
 
 
 def test_community_unban_of_an_unfound_community_is_ignored(app, db_session, monkeypatch):
-    """`find_actor_or_create_cached` doubled, but scoped to ONLY the one URL
-    this test wants unresolvable -- an unconditional double also intercepts
-    the outer activity's own signed actor, resolved by
-    process_inbox_request's preamble (routes.py:871) before ANY Undo arm
-    runs. A blanket double fails that resolution first, with 'Actor was not
-    a user or a community', and this branch is never reached at all. The
-    real function is captured before patching and delegated to for every
-    other URL -- including the preamble's own lookup of `mod` -- so only the
-    unfound community's target is actually unresolvable.
-
-    An undoubled lookup of the unfound target would attempt a real fetch,
-    which block_outbound_http turns into a respx error -- an INFRASTRUCTURE
-    failure that would masquerade as a behavioural one -- so doubling is
-    necessary here, not merely convenient.
+    """The lookup is doubled for this one URL only: the sender must still be found, and a real lookup of the target
+    would fetch it.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
@@ -575,22 +442,8 @@ def test_community_unban_of_an_unfound_community_is_ignored(app, db_session, mon
 
 
 def test_undo_block_when_announced_empties_both_cc_lists(app, db_session, monkeypatch):
-    """The two statements under `if announced and store_ap_json:`
-    (routes.py:1820-1822), which blank `core_activity['cc']` (the outer
-    Undo's own cc) and `core_activity['object']['cc']` (the inner Block's
-    cc). `announced` is only ever True when the activity arrived wrapped in
-    an Announce (routes.py:928/931), so this needs an Undo/Block built that
-    way. Per test_inbox_dispatch_announce.py's `_seed_announcing_community`
-    and test_inbox_dispatch_block.py's
-    `test_community_ban_when_announced_short_circuits_target_resolution`,
-    the OUTER Announce actor must resolve as a Community, not a User --
-    make_community's hardcoded owner (instance_id=1/user_id=1) requires
-    seed_community_owner() and make_site() to run first.
-
-    `core_activity` is `request_json['object']`, the SAME dict this test
-    built as `inner_undo` -- dispatch() mutates it in place, so reading the
-    two `cc` lists back off `inner_undo` afterward, rather than re-fetching
-    anything, is what proves the write happened.
+    """Both can be very long lists of instances, which must not reach the stored log. The dispatcher changes the dict it
+    was given, so the lists are read back from it.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     make_site()

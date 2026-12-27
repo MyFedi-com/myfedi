@@ -1,5 +1,6 @@
-"""ATProto P3: the Jetstream consumer (spec 2026-11-23-atproto-federation-design.md §7, §16). A local websockets server
-plays Jetstream v2: it records the URL each socket asked for and pushes the frames a test gives it."""
+"""The Jetstream consumer (app/atproto/jetstream.py): which accounts it follows, its cursor, its frames and how it
+reconnects. The socket tests run against a local websockets server, `FakeJetstream`.
+"""
 import asyncio
 import json
 import threading
@@ -24,7 +25,9 @@ def frame(seq, collection='app.bsky.feed.post', did='did:plc:abcdefghijklmnopqrs
 
 
 class FakeJetstream:
-    """A Jetstream v2 on 127.0.0.1: each socket gets `frames`, then stays open until the client closes it."""
+    """A Jetstream v2 on 127.0.0.1: each socket gets `frames`, then stays open until the client closes it. `paths` keeps
+    the URL each socket asked for.
+    """
 
     def __init__(self, frames):
         self.frames, self.paths = frames, []
@@ -49,6 +52,7 @@ class FakeJetstream:
 
 
 def an_actor(did):
+    """A saved remote user standing for the ATProto account `did`."""
     user = User(user_name=did, ap_id=did, ap_profile_id=actors.profile_url(did), ap_public_url=actors.profile_url(did),
                 ap_domain=actors.DOMAIN, instance_id=actors.instance().id)
     db.session.add(user)
@@ -58,6 +62,9 @@ def an_actor(did):
 
 @pytest.fixture
 def follows(app, db_session, monkeypatch):
+    """A member who follows one account, waits on another, and has one connected identity and one hosted account still
+    waiting for its DID. Returns the list of events handed to ingestion, which is stubbed.
+    """
     member = make_user(instance(), 'member', local=True)
     db.session.commit()
     followed = an_actor('did:plc:abcdefghijklmnopqrstuvwx')
@@ -93,17 +100,18 @@ def test_shards_and_the_url(app, monkeypatch):
 
 
 def test_the_cursor_is_each_jetstreams_own(app, db_session, monkeypatch):
+    """Another Jetstream numbers its events on its own, so a cursor saved for one means nothing to it."""
     assert jetstream.load_cursor() is None
     jetstream.save_cursor(10)
     jetstream.save_cursor(25)
     assert jetstream.load_cursor() == 25 and AtprotoCursor.query.count() == 1
     monkeypatch.setitem(app.config, 'ATPROTO_JETSTREAM_URL', 'wss://jetstream.us-west.example/subscribe')
-    assert jetstream.load_cursor() is None   # another Jetstream: its numbers are its own
+    assert jetstream.load_cursor() is None
 
 
 def test_what_a_frame_becomes(follows):
     assert jetstream.on_frame(frame(7)) == 7 and follows[-1]['rkey'] == 'r7'
-    assert jetstream.on_frame(frame(8, collection='app.bsky.graph.list')) == 8 and len(follows) == 1   # not taken
+    assert jetstream.on_frame(frame(8, collection='app.bsky.graph.list')) == 8 and len(follows) == 1
     identity = json.dumps({'$type': 'message', 'payload': {'$type': 'x#identity', 'did': plc('x'), 'seq': 'n'}})
     assert jetstream.on_frame(identity) is None and len(follows) == 2
     for odd in ('not json', None, '[]', json.dumps({'$type': 'info'}), json.dumps({'$type': 'message', 'payload': 3})):
@@ -112,13 +120,15 @@ def test_what_a_frame_becomes(follows):
 
 
 def run_against(server_frames, app, monkeypatch, recheck=0.2, wanted=None, change_after=None, cursor=None):
-    """Run one Consumer against a FakeJetstream; `change_after` frames in, the wanted DIDs change."""
+    """Run one Consumer against a FakeJetstream sending `server_frames` and return the server. After `change_after`
+    looks at the wanted DIDs, they become `wanted`. `cursor` is saved first, for this server's URL.
+    """
     server = FakeJetstream(server_frames)
     loop = asyncio.new_event_loop()
     loop.run_until_complete(server.start())
     monkeypatch.setitem(app.config, 'ATPROTO_JETSTREAM_URL', f'ws://127.0.0.1:{server.port}/xrpc/sub')
     if cursor is not None:
-        jetstream.save_cursor(cursor)   # this Jetstream's own
+        jetstream.save_cursor(cursor)
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
     try:
@@ -149,6 +159,7 @@ def test_a_run_follows_its_filter_until_it_changes(follows, app, monkeypatch):
 
 
 def test_several_shards_keep_the_least_cursor(follows, app, monkeypatch):
+    """The next run resumes from one cursor, so it must be that of the shard furthest behind."""
     monkeypatch.setattr(jetstream, 'SHARD', 1)
     monkeypatch.setattr(jetstream, 'SAVE_EVERY', 3600)
     consumer = jetstream.Consumer(['a', 'b'], None)
@@ -157,7 +168,7 @@ def test_several_shards_keep_the_least_cursor(follows, app, monkeypatch):
     consumer.seen(1, None)
     consumer.save()
     assert jetstream.load_cursor() == 12
-    jetstream.Consumer([], None).save()   # nothing seen: nothing written
+    jetstream.Consumer([], None).save()
     assert jetstream.load_cursor() == 12
 
 
@@ -174,6 +185,9 @@ def test_with_nothing_wanted_it_waits(app, db_session, monkeypatch):
 
 
 def test_actors_that_join_the_filter_are_caught_up(follows, app, monkeypatch):
+    """Whoever joins the filter after the first run has posts from before its socket opened, which are read once. An
+    account with no user row here is passed over.
+    """
     caught = []
     monkeypatch.setattr(actors, 'followed', lambda user_id, actor_id, limit: caught.append((user_id, actor_id, limit)))
 
@@ -181,7 +195,7 @@ def test_actors_that_join_the_filter_are_caught_up(follows, app, monkeypatch):
         pass
     monkeypatch.setattr(jetstream.asyncio, 'sleep', sleep)
     monkeypatch.setattr(jetstream, 'wanted_dids', lambda: [])
-    assert asyncio.run(jetstream.run_once(0, None)) == [] and caught == []   # the first run: nothing to catch up
+    assert asyncio.run(jetstream.run_once(0, None)) == [] and caught == []
     monkeypatch.setattr(jetstream, 'wanted_dids', lambda: ['did:plc:abcdefghijklmnopqrstuvwx', plc('new')])
 
     class Ran:
@@ -207,6 +221,6 @@ def test_a_socket_that_fails_is_tried_again_after_a_wait(follows, app, monkeypat
 def test_the_command(app, monkeypatch):
     ran = []
     monkeypatch.setattr(jetstream, 'run_forever', lambda: ran.append(1))
-    jetstream.register_commands(app)   # pyfedi.py registers the commands; the test app has none
+    jetstream.register_commands(app)  # the test app does not run pyfedi.py, which registers the commands
     result = app.test_cli_runner().invoke(args=['atproto-jetstream'])
     assert result.exit_code == 0 and ran == [1]

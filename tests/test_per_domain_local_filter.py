@@ -1,8 +1,9 @@
-"""The Local filter means the domain the visitor is browsing (per-domain identity, plan B task 10, spec §3.1/§3.5).
+"""By default the Local filter means the domain the visitor is browsing, on the home page, the community list, RSS, the
+alpha API and the live feed. The onion's Local lists only the onion's communities.
 
-The primary domain's Local lists exactly what it listed before storefronts; the onion's lists only the onion's communities.
-`on_domain` also accepts NULL on the primary domain, and a remote community's `site_domain_id` is NULL as well, so the
-remote community in every scene here is what pins that the old "is local" test is kept beside the domain test."""
+`on_domain` also accepts NULL on the primary domain, and a remote community's `site_domain_id` is NULL too. So every
+scene here has a remote community, to show that the filter still tests for a local one as well.
+"""
 import re
 from types import SimpleNamespace
 
@@ -33,8 +34,9 @@ ONION_HEADERS = {'X-PieFed-Via': 'onion', 'X-Forwarded-For': '10.89.0.7'}
 
 @pytest.fixture
 def scene(app, local_only_invisible_world, monkeypatch):
-    """`world`'s the primary domain community `clearnet` and onion community `hidden`, plus a remote community `remote`
-    (no domain stamped, as every remote row is). Each holds one post and one reply, titled for the community."""
+    """The primary domain's community `clearnet`, the onion's `hidden`, and a remote community `remote`, which has no
+    domain stamped, as no remote row has. Each holds one post and one reply, titled for the community.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     db.session.get(Site, 1).private_instance = False   # anonymous visitors reach the pages
     peer = make_instance('peer.example')
@@ -54,7 +56,7 @@ def scene(app, local_only_invisible_world, monkeypatch):
     replies = {'clear': _reply(app, posts['clear'], local_only_invisible_world.alice), 'onion': _reply(app, posts['onion'], local_only_invisible_world.onionite)}
     replies['remote'] = make_post_reply(posts['remote'], remote_user)
     replies['remote'].ap_id = 'https://peer.example/comment/1'
-    # the onion's rows live on the onion's own instance row (C2), as creation on that domain stores them
+    # the onion's rows live on the onion's own instance row, as creation on that domain stores them
     onion_instance = storefront.domain_by_id(local_only_invisible_world.onion.id).instance_id
     assert onion_instance != 1
     for row in (local_only_invisible_world.onionite, local_only_invisible_world.hidden, posts['onion'], replies['onion']):
@@ -90,8 +92,6 @@ def _visit(app, path, *, onion=False, user=None, **kwargs):
         path = response.headers['Location']
     return response
 
-
-# The web home page
 
 def test_home_local_on_the_primary_domain_lists_its_community_and_neither_the_onion_nor_a_remote_one(app, scene):
     text = _visit(app, '/home/new/local', user=scene.world.alice).get_data(as_text=True)
@@ -133,8 +133,6 @@ def test_the_synthesised_primary_still_lists_the_unstamped_local_community(app, 
     assert _local_post_ids(synthesised) == {scene.posts.clear.id}
 
 
-# The community list
-
 def test_the_communities_list_local_filter_follows_the_domain(app, scene):
     clear = _visit(app, '/communities?home_select=local', user=scene.world.alice).get_data(as_text=True)
     assert '/c/clearnet' in clear and '/c/hidden' not in clear and '/c/remote' not in clear
@@ -142,8 +140,6 @@ def test_the_communities_list_local_filter_follows_the_domain(app, scene):
                    user=scene.world.onionite).get_data(as_text=True)
     assert '/c/hidden' in onion and '/c/clearnet' not in onion and '/c/remote' not in onion
 
-
-# RSS
 
 def test_the_local_rss_feed_follows_the_domain(app, scene):
     clear = _visit(app, '/index/feed/local?token=alice-rss-token').get_data(as_text=True)
@@ -159,8 +155,6 @@ def test_the_local_rss_feed_needs_a_token_for_local_only_content_still(app, scen
     assert _titles(_visit(app, '/index/feed/local?token=alice-rss-token').get_data(as_text=True)) == {'CLEARPOST'}
 
 
-# The alpha API
-
 def _api(app, path, user=None, onion=False, **query):
     headers = {'Authorization': bearer(user)} if user else {}
     return _visit(app, f'/api/alpha/{path}', onion=onion, query_string=query, headers=headers)
@@ -172,7 +166,7 @@ def test_the_api_local_community_list_follows_the_domain(app, scene):
     assert names(_api(app, 'community/list', scene.world.alice, type_='Local')) == {'clearnet'}
     assert names(_api(app, 'community/list', scene.world.onionite, onion=True, type_='Local')) == {'hidden'}
     all_first = names(_api(app, 'community/list', scene.world.alice, type_='All'))
-    assert {'clearnet', 'remote'} <= all_first and 'hidden' not in all_first   # follow-up F6: not off the onion
+    assert {'clearnet', 'remote'} <= all_first and 'hidden' not in all_first   # not off the onion
     assert {'clearnet', 'hidden', 'remote'} <= names(_api(app, 'community/list', scene.world.onionite, onion=True,
                                                           type_='All'))
 
@@ -201,7 +195,7 @@ def test_a_local_comment_belongs_to_its_authors_domain_wherever_it_is_posted(app
     mine.ap_id = f"{app.config['SERVER_URL']}/comment/{mine.id}"
     theirs.ap_id = f'{ONION}/comment/{theirs.id}'
     db.session.commit()
-    assert local_ids(scene.world.alice) == {scene.replies.clear.id, mine.id}   # as before storefronts
+    assert local_ids(scene.world.alice) == {scene.replies.clear.id, mine.id}   # not the onionite's
     assert local_ids(scene.world.onionite, onion=True) == {scene.replies.onion.id, theirs.id}
 
 
@@ -216,8 +210,6 @@ def test_the_api_local_user_list_follows_the_domain(app, scene):
     assert 'onionite' in onion and 'alice' not in onion and 'rem' not in onion
 
 
-# The helper
-
 def test_the_domain_sql_binds_the_id_as_a_parameter(app, db_session):
     default = SimpleNamespace(id=7, is_primary=True)
     onion = SimpleNamespace(id=9, is_primary=False)
@@ -227,8 +219,6 @@ def test_the_domain_sql_binds_the_id_as_a_parameter(app, db_session):
     assert storefront.on_domain_sql(synthesised) == f'(c.site_domain_id = {bound} OR c.site_domain_id IS NULL)'
     assert storefront.on_domain_sql(onion, 'x') == f'x.site_domain_id = {bound}'
 
-
-# The Live feed cache and validators name the domain
 
 def test_a_result_id_from_one_domain_is_not_served_on_another(app, scene, redis_double):
     viewer = scene.world.alice
@@ -263,8 +253,6 @@ def test_the_etags_name_the_domain(app, scene):
     assert _visit(app, '/home/new/local', onion=True, headers={'If-None-Match': home}).status_code != 304
 
 
-# Round 2
-
 @pytest.mark.parametrize('segment', ['%0A', 'nonsense', 'FOO', '%3Cb%3E'])
 def test_an_unknown_feed_type_is_a_404_not_a_500(app, scene, segment):
     assert _visit(app, f'/index/feed/{segment}').status_code == 404
@@ -286,8 +274,6 @@ def test_the_local_comment_authors_are_local_users_only(app, scene):
     assert author_filters and all('"user".ap_id IS NULL' in s for s in author_filters)
 
 
-# The About page counts, a Local feed's wake-up and a call outside a request (C2, task 4)
-
 def test_the_about_counts_are_the_request_domains(app, scene):
     onion_id = storefront.domain_by_id(scene.world.onion.id).instance_id
     scene.world.hidden.instance_id = onion_id
@@ -298,9 +284,9 @@ def test_the_about_counts_are_the_request_domains(app, scene):
     db.session.commit()
     assert local_posts(instance_id=onion_id) == 2 and local_posts(instance_id=1) == 1
     assert users_total(instance_id=1) == 2 and users_total(instance_id=onion_id) == 1   # alice and bob; onionite
-    assert users_total() == 3 and active_month() == 3   # NodeInfo's and the site's own: every domain's
+    assert users_total() == 3 and active_month() == 3   # no instance named: every domain's
     assert active_month(instance_id=1) == 2 and active_month(instance_id=onion_id) == 1
-    assert local_posts() == 1 and local_communities() == 1   # NodeInfo's: row 1, whatever the request
+    assert local_posts() == 1 and local_communities() == 1   # no instance named: row 1, whatever the request
     with current_app.test_request_context('/'):
         g.storefront = storefront.domain_by_id(scene.world.onion.id)
         assert current_instance_id() == onion_id
@@ -324,8 +310,9 @@ def test_a_post_in_any_hosted_community_wakes_the_local_feeds(app, scene):
 
 
 def test_a_reply_made_by_an_onion_account_is_listed_as_local_on_the_onion(app, scene):
-    """The real creation path stores an onion account's reply on the primary domain's base URL, as before plan C3: a
-    local-only domain's host is never stored (`storefront.federating_base`); it never federates, being local-only."""
+    """The real creation path stores an onion account's reply on the primary domain's base URL, because a local-only
+    domain's host is never stored (`storefront.federating_base`). The reply is local-only, so it never federates.
+    """
     reply = new_reply(scene.world.onionite, scene.posts.onion, None, 'real', '<p>real</p>', True, None, False, False)
     db.session.commit()
     assert reply.ap_id == f'{storefront.domain_base_url(storefront.primary_domain())}/comment/{reply.id}'

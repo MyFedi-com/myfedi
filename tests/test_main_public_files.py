@@ -1,15 +1,9 @@
-"""The small pages every instance serves, and the diagnostics behind debug.
+"""The small pages every instance serves, from app/main/routes.py: files for crawlers (robots.txt, sitemap.xml,
+rsl.xml), the browser's manifest, pages an admin can replace, the feed and community listings, the `web+ap://` handler,
+and the diagnostics.
 
-Sub-project 99 -- the rest of `app/main/routes.py`: the files a crawler asks
-for (`robots.txt`, `security.txt`, `sitemap.xml`, `rsl.xml`), the two a
-browser asks for (`service_worker.js`, `manifest.json`), the pages an
-instance can override with a CMS page, the feed and topic listings, the
-protocol handler behind `web+ap://`, and the nine diagnostics that answer
-only when the instance is running in debug mode.
-
-The diagnostics matter to cover for one reason: each is one decorator away
-from being a production endpoint that sends mail, writes to S3, or binds to
-the directory, and `debug_mode_only` is the only thing in front of them.
+`debug_mode_only` is all that keeps the diagnostics from sending mail, writing to S3 or binding to the directory in
+production.
 """
 import json
 from unittest.mock import MagicMock, patch
@@ -47,11 +41,8 @@ def login(client, user):
         session['_fresh'] = True
 
 
-# --------------------------------------------------------------------------
-# the files a crawler asks for
-# --------------------------------------------------------------------------
-
 class TestWhatACrawlerIsGiven:
+    """robots.txt, the AI licence and the sitemap."""
     def test_it_points_at_the_licence_when_ai_crawlers_are_refused(
             self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'ALLOW_AI_CRAWLERS', False)
@@ -74,9 +65,9 @@ class TestWhatACrawlerIsGiven:
         assert env.client.get('/rsl.xml').status_code == 404
 
     def a_post(self, env, title, **columns):
-        """The sitemap is `@cache.cached`, so each of these clears it first
-        -- otherwise the second test in the class reads the first one's
-        answer and asserts nothing."""
+        """A post in the community. The sitemap is cached, so this clears it, or a test could read the answer to an
+        earlier one.
+        """
         from app import cache
         cache.clear()
         post = make_post(env.community, env.member,
@@ -119,9 +110,7 @@ class TestWhatACrawlerIsGiven:
 
     @pytest.mark.parametrize('column', ['private', 'local_only'])
     def test_a_post_in_a_private_or_local_only_community_is_not_in_it(self, env, column):
-        """R222, fixed. The sitemap filtered on the post alone, so a post in
-        a members-only or local-only community was listed for any crawler
-        (owner ruling 2026-09-30)."""
+        """The sitemap must check the post's community as well as the post itself."""
         setattr(env.community, column, True)
         post = self.a_post(env, column, indexable=True)
         assert f'/post/{post.id}<'.encode() not in \
@@ -134,8 +123,7 @@ class TestWhatACrawlerIsGiven:
         return app.test_client().get('/sitemap.xml').data.decode()
 
     def test_the_sitemap_lists_the_pages_a_visitor_starts_from(self, env):
-        """Before any post exists the sitemap was an empty urlset, which
-        tells a crawler nothing about the site."""
+        """Without these, a site with no posts would have an empty sitemap."""
         body = self.sitemap()
         for page in ('/</loc>', '/about</loc>', '/communities</loc>'):
             assert page in body
@@ -144,7 +132,7 @@ class TestWhatACrawlerIsGiven:
         page = CmsPage(url=url, title='A page', body='x', body_html='<p>x</p>', **flags)
         db.session.add(page)
         db.session.commit()
-        for name in ('edited_at', 'created_at'):   # a None given is the column default on insert: unset it after
+        for name in ('edited_at', 'created_at'):  # None means the column's default on insert, so clear it afterwards
             if name in flags and flags[name] is None:
                 setattr(page, name, None)
         db.session.commit()
@@ -200,14 +188,15 @@ class TestWhatACrawlerIsGiven:
         return app.test_client().get('/sitemap.xml', base_url='https://sister.example').data.decode()
 
     def test_a_sister_domain_lists_none_of_the_site_s_own_pages(self, env):
-        """A sister domain's home, About, community listing and help pages name the default domain's as canonical
-        (owner ruling 2026-12-20), and a sitemap lists only canonical URLs."""
+        """A sister domain's copy of these pages names the default domain's as canonical, and a sitemap lists only
+        canonical URLs.
+        """
         self.a_cms_page('/help')
         self.a_sister()
         body = self.sister_sitemap()
         for page in ('https://sister.example/</loc>', '/about</loc>', '/communities</loc>', '/help</loc>'):
             assert page not in body
-        assert '/about</loc>' in self.sitemap()   # the default domain still lists them
+        assert '/about</loc>' in self.sitemap()  # the default domain still lists them
 
     def test_but_it_lists_its_own_communities_and_posts(self, env):
         sister = self.a_sister()
@@ -229,7 +218,7 @@ class TestWhatACrawlerIsGiven:
         assert '/about</loc>' not in self.sister_sitemap()
         db.session.get(Site, 1).private_instance = True
         db.session.commit()
-        assert '/about</loc>' in self.sitemap()   # the default domain's, members-only too, still lists it
+        assert '/about</loc>' in self.sitemap()  # the default domain's is still listed
 
     def test_a_help_page_carries_when_it_was_last_edited(self, env):
         from datetime import datetime
@@ -267,7 +256,7 @@ class TestWhatACrawlerIsGiven:
     @pytest.mark.parametrize('ai_crawlers', [False, True])
     @pytest.mark.parametrize('tarpit', ['', '/maze/'])
     def test_no_robots_txt_line_is_indented(self, env, monkeypatch, ai_crawlers, tarpit):
-        # Validators (Bing's robots.txt tester) warn on every line with leading spaces.
+        # Validators such as Bing's warn about every line that starts with a space.
         monkeypatch.setitem(current_app.config, 'ALLOW_AI_CRAWLERS', ai_crawlers)
         monkeypatch.setitem(current_app.config, 'ANOOBIS_TARPIT_URL', tarpit)
         body = env.client.get('/robots.txt').data.decode()
@@ -275,8 +264,8 @@ class TestWhatACrawlerIsGiven:
         assert [line for line in body.splitlines() if line[:1].isspace()] == []
 
     def test_robots_txt_keeps_crawlers_off_the_cross_posts_fragment(self, env):
-        # /post/N/cross_posts is the cross-posts dropdown's HTML fragment, not a page: search engines that fetched it
-        # filed it as a soft 404. The post itself stays open to them.
+        # /post/N/cross_posts is a fragment of a page, which search engines report as a soft 404. The post itself stays
+        # open to them.
         from app.anoobis import disallowed_by, parse_robots
         groups = parse_robots(env.client.get('/robots.txt').data.decode())
         agent = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
@@ -295,22 +284,19 @@ class TestWhatACrawlerIsGiven:
         ('Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)', True),
     ])
     def test_robots_txt_lets_the_search_engines_in(self, env, agent, refused):
-        # Search engines that publish how to verify their crawlers read the site; the AI crawlers stay out.
+        # Search engines that publish how to verify their crawlers may read the site. AI crawlers may not.
         from app.anoobis import disallowed_by, parse_robots
         groups = parse_robots(env.client.get('/robots.txt').data.decode())
         assert disallowed_by(groups, agent, '/c/probeland') is refused
-        assert disallowed_by(groups, agent, '/u/someone')   # the shared rules still hold for each of them
+        assert disallowed_by(groups, agent, '/u/someone')  # the shared rules still hold for each of them
 
     def test_robots_txt_names_the_sitemap(self, env):
         body = env.client.get('/robots.txt').data.decode()
         assert '\nSitemap: ' in body and body.rstrip().endswith('/sitemap.xml')
 
 
-# --------------------------------------------------------------------------
-# the files a browser asks for
-# --------------------------------------------------------------------------
-
 class TestWhatABrowserIsGiven:
+    """The web app manifest."""
     def test_the_manifest_names_this_instance(self, env):
         g.site.name = 'Probeland'
         g.site.description = 'a place for things'
@@ -331,15 +317,14 @@ class TestWhatABrowserIsGiven:
         assert manifest['description'] == ''
 
     def test_media_on_s3_is_in_the_manifests_scope(self, env, monkeypatch):
-        """An installed app opens the media bucket's links as its own: the bucket is a scope extension."""
+        """An installed app opens links into the media bucket itself only if the bucket is a scope extension."""
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'https://media.example.org')
         with patch('app.main.routes.store_files_in_s3', return_value=True):
             manifest = env.client.get('/manifest.json').get_json()
         assert manifest['scope_extensions'] == [{'type': 'origin', 'origin': 'https://media.example.org'}]
 
     def test_it_is_not_cached_by_anything_shared(self, env):
-        """The user agent decides which one is served, so a shared cache
-        would hand an iPhone the Android one."""
+        """It differs by user agent, so a shared cache would give an iPhone the Android one."""
         response = env.client.get('/manifest.json')
         assert response.headers['Cache-Control'].startswith('private')
 
@@ -379,11 +364,8 @@ class TestWhatABrowserIsGiven:
 
 
 
-# --------------------------------------------------------------------------
-# pages an instance can write for itself
-# --------------------------------------------------------------------------
-
 class TestThePagesAnInstanceWrites:
+    """A CMS page takes the place of a built-in one."""
     def test_one_the_instance_has_replaced(self, env):
         db.session.add(CmsPage(url='/privacy', title='Our privacy policy',
                                body='we keep nothing',
@@ -393,11 +375,8 @@ class TestThePagesAnInstanceWrites:
         assert b'we keep nothing' in response.data
 
 
-# --------------------------------------------------------------------------
-# the listings
-# --------------------------------------------------------------------------
-
 class TestTheListings:
+    """The feed, community and explore listings."""
     def test_the_feeds_page(self, env):
         assert env.client.get('/feeds').status_code == 200
 
@@ -423,8 +402,7 @@ class TestTheListings:
         assert any(url.endswith('/f/news') for url in listed)
 
     def test_a_feed_on_another_instance_is_not_listed_as_ours(self, env):
-        """The list is of feeds THIS instance hosts; a remote one belongs on
-        its own server's list, under its own name."""
+        """A remote feed belongs on its own server's list."""
         from tests.factories import make_feed
         remote = make_feed(env.baseline.instance_remote, 'faraway',
                            public=True)
@@ -442,7 +420,7 @@ class TestTheListings:
         ('?page=3&topic_id=2', '/communities?page=3'),
     ])
     def test_the_communities_listing_names_one_page_for_search_engines(self, env, query, canonical):
-        # Filters and sorts are not more pages: only the page number is kept, as on the topic listings.
+        # Filters and sorts are not separate pages, so only the page number is kept.
         import re
         from urllib.parse import urlsplit
         body = env.client.get('/communities' + query).data.decode()
@@ -450,7 +428,7 @@ class TestTheListings:
         assert len(found) == 1, found
         url = urlsplit(found[0])
         assert url.path + (f'?{url.query}' if url.query else '') == canonical
-        assert url.scheme in ('http', 'https') and url.netloc   # absolute
+        assert url.scheme in ('http', 'https') and url.netloc  # absolute
 
     def test_the_explore_page(self, env):
         assert env.client.get('/explore').status_code == 200
@@ -468,11 +446,8 @@ class TestTheListings:
             assert 'login' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# web+ap:// links
-# --------------------------------------------------------------------------
-
 class TestTheProtocolHandler:
+    """`/protocol_handler`, which opens a `web+ap://` link on this instance."""
     def test_it_asks_to_be_signed_in(self, env):
         response = env.client.get('/protocol_handler?to=web+ap://x')
         assert response.status_code == 302
@@ -523,9 +498,7 @@ class TestTheProtocolHandler:
         assert response.status_code == 302
 
     def test_something_that_resolves_to_nothing_this_handler_knows(self, env):
-        """D1289. A resolver answer the handler has no branch for -- a feed,
-        say, or an empty one -- fell off the end of the view, and a view that
-        returns None is a 500 rather than "could not find that"."""
+        """The resolver can answer with something the handler has no branch for, such as a feed."""
         login(env.client, env.member)
         with patch('app.main.routes.get_resolve_object', return_value={}):
             response = env.client.get('/protocol_handler?to=web+ap://x')
@@ -533,8 +506,6 @@ class TestTheProtocolHandler:
         assert response.headers['Location'] in ('/', '/home')
 
     def test_what_could_not_be_found_is_named_in_the_message(self, env):
-        """The flash carried the literal `%(url)s`: the placeholder was
-        never given a value."""
         login(env.client, env.member)
         with patch('app.main.routes.get_resolve_object',
                    side_effect=Exception('no such thing')):
@@ -562,16 +533,13 @@ class TestTheProtocolHandler:
             'https://remote.test/c/faraway'
 
 
-# --------------------------------------------------------------------------
-# the diagnostics
-# --------------------------------------------------------------------------
-
 DIAGNOSTICS = ['/test', '/test_email', '/test_redis', '/test_ip', '/test_s3',
                '/test_hashing', '/test_ldap', '/test_ldap_login',
                '/test_libretranslate']
 
 
 class TestTheDiagnosticsAreNotThereInProduction:
+    """Without debug mode every diagnostic is refused."""
     @pytest.mark.parametrize('path', DIAGNOSTICS)
     def test_each_one_is_refused(self, env, path, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', False)
@@ -585,6 +553,7 @@ class TestTheDiagnosticsAreNotThereInProduction:
 
 
 class TestTheDiagnosticsInDebug:
+    """What each diagnostic does in debug mode."""
     @pytest.fixture(autouse=True)
     def in_debug(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
@@ -684,6 +653,7 @@ class TestTheDiagnosticsInDebug:
 
 
 class TestReplayingAnInboxRequest:
+    """`/replay_inbox`, which needs an account."""
     def test_it_asks_to_be_signed_in(self, env):
         response = env.client.get('/replay_inbox')
         assert response.status_code == 302

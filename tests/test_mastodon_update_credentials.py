@@ -1,6 +1,6 @@
-"""PATCH /api/v1/accounts/update_credentials: display name, bio, avatar, banner and profile fields from a Mastodon
-app (plan W1.1; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.2); and GET
-/api/v1/apps/verify_credentials, the app's own check of its token."""
+"""PATCH /api/v1/accounts/update_credentials, which changes the display name, bio, avatar, banner and profile fields
+from a Mastodon app, and GET /api/v1/apps/verify_credentials, the app's own check of its token.
+"""
 import io
 from unittest.mock import patch
 

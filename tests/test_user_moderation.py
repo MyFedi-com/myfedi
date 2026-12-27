@@ -1,24 +1,7 @@
-"""Banning, blocking, reporting and deleting an account.
+"""Reporting, blocking, banning and deleting an account from its profile, and deleting your own.
 
-Sub-project 81, slice A -- the first of `app/user/routes.py`. Five defects,
-all measured:
-
-* a BANNED account could still file reports, each of which writes a Report row
-  and a Notification for every admin (D1033) -- the abuse `community_report`
-  was fixed against, at the other report route;
-* reporting YOURSELF created a real report, notified every admin and
-  incremented `user.reports`, the counter the admin queue reads (D1034);
-* `user_block_instance` on a LOCAL profile blocked this instance for the
-  caller, and said 'Content from None will be hidden.' (D1035);
-* `delete_account`'s "this user cannot be deleted" guard sat on the GET branch
-  only, so user 1 could delete their own account by POSTing the form (D1036);
-* reporting a user whose `instance_id` is NULL was a 500 (D1037).
-
-`find_local_user` matches on `ap_profile_id` or `alt_user_name`
-(`app/activitypub/actor.py:29`), and `make_user` leaves both None for a local
-account -- so `/u/<name>` resolves to nothing and every route here answers 404
-before its own logic runs. The fixture sets `ap_profile_id`, which is what
-registration does in production.
+The `user_moderation_env` fixture gives a client signed in as `viewer`, and `founder`, `viewer` and `target`. A local
+account is looked up by its `ap_profile_id`, which registration sets and the factory does not.
 """
 from unittest.mock import patch
 
@@ -35,20 +18,21 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def login(client, user):
+    """Sign `user` in on `client`."""
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -61,22 +45,21 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     login(client, user)
     return client
 
 
 def resolvable(user):
-    """What registration sets and the factory does not."""
+    """`user` with the `ap_profile_id` that registration sets, so that /u/<name> finds the account."""
     user.ap_profile_id = f'https://test.piefed.local/u/{user.user_name}'
     db.session.commit()
     return user
 
 
 def a_remote_user(name='remote', host='other.example'):
-    """`make_user` sets `ap_id` and `ap_profile_id` for a remote account but
-    NOT `ap_domain`, which `user_block_instance` reads -- unlike
-    `make_community` and `make_feed`, which do set it."""
+    """A remote account that can be named by its handle, with the `ap_domain` that the factory leaves out."""
     other = Instance.query.filter_by(domain=host).first() or make_instance(
         host, software='piefed')
     user = make_user(other, name)
@@ -86,17 +69,14 @@ def a_remote_user(name='remote', host='other.example'):
 
 
 def moderator_of_users(user):
+    """`user` with the permission to ban users."""
     grant_permission(user, 'ban users')
     db.session.commit()
     return user
 
 
-# --------------------------------------------------------------------------
-# D1033, D1034, D1037 -- reporting a profile
-# --------------------------------------------------------------------------
-
-
 def report_payload(token, **overrides):
+    """A complete submission of the report form."""
     data = {'reasons': ['1'], 'description': 'spam', 'report_remote': 'y',
             'submit': 'Report', 'csrf_token': token}
     data.update(overrides)
@@ -122,7 +102,7 @@ def test_a_profile_can_be_reported(app, user_moderation_env):
 
 @pytest.mark.parametrize('ticked', [True, False])
 def test_a_remote_persons_server_is_told_of_a_report_when_asked(app, user_moderation_env, monkeypatch, ticked):
-    """The form has always offered it, and it did nothing until 2026-12-20."""
+    """Only when the box on the form is ticked."""
     tasks = []
     monkeypatch.setattr('app.shared.user.task_selector', lambda name, **kwargs: tasks.append((name, kwargs)))
     client, _founder, viewer, _target = user_moderation_env
@@ -137,8 +117,7 @@ def test_a_remote_persons_server_is_told_of_a_report_when_asked(app, user_modera
 
 
 def test_reporting_notifies_every_admin(app, user_moderation_env):
-    """The Notification per admin is the whole cost of a report, and the
-    reason a banned account must not be able to file one."""
+    """This is why a banned account must not be able to report."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -152,8 +131,6 @@ def test_reporting_notifies_every_admin(app, user_moderation_env):
 
 
 def test_a_banned_account_cannot_report(app, user_moderation_env):
-    """D1033. Measured before the fix: `PROBE u1 reports created: 1 / admin
-    notifications: 1`, from an account already barred from posting."""
     client, founder, viewer, target = user_moderation_env
     viewer.banned = True
     db.session.commit()
@@ -168,9 +145,7 @@ def test_a_banned_account_cannot_report(app, user_moderation_env):
 
 
 def test_you_cannot_report_yourself(app, user_moderation_env):
-    """D1034. `user.reports` is the counter the "already assessed" message and
-    the admin queue both read, so a self-report is a free way to spend
-    moderator attention. Measured: `PROBE u2 reports created: 1`."""
+    """Every report notifies the admins and raises `user.reports`, which the admin queue reads."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -185,14 +160,7 @@ def test_you_cannot_report_yourself(app, user_moderation_env):
 
 
 def test_reporting_a_user_with_no_instance_row(app, user_moderation_env):
-    """D1037. `User.instance_id` is nullable and `source_instance.domain` was
-    read unguarded -- `AttributeError: 'NoneType' object has no attribute
-    'domain'`, measured.
-
-    The guard that carries this row is the one on `.domain`; the companion
-    `if user.instance_id` before `db.session.get` only avoids a SQLAlchemy
-    warning, and reverting it alone leaves every row here green. Recorded
-    rather than pretended otherwise."""
+    """`User.instance_id` is nullable, so there may be no domain to record."""
     client, founder, viewer, target = user_moderation_env
     target.instance_id = None
     db.session.commit()
@@ -207,12 +175,7 @@ def test_reporting_a_user_with_no_instance_row(app, user_moderation_env):
 
 
 def test_a_banned_user_cannot_be_reported(app, user_moderation_env):
-    """A banned account is not reportable, and the refusal comes from the
-    LOOKUP rather than from `if user and not user.banned:` further down:
-    `find_local_user` filters `banned=False` unless `allow_banned=True`
-    (`app/activitypub/actor.py:29`), which only the unban route passes. So the
-    answer is 404, and the `not user.banned` guard below is reachable only for
-    a remote account whose ban arrived after it was found."""
+    """The lookup refuses: it finds a banned local account only for the unban route."""
     client, founder, viewer, target = user_moderation_env
     target.banned = True
     db.session.commit()
@@ -226,8 +189,7 @@ def test_a_banned_user_cannot_be_reported(app, user_moderation_env):
 
 
 def test_a_user_whose_reports_are_ignored_says_so(app, user_moderation_env):
-    """`user.reports == -1` is how a moderator marks further reports
-    unnecessary, and the page says so before the form is submitted."""
+    """A moderator sets `user.reports` to -1 to say that no further reports are needed."""
     client, founder, viewer, target = user_moderation_env
     target.reports = -1
     db.session.commit()
@@ -241,8 +203,7 @@ def test_a_user_whose_reports_are_ignored_says_so(app, user_moderation_env):
 
 
 def test_a_report_for_an_ignored_user_is_not_stored(app, user_moderation_env):
-    """The same flag, checked again after submission -- and this arm is the
-    one that decides, because the flash above is only a message."""
+    """Checked again on submission; the message on the form does not stop a POST."""
     client, founder, viewer, target = user_moderation_env
     target.reports = -1
     db.session.commit()
@@ -256,9 +217,7 @@ def test_a_report_for_an_ignored_user_is_not_stored(app, user_moderation_env):
 
 
 def test_the_report_form_defaults_to_forwarding(app, user_moderation_env):
-    """`elif request.method == 'GET': form.report_remote.data = True` -- a
-    report about a remote account is worth sending to the instance that hosts
-    it, so the box starts ticked."""
+    """A report about a remote account is of use to the instance that hosts it, so the box starts ticked."""
     client, founder, viewer, target = user_moderation_env
 
     with patch('app.user.routes.render_template',
@@ -277,8 +236,6 @@ def test_reporting_an_unknown_profile_is_a_404(app, user_moderation_env):
 
 
 def test_a_remote_profile_can_be_reported_by_handle(app, user_moderation_env):
-    """The `'@' in actor` arm resolves a remote account by its handle rather
-    than by a local URL."""
     client, founder, viewer, target = user_moderation_env
     remote = a_remote_user()
     token = csrf(app, client)
@@ -288,11 +245,6 @@ def test_a_remote_profile_can_be_reported_by_handle(app, user_moderation_env):
 
     assert response.status_code == 302
     assert Report.query.one().suspect_user_id == remote.id
-
-
-# --------------------------------------------------------------------------
-# D1035 -- blocking an instance from a profile
-# --------------------------------------------------------------------------
 
 
 def test_blocking_a_remote_users_instance(app, user_moderation_env):
@@ -309,11 +261,7 @@ def test_blocking_a_remote_users_instance(app, user_moderation_env):
 
 
 def test_you_cannot_block_your_own_instance(app, user_moderation_env):
-    """D1035. A local profile's `instance_id` is this instance, so this
-    blocked the whole site for the caller -- and the message it flashed was
-    'Content from None will be hidden.', because a local user has no
-    `ap_domain`. Measured: `PROBE u3 block_remote_instance called with:
-    (1, 1)`."""
+    """A local profile's instance is this one, so the block would hide the whole site from the caller."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -339,9 +287,9 @@ def test_blocking_the_instance_of_an_unknown_profile_is_a_404(app, user_moderati
 
 
 def test_blocking_an_instance_from_htmx_redirects_home(app, user_moderation_env):
-    """The htmx arm answers with `HX-Redirect` rather than a 302, and lands on
-    the index when the current page is the blocked instance's or a profile --
-    both of which are about to be empty."""
+    """htmx is answered with `HX-Redirect`, not a 302. The profile it came from is about to be hidden, so the reader
+    goes home.
+    """
     client, founder, viewer, target = user_moderation_env
     a_remote_user()
     token = csrf(app, client)
@@ -357,8 +305,7 @@ def test_blocking_an_instance_from_htmx_redirects_home(app, user_moderation_env)
 
 
 def test_blocking_an_instance_from_elsewhere_stays_put(app, user_moderation_env):
-    """The `else` arm: a page that is not about that instance keeps the
-    reader where they were."""
+    """A page that is not about that instance keeps the reader where they were."""
     client, founder, viewer, target = user_moderation_env
     a_remote_user()
     token = csrf(app, client)
@@ -370,11 +317,6 @@ def test_blocking_an_instance_from_elsewhere_stays_put(app, user_moderation_env)
                                         'HX-Current-Url': 'https://test.piefed.local/c/general'})
 
     assert response.headers['HX-Redirect'] == 'https://test.piefed.local/c/general'
-
-
-# --------------------------------------------------------------------------
-# Blocking and unblocking a person
-# --------------------------------------------------------------------------
 
 
 def test_blocking_a_person(app, user_moderation_env):
@@ -390,8 +332,6 @@ def test_blocking_a_person(app, user_moderation_env):
 
 
 def test_blocking_someone_twice_stores_one_block(app, user_moderation_env):
-    """`if not existing_block:` -- the button is idempotent, and
-    `UserBlock` has no unique constraint to catch a second row."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -403,8 +343,6 @@ def test_blocking_someone_twice_stores_one_block(app, user_moderation_env):
 
 
 def test_blocking_someone_drops_their_notification_subscriptions(app, user_moderation_env):
-    """The raw DELETE alongside the block: staying subscribed to somebody you
-    have just blocked would keep notifying you about them."""
     from app.models import NotificationSubscription
 
     client, founder, viewer, target = user_moderation_env
@@ -454,8 +392,7 @@ def test_unblocking_a_person(app, user_moderation_env):
 
 
 def test_unblocking_someone_who_is_not_blocked(app, user_moderation_env):
-    """`if existing_block:` -- the message is the same either way, so the row
-    has to assert that nothing was deleted rather than what was said."""
+    """The message is the same either way, so the surviving row is what shows that nothing was deleted."""
     client, founder, viewer, target = user_moderation_env
     other_block = UserBlock(blocker_id=target.id, blocked_id=viewer.id)
     db.session.add(other_block)
@@ -494,8 +431,7 @@ def test_unblocking_an_unknown_profile_is_a_404(app, user_moderation_env):
 ])
 def test_blocking_from_htmx_decides_where_to_land(app, user_moderation_env, current_url,
                                                   expected):
-    """A block made from the settings page leaves the reader there; one made
-    from a page that is about to lose its content sends them home."""
+    """From the settings page the reader stays there; from a page that may lose its content they go home."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -522,11 +458,6 @@ def test_unblocking_from_htmx_stays_put(app, user_moderation_env):
     assert response.headers['HX-Redirect'] == 'https://test.piefed.local/user/settings'
 
 
-# --------------------------------------------------------------------------
-# Banning and unbanning
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_can_open_the_ban_form(app, user_moderation_env):
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
@@ -540,8 +471,7 @@ def test_a_moderator_can_open_the_ban_form(app, user_moderation_env):
 
 
 def test_the_ban_form_opens_with_both_boxes_ticked(app, user_moderation_env):
-    """`ip_address` and `purge` default to on, because the usual case is a
-    spam account whose content should go with it."""
+    """The usual case is a spam account whose content should go with it."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
     grant_permission(viewer, 'manage users')
@@ -558,8 +488,7 @@ def test_the_ban_form_opens_with_both_boxes_ticked(app, user_moderation_env):
 
 
 def test_purging_is_disabled_without_the_permission(app, user_moderation_env):
-    """`if not user_access('manage users', ...)` -- deleting the account's
-    content is a heavier right than banning it, and the two are separate."""
+    """Deleting an account's content needs 'manage users', a permission beyond the one to ban."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
 
@@ -573,8 +502,7 @@ def test_purging_is_disabled_without_the_permission(app, user_moderation_env):
 
 
 def test_banning_an_ip_is_disabled_when_there_is_none(app, user_moderation_env):
-    """An account that has never had an IP recorded cannot have one banned,
-    and the box would otherwise silently do nothing."""
+    """The box would otherwise do nothing and not say so."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
     target.ip_address = None
@@ -621,7 +549,7 @@ def test_you_cannot_ban_yourself(app, user_moderation_env):
 
 
 def make_admin(user):
-    """`User.is_admin()` looks for a role NAMED 'Admin', not a permission."""
+    """`user` with the built-in Admin role, which is what `User.is_admin()` looks for."""
     role = Role.query.filter_by(name='Admin').first() or Role(name='Admin', built_in=True)
     db.session.add(role)
     db.session.commit()
@@ -631,8 +559,7 @@ def make_admin(user):
 
 
 def test_a_moderator_cannot_ban_an_administrator(app, user_moderation_env):
-    """D1178, fixed (owner ruling 2026-09-30): only an admin may ban an admin,
-    on the web as on the API."""
+    """Only an admin may ban an admin, on the web as through the API."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
     make_admin(target)
@@ -664,7 +591,7 @@ def test_an_administrator_can_ban_another(app, user_moderation_env):
 
 
 def test_nobody_can_ban_user_1(app, user_moderation_env):
-    """D1178: not even another admin may ban the founder."""
+    """Not even another admin."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(make_admin(viewer))
     token = csrf(app, client)
@@ -696,9 +623,7 @@ def test_banning_an_unknown_profile_is_a_404(app, user_moderation_env):
 
 
 def test_unbanning_a_user(app, user_moderation_env):
-    """`allow_banned=True` on the lookup is what makes this route work at all
-    -- the account it acts on is by definition banned, and the ordinary
-    lookup filters those out."""
+    """The ordinary lookup leaves banned accounts out, so this route must ask for them."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
     target.banned = True
@@ -750,11 +675,6 @@ def test_unbanning_an_unknown_profile_is_a_404(app, user_moderation_env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# Deleting somebody else's account
-# --------------------------------------------------------------------------
-
-
 def test_an_administrator_can_delete_an_account(app, user_moderation_env):
     client, founder, viewer, target = user_moderation_env
     grant_permission(viewer, 'manage users')
@@ -785,8 +705,9 @@ def test_deleting_an_account_is_recorded_in_the_modlog(app, user_moderation_env)
 
 
 def test_the_first_account_cannot_be_deleted(app, user_moderation_env):
-    """User 1 is the instance's first administrator; an instance that lost it
-    would have no way back."""
+    """User 1 is the instance's first administrator. A manager who is no admin is stopped by the general rule that only
+    an admin acts on an admin.
+    """
     client, founder, viewer, target = user_moderation_env
     grant_permission(viewer, 'manage users')
     db.session.commit()
@@ -799,8 +720,7 @@ def test_the_first_account_cannot_be_deleted(app, user_moderation_env):
 
 
 def test_not_even_an_admin_can_delete_the_first_account(app, user_moderation_env):
-    """Audit L1: the test above stops at may_act_on_user (user 1 is an admin, and only an Admin acts on one), so the
-    route's own user-1 guard never ran. An Admin passes may_act_on_user and is stopped by the guard."""
+    """An admin passes that general rule, so this reaches the route's own check for user 1."""
     client, founder, viewer, target = user_moderation_env
     make_admin(viewer)
     token = csrf(app, client)
@@ -832,10 +752,7 @@ def test_you_cannot_delete_yourself_from_here(app, user_moderation_env):
 
 
 def test_deleting_a_remote_instance_admin_says_so(app, user_moderation_env):
-    """`user.is_instance_admin()` is read AFTER `delete_dependencies()`, and
-    that is the only reason this warning can still fire: it is a column on the
-    user row, not a role. The sibling warning about role permissions cannot
-    fire, which is recorded as D1038 rather than covered."""
+    """`is_instance_admin` is patched because only the warning is under test."""
     client, founder, viewer, target = user_moderation_env
     grant_permission(viewer, 'manage users')
     remote = a_remote_user()
@@ -876,11 +793,6 @@ def test_deleting_an_unknown_profile_is_a_404(app, user_moderation_env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1036 -- deleting your own account
-# --------------------------------------------------------------------------
-
-
 def test_deleting_your_own_account(app, user_moderation_env):
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
@@ -899,10 +811,9 @@ def test_deleting_your_own_account(app, user_moderation_env):
 
 
 def test_deleting_your_own_account_logs_you_out(app, user_moderation_env):
-    """`logout_user()` is what stops the session outliving the account -- the
-    row is banned, not removed, so a surviving session would still be able to
-    read as them. Asserted by asking for a page that requires a login, rather
-    than by reading the session cookie."""
+    """The account is banned and not removed at once, so a surviving session could still read as them. A page that needs
+    a login shows whether it did.
+    """
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
 
@@ -917,10 +828,7 @@ def test_deleting_your_own_account_logs_you_out(app, user_moderation_env):
 
 
 def test_the_first_account_cannot_delete_itself(app, user_moderation_env):
-    """D1036. This guard sat on the GET branch ONLY, so the refusal it states
-    was advice rather than a rule -- user 1 could delete their own account by
-    POSTing the form directly. Measured: `PROBE u4 founder banned? True email:
-    deleted_1@deleted.com`."""
+    """Refused on the POST and not only on the form, which a direct POST never sees."""
     client, founder, viewer, target = user_moderation_env
     admin = as_user(app, founder)
     token = csrf(app, admin)
@@ -956,16 +864,12 @@ def test_the_deletion_form_is_shown_to_everyone_else(app, user_moderation_env):
         response = client.get('/delete_account')
 
     assert response.status_code == 200
-    # `current_user` is a LocalProxy, and reading `.id` off the one the mock
-    # captured AFTER the request has ended answers None rather than raising.
-    # Assert on the template instead.
+    # The template, not the user: `current_user` is a LocalProxy, and after the request the captured one answers None.
     assert render.call_args.args[0] == 'user/delete_account.html'
 
 
 def test_the_deletion_task_unsubscribes_and_federates(app, user_moderation_env):
-    """`send_deletion_requests` leaves every community and sends a Delete to
-    every instance that is neither dormant nor gone -- and never to instance
-    1, which is this one."""
+    """A Delete goes to every instance that is neither dormant nor gone."""
     from app.user.routes import send_deletion_requests
 
     client, founder, viewer, target = user_moderation_env
@@ -992,8 +896,7 @@ def test_the_deletion_task_unsubscribes_and_federates(app, user_moderation_env):
 
 
 def test_the_deletion_task_survives_a_missing_user(app, user_moderation_env):
-    """`if user:` -- the task is queued and the row may be gone by the time it
-    runs."""
+    """The row may be gone by the time the queued task runs."""
     from app.user.routes import send_deletion_requests
 
     client, founder, viewer, target = user_moderation_env
@@ -1005,11 +908,7 @@ def test_the_deletion_task_survives_a_missing_user(app, user_moderation_env):
 
 
 def test_deleting_an_account_with_role_permissions_says_so(app, user_moderation_env):
-    """D1038. This warning was dead code: `is_admin()` and `is_staff()` both
-    walk `self.roles`, and they were read AFTER `delete_dependencies()`, which
-    executes `DELETE FROM "user_role" WHERE user_id = ...`. So the only
-    account that could ever trigger it was user 1, whom the route refuses to
-    delete two lines above. The flags are now read first."""
+    """The deletion removes the account's roles, so the route must read them first."""
     client, founder, viewer, target = user_moderation_env
     grant_permission(viewer, 'manage users')
     grant_permission(target, 'change instance settings')   # a role holder; not an Admin, whom only an Admin deletes
@@ -1025,8 +924,7 @@ def test_deleting_an_account_with_role_permissions_says_so(app, user_moderation_
 
 
 def test_deleting_an_ordinary_account_says_nothing_extra(app, user_moderation_env):
-    """The control: the two warnings must not fire for an account that held
-    neither role permissions nor an instance-admin flag."""
+    """Neither warning for an account with no role and no instance-admin flag."""
     client, founder, viewer, target = user_moderation_env
     grant_permission(viewer, 'manage users')
     db.session.commit()
@@ -1041,11 +939,6 @@ def test_deleting_an_ordinary_account_says_nothing_extra(app, user_moderation_en
     assert 'instance admin' not in messages
 
 
-# --------------------------------------------------------------------------
-# The remaining arms: remote handles, debug mode, and the two unblock routes
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('path, extra, blocked_before, blocked_after', [
     ('ban', {'reason': 'spam', 'submit': 'Ban'}, False, False),
     ('block', {}, False, True),
@@ -1053,9 +946,7 @@ def test_deleting_an_ordinary_account_says_nothing_extra(app, user_moderation_en
 ])
 def test_a_remote_handle_resolves_for_every_action(app, user_moderation_env, path, extra,
                                                    blocked_before, blocked_after):
-    """Each of these routes has two lookup arms -- `'@' in actor` and the
-    local URL -- and the handle arm is a separate line in each function. The
-    handle resolves to the remote account, and the action reaches it."""
+    """A handle, name@host, is looked up in a branch of its own; the action must reach that remote account."""
     client, founder, viewer, target = user_moderation_env
     moderator_of_users(viewer)
     remote = a_remote_user()
@@ -1091,8 +982,7 @@ def test_unbanning_a_remote_account_by_handle(app, user_moderation_env):
 
 
 def test_blocking_an_instance_from_its_own_page_goes_home(app, user_moderation_env):
-    """The first arm of the htmx branch: the reader is ON the blocked
-    instance's page, named by `user.ap_domain`."""
+    """The reader is on a page of the blocked instance itself."""
     client, founder, viewer, target = user_moderation_env
     a_remote_user()
     token = csrf(app, client)
@@ -1107,8 +997,6 @@ def test_blocking_an_instance_from_its_own_page_goes_home(app, user_moderation_e
 
 
 def test_deleting_your_own_account_runs_the_task_inline_in_debug(app, user_moderation_env):
-    """`if current_app.debug:` -- a developer gets the federation attempt in
-    the request rather than on a worker."""
     client, founder, viewer, target = user_moderation_env
     token = csrf(app, client)
     app.debug = True
@@ -1193,6 +1081,7 @@ def test_unblocking_a_community_from_htmx(app, user_moderation_env, current_url,
 
 
 def a_flair(community, name='Question'):
+    """A flair of `community`."""
     from app.models import CommunityFlair
 
     flair = CommunityFlair(community_id=community.id, flair=name,
@@ -1278,9 +1167,7 @@ def test_unblocking_flair_from_htmx(app, user_moderation_env, current_url, expec
 
 
 def test_blocking_an_instance_from_another_profile_goes_home(app, user_moderation_env):
-    """The middle arm: the reader is on SOME profile page -- not one on the
-    instance being blocked -- and that page may be about to lose its author,
-    so they go home rather than stay."""
+    """Any profile page sends the reader home: its author may be about to be hidden."""
     client, founder, viewer, target = user_moderation_env
     a_remote_user()
     token = csrf(app, client)
@@ -1295,11 +1182,7 @@ def test_blocking_an_instance_from_another_profile_goes_home(app, user_moderatio
 
 
 def test_a_banned_remote_account_cannot_be_reported(app, user_moderation_env):
-    """`if user and not user.banned:` is reachable only for a REMOTE account.
-    `find_local_user` filters `banned=False`, so a banned local profile is a
-    404 before this line; `find_remote_actor` does not filter at all for a
-    user URL (`app/activitypub/actor.py:91`), so a banned remote account is
-    found and this guard is what stops the report."""
+    """Unlike a local one, a banned remote account may be found by the lookup, so the route's own check matters here."""
     client, founder, viewer, target = user_moderation_env
     remote = a_remote_user()
     remote.banned = True
@@ -1315,9 +1198,7 @@ def test_a_banned_remote_account_cannot_be_reported(app, user_moderation_env):
 
 
 def test_unblocking_does_not_touch_somebody_elses_block(app, user_moderation_env):
-    """The unblock query is keyed on `blocker_id` as well as `blocked_id`.
-    Without the first half it would delete whichever block of that person it
-    found -- somebody else's."""
+    """The query must name the blocker as well as the person blocked."""
     client, founder, viewer, target = user_moderation_env
     db.session.add(UserBlock(blocker_id=founder.id, blocked_id=target.id))
     db.session.commit()
@@ -1330,10 +1211,9 @@ def test_unblocking_does_not_touch_somebody_elses_block(app, user_moderation_env
 
 
 def test_the_deletion_task_never_federates_to_this_instance(app, user_moderation_env):
-    """`instance.id != 1` -- instance 1 is this one, and its own row can carry
-    an inbox. Without the check the server would POST a Delete about its own
-    user to itself. The row has to GIVE instance 1 an inbox, because a row
-    that leaves it None is passed by `instance.inbox` regardless."""
+    """Instance 1 is this one, and its row may have an inbox. It is given one here, because without an inbox it would be
+    skipped anyway.
+    """
     from app.user.routes import send_deletion_requests
 
     client, founder, viewer, target = user_moderation_env

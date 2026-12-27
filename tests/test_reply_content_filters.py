@@ -1,12 +1,9 @@
-"""R168, fixed (owner ruling): a user's reply keyword filters are applied.
+"""A user's reply keyword filters (`Filter.filter_replies`).
 
-`Filter.filter_replies` was a setting the filter form offered and nothing read.
-Reader views of `post/_post_reply_teaser.html` now ask one Jinja global,
-`reply_filter_keyword`, and render a matching reply as a collapsed
-'Filtered: <keyword>' stub -- for 'hide completely' filters too -- while its
-replies stay visible below it. The admin content page and the moderation queue
-pass `no_content_filter` and show everything. The comment API gains a
-`filtered` flag with the post API's meaning: a 'hide completely' filter matched.
+The reader's views of `post/_post_reply_teaser.html` ask one Jinja global, `reply_filter_keyword`, and render a matching
+reply as a collapsed 'Filtered: <keyword>' stub, for 'hide completely' filters too, while its replies stay visible below
+it. The admin content page and the moderation queue pass `no_content_filter` and show everything. The comment API's
+`filtered` flag means what the post API's does: a 'hide completely' filter matched.
 """
 from unittest.mock import patch
 
@@ -24,6 +21,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def env(app, db_session):
+    """A public instance with a post, a reply the word 'politics' matches, and a child reply under it that nothing
+    matches. `founder` is user 1, so an admin."""
     from types import SimpleNamespace
 
     site = db.session.get(Site, 1)
@@ -85,6 +84,8 @@ def _page(app, user, url):
 
 
 class TestTheGlobal:
+    """reply_filter_keyword itself."""
+
     def test_it_names_the_matched_keyword(self, app, env):
         _filter(env.reader, 'cats\nPolitics')
 
@@ -108,6 +109,8 @@ class TestTheGlobal:
 
 
 class TestThePostPage:
+    """The stub a reader sees, and the replies below it."""
+
     @pytest.mark.parametrize('hide_completely', [False, True])
     def test_a_filtered_reply_is_a_collapsed_stub_and_its_replies_stay(self, app, env, hide_completely):
         _filter(env.reader, 'politics', hide_completely=hide_completely)
@@ -126,6 +129,8 @@ class TestThePostPage:
 
 
 class TestTheViewsThatStayUnfiltered:
+    """A moderator's or admin's own filters must not hide what they are there to judge."""
+
     def test_the_moderation_queue(self, app, env):
         _filter(env.mod, 'politics')
 
@@ -144,8 +149,7 @@ class TestTheViewsThatStayUnfiltered:
 
 
 class TestTheCommentApi:
-    """The post API's `filtered` is True when a 'hide completely' filter matched;
-    the comment view now carries the same flag."""
+    """`filtered` is True only when a 'hide completely' filter matched."""
 
     @pytest.fixture(autouse=True)
     def api_enabled(self, monkeypatch):

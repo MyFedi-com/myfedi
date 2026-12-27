@@ -1,21 +1,8 @@
-"""Deleting, purging, moving, reporting and blocking, from the post routes.
+"""Admitting a mistake, deleting, restoring, purging, moving and reporting a post, and blocking from a post or a
+comment (app/post/routes.py).
 
-Sub-project 82, slice D. Seven defects, all measured:
-
-* `post_mea_culpa` had **no authorization at all** -- any logged-in account
-  could mark anybody's post as a mistake and turn its comments off (D1097);
-* `move_post` consulted only the SOURCE community, so a moderator of any
-  community could move a post into a PRIVATE one they do not belong to
-  (D1102);
-* `post_delete` had no `else`, so an unauthorized caller was a 500 (D1098);
-* `post_block_domain` on a post with no domain was a not-null violation
-  (D1099);
-* `HX-Current-Url` was read straight into `in` tests at six more sites
-  (D1100);
-* `post_block_instance` contradicted the refusal it had just triggered, and
-  fell over on a post with no instance (D1101);
-* `post_reply_purge` and `post_reply_block_user` carry two ids and related
-  them nowhere -- D1077's tenth and eleventh sites (D1103).
+A route that takes a post id and a comment id must check that they belong together, because it checks permission on
+one and acts on the other. The htmx answers depend on HX-Current-Url, a header that a request can lack.
 """
 from unittest.mock import patch
 
@@ -35,14 +22,16 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance of that domain, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Facts 355, 515."""
+    """A CSRF token for this client, its raw value stored in the client's session. login_required checks a POST's
+    token even with WTF_CSRF_ENABLED off, and answers 400 without one.
+    """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -55,6 +44,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -64,12 +54,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public site with one post in one community: (signed-out client, community, post, moderator, author,
+    outsider).
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check, so nobody the tests act as may be it
     mod = make_user(local, 'mod', local=True, with_keys=True)
     mod.verified = True
     author = make_user(local, 'author', local=True, with_keys=True)
@@ -89,7 +82,7 @@ def env(app, db_session):
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """Fact 501."""
+    """A comment with rendered HTML and any other column set."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -99,6 +92,7 @@ def a_reply(post, user, body='a reply', **columns):
 
 
 def elsewhere(app, name='elsewhere', private=False):
+    """Another community, optionally private, with one member and one post by that member."""
     community = make_community(name)
     community.private = private
     db.session.commit()
@@ -114,13 +108,7 @@ def elsewhere(app, name='elsewhere', private=False):
     return community, post, author
 
 
-# --------------------------------------------------------------------------
-# D1097 -- "I changed my mind"
-# --------------------------------------------------------------------------
-
-
 def test_an_author_can_admit_a_mistake(app, env):
-    """The feature: the post is marked, and its comments close."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -136,10 +124,7 @@ def test_an_author_can_admit_a_mistake(app, env):
 
 
 def test_nobody_else_can_admit_a_mistake_on_your_behalf(app, env):
-    """D1097. There was no authorization here at all, so any logged-in account
-    could mark anybody's post as a mistake and **turn its comments off**.
-    Measured: `PROBE al1 stranger mea_culpa: 302 | mea_culpa now=True
-    comments_enabled=False`."""
+    """It would also turn the post's comments off."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -155,8 +140,7 @@ def test_nobody_else_can_admit_a_mistake_on_your_behalf(app, env):
 
 
 def test_not_even_a_moderator_can(app, env):
-    """A moderator removes a post; they do not put words in its author's
-    mouth."""
+    """A moderator may remove a post, but not put words in its author's mouth."""
     anon, community, post, mod, author, outsider = env
 
     assert as_user(app, mod).get(
@@ -183,11 +167,6 @@ def test_an_unknown_post_has_no_mea_culpa(app, env):
         '/post/999999/mea_culpa').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1098 -- deleting, restoring, purging
-# --------------------------------------------------------------------------
-
-
 def test_an_author_deletes_their_own_post(app, env):
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
@@ -202,8 +181,7 @@ def test_an_author_deletes_their_own_post(app, env):
 
 
 def test_a_moderator_removes_a_post_with_a_reason(app, env):
-    """Somebody else's post goes through `mod_remove_post`, which records the
-    reason in the mod log."""
+    """Somebody else's post goes through `mod_remove_post`, which records the reason in the moderation log."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, mod)
     token = csrf(app, client)
@@ -217,10 +195,6 @@ def test_a_moderator_removes_a_post_with_a_reason(app, env):
 
 
 def test_a_stranger_cannot_delete_a_post(app, env):
-    """D1098. There was no `else`, so this fell off the end of the view and
-    returned None: `TypeError: The view function for 'post.post_delete' did
-    not return a valid response` -- a 500 in the logs in place of the refusal
-    that was meant."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -254,9 +228,6 @@ def test_the_delete_page_asks_first(app, env):
 
 
 def test_deleting_from_a_listing_goes_back_to_it(app, env):
-    """The referrer is user-supplied, so it is origin-checked like every other
-    redirect target -- and a referrer pointing at the post itself is dropped,
-    because the post is what was just deleted."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -285,8 +256,7 @@ def test_deleting_from_the_post_page_goes_to_the_community(app, env):
 
 
 def test_a_foreign_referrer_is_dropped(app, env):
-    """Fact: `safe_redirect_target` is what stops a delete link carrying an
-    off-site destination."""
+    """The referrer comes from the user, so it must not lead off the site."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -317,8 +287,7 @@ def test_an_author_restores_their_own_post(app, env):
 
 
 def test_a_moderator_restoring_uses_the_moderation_path(app, env):
-    """A post a moderator removed comes back through `mod_restore_post`, which
-    records it; the author's own withdrawal does not."""
+    """`mod_restore_post` records it in the moderation log."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = mod.id
@@ -350,10 +319,6 @@ def test_a_stranger_cannot_restore_a_post(app, env):
 
 
 def test_an_author_may_not_undo_a_moderators_removal(app, env):
-    """D421, fixed. The author passed the route's gate, was routed to
-    `mod_restore_post` because a moderator did the removing, and that function's
-    own gate raised -- an unhandled 500 on an ordinary click. The author now
-    gets a 403 and the post stays removed (owner ruling 2026-09-30)."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = mod.id
@@ -369,9 +334,7 @@ def test_an_author_may_not_undo_a_moderators_removal(app, env):
 
 
 def test_a_holder_of_remove_and_restore_content_may_remove_a_post(app, env):
-    """D421, fixed. The route admitted the permission and `mod_remove_post`
-    did not, so the removal was a 500. Both now ask `can_mod_post`, and the
-    permission removes a post as an admin would (owner ruling 2026-09-30)."""
+    """The route and `mod_remove_post` must agree on who may: both ask `can_mod_post`."""
     anon, community, post, mod, author, outsider = env
     grant_permission(outsider, 'remove and restore content')
     client = as_user(app, outsider)
@@ -387,8 +350,7 @@ def test_a_holder_of_remove_and_restore_content_may_remove_a_post(app, env):
 
 
 def test_purging_a_deleted_post(app, env):
-    """Purge is the deletion that cannot be undone: the row and its
-    dependencies go."""
+    """Purging cannot be undone: the row is gone."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = mod.id
@@ -432,8 +394,7 @@ def test_a_stranger_cannot_purge_a_post(app, env):
 
 
 def test_whoever_deleted_it_may_purge_it(app, env):
-    """`post.deleted_by == current_user.id` -- an author who withdrew their
-    own post can finish the job without a moderator."""
+    """An author who withdrew their own post needs no moderator to finish the job."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = author.id
@@ -445,11 +406,6 @@ def test_whoever_deleted_it_may_purge_it(app, env):
     client.post(f'/post/{post_id}/purge', data={'csrf_token': token})
 
     assert db.session.get(Post, post_id) is None
-
-
-# --------------------------------------------------------------------------
-# D1103 -- purging and blocking from a comment
-# --------------------------------------------------------------------------
 
 
 def test_purging_a_deleted_reply(app, env):
@@ -467,9 +423,7 @@ def test_purging_a_deleted_reply(app, env):
 
 
 def test_a_reply_from_another_post_cannot_be_purged(app, env):
-    """D1077's tenth site. Purging is the one deletion that cannot be undone,
-    and the permission is tested against `post.community` while the row
-    deleted is `post_reply`."""
+    """The permission check reads the post's community, and the row deleted is the comment's."""
     anon, community, post, mod, author, outsider = env
     other, other_post, other_author = elsewhere(app)
     their_reply = a_reply(other_post, other_author, deleted=True,
@@ -498,8 +452,7 @@ def test_a_live_reply_cannot_be_purged(app, env):
 
 
 def test_a_reply_that_has_answers_cannot_be_purged(app, env):
-    """Purging a comment with replies under it would orphan them, so it is
-    refused with a message rather than done."""
+    """Purging it would orphan the replies under it."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author, deleted=True, deleted_by=mod.id)
     a_reply(post, author, body='an answer', parent_id=parent.id)
@@ -561,9 +514,6 @@ def test_blocking_twice_makes_one_row(app, env):
 
 
 def test_the_comment_block_refuses_a_foreign_comment(app, env):
-    """D1077's eleventh site: the redirect compares `post_reply.author` with
-    `post.author`, so a mismatched pair sent the reader somewhere unrelated to
-    either."""
     anon, community, post, mod, author, outsider = env
     other, other_post, other_author = elsewhere(app)
     their_reply = a_reply(other_post, other_author)
@@ -606,8 +556,7 @@ def test_the_comment_block_sends_htmx_somewhere_sensible(app, env,
 
 
 def test_blocking_the_posts_own_author_from_a_comment(app, env):
-    """When the comment's author IS the post's author there is no post left
-    worth returning to, so the reader goes to the community."""
+    """The post is hidden too then, so the reader goes to the community."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author)
     client = as_user(app, outsider)
@@ -623,7 +572,6 @@ def test_blocking_the_posts_own_author_from_a_comment(app, env):
 
 
 def test_the_comment_block_survives_a_missing_hx_current_url(app, env):
-    """D1100."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, mod)
     client = as_user(app, author)
@@ -659,8 +607,6 @@ def test_blocking_a_comments_instance(app, env):
 
 
 def test_a_comment_on_this_instance_cannot_be_instance_blocked(app, env):
-    """D1101's twin: `block_remote_instance` refuses instance 1 with its own
-    flash, and the line after it said the opposite."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, mod)
     client = as_user(app, author)
@@ -696,9 +642,7 @@ def test_a_comment_with_no_instance_cannot_be_instance_blocked(app, env):
 ])
 def test_the_comment_instance_block_sends_htmx_somewhere_sensible(
         app, env, current_url, expected):
-    """Once an instance is blocked there is nothing of it left to look at, so
-    a page belonging to it is left behind. A LOCAL post carrying one blocked
-    comment is still worth reading, so that one stays put."""
+    """A page of the blocked instance is left behind. A local post with one blocked comment is still worth reading."""
     anon, community, post, mod, author, outsider = env
     remote = make_instance('remote.example', software='lemmy')
     db.session.commit()
@@ -720,9 +664,6 @@ def test_the_comment_instance_block_sends_htmx_somewhere_sensible(
 
 
 def test_a_post_on_the_blocked_instance_is_left_behind_too(app, env):
-    """When the post itself came from the instance just blocked, staying on
-    it would show a page of content the reader has just said they do not want.
-    """
     anon, community, post, mod, author, outsider = env
     remote = make_instance('remote.example', software='lemmy')
     db.session.commit()
@@ -764,11 +705,6 @@ def test_the_comment_instance_block_survives_a_missing_header(app, env):
     assert InstanceBlock.query.filter_by(user_id=author.id, instance_id=remote.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# D1099, D1100, D1101 -- blocking from a post
-# --------------------------------------------------------------------------
-
-
 def test_blocking_a_posts_author(app, env):
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
@@ -807,8 +743,6 @@ def test_the_post_block_sends_htmx_somewhere_sensible(app, env, current_url,
 
 
 def test_the_post_block_survives_a_missing_hx_current_url(app, env):
-    """D1100. Measured across six sites: `TypeError: argument of type
-    'NoneType' is not iterable`."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -840,10 +774,7 @@ def test_blocking_a_posts_domain(app, env):
 
 
 def test_a_post_with_no_domain_cannot_have_one_blocked(app, env):
-    """D1099. Only a link post has a domain; for anything else `domain_id` is
-    None and the INSERT was `psycopg2.errors.NotNullViolation: null value in
-    column "domain_id" of relation "domain_block" violates not-null
-    constraint`."""
+    """Only a link post has a domain."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -957,9 +888,6 @@ def test_blocking_a_posts_instance(app, env):
 
 
 def test_this_instance_cannot_be_blocked(app, env):
-    """D1101. `block_remote_instance` refuses instance 1 with its own flash,
-    and the line after it flashed "Content from test.piefed.local will be
-    hidden." -- two messages contradicting each other, one of them false."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -1025,11 +953,6 @@ def test_the_instance_block_survives_a_missing_hx_current_url(app, env):
     assert InstanceBlock.query.filter_by(user_id=outsider.id, instance_id=remote.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# D1102 -- moving a post
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_moves_a_post(app, env):
     anon, community, post, mod, author, outsider = env
     destination = make_community('destination')
@@ -1050,11 +973,7 @@ def test_a_moderator_moves_a_post(app, env):
 
 
 def test_a_post_cannot_be_moved_into_a_private_community(app, env):
-    """D1102. `move_post` consulted only the SOURCE community's moderators, so
-    a moderator of any community could move a post into a PRIVATE one they do
-    not belong to -- content injected past its membership. Measured: `PROBE
-    am1 mod moves into a private community: 302 | post now in theirs
-    (private=True)`."""
+    """Moderating the source community gives no right to post in the destination."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = elsewhere(app, 'secret', private=True)
     client = as_user(app, mod)
@@ -1073,9 +992,6 @@ def test_a_post_cannot_be_moved_into_a_private_community(app, env):
 
 
 def test_a_post_cannot_be_moved_into_a_banned_community(app, env):
-    """`can_create_post` is the destination's own test, so everything it
-    refuses -- a banned community, one restricted to its moderators -- is
-    refused here too."""
     anon, community, post, mod, author, outsider = env
     destination = make_community('destination')
     destination.banned = True
@@ -1095,9 +1011,6 @@ def test_a_post_cannot_be_moved_into_a_banned_community(app, env):
 
 def test_a_post_cannot_be_moved_into_a_community_you_are_banned_from(app,
                                                                      env):
-    """Being banned from the destination is the same refusal as its being
-    private: the actor has no standing there, whatever they moderate
-    elsewhere."""
     anon, community, post, mod, author, outsider = env
     from tests.factories import make_community_ban
     destination = make_community('destination')
@@ -1156,11 +1069,6 @@ def test_an_unknown_post_cannot_be_moved(app, env):
     anon, community, post, mod, author, outsider = env
 
     assert as_user(app, mod).get('/post/999999/move').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# Reporting a post
-# --------------------------------------------------------------------------
 
 
 def test_reporting_a_post(app, env):

@@ -1,10 +1,7 @@
-"""tests/fuzz/smoke.py's own logic, without starting libFuzzer.
+"""tests/fuzz/smoke.py's own logic, with subprocess.run stood in for, so no campaign starts and atheris is not imported.
 
-The smoke campaign is a gate: it is only worth running if a finding makes it
-exit non-zero. These tests stand in for subprocess.run and check that it does --
-for a crash artifact, a timeout artifact, a non-zero exit and a hung campaign --
-and that a clean run, or a stale artifact from an earlier run, does not.
-Nothing here imports atheris or spawns a campaign.
+The smoke campaign is a gate, so a finding must make it exit non-zero: a crash or timeout artifact, a non-zero exit or a
+hung campaign. A clean run, or an artifact left by an earlier run, must not.
 """
 
 import subprocess
@@ -42,8 +39,7 @@ def test_the_campaign_command_routes_artifacts_out_of_the_committed_corpus():
 
 
 def test_the_smoke_artifact_prefix_overrides_the_campaign_default():
-    """The prefix only keeps findings out of tests/fuzz/corpus/ if run_campaign
-    does not also pass its own; campaign_argv drops a default the caller set."""
+    """The prefix keeps findings out of tests/fuzz/corpus/ only if run_campaign does not add its own as well."""
     from tests.fuzz import campaign
     command = smoke.campaign_command('allowlist_html', 7)
     argv = campaign.campaign_argv('prog', REGISTRY['allowlist_html'], command[4:])
@@ -52,9 +48,9 @@ def test_the_smoke_artifact_prefix_overrides_the_campaign_default():
 
 
 class FakeRun:
-    """Stands in for subprocess.run: writes `log` to the campaign's stdout, drops
-    `artifacts` into the smoke artifact directory, returns `returncode` -- or
-    raises TimeoutExpired when `hang` is set."""
+    """Stands in for subprocess.run: writes `log` to the campaign's stdout, drops `artifacts` into the smoke artifact
+    directory, and returns `returncode`, or raises TimeoutExpired when `hang` is set.
+    """
 
     def __init__(self, returncode=0, artifacts=(), log='', hang=False):
         self.returncode, self.artifacts, self.log, self.hang = returncode, artifacts, log, hang

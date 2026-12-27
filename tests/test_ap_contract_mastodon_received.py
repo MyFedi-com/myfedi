@@ -1,14 +1,9 @@
-"""Federation interop contracts §6.2 (docs/superpowers/specs/2026-12-11-federation-interop-contracts-design.md): what
-a Mastodon server sends us.
+"""What a Mastodon server sends us: Mastodon 5.0.1's activities, recorded by interop/capture_peer_activities.py,
+go through our inbox in the order it sent them (tests/ap_recorded_replay.py).
 
-Mastodon 5.0.1's activities, recorded in the interop harness (interop/capture_peer_activities.py), go through our
-inbox in the order it sent them (tests/ap_recorded_replay.py): `bob` follows alice and the microblogs community,
-replies to alice's post and edits and deletes the reply, likes and boosts it and takes both back, mentions alice and
-writes to her directly, posts a public status and a poll (alice follows him), edits his profile, removes alice from
-his followers, reports alice's post, blocks and unblocks her, and deletes a status.
-
-Each step must log the outcomes `OUTCOMES` gives and have its effect. Bob is a month old here: in the harness he was
-new, and our anti-spam limits refused his direct message and his fourth post of the day.
+`bob` follows, replies, likes, boosts, mentions, messages, posts, reports and blocks alice, a local member.
+Each step must log what `OUTCOMES` gives and have its effect (`EFFECTS`). Bob is made a month old, because
+our anti-spam limits refuse some of what a new account sends.
 """
 import pytest
 import respx
@@ -29,6 +24,7 @@ STATUSES = f'{BOB}/statuses'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch, redis_double):
+    """alice, bob and alice's posts as the recording needs them, with bob's server answering our fetches."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     stub_lock(monkeypatch, redis_double)
     seed_actors()
@@ -40,9 +36,9 @@ def world(app, db_session, monkeypatch, redis_double):
     actors = {document['id']: remote_actor(instance, document) for document in RECORDING['actors']
               if document['type'] == 'Person'}
     bob = actors[BOB]
-    # alice follows bob (his statuses reach her): the harness's PieFed did before he posted, then he removed her
+    # alice follows bob, as in the harness, until he removes her
     db.session.add(UserFollower(local_user_id=alice.id, remote_user_id=bob.id, is_inward=False, is_accepted=True))
-    db.session.add(UserFollowRequest(user_id=alice.id, follow_id=bob.id))   # kept after his Accept, as PieFed keeps it
+    db.session.add(UserFollowRequest(user_id=alice.id, follow_id=bob.id))  # kept after his Accept, as PieFed does
     db.session.commit()
     server = PeerServer(embedded_objects(RECORDING))
     with respx.mock(assert_all_called=False) as router:

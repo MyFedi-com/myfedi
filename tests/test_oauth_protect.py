@@ -1,6 +1,6 @@
-"""An API route takes an OAuth token only for what its scopes allow, and only while its person can sign in; on a
-private instance the login gate lets a person's token through, not an app's own (plan W0.2 step 6; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5)."""
+"""An API route takes an OAuth token only for what its scopes allow, and only while its person can sign in. On a private
+instance a person's token gets in and an app's own does not.
+"""
 from datetime import timedelta
 
 import pytest
@@ -15,12 +15,14 @@ from tests.factories import make_user
 
 @pytest.fixture
 def world(app, api_baseline):
+    """An app with three scopes and a local person."""
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow', None)
     user = make_user(None, 'oauthprotect', local=True)
     return {'app': registered, 'user': user, 'flask': app}
 
 
 def _call(world, view, token, scheme='Bearer '):
+    """Call a protected view as a request with this token would; (body, status)."""
     headers = {'Authorization': f'{scheme}{token}'} if token is not None else {}
     with world['flask'].test_request_context('/api/v1/test', headers=headers):
         world['flask'].preprocess_request()   # the before_request hooks: the site and the storefront
@@ -29,22 +31,26 @@ def _call(world, view, token, scheme='Bearer '):
 
 
 def _person_token(world, scope='read write'):
+    """An access token of the person's for this scope."""
     access, _refresh = tokens.issue_token(world['app'], world['user'], scope)
     return access
 
 
 @require_oauth('read:statuses')
 def _reader():
+    """A view that needs a person and a read scope."""
     return {'user': g.oauth_user.id, 'token': g.oauth_token.id}
 
 
 @require_oauth('write:statuses')
 def _writer():
+    """A view that needs a person and a write scope."""
     return {'user': g.oauth_user.id}
 
 
 @require_oauth('read', user_required=False)
 def _app_reader():
+    """A view that an app may call without a person."""
     return {'user': g.oauth_user.id if g.oauth_user else None}
 
 
@@ -139,6 +145,7 @@ def test_use_is_recorded_at_most_once_an_hour(world):
 
 
 def _private_world(app):
+    """An app and a member, for the tests on a private instance."""
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read', None)
     user = make_user(None, 'oauthmember', local=True)
     return registered, user

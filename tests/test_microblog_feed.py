@@ -1,7 +1,8 @@
-"""The microblog feed setting's rules (app.microblog_feed, spec 2026-11-21-microblog-feed-setting) and its migration.
-What each surface does with them is tested beside that surface: the outbox (test_ap_interop_person_outbox.py), the
-Mastodon client API (test_mastodon_timelines.py), the pushes (test_shared_tasks_send_post.py,
-test_shared_tasks_send_reply.py, test_send_peertube_video.py) and the settings page (test_user_settings.py)."""
+"""The microblog feed setting's rules (app.microblog_feed) and its migration. What each surface does with them is tested
+beside that surface: the outbox (test_ap_interop_person_outbox.py), the Mastodon client API
+(test_mastodon_timelines.py), the pushes (test_shared_tasks_send_post.py, test_shared_tasks_send_reply.py,
+test_send_peertube_video.py) and the settings page (test_user_settings.py).
+"""
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,21 +59,21 @@ def test_the_revision_chain():
 
 
 def test_the_column_is_required_and_defaults_to_microblog_posts_only(app, db_session):
-    """Rows from before the column existed read 'microblog': the server default fills them."""
+    """The server default fills the rows from before the column existed."""
     with db.engine.connect() as connection:
         column = next(found for found in inspect(connection).get_columns('user') if found['name'] == 'microblog_feed')
     assert column['nullable'] is False
     assert "'microblog'" in str(column['default'])
 
 
-@pytest.mark.serial   # it alters the user table every worker reads (run_tests.sh runs these alone)
+@pytest.mark.serial   # it alters the user table, which every worker reads
 def test_the_migration_reverses_and_reapplies(app, db_session):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
     from sqlalchemy import text
 
     migration = _migration()
-    instance_id = make_instance('mfmig.example').id   # committed: the migration's own connection sees it
+    instance_id = make_instance('mfmig.example').id   # committed, so the migration's own connection sees it
 
     def columns(connection):
         return {found['name'] for found in inspect(connection).get_columns('user')}

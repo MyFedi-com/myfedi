@@ -1,12 +1,5 @@
-"""Who a feed change is announced to: `remote_subscriber_inboxes` in `app/shared/feed.py`.
-
-D1369. This loop was inside `announce_feed_delete_to_subscribers`, which ran as a
-celery task after `delete_feed` had deleted the feed and its `FeedMember` rows and
-committed -- so it found none of them. It is a function of its own now, called while
-the rows still exist, and its result is passed to the task.
-
-The rules are the ones the loop had, and each is asserted here because each was
-previously reachable only through a task that could not run in production.
+"""Who a feed's deletion is announced to: `remote_subscriber_inboxes` in app/shared/feed.py. `delete_feed` calls it
+while the feed's rows still exist and passes the result to the celery task that sends the activity.
 """
 import pytest
 from unittest.mock import patch
@@ -20,7 +13,7 @@ from tests.factories import (make_feed, make_feed_member, make_instance,
 
 @pytest.fixture
 def scene(app, db_session):
-    """A local public feed with an owner, and an instance remote members live on."""
+    """A public feed with an owner, and an instance remote members live on."""
     from types import SimpleNamespace
 
     instance = seed_community_owner('remote.example')
@@ -34,6 +27,7 @@ def scene(app, db_session):
 
 def a_remote_member(scene, name, domain='remote.example', inbox=None, online=True,
                     dormant=False, gone=False):
+    """Subscribe a new remote user on `domain` to the scene's feed, setting that instance's inbox and health."""
     instance = (scene.instance if domain == 'remote.example'
                 else make_instance(domain))
     instance.inbox = inbox if inbox is not None else f'https://{domain}/inbox'
@@ -47,11 +41,14 @@ def a_remote_member(scene, name, domain='remote.example', inbox=None, online=Tru
 
 
 def inboxes(scene, banned=False):
+    """The function's answer, with `instance_banned` fixed so a test need not create a ban."""
     with patch('app.shared.feed.instance_banned', return_value=banned):
         return remote_subscriber_inboxes(scene.feed)
 
 
 class TestWhoIsIncluded:
+    """Subscribers whose instance gets the announcement."""
+
     def test_a_remote_member(self, scene):
         a_remote_member(scene, 'remoteone')
 
@@ -68,7 +65,6 @@ class TestWhoIsIncluded:
                                           'https://remote.example/inbox']
 
     def test_two_members_on_the_same_instance_give_one_inbox(self, scene):
-        """One request per instance, not per subscriber."""
         a_remote_member(scene, 'first')
         a_remote_member(scene, 'second')
 
@@ -76,8 +72,10 @@ class TestWhoIsIncluded:
 
 
 class TestWhoIsSkipped:
+    """Subscribers left out: the owner, local members, and instances that cannot or should not be sent to."""
+
     def test_the_feeds_owner(self, scene):
-        """The owner is doing the deleting; they do not need telling."""
+        """The owner is the one deleting it."""
         make_feed_member(scene.owner, scene.feed)
         db.session.commit()
 
@@ -102,7 +100,6 @@ class TestWhoIsSkipped:
         assert inboxes(scene, banned=True) == []
 
     def test_a_dormant_instance(self, scene):
-        """`instance.online()` is False for a dormant instance, so it is not sent to."""
         a_remote_member(scene, 'dormantone', dormant=True)
 
         assert inboxes(scene) == []
@@ -113,13 +110,8 @@ class TestWhoIsSkipped:
         assert inboxes(scene) == []
 
     def test_a_member_whose_user_row_has_gone(self, scene, monkeypatch):
-        """`member_user is None`. `FeedMember.user_id` has a foreign key, so a
-        membership naming a user that does not exist cannot be committed -- the
-        absence is simulated at the session, the way round 145 does for `new_post`'s
-        author lookup (fact 653).
-
-        The first version of this test deleted the membership and re-added it, which
-        left the USER in place, so the guard never ran and its mutant survived.
+        """The foreign key on `FeedMember.user_id` stops a membership without a user from being committed, so the
+        missing row is simulated at `session.get`.
         """
         member = a_remote_member(scene, 'vanishing')
         real_get = db.session.get
@@ -135,6 +127,8 @@ class TestWhoIsSkipped:
 
 
 class TestOnlyThisFeed:
+    """The recipients are those of the feed being deleted."""
+
     def test_another_feeds_member_is_not_included(self, scene):
         other = make_feed(scene.instance, 'otherfeed')
         other.user_id = scene.owner.id

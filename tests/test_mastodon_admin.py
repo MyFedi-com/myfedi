@@ -1,6 +1,7 @@
-"""Mastodon's admin API (app.mastodon.admin; spec 2026-11-07-mastodon-client-api-design §8.4): each endpoint mapped onto
-the admin page that does the same, with that page's permission on the row acted on, reached only by a token holding
-Mastodon's admin scopes and no further than the role they map to (app.oauth_server.admin_scopes)."""
+"""Mastodon's admin API (app.mastodon.admin): each endpoint is mapped onto the admin page that does the same, with that
+page's permission on the row acted on. Only a token holding Mastodon's admin scopes reaches it, and no further than the
+role they map to (app.oauth_server.admin_scopes).
+"""
 from unittest.mock import patch
 
 import pytest
@@ -39,6 +40,9 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staff member holding the role the admin scopes map to, with an admin token; a plain person; and a member to act
+    on. `token(person, scope)` issues another token.
+    """
     staff = _role('Staff', *EVERYTHING)
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -70,8 +74,6 @@ def _post(world, path, body=None, token=None):
     return _call(world, 'post', path, token, json=body or {})
 
 
-# Who reaches it ------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('path', ['/api/v1/admin/accounts', '/api/v2/admin/accounts', '/api/v1/admin/reports',
                                   '/api/v1/admin/domain_blocks', '/api/v1/admin/domain_allows',
                                   '/api/v1/admin/ip_blocks'])
@@ -102,8 +104,6 @@ def test_a_read_token_does_not_write(world):
     assert _post(world, '/api/v1/admin/domain_blocks', {'domain': 'bad.example.test'}, read_only).status_code == 403
     assert BannedInstances.query.count() == 0
 
-
-# Accounts ------------------------------------------------------------------------------------------------------------
 
 def test_the_accounts_are_the_users_pages(world):
     response = _get(world, '/api/v1/admin/accounts')
@@ -247,7 +247,7 @@ def test_approving_and_rejecting_are_the_queues(world):
         approved = _post(world, f'/api/v1/admin/accounts/{applicant.id}/approve')
     assert approved.status_code == 200 and approved.get_json()['approved'] is True
     assert ModLog.query.filter_by(action='approve_registration').count() == 1
-    assert _post(world, f'/api/v1/admin/accounts/{applicant.id}/approve').status_code == 403   # not pending now
+    assert _post(world, f'/api/v1/admin/accounts/{applicant.id}/approve').status_code == 403
     gone = _post(world, f'/api/v1/admin/accounts/{rejected_id}/reject')
     assert gone.status_code == 200 and gone.get_json()['username'] == 'unwanted'
     db.session.expire_all()
@@ -280,8 +280,6 @@ def test_deleting_is_the_users_pages_delete_of_a_suspended_account(world):
         assert _call(world, 'delete', '/api/v1/admin/accounts/1').status_code in (403, 404)
         assert deleted.call_count == 1
 
-
-# Reports -------------------------------------------------------------------------------------------------------------
 
 def _report(world, status=REPORT_STATE_NEW, **kwargs):
     kwargs.setdefault('type', REPORT_TYPE_USER)
@@ -325,7 +323,7 @@ def test_resolving_is_the_queues_resolve(world):
     assert response.status_code == 200 and response.get_json()['action_taken'] is True
     db.session.expire_all()
     assert db.session.get(Report, report.id).status == REPORT_STATE_RESOLVED
-    assert _post(world, f'/api/v1/admin/reports/{report.id}/resolve').status_code == 404   # no longer open
+    assert _post(world, f'/api/v1/admin/reports/{report.id}/resolve').status_code == 404
 
 
 @pytest.mark.parametrize('change', ['reopen', 'assign_to_self', 'unassign'])
@@ -343,8 +341,6 @@ def test_reports_need_administer_all_users(world):
     assert _get(world, '/api/v1/admin/accounts').status_code == 403
     assert _get(world, f"/api/v1/admin/accounts/{world['member'].id}").status_code == 403
 
-
-# Domain blocks and allows ----------------------------------------------------------------------------------------------
 
 def test_a_domain_block_is_the_federation_pages(world):
     response = _post(world, '/api/v1/admin/domain_blocks', {'domain': 'Bad.Example.Test', 'public_comment': 'spam'})
@@ -412,8 +408,6 @@ def test_federation_lists_need_change_instance_settings(world):
     assert _call(world, 'delete', '/api/v1/admin/domain_blocks/1').status_code == 403
 
 
-# What PieFed keeps none of -------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('kind', ['ip_blocks', 'email_domain_blocks', 'canonical_email_blocks'])
 def test_blocks_need_manage_blocklists(world, kind):
     """The staff role here lacks 'manage blocklists' (tests/test_sign_up_blocks.py has the lists themselves)."""
@@ -421,10 +415,11 @@ def test_blocks_need_manage_blocklists(world, kind):
     assert _post(world, f'/api/v1/admin/{kind}', {'domain': 'x.example.test'}).status_code == 403
 
 
-# One storefront's admin sees only what the web's admin pages show them ---------------------------------------------
-
 @pytest.fixture
 def domains(world):
+    """Two domains, each with a person who has an open application and a report against them, and an admin whose role
+    holds on the first domain alone.
+    """
     x = SiteDomain(domain='x.scoped.example.test', scheme='https', federates=True)
     y = SiteDomain(domain='y.scoped.example.test', scheme='https', federates=True)
     db.session.add_all([x, y])
@@ -461,8 +456,6 @@ def test_a_domain_scoped_admin_sees_and_acts_on_their_domain_alone(world, domain
                  ).status_code == 404
     assert UserRegistration.query.filter_by(user_id=domains['y'].id).count() == 1
 
-
-# The rest of each refusal --------------------------------------------------------------------------------------------
 
 def test_an_action_reads_a_form_too(world):
     response = world['client'].post(f"/api/v1/admin/accounts/{world['member'].id}/action", data={'type': 'suspend'},
@@ -554,8 +547,6 @@ def test_a_block_is_changed_only_as_a_suspension(world):
     assert _post(world, '/api/v1/admin/domain_blocks', {'domain': 'other.example.test'}).status_code == 403
 
 
-# Personal data and searches by it follow the per-domain grant (security review 2026-11-30) --------------------------
-
 def _split(world, limited):
     """Two domains, a person homed on each, and a holder of every permission instance-wide but those `limited`, which
     their role reaches on x alone."""
@@ -593,8 +584,9 @@ def test_a_domain_scoped_admin_finds_nobody_by_another_domains_address(world):
 
 
 def test_a_report_shows_no_personal_data_of_an_account_outside_the_scope(world):
-    """The queue lists a report by the account it is about (x's); the one who filed it is y's, whose address and
-    e-mail the holder may not see."""
+    """The queue lists a report by the account it is about (x's). The one who filed it is y's, whose address and e-mail
+    the holder may not see.
+    """
     split = _split(world, ('view user details', 'administer all users'))
     db.session.add(Report(reasons='Spam', type=REPORT_TYPE_USER, reporter_id=split['y'].id,
                           suspect_user_id=split['x'].id, status=REPORT_STATE_NEW))
@@ -620,8 +612,9 @@ def test_an_instance_wide_admin_still_sees_everything(world):
 
 
 def test_a_hidden_reporter_is_not_named_but_the_report_is_listed(world):
-    """As the web's queue (reporter_link: the note alone) and alpha's report views (a neutral person): the report
-    stays, its reporter is nobody's."""
+    """As in the web's queue: the report stays and its reporter is nobody. Filtering by the hidden account's id must say
+    no more than filtering by an id nobody holds.
+    """
     closed = SiteDomain(domain='closed.masto.example.test', scheme='https', federates=False)
     db.session.add(closed)
     db.session.commit()
@@ -639,7 +632,6 @@ def test_a_hidden_reporter_is_not_named_but_the_report_is_listed(world):
     assert named['id'] == '0' and named['username'] == '' and named['email'] == '' and named['ip'] is None
     assert named['account']['id'] == '0' and 'mastohiddenreporter' not in str(entry)
     assert _get(world, f'/api/v1/admin/reports/{report.id}').get_json()['account']['id'] == '0'
-    # filtering by the hidden account's id says no more than filtering by an id nobody holds
     assert _get(world, f'/api/v1/admin/reports?account_id={reporter.id}').get_json() == \
         _get(world, '/api/v1/admin/reports?account_id=2147483000').get_json() == \
         _get(world, '/api/v1/admin/reports?account_id=nobody').get_json() == []
@@ -656,6 +648,7 @@ def test_a_report_about_no_account_is_not_shown(world):
 
 
 def test_filtering_reports_by_a_hidden_target_is_filtering_by_nobody(world):
+    """The check that hides such reports is switched off, so only the filter itself can answer nothing."""
     closed = SiteDomain(domain='closed.target.example.test', scheme='https', federates=False)
     db.session.add(closed)
     db.session.commit()
@@ -663,5 +656,5 @@ def test_filtering_reports_by_a_hidden_target_is_filtering_by_nobody(world):
     world['member'].site_domain_id = closed.id
     db.session.commit()
     with patch('app.shared.admin.without_hidden_reports', side_effect=lambda query: query):
-        _report(world)   # listed, were the report itself not hidden: the filter alone must say nothing
+        _report(world)   # would be listed, were the target not hidden
         assert _get(world, f"/api/v1/admin/reports?target_account_id={world['member'].id}").get_json() == []

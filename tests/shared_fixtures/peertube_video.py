@@ -24,6 +24,7 @@ from tests.peertube_video_fixtures import Sent, _remote
 
 @pytest.fixture
 def peertube_video_sent(monkeypatch):
+    """What the page and delete tasks deliver, recorded as a Sent, with nothing sent."""
     record = Sent()
 
     def fake(inbox, message, private_key, key_id, *args, **kwargs):
@@ -38,6 +39,9 @@ def peertube_video_sent(monkeypatch):
 
 @pytest.fixture
 def peertube_video_video_post(db_session, monkeypatch):
+    """A ready video in a channel whose followers are a PeerTube, a Mastodon and a Lemmy account. A PieFed fan follows
+    its author, and it mentions one more remote user.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True, with_keys=True)
     alice.microblog_feed = 'community'   # her followers are sent her community posts (app.microblog_feed)

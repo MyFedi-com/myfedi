@@ -7,9 +7,9 @@ from tests.conftest import TestConfig as SuiteConfig
 
 
 class TestConfig(SuiteConfig):
-    """The suite's config, with https URLs. It inherited production Config, whose
-    RATELIMIT_ENABLED defaults to True: create_app() copies that onto the shared limiter,
-    so every later test in the same process ran rate-limited (429s in a serial run)."""
+    """The suite's config, with https URLs. Never base it on production's Config: `create_app()` copies
+    RATELIMIT_ENABLED onto the shared limiter, which would rate-limit every later test in the process.
+    """
     HTTP_PROTOCOL = 'https'
 
 
@@ -271,8 +271,7 @@ def test_ap_id_fallback_for_emoji_titles(app):
 
 
 def test_building_this_modules_app_leaves_the_shared_limiter_off(app):
-    """create_app() copies RATELIMIT_ENABLED onto the one shared limiter; a config that turned it
-    on here left every later test in the process rate-limited."""
+    """`create_app()` copies RATELIMIT_ENABLED onto the one limiter that the whole process shares."""
     from app import limiter
 
     assert not limiter.enabled

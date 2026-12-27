@@ -1,14 +1,13 @@
-"""Onion login and registration ask for a small proof-of-work, or a timed wait without JavaScript
-(onion storefront spec 2026-10-17, section 3.7a A).
+"""Onion login and registration ask for a small proof of work, or a timed wait without JavaScript.
 
 Every onion visitor shares Tor's address, so a scripted attacker can rotate sessions for free. The form therefore
 carries a signed challenge (`issue_challenge`): the browser finds a nonce whose `sha256("<salt>:<nonce>")` has the
-challenge's leading zero bits (app/static/js/onion_pow.js). Without JavaScript a `<noscript>` link goes to a wait
-step whose signed token is good from 15 s to 600 s after it was issued. Either proof is checked first on the POST,
-before the login delay, the account lookup, LDAP or any password check, and each is good once. Clearnet never asks.
+challenge's leading zero bits (app/static/js/onion_pow.js). Without JavaScript a link goes to a wait step whose signed
+token is good from 15 s to 600 s after it was issued. Either proof is checked first on the POST, before the login
+delay, the account lookup, LDAP or any password check, and each is good once. The clearnet pages here ask for neither;
+tests/test_registration_proof.py covers the one that can.
 
-The time in tokens is `app.onion_guard._now`, frozen by the `clock` fixture (as tests/test_onion_guard_limits.py
-does). Redis is the onion store's fakeredis, `onion_redis`.
+The time in tokens is `app.onion_guard._now`, frozen by the `clock` fixture.
 """
 import hashlib
 from types import SimpleNamespace
@@ -39,19 +38,16 @@ FROM_CADDY = {'REMOTE_ADDR': PROXY}
 PASSWORD = 'correct horse battery'
 T0 = 1_800_000_000.0
 
-# The shared vector: tests/js/onion_pow.test.mjs asserts that solve(SHARED_SALT, SHARED_BITS) finds SHARED_NONCE.
+# tests/js/onion_pow.test.mjs asserts that solve(SHARED_SALT, SHARED_BITS) finds SHARED_NONCE
 SHARED_SALT = '00112233445566778899aabbccddeeff'
 SHARED_BITS = 12
 SHARED_NONCE = '11y'
 DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
 
 
-# --------------------------------------------------------------------------
-# Fixtures and helpers
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def clock(monkeypatch):
+    """The time in tokens; move `clock.t` to pass time."""
     now = SimpleNamespace(t=T0)
     monkeypatch.setattr('app.onion_guard._now', lambda: now.t)
     return now
@@ -59,15 +55,14 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def easy(onion_pow_onion):
-    """Difficulty 8, so a test solves a challenge in a few hundred hashes. (The suite's cache is NullCache and each
-    test starts on empty tables, so a setting needs no undoing.)"""
+    """Difficulty 8, so a test solves a challenge in a few hundred hashes."""
     set_setting('onion_pow_difficulty', 8)
 
 
 def in_session(app, sid='sid-a', **data):
-    """An onion request whose session cookie brought back onion sid `sid` (None: a cookie with no sid), as a browser's
-    does once session first has run. Proofs are bound to that round-tripped sid. (A clearnet request binds them to
-    its proof sid instead: tests/test_registration_proof.py.)"""
+    """An onion request whose session cookie brought back session id `sid` (None: a cookie without one). Proofs are
+    bound to that round-tripped id.
+    """
     body = {**data, **({'onion_sid': sid} if sid else {})} or {'other': 1}
     cookie = app.session_interface.get_signing_serializer(app).dumps(body)
     return app.test_request_context('/', headers={**MARKER, 'Host': 'abc.onion',
@@ -76,6 +71,7 @@ def in_session(app, sid='sid-a', **data):
 
 
 def base36(number):
+    """`number` in base 36, as onion_pow.js writes its nonces."""
     digits = ''
     while True:
         number, digit = divmod(number, 36)
@@ -85,6 +81,7 @@ def base36(number):
 
 
 def zero_bits(salt, nonce):
+    """How many leading zero bits the hash of this salt and nonce has."""
     return leading_zero_bits(hashlib.sha256(f'{salt}:{nonce}'.encode()).digest())
 
 
@@ -105,16 +102,17 @@ def miss(salt, bits):
 
 
 def onion_get(client, path, **kwargs):
+    """GET `path` as Caddy passes an onion request on, with the onion marker."""
     return client.get(path, base_url=ONION_URL, headers=MARKER, environ_base=FROM_CADDY, **kwargs)
 
 
 def onion_post(client, path, **kwargs):
+    """POST to `path` as Caddy passes an onion request on, with the onion marker."""
     return client.post(path, base_url=ONION_URL, headers=MARKER, environ_base=FROM_CADDY, **kwargs)
 
 
 def onion_page(client, path):
-    """The page at `path`, after session first (a 303 that sets the cookie, then one back to `path`), as a browser
-    gets it."""
+    """The page at `path` as a browser gets it, after the redirects that set and check the session cookie."""
     response = onion_get(client, path)
     while response.status_code == 303:
         response = onion_get(client, response.headers['Location'])
@@ -123,17 +121,20 @@ def onion_page(client, path):
 
 
 def value(page, name):
+    """The value of the page's input called `name`, or None if it has none."""
     field = page.find('input', attrs={'name': name})
     return None if field is None else field.get('value', '')
 
 
 def challenge(page):
+    """The proof-of-work challenge a page carries, and its CSRF token."""
     nonce = page.find('input', attrs={'name': 'pow_nonce'})
     return SimpleNamespace(token=value(page, 'pow_token'), salt=nonce['data-salt'], bits=int(nonce['data-bits']),
                            csrf=value(page, 'csrf_token'))
 
 
 def login_data(csrf_token, password=PASSWORD, **proof):
+    """A login form for alice, with whatever proof fields are given."""
     return {'user_name': 'alice', 'password': password, 'timezone': 'UTC', 'submit': 'Log In',
             'csrf_token': csrf_token, **proof}
 
@@ -149,11 +150,14 @@ def logged_in(client):
 
 
 def failure_keys(redis):
+    """The onion store's failed-login counters."""
     return [key for key in redis.keys('*') if key.startswith('onion_login_fail')]
 
 
 def refused(response):
-    """A proof refusal: the form again, with the message, and nothing else run."""
+    """Assert that a response is a proof refusal: the form again, with the message. Returns True, for use in an
+    assert.
+    """
     assert response.status_code == 200
     text = response.get_data(as_text=True)
     assert 'Your browser&#39;s check did not go through' in text or "Your browser's check did not go through" in text
@@ -161,14 +165,11 @@ def refused(response):
 
 
 def wait_token_from(page):
+    """The wait page's refresh: its seconds, and the form URL carrying the token."""
     content = page.find('meta', attrs={'http-equiv': 'refresh'})['content']
     seconds, url = content.split(';url=', 1)
     return int(seconds), url
 
-
-# --------------------------------------------------------------------------
-# The hash check
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('digest, bits', [
     (b'\x80' + b'\x00' * 31, 0),
@@ -192,11 +193,8 @@ def test_the_shared_vector(app, onion_pow_onion, monkeypatch):
         assert verify_pow(token, SHARED_NONCE)
 
 
-# --------------------------------------------------------------------------
-# verify_pow
-# --------------------------------------------------------------------------
-
 def payload(token):
+    """A challenge's signed contents."""
     return URLSafeTimedSerializer(onion_guard.current_app.config['SECRET_KEY'], salt='onion-pow').loads(token)
 
 
@@ -213,7 +211,7 @@ def test_verify_pow_accepts_a_solution_once(app, easy, clock):
         salt = payload(token)['salt']
         nonce = solve(salt, 8)
         assert verify_pow(token, nonce)
-        assert not verify_pow(token, nonce)          # reused
+        assert not verify_pow(token, nonce)
     redis = onion_guard.app_pkg.onion_redis_client
     assert redis.get(f'onion_pow_used:{salt}') is not None
     assert redis.ttl(f'onion_pow_used:{salt}') == 660   # the token's 600 s, plus slack for its whole-second stamp
@@ -285,7 +283,7 @@ def test_verify_pow_refuses_a_payload_it_did_not_shape(app, onion_pow_onion, bod
 
 
 def test_a_challenge_easier_than_the_setting_is_refused(app, easy):
-    """Raising the difficulty applies at once: a challenge issued at the old one no longer counts."""
+    """Raising the difficulty applies at once, to challenges already issued too."""
     with in_session(app):
         token = issue_challenge()
         salt = payload(token)['salt']
@@ -319,10 +317,6 @@ def test_the_default_difficulty_is_16(app, onion_pow_onion):
     assert pow_difficulty() == 16
 
 
-# --------------------------------------------------------------------------
-# The wait token
-# --------------------------------------------------------------------------
-
 def test_wait_token_ready_between_15_and_600_seconds(app, onion_pow_onion, clock):
     with in_session(app):
         token = issue_wait_token()
@@ -330,7 +324,7 @@ def test_wait_token_ready_between_15_and_600_seconds(app, onion_pow_onion, clock
         assert not wait_token_ready(token)
         clock.t = T0 + 15
         assert wait_token_ready(token)
-        assert not wait_token_ready(token)            # used
+        assert not wait_token_ready(token)
         salt = URLSafeTimedSerializer(app.config['SECRET_KEY'], salt='onion-wait').loads(token)['salt']
         assert onion_pow_onion.ttl(f'onion_wait_used:{salt}') == 660
         late = issue_wait_token()
@@ -366,10 +360,6 @@ def test_wait_tokens_and_challenges_are_spent_in_their_own_namespaces(app, onion
     assert onion_pow_onion.get('onion_pow_used:same') and onion_pow_onion.get('onion_wait_used:same')
 
 
-# --------------------------------------------------------------------------
-# Bound to the session
-# --------------------------------------------------------------------------
-
 def test_a_challenge_from_another_session_is_refused(app, easy):
     with in_session(app, 'sid-a'):
         token = issue_challenge()
@@ -395,7 +385,7 @@ def test_a_wait_token_from_another_session_is_refused(app, onion_pow_onion, cloc
 
 
 def test_a_sid_minted_during_this_request_is_refused(app, onion_pow_onion, clock):
-    """A sid this request minted has not come back from the browser: it proves nothing about a session."""
+    """A session id this request minted has not come back from the browser, so it proves nothing about a session."""
     set_setting('onion_pow_difficulty', 0)
     with in_session(app, None):
         mint_onion_sid()
@@ -403,14 +393,14 @@ def test_a_sid_minted_during_this_request_is_refused(app, onion_pow_onion, clock
         clock.t += 15
         assert not verify_pow(token, '0')
         assert not wait_token_ready(wait)
-    with app.test_request_context('/'):              # no cookie at all
+    with app.test_request_context('/'):
         mint_onion_sid()
         assert not verify_pow(issue_challenge(), '0')
     with app.test_request_context('/'):              # no session at all: nothing recorded, and never ready
         wait = issue_wait_token()
         clock.t += 15
         assert not wait_token_ready(wait)
-    assert len(onion_pow_onion.keys('onion_wait_current:*')) == 1   # the minted sid's above, none for no session
+    assert len(onion_pow_onion.keys('onion_wait_current:*')) == 1   # the minted id's above, none for no session
 
 
 @pytest.mark.parametrize('body', [{'salt': 'ab', 'bits': 0}, {'salt': 'ab', 'bits': 0, 'sid': 7}])
@@ -422,8 +412,9 @@ def test_a_challenge_without_its_sid_is_refused(app, onion_pow_onion, body):
 
 
 def test_a_wait_token_issued_without_a_sid_is_never_ready(app, onion_pow_onion, clock):
-    """An onion request whose cookie brought no sid (session first not yet run): the token names none, no session's
-    current token is recorded, and it is refused even once it is old enough."""
+    """A cookie that brought no session id: the token names none, no session's current token is recorded, and it is
+    refused even once it is old enough.
+    """
     with in_session(app, sid=None):
         token = issue_wait_token()
         assert onion_pow_onion.keys('onion_wait_current:*') == []
@@ -433,7 +424,7 @@ def test_a_wait_token_issued_without_a_sid_is_never_ready(app, onion_pow_onion, 
 
 
 def test_a_new_wait_token_replaces_the_last(app, onion_pow_onion, clock):
-    """One wait token outstanding per session, so one session cannot queue up many waits at once."""
+    """One wait token at a time per session, so one session cannot queue up many waits at once."""
     with in_session(app, 'sid-a'):
         first = issue_wait_token()
         second = issue_wait_token()
@@ -443,7 +434,7 @@ def test_a_new_wait_token_replaces_the_last(app, onion_pow_onion, clock):
     with in_session(app, 'sid-a'):
         assert not wait_token_ready(first)
         assert wait_token_ready(second)
-        assert not wait_token_ready(second)           # and still good once
+        assert not wait_token_ready(second)
     with in_session(app, 'sid-b'):
         assert wait_token_ready(other)
 
@@ -463,10 +454,6 @@ def test_a_proof_from_another_browser_is_refused(app, onion_pow_alice, easy, no_
     post_refused(other, onion_guard.app_pkg.onion_redis_client, no_login,
                  login_data(mine.csrf, pow_token=page.token, pow_nonce=solve(page.salt, 8)))
 
-
-# --------------------------------------------------------------------------
-# Login over the onion
-# --------------------------------------------------------------------------
 
 def test_valid_solution_accepted(app, onion_pow_alice, easy):
     client = app.test_client()
@@ -496,7 +483,8 @@ def test_a_primary_domain_name_without_a_proof_is_refused_before_any_lookup(app,
 
 @pytest.fixture
 def no_login(monkeypatch):
-    """process_login, refused if called: a refused proof must never reach the delay, the lookup or the password."""
+    """process_login, recorded instead of run: a refused proof must never reach the delay, the lookup or the password.
+    """
     called = []
     monkeypatch.setattr('app.auth.routes.process_login', lambda form: called.append(form) or 'processed')
     monkeypatch.setattr(User, 'check_password', lambda *args, **kwargs: pytest.fail('password checked'))
@@ -504,6 +492,8 @@ def no_login(monkeypatch):
 
 
 def post_refused(client, onion, no_login, data):
+    """Post a login whose proof is bad, and assert that it was refused before anything else ran. Returns the response.
+    """
     response = onion_post(client, '/auth/login', data=data)
     assert refused(response)
     assert no_login == []
@@ -566,15 +556,17 @@ def test_a_refusal_shows_a_new_challenge(app, onion_pow_alice, easy, no_login):
 
 
 def visible_wait_links(page):
-    """Links to the wait step a browser without JavaScript shows: not inside <noscript> (shown only when the browser
-    itself has JavaScript off, not when an extension blocks it) and not under a hidden element."""
+    """Links to the wait step that a browser without JavaScript shows: not under a hidden element, and not inside
+    <noscript>, which stays unshown when an extension, not the browser, blocks JavaScript.
+    """
     return [a['href'] for a in page.find_all('a', href=lambda href: href and href.startswith('/auth/onion_wait'))
             if not a.find_parent('noscript') and not any(p.has_attr('hidden') for p in [a, *a.parents])]
 
 
 def test_a_refused_login_offers_the_wait_step(app, onion_pow_alice, easy, no_login):
-    """Tor Browser at Safest runs no JavaScript, so the challenge is never solved: trying again can never work, and
-    the refusal must show the way that does."""
+    """Tor Browser at Safest runs no JavaScript, so the challenge is never solved and trying again can never work. The
+    refusal must show the way that does.
+    """
     client = app.test_client()
     page = challenge(onion_page(client, '/auth/login?next=%2Fc%2Fnews'))
     assert visible_wait_links(onion_page(client, '/auth/login')) == []
@@ -593,7 +585,8 @@ def test_a_refused_registration_offers_the_wait_step(app, onion_pow_open_registr
 
 
 def test_the_proof_is_checked_before_the_login_delay(app, onion_pow_alice, easy):
-    """The Task 9 delay reservation counts an attempt; a refused proof must not, so it cannot lock anyone out."""
+    """The delay's reservation counts an attempt. A refused proof must not be counted, or it could lock somebody out.
+    """
     client = app.test_client()
     page = challenge(onion_page(client, '/auth/login'))
     with patch('app.auth.util.onion_login_gate', side_effect=AssertionError('delay reserved')) as gate:
@@ -630,10 +623,6 @@ def test_an_unready_wait_token_falls_back_to_the_challenge(app, onion_pow_alice,
     assert logged_in(client)
 
 
-# --------------------------------------------------------------------------
-# The pages
-# --------------------------------------------------------------------------
-
 def test_noscript_link_present(app, onion_pow_onion):
     client = app.test_client()
     page = onion_page(client, '/auth/login?next=%2Fc%2Fnews')
@@ -648,7 +637,7 @@ def test_noscript_link_present(app, onion_pow_onion):
     assert seconds == 15
     assert url.startswith('/auth/login?')
     assert 'next=/c/news' in url and 'wait_token=' in url
-    assert wait.find('a', href=url) is not None        # and a link, for a browser that ignores the refresh
+    assert wait.find('a', href=url) is not None        # for a browser that ignores the refresh
     assert 'onion' not in url and 'http' not in url and app.config['SERVER_NAME'] not in str(wait)
 
 
@@ -672,8 +661,9 @@ def test_the_wait_step_is_onion_only(app, site):
 
 
 def test_the_proof_fields_are_not_restored_by_the_browser(app, onion_pow_onion):
-    """Firefox restores hidden inputs' values on reload but not their data attributes: an old token beside a new
-    salt is a refusal. autocomplete=off stops the restore."""
+    """Firefox restores hidden inputs' values on reload but not their data attributes, and an old token beside a new
+    salt is a refusal. autocomplete=off stops the restore.
+    """
     page = onion_page(app.test_client(), '/auth/login')
     for name in ('pow_token', 'pow_nonce', 'wait_token'):
         assert page.find('input', attrs={'name': name})['autocomplete'] == 'off'
@@ -710,11 +700,8 @@ def test_clearnet_has_no_pow(app, site, monkeypatch, redis_double, onion_redis):
     assert redis_double.keys('onion_*') == [] and onion_redis.keys('*') == []
 
 
-# --------------------------------------------------------------------------
-# Registration over the onion
-# --------------------------------------------------------------------------
-
 def register_data(csrf_token, **proof):
+    """A registration form for a newcomer, with whatever proof fields are given."""
     return {'user_name': 'newcomer', 'real_email': 'new@example.com', 'password': PASSWORD, 'password2': PASSWORD,
             'timezone': 'UTC', 'submit': 'Register', 'csrf_token': csrf_token, **proof}
 
@@ -736,7 +723,7 @@ def test_registration_needs_a_proof(app, onion_pow_open_registration, easy, monk
 
 
 def test_a_refused_registration_proof_runs_no_form_validation(app, onion_pow_open_registration, easy, monkeypatch):
-    """The form's validators look the email and name up; a refused proof stops before them."""
+    """The form's validators look the email and name up; a refused proof must stop before them."""
     monkeypatch.setattr('app.auth.forms.RegistrationForm.validate_real_email',
                         lambda self, field: pytest.fail('email looked up'))
     client = app.test_client()
@@ -754,10 +741,6 @@ def test_clearnet_registration_needs_no_proof(app, site, monkeypatch):
     response = app.test_client().post('/auth/register', data=register_data(''))
     assert response.get_data(as_text=True) == 'registered'
 
-
-# --------------------------------------------------------------------------
-# The admin setting
-# --------------------------------------------------------------------------
 
 def test_the_misc_form_bounds_the_difficulty(app):
     with app.test_request_context():

@@ -1,8 +1,8 @@
-"""The notification stamp, `notification.local_only` (follow-up F6, round 6, re-review 4 I-A).
+"""The notification stamp, `notification.local_only`: whether a notification names something on a local-only domain.
 
 The rule lives in Python (`app.local_only.notification_stamps`), which the `after_flush` hook calls for every
-notification a flush writes. Migration c6e2a8f4b1d9 keeps a frozen SQL copy of it only for its backfill, and drops
-that copy once the backfill is done, so nothing in the database depends on the `notification` table: `flask init-db`'s
+notification a flush writes. Migration c6e2a8f4b1d9 keeps a frozen SQL copy of it only for its backfill, and drops that
+copy once the backfill is done, so nothing in the database depends on the `notification` table: `flask init-db`'s
 drop_all and create_all work on a migrated database, and a database built by create_all stamps as a migrated one does.
 """
 import json
@@ -34,8 +34,9 @@ HELPERS = ('notification_names_local_only', 'notification_local_only_user', 'not
 
 
 def test_nothing_in_the_migrated_database_depends_on_the_notification_table():
-    """I-A: a function that takes the `notification` row type makes Postgres refuse `DROP TABLE notification`, and
-    so `flask init-db`. The migration drops the helpers its backfill used."""
+    """A function that takes the `notification` row type makes Postgres refuse `DROP TABLE notification`, and so `flask
+    init-db`.
+    """
     dependants = db.session.execute(text(
         "SELECT p.oid::regprocedure::text FROM pg_depend d JOIN pg_proc p ON p.oid = d.objid "
         "JOIN pg_type t ON t.oid = d.refobjid WHERE d.classid = 'pg_proc'::regclass AND t.typname = 'notification'"
@@ -46,9 +47,10 @@ def test_nothing_in_the_migrated_database_depends_on_the_notification_table():
 
 
 def test_init_dbs_rebuild_works_on_a_migrated_database_and_stamps_as_it_does(app):
-    """I-A: init-db's drop_all and create_all, on the real (migrated) test database, in a transaction that is rolled
-    back. The rebuilt schema has the partial index the counts read, and with a local-only domain a new notification
-    is stamped by the hook, with no database function."""
+    """init-db's drop_all and create_all, on the real (migrated) test database, in a transaction that is rolled back.
+    The rebuilt schema has the partial index the counts read, and with a local-only domain a new notification is stamped
+    by the hook, with no database function.
+    """
     db.session.commit()
     db.session.close()   # nothing of this session may hold a lock the drop waits for
     with db.engine.connect() as connection:
@@ -88,8 +90,9 @@ def test_init_dbs_rebuild_works_on_a_migrated_database_and_stamps_as_it_does(app
 
 
 def shapes(world, with_onion, with_first, onion_reply, first_reply):
-    """Every kind of link, targets and author a notification is written with (the ~60 `Notification(` sites) and
-    every link `notification_href` follows, about the onion's rows and the primary domain's, and the odd spellings."""
+    """Every kind of link, targets and author a notification is written with, and every link `notification_href`
+    follows, about the onion's rows and the primary domain's, and the odd spellings.
+    """
     post, first_post, in_first = world.post.id, world.first_post.id, world.in_first.id
     bob, first_bob = world.onion_bob.id, world.first_bob.id
     art, first_art = world.onion_art.id, world.first_art.id
@@ -139,8 +142,8 @@ def test_the_python_stamp_covers_every_notification_the_migrations_backfill_stam
     first_reply = make_post_reply(onion_hidden_on_clearnet_alpha.first_post, onion_hidden_on_clearnet_alpha.first_bob, 'FIRSTREPLY')
     db.session.commit()
     rows = shapes(onion_hidden_on_clearnet_alpha, with_onion.id, with_first.id, onion_hidden_on_clearnet_alpha.reply.id, first_reply.id)
-    # a feed's notification names it by `feed_id` (per-domain feeds Task 7), which the backfill predates: the hook
-    # stamps the onion's feed and a first-filed one an onion account owns (N-m8), and not the primary domain's own
+    # a feed's notification names it by `feed_id`, which the backfill predates: the hook stamps the onion's feed and a
+    # first-filed one an onion account owns, and not the primary domain's own
     first, onion_domain = (domain_for_host(host) for host in (FIRST, ONION))
     feeds = [make_local_feed('onionfeed', True, onion_domain, onion_hidden_on_clearnet_alpha.onion_bob),
              make_local_feed('legacyfeed', True, first, onion_hidden_on_clearnet_alpha.onion_bob),
@@ -169,9 +172,10 @@ def test_the_python_stamp_covers_every_notification_the_migrations_backfill_stam
 
 @pytest.mark.parametrize('unread_only', [True, False])
 def test_the_count_reads_the_partial_index_of_the_stamped_notifications(app, onion_hidden_on_clearnet_alpha, unread_only):
-    """M1 (re-review 4): the counts' predicate must be the index's own, `WHERE local_only`, or the planner cannot use
-    the partial index and reads every notification of the account from the heap. The suite never ANALYZEs, so the
-    sequential scan is turned off: what is left to choose is which index."""
+    """The counts' predicate must be the index's own, `WHERE local_only`, or the planner cannot use the partial index
+    and reads every notification of the account from the heap. The suite never ANALYZEs, so the sequential scan is
+    turned off: what is left to choose is which index.
+    """
     query = hidden_routes._stamped_notifications(onion_hidden_on_clearnet_alpha.first_bob.id, unread_only)
     sql = str(query.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}))
     db.session.execute(text('SET LOCAL enable_seqscan = off'))
@@ -181,8 +185,9 @@ def test_the_count_reads_the_partial_index_of_the_stamped_notifications(app, oni
 
 
 def test_the_backfill_stamps_in_id_batches_and_leaves_no_helper(app, onion_hidden_on_clearnet_alpha):
-    """M2 (re-review 4): each batch is its own short UPDATE over an id range, so no statement holds the table for the
-    whole scan; the stamps are the hook's, and the frozen rule is dropped once it is done."""
+    """Each batch is its own short UPDATE over an id range, so no statement holds the table for the whole scan; the
+    stamps are the hook's, and the frozen rule is dropped once it is done.
+    """
     rows = [stamped_notice(onion_hidden_on_clearnet_alpha.first_bob, url) for url in
             (f'/post/{onion_hidden_on_clearnet_alpha.first_post.id}', f'/post/{onion_hidden_on_clearnet_alpha.post.id}', f'/u/{ONION_BOB}', '/admin/reports', None)]
     stamps = [row.local_only for row in rows]
@@ -207,7 +212,7 @@ def test_the_backfill_reads_nothing_where_every_domain_federates(app):
 
 
 class Operations:
-    """What the upgrade asks of alembic's `op`, in order."""
+    """Stands in for alembic's `op`, and records in order what the upgrade asks of it."""
     def __init__(self):
         self.calls = []
 
@@ -228,8 +233,9 @@ class Operations:
 
 
 def test_the_upgrade_commits_the_column_before_the_backfill(app, monkeypatch):
-    """M2: ADD COLUMN takes an ACCESS EXCLUSIVE lock until its transaction ends, so it is committed before the
-    backfill starts, and the batches and the index (built CONCURRENTLY) run outside any long transaction."""
+    """ADD COLUMN takes an ACCESS EXCLUSIVE lock until its transaction ends, so it is committed before the backfill
+    starts, and the batches and the index (built CONCURRENTLY) run outside any long transaction.
+    """
     operations = Operations()
     monkeypatch.setattr(MIGRATION, 'op', operations)
     monkeypatch.setattr(MIGRATION, 'backfill', lambda bind, host: operations.calls.append(('backfill', bind, host)))
@@ -255,17 +261,19 @@ def corrupted(alpha):
 
 @pytest.fixture
 def commands(app):
+    """A CLI runner with the app's commands."""
     cli.register(app)   # pyfedi.py registers the commands; the test app has none
     return app.test_cli_runner()
 
 
 def stamps_of(ids):
+    """The stored stamp of each notification, in the order of `ids`."""
     db.session.expire_all()
     return [db.session.get(Notification, id_).local_only for id_ in ids]
 
 
 def test_restamp_notifications_since_an_id_stamps_those_and_is_idempotent(commands, onion_hidden_on_clearnet_alpha):
-    """M3 (re-review 4): run once after the deploy, it stamps what code without the hook wrote meanwhile."""
+    """Run once after a deploy, it stamps what code without the hook wrote meanwhile."""
     ids = corrupted(onion_hidden_on_clearnet_alpha)
     first = commands.invoke(args=['restamp-notifications', '--since-id', str(ids[1])])
     again = commands.invoke(args=['restamp-notifications', '--since-id', str(ids[1])])
@@ -286,8 +294,9 @@ def test_restamp_notifications_since_a_time_or_all_of_them(commands, onion_hidde
 
 
 def test_restamping_never_clears_a_stamp(commands, onion_hidden_on_clearnet_alpha):
-    """Re-review 5, m3: over-including is the safe side, so a stamp the rule no longer gives (a stale domain list, a
-    rule regression) stays."""
+    """Over-including is the safe side, so a stamp the rule no longer gives (a stale domain list, a mistake in the rule)
+    stays.
+    """
     ids = corrupted(onion_hidden_on_clearnet_alpha)
     result = commands.invoke(args=['restamp-notifications', '--all'])
     assert (result.exit_code, stamps_of(ids)[0]) == (0, True)   # the first names only the primary domain's post

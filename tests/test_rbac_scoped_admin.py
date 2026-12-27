@@ -1,9 +1,8 @@
-"""RBAC build step 8: what a holder scoped to one domain sees and may do in /admin (spec 2026-11-03-rbac-design.md,
-What scoped holders see; RB4, RB6, RB8).
+"""What a holder of a permission on one domain sees and may do in /admin.
 
-Domains X and Y each home a user, a community, a post in it, a report on each and a registration. A holder of each
-permission on X sees X's rows only, whatever the list, may act on X's objects and not Y's, and is offered no picker
-with one domain. An instance-wide holder sees both, and the picker narrows to one.
+Domains X and Y each have a user, a community, a post, reports on the user and the post, a referral and a registration.
+A holder on X sees only X's rows in the admin lists, and may act on X's objects and not on Y's. An instance-wide holder
+sees both, and the domain picker narrows the lists to one.
 """
 import re
 from unittest.mock import patch
@@ -29,6 +28,7 @@ def login(client, user):
 
 @pytest.fixture
 def world(app, db_session):
+    """The two domains with their rows; `on_x` and `on_y` are each (user, community, post)."""
     local = make_instance('test.piefed.local', software='piefed')
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
@@ -85,7 +85,7 @@ def holder(world, name, *permissions, domain=None):
 
 
 def body(world, path):
-    """The page, without the picker: its options name every domain the holder may pick."""
+    """The page without its domain picker, whose options name every domain the holder may pick."""
     response = world.client.get(path)
     assert response.status_code == 200, (path, response.status_code, response.headers.get('Location'))
     page = response.get_data(as_text=True)
@@ -94,8 +94,9 @@ def body(world, path):
 
 
 def csrf(world):
-    """Fact 355: `login_required(csrf=True)` checks the token itself. Made once a test: a second `generate_csrf`
-    answers from `g` and puts nothing in the session."""
+    """A CSRF token for the client's session, since `login_required(csrf=True)` checks it itself. Made once for each
+    test: a second `generate_csrf` answers from `g` and puts nothing in the session.
+    """
     if getattr(world, 'token', None):
         return world.token
     from flask import session as flask_session
@@ -149,8 +150,7 @@ def test_an_instance_wide_holder_sees_both_and_the_picker_narrows(world, permiss
 
 @pytest.mark.parametrize('wide', [False, True])
 def test_only_an_instance_wide_holder_sees_paying_referrals(world, wide):
-    """A referrer's paying count spans every domain, so a holder on one domain is not shown it (organizer reward,
-    spec 2026-12-17 D2)."""
+    """A referrer's paying count covers every domain, so a holder on one is not shown it."""
     holder(world, 'holder2', 'administer all users', domain=None if wide else world.x)
     page = body(world, '/admin/referrals')
     assert ('Paying referrals' in page) is wide and ('Free until' in page) is wide
@@ -196,10 +196,6 @@ def test_an_admin_still_sees_every_domain_and_the_add_form(world):
     assert 'Add a domain' in page and 'y.scoped.example' in page
 
 
-# --------------------------------------------------------------------------
-# Acting on one object
-# --------------------------------------------------------------------------
-
 def test_a_holder_on_x_edits_xs_community_and_not_ys(world):
     holder(world, 'xcomms', 'administer communities pages', domain=world.x)
     with patch('app.admin.routes.render_template', return_value='rendered'):   # its template needs a real CSRF field
@@ -212,7 +208,6 @@ def test_a_holder_on_x_edits_xs_community_and_not_ys(world):
 
 
 def test_a_holder_on_x_edits_xs_users_but_not_ys_nor_one_who_holds_a_grant(world):
-    """RB4 and RB6."""
     me = holder(world, 'xusers', 'administer all users', domain=world.x)
     assert world.client.get(f'/admin/user/{world.on_x[0].id}/edit').status_code == 200
     for target in (world.on_y[0], me):
@@ -224,7 +219,7 @@ def test_a_holder_on_x_edits_xs_users_but_not_ys_nor_one_who_holds_a_grant(world
 
 
 def test_an_instance_wide_holder_who_is_not_admin_cannot_edit_or_delete_an_admin(world):
-    """D1178, through may_act_on_user: the edit form can ban, so it is refused as a ban would be."""
+    """The edit form can ban, so it is refused as a ban would be."""
     holder(world, 'wideusers', 'administer all users')
     admin = make_user(world.local, 'boss', local=True)
     grant_role(admin, admin_role())
@@ -251,11 +246,8 @@ def test_a_holder_on_x_may_resend_xs_verification_email_only(world):
     assert response.status_code == 302 and 'permission_denied' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# The modlog (RB9) and the API's lists
-# --------------------------------------------------------------------------
-
 def modlog_entries(world):
+    """A public and a private entry about each domain's user."""
     from app.models import ModLog
     entries = {}
     for tag, (user, community, _) in (('xx', world.on_x), ('yy', world.on_y)):
@@ -287,7 +279,7 @@ def test_an_instance_wide_holder_filters_the_modlog_by_domain(world):
 
 
 def test_a_grant_logged_on_a_domain_is_that_domains_entry(world):
-    """An entry that records a domain (ModLog.site_domain_id) is in that domain's log."""
+    """Such an entry names no person or community, only `site_domain_id`."""
     from app.visibility import modlog_domain_clause
     from app.models import ModLog
     entry = ModLog(user_id=world.founder.id, type='admin', action='grant_role', site_domain_id=world.x.id,
@@ -337,7 +329,7 @@ def test_the_apis_registrations_are_a_holder_on_xs_only(world):
 
 
 def test_a_local_only_domain_is_offered_by_the_picker_on_its_own_storefront_alone(app, db_session):
-    """Follow-up F6: it is never named off its own domain, and an admin there still needs to pick it."""
+    """A local-only domain is never named off its own site, but an admin there still has to be able to pick it."""
     from app.admin.scope import domain_choices
     make_instance('test.piefed.local', software='piefed')
     closed = SiteDomain(domain='closed.scoped.example', scheme='https', federates=False)
@@ -353,13 +345,9 @@ def test_a_local_only_domain_is_offered_by_the_picker_on_its_own_storefront_alon
         clear_domain_cache()
 
 
-# --------------------------------------------------------------------------
-# RB13: creating accounts on a domain
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def modes(app, db_session):
-    """Domains in each mode, and what the add-user form needs. The primary domain's own mode is the site's."""
+    """Two domains, one open for registration and one closed, and what the add-user form needs."""
     local = make_instance('test.piefed.local', software='piefed')
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
@@ -390,7 +378,7 @@ def grant_on(world, name, *domains):
 
 @pytest.mark.parametrize('mode', ['closed', 'anyone'])
 def test_a_holder_on_a_domain_creates_its_accounts_whatever_its_registration_setting(modes, mode):
-    """Owner ruling 2026-11-05: the permission decides. The setting only says whether the public may sign up."""
+    """The permission decides. The setting only says whether the public may sign up."""
     from app.models import User
     grant_on(modes, 'scoped', modes.rows[mode])
     add_user(modes, modes.rows[mode])
@@ -425,10 +413,11 @@ def test_an_instance_wide_holder_creates_accounts_on_any_domain(modes, mode):
 
 
 def test_a_holder_on_a_domain_this_worker_does_not_list_yet_is_refused_the_form(modes, monkeypatch):
-    """Audit L3: the decorator reads the grants (they reach some domain), the route the cached domain_rows() (memoized
-    for 300 s, shared between workers). A holder scoped only to a domain the cache does not list yet holds it on no
-    creatable domain: refused, not offered a form with no domain to choose. The tests run on NullCache, so the stale
-    cache is the rows read before the domain was added."""
+    """The decorator reads the grants, but the route reads `domain_rows()`, which is cached for 300 seconds. A holder on
+    a domain that the cache does not list yet has to be refused, rather than offered a form with no domain to choose.
+
+    The tests run without a cache, so the stale one is the rows read before the domain was added.
+    """
     import app.admin.scope as admin_scope
     from app.models import User
     from app.storefront import domain_rows
@@ -453,12 +442,9 @@ def test_nobody_without_the_permission_opens_the_form(modes):
     assert response.status_code == 302 and 'permission_denied' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# The seeded Staff role as the owner ruled it (2026-11-05)
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def seeded(app, db_session):
+    """The Staff role as it is seeded, limited to the primary domain, and an account that holds it."""
     local = make_instance('test.piefed.local', software='piefed')
     peer = make_instance('peer.example', software='piefed')
     make_user(local, 'founder', local=True)
@@ -488,7 +474,7 @@ def test_seeded_staff_administers_and_moderates_the_default_domain_and_no_other(
 
 
 def test_seeded_staff_reaches_no_remote_row_and_keeps_its_instance_only_permissions(seeded):
-    """A consequence of the ruling that the owner's upgrade note names: a remote row belongs to no domain (RB4)."""
+    """A remote row belongs to no domain, so a permission limited to a domain does not reach it."""
     from app.permissions import may_ban, user_access
     uid = seeded.holder.id
     remote = make_user(seeded.peer, 'remy')
@@ -501,16 +487,11 @@ def test_seeded_staff_reaches_no_remote_row_and_keeps_its_instance_only_permissi
 
 
 def test_user_administration_does_not_open_other_peoples_conversations(seeded):
-    """Found on a copy of production: a role with `administer all users` must not gain `read private messages` on the way
-    up. On the web they were an admin's alone."""
+    """Reading other people's messages is for an admin alone."""
     from app.permissions import STAFF_PERMISSIONS, user_access
     assert 'read private messages' not in STAFF_PERMISSIONS
     assert user_access('read private messages', seeded.holder.id) is False
 
-
-# --------------------------------------------------------------------------
-# /admin/users offers only what would be allowed: each link's route refuses the rest
-# --------------------------------------------------------------------------
 
 def _a_role(name):
     role = Role(name=name)
@@ -522,7 +503,9 @@ def _a_role(name):
 
 
 def user_links(world, user):
-    """Which of a row's links /admin/users offers for `user`."""
+    """Which of a row's links /admin/users offers for `user`. A link whose route would refuse the viewer should not be
+    there.
+    """
     page = world.client.get('/admin/users?local_remote=local').get_data(as_text=True)
     return {'edit': f'/admin/user/{user.id}/edit' in page, 'delete': f'/admin/user/{user.id}/delete' in page,
             'ban': f'/u/{user.link()}/ban' in page, 'media': f'/admin/media?user_id={user.id}' in page}
@@ -535,7 +518,7 @@ def test_a_limited_holder_is_offered_what_they_may_do_to_a_plain_account(world):
 
 
 def test_a_limited_holder_is_offered_nothing_for_someone_with_a_role(world):
-    """RB6: a role holder on the holder's own domain is listed, and every one of these would be refused."""
+    """Someone who holds a role is listed, but a holder limited to a domain may not act on them."""
     target = world.on_x[0]
     grant_role(target, Role.query.filter_by(name='role-otherrole').first() or _a_role('role-otherrole'))
     holder(world, 'rowholder', 'administer all users', 'ban users', domain=world.x)
@@ -578,16 +561,11 @@ def test_an_admin_is_offered_everything_but_a_ban_on_the_founder(world):
     login(world.client, admin)
 
     assert user_links(world, world.on_x[0]) == {'edit': True, 'delete': True, 'ban': True, 'media': True}
-    assert user_links(world, world.founder)['ban'] is False   # D583: nobody bans user 1
-
-
-# --------------------------------------------------------------------------
-# Who pays is monetization's business (2026-11-15)
-# --------------------------------------------------------------------------
+    assert user_links(world, world.founder)['ban'] is False   # nobody bans user 1
 
 
 def subscribed(world):
-    """X's user holds a subscription and Y's held one that lapsed."""
+    """X's user has a subscription, and Y's had one that lapsed."""
     offer = Offer(provider_kind='btcpay', kind='subscription', title='Furcas', offer_group='tiers', amount_minor=666,
                   currency='usd', interval='month')
     db.session.add(offer)
@@ -601,6 +579,7 @@ def subscribed(world):
 
 
 def with_money_on(world, user, domain):
+    """Grant `user` 'manage monetization', on `domain` or instance-wide for None."""
     role = Role(name=f'money-{user.user_name}')
     db.session.add(role)
     db.session.commit()
@@ -623,8 +602,7 @@ def test_a_user_administrator_without_monetization_sees_no_subscriptions(world):
 
 
 def test_monetization_on_one_domain_is_no_monetization(world):
-    """'manage monetization' is instance-wide only (not scopable): a grant on X carries none of it, so X's payments
-    are no more shown than Y's."""
+    """'manage monetization' can't be limited to a domain, so a grant on X carries none of it."""
     subscribed(world)
     user = holder(world, 'moneyonx', 'administer all users')
     with_money_on(world, user, world.x)
@@ -646,8 +624,9 @@ def test_an_instance_wide_monetization_holder_sees_everyones(world):
 
 @pytest.mark.parametrize('action', ['resolve', 'ignore'])
 def test_a_holder_on_x_acts_on_xs_reports_and_not_ys(world, action):
-    """The admin queue's Resolve and Ignore find the report within the caller's scope, as the queue lists it: a
-    report about Y's account or Y's post is a 404 to a holder scoped to X, and stays open."""
+    """Resolve and Ignore look for the report within the holder's scope, as the list does, so a report on Y is a 404 and
+    stays open.
+    """
     holder(world, f'reporter{action}', 'administer all users', domain=world.x)
     reports = {r.reasons: r.id for r in Report.query.all()}
 

@@ -1,5 +1,6 @@
-"""What the web app and Celery tell the streaming server (spec 2026-11-07-mastodon-client-api-design §9.2): each event
-by id, after its commit, only while streaming is on, and nothing a rollback undid."""
+"""What the web app and Celery tell the streaming server: each event by id, after its commit, only while streaming is
+on, and nothing that a rollback undid.
+"""
 import json
 
 import pytest
@@ -16,7 +17,9 @@ from tests.factories import make_chat_message, make_community, make_conversation
 
 @pytest.fixture
 def heard(app, db_session, redis_double, monkeypatch):
-    """The events published, as the streaming server would read them off the channel."""
+    """Turns streaming on and gives a function that reads the events published since it was last called, as the
+    streaming server would read them off the channel.
+    """
     monkeypatch.setitem(app.config, 'STREAMING_URL', 'wss://{domain}')
     channel = redis_double.pubsub()
     channel.subscribe(publish.CHANNEL)
@@ -35,7 +38,7 @@ def people(api_baseline, heard):
     author, reader = make_user(None, 'pubauthor', local=True), make_user(None, 'pubreader', local=True)
     community = make_community('pubplace')
     post = make_post(community, author, ap_id='https://piefed.example/post/pub1')
-    heard()   # what the baseline's own rows told
+    heard()   # drop what making these rows told
     return {'author': author, 'reader': reader, 'post': post}
 
 
@@ -102,8 +105,9 @@ def test_an_edit_a_deletion_and_a_removal_are_told(heard, people):
 
 
 def test_an_edit_of_a_deleted_status_tells_nothing(heard, people):
-    """A repeated delete is harmless (the server sends one only where the status was sent, and once), but an edit of
-    a deleted status would be a status.update of something gone."""
+    """It would be a status.update of something gone. A repeated delete is harmless, because the server sends one only
+    where the status was sent, and once.
+    """
     post = people['post']
     post.deleted = True
     db.session.commit()

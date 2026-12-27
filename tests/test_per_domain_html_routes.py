@@ -1,7 +1,8 @@
-"""Pages and API calls find a local name on its own domain (plan C1, task 4). `bob` and `art` are on the primary domain and on
-the onion. Each test gives the two rows different, observable effects (a block, a follow, a note, a membership, a
-password, a modlog entry) and checks which row changed, from both storefronts: a lookup that ignores the domain picks
-one row for both, so it acts on the wrong one on one of them."""
+"""Pages and API calls find a local name on its own domain. `bob` and `art` are on the primary domain and on the onion.
+Most tests give the two rows different, observable effects (a block, a follow, a note, a membership, a password, a
+modlog entry) and check which row changed, from both storefronts. A lookup that ignores the domain picks one row for
+both, so it acts on the wrong one on one of them.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -72,7 +73,7 @@ def test_on_the_onion_a_first_profiles_buttons_act_on_default_domains_account(ap
     assert response.status_code in (200, 302)
     assert effect(viewer) == {per_domain_html_routes_world.bob[host].id}
     response = client.post(f'/u/bob@{other(host)}/{action}', data=form)
-    if host == FIRST:   # follow-up F6: off the onion its bob is unknown, so the button there is 404
+    if host == FIRST:   # off the onion its bob is unknown, so the button there is 404
         assert response.status_code == 404
         assert effect(viewer) == {per_domain_html_routes_world.bob[host].id}
         return
@@ -87,7 +88,7 @@ def test_unblocking_by_handle_unblocks_that_domains_account(app, per_domain_html
         db.session.add(UserBlock(blocker_id=viewer.id, blocked_id=bob.id))
     db.session.commit()
     client = signed_in(app, viewer, host)
-    if host == FIRST:   # follow-up F6: off the onion its bob is unknown
+    if host == FIRST:   # off the onion its bob is unknown
         assert client.post(f'/u/bob@{other(host)}/unblock').status_code == 404
         return
     assert client.post(f'/u/bob@{other(host)}/unblock').status_code in (200, 302)
@@ -104,7 +105,7 @@ def test_joining_and_leaving_by_name_or_handle_is_that_domains_community(app, pe
 
     assert client.post('/community/art/subscribe').status_code == 302
     assert joined() == {per_domain_html_routes_world.art[host].id}
-    if host == FIRST:   # follow-up F6: off the onion its community is unknown
+    if host == FIRST:   # off the onion its community is unknown
         assert client.post(f'/community/art@{other(host)}/subscribe').status_code == 404
         assert joined() == {per_domain_html_routes_world.art[host].id}
         return
@@ -123,7 +124,7 @@ def test_a_communitys_feed_is_that_domains(app, per_domain_html_routes_world, ho
     client = signed_in(app, per_domain_html_routes_world.viewers[host], host)
     mine = client.get('/community/art/feed?token=viewer-rss-token').get_data(as_text=True)
     theirs = client.get(f'/community/art@{other(host)}/feed?token=viewer-rss-token')
-    if host == FIRST:   # follow-up F6: off the onion its community's feed is unknown
+    if host == FIRST:   # off the onion its community's feed is unknown
         assert theirs.status_code == 404
         assert per_domain_html_routes_world.art[host].title in mine and per_domain_html_routes_world.art[other(host)].title not in mine
         return
@@ -148,7 +149,7 @@ def test_a_lookup_of_a_hosted_name_names_that_domain_or_is_404(app, per_domain_h
     for host in (FIRST, ONION):
         client = signed_in(app, per_domain_html_routes_world.viewers[host], host)
         response = client.get(f'/{kind}/lookup/{row}/{other(host)}')
-        if host == FIRST:   # follow-up F6: off the onion a name there answers as a name nobody holds
+        if host == FIRST:   # off the onion a name there answers as a name nobody holds
             assert response.status_code == 404
         else:
             assert response.headers['Location'] == f'/{model_path}/{row}@{other(host)}'
@@ -171,7 +172,7 @@ def test_a_signed_in_miss_on_a_hosted_community_handle_ends_in_404(app, per_doma
     response = client.get(f'/c/nobody@{FIRST}', follow_redirects=True)
     assert response.status_code == 404
     assert [step.headers['Location'] for step in response.history] == [f'/community/lookup/nobody/{FIRST}']
-    # follow-up F6: off the onion a name there is 404 at once, held or not, so not even the redirect tells
+    # off the onion a name there is 404 at once, held or not, so not even the redirect tells
     response = signed_in(app, per_domain_html_routes_world.viewers[FIRST], FIRST).get(f'/c/nobody@{ONION}', follow_redirects=True)
     assert response.status_code == 404 and not response.history
 
@@ -191,7 +192,7 @@ def test_the_modlog_filters_by_the_domains_account(app, per_domain_html_routes_w
         return {domain for domain in (FIRST, ONION) if f'entry-{domain}' in text}
 
     assert listed('bob') == {host}
-    # follow-up F6: off the onion no entry names its bob
+    # off the onion no entry names its bob
     assert listed(f'bob@{other(host)}') == (set() if host == FIRST else {other(host)})
 
 
@@ -239,7 +240,7 @@ def test_the_api_finds_a_person_on_the_storefronts_domain(app, per_domain_html_r
     for request_on, host in ((primary_request, FIRST), (onion_request, ONION)):
         for name, owner in (('bob', host), (f'bob@{other(host)}', other(host))):
             if owner == ONION and host == FIRST:
-                continue   # follow-up F6: off the onion its account is not found (test_onion_hidden_on_clearnet)
+                continue   # off the onion its account is not found (test_onion_hidden_on_clearnet)
             data = {'username': name}
             with request_on(app):   # signed in: a logged-out caller is not shown the onion's account at all
                 get_user(bearer(per_domain_html_routes_world.viewers[host]), data)
@@ -288,7 +289,7 @@ def test_a_handle_names_the_rows_own_domain(app, per_domain_html_routes_world):
 
 @pytest.mark.parametrize('host', [ONION, FIRST])
 def test_the_profile_pages_show_the_named_domains_row(app, per_domain_html_routes_world, host):
-    """Task 3's HTML pages, checked here by effect: /u/<actor> and /c/<actor> show the row the name means."""
+    """/u/<actor> and /c/<actor> show the row the name means."""
     for domain, bob in per_domain_html_routes_world.bob.items():
         bob.title = f'Bob of {domain}'
     db.session.commit()
@@ -298,7 +299,7 @@ def test_the_profile_pages_show_the_named_domains_row(app, per_domain_html_route
         page = client.get(path).get_data(as_text=True)
         assert mine in page and theirs not in page, path
         response = client.get(f'{path}@{other(host)}')
-        if host == FIRST:   # follow-up F6: off the onion its rows are 404
+        if host == FIRST:   # off the onion its rows are 404
             assert response.status_code == 404, path
             continue
         page = response.get_data(as_text=True)

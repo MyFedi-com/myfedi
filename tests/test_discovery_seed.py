@@ -1,5 +1,6 @@
-"""Interop D24, local validation: `flask discovery-seed-fixtures` loads a PeerTube channel, a Castopod
-podcast with RSS credits and Mastodon/Pixelfed directory people from fixture files, with no network."""
+"""`flask discovery-seed-fixtures`, for trying discovery out locally: it loads a PeerTube channel, a Castopod podcast
+with RSS credits and Mastodon and Pixelfed directory people from fixture files, with no network.
+"""
 import pytest
 
 from app import cli

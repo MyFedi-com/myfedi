@@ -1,40 +1,11 @@
-"""get_deduped_post_ids's Redis cache key: who may read it, and when it is written.
+"""get_deduped_post_ids's Redis cache: who may read an entry, and when one is written.
 
-`result_id` is CLIENT-CONTROLLED. All three web callers take it straight from the
-query string and echo it back into their own pagination links:
+The client chooses `result_id`: the web routes take it from the query string and echo it into their pagination links.
+The cached value is a list of post ids filtered for one viewer (hidden posts, blocks, private communities, NSFW and
+language preferences), and nothing filters it again afterwards. So the key is an access control: it names the user, or
+two sessions that share a page-2 link would share one viewer's feed.
 
-    app/main/routes.py:83   result_id=request.args.get('result_id', gibberish(15)) ...
-    app/feed/routes.py:419  (same shape)
-    app/topic/routes.py:38  (same shape)
-
-The cached value is a list of post ids that was filtered for ONE specific viewer's
-authorisation -- hidden posts, blocked users/communities/domains/instances, private
-community membership, NSFW/NSFL/bot/AI preferences, language preferences. Nothing
-downstream re-checks it: `post_ids_to_models` re-filters nothing, it just loads the
-ids it is handed. So whatever key that value is stored under is, in effect, the
-access-control boundary for the whole feed.
-
-Before the fix, the key was the raw `result_id` with no user component and a 24h
-TTL. Two sessions that shared a `result_id` -- a shared page-2 link is enough --
-shared a cache entry, in both directions: the second reader received the first
-reader's authorised ids, and an attacker who could get a victim to load a URL with
-a chosen `result_id` could seed what the victim's next page would render.
-
-The fix derives ONE key used by both the read and the write:
-
-    cache_key = f'feed:{current_storefront().domain}:{current_user.id}:{result_id}' if result_id and current_user.is_authenticated else None
-
-so the cache is per-user, and the read guard and the write guard can no longer
-disagree about whether an entry exists.
-
-The tests below assert the three observable consequences. They are written against
-returned post ids and against which Redis keys exist -- never against the generated
-SQL and never against mocks.
-
-Redis policy: every test here requests `redis_double`, which patches
-`app.redis_client` (see its docstring in tests/conftest.py). Without it each
-authenticated call would leave a real 24-hour key in the shared test Redis that
-only `./scripts/run_tests.sh --down` clears.
+Every test here takes `redis_double`, or each signed-in call would leave a key in the shared test Redis.
 """
 import json
 import uuid
@@ -62,33 +33,10 @@ def anonymous_ids(app, result_id, community_ids, sort='new'):
         return get_deduped_post_ids(result_id, community_ids, sort)
 
 
-# --- 1. The leak, as a regression test ---------------------------------------
-
 def test_two_users_sharing_a_result_id_each_get_their_own_authorised_posts(
         app, db_session, redis_double):
-    """The cross-user feed cache leak, pinned.
-
-    Alice and Bob are members of the same community and are handed the SAME
-    client-controlled `result_id` -- exactly what happens when one of them shares
-    a page-2 link, since every web caller both reads `?result_id=` and writes it
-    back into the pagination URLs it renders.
-
-    Their authorised results differ: each has hidden the other's post. The
-    hidden_posts filter is the discriminator on purpose -- it is appended
-    UNCONDITIONALLY for every authenticated viewer (`p.id NOT IN (SELECT
-    hidden_post_id FROM "hidden_posts" WHERE user_id = :user_id)`,
-    app/utils.py:3890), so neither user's exclusion depends on any other
-    preference, config value or membership state being set a particular way.
-
-    Against the unfixed function this fails on the second assertion with
-    `bob_ids == [alice_only.id]`: Alice's call wrote her authorised ids to the key
-    literally named 'shared-result-id', and Bob's call read them straight back out
-    -- Bob receiving a post he had explicitly hidden and never re-running the
-    query that would have excluded it.
-
-    Mutation that would fail this: drop `current_user.id` from the cache key (keep
-    `result_id` alone) and Bob is served Alice's list again. Verified by doing
-    exactly that -- see this branch's report.
+    """Each has hidden the other's post. The hidden_posts filter applies to every signed-in viewer, whatever their
+    settings, so only a shared entry can give Bob the post he hid.
     """
     make_instance('cacheleak.example')
     alice = make_user(None, 'cacheleakalice', local=True)
@@ -121,12 +69,7 @@ def test_two_users_sharing_a_result_id_each_get_their_own_authorised_posts(
 
 def test_each_user_gets_a_separate_cache_key_for_the_same_result_id(
         app, db_session, redis_double):
-    """The mechanism behind the test above, asserted on the keys themselves.
-
-    Two authenticated calls with one shared result_id must leave two distinct
-    entries in Redis, each named for its own user. Against the unfixed function
-    there is exactly ONE key -- the bare result_id -- which is the leak.
-    """
+    """The same on the keys: one entry per user."""
     make_instance('cachekeys.example')
     alice = make_user(None, 'cachekeysalice', local=True)
     bob = make_user(None, 'cachekeysbob', local=True)
@@ -151,18 +94,8 @@ def test_each_user_gets_a_separate_cache_key_for_the_same_result_id(
 
 def test_an_anonymous_call_is_not_served_a_cache_entry_named_by_the_client(
         app, db_session, redis_double):
-    """The same leak from the read side, and the poisoning direction with it.
-
-    An anonymous request also carries a client-supplied `?result_id=`
-    (`app/main/routes.py:83` only substitutes None when the caller is
-    authenticated -- `app/main/routes.py:1257` passes a `gibberish(15)` result_id
-    for anyone). Before the fix, an anonymous viewer's read was guarded by `if
-    result_id:` alone, so a key named by the client was read and returned to a
-    session that had never been authorised for its contents.
-
-    Priming the bare `result_id` with a value no live query could produce is what
-    makes this discriminate: if the cache-read still fires for an anonymous
-    caller, the stale value comes back and the assertion names it.
+    """An anonymous request carries a result_id too. The entry is primed under the bare name with a value that no query
+    returns, so a read of it would show.
     """
     make_instance('anoncache.example')
     author = make_user(None, 'anoncacheauthor', local=True)
@@ -184,24 +117,10 @@ def test_an_anonymous_call_is_not_served_a_cache_entry_named_by_the_client(
         'the anonymous call should neither read nor overwrite the client-named key'
 
 
-# --- 2. No wasted write -------------------------------------------------------
-
 def test_an_authenticated_call_with_an_empty_result_id_writes_no_cache_entry(
         app, db_session, redis_double):
-    """The read/write asymmetry, closed.
-
-    Before the fix the READ was guarded by `if result_id:` while the WRITE was
-    guarded only by `if current_user.is_authenticated:`. An authenticated call
-    with an empty result_id -- the caller's own way of saying "do not cache" --
-    therefore wrote a 24-hour entry under a key literally named '', which the read
-    path could never return. Two real call sites pass a literal '':
-    `app/feed/routes.py:719` (show_feed_rss) and `app/topic/routes.py:230`
-    (show_topic_rss). Neither carries @login_required, so a logged-in browser
-    opening either RSS URL reached exactly this path.
-
-    Deriving one `cache_key` for both guards makes an empty result_id neither read
-    nor write. Asserting on the whole keyspace rather than just `exists('')` also
-    catches a fix that merely renamed the wasted key.
+    """An empty result_id is how a caller, such as the RSS routes, says "do not cache". All the keys are checked, so an
+    entry written under another name is seen too.
     """
     make_instance('emptyresultid.example')
     viewer = make_user(None, 'emptyresultidviewer', local=True)
@@ -221,11 +140,7 @@ def test_an_authenticated_call_with_an_empty_result_id_writes_no_cache_entry(
 
 def test_an_anonymous_call_with_a_result_id_writes_no_cache_entry(
         app, db_session, redis_double):
-    """The other half of the same derived condition: an unauthenticated caller has
-    no user to scope a key to, so it must not write one either. This held before
-    the fix (the write was already guarded by `is_authenticated`) and is pinned
-    here so the derived `cache_key` cannot silently widen it.
-    """
+    """An anonymous caller has no user to name in a key."""
     make_instance('anonwrite.example')
     author = make_user(None, 'anonwriteauthor', local=True)
     community = make_community('anonwritecomm')
@@ -239,20 +154,10 @@ def test_an_anonymous_call_with_a_result_id_writes_no_cache_entry(
     assert feed_keyspace(redis_double) == []
 
 
-# --- 3. The cache still works -------------------------------------------------
-
 def test_a_users_own_cached_result_is_served_without_re_querying(
         app, db_session, redis_double):
-    """The cache-hit path, under the new key format.
-
-    The primed value is deliberately NOT what a live query returns -- a real post
-    exists in the community, so falling through to the query would give
-    `[post.id]`. Asserting the STALE value comes back is what distinguishes a
-    genuine cache hit from a test that would pass either way.
-
-    Mutation that would fail this: delete the `if cache_key and
-    redis_client.exists(cache_key): return json.loads(...)` block, and the call
-    returns [post.id] instead.
+    """The primed value is not what the query returns: the community holds a visible post. Getting it back proves a
+    cache hit.
     """
     make_instance('ownhit.example')
     viewer = make_user(None, 'ownhitviewer', local=True)
@@ -275,14 +180,8 @@ def test_a_users_own_cached_result_is_served_without_re_querying(
 
 def test_a_second_call_by_the_same_user_reuses_the_first_calls_entry(
         app, db_session, redis_double):
-    """Round trip: the write the function performs is readable by the read the
-    same function performs, for the same user and result_id.
-
-    The discriminator is the row created BETWEEN the two calls. A second live
-    query would pick up `later_post`; only a real cache hit returns the first
-    call's list. This is what proves read and write agree on the key -- an
-    asymmetry (the old defect's shape) makes the second call re-query and see
-    `later_post`, failing here.
+    """A post is made between the calls. A second query would find it, so only a read of the first call's entry gives
+    the first list again: the read and the write agree on the key.
     """
     make_instance('roundtrip.example')
     viewer = make_user(None, 'roundtripviewer', local=True)
@@ -305,24 +204,15 @@ def test_a_second_call_by_the_same_user_reuses_the_first_calls_entry(
     assert later_post.id not in second
 
 
-# --- 4. The five real call sites, end to end ---------------------------------
-
 def login(client, user):
-    """Flask-Login's session cookie, set directly -- the same shape
-    tests/test_redirect_back.py uses.
-    """
+    """Sign `client` in as `user`, through Flask-Login's session cookie."""
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)
         sess['_fresh'] = True
 
 
 def make_feed(owner, community, name='cacheroutefeed'):
-    """A public Feed carrying one community, plus its FeedItem.
-
-    Local (instance_id 1) and public so /f/<name> and /f/<name>.rss both resolve
-    it without a login. No factory exists for Feed; this is the minimum
-    get_deduped_post_ids's two feed call sites need.
-    """
+    """A public local feed with one community, which /f/<name> and /f/<name>.rss show without a login."""
     feed = Feed(
         user_id=owner.id, title=name, name=name, machine_name=name,
         instance_id=1, public=True, num_communities=1, subscriptions_count=0,
@@ -354,16 +244,8 @@ def feed_keyspace(redis):
 
 
 class TestEveryCallSiteStillRenders:
-    """The three web routes and the two RSS routes that call
-    get_deduped_post_ids, driven end to end.
-
-    The web routes read `?result_id=` from the query string and echo it back into
-    their own pagination links, which is what made a shared page-2 link enough to
-    share a cache entry. The RSS routes pass a literal '' and must therefore
-    write nothing at all.
-
-    These assert on status codes and on the keyspace -- what the routes render and
-    what they leave in Redis -- not on the SQL underneath.
+    """Three web routes and two RSS routes that call get_deduped_post_ids, end to end: what they answer, and which keys
+    they leave in Redis. The RSS routes pass an empty result_id and must write nothing.
     """
 
     def test_the_home_route_scopes_its_cache_entry_to_the_logged_in_user(
@@ -415,14 +297,7 @@ class TestEveryCallSiteStillRenders:
 
     def test_the_feed_rss_route_caches_nothing_for_a_logged_in_reader(
             self, app, db_session, site, redis_double):
-        """show_feed_rss passes a literal '' result_id (app/feed/routes.py:719).
-        Neither route carries @login_required, so a logged-in browser opening the
-        RSS URL used to leave a 24-hour key named '' behind on every request.
-        """
-        # D1410. `Site.private_instance` DEFAULTS TO TRUE (app/models.py:5017), so
-        # `make_site()` builds a private instance, and the six RSS routes now refuse
-        # on one. This test is about caching, not privacy, so it asks for the
-        # ordinary public instance it always meant.
+        # A site is private by default, and the RSS routes refuse on a private one.
         site.private_instance = False
         db.session.commit()
 
@@ -442,13 +317,7 @@ class TestEveryCallSiteStillRenders:
 
     def test_the_topic_rss_route_caches_nothing_for_a_logged_in_reader(
             self, app, db_session, site, redis_double):
-        """show_topic_rss passes a literal '' result_id (app/topic/routes.py:230)
-        -- the second of the two wasted-write call sites.
-        """
-        # D1410. `Site.private_instance` DEFAULTS TO TRUE (app/models.py:5017), so
-        # `make_site()` builds a private instance, and the six RSS routes now refuse
-        # on one. This test is about caching, not privacy, so it asks for the
-        # ordinary public instance it always meant.
+        # A site is private by default, and the RSS routes refuse on a private one.
         site.private_instance = False
         db.session.commit()
 

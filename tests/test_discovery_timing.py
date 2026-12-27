@@ -1,7 +1,6 @@
-"""The nightly discovery run logs how long each part took, as daily-maintenance logs its steps.
-
-`refresh_discovery` logs one line per directory source, `flask sync_discovery` one per phase (channels, their polls,
-people, their polls), so a slow night shows which part was slow. A part that raises still logs its time.
+"""The nightly discovery run logs how long each part took, so a slow night shows which part was slow:
+`refresh_discovery` logs one line per directory source, `flask sync_discovery` one per phase. A part that raises still
+logs its time.
 """
 import pytest
 

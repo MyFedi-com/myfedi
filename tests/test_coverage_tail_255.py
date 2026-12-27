@@ -1,19 +1,7 @@
-"""Round 255: the counters a ban has to leave correct.
-
-`site_ban_remove_data` and `community_ban_remove_data` delete a banned account's content.
-`tests/test_ap_moderation.py` covers which content each one reaches. What it does not cover is
-the bookkeeping either side of the deletion, and that bookkeeping is what every listing reads:
-
-    2537-2539 / 2579-2581   `child_count` on every ancestor of a deleted NESTED reply
-    2549-2550 / 2590-2591   the cross-post recalculation for a deleted link post
-
-A wrong `child_count` shows a thread with replies that are not there; a stale `cross_posts` array
-shows a post cross-posted to somewhere its copy has been deleted. Neither raises, so neither is
-visible without a row.
-
-Also here: `find_instance_id`'s IntegrityError arm, which is the race between two inbox workers
-inserting the same new peer, and `create_post`'s refusal when a reply names a parent this
-instance does not hold.
+"""The counters left behind when `site_ban_remove_data` and `community_ban_remove_data` delete a banned account's
+content: a wrong `child_count` or a stale `cross_posts` shows readers replies and posts that are gone, without raising.
+What content each one deletes is covered in tests/test_ap_moderation.py.
+Also `find_instance_id` when two workers insert the same new peer.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,10 +22,8 @@ PEER = 'peer.example'
 
 @pytest.fixture
 def scene(app, db_session, monkeypatch):
-    """A banned author with a nested reply and a link post, in a community with a moderator.
-
-    `File.delete_from_disk` is neutralised: both functions delete the account's images, and the
-    rows here are about the counters rather than the filesystem.
+    """A banned author and a moderator in a local community. Deleting files is switched off: these tests are about
+    counters.
     """
     from app.models import File
 
@@ -57,10 +43,8 @@ def scene(app, db_session, monkeypatch):
 
 
 def a_thread(scene, author, depth_author=None):
-    """A post with a top-level reply and a nested reply under it.
-
-    `path` is what the child_count update reads: it is the chain of reply ids from the root
-    down, and the update decrements every entry but the last.
+    """A post with a top-level reply and a nested reply under it. `path` is the chain of reply ids from the root down,
+    which the child_count update reads.
     """
     post = make_post(scene.community, scene.moderator,
                      ap_id='https://test.piefed.local/p/1')
@@ -80,32 +64,22 @@ def a_thread(scene, author, depth_author=None):
     return SimpleNamespace(post=post, parent=parent, child=child)
 
 
-# --------------------------------------------------------------------------
-# What a site ban leaves behind
-# --------------------------------------------------------------------------
-
-
 class TestTheCountersAfterASiteBan:
+    """The counters `site_ban_remove_data` must bring down as it removes an account's content."""
 
     def test_an_ancestors_child_count_comes_down(self, scene):
-        """`update post_reply set child_count = child_count - 1 where id in :parents`, with
-        `reply.path[:-1]` -- every ancestor, not just the immediate parent, because a thread
-        renders its counts at every level."""
+        """Every ancestor is updated, not only the direct parent."""
         thread = a_thread(scene, scene.author)
 
         site_ban_remove_data(scene.moderator.id, scene.author)
 
         db.session.expire_all()
         assert db.session.get(PostReply, thread.parent.id).child_count == 0
-        # `reply.path[:-1]` -- the reply's OWN id is excluded. It is being deleted, not
-        # gaining a child, and a row is left behind with `child_count == -1` if the slice
-        # goes.
+        # The deleted reply's own id is left out of the update, or its count would be -1.
         assert db.session.get(PostReply, thread.child.id).child_count == 0
 
     def test_a_top_level_reply_touches_no_ancestor(self, scene):
-        """`if reply.path and len(reply.path) > 1`. A reply with a one-element path has no
-        ancestors, and `tuple(reply.path[:-1])` would be `()` -- an empty IN list, which
-        PostgreSQL refuses to parse."""
+        """An empty `IN` list would be a syntax error in PostgreSQL."""
         post = make_post(scene.community, scene.moderator,
                          ap_id='https://test.piefed.local/p/2')
         db.session.commit()
@@ -121,8 +95,7 @@ class TestTheCountersAfterASiteBan:
         assert db.session.get(Post, post.id).reply_count == 0
 
     def test_the_posts_reply_count_comes_down_for_a_human(self, scene):
-        """`if not blocked.bot`. A bot's replies were never counted towards the visible total,
-        so subtracting them would take the count below what a reader ever saw."""
+        """A person's replies count towards the total readers see. The next test shows that a bot's do not."""
         thread = a_thread(scene, scene.author)
 
         site_ban_remove_data(scene.moderator.id, scene.author)
@@ -141,9 +114,7 @@ class TestTheCountersAfterASiteBan:
         assert db.session.get(Post, thread.post.id).reply_count == 2
 
     def test_a_deleted_link_post_is_taken_out_of_its_cross_posts(self, scene):
-        """`if post.url and post.cross_posts is not None: calculate_cross_posts(delete_only)`.
-        The other copies of a cross-posted link hold this post's id in their own arrays, and
-        leaving it there shows a reader a cross-post that has been deleted."""
+        """The other copies of the link hold this post's id, and would keep showing a cross-post that is gone."""
         post = make_post(scene.community, scene.author,
                          ap_id='https://test.piefed.local/p/3')
         post.url = 'https://news.example/story'
@@ -158,9 +129,7 @@ class TestTheCountersAfterASiteBan:
         assert calls == [{'delete_only': True}]
 
     def test_a_post_with_no_link_is_not_recalculated(self, scene):
-        """Both halves of the guard: a discussion post has no url, and a link post that has
-        never been cross-posted has `cross_posts` NULL. Neither needs the work, and
-        `calculate_cross_posts` is a query per call."""
+        """A post without a link, or never cross-posted, needs no recalculation, which costs a query."""
         post = make_post(scene.community, scene.author,
                          ap_id='https://test.piefed.local/p/4')
         post.url = None
@@ -175,9 +144,7 @@ class TestTheCountersAfterASiteBan:
         assert calls == []
 
     def test_the_accounts_own_totals_are_zeroed(self, scene):
-        """`blocked.post_count = 0` and `blocked.post_reply_count = 0` -- not decremented, set.
-        A site ban removes EVERYTHING they wrote, so the only correct total is zero, and
-        counting down would leave a residue for any content the loops did not reach."""
+        """A site ban removes everything the account wrote, so the totals are set to zero, not counted down."""
         a_thread(scene, scene.author)
         scene.author.post_count = 5
         scene.author.post_reply_count = 9
@@ -191,14 +158,9 @@ class TestTheCountersAfterASiteBan:
         assert refreshed.post_reply_count == 0
 
 
-# --------------------------------------------------------------------------
-# What a community ban leaves behind
-# --------------------------------------------------------------------------
-
-
 class TestTheCountersAfterACommunityBan:
-    """The same bookkeeping, scoped to one community -- and here the account's own totals are
-    DECREMENTED rather than zeroed, because their content elsewhere survives.
+    """As for a site ban, but in one community. The account's own totals are decremented, because its content elsewhere
+    stays.
     """
 
     def test_an_ancestors_child_count_comes_down(self, scene):
@@ -211,9 +173,6 @@ class TestTheCountersAfterACommunityBan:
         assert db.session.get(PostReply, thread.child.id).child_count == 0
 
     def test_the_accounts_totals_are_decremented_not_zeroed(self, scene):
-        """The asymmetry with the site ban, and the reason for it: a community ban leaves the
-        account's posts in every other community, so zeroing the totals would under-count
-        them everywhere."""
         a_thread(scene, scene.author)
         make_post(scene.community, scene.author,
                          ap_id='https://test.piefed.local/p/5')
@@ -245,9 +204,7 @@ class TestTheCountersAfterACommunityBan:
         assert calls == [{'delete_only': True}]
 
     def test_content_in_another_community_is_left_alone(self, scene):
-        """The scope. `community_ban_remove_data` filters on `community_id`, and a row for that
-        is what makes every assertion above a claim about this community rather than about the
-        account."""
+        """The control: the function is scoped to one community, not to the account."""
         elsewhere = make_community('otherland', host='test.piefed.local')
         db.session.commit()
         make_community_member(scene.author, elsewhere)
@@ -261,12 +218,8 @@ class TestTheCountersAfterACommunityBan:
         assert db.session.get(Post, other_post.id).deleted is False
 
 
-# --------------------------------------------------------------------------
-# Two peers inserting the same instance at once
-# --------------------------------------------------------------------------
-
-
 class TestTwoWorkersMeetingANewPeer:
+    """`find_instance_id` for a domain, including two workers inserting it at once."""
 
     def test_a_new_domain_is_inserted_and_returned(self, scene):
         instance_id = find_instance_id('brandnew.example')
@@ -280,14 +233,8 @@ class TestTwoWorkersMeetingANewPeer:
         assert first == second
 
     def test_a_race_between_two_workers_resolves_to_the_existing_row(self, scene):
-        """`except IntegrityError: rollback; return the row's id`. Two inbox workers meeting the
-        same new peer in the same instant both reach the INSERT, and `Instance.domain` is unique
-        -- so the loser has to answer with the winner's id rather than raising, or one of the two
-        activities is lost. This is where D1425 was: the arm returned the Instance OBJECT.
-
-        The `db.session.rollback()` beside it is an equivalent mutant (fact 977): removing it
-        leaves the failed INSERT in the session, and the SELECT that follows still answers. It is
-        kept because a dirty session is not something to hand back to the caller.
+        """`Instance.domain` is unique, so the slower worker's INSERT fails. It must answer with the other worker's id,
+        or its activity is lost.
         """
         from sqlalchemy.exc import IntegrityError
 
@@ -295,9 +242,9 @@ class TestTwoWorkersMeetingANewPeer:
         state = {'raised': False}
 
         def the_other_worker_got_there_first():
-            """Stand in for the competing INSERT: the row appears, and this session's own
-            commit fails on the unique index -- which is exactly the order the two workers
-            see."""
+            """Stand in for the other worker: its row appears just before this session's commit fails on the unique
+            index.
+            """
             if state['raised']:
                 return real_commit()
             state['raised'] = True

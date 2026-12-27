@@ -1,4 +1,6 @@
-"""One place turns a local name or handle into its domain's row (plan C1, spec §3.1)."""
+"""app/local_names.py, the one place that turns a local name or handle into its domain's row, and a row into the name
+its links use.
+"""
 import pytest
 
 from app.local_names import local_named, local_path_name, split_local_name

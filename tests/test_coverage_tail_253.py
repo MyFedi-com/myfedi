@@ -1,17 +1,6 @@
-"""Round 253: the rest of a remote feed's profile refresh.
-
-`tests/test_ap_refresh_profiles.py` covers `refresh_user_profile_task` and
-`refresh_community_profile_task` in detail, and it covers `refresh_feed_profile_task`'s own
-guards. What it does not cover is the FEED task's body past the fetch:
-
-    the fetch   one failure gives up quietly, with no sleep and no second attempt (D224)
-    1177        the PeerTube `<p>` wrap for a summary that is not HTML
-    1181-1184   the markdown-source preference, D1346's shape applied to a feed
-    1191-1205   replacing the feed's icon and cover, which DELETES the old file from disk
-
-The icon and cover lines are the ones worth the round: the same shape as the community form in
-round 239, except here the value comes from a PEER rather than from an admin -- a changed url in
-somebody else's document deletes a file on this instance's disk.
+"""What `refresh_feed_profile_task` does with a remote feed's document: the description, and the icon and cover, where a
+changed url in the peer's document deletes the old file from this disk. Its guards are covered in
+tests/test_ap_refresh_profiles.py.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -40,7 +29,7 @@ def env(app, db_session):
 
 
 def feed_document(fields=None):
-    """The peer's Feed document, carrying only what the task reads unconditionally."""
+    """The peer's Feed document, with only the fields the task always reads. `fields` adds to it."""
     document = {
         'type': 'Feed',
         'id': f'https://{PEER}/f/news',
@@ -59,25 +48,16 @@ def serve(http_mock, url, document=None, status=200):
 
 
 def reread(feed_id):
-    """The task commits in its OWN session (`get_task_session`), so this session's identity
-    map still holds the row it loaded before the call (fact 976)."""
+    """Load the feed again: the task commits in its own session, so this one still holds the old row."""
     db.session.expire_all()
     return db.session.get(Feed, feed_id)
 
 
-# --------------------------------------------------------------------------
-# The retry
-# --------------------------------------------------------------------------
-
-
 class TestWhenThePeerDoesNotAnswerTheFirstTime:
+    """`refresh_feed_profile_task` when the fetch fails."""
 
     def test_a_failed_fetch_is_not_retried(self, env, http_mock, no_real_sleeping):
-        """D224, fixed (owner ruling): the task used to sleep 3-10 seconds inline in the
-        worker and fetch again. `get_request` already retries a read error itself, so one
-        `httpx.HTTPError` now ends the refresh -- and the task returns rather than raising,
-        because a peer being unreachable is not this instance's error. Two transport calls
-        are `get_request`'s own attempts; the task's retry made it four."""
+        """The task returns quietly without fetching again. The two calls are `get_request`'s own attempts."""
         route = http_mock.get(env.feed.ap_public_url).mock(
             side_effect=httpx.ConnectError('refused'))
         before = env.feed.title
@@ -88,12 +68,8 @@ class TestWhenThePeerDoesNotAnswerTheFirstTime:
         assert reread(env.feed.id).title == before
 
 
-# --------------------------------------------------------------------------
-# The description
-# --------------------------------------------------------------------------
-
-
 class TestTheDescriptionAFeedPublishes:
+    """How `refresh_feed_profile_task` stores the description in a feed's document."""
 
     def _refresh(self, env, http_mock, fields):
         serve(http_mock, env.feed.ap_public_url, feed_document(fields))
@@ -101,15 +77,13 @@ class TestTheDescriptionAFeedPublishes:
         return reread(env.feed.id)
 
     def test_a_summary_that_is_not_html_is_wrapped_in_a_paragraph(self, env, http_mock):
-        """`if not description_html.startswith('<')` -- PeerTube sends plain text, and the
-        value is rendered as HTML, so unwrapped it would run into whatever follows it."""
+        """PeerTube sends plain text, and the value is rendered as HTML."""
         feed = self._refresh(env, http_mock, {'summary': 'a plain sentence'})
 
         assert feed.description_html == '<p>a plain sentence</p>'
 
     def test_html_is_left_as_html_and_sanitised(self, env, http_mock):
-        """`allowlist_html`. The value comes from a peer and is rendered, so the tags that
-        survive are the ones this instance allows -- a script does not."""
+        """The value comes from a peer and is rendered here."""
         feed = self._refresh(env, http_mock,
                              {'summary': '<p>hello <script>alert(1)</script></p>'})
 
@@ -117,18 +91,13 @@ class TestTheDescriptionAFeedPublishes:
         assert 'hello' in feed.description_html
 
     def test_html_is_not_wrapped_a_second_time(self, env, http_mock):
-        """The other side of the `startswith('<')` test. Wrapping HTML again gives
-        `<p><p>...</p></p>`, which is what the guard exists to avoid -- and an assertion that
-        merely looks for the text inside survives it, because the sanitiser tidies the
-        result."""
+        """Compares the whole value: the sanitiser tidies a double wrap, so looking for the text alone would pass."""
         feed = self._refresh(env, http_mock, {'summary': '<p>already markup</p>'})
 
         assert feed.description_html == '<p>already markup</p>'
 
     def test_the_peers_own_markdown_is_preferred(self, env, http_mock):
-        """D1346's shape on a feed: when the peer supplies `source` markdown, that is stored
-        and re-rendered, so an edit here round-trips as markdown rather than as scraped
-        HTML."""
+        """Stored as markdown, so an edit here starts from the peer's own source."""
         feed = self._refresh(env, http_mock, {
             'summary': '<p>rendered by them</p>',
             'source': {'content': 'written **by them**', 'mediaType': 'text/markdown'}})
@@ -137,31 +106,20 @@ class TestTheDescriptionAFeedPublishes:
         assert '<strong>by them</strong>' in feed.description_html
 
     def test_without_a_source_the_text_is_derived_from_the_html(self, env, http_mock):
-        """The `else`: `html_to_text`. The description column is the edit box's value, so it
-        has to hold something a person can edit even when the peer sent only HTML."""
+        """The description fills an edit box, so it has to be text a person can edit."""
         feed = self._refresh(env, http_mock, {'summary': '<p>rendered <b>only</b></p>'})
 
         assert feed.description == 'rendered **only**' or 'rendered' in feed.description
         assert feed.description_html.startswith('<p>')
 
     def test_a_feed_with_no_summary_keeps_an_empty_description(self, env, http_mock):
-        """`if description_html is not None and description_html != ''`. The key is optional
-        and most feeds omit it."""
         feed = self._refresh(env, http_mock, {})
 
         assert not feed.description_html
 
 
-# --------------------------------------------------------------------------
-# The icon and the cover
-# --------------------------------------------------------------------------
-
-
 class TestReplacingAFeedsImages:
-    """The url comes from the peer's document, so a change on their side deletes a file on
-    this instance's disk. `delete_from_disk` is replaced here: what the rows are about is
-    WHICH File is deleted and when, not the unlink itself.
-    """
+    """`delete_from_disk` is replaced with a recorder: these tests are about which File is deleted and when."""
 
     @pytest.fixture
     def deletions(self, monkeypatch):
@@ -194,9 +152,7 @@ class TestReplacingAFeedsImages:
 
     def test_a_changed_icon_replaces_the_old_one_and_deletes_it(self, env, http_mock,
                                                                deletions):
-        """`if feed.icon_id and icon_entry != feed.icon.source_url: delete_from_disk()`. The
-        comparison is on the URL, which is the only thing this instance can compare -- and
-        the old File's bytes are this instance's copy of the peer's old image."""
+        """The old file is only our copy of the peer's old image."""
         self._existing(env, 'icon', f'https://{PEER}/old-icon.png')
 
         feed = self._refresh(env, http_mock,
@@ -207,8 +163,7 @@ class TestReplacingAFeedsImages:
         assert feed.icon.source_url == f'https://{PEER}/new-icon.png'
 
     def test_an_unchanged_icon_is_left_completely_alone(self, env, http_mock, deletions):
-        """The refresh runs daily. An icon whose url has not changed must not be deleted and
-        re-downloaded every time, which is what the equality test is for."""
+        """The refresh repeats, and must not delete and download the same icon every time."""
         existing = self._existing(env, 'icon', f'https://{PEER}/icon.png')
 
         feed = self._refresh(env, http_mock,
@@ -219,8 +174,7 @@ class TestReplacingAFeedsImages:
         assert feed.icon_id == existing.id
 
     def test_the_cover_is_handled_the_same_way(self, env, http_mock, deletions):
-        """A second copy of the block on `image_id`. Two copies is two places to name the
-        wrong column, so the row asserts the icon is untouched."""
+        """A separate copy of the icon code, so this also checks that the icon is untouched."""
         self._existing(env, 'icon', f'https://{PEER}/icon.png')
         self._existing(env, 'image', f'https://{PEER}/old-cover.png')
 
@@ -233,8 +187,7 @@ class TestReplacingAFeedsImages:
         assert feed.icon.source_url == f'https://{PEER}/icon.png'
 
     def test_a_document_with_no_images_changes_neither(self, env, http_mock, deletions):
-        """`if 'icon' in activity_json` / `if 'image' in ...`. Both keys are optional, and a
-        document that omits them must not clear what this instance already has."""
+        """Both keys are optional, and leaving one out does not clear what is already here."""
         existing = self._existing(env, 'icon', f'https://{PEER}/icon.png')
 
         feed = self._refresh(env, http_mock, {})
@@ -243,8 +196,7 @@ class TestReplacingAFeedsImages:
         assert feed.icon_id == existing.id
 
     def test_an_unreadable_image_entry_is_ignored(self, env, http_mock, deletions):
-        """`if icon_entry:` -- `image_url_from` answers None for a shape it cannot read, and
-        a None `source_url` would be a File row pointing at nothing."""
+        """Otherwise the feed would get a File row pointing at nothing."""
         existing = self._existing(env, 'icon', f'https://{PEER}/icon.png')
 
         feed = self._refresh(env, http_mock, {'icon': {'type': 'Image'}})

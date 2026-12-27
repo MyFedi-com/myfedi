@@ -1,11 +1,10 @@
-"""The FediTest node driver for PieFed (interop/conformance/feditest/nodedrivers/piefed.py), against the test database.
+"""The FediTest node driver for PieFed (interop/conformance/feditest/nodedrivers/piefed.py), against the test
+database.
 
-The conformance run is the driver's only other exercise, and it takes a full interop stack. These tests cover what it
-reads from the database (users, follows, received text, replies, likers, authors), its polling and resolve retry, and
-what it asks the alpha API for, with the API client replaced by a recorder.
-
-The driver is loaded as the runner loads it, through feditest.load_node_drivers_from: its @nodedriver decorator refuses
-to register a class imported any other way, and refuses one registered twice, so it is loaded once per process."""
+Its only other exercise is the conformance run, which takes a full interop stack. These tests cover what it reads from
+the database, its polling and resolve retry, and what it asks the alpha API for, with the API client replaced by a
+recorder.
+"""
 import re
 import sys
 from pathlib import Path
@@ -26,6 +25,9 @@ PEER = 'mastodon.test'
 
 
 def driver_module():
+    """The driver, loaded as the runner loads it. FediTest's @nodedriver refuses a class imported any other way, and
+    one registered twice, so it is loaded once per process.
+    """
     if 'piefed.PieFedNodeDriver' not in feditest.all_node_drivers:
         feditest.load_node_drivers_from([str(NODEDRIVERS)])
     return sys.modules['piefed']
@@ -53,9 +55,10 @@ class Client:
 
 @pytest.fixture
 def piefed(db_session, monkeypatch):
+    """The driver's module and one node of it, whose only account is alice, reading the test database."""
     module = driver_module()
     monkeypatch.setenv('DATABASE_URL', db.engine.url.render_as_string(hide_password=False))
-    monkeypatch.setattr(module, 'POLL_DEADLINE', 0.05)   # the real 30s is for federation; nothing here is in flight
+    monkeypatch.setattr(module, 'POLL_DEADLINE', 0.05)  # the real one is for federation; nothing here is in flight
     monkeypatch.setattr(module, 'POLL_INTERVAL', 0.01)
     driver = module.PieFedNodeDriver()
     accounts = DefaultAccountManager([module.PieFedAccount(None, 'alice', 'pw')], [])
@@ -67,6 +70,7 @@ def piefed(db_session, monkeypatch):
 
 @pytest.fixture
 def world(db_session):
+    """A local alice, a remote bob on a Mastodon peer, and a microblogs community."""
     local = make_instance(HOST, software='piefed')
     peer = make_instance(PEER, software='mastodon')
     alice = make_user(local, 'alice', local=True)
@@ -202,8 +206,9 @@ def test_resolve_gives_up_on_another_status_at_once_and_on_a_400_at_the_deadline
 
 
 def test_a_client_is_made_once_per_account_and_only_for_one_the_plan_names(piefed, monkeypatch):
-    """The plan's accounts carry no role; FediTest allocates one to a role when a test first obtains it, and only an
-    allocated account is matched, as in a run, where a test obtains its actors before it acts as them."""
+    """FediTest gives an account its role when a test first obtains it, and only an account with a role is matched, so
+    the test obtains one first.
+    """
     made = []
     monkeypatch.setattr(piefed.module, 'PieFed', lambda user, password: made.append((user, password)) or object())
     piefed.node.obtain_actor_acct_uri('sender')
@@ -215,6 +220,7 @@ def test_a_client_is_made_once_per_account_and_only_for_one_the_plan_names(piefe
 
 @pytest.fixture
 def client(piefed, monkeypatch):
+    """The node's API client replaced by a `Client` that resolves bob, one post and one comment."""
     client = Client({
         '@bob@mastodon.test': {'person': {'person': {'id': 3}}},
         'https://mastodon.test/n/7': {'post': {'post': {'id': 11}}},
@@ -268,7 +274,7 @@ def test_the_account_identifiers_are_the_plans_accounts(piefed):
 
 
 def test_the_unit_tests_and_the_runner_pin_one_feditest():
-    """What is tested here is the FediTest the conformance runner runs."""
+    """Else these tests would check a different FediTest from the one the conformance run uses."""
     root = Path(__file__).resolve().parent.parent
     pin = re.compile(r'github\.com/fediverse-devnet/feditest@([0-9a-f]{40})')
     assert pin.findall((root / 'requirements-test.txt').read_text()) == \

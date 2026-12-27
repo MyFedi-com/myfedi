@@ -1,23 +1,7 @@
-"""app/shared/upload.py, real images in, real files on disk.
+"""`process_upload` and `process_file_delete`, with real images and real files on disk.
 
-This module was at 44.531% coverage (45 statements / 26 arcs missing) going
-into this round. `tests/test_utils_security.py` is already part of this
-module's coverage oracle: it imports `process_upload` at `:35` and drives the
-SVG sanitize-or-reject paths (`:48-50`) for real around `:993-1049`
-(`TestProcessUploadRejectsUnsanitizableSvg`), so this file does not duplicate
-those cases -- any coverage run for this module must include
-`tests/test_utils_security.py` alongside this file or it under-reports.
-
-Every real upload here lands under `app/static/media/` (or, for the S3
-branch, briefly under `app/static/tmp/` before being unlinked), which is
-gitignored. Every test that writes a file cleans it up in a `finally`, using
-the same `files_under`/before-after-comparison arrangement
-`tests/test_utils_security.py:44-53` already uses.
-
-`process_upload` opens and re-encodes real images with Pillow (`:68-82`), so
-these use `_image()` below to build genuine, small, in-memory images rather
-than stub file objects -- a stub would fail at `Image.open` rather than
-exercising the branch it is meant to cover.
+Uploads that cannot be cleaned as SVG are tested in `test_utils_security.py`. The `private_static_tree` fixture gives
+the tests a media folder of their own.
 """
 
 import io
@@ -43,12 +27,7 @@ MEDIA_ROOT = 'app/static'
 
 
 def files_under(root: str) -> list:
-    """Every regular file below `root`, for before/after comparison.
-
-    Copied from tests/test_utils_security.py:47-53 rather than imported, to
-    keep this file's oracle self-contained -- see that file's `files_under`
-    for the canonical version this mirrors.
-    """
+    """Every regular file below `root`, to compare before and after."""
     found = []
     for dirpath, _dirnames, filenames in os.walk(root):
         for name in filenames:
@@ -57,12 +36,7 @@ def files_under(root: str) -> list:
 
 
 def _image(fmt='PNG', size=(8, 8), filename=None):
-    """A real, small image as an uploadable file object.
-
-    Pillow actually opens and re-encodes this at app/shared/upload.py:68-82,
-    so a stub file object would fail there rather than exercising the branch.
-    8x8 keeps the thumbnail step at :72 cheap while staying a genuine image.
-    """
+    """A real, small image as an upload, because `process_upload` opens it with Pillow."""
     buffer = io.BytesIO()
     Image.new('RGB', size, color=(120, 120, 120)).save(buffer, format=fmt)
     buffer.seek(0)
@@ -71,16 +45,12 @@ def _image(fmt='PNG', size=(8, 8), filename=None):
 
 
 def _stored_path(url: str) -> str:
-    """process_upload returns SERVER_URL + '/' + final_place minus 'app/'."""
+    """The path on disk of an upload, from its URL."""
     return 'app/static/' + url.split('/static/', 1)[1]
 
 
 def _seed_user_file(source_url: str, user_id: int) -> int:
-    """A File row plus its `user_file` link, shaped as :112-118 builds them.
-
-    Returns the File id. No disk file is created -- these rows exist so a
-    deletion (or the absence of one) can be OBSERVED in the database.
-    """
+    """Add a File that belongs to the user, as `process_upload` does, and return its id. There is no file on disk."""
     file_row = File(source_url=source_url)
     db.session.add(file_row)
     db.session.commit()
@@ -107,7 +77,7 @@ def _cleanup(before, root=MEDIA_ROOT):
 
 
 class TestEmptyFileGuard:
-    """`:18` -- `if not image_file or image_file.filename == '':`, both arms."""
+    """`process_upload` refuses a missing file."""
 
     def test_none_file_raises(self, app):
         with app.app_context():
@@ -115,14 +85,13 @@ class TestEmptyFileGuard:
                 process_upload(None)
 
     def test_empty_filename_raises(self, app):
-        """`not image_file` is False here; `image_file.filename == ''` is what fires."""
+        """A browser sends a file without a name when none was chosen."""
         with app.app_context():
             empty = FileStorage(stream=io.BytesIO(b''), filename='')
             with pytest.raises(Exception, match='file not uploaded'):
                 process_upload(empty)
 
     def test_a_real_image_does_not_raise_the_empty_file_guard(self, app):
-        """False arm: a genuine upload passes :18 and proceeds."""
         before = files_under(MEDIA_ROOT)
         with app.app_context():
             url = process_upload(_image())
@@ -133,7 +102,7 @@ class TestEmptyFileGuard:
 
 
 class TestExtensionRejection:
-    """`:25` -- `if file_ext.lower() not in allowed_extensions: raise`."""
+    """The file name must end in one of the allowed extensions."""
 
     def test_disallowed_extension_raises(self, app):
         with app.app_context():
@@ -143,8 +112,8 @@ class TestExtensionRejection:
 
 
 class TestNoVideoThroughProcessUpload:
-    """Spec A13.6: the user-file and API image upload take images only. Video and audio are uploaded with a post,
-    by moderators of media communities, so `process_upload` no longer widens its list for `can_upload_video`."""
+    """`process_upload` takes images only. Video and audio are uploaded with a post, by moderators of media communities.
+    """
 
     def test_a_video_extension_is_refused_even_for_a_user_the_switch_admits(self, app, db_session):
         instance = make_instance('yesvideo.test')
@@ -156,7 +125,6 @@ class TestNoVideoThroughProcessUpload:
                 process_upload(video, user=user)
 
     def test_an_image_from_a_user_is_linked_to_them(self, app, db_session):
-        """The True arm of `if user:`: a File row and its `user_file` link are written."""
         instance = make_instance('imageuser.test')
         user = make_user(instance, 'imageuser', local=True)
         before = files_under(MEDIA_ROOT)
@@ -174,27 +142,10 @@ class TestNoVideoThroughProcessUpload:
 
 
 class TestPillowReencodeGate:
-    """`:67` -- `if not final_place.endswith('.svg') and not final_place.endswith('.gif')
-    and not is_video_url(final_place):` into the Pillow re-encode.
-
-    The True arm (a plain image) is exercised throughout this file. This
-    covers the '.gif' False arm specifically -- the SVG False arm is already
-    covered by tests/test_utils_security.py. The video False arm is no longer
-    reachable: process_upload refuses video extensions (spec A13.6).
-    """
+    """GIF, like SVG, is stored as it came, because encoding it again would lose the animation."""
 
     def test_a_gif_upload_skips_the_pillow_reencode(self, app):
-        """Under the suite's default (empty) MEDIA_IMAGE_FORMAT, a skipped
-        re-encode and a re-encode that happened to run are indistinguishable
-        -- neither one would change the extension or the sniffed format, so
-        the original assertions here held whether or not :67's '.gif' arm
-        actually fired. MEDIA_IMAGE_FORMAT is set to 'WEBP' below precisely
-        because that value WOULD visibly change the output (extension
-        '.gif' -> '.webp', sniffed format GIF -> WEBP) if the re-encode ran
-        -- the same technique TestImageFormatAndQualityKwargs uses to prove
-        its kwargs are applied. Asserting the file stayed a GIF under that
-        setting is what actually discriminates "skipped" from "ran".
-        """
+        """With WEBP as the output format, encoding it again would change both the extension and the content."""
         before = files_under(MEDIA_ROOT)
         with app.app_context():
             original_format = app.config['MEDIA_IMAGE_FORMAT']
@@ -203,9 +154,6 @@ class TestPillowReencodeGate:
                 url = process_upload(_image(fmt='GIF'))
                 assert url.endswith('.gif')
                 stored = _stored_path(url)
-                # Untouched by Pillow's re-encode: still a valid GIF on
-                # disk, not converted to WEBP as MEDIA_IMAGE_FORMAT='WEBP'
-                # would force if the '.gif' skip at :67 did not fire.
                 with Image.open(stored) as img:
                     assert img.format == 'GIF'
             finally:
@@ -214,18 +162,8 @@ class TestPillowReencodeGate:
 
 
 class TestFormatVersusExtensionMismatch:
-    """`:69`/`:84` -- `if '.' + img.format.lower() in allowed_extensions: ... else: raise`.
-
-    The brief suggests "a GIF saved as .png" for this. That does NOT reach
-    the raise: '.gif' is itself in `allowed_extensions`
-    (app/shared/upload.py:21), so a real GIF's bytes named with a .png
-    extension still passes the `'.' + img.format.lower() in allowed_extensions`
-    check -- img.format sniffs the real GIF signature regardless of the
-    filename, and '.gif' is allowed. Investigated at source before writing
-    this test; using BMP instead, whose format string ('BMP') maps to
-    '.bmp', which is NOT in allowed_extensions, so it genuinely reaches the
-    raise while still passing the earlier `:25` extension check because the
-    file is *named* '.png'.
+    """The content must be of an allowed type too, not just the name. A GIF named `.png` would pass, because GIF is
+    allowed.
     """
 
     def test_a_bmp_disguised_as_png_is_rejected_after_being_opened(self, app):
@@ -239,19 +177,14 @@ class TestFormatVersusExtensionMismatch:
                 with pytest.raises(Exception, match='filetype not allowed'):
                     process_upload(disguised)
             finally:
-                # The BMP is saved to disk before the format check runs; the
-                # refusal removes it (TestAnImagePillowCannotDecode), and this
-                # cleans up after a regression all the same.
+                # Normally the refusal has removed the file already.
                 _cleanup(before)
 
 
 class TestAnImagePillowCannotDecode:
-    """The upload is written under the media root before Pillow sees it. A file Pillow could not decode raised
-    whatever Pillow raised -- UnidentifiedImageError, OSError for data cut short, SyntaxError for a broken PNG
-    chunk, RuntimeError from the AVIF plugin, each with the file's path on this server in its message -- and a file
-    in a format the list does not name raised 'filetype not allowed'; both left the uploader's bytes there, served
-    from this origin with nothing referring to them. Both are the 'filetype not allowed' refusal now, and the upload
-    is gone."""
+    """The upload is on disk before Pillow sees it. A refusal must remove it, or it would be served from our domain with
+    nothing pointing to it. Pillow's own errors must not get out, because some name the path on the server.
+    """
 
     @staticmethod
     def _bmp():
@@ -281,17 +214,16 @@ class TestAnImagePillowCannotDecode:
 
 
 def png_declaring(width, height):
-    """A valid PNG of width x height one-bit pixels: a few KB on the wire, however many pixels it declares."""
+    """A valid PNG of the given size with one bit per pixel. It is only a few KB, however many pixels it has."""
     buffer = io.BytesIO()
     Image.new('1', (width, height)).save(buffer, format='PNG')
     return buffer.getvalue()
 
 
 class TestAnImageOverThePixelCap:
-    """IMAGE_PIXEL_CAP (50 MP). Pillow's own ceiling only raised above 178,956,970 pixels and only warned above
-    half that, so a 6 KB PNG declaring 7072x7072 -- or 10000x10000, inside Pillow's warning band -- was decoded and
-    re-encoded at full size: seconds of CPU and hundreds of MB per upload. It is the 'filetype not allowed' refusal
-    now, refused at the header before a pixel is decoded, and the upload is gone."""
+    """A few KB can hold an image that takes a lot of memory and time to decode. Pillow only warns up to a much higher
+    limit, so `IMAGE_PIXEL_CAP` refuses it first.
+    """
 
     @pytest.mark.parametrize('size', [(7072, 7072), (10000, 10000)], ids=['just_over_the_cap', 'pillow_warning_band'])
     def test_is_refused_and_not_left_behind(self, app, size):
@@ -309,9 +241,9 @@ class TestAnImageOverThePixelCap:
 
 
 class TestAnMpoUpload:
-    """'.mpo' (a phone camera's multi-picture JPEG) is in the extension list, and Pillow saves it as JPEG. It was
-    converted to RGBA like a PNG, so with no MEDIA_IMAGE_FORMAT every one failed at the save with 'cannot write
-    mode RGBA as JPEG'. It is converted to RGB, as '.jpg' is (and one frame saved as MPO reads back as a JPEG)."""
+    """An `.mpo` is a phone camera's JPEG with several pictures. Pillow saves it as JPEG, which cannot hold an alpha
+    channel. One with a single picture reads back as JPEG.
+    """
 
     def test_is_stored_as_an_rgb_mpo(self, app):
         buffer = io.BytesIO()
@@ -328,10 +260,9 @@ class TestAnMpoUpload:
 
 
 class TestAnAvifCarriesNoUploaderMetadata:
-    """With MEDIA_IMAGE_FORMAT=AVIF the pillow_avif writer copied the upload's EXIF and XMP from img.info into the
-    stored file -- GPS position and camera make included -- where WebP, PNG and JPEG output carry none. A malformed
-    EXIF block made the save raise 'Invalid Exif payload' (a 500), or wrote an AVIF Pillow cannot reopen. The
-    stored file carries neither, and a malformed block is stored like any other upload."""
+    """Pillow's AVIF writer copies the metadata of the upload, such as the GPS position, into the new file unless told
+    otherwise. A malformed block would make it fail.
+    """
 
     @pytest.fixture(autouse=True)
     def _monkeypatch(self, monkeypatch):
@@ -362,7 +293,7 @@ class TestAnAvifCarriesNoUploaderMetadata:
                 _cleanup(before)
 
     def test_an_avif_upload_kept_as_avif_drops_its_own_exif(self, app):
-        """No MEDIA_IMAGE_FORMAT: the format comes from the '.avif' name, and the source's EXIF is in img.info."""
+        """Without `MEDIA_IMAGE_FORMAT` the name decides the format."""
         source = Image.open(io.BytesIO(jpeg_with_gps_exif()))
         buffer = io.BytesIO()
         source.save(buffer, format='AVIF', exif=source.info['exif'], xmp=source.info['xmp'])
@@ -377,22 +308,8 @@ class TestAnAvifCarriesNoUploaderMetadata:
 
 
 class TestImageFormatAndQualityKwargs:
-    """`:75`/`:79` -- the `image_format`/`image_quality` kwargs. Both arms of
-    each are DRIVEN; only the format half is OBSERVED.
-
-    Both read `current_app.config['MEDIA_IMAGE_FORMAT']` /
-    `['MEDIA_IMAGE_QUALITY']`, and each test sets both explicitly rather than
-    relying on whatever config.py's environment-derived default happens to be,
-    so which arm each test takes is determined here rather than inherited.
-
-    WHAT IS ASSERTED IS THE FORMAT HALF ONLY. The output extension and
-    `Image.open(stored).format` distinguish :75's True arm from its False arm.
-    Nothing in this file observes image quality at all, and at these settings
-    it is unobservable in principle: `MEDIA_IMAGE_QUALITY = 80` is Pillow's own
-    WebP default, so :79-80's `kwargs['quality'] = 80` produces the same output
-    as omitting the kwarg entirely. :79/:80 are therefore entered but not
-    discriminated. That gap is registered as D592(d) with its recipe (assert
-    output bytes or size on a lossy format); no test is added for it here.
+    """`MEDIA_IMAGE_FORMAT` and `MEDIA_IMAGE_QUALITY`. Only the format is checked: 80 is also Pillow's default quality
+    for WebP, so setting it changes nothing.
     """
 
     def test_a_configured_format_and_quality_are_both_applied(self, app):
@@ -422,7 +339,6 @@ class TestImageFormatAndQualityKwargs:
             app.config['MEDIA_IMAGE_QUALITY'] = 0
             try:
                 url = process_upload(_image(fmt='PNG'))
-                # final_ext is untouched: still the original upload extension.
                 assert url.endswith('.png')
             finally:
                 app.config['MEDIA_IMAGE_FORMAT'] = original_format
@@ -431,21 +347,9 @@ class TestImageFormatAndQualityKwargs:
 
 
 class TestS3Branch:
-    """`:89-109` -- store_files_in_s3() True: upload to S3, rebuild `url`, unlink the tmp file.
+    """With object storage, the upload goes to the bucket and the local copy is removed.
 
-    Follows tests/conftest.py's s3_bucket fixture (`:522-527`), which wraps
-    the test body in `mock_aws()`. store_files_in_s3() (app/utils.py:4317)
-    requires S3_ACCESS_KEY, S3_ACCESS_SECRET and S3_ENDPOINT all non-empty.
-
-    S3_ENDPOINT must be a real AWS-shaped endpoint for moto to intercept the
-    request at all: a made-up custom endpoint (e.g. 'https://s3.example.test',
-    the shape other test files in this repo use to stub `boto3` itself
-    instead of letting the call reach botocore) makes moto's mock a no-op --
-    verified experimentally against this repo's moto version -- and botocore
-    then attempts a real DNS lookup and fails with
-    EndpointConnectionError. Using the real 'https://s3.amazonaws.com'
-    endpoint lets moto's interception match and the call succeeds against the
-    in-memory fake S3.
+    The endpoint must be a real AWS address: moto does not intercept others, and the request would go out.
     """
 
     def test_an_upload_is_moved_to_s3_and_the_tmp_copy_is_removed(self, app, s3_bucket):
@@ -466,11 +370,9 @@ class TestS3Branch:
                 url = process_upload(_image(fmt='PNG'))
                 assert url.startswith('https://cdn.example.test/posts/')
 
-                # The tmp copy (app/shared/upload.py:31, :109) is gone...
                 tmp_after = files_under('app/static/tmp') if os.path.isdir('app/static/tmp') else []
                 assert sorted(tmp_after) == sorted(tmp_before)
 
-                # ...and it is genuinely IN the moto bucket, not just claimed to be.
                 import boto3
                 s3 = boto3.client('s3', region_name='us-east-1',
                                   endpoint_url='https://s3.amazonaws.com',
@@ -483,10 +385,6 @@ class TestS3Branch:
                     app.config[k] = v
 
     def test_an_upload_without_storage_class_or_public_acl_configured_still_works(self, app, s3_bucket):
-        """False arms of `:92`'s `if current_app.config.get('S3_STORAGE_CLASS'):`
-        and `:94`'s `if current_app.config.get('S3_PUBLIC_ACL'):` -- the positive
-        control above sets both truthy, so this leaves them at their default
-        falsy config values to reach the other side of each."""
         with app.app_context():
             original = {k: app.config[k] for k in (
                 'S3_ACCESS_KEY', 'S3_ACCESS_SECRET', 'S3_ENDPOINT', 'S3_REGION',
@@ -508,23 +406,10 @@ class TestS3Branch:
 
 
 class TestHeicAndAvifLazyImports:
-    """`:52-53`/`:54-55`/`:64-65` -- the `.heic`/`.avif` lazy `import` statements.
-
-    Not in the brief's explicit checklist, but reachable cheaply with real
-    codecs already present in this environment (pillow_heif, pillow_avif),
-    so covered here rather than left as residue: a module described as
-    "closed" should not carry gaps that cost nothing to close.
-    """
+    """HEIC and AVIF, which need more than plain Pillow or are newer to it."""
 
     def test_a_heic_upload_registers_the_heif_opener_and_succeeds(self, app):
-        """:52-53 -- `if file_ext.lower() == '.heic': register_heif_opener()`.
-
-        D579, fixed. Pillow/pillow_heif report a real .heic file as
-        `img.format == 'HEIF'`, so `:69`'s check looked for '.heif', which is
-        not allowed, and every genuine .heic upload was refused with
-        'filetype not allowed' after decoding successfully. 'HEIF' now matches
-        '.heic' as well as '.heif' (owner ruling 2026-09-30).
-        """
+        """Pillow calls the format HEIF, whatever the extension says."""
         before = files_under(MEDIA_ROOT)
         buffer = io.BytesIO()
         pillow_heif.from_pillow(Image.new('RGB', (8, 8), color=(4, 5, 6))).save(buffer, format='HEIF')
@@ -537,8 +422,6 @@ class TestHeicAndAvifLazyImports:
                 _cleanup(before)
 
     def test_a_heif_named_upload_registers_the_heif_opener_and_succeeds(self, app):
-        """D579 residue, fixed: '.heif' is an allowed extension too, and registers
-        the HEIF opener as '.heic' does (owner ruling 2026-09-30)."""
         before = files_under(MEDIA_ROOT)
         buffer = io.BytesIO()
         pillow_heif.from_pillow(Image.new('RGB', (8, 8), color=(4, 5, 6))).save(buffer, format='HEIF')
@@ -551,7 +434,6 @@ class TestHeicAndAvifLazyImports:
                 _cleanup(before)
 
     def test_an_avif_upload_succeeds(self, app):
-        """An .avif upload is read and stored (Pillow reads AVIF itself since v1.8.10 dropped pillow-avif-plugin)."""
         before = files_under(MEDIA_ROOT)
         buffer = io.BytesIO()
         Image.new('RGB', (8, 8), color=(7, 8, 9)).save(buffer, format='AVIF')
@@ -565,8 +447,6 @@ class TestHeicAndAvifLazyImports:
                 _cleanup(before)
 
     def test_configuring_avif_output_format_writes_avif(self, app):
-        """Output format AVIF, independent of the upload's own extension: a plain PNG upload is stored as
-        .avif."""
         before = files_under(MEDIA_ROOT)
         with app.app_context():
             original_format = app.config['MEDIA_IMAGE_FORMAT']
@@ -580,22 +460,10 @@ class TestHeicAndAvifLazyImports:
 
 
 class TestProcessFileDelete:
-    """`process_file_delete`'s two False arms (`:127`, `:130`)."""
+    """Deleting an upload removes the File, its link to the user, and the file on disk."""
 
     def test_falsy_user_id_skips_the_lookup_entirely(self, app, db_session):
-        """:127 False arm: user_id=0 short-circuits before the query.
-
-        ASSERTS STATE, NOT THE RETURN VALUE. `process_file_delete` has no
-        `return` on any path (:126-134), so `... is None` is unconditionally
-        true and passed identically with :127 deleted or inverted -- false
-        witness mechanism (a). A real File and its `user_file` link are seeded
-        first and asserted still present afterwards, so what is checked is
-        what the call did rather than what Python returns from a procedure.
-
-        This does NOT claim to kill a :127 mutant: with user_id=0 the query at
-        :128-129 filters on `user_file.c.user_id == 0` and finds nothing on
-        either arm. It claims only that nothing was deleted.
-        """
+        """Checks only that nothing was deleted. The query would find nothing for user 0 anyway."""
         instance = make_instance('skiplookup.test')
         user = make_user(instance, 'skiplookupuser', local=True)
         with app.app_context():
@@ -608,14 +476,7 @@ class TestProcessFileDelete:
             assert _user_file_row_exists(file_id)
 
     def test_user_id_with_no_matching_file_is_a_noop(self, app, db_session):
-        """:130 False arm: the query runs (True at :127) but matches nothing.
-
-        ASSERTS STATE, NOT THE RETURN VALUE, for the same reason as the test
-        above. Here the assertion is genuinely falsifiable: the seeded row
-        belongs to this user but sits at a DIFFERENT source_url, so dropping
-        :129's `File.source_url == url` filter makes the query find it, :130
-        True, and the row deleted -- which these assertions catch.
-        """
+        """The user does have a file, but at another address."""
         instance = make_instance('nodelete.test')
         user = make_user(instance, 'nodeleteuser', local=True)
         with app.app_context():
@@ -627,18 +488,7 @@ class TestProcessFileDelete:
             assert _user_file_row_exists(file_id)
 
     def test_a_matching_file_is_deleted_from_db_and_disk(self, app, db_session):
-        """:130 True arm, and a genuine disk deletion.
-
-        `delete_from_disk` (app/models.py:421-434) acts on `File.file_path`,
-        not `source_url`. A File row built with only `source_url` set -- as
-        the original version of this test did, matching how process_upload
-        itself builds the row at :113 -- has `file_path=None`, so :424's
-        `if self.file_path:` never fires and no disk I/O happens at all; the
-        `delete_from_disk` half of this test's name was previously vacuous.
-        `file_path` is set here to a real file this test creates first, so
-        the deletion is real, and the file's absence afterward is asserted
-        directly rather than only the DB rows.
-        """
+        """Only a `file_path` makes it delete from disk, so the File has one, and the file exists."""
         instance = make_instance('dodelete.test')
         user = make_user(instance, 'deleteuser', local=True)
         with app.app_context():
@@ -674,47 +524,13 @@ class TestProcessFileDelete:
 
 
 class TestUrlCannotBeFalsy:
-    """`:120-121` -- `if not url: raise Exception('unable to process upload')`.
-
-    RULING: unreachable by any input, and not reachable by any legitimate
-    double either. Recorded here rather than assumed -- see this task's
-    report for the full reasoning; the short version:
-
-    `url` is built at `:86` as `f"{current_app.config['SERVER_URL']}/{...}"`.
-    app/__init__.py:133/135 sets SERVER_URL to
-    `f"https://{SERVER_NAME}"`/`f"{HTTP_PROTOCOL}://{SERVER_NAME}"` at app
-    creation, unconditionally and before any request -- there is no config
-    value that leaves it empty, and even if there were, the f-string still
-    contains a literal '/' character, so `url`'s minimum possible length is 1
-    regardless of what SERVER_URL or the path evaluate to. The same holds for
-    `:106`'s reassignment (`f"https://{S3_PUBLIC_URL}/{...}"`). No fixture,
-    config value, or crafted upload can make either f-string produce ''.
-
-    A double could only reach it by monkeypatching Python's own str
-    formatting/concatenation machinery, which would not be exercising this
-    function at all -- fabricating a state production cannot reach, which is
-    exactly what tests/README.md fact 75 warns against doing to manufacture a
-    fake kill. No test is written for this line; this class exists only to
-    keep the ruling colocated with the code it rules on.
-
-    DELIBERATELY EMPTY: pytest collects ZERO items from this class. It is a
-    `Test*`-named docstring, not a test that silently stopped running. The
-    same ruling is recorded in the register at D587, which cites this class;
-    it is kept here as well so a reader of `:120-121` meets the reasoning
-    without having to know the register exists.
+    """There is no test for `unable to process upload`, because the URL is never empty: it is built from a text that
+    always contains a slash.
     """
 
 
 class TestTheUrlAnUploadReturns:
-    """D1363's last two call sites. `process_upload` and `edit_post`'s image branch
-    built the URL with `final_place.replace('app/', '')` -- the unanchored rewrite
-    this round replaced everywhere else with `served_path`.
-
-    No test asserted the URL those two return, which is why the mutant that put the
-    media root back survived. `_stored_path` above even documents the old shape in
-    its docstring, and it only ever read the part AFTER `/static/`, so it could not
-    notice a prefix left in front of it.
-    """
+    """The path on disk starts with `app/`, which must not end up in the URL."""
 
     def test_the_media_root_is_not_in_the_url(self, app, db_session):
         user = make_user(make_instance('uploader.test'), 'uploader', local=True)
@@ -731,8 +547,6 @@ class TestTheUrlAnUploadReturns:
                     os.remove(path)
 
     def test_the_url_names_the_file_that_was_written(self, app, db_session):
-        """The URL and the path on disk are two renderings of one location, so the
-        test that pins the rewrite has to compare them."""
         user = make_user(make_instance('uploader2.test'), 'uploader2', local=True)
         db.session.commit()
         before = files_under(MEDIA_ROOT)
@@ -749,6 +563,5 @@ class TestTheUrlAnUploadReturns:
 
 
 def test_deleting_a_file_for_an_account_that_is_gone_raises_nothing(app, db_session):
-    """Task 6 M6: the uploader's base came from `object_base(None)` when the account row was gone (TypeError)."""
     with app.app_context():
         process_file_delete(f"{app.config['SERVER_URL']}/static/media/posts/ab/cd/gone.png", 999999)

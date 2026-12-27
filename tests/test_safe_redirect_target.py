@@ -1,23 +1,8 @@
-"""`app.utils.is_safe_redirect_target` -- the one origin check.
+"""`app.utils.is_safe_redirect_target`, the check on redirect targets that a user can influence.
 
-Every place a user-influenced URL becomes a redirect target goes through this
-function: `back()` and all three of `referrer()`'s sources. There used to be two
-implementations of the control (`back()` had none, `referrer()` and two community
-routes had `SERVER_NAME in url`), and the one that existed was a SUBSTRING test:
-`https://evil.example/?x=test.piefed.local` contains the server name and passed
-it. These tests pin the real check.
-
-Everything here runs under the DEFAULT redirect policy -- same origin only, the
-behaviour an install that has never touched the admin setting gets. The other
-three policies, and the guarantee that none of them relaxes any of the parsing
-pinned below, are in the sibling file tests/test_redirect_policy.py.
-
-RECLASSIFICATION: `is_safe_redirect_target` is no longer a pure function. Now
-that the policy is admin-configurable it reads `get_setting`, and under the two
-instance-matching policies it queries the Instance table -- so it needs a working
-database, not merely an app context. These tests already ran with `site` (and so
-with `db_session`), so none of them had to move; but the function itself now
-belongs in the DB-backed category rather than the pure one.
+Everything here runs under the default redirect policy, same origin only. The other policies, and that none of them
+relaxes the parsing pinned here, are in tests/test_redirect_policy.py. The function reads a setting, so these tests need
+the database. SERVER_NAME under test is 'test.piefed.local'.
 """
 
 import pytest
@@ -27,9 +12,9 @@ from app.utils import is_safe_redirect_target
 pytestmark = pytest.mark.usefixtures('site')
 
 
-# SERVER_NAME under test is 'test.piefed.local' (.env.test).
-
 class TestRelativeUrlsAreSameOriginByDefinition:
+    """No host in the URL: it can only lead to this site."""
+
     @pytest.mark.parametrize('url', [
         '/foo',
         'foo',
@@ -45,6 +30,8 @@ class TestRelativeUrlsAreSameOriginByDefinition:
 
 
 class TestSameOriginAbsoluteUrls:
+    """Our own host, whatever its case, scheme or port."""
+
     @pytest.mark.parametrize('url', [
         'https://test.piefed.local/x',
         'http://test.piefed.local/x',
@@ -58,16 +45,14 @@ class TestSameOriginAbsoluteUrls:
 
 
 class TestCrossOriginIsRejected:
+    """Other hosts, and the shapes that make one look like ours."""
+
     def test_another_host_is_rejected(self, app):
         with app.test_request_context('/'):
             assert is_safe_redirect_target('https://evil.example/x') is False
 
     def test_the_substring_lookalike_is_rejected(self, app):
-        """THE regression guard for the bypass the old substring check had.
-
-        `current_app.config['SERVER_NAME'] in url` is true for this URL, because
-        the server name appears in the query string. It is not this site.
-        """
+        """The server name appears in the query string, so a substring test would take this for our site."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target(
                 'https://evil.example/?x=test.piefed.local') is False
@@ -83,8 +68,7 @@ class TestCrossOriginIsRejected:
             assert is_safe_redirect_target(url) is False
 
     def test_userinfo_cannot_smuggle_our_host_in(self, app):
-        """`https://our.host@evil.example/` has host evil.example -- everything
-        before the `@` is userinfo, which browsers ignore for navigation."""
+        """Everything before the `@` is userinfo, which browsers ignore for navigation: the host is evil.example."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target(
                 'https://test.piefed.local@evil.example/') is False
@@ -95,8 +79,7 @@ class TestCrossOriginIsRejected:
         '//test.piefed.local@evil.example/x',
     ])
     def test_protocol_relative_urls_are_rejected(self, app, url):
-        """A classic bypass: no scheme, so it looks relative to a naive check,
-        but a browser reads it as another origin."""
+        """No scheme, so it looks relative to a naive check, but a browser reads it as another origin."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target(url) is False
 
@@ -106,14 +89,15 @@ class TestCrossOriginIsRejected:
         '/\\\\evil.example',
     ])
     def test_backslash_authority_bypasses_are_rejected(self, app, url):
-        """WHATWG URL treats a backslash in the authority position as a slash,
-        so `/\\evil.example` navigates to another origin even though urlparse
-        reports it as a relative path."""
+        """WHATWG URL treats a backslash in the authority position as a slash, so `/\\evil.example` navigates to another
+        origin even though urlparse reports it as a relative path."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target(url) is False
 
 
 class TestNonHttpSchemesAreRejected:
+    """Schemes a browser would run or open instead of navigating to our site."""
+
     @pytest.mark.parametrize('url', [
         'javascript:alert(1)',
         'data:text/html,<script>alert(1)</script>',
@@ -128,10 +112,10 @@ class TestNonHttpSchemesAreRejected:
 
 
 class TestMalformedAndUnparseable:
+    """What cannot be parsed, or parses differently in a browser, is refused without raising."""
+
     def test_a_malformed_ipv6_host_is_rejected_and_does_not_raise(self, app):
-        """urlparse raises ValueError('Invalid IPv6 URL') here. An earlier task
-        fixed exactly this class of crash in allowlist_html; the guard must
-        answer False, not propagate."""
+        """urlparse raises ValueError('Invalid IPv6 URL') here."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target('http://[::1') is False
 
@@ -156,8 +140,8 @@ class TestMalformedAndUnparseable:
         '/foo\x00bar',
     ])
     def test_control_characters_are_rejected(self, app, url):
-        """Browsers strip tab/CR/LF from a URL before parsing, so a check that
-        parses the raw string can disagree with the browser about the host."""
+        """Browsers strip tab, CR and LF from a URL before parsing it, so parsing the raw string can disagree with the
+        browser about the host."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target(url) is False
 
@@ -167,9 +151,8 @@ class TestMalformedAndUnparseable:
 
 
 class TestServerNameWithAPort:
-    """env.sample ships SERVER_NAME=127.0.0.1:5000, so the configured value may
-    carry a port. The port is stripped before the host comparison; without that
-    every absolute URL would be rejected on such a deployment."""
+    """env.sample ships SERVER_NAME=127.0.0.1:5000. The port is dropped before hosts are compared; otherwise every
+    absolute URL would be rejected on such a deployment."""
 
     @pytest.fixture
     def server_name(self, app):
@@ -192,6 +175,8 @@ class TestServerNameWithAPort:
 
 
 class TestNoServerNameConfigured:
+    """With an empty SERVER_NAME only relative URLs can be ours."""
+
     @pytest.fixture
     def blank_server_name(self, app):
         original = app.config['SERVER_NAME']
@@ -204,6 +189,5 @@ class TestNoServerNameConfigured:
             assert is_safe_redirect_target('/foo') is True
 
     def test_no_absolute_url_can_be_matched(self, app, blank_server_name):
-        """With nothing to compare against, nothing absolute is our own site."""
         with app.test_request_context('/'):
             assert is_safe_redirect_target('https://test.piefed.local/x') is False

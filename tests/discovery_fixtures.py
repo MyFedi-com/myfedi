@@ -1,4 +1,4 @@
-"""Helpers shared by the discovery tests (interop D24). Defined once; import them into each test file."""
+"""Helpers shared by the discovery tests: import them into each test file that needs them."""
 import pytest
 
 from app import cache, db

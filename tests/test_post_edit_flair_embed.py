@@ -1,22 +1,6 @@
-"""Editing a post, setting its flair, embedding it, and the inline reply.
+"""Editing a post, setting its flair, embedding it, and the inline reply form (app/post/routes.py).
 
-Sub-project 82, slice C. Six defects, all measured:
-
-* the embed page and the embed-code page made **none** of the post page's
-  access checks -- a private community's post and an unpublished one were
-  both readable through them (D1089);
-* `GET /post/<id>/set_flair` with an `HX-Request` header **cleared the post's
-  flair and its nsfw / nsfl / ai_generated marks**, because the htmx branch
-  writes from `request.form` and a GET carries none (D1090);
-* `HX-Current-Url` was read straight into an `in` test, so a request without
-  the header was a 500 (D1091);
-* `add_reply_inline` attached a new reply to a comment in ANOTHER post -- and
-  another community -- from the one whose permissions it had just checked
-  (D1092);
-* `int(request.form.get('language_id'))` was a 500 for a form field that is
-  whatever the caller sends (D1093);
-* the validation-error fragment was not an f-string, so its id was literal and
-  htmx had nothing to swap (D1094).
+Many tests patch render_template and check what the route hands to the page.
 """
 from datetime import datetime
 from unittest.mock import patch
@@ -40,15 +24,16 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance of that domain, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355. `login_required` validates the token on every POST even with
-    `WTF_CSRF_ENABLED = False`, answering 400 without one (fact 515)."""
+    """A CSRF token for this client, its raw value stored in the client's session. login_required checks a POST's
+    token even with WTF_CSRF_ENABLED off, and answers 400 without one.
+    """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -61,6 +46,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -70,12 +56,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public site with one post in one community: (signed-out client, community, post, moderator, author,
+    outsider).
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check, so nobody the tests act as may be it
     mod = make_user(local, 'mod', local=True)
     author = make_user(local, 'author', local=True, with_keys=True)
     author.verified = True
@@ -99,7 +88,7 @@ def english():
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """Fact 501."""
+    """A comment with rendered HTML and any other column set."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -109,6 +98,7 @@ def a_reply(post, user, body='a reply', **columns):
 
 
 def elsewhere(app, name='elsewhere', private=False):
+    """Another community, optionally private, with one member and one post by that member."""
     community = make_community(name)
     community.private = private
     db.session.commit()
@@ -122,11 +112,6 @@ def elsewhere(app, name='elsewhere', private=False):
     return community, post, author
 
 
-# --------------------------------------------------------------------------
-# D1089 -- the embed pages
-# --------------------------------------------------------------------------
-
-
 def test_the_embed_shows_the_post(app, env):
     anon, community, post, mod, author, outsider = env
 
@@ -137,9 +122,7 @@ def test_the_embed_shows_the_post(app, env):
 
 
 def test_the_embed_refuses_a_private_community(app, env):
-    """D1089. The embed IS the post, in a frame, and it made none of the post
-    page's access checks. Measured: `PROBE ai1 embed anon: 200 | body: True |
-    title: True`."""
+    """The embed is the post, in a frame, so it needs the post page's access checks."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = elsewhere(app, 'secret', private=True)
 
@@ -160,9 +143,6 @@ def test_a_member_still_embeds_their_private_communitys_post(app, env):
 
 
 def test_the_embed_refuses_an_unpublished_post(app, env):
-    """D1089's other half: slice B guarded `show_post` and this page showed
-    the same content. Measured: `PROBE ai3 embed scheduled: 200 | body:
-    True`."""
     anon, community, post, mod, author, outsider = env
     post.status = POST_STATUS_SCHEDULED
     post.scheduled_for = utcnow()
@@ -259,7 +239,6 @@ def test_the_embed_code_page(app, env):
 
 
 def test_the_embed_code_page_refuses_a_private_community(app, env):
-    """Measured: `PROBE ai2 embed_code anon: 200 | title: True`."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = elsewhere(app, 'secret', private=True)
 
@@ -317,17 +296,10 @@ def test_an_unknown_post_has_no_embed_code(app, env):
     assert anon.get('/post/999999/embed_code').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1090, D1091 -- flair
-# --------------------------------------------------------------------------
-
-
 def test_a_get_no_longer_clears_the_flair(app, env):
-    """D1090. The htmx branch is entered on the `HX-Request` header alone and
-    writes `post.flair`, `nsfw`, `nsfl` and `ai_generated` from
-    `request.form` -- which a GET does not carry, so all four were reset.
-    Measured: `PROBE aj1 GET set_flair status=200 | nsfw now=False | flair
-    now=[]`, against a post that went in marked nsfw and flaired."""
+    """The htmx branch writes the flair and the labels from the form, and a GET carries no form. It must not reset all
+    of them.
+    """
     anon, community, post, mod, author, outsider = env
     flair = make_community_flair(community, 'spoiler')
     post.nsfw = True
@@ -368,8 +340,7 @@ def test_the_htmx_post_sets_the_flair(app, env):
 
 
 def test_flair_from_another_community_is_ignored(app, env):
-    """A flair id is a number in a form field, so it can name a flair that
-    belongs to somebody else's community."""
+    """A flair id is a number in a form field, so it can name another community's flair."""
     anon, community, post, mod, author, outsider = env
     other, other_post, other_author = elsewhere(app)
     theirs = make_community_flair(other, 'theirs')
@@ -387,8 +358,7 @@ def test_flair_from_another_community_is_ignored(app, env):
 
 
 def test_an_unpublished_post_is_not_federated_on_a_flair_change(app, env):
-    """`edit_post` tells the other instances what changed; a post they have
-    never seen has nothing to update."""
+    """Other instances have never seen the post, so they have nothing to update."""
     anon, community, post, mod, author, outsider = env
     post.status = POST_STATUS_SCHEDULED
     post.scheduled_for = utcnow()
@@ -421,8 +391,7 @@ def test_setting_flair_from_a_post_page_redirects_back_to_it(app, env):
 
 
 def test_setting_flair_from_a_listing_returns_the_teaser(app, env):
-    """From a listing there is no page to reload, so the changed teaser is
-    swapped in place."""
+    """A listing has no post page to reload, so the changed teaser is swapped in place."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -456,8 +425,7 @@ def test_setting_flair_from_the_home_page_keeps_the_community_name(app, env):
 
 
 def test_the_flair_form_survives_a_missing_hx_current_url(app, env):
-    """D1091. Measured: `TypeError: argument of type 'NoneType' is not
-    iterable` -- a 500 for a request without the header."""
+    """The header comes from the browser, so a request can lack it."""
     anon, community, post, mod, author, outsider = env
     post.nsfw = True
     db.session.commit()
@@ -477,7 +445,6 @@ def test_the_flair_form_survives_a_missing_hx_current_url(app, env):
 
 
 def test_the_flair_list_survives_a_missing_hx_current_url(app, env):
-    """D1091's second site, `app/post/routes.py:1736`."""
     anon, community, post, mod, author, outsider = env
     make_community_flair(community, 'spoiler')
 
@@ -500,7 +467,7 @@ def test_the_flair_list_knows_where_it_was_called_from(app, env):
 
 
 def test_a_community_with_no_flair_offers_none(app, env):
-    """No flair to choose, but v1.9.3 still offers the post's NSFW, NSFL and AI-generated boxes here."""
+    """The post's NSFW, NSFL and AI-generated boxes are still offered here."""
     anon, community, post, mod, author, outsider = env
 
     response = as_user(app, author).get(f'/post/{post.id}/get_flair')
@@ -551,7 +518,7 @@ def test_the_flair_form_is_filled_in_from_the_post(app, env):
 
 
 def test_the_plain_form_saves_the_flair(app, env):
-    """The no-JavaScript path: a real form post, not an htmx fragment."""
+    """The path without JavaScript: a real form post, not an htmx fragment."""
     anon, community, post, mod, author, outsider = env
     flair = make_community_flair(community, 'spoiler')
     client = as_user(app, author)
@@ -577,11 +544,6 @@ def test_an_unknown_post_has_no_flair_form(app, env):
         '/post/999999/set_flair').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1092, D1093, D1094 -- the inline reply
-# --------------------------------------------------------------------------
-
-
 def test_the_inline_reply_form_renders(app, env):
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author, body='the parent')
@@ -597,7 +559,7 @@ def test_the_inline_reply_form_renders(app, env):
 
 
 def test_the_inline_reply_form_quotes_the_selected_text(app, env):
-    """v1.8.10's selectedText: the reader's selection is pre-filled as a Markdown quote, one '> ' per line."""
+    """The reader's selection is filled in as a Markdown quote."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author, body='the parent')
 
@@ -609,8 +571,9 @@ def test_the_inline_reply_form_quotes_the_selected_text(app, env):
 
 
 def test_the_inline_form_refuses_a_parent_from_another_post(app, env):
-    """D1092. Every permission above is tested against `post.community`, and
-    the reply is then attached to `in_reply_to`."""
+    """The permission checks read the post in the URL, and the reply is attached to the parent comment, so the two
+    must belong together.
+    """
     anon, community, post, mod, author, outsider = env
     other, other_post, other_author = elsewhere(app)
     their_reply = a_reply(other_post, other_author)
@@ -622,11 +585,9 @@ def test_the_inline_form_refuses_a_parent_from_another_post(app, env):
 
 
 def test_a_reply_cannot_be_grafted_onto_another_communitys_thread(app, env):
-    """D1092 as it was measured: `PROBE ak1 status=200 | replies made=1 |
-    child post_id=1 parent post_id=2` -- a reply created under a PUBLIC post
-    whose parent is a comment in a PRIVATE community's post. D1077's family,
-    ninth site, and the only one that writes across the boundary rather than
-    reading across it."""
+    """The same with a POST: without the check, a reply under a public post could answer a comment in a private
+    community.
+    """
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = elsewhere(app, 'secret', private=True)
     their_reply = a_reply(secret_post, member)
@@ -679,9 +640,7 @@ def test_an_inline_reply_remembers_the_language_chosen(app, env):
 
 
 def test_an_inline_reply_with_no_language_falls_back(app, env):
-    """D1093. A form field is whatever the caller sends. Measured:
-    `TypeError: int() argument must be a string, a bytes-like object or a
-    real number, not 'NoneType'` (app/post/routes.py:1005)."""
+    """A form field may be missing. The reply then takes its author's language."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author)
     author.language_id = english().id
@@ -737,9 +696,7 @@ def test_an_empty_inline_reply_just_closes_the_form(app, env):
 
 
 def test_a_refused_inline_reply_names_the_element_it_replaces(app, env):
-    """D1094. The fragment was not an f-string, so its id was the literal
-    `reply_to_{comment_id}`, htmx had no element to swap, and the refusal was
-    rendered into nothing."""
+    """htmx swaps by element id, so with a wrong id the refusal would not be shown anywhere."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author)
     client = as_user(app, author)
@@ -828,8 +785,7 @@ def test_a_comment_with_replies_turned_off_cannot_be_answered(app, env):
 
 
 def test_the_inline_form_offers_the_parents_language(app, env):
-    """The form names the language of what is being answered, so a reply does
-    not silently change the language of a thread."""
+    """So that a reply does not silently change the language of a thread."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author, language_id=english().id)
     outsider_language = Language.query.filter_by(code='und').one()
@@ -847,7 +803,6 @@ def test_the_inline_form_offers_the_parents_language(app, env):
 
 
 def test_the_inline_form_says_nothing_when_the_languages_agree(app, env):
-    """Naming the language only helps when it differs from the reader's."""
     anon, community, post, mod, author, outsider = env
     parent = a_reply(post, author, language_id=english().id)
     author.language_id = english().id
@@ -909,11 +864,6 @@ def test_an_inline_reply_carries_the_authors_flair(app, env):
     assert render.call_args.kwargs['user_flair'] == {author.id: 'bronze'}
 
 
-# --------------------------------------------------------------------------
-# Editing a post
-# --------------------------------------------------------------------------
-
-
 def test_the_edit_form_is_filled_in_from_the_post(app, env):
     anon, community, post, mod, author, outsider = env
     post.notify_author = True
@@ -931,8 +881,7 @@ def test_the_edit_form_is_filled_in_from_the_post(app, env):
 
 
 def test_nobody_else_may_edit_a_post(app, env):
-    """`post.user_id == current_user.id` -- editing is the author's alone,
-    even for a moderator, because the text is attributed to them."""
+    """Not even a moderator: the text is attributed to its author."""
     anon, community, post, mod, author, outsider = env
 
     assert as_user(app, mod).get(f'/post/{post.id}/edit').status_code == 401
@@ -953,8 +902,7 @@ def test_an_unknown_post_cannot_be_edited(app, env):
 
 
 def test_a_post_of_an_unknown_type_cannot_be_edited(app, env):
-    """The form is chosen by `post.type`, and a type with no form is a 404
-    rather than an exception."""
+    """The type chooses the form, and an unknown type has none."""
     anon, community, post, mod, author, outsider = env
     post.type = 99
     db.session.commit()
@@ -979,8 +927,7 @@ def test_a_link_post_is_edited_with_the_link_form(app, env):
 
 
 def test_a_video_post_whose_url_is_not_a_video_becomes_a_link(app, env):
-    """The stored type and the URL can disagree -- a federated post, or a URL
-    edited since -- and the form has to follow the URL."""
+    """The stored type and the URL can disagree, for example in a federated post, and the form follows the URL."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_VIDEO
     post.url = 'https://example.com/not-a-video'
@@ -1009,8 +956,7 @@ def test_a_video_post_keeps_the_video_form(app, env):
 
 
 def test_an_image_post_hosted_elsewhere_is_edited_as_a_link(app, env):
-    """Only a locally stored image can be replaced through this form, so a
-    remote one is offered the link form instead."""
+    """The image form can replace only a locally stored image."""
     anon, community, post, mod, author, outsider = env
     image = File(source_url='https://remote.example/i/1.jpg')
     db.session.add(image)
@@ -1047,9 +993,9 @@ def test_a_local_image_post_is_edited_with_the_image_form(app, env):
 
 
 def test_an_image_with_no_stored_path_is_found_from_its_url(app, env):
-    """Older rows have `source_url` and no `file_path`, so the path is derived
-    from the URL -- and a file that is no longer on disk is skipped rather
-    than raising."""
+    """A row may have a `source_url` and no `file_path`, so the path is derived from the URL. A file no longer on disk
+    is skipped.
+    """
     anon, community, post, mod, author, outsider = env
     image = File(source_url='https://test.piefed.local/static/media/gone.jpg',
                  alt_text='a cat', file_path=None)
@@ -1069,8 +1015,7 @@ def test_an_image_with_no_stored_path_is_found_from_its_url(app, env):
 
 
 def test_a_stored_image_is_loaded_into_the_form(app, env, tmp_path):
-    """The bytes are read so the form can re-upload the existing image when
-    nothing new is chosen."""
+    """So that the form can submit the existing image again when no new one is chosen."""
     anon, community, post, mod, author, outsider = env
     on_disk = tmp_path / 'cat.jpg'
     on_disk.write_bytes(b'JPEGBYTES')
@@ -1091,15 +1036,13 @@ def test_a_stored_image_is_loaded_into_the_form(app, env, tmp_path):
 
 
 def test_in_debug_the_refused_edit_raises_instead(app, env):
-    """A developer wants the traceback, not the flash -- so in debug the
-    original exception is re-raised after the message is set."""
+    """A developer wants the traceback, not the message."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
 
-    # `Flask.debug` is a property over config['DEBUG'], so patch the config:
-    # patch.object on the property sets it on the CLASS and leaks into the
-    # next test (fact 516).
+    # `Flask.debug` is a property over config['DEBUG']. Patching the property itself would set it on the class and
+    # leak into the next test
     with patch.dict(app.config, {'DEBUG': True}):
         with patch('app.shared.post.edit_post',
                    side_effect=Exception('boom')):
@@ -1118,7 +1061,7 @@ def test_a_poll_post_arrives_with_its_choices(app, env):
     post.type = POST_TYPE_POLL
     db.session.commit()
     make_poll(post, mode='multiple')
-    # Inserted out of order on purpose (facts 499, 506).
+    # added out of order on purpose
     make_poll_choice(post, 'no', sort_order=1)
     make_poll_choice(post, 'yes', sort_order=0)
 
@@ -1133,8 +1076,9 @@ def test_a_poll_post_arrives_with_its_choices(app, env):
 
 
 def test_an_event_post_arrives_in_its_own_timezone(app, env):
-    """`event.start` is stored naive UTC; the form has to show the time the
-    organiser typed, in the timezone they chose."""
+    """`event.start` is stored as naive UTC. The form must show the time the organiser typed, in the timezone they
+    chose.
+    """
     from datetime import datetime
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_EVENT
@@ -1155,7 +1099,7 @@ def test_an_event_post_arrives_in_its_own_timezone(app, env):
     assert form.start_datetime.data == datetime(2026, 6, 1, 14, 0)
     assert form.event_timezone.data == 'Europe/Berlin'
     assert form.online_link.data == 'https://example.com/call'
-    assert form.more_info_url.data == 'https://example.com/more'  # R223
+    assert form.more_info_url.data == 'https://example.com/more'
     assert kwargs['event_online'] is True
 
 
@@ -1164,8 +1108,7 @@ def test_an_event_post_arrives_in_its_own_timezone(app, env):
     (None, datetime(2026, 6, 1, 13, 0)),
 ])
 def test_an_event_missing_a_time_still_opens_for_editing(app, env, start, end):
-    """A federated event may lack `startTime` or `endTime`; the missing one
-    arrives empty instead of crashing the edit page."""
+    """A federated event may lack `startTime` or `endTime`."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_EVENT
     db.session.add(Event(post_id=post.id, start=start, end=end,
@@ -1214,9 +1157,7 @@ def test_an_event_in_a_place_arrives_with_its_address(app, env):
      (None, 'Town', None)),
 ])
 def test_a_federated_events_location_fills_only_what_it_has(app, env, location, expected):
-    """A peer's in-person event may arrive with no location, a list, or an object
-    missing fields or holding non-text ones; the edit page fills the text fields it
-    can and leaves the rest empty instead of crashing."""
+    """A peer may send no location, a list, or an object with missing or non-text fields."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_EVENT
     db.session.add(Event(post_id=post.id,
@@ -1259,8 +1200,7 @@ def test_a_moderator_editing_their_own_post_may_make_it_sticky(app, env):
 
 
 def test_an_nsfw_community_forces_the_box_on(app, env):
-    """A post in an NSFW community is NSFW whatever the author says, so the
-    box is set and disabled rather than left to them."""
+    """A post in an NSFW community is NSFW whatever its author says."""
     anon, community, post, mod, author, outsider = env
     community.nsfw = True
     db.session.commit()
@@ -1275,9 +1215,7 @@ def test_an_nsfw_community_forces_the_box_on(app, env):
 
 
 def test_an_nsfl_community_disables_its_own_box(app, env):
-    """D1095. The NSFL arm set `form.nsfw.render_kw` -- the wrong field --
-    so an NSFL community left its own box editable and locked the NSFW one
-    instead."""
+    """The NSFL box, and not the NSFW one beside it."""
     anon, community, post, mod, author, outsider = env
     community.nsfl = True
     db.session.commit()
@@ -1307,9 +1245,9 @@ def test_an_instance_with_nsfl_off_disables_that_box(app, env):
 
 
 def test_a_community_with_no_flair_drops_the_field(app, env):
-    """Fact 432: `del form.flair` pops it from `_fields` and leaves the
-    attribute at None, so the template asks `if form.flair` rather than
-    `hasattr`."""
+    """`del form.flair` removes it from `_fields` but leaves the attribute as None, so templates must test `if
+    form.flair`, not `hasattr`.
+    """
     anon, community, post, mod, author, outsider = env
 
     with patch('app.post.routes.render_template',
@@ -1380,8 +1318,7 @@ def test_saving_an_edit(app, env):
 
 
 def test_a_refused_edit_says_why(app, env):
-    """`edit_post` raises for a refusal -- a URL the instance will not store,
-    an image it cannot read -- and the reason is put in front of the person."""
+    """`edit_post` raises for a refusal, such as a blocked domain or an image it cannot read."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)

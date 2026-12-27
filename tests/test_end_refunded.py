@@ -1,5 +1,6 @@
-"""An admin ends a paid plan whose payment they refunded in full where its provider does not tell us, as a bitcoin
-refund made outside its invoice (refund policy 2026-12-18): Admin > Users > Edit, Paid plans."""
+"""Admin, Users, Edit, Paid plans: an admin ends a paid plan whose payment they refunded in full where its provider does
+not tell us, as with a bitcoin refund made outside its invoice.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -18,6 +19,7 @@ from tests.factories import grant_permission, make_instance, make_user
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A site with a yearly plan by card and one in bitcoin, and a local member who holds neither."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -36,6 +38,7 @@ def env(app, api_baseline, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def provider():
+    """The mocked call that cancels a plan at its provider."""
     with patch('app.payments.core.cancel_at_provider') as cancel:
         yield cancel
 
@@ -61,6 +64,7 @@ def flashes(env):
 
 
 def plan(env, offer, reference='inv_1', kind=None, days_ago=30, **values):
+    """An active plan of the member's; `kind` makes it a gift, a reward or a complimentary one."""
     row = MemberSubscription(user_id=env.member.id, offer_id=offer.id if offer else None,
                              provider_kind=kind or offer.provider_kind, provider_reference=reference, status='active',
                              created_at=utcnow() - timedelta(days=days_ago), **values)
@@ -70,6 +74,7 @@ def plan(env, offer, reference='inv_1', kind=None, days_ago=30, **values):
 
 
 def paid(env, offer, reference, days_ago=30, status='paid'):
+    """A payment of the member's for `offer`."""
     row = Payment(user_id=env.member.id, offer_id=offer.id, provider_kind=offer.provider_kind,
                   provider_reference=reference, amount_minor=7500, currency='usd', status=status,
                   created_at=utcnow() - timedelta(days=days_ago))
@@ -80,6 +85,7 @@ def paid(env, offer, reference, days_ago=30, status='paid'):
 
 @pytest.fixture
 def treasurer(env):
+    """Signs the client in as someone who may do both things the page needs."""
     user = make_user(env.baseline.instance_local, 'treasurer', local=True)
     db.session.commit()
     grant_permission(user, 'manage monetization')
@@ -93,6 +99,7 @@ def end(env, row, confirm=True):
 
 
 class TestTheEditPage:
+    """The Paid plans part of the member's edit page."""
     def test_it_lists_each_paid_plan_with_a_guarded_end(self, env, treasurer):
         bitcoin = plan(env, env.bitcoin, current_period_end=utcnow() + timedelta(days=335))
         card = plan(env, env.card, reference='sub_1', renews_at=utcnow() + timedelta(days=335))
@@ -128,6 +135,7 @@ class TestTheEditPage:
 
 
 class TestEnding:
+    """What ending a plan does to the plan, its payment, the provider and any reward that follows it."""
     def test_a_bitcoin_plan_ends_and_its_payment_is_refunded(self, env, treasurer, provider):
         row = plan(env, env.bitcoin, current_period_end=utcnow() + timedelta(days=335))
         payment = paid(env, env.bitcoin, 'inv_1')
@@ -183,6 +191,7 @@ class TestEnding:
 
 
 class TestRefused:
+    """Plans, accounts and admins for which the request is refused."""
     @pytest.mark.parametrize('kind', ['gift', 'reward', 'complimentary'])
     def test_a_plan_nobody_paid_for(self, env, treasurer, kind):
         row = plan(env, env.bitcoin, reference=f'{kind}:1', kind=kind)
@@ -213,6 +222,7 @@ class TestRefused:
 
 
 class TestHelpers:
+    """The two queries behind the page."""
     def test_settled_payment_is_the_newest_paid_one_since_it_began(self, env):
         row = plan(env, env.bitcoin, days_ago=30)
         paid(env, env.bitcoin, 'inv_old', days_ago=400)

@@ -1,9 +1,9 @@
-"""Feed names are unique per domain, and the API reads a bare feed name on the request's own host (plan F4, task 9;
-spec 2026-10-26-per-domain-feeds goals 5 and 11, Review Focus 4).
+"""Feed names are unique per domain, and the API reads a bare feed name on the request's own host.
 
-Two domains may each have a feed called `news`, and a feed name blocks a user or community name on its own domain
-only. Off the onion, no answer tells that an onion feed exists or that a name is taken there: the API answers an onion
-feed exactly as one nobody holds, and no name check on another domain counts it."""
+Two domains may each have a feed called `news`, and a feed name blocks a user or community name on its own domain only.
+Off the onion, no answer tells that an onion feed exists or that a name is taken there: the API answers an onion feed
+exactly as one nobody holds, and no name check on another domain counts it.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -84,8 +84,6 @@ def local_feeds(name):
     return Feed.query.filter(db.func.lower(Feed.name) == name.lower(), Feed.ap_id.is_(None)).all()
 
 
-# --- names ----------------------------------------------------------------------------------------------------------
-
 def test_two_domains_can_each_create_a_feed_called_news(app, three_domains, api_site):
     d = three_domains
     firster, shopper = d.account('firster', d.first), d.account('shopper', d.shop)
@@ -129,7 +127,7 @@ def test_a_feed_name_does_not_block_a_user_or_community_on_another_domain(app, t
 
 
 def test_an_onion_feed_name_blocks_no_default_domain_name(app, three_domains):
-    """No name check off the onion tells that a name is taken there (Review Focus 4)."""
+    """No name check off the onion tells that a name is taken there."""
     d = three_domains
     d.local_feed('secret', d.onion, d.account('onioner', d.onion))
     assert not user_name_is_taken('secret', d.first.id) and not user_name_is_taken('secret', None)
@@ -182,7 +180,7 @@ def api_put(app, user, host=SHOP, **body):
 
 @pytest.mark.parametrize('url', ['news', 'News', 'news_', 'news-'])
 def test_an_api_rename_to_a_name_its_domain_holds_is_a_400(app, alpha, three_domains, api_site, url):
-    """Review I1: a rename collision was an IntegrityError at commit, a 500. It is refused before anything changes."""
+    """It is refused before anything changes, not left to fail at the commit, which would be a 500."""
     d = three_domains
     shopper = d.account('shopper', d.shop)
     d.local_feed('news', d.shop, shopper)
@@ -208,7 +206,7 @@ def test_an_api_rename_to_a_name_another_domain_holds_succeeds(app, alpha, three
                                         ('news__', 'A Feed with this url already exists.'),
                                         ('news-', '- cannot be in Url. Use _ instead?')])
 def test_a_web_rename_to_a_name_its_domain_holds_shows_the_form_again(app, three_domains, url, error):
-    """Review I1: the edit form checks the slug edit_feed stores, so `news_` is `news` and a form error, not a 500."""
+    """The edit form checks the slug edit_feed stores, so `news_` is `news` and a form error, not a 500."""
     d = three_domains
     shopper = d.account('shopper', d.shop)
     d.local_feed('news', d.shop, shopper)
@@ -226,8 +224,6 @@ def test_a_feed_keeps_its_own_name_when_edited(app, three_domains):
     db.session.refresh(feed)
     assert (feed.name, feed.title) == ('mine', 'Retitled')
 
-
-# --- get_feed -------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
 def news(app, three_domains, three_domains_peer):
@@ -258,7 +254,7 @@ def test_get_feed_by_name_follows_the_request_host(app, alpha, news, name, host,
                                             ({'id': 'ONION_ID'}, {'id': 987654}),
                                             ({'name': 'privatefeed'}, {'name': 'nosuchfeed'})])
 def test_get_feed_off_the_onion_never_returns_an_onion_feed(app, alpha, news, three_domains, host, query, missing):
-    """Hidden, private to a non-member and missing are one answer (ruling 3), whoever asks."""
+    """Hidden, private to a non-member and missing are one answer, whoever asks."""
     if query.get('id') == 'ONION_ID':
         query = {'id': news['onion'].id}
     if query.get('name') == 'privatefeed' and host == FIRST:
@@ -287,10 +283,8 @@ def test_get_feed_on_the_onion_finds_its_feed_for_a_signed_in_reader(app, news, 
         reader = three_domains.account('onionreader', three_domains.onion)
         assert get_feed(None, {'name': 'onionfeed'}, user_id=reader.id)['id'] == news['onion'].id
         with pytest.raises(Exception, match='feed_not_found'):
-            get_feed(None, {'name': 'onionfeed'})   # logged out on the onion: C2
+            get_feed(None, {'name': 'onionfeed'})   # logged out on the onion
 
-
-# --- the feed list --------------------------------------------------------------------------------------------------
 
 def listed(response):
     assert response.status_code == 200, response.data
@@ -320,8 +314,6 @@ def test_mine_only_lists_the_token_users_own_feeds(app, alpha, three_domains):
     assert listed(api(app, '/feed/list', FIRST, shopper, mine_only='true')) == [('mine', SHOP)]
 
 
-# --- resolve_object -------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('host', [FIRST, SHOP])
 @pytest.mark.parametrize('query, missing', [
     (f'http://{ONION}/f/onionfeed', f'http://{ONION}/f/nosuchfeed'),                      # the ap_profile_id
@@ -332,8 +324,9 @@ def test_mine_only_lists_the_token_users_own_feeds(app, alpha, three_domains):
 ])
 def test_resolve_object_never_returns_an_onion_feed_off_the_onion(app, alpha, news, three_domains, no_http,
                                                                   host, query, missing):
-    """Review Focus 4: by `ap_profile_id`, by URL and by handle, an onion feed answers off the onion exactly as a
-    feed nobody holds, to every reader, an admin too."""
+    """By `ap_profile_id`, by URL and by handle, an onion feed answers off the onion exactly as a feed nobody holds, to
+    every reader, an admin too.
+    """
     admin = three_domains.account(f'boss{host.split(".")[0]}', three_domains.first)
     make_admin(admin)
     for user in (three_domains.account(f'reader{host.split(".")[0]}', three_domains.first), admin):
@@ -348,7 +341,7 @@ def test_resolve_object_never_returns_an_onion_feed_off_the_onion(app, alpha, ne
                                             (f'https://{SHOP}:443/f/privatefeed', f'https://{SHOP}:443/f/nosuchfeed'),
                                             (f'~privatefeed@{SHOP}', f'~nosuchfeed@{SHOP}')])
 def test_resolve_object_answers_a_private_feed_as_a_missing_one(app, alpha, news, three_domains, query, missing):
-    """Review M5: a private feed, to a reader who is not its owner, is as unknown as a feed nobody holds."""
+    """To a reader who is not its owner, a private feed is as unknown as one nobody holds."""
     reader = three_domains.account('stranger', three_domains.shop)
     hidden, nobody = api(app, '/resolve_object', SHOP, reader, q=query), api(app, '/resolve_object', SHOP, reader,
                                                                              q=missing)
@@ -369,7 +362,7 @@ def test_resolve_object_finds_an_onion_feed_on_the_onion(app, news, three_domain
                                              # not the stored ap_profile_id: read by its path, on the URL's domain
                                              (f'https://{SHOP}:443/f/news', 'shop'),
                                              (f'https://{FIRST}:443/f/news', 'first'),
-                                             (f'https://{SHOP}:8443/f/news', 'shop')])   # review M2: any port
+                                             (f'https://{SHOP}:8443/f/news', 'shop')])   # any port
 @pytest.mark.parametrize('host', [FIRST, SHOP])
 def test_resolve_object_by_url_names_the_urls_domain(app, alpha, news, three_domains, query, expected, host):
     reader = three_domains.account(f'reader{host.split(".")[0]}', three_domains.first)
@@ -379,7 +372,7 @@ def test_resolve_object_by_url_names_the_urls_domain(app, alpha, news, three_dom
 
 
 def test_search_for_feed_takes_signed_in_from_its_caller(app, news, three_domains):
-    """Task 7 review M5: a logged-out caller on the onion is not given an onion feed."""
+    """A logged-out caller on the onion is not given an onion feed."""
     with request_on(app, three_domains.onion):
         assert search_for_feed(f'~onionfeed@{ONION}', allow_fetch=False, signed_in=True) == news['onion']
         assert search_for_feed(f'~onionfeed@{ONION}', allow_fetch=False, signed_in=False) is None

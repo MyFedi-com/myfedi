@@ -1,10 +1,7 @@
 """Who /about calls the site's moderators, and the API's site document lists beside its admins: the holders of the
-roles an admin marked `listed_on_about`, and no others.
-
-Listing a role publicly once did both, so a badge role that a subscription tier carries (a supporter's badge) put every
-subscriber in "It is moderated by" and in the API's admins. The two are separate settings now: `listed_publicly` puts
-the role's name on its holders' profiles, `listed_on_about` names its holders as the site's staff (spec
-2026-11-03-rbac-design.md, Public display of roles).
+roles an admin marked `listed_on_about`, and no others. `listed_publicly` is a separate setting, which puts the role's
+name on its holders' profiles: a supporter's badge that a subscription tier carries is listed there, but its holders
+moderate nothing.
 """
 import importlib.util
 import re
@@ -49,7 +46,6 @@ def moderated_by(client):
 
 
 def test_a_badge_role_does_not_make_its_holders_moderators(people):
-    """The bug: a supporter badge, listed publicly, named its holders as moderators and as the API's admins."""
     client, _, holder = people
     supporter = role('Supporter', listed=True)
     grant_role(holder, supporter)
@@ -59,7 +55,7 @@ def test_a_badge_role_does_not_make_its_holders_moderators(people):
 
 
 def test_a_tier_role_does_not_make_subscribers_moderators(people):
-    """As the bug was seen: the role came to the member by their subscription."""
+    """The same when the role comes with a subscription."""
     client, _, holder = people
     supporter = role('Supporter', listed=True)
     db.session.execute(role_grant.insert().values(user_id=holder.id, role_id=supporter.id, via_tier=True))
@@ -113,11 +109,8 @@ def test_create_and_update_set_the_setting(people):
     assert made.listed_on_about is False
 
 
-# --------------------------------------------------------------------------
-# Migration: the setting starts on for each role listed publicly that no tier carries
-# --------------------------------------------------------------------------
-
 def load():
+    """The migration that adds the setting: it starts on for each role listed publicly that no tier carries."""
     path = next(Path(__file__).parent.parent.glob('migrations/versions/*_role_listed_on_about.py'))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     migration = importlib.util.module_from_spec(spec)
@@ -149,12 +142,9 @@ def test_the_migration_lists_on_about_each_listed_role_no_tier_carries(people):
         db.session.rollback()
 
 
-# --------------------------------------------------------------------------
-# Admin pages
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def admin_client(app, people):
+    """An admin's signed-in client, and the CSRF token its forms send."""
     from tests.test_role_admin_routes import csrf, login
     client, founder, holder = people
     boss = make_user(holder.instance, 'boss', local=True)

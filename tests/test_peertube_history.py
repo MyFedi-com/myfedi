@@ -1,6 +1,6 @@
-"""Watch history in PeerTube's API (plan W2.2a; spec 2026-11-09-peertube-login-design §3, ruling P5): read marks of
-video posts. Watching marks a video read (at most once in ten minutes), the history lists read videos newest first,
-and removing history takes read marks away."""
+"""Watch history in PeerTube's API, which is the read marks of video posts. Watching marks a video read (at most once in
+ten minutes), the history lists read videos newest first, and removing history takes read marks away.
+"""
 import uuid
 from datetime import timedelta
 
@@ -123,7 +123,7 @@ def test_removing_with_no_date_clears_the_video_history_only(world):
     mark_post_read([text_post.id], True, world['person'].id)
     assert _call(world, 'post', '/api/v1/users/me/history/videos/remove').status_code == 204
     assert _read_at(world, post) is None and _read_at(world, text_post) is not None
-    assert _call(world, 'post', '/api/v1/users/me/history/videos/remove', json={}).status_code == 204   # nothing
+    assert _call(world, 'post', '/api/v1/users/me/history/videos/remove', json={}).status_code == 204
 
 
 def test_a_date_that_is_no_date_is_refused(world):

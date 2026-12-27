@@ -1,12 +1,7 @@
-"""The admin report queue acts on reports, and filters them by status and age.
+"""Acting on reports from the admin queue (Resolve and Ignore), and its status filter, order and paging.
 
-Before: the queue listed open reports newest first, 1,000 to a page, with page links that dropped every filter, and
-offered no way to close a report. Resolve, Escalate and Ignore existed only in each community's moderation queue, so
-an admin had to find the community; a report about an account or a chat has no community at all.
-
-The effects of Resolve and Ignore moved to app/shared/report.py so both queues share them; the community queue's own
-tests (tests/test_community_misc.py and others) pin that its behaviour did not change.
-"""
+The queue covers reports about accounts and chats, which belong to no community. The actions' effects live in
+app/shared/report.py, shared with each community's moderation queue."""
 import re
 from datetime import timedelta
 
@@ -57,11 +52,6 @@ def _csrf(app, client):
     return csrf(app, client)
 
 
-# --------------------------------------------------------------------------
-# Resolve and Ignore from the queue
-# --------------------------------------------------------------------------
-
-
 def test_resolving_closes_the_report_and_its_siblings(app, admin_client):
     client, local, remote = admin_client
     post, (first, second) = _post_reports(local)
@@ -84,8 +74,7 @@ def test_resolving_without_the_others_closes_only_that_report(app, admin_client)
 
 
 def test_ignoring_a_report_about_an_account_closes_it_and_ignores_future_ones(app, admin_client):
-    """The case the community queue once got wrong: a report about an account has no siblings to sweep, so it has
-    to be marked itself."""
+    """Such a report has no siblings to sweep, so it has to be marked itself."""
     client, local, remote = admin_client
     suspect, report = _user_report(local)
 
@@ -136,7 +125,7 @@ def test_an_escalated_report_can_be_resolved(app, admin_client):
 @pytest.mark.parametrize('action', ['resolve', 'ignore'])
 @pytest.mark.parametrize('status', [REPORT_STATE_RESOLVED, REPORT_STATE_DISCARDED])
 def test_a_closed_report_is_not_acted_on_again(app, admin_client, action, status):
-    """Another admin got there first: the answer is a 404, and the report keeps the state they gave it."""
+    """Another admin got there first: the report keeps the state they gave it."""
     client, local, remote = admin_client
     report = a_report(status=status)
 
@@ -205,17 +194,12 @@ def test_closed_reports_are_listed_without_actions(app, admin_client):
     assert f'/admin/report/{report.id}/resolve' not in body
 
 
-# --------------------------------------------------------------------------
-# Status, order and paging
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('status, shown', [
     ('open', {'NEWONE', 'ESCONE'}),
     ('escalated', {'ESCONE'}),
     ('resolved', {'RESONE'}),
     ('ignored', {'IGNONE'}),
-    ('sideways', {'NEWONE', 'ESCONE'}),   # an unknown value is the default
+    ('sideways', {'NEWONE', 'ESCONE'}),
 ])
 def test_the_status_filter(app, admin_client, status, shown):
     client = admin_client[0]
@@ -301,11 +285,6 @@ def test_the_filter_controls_are_labelled_and_keep_their_values(app, admin_clien
     assert re.search(r'id="local_remote_all" checked', body)
 
 
-# --------------------------------------------------------------------------
-# The modlog
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('public', [True, False])
 def test_acting_from_the_queue_is_logged_for_admins_only(app, admin_client, public):
     """That something was reported is not public, even where the modlog is."""
@@ -316,7 +295,7 @@ def test_acting_from_the_queue_is_logged_for_admins_only(app, admin_client, publ
     suspect, user_report = _user_report(local)
     chat_report = a_report(type=4)
 
-    token = _csrf(app, client)   # once: a second token in the same test answers from g and saves nothing
+    token = _csrf(app, client)  # once: a second token in the same test answers from g and saves nothing
     client.post(f'/admin/report/{user_report.id}/ignore', data={'csrf_token': token})
     client.post(f'/admin/report/{chat_report.id}/resolve', data={'csrf_token': token})
 

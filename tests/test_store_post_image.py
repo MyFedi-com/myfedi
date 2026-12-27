@@ -1,9 +1,9 @@
 """store_post_image: an image uploaded with a post (the post image, or a gallery's picture) as it is stored.
 
-It refuses a type not allowed and an SVG it cannot sanitise, re-encodes the rest as MEDIA_IMAGE_FORMAT / QUALITY /
-MAX_DIMENSION say without metadata (JPEG to sRGB), reads HEIC, marks the post AI-generated when the image's C2PA says
-so, refuses an image whose hash is blocked, and moves the file to the bucket when there is one. It answers the url
-(on the post's domain, or in the bucket), the name of the file it wrote and the hash.
+It refuses a type that is not allowed, an SVG it cannot sanitise and an image whose hash is blocked. It re-encodes the
+rest, except SVGs and GIFs, by the MEDIA_IMAGE_* settings, marks the post AI-generated when the image's C2PA data says
+so, and moves the file to the bucket when there is one. It returns the url, the name of the file it wrote and, when
+hashing is on, the hash.
 """
 import io
 import os
@@ -40,6 +40,7 @@ def upload(name, image_format='PNG', mode='RGB', content=None, mimetype='image/p
 
 
 def on_disk(url):
+    """The path under the working directory of the file a stored url names."""
     return 'app/static' + url.split('/static', 1)[1]
 
 

@@ -1,10 +1,10 @@
-"""Whether Mastodon 5.0.1 acts on a document we send or serve (spec 2026-12-11-federation-interop-contracts-design.md
-§3.6). The shapes are in tests/fixtures/ap_contracts/mastodon.json (interop/mastodon_rules.py, read by hand from
-Mastodon's source); this module routes a delivery as Mastodon's inbox does and adds the rules that relate fields or
-need what the receiving Mastodon holds. Paths are under Mastodon's tree at v5.0.1: A is
-app/lib/activitypub/activity.rb, act/ the handlers beside it, PActS app/services/activitypub/
-process_activity_service.rb, JLD app/helpers/json_ld_helper.rb, SP app/lib/activitypub/parser/status_parser.rb,
-FRSS app/services/activitypub/fetch_remote_status_service.rb, PAS app/services/activitypub/process_account_service.rb.
+"""Whether Mastodon 5.0.1 acts on a document we send or serve. The shapes are in
+tests/fixtures/ap_contracts/mastodon.json (interop/mastodon_rules.py, read by hand from Mastodon's source); this module
+routes a delivery as Mastodon's inbox does and adds the rules that relate fields or need what the receiving Mastodon
+holds. Paths are under Mastodon's tree at v5.0.1: A is app/lib/activitypub/activity.rb, act/ the handlers beside it,
+PActS app/services/activitypub/ process_activity_service.rb, JLD app/helpers/json_ld_helper.rb, SP
+app/lib/activitypub/parser/status_parser.rb, FRSS app/services/activitypub/fetch_remote_status_service.rb, PAS
+app/services/activitypub/process_account_service.rb.
 
 `mastodon_inbox(activity, Mastodon(...))` answers what stops Mastodon acting on a delivery, [] when nothing does. The
 `Mastodon` names what the receiving server holds: its host, the accounts it follows, the statuses it has and whose
@@ -55,7 +55,7 @@ def host(url) -> str | None:
 
 
 def value_or_id(value):
-    """JLD:67-69."""
+    """A string or None as it is, an object's id, None for anything else (JLD:67-69)."""
     return value if isinstance(value, str) or value is None else value.get('id') if isinstance(value, dict) else None
 
 
@@ -194,7 +194,7 @@ def mastodon_inbox(activity: dict, server: Mastodon, signer: str | None = None, 
 
 
 def _updated(target: dict, signer: str, server: Mastodon, path: str) -> list[str]:
-    """act/update.rb:7-50; process_status_update_service.rb:29-37."""
+    """The rules of an Update (act/update.rb:7-50; process_status_update_service.rb:29-37)."""
     if target.get('type') in ACTOR_TYPES:
         return [] if target.get('id') == signer else [f'{path}.id: an account updates only itself (act/update.rb:24)']
     if target.get('type') not in STATUS_TYPES + CONVERTED_TYPES:

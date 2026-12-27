@@ -1,4 +1,4 @@
-"""Interop D24: a synced community an admin deletes is unfollowed and never re-added."""
+"""A synced community that an admin deletes is unfollowed and never added again."""
 import inspect
 from unittest.mock import patch
 
@@ -22,16 +22,19 @@ TARGET = 'https://Tube.example/video-channels/Chan'
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
+    """Every actor document names the url it was fetched from."""
     monkeypatch.setattr(sync, 'remote_object_to_json', lambda url: {'id': url})
 
 
 @pytest.fixture
 def undone(monkeypatch):
+    """The targets of the Undos that would have been sent."""
     sent = []
     monkeypatch.setattr(sync, 'send_instance_undo', lambda row, community: sent.append(row.follow_target))
     return sent
@@ -61,7 +64,7 @@ def test_a_synced_community_is_unfollowed_and_both_urls_are_excluded(undone):
 
     assert undone == [TARGET]
     assert excluded() == {community.ap_profile_id.lower(), TARGET.lower()}
-    assert DiscoverySync.query.count() == 1   # the community delete cascades the row, not this helper
+    assert DiscoverySync.query.count() == 1  # the community delete cascades the row, not this helper
 
 
 def test_forgetting_twice_records_each_url_once(undone):
@@ -109,6 +112,7 @@ def test_an_excluded_entry_is_never_desired_so_never_followed(db_session, monkey
 
 
 def make_resolved(url):
+    """Create the community a directory entry's url resolves to, as a first fetch does."""
     community = make_community(url.rsplit('/', 1)[-1], host=url.split('/')[2])
     community.ap_profile_id = url.lower()
     db.session.commit()
@@ -194,9 +198,9 @@ def test_a_local_community_with_a_server_url_profile_records_nothing(app, undone
 
 
 def test_the_admin_click_leaves_the_sync_alone_until_the_deletion_is_due(app, db_session, undone):
-    """The click only schedules the deletion (usability D8): a restore in the grace period must find the community
-    still followed and not excluded, so the unfollow and the exclusion wait for the task, which forgets the community
-    before its row goes (the next test)."""
+    """The click only schedules the deletion. A restore in the grace period must find the community still followed and
+    not excluded, so both wait for the task, which forgets the community before its row goes (the next test).
+    """
     from app.admin.routes import admin_community_delete
     from app.models import CommunityDeletion
     community = remote_community()
@@ -206,7 +210,7 @@ def test_the_admin_click_leaves_the_sync_alone_until_the_deletion_is_due(app, db
             patch('app.admin.routes.unsubscribe_everyone_then_delete') as queued, \
             patch('app.admin.routes.current_user', new=db.session.get(User, 1)), \
             patch('app.admin.community_deletion.add_to_modlog'), \
-            patch('app.admin.routes.flash'):   # user 1: the route asks about the community itself (RBAC step 8)
+            patch('app.admin.routes.flash'):  # user 1: the route asks about the community itself
         inspect.unwrap(admin_community_delete)(community.id)
 
     assert not queued.called and undone == [] and excluded() == set()
@@ -260,13 +264,12 @@ def test_the_community_delete_route_forgets_the_community_before_the_row_is_gone
                                data={'submit': 'Delete', 'csrf_token': csrf(app, client)})
 
     assert response.status_code == 302 and seen == [(True, True)]
-    db.session.expire_all()   # the delete runs in delete_community_task's own session (v1.8.10)
+    db.session.expire_all()  # the delete runs in delete_community_task's own session
     assert db.session.get(Community, community_id) is None
 
 
 def test_a_community_delete_that_fails_keeps_the_community(app, db_session):
-    """delete_community_task (v1.8.10) runs in its own session: a failure part-way rolls back and is raised, and the
-    community is still there."""
+    """delete_community_task runs in its own session: a failure part-way rolls back and is raised."""
     community = remote_community()
     community_id = community.id
 

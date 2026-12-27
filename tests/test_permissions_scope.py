@@ -1,6 +1,8 @@
-"""RBAC build step 3: permission checks against an object's home domain (app/permissions.py).
+"""Permission checks against an object's home domain (app/permissions.py).
 
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md: Check API, Domain resolution, RB4, RB6, RB7, RB10.
+A role's permission reaches the whole instance or only chosen domains. These tests cover which domain an object
+belongs to, what a scoped or an instance-wide holder may do to it, which domains a list is filtered to, and who is
+notified.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -23,7 +25,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(db_session):
-    """Two domains, X and Y. A community and a user homed on each, a remote user and a remote community."""
+    """Two domains, X and Y, with a community and a user homed on each; a remote user and a remote community; and a
+    founder who takes user id 1, which may do everything.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     peer = make_instance('peer.example', software='piefed')
     founder = make_user(local, 'founder', local=True)
@@ -55,6 +59,7 @@ def world(db_session):
 
 
 def role_with(name, *permissions):
+    """A role that holds these permissions on every domain."""
     role = Role(name=name)
     db.session.add(role)
     db.session.commit()
@@ -65,16 +70,13 @@ def role_with(name, *permissions):
 
 
 def scoped_holder(world, name, domain, *permissions, expires_at=None):
+    """A local user whose one role holds these permissions on `domain` only."""
     holder = make_user(world.local, name, local=True)
     role = limit_role(role_with(f'role-{name}', *permissions), domain)
     db.session.execute(role_grant.insert().values(user_id=holder.id, role_id=role.id, expires_at=expires_at))
     db.session.commit()
     return holder
 
-
-# --------------------------------------------------------------------------
-# Domain resolution
-# --------------------------------------------------------------------------
 
 def test_each_kind_of_object_resolves_to_its_home_domain(world):
     post = make_post(world.community_x, world.on_y, 'https://test.piefed.local/post/1')
@@ -93,7 +95,7 @@ def test_each_kind_of_object_resolves_to_its_home_domain(world):
     assert home_domain_id(world.community_x) == world.x.id
     assert home_domain_id(world.on_y) == world.y.id
     assert home_domain_id(feed) == world.x.id
-    assert home_domain_id(post) == world.x.id            # its community's, whoever wrote it (RB4)
+    assert home_domain_id(post) == world.x.id  # its community's, whoever wrote it
     assert home_domain_id(reply) == world.x.id
     assert home_domain_id(remote_post) is None           # a remote community belongs to no domain of ours
     assert home_domain_id(world.remote) is None
@@ -118,10 +120,6 @@ def test_the_catalogue_splits_scopable_from_instance_only():
     assert is_scopable('ban users') and not is_scopable('change instance settings')
 
 
-# --------------------------------------------------------------------------
-# user_access
-# --------------------------------------------------------------------------
-
 def test_nobody_and_user_1(world):
     assert user_access('ban users', 0) is False
     assert user_access('ban users', None) is False
@@ -137,14 +135,14 @@ def test_a_scoped_grant_answers_only_on_its_domain(world):
 
 
 def test_a_check_that_names_no_object_asks_about_the_whole_instance(world):
-    """Fail closed: a check written before RBAC (no `on`) lets no domain-scoped holder through."""
+    """Fail closed: a check that names no object lets no domain-scoped holder through."""
     holder = scoped_holder(world, 'xmod', world.x, 'administer all communities')
     assert user_access('administer all communities', holder.id) is False
     assert user_access('administer all communities', holder.id, anywhere=True) is True   # menus ask this
 
 
 def test_an_instance_only_permission_never_answers_for_a_scoped_grant(world):
-    """RB7 refuses such a grant; should one exist anyway, it confers nothing."""
+    """Such a grant is refused when a role is edited; should a row exist anyway, it confers nothing."""
     holder = scoped_holder(world, 'xsettings', world.x, 'change instance settings')
     assert user_access('change instance settings', holder.id, on=world.x) is False
 
@@ -164,7 +162,7 @@ def test_an_expired_scoped_grant_answers_nothing(world):
 
 
 def test_the_built_in_role_reaches_everything(world):
-    """RB2: Admin holds every permission on every domain, with no rows of its own to limit."""
+    """Admin holds every permission on every domain, with no rows of its own to limit."""
     holder = make_user(world.local, 'anadmin', local=True)
     assert user_access('ban users', holder.id, on=world.on_y) is False
     grant_role(holder, admin_role())
@@ -173,7 +171,6 @@ def test_the_built_in_role_reaches_everything(world):
 
 
 def test_a_permission_limited_to_several_domains_reaches_each_and_no_other(world):
-    """The owner's three scopes: one domain, a selection, or all."""
     holder = make_user(world.local, 'selected', local=True)
     third = SiteDomain(domain='z.parity.example', scheme='https', federates=False)
     db.session.add(third)
@@ -187,7 +184,7 @@ def test_a_permission_limited_to_several_domains_reaches_each_and_no_other(world
 
 
 def test_a_role_can_mix_a_limited_permission_with_one_on_every_domain(world):
-    """Why scope lives on the permission: Staff's shape, one permission narrowed, another not."""
+    """Why scope lives on the permission and not on the role."""
     holder = make_user(world.local, 'mixed', local=True)
     role = role_with('Mixed', 'administer all users', 'view modlog')
     row = RolePermission.query.filter_by(role_id=role.id, permission='administer all users').one()
@@ -212,8 +209,9 @@ def test_a_limited_permission_with_no_domain_left_reaches_nowhere(world):
 
 
 def test_a_local_row_no_domain_was_stamped_on_is_the_primary_domains(world):
-    """storefront.on_domain has them on the primary domain; so do the checks and the list filter. A remote row has no
-    domain, and is on no one's list."""
+    """The checks and the list filter must agree with storefront.on_domain here. A remote row has no domain, and is on
+    no one's list.
+    """
     from app.models import User
     from app.permissions import domain_clause
     first = SiteDomain(domain='first.parity.example', scheme='https', federates=True, is_primary=True)
@@ -226,15 +224,11 @@ def test_a_local_row_no_domain_was_stamped_on_is_the_primary_domains(world):
     assert unstamped.id in listed and world.remote.id not in listed and world.on_x.id not in listed
 
 
-# --------------------------------------------------------------------------
-# RB6: may_act_on_user
-# --------------------------------------------------------------------------
-
 def test_a_scoped_holder_acts_on_a_plain_account_of_its_domain_only(world):
     holder = scoped_holder(world, 'xbanner', world.x, 'ban users')
     assert may_act_on_user(holder, world.on_x, 'ban users') is True
     assert may_act_on_user(holder, world.on_y, 'ban users') is False     # another domain's
-    assert may_act_on_user(holder, world.remote, 'ban users') is False   # remote: instance-wide holders only (RB4)
+    assert may_act_on_user(holder, world.remote, 'ban users') is False  # remote: instance-wide holders only
 
 
 def test_a_scoped_holder_never_acts_on_a_grant_holder_or_user_1(world):
@@ -261,10 +255,6 @@ def test_nobody_acts_without_the_permission_or_without_a_party(world):
     assert may_act_on_user(world.on_x, None, 'ban users') is False
 
 
-# --------------------------------------------------------------------------
-# RB10: the cache version
-# --------------------------------------------------------------------------
-
 def test_a_change_bumps_each_users_version(world):
     with patch.object(permission_cache, 'cache', SimpleCache()):
         assert permission_cache.permission_version(world.on_x.id) == 0
@@ -286,12 +276,8 @@ def test_every_cached_answer_is_keyed_by_the_version(world):
     assert holds.call_args.args == (world.on_x.id, 9)
 
 
-# --------------------------------------------------------------------------
-# Step 5: the helpers the converted call sites use
-# --------------------------------------------------------------------------
-
 def test_nobody_but_an_admin_acts_on_an_admin(world):
-    """D1178, now in may_act_on_user: an instance-wide holder may act on anyone else, but not on an Admin."""
+    """An instance-wide holder may act on anyone else."""
     banner = make_user(world.local, 'banner', local=True)
     grant_role(banner, role_with('Banners', 'ban users'))
     admin = make_user(world.local, 'anadmin', local=True)
@@ -329,10 +315,6 @@ def test_a_storefront_resolves_to_its_own_domain(app, world):
         g.storefront = domain_for_host(world.y.domain)
         assert user_access('create local communities', holder.id, on=here()) is False
 
-
-# --------------------------------------------------------------------------
-# The API's report lists and resolutions ask about the post, comment or community they name
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def reported(world):
@@ -406,10 +388,6 @@ def test_a_scoped_moderator_reads_the_comment_reports_on_their_domain_only(world
         put_reply_report_resolve(bearer(holder), {'report_id': report_y.id, 'resolved': True})
 
 
-# --------------------------------------------------------------------------
-# domains_for: which domains a list is filtered to (spec, What scoped holders see)
-# --------------------------------------------------------------------------
-
 def test_domains_for_names_the_domains_a_holder_is_granted_on(world):
     from app.permissions import domains_for
     holder = scoped_holder(world, 'xlister', world.x, 'administer all users')
@@ -432,7 +410,7 @@ def test_domains_for_is_everything_for_an_instance_wide_holder_or_admin_and_noth
 
 
 def test_an_instance_only_permission_held_on_a_domain_names_no_domain(world):
-    """A domain grant never carries one (RB7); were a row to say so, it would still reach nothing."""
+    """No role should hold one on a domain; were a row to say so, it would still reach nothing."""
     from app.permissions import domains_for
     holder = scoped_holder(world, 'oddlister', world.x, 'masquerade')
     assert domains_for('masquerade', holder.id) == frozenset()
@@ -446,10 +424,6 @@ def test_domain_clause_filters_a_query_to_the_domains(world):
     assert [u.id for u in homed.filter(domain_clause(User.site_domain_id, frozenset({world.x.id})))] == [world.on_x.id]
     assert homed.filter(domain_clause(User.site_domain_id, frozenset())).count() == 0
 
-
-# --------------------------------------------------------------------------
-# recipient_ids: who is told (spec, Notifications)
-# --------------------------------------------------------------------------
 
 def test_the_admins_the_wide_holders_and_the_holders_on_its_domain_are_told(world):
     from app.permissions import recipient_ids
@@ -489,6 +463,7 @@ def test_the_banned_the_deleted_and_the_expired_are_not_told(world):
 
 
 def test_the_requests_admin_list_is_told_as_site_admins_reads_it(app, world):
+    """A request may carry its own admin list in `g.admin_ids`; those users are told too."""
     from app.permissions import recipient_ids
     with app.test_request_context('/'):
         g.admin_ids = [world.on_y.id]

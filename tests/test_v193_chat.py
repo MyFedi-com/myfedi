@@ -1,5 +1,5 @@
-"""v1.9.3's private-message warnings (pm_warnings) where a conversation is read and a new message is written, and the
-summary a remote Flag carries for a chat report with no description.
+"""v1.9.3's private-message warnings (`pm_warnings`), shown where a conversation is read and where a new message is
+written, and the summary a remote Flag carries for a chat report with no description.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,15 +20,12 @@ THEY_WONT_GET = 'will not receive your messages because they do not allow messag
 
 @pytest.fixture
 def people(app, db_session):
+    """Three local members, and a remote one on a peer."""
     instance, alice, bob, carol = _seed()
     peer = make_instance('peer.example')
     remote = make_user(peer, 'remotebob')
     return SimpleNamespace(alice=alice, bob=bob, carol=carol, remote=remote, peer=peer)
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# pm_warnings
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_no_warning_when_both_sides_accept_each_other(people):
     assert pm_warnings(people.alice, [people.alice, people.bob, people.remote]) == []
@@ -57,7 +54,7 @@ def test_a_sender_who_accepts_only_this_instance_is_warned_about_a_remote_recipi
 
 @pytest.mark.parametrize('setting', [None, 0, 1])
 def test_a_remote_recipient_who_refuses_the_sender_is_warned_about(people, setting):
-    """1 is "this instance" on THEIR server, which a sender here is never on (it read as accepted before the fix)."""
+    """1 means "this instance" on THEIR server, which a sender here is never on."""
     people.remote.accept_private_messages = setting
     db.session.commit()
     warning, = pm_warnings(people.alice, [people.remote])
@@ -73,7 +70,7 @@ def test_a_remote_recipient_who_may_accept_the_sender_is_not_warned_about(people
 
 
 def test_a_local_recipient_is_never_reported_as_refusing(people):
-    """Delivery to a local recipient is checked where it is delivered; the warning is about other servers."""
+    """A local recipient is checked at delivery; the warning is about other servers."""
     people.bob.accept_private_messages = 0
     db.session.commit()
     assert pm_warnings(people.alice, [people.bob]) == []
@@ -87,10 +84,6 @@ def test_both_warnings_for_one_recipient(people):
     assert len(warnings) == 2
     assert warnings[0].startswith(YOU_WONT_HEAR) and warnings[1].endswith(THEY_WONT_GET)
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Where the warnings are shown
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_reading_a_conversation_shows_its_warnings(app, people):
     people.alice.accept_private_messages = 1
@@ -129,10 +122,6 @@ def test_writing_to_someone_who_accepts_is_not_warned(app, people):
         client.get(f'/chat/{people.bob.id}/new')
     assert flashes(client) == []
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# A remote Flag for a report with no description
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_a_remote_flag_without_a_description_carries_the_reasons_alone(app, db_session):
     instance, alice, bob, carol = _seed()

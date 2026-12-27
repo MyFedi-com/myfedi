@@ -1,6 +1,7 @@
-"""Posts in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): a post, the feeds by cursor, making, editing,
-deleting, voting, saving, hiding and marking read, a link's metadata, a post's notifications, a moderator's edit, and
-the person's own saved, liked, read and hidden lists, each answer lemmy-js-client 1.0's type."""
+"""Posts in Lemmy 1.0's API: a post, the feeds by cursor, making, editing, deleting, voting, saving, hiding and marking
+read, a link's metadata, a post's notifications, a moderator's edit, and the person's own saved, liked, read and hidden
+lists. Each answers in lemmy-js-client 1.0's type.
+"""
 import uuid
 from unittest.mock import patch
 
@@ -16,9 +17,10 @@ from tests.lemmy_v4_client import call, refused
 
 @pytest.fixture
 def world(lemmy_v4):
+    """The shared world, whose person may post and has joined one of two communities, and someone else to post."""
     author = make_user(None, 'lemmyfourauthor', local=True)
-    author.profile_community_posts = True   # their profile shows their posts to everyone
-    lemmy_v4['person'].private_key, lemmy_v4['person'].public_key = a_keypair()   # a local account posts with keys
+    author.profile_community_posts = True  # or their posts would not be listed by creator
+    lemmy_v4['person'].private_key, lemmy_v4['person'].public_key = a_keypair()  # a local account needs keys to post
     joined, other = make_community('lemmyfourjoined'), make_community('lemmyfourother')
     make_community_member(lemmy_v4['person'], joined)
     db.session.commit()
@@ -156,7 +158,7 @@ def test_a_posts_notifications(world):
         'notifications'] == 'all_comments'
     call(world, 'put', '/post/notifications', {'post_id': post.id, 'mode': 'replies_and_mentions'})
     assert NotificationSubscription.query.filter_by(user_id=world['person'].id, entity_id=post.id).count() == 0
-    call(world, 'put', '/post/notifications', {'post_id': post.id, 'mode': 'mute'})   # R4: tests/test_thread_mute.py
+    call(world, 'put', '/post/notifications', {'post_id': post.id, 'mode': 'mute'})  # see test_thread_mute.py
     assert refused(world, 'put', '/post/notifications', {'post_id': post.id, 'mode': 'loud'}) == 'invalid_request'
 
 
@@ -213,7 +215,7 @@ def test_the_read_and_hidden_lists_are_the_persons_own_that_they_may_still_read(
     for post in (shown, gone, private, third):
         mark(world['person'], post)
     gone.deleted = True
-    world['other'].private = True   # a private community the person is no member of
+    world['other'].private = True
     db.session.commit()
     first = call(world, 'get', path, {'limit': 1}, 'PagedResponse<PostView>')
     assert _titles(first) == ['Third'] and first['next_page'] == '2'

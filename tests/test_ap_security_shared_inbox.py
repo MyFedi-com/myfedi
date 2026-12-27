@@ -1,8 +1,5 @@
-"""Security track S1.2: an actor whose `endpoints` lacks a usable `sharedInbox`
-is still created, with its own inbox. `activity_json['endpoints']['sharedInbox']`
-was read whenever `endpoints` was present, so a dict without the key raised
-KeyError and a string `endpoints` raised TypeError -- the actor was never
-created, at all three creation sites.
+"""An actor whose `endpoints` has no usable `sharedInbox` is still created, with its own inbox, at all three places
+that create actors.
 """
 import pytest
 
@@ -20,8 +17,8 @@ SHARED = f'https://{PEER}/inbox'
 SHAPES = [
     ('dict with sharedInbox', {'sharedInbox': SHARED}, SHARED),
     ('dict without sharedInbox', {'oauthTokenEndpoint': f'https://{PEER}/token'}, None),
-    # Interop C1 item 4: a string on the actor's own host is now fetched (tests/test_ap_interop_string_endpoints.py).
-    # One on another host is still never fetched, so this row keeps its expectation without an HTTP route.
+    # A string on the actor's own host is fetched (tests/test_ap_interop_string_endpoints.py). One on another host
+    # never is, so this row needs no HTTP route.
     ('cross-host string endpoints', 'https://elsewhere.example/endpoints', None),
     ('non-string sharedInbox', {'sharedInbox': ['x']}, None),
     ('empty sharedInbox', {'sharedInbox': ''}, None),

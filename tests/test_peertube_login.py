@@ -1,6 +1,7 @@
-"""PeerTube's login (plan W2.2a; spec 2026-11-09-peertube-login-design, rulings P1, P2): a domain's local client, the
-same on every ask; the password grant for that client only, with the API login's checks; refusals in PeerTube's
-problem+json with the `code` its apps read; refresh and logout."""
+"""PeerTube's login. Each domain has one local client, the same on every ask. Only that client may use the password
+grant, which makes the API login's checks. Refusals are PeerTube's problem+json with the `code` its apps read. Also
+refresh and logout.
+"""
 import pytest
 from flask import abort as flask_abort
 from werkzeug.exceptions import Forbidden
@@ -73,14 +74,14 @@ def test_a_local_client_made_under_an_old_secret_key_takes_the_new_one(world, mo
 
 
 def test_config_has_every_field_peertubes_app_requires(world):
-    """Its add-instance screen decodes the whole config, and refuses an API level below 7.2.0 (D4)."""
+    """The official app's add-instance screen decodes the whole config, and refuses an API level below 7.2.0."""
     body = world['client'].get('/api/v1/config').get_json()
     assert contract.problems(body, 'ConfigServer') == []
     assert tuple(int(part) for part in body['serverVersion'].split('.')) >= (7, 2, 0)
 
 
 def test_about_has_what_peertubes_app_requires_to_open_the_platform(world):
-    """It reads /config/about to open a platform and calls it unreachable when that fails."""
+    """The app reads /config/about to open a platform, and calls it unreachable when that fails."""
     response = world['client'].get('/api/v1/config/about')
     assert response.status_code == 200 and contract.problems(response.get_json()['instance'], 'PlatformAPI') == []
     assert response.get_json()['instance']['name']
@@ -90,11 +91,11 @@ def test_the_password_grant_gives_a_bearer_pair_that_never_expires_and_acts_for_
     response = _token(world['client'], _local(world['client']))
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_json()
-    # TokenAPI's fromJson is written by hand: these three, strings, are what it reads
+    # The app reads exactly these three, as strings.
     assert all(isinstance(body.get(key), str) for key in ('access_token', 'refresh_token', 'token_type'))
     assert body['token_type'] == 'Bearer'
 
-    assert 'expires_in' not in body   # P2: never expiring, as M6 rules for every app
+    assert 'expires_in' not in body   # it never expires, like every app's token here
     stored = tokens.token_for(body['access_token'])
     assert stored.user_id == world['person'].id and stored.scope == tokens.LOCAL_CLIENT_SCOPE
 
@@ -201,8 +202,9 @@ def test_password_guesses_are_limited_as_the_api_login_is(onion_guard_limits_lim
 
 @pytest.mark.parametrize('how', ['json-body', 'query-string', 'oauth-token-endpoint'])
 def test_no_form_of_the_request_and_no_other_endpoint_escapes_the_limit(onion_guard_limits_limited_app, api_baseline, how):
-    """The limit is the password grant's own: Authlib also reads a JSON body or the query, and /oauth/token reaches
-    the same grant, so a limit put on one route for one form could be walked round (security review 2026-11-09)."""
+    """The limit belongs to the password grant itself. Authlib also reads a JSON body or the query, and /oauth/token
+    reaches the same grant, so a limit on one route and one form could be walked round.
+    """
     with onion_guard_limits_limited_app.app_context():
         person = make_user(None, f'ptlimit{how.replace("-", "")}', local=True)
         person.set_password(PASSWORD)
@@ -227,8 +229,7 @@ def test_no_form_of_the_request_and_no_other_endpoint_escapes_the_limit(onion_gu
 
 
 def test_both_endpoints_draw_on_one_bucket(onion_guard_limits_limited_app, api_baseline):
-    """Guesses spread over /api/v1/users/token and /oauth/token are counted together: a limit per endpoint would give
-    an address twice the guesses."""
+    """A limit per endpoint would give an address twice the guesses."""
     with onion_guard_limits_limited_app.app_context():
         person = make_user(None, 'ptlimitshared', local=True)
         person.set_password(PASSWORD)
@@ -249,7 +250,7 @@ def test_both_endpoints_draw_on_one_bucket(onion_guard_limits_limited_app, api_b
 
 
 def test_two_first_asks_at_once_share_one_local_client(world, monkeypatch):
-    """The second to insert finds the first's row: a unique client_id refuses its own."""
+    """A unique client_id refuses the second insert, which then finds the first's row."""
     made, secret = tokens.local_client()
     monkeypatch.setattr(type(tokens.OAuthApp.query), 'first', lambda self: None)   # as if it had not been made yet
     again, again_secret = tokens.local_client()

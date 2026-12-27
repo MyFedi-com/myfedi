@@ -1,15 +1,8 @@
-"""Mirroring a remote thumbnail into this instance's object storage.
+"""`url_to_thumbnail_file` in app/utils.py when files are kept in S3: the images are made in app/static/tmp/, uploaded
+and removed, and the row keeps public URLs. tests/test_utils_security.py covers the local disk.
 
-`url_to_thumbnail_file` in `app/utils.py` has two storage arms. The local one --
-write the resized images under `app/static/media/posts/xx/yy/` and keep those
-paths -- is exercised by `tests/test_utils_security.py`. The S3 one, which writes
-to `app/static/tmp`, uploads, unlinks and keeps `https://{S3_PUBLIC_URL}/...`
-URLs instead, had never been executed by any test.
-
-It is the ingest twin of what round 152 repaired on the delete side: the keys
-written here are the keys `s3_key_from_url` has to be able to name again, so one
-test asserts exactly that round trip rather than leaving the two readings to
-agree by coincidence.
+moto stands in for S3 (the `bucket` fixture). `s3_key_from_url` must be able to name again the keys written here, or
+the files could not be deleted later.
 """
 import os
 
@@ -29,7 +22,7 @@ TMP_ROOT = 'app/static/tmp'
 
 
 def a_png(size=(600, 400)):
-    """A real PNG, because Pillow sniffs the content rather than the extension."""
+    """A real PNG, since Pillow reads the content and not the extension."""
     import io
 
     from PIL import Image
@@ -48,12 +41,8 @@ def files_under(root):
 
 @pytest.fixture
 def bucket(app, monkeypatch):
-    """A moto-backed bucket with the config that makes `store_files_in_s3()` true.
-
-    `S3_ENDPOINT` has to be set for that check to pass, and it has to be an
-    endpoint moto answers: moto intercepts by matching the URL botocore is about
-    to dial, so a made-up host is really dialled and the test spends a hundred
-    seconds failing to connect.
+    """A bucket held by moto, with the settings that turn S3 storage on. The endpoint must be a real AWS one: moto
+    matches the URL, and would let a made-up host be dialled until it timed out.
     """
     monkeypatch.setitem(current_app.config, 'S3_ACCESS_KEY', 'key')
     monkeypatch.setitem(current_app.config, 'S3_ACCESS_SECRET', 'secret')
@@ -74,7 +63,9 @@ def keys_in(client):
 
 
 class TestAThumbnailIsMarkedAsOurs:
-    """Follow-up F3: File.thumbnail_written_by_us, set with thumbnail_path by the code that wrote the file."""
+    """`thumbnail_written_by_us` and `file_written_by_us` are set by the code that writes the files, in both kinds of
+    storage.
+    """
 
     def test_on_the_local_disk(self, app, http_mock):
         http_mock.get(URL).mock(return_value=httpx.Response(
@@ -94,6 +85,8 @@ class TestAThumbnailIsMarkedAsOurs:
 
 
 class TestAThumbnailMirroredIntoTheBucket:
+    """With S3 on, both sizes go to the bucket and nothing is kept on disk."""
+
     def test_both_sizes_are_uploaded(self, app, http_mock, bucket):
         http_mock.get(URL).mock(return_value=httpx.Response(
             200, content=a_png(), headers={'content-type': 'image/png'}))
@@ -107,9 +100,7 @@ class TestAThumbnailMirroredIntoTheBucket:
         assert sum(key.endswith('_512.webp') for key in keys) == 1
 
     def test_the_row_keeps_public_urls_and_not_paths(self, app, http_mock, bucket):
-        """The local arm stores the on-disk path in these two columns; this arm
-        stores a URL. `File.delete_from_disk` tells them apart by reading the
-        value, so which one is stored decides how the file is later removed."""
+        """`File.delete_from_disk` tells a stored object from a local file by whether the column holds a URL."""
         http_mock.get(URL).mock(return_value=httpx.Response(
             200, content=a_png(), headers={'content-type': 'image/png'}))
 
@@ -131,8 +122,7 @@ class TestAThumbnailMirroredIntoTheBucket:
 
     def test_the_key_is_shardedded_by_the_first_four_characters(self, app, http_mock,
                                                                bucket):
-        """`posts/xx/yy/<name>` -- the same layout the local arm uses for
-        directories, so one instance can be migrated to the other."""
+        """The same layout as the local directories, so an instance can move from one storage to the other."""
         http_mock.get(URL).mock(return_value=httpx.Response(
             200, content=a_png(), headers={'content-type': 'image/png'}))
 
@@ -145,9 +135,7 @@ class TestAThumbnailMirroredIntoTheBucket:
             assert name.startswith(first + second)
 
     def test_nothing_is_left_in_the_temporary_directory(self, app, http_mock, bucket):
-        """This arm writes to `app/static/tmp` and unlinks after each upload. A
-        file left there is a leak of a peer's bytes into a directory this
-        instance keeps, which `clean_up_tmp` only sweeps after a day."""
+        """A file left there would be a peer's bytes that no row names."""
         http_mock.get(URL).mock(return_value=httpx.Response(
             200, content=a_png(), headers={'content-type': 'image/png'}))
         before = files_under(TMP_ROOT)
@@ -168,14 +156,8 @@ class TestAThumbnailMirroredIntoTheBucket:
 
     def test_the_bytes_are_only_ever_written_under_the_tmp_directory(
             self, app, http_mock, bucket, monkeypatch):
-        """This arm sends the files to the bucket, so it stages them in
-        `app/static/tmp` rather than in `app/static/media/posts`, and both the
-        download and the resizes have to land there.
-
-        Asserted by watching `open` rather than by listing the directory
-        afterwards: everything here is unlinked once it is uploaded, so a version
-        that staged a peer's body somewhere else and then tidied up would leave
-        the same empty directories behind.
+        """`open` is watched because every file is removed after its upload: one written elsewhere and then tidied away
+        would leave no trace in a listing.
         """
         import builtins
 
@@ -222,8 +204,7 @@ class TestAThumbnailMirroredIntoTheBucket:
 
 
 class TestAnSvgMirroredIntoTheBucket:
-    """An SVG skips Pillow entirely, so there is no 512px version of it: one
-    object is uploaded and both columns name it."""
+    """An SVG skips Pillow and has no second size, so both columns name one object."""
 
     SVG_URL = 'https://thumbnails.example/remote.svg'
     PAYLOAD = (b'<svg xmlns="http://www.w3.org/2000/svg">'
@@ -244,9 +225,7 @@ class TestAnSvgMirroredIntoTheBucket:
 
     def test_the_script_is_still_removed_before_it_is_uploaded(self, app, http_mock,
                                                               bucket):
-        """The sanitise happens before the storage arm is chosen, so it must hold
-        here too -- and what is uploaded is what the instance then serves from its
-        own CDN hostname."""
+        """What is uploaded is served from the instance's own CDN hostname."""
         http_mock.get(self.SVG_URL).mock(return_value=httpx.Response(
             200,
             content=b'<svg xmlns="http://www.w3.org/2000/svg">'
@@ -261,8 +240,7 @@ class TestAnSvgMirroredIntoTheBucket:
         assert b'<rect' in body
 
     def test_no_width_is_recorded(self, app, http_mock, bucket):
-        """Pillow never opens it, so the four size columns stay None rather than
-        being guessed from the document."""
+        """Pillow never opens it, and the size is not guessed from the document."""
         self.serve(http_mock)
 
         file = url_to_thumbnail_file(self.SVG_URL)
@@ -280,9 +258,9 @@ class TestAnSvgMirroredIntoTheBucket:
 
 
 class TestWhatIsNotUploaded:
+    """Bodies that are no safe image never reach the bucket."""
+
     def test_a_body_pillow_refuses(self, app, http_mock, bucket):
-        """D1328's drop, on this arm: nothing is uploaded, nothing is returned,
-        and the bytes do not stay in `app/static/tmp` either."""
         http_mock.get(URL).mock(return_value=httpx.Response(
             200, content=b'<html><script>alert(document.domain)</script>',
             headers={'content-type': 'image/png'}))

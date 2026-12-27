@@ -1,5 +1,6 @@
-"""Lemmy 1.0's types made from alpha's (spec 2026-11-30-lemmy-v4-design §2): what a viewer may not see carries
-nothing of it, its counts included."""
+"""Lemmy 1.0's types made from the alpha API's. What a viewer may not see carries nothing of itself, its counts
+included.
+"""
 from app.api.alpha.views import _neutral_post
 from app.lemmy.v4 import shapes
 from tests import lemmy_v4_contract as contract

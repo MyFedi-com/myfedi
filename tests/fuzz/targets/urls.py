@@ -1,23 +1,12 @@
-"""Property checks for URL readers, redirects and request-derived hosts (tier T4, app/utils.py, app/cli.py and the
-webfinger resource parse in app/activitypub/routes.py).
+"""Property checks for URL readers, redirects and request-derived hosts.
 
-Every function here decides something about a URL a peer, a feed or a visitor chose: whether it may be stored as a
-link, which host it names, whether a redirect to it stays on this site, whether a fetch of it would reach a private
-address, which domain a User-Agent claims, whether a webfinger resource is ours. Each check asserts that decision
-against an independent reading of the URL -- whatwg_reading() below, written from the WHATWG URL Standard and
-sharing no code with app/ -- rather than "it did not raise", and a raise on a string a request can carry is a
-finding.
+Each function here decides something about a URL a peer, a feed or a visitor chose: whether it may be stored, whose
+host it names, whether a redirect or a fetch is safe. The checks compare that with whatwg_reading(), an independent
+reading of the WHATWG URL Standard. Refusing a URL a browser would accept fails closed and is no finding; accepting
+one whose host a browser or httpx reads differently is.
 
-The security direction is what is asserted. A function that refuses a URL a browser would also accept fails
-closed and is not a finding; one that accepts a URL whose host a browser or httpx reads differently from the
-host the function judged is.
-
-No database and no network. is_safe_redirect_target's policy read (get_setting) and its instance lookups
-(instance_redirect_allowed) are swapped for fuzz-chosen answers; is_invalid_get_request_uri gets a fake
-socket.getaddrinfo whose addresses the input chooses, and every other way to the network fails the check; the
-webfinger parse runs with User, Community and Feed swapped for stubs that record a lookup and find nothing; the
-nodeinfo readers get a fake _nodeinfo_json that serves documents out of the input. Multi-argument inputs use
-signatures._fields.
+No database and no network: settings, instance lookups, DNS answers, actor lookups and nodeinfo documents are swapped
+for ones the input chooses. Multi-argument inputs use signatures._fields.
 """
 
 import ipaddress
@@ -51,27 +40,22 @@ from tests.fuzz.targets.ap_json import rfc3986_authority
 from tests.fuzz.targets.signatures import _fields, _json_or_text, _network_forbidden, _text
 from app import storefront_links
 
-# The largest input a check reads. A URL past this is refused long before any of these functions by every caller.
+# Every caller refuses a longer URL long before these functions.
 MAX_INPUT = 8 * 1024
 
 
-# ---------------------------------------------------------------------------
-# An independent reading of a URL, after the WHATWG URL Standard
-# ---------------------------------------------------------------------------
-
-# Leading and trailing C0 controls and space are stripped, and every tab, LF and CR removed, before anything is read.
 _C0_OR_SPACE = ''.join(chr(c) for c in range(0x21))
 _TAB_OR_NEWLINE = str.maketrans('', '', '\t\n\r')
 _SCHEME_START = re.compile(r'([A-Za-z][A-Za-z0-9+.\-]*):')
-# The special schemes whose authority a browser reads with a backslash as a slash and every leading slash skipped.
-# 'file' is special too, but its host is nothing a ban or an origin check is about.
+# A browser reads a backslash in these as a slash and skips every leading slash. 'file' is special too, but its host is
+# nothing a ban or an origin check is about.
 SPECIAL_SCHEMES = frozenset({'http', 'https', 'ws', 'wss', 'ftp'})
-# Forbidden domain code points: a host holding one after percent-decoding is a URL a browser refuses outright.
+# A host that holds one after percent-decoding is a URL a browser refuses outright.
 _FORBIDDEN_DOMAIN = frozenset(''.join(chr(c) for c in range(0x20)) + ' #%/:<>?@[\\]^|\x7f')
-# Ideographic and fullwidth full stops, which UTS46 maps to '.'.
+# UTS46 maps these to '.'.
 _FULL_STOPS = str.maketrans({'。': '.', '．': '.', '｡': '.'})
 
-INVALID = object()   # the browser refuses the URL: nothing is navigated to or fetched
+INVALID = object()  # the browser refuses the URL: nothing is navigated to or fetched
 
 
 def _ipv4_number(part: str):
@@ -90,6 +74,7 @@ def _ipv4_number(part: str):
 
 
 def _ends_in_a_number(host: str) -> bool:
+    """The WHATWG test for a host that is to be read as an IPv4 address."""
     parts = host.split('.')
     if parts[-1] == '' and len(parts) > 1:
         parts.pop()
@@ -100,7 +85,7 @@ def _ends_in_a_number(host: str) -> bool:
 
 
 def _ipv4(host: str):
-    """The WHATWG IPv4 parser: the dotted-decimal address a host that ends in a number names, or INVALID."""
+    """The WHATWG IPv4 parser: a dotted-decimal address, or INVALID. For a host that ends in a number."""
     parts = host.split('.')
     if parts[-1] == '' and len(parts) > 1:
         parts.pop()
@@ -118,9 +103,11 @@ def _ipv4(host: str):
 
 
 def _ipv6_serialised(literal: str):
-    """The WHATWG serialisation of an IPv6 literal (lower-case hex, the longest run of two or more zero pieces
-    compressed, no embedded dotted quad), or INVALID. The address is read by ipaddress; the serialisation is written
-    out here, because str(IPv6Address) prints an IPv4-mapped address with a dotted quad and a browser does not."""
+    """The WHATWG serialisation of an IPv6 literal, or INVALID.
+
+    Written out here because str(IPv6Address) prints an IPv4-mapped address with a dotted quad and a browser does
+    not.
+    """
     if '%' in literal:
         return INVALID
     try:
@@ -144,9 +131,10 @@ def _ipv6_serialised(literal: str):
 
 
 def _domain(raw: str):
-    """A special URL's host as a browser serialises it before IDNA: percent-decoded, ASCII lower-cased, an IPv4
-    address when it ends in a number; non-ASCII text is folded by NFKC and casefold as an approximation of UTS46.
-    INVALID when the browser refuses it."""
+    """A special URL's host as a browser serialises it, or INVALID when the browser refuses it.
+
+    For non-ASCII text NFKC and casefold stand in for UTS46, so the result is only an approximation.
+    """
     try:
         decoded = unquote_to_bytes(raw).decode('utf-8')
     except UnicodeDecodeError:
@@ -162,12 +150,12 @@ def _domain(raw: str):
 
 
 def whatwg_reading(url: str):
-    """(scheme, host) a browser reads from `url`, by the WHATWG URL Standard, independently of app/ and urllib.
+    """(scheme, host) as a browser reads `url`, by the WHATWG URL Standard, independently of app/ and urllib.
 
-    scheme is lower-case, or None for a reference with no scheme. host is None when the URL has no authority,
-    INVALID when the browser refuses the URL, else the host as serialised: an IPv6 literal without its brackets in
-    canonical form, an IPv4 address dotted-decimal, a domain lower-cased (non-ASCII approximated, see _domain).
-    A non-special scheme's host is returned as written, lower-cased."""
+    scheme is None for a reference without one. host is None without an authority and INVALID when the browser
+    refuses the URL. Otherwise it is serialised: an IPv6 literal has no brackets, and non-ASCII text is approximated
+    (see _domain).
+    """
     text = url.strip(_C0_OR_SPACE).translate(_TAB_OR_NEWLINE)
     match = _SCHEME_START.match(text)
     if match is None:
@@ -200,27 +188,21 @@ def whatwg_host(url: str):
 
 
 def _ip_text(host: str) -> str:
-    """A host as compared with a WHATWG reading: an IPv6 literal (urllib drops its brackets) in canonical form."""
+    """A host in the form whatwg_reading gives: an IPv6 literal in canonical form."""
     if ':' in host:
         serialised = _ipv6_serialised(host)
         return host if serialised is INVALID else serialised
     return host
 
 
-# ---------------------------------------------------------------------------
-# url_scheme, has_unsafe_url_scheme, url_is_storable, url_host, url_is_parseable
-# ---------------------------------------------------------------------------
-
 _UNSAFE = frozenset({'javascript', 'vbscript', 'livescript', 'mocha', 'data'})
 
 
 def check_url_predicates(data: bytes) -> None:
-    """url_scheme reads the scheme a browser reads; has_unsafe_url_scheme is that scheme's membership in the set
-    it is given; url_is_parseable is True exactly when urlparse reads the URL and its lower-cased form; url_host is
-    None or a str and never raises; url_is_storable never accepts an unsafe scheme, an unparseable URL or a host
-    longer than MAX_URL_HOST_LENGTH, and for a special scheme only accepts a URL whose host a browser reads
-    exactly as domain_from_url's urlparse(url.lower()).hostname does -- the host a domain ban is checked against --
-    and whose Domain name (domain_name_from_url) is the one the browser's host is filed under."""
+    """A stored link has a safe scheme, and its host is the one a browser visits.
+
+    Otherwise a domain ban, which is checked against urlparse's host, would miss the site the link goes to.
+    """
     value = _json_or_text(data[:MAX_INPUT])
     storable = url_is_storable(value)
     parseable = url_is_parseable(value)
@@ -259,20 +241,14 @@ def check_url_predicates(data: bytes) -> None:
         assert ban_host, f'{url!r} is storable with no host'
         assert browser_host == _ip_text(ban_host), (
             f'{url!r} is storable: a domain ban reads {ban_host!r}, a browser visits {browser_host!r}')
-        # The Domain row a ban is on depends only on the host a browser visits: every spelling of one IPv6 address
-        # ([0:0::1], [::1]) is filed under the same name.
+        # A ban sits on a Domain row, so every spelling of one IPv6 address must be filed under the same name.
         visited = f'[{browser_host}]' if ':' in browser_host else browser_host
         assert domain_name_from_url(url) == domain_name_from_url(f'{scheme}://{visited}/'), (
             f'{url!r} is filed under {domain_name_from_url(url)!r}, its browser host {browser_host!r} elsewhere')
 
 
-# ---------------------------------------------------------------------------
-# Small host helpers: inbox_domain, domain_from_email, is_bot and the two discovery _host readers
-# ---------------------------------------------------------------------------
-
 def _one_spelling(host: str) -> str:
-    """An instance ban's spelling of `host`: an IPv6 literal, bracketed or not, as ipaddress compresses it and
-    without brackets (owner ruling 2026-10-13); anything else as it is."""
+    """An instance ban's spelling of `host`: an IPv6 literal compressed and without brackets, else unchanged."""
     literal = host[1:-1] if host.startswith('[') and host.endswith(']') else host
     try:
         return ipaddress.IPv6Address(literal).compressed
@@ -281,10 +257,7 @@ def _one_spelling(host: str) -> str:
 
 
 def check_host_helpers(data: bytes) -> None:
-    """inbox_domain gives a lower-case str with no trailing dot and never raises; for a well-formed http(s) URL it
-    is the RFC 3986 host, and for a bare value the value, an IPv6 literal in either case in its one spelling. domain_from_email gives '' or the text after the last '@'. is_bot is a bool, True exactly
-    when 'bot' or 'meta-externalagent' appears in any case. The two discovery `_host` readers never raise and give
-    the lower-case urlsplit host or ''."""
+    """The small host readers never raise and agree with an RFC 3986 reading of a well-formed URL."""
     from app.discovery.instance_answers import _host as answers_host
     from app.interop.workarounds import _host as workarounds_host
 
@@ -320,19 +293,13 @@ def check_host_helpers(data: bytes) -> None:
     assert workarounds_host(data) == ''
 
 
-# ---------------------------------------------------------------------------
-# MIME types and video URLs
-# ---------------------------------------------------------------------------
-
 _VIDEO_EXTENSIONS = ('.mp4', '.webm', '.mov')
 _VIDEO_SITES = ('https://youtube.com', 'https://www.youtube.com', 'https://youtu.be', 'https://www.vimeo.com',
                 'https://vimeo.com', 'https://streamable.com', 'https://www.redgifs.com/watch/')
 
 
 def check_media_urls(data: bytes) -> None:
-    """guess_mime_type gives a type/subtype str for any path; mimetype_from_url gives None or such a str and never
-    raises; is_video_url is True only for a URL with no unsafe scheme whose path ends in a video extension;
-    is_video_hosting_site is True only for one of its https prefixes or an http(s) URL holding 'videos/watch'."""
+    """MIME guesses are type/subtype strings, and nothing with an unsafe scheme counts as a video."""
     text = _text(data[:MAX_INPUT])
 
     guessed = guess_mime_type(text)
@@ -356,18 +323,13 @@ def check_media_urls(data: bytes) -> None:
             f'is_video_hosting_site accepted {text!r}')
 
 
-# ---------------------------------------------------------------------------
-# Redirect targets
-# ---------------------------------------------------------------------------
-
 _POLICIES = (REDIRECT_POLICY_SAME_ORIGIN, REDIRECT_POLICY_TRUSTED_SERVERS, REDIRECT_POLICY_FEDERATED_SERVERS,
              REDIRECT_POLICY_ALL_REFERRERS, 'not-a-policy', None)
 
 
 @contextmanager
 def _redirect_policy(policy, allowed: bool):
-    """get_setting answers `policy` for the redirect setting; instance_redirect_allowed answers `allowed` and
-    records each (host, trusted_only) it is asked about. Neither touches the database."""
+    """The redirect policy is `policy`, and every instance lookup answers `allowed`. Yields the lookups made."""
     asked = []
 
     def setting(name, default=None):
@@ -376,8 +338,7 @@ def _redirect_policy(policy, allowed: bool):
 
     def instance_allowed(host, trusted_only):
         asked.append((host, trusted_only))
-        # An instance's domain is a plain DNS name it federates from: none ends in a number (a browser reads that
-        # as an IPv4 address) or holds a '%' or other character no hostname holds, so the stub allows none either.
+        # A real instance's domain is a plain DNS name, so the stub allows nothing else.
         return allowed and not _ends_in_a_number(host) and host.isascii() and all(
             char.isalnum() or char in '-._' for char in host)
 
@@ -390,15 +351,11 @@ def _redirect_policy(policy, allowed: bool):
 
 
 def check_redirect_targets(data: bytes) -> None:
-    """is_safe_redirect_target and safe_redirect_target, under each redirect policy.
+    """An accepted redirect stays where the policy says, by a browser's reading of the URL.
 
-    Accepted is always a bool. Never accepted, under any policy: a URL with a control character, a scheme a browser
-    reads as other than http(s), or a reference a browser reads as having an authority but no scheme (//host,
-    /\\host, ///host). An accepted relative reference has no scheme and no authority. An accepted absolute URL's
-    browser host is this server's under same_origin (and an unrecognised policy); under trusted/federated it is
-    this server's or one instance_redirect_allowed was asked about, with the right trusted flag, and allowed.
-    safe_redirect_target gives the candidate exactly when it is accepted, else the default. The domain registry is
-    stubbed to its no-rows reading, so SERVER_NAME is the one host served."""
+    No policy accepts a control character, a scheme other than http(s), or an authority without a scheme (//host). An
+    unrecognised policy counts as same_origin.
+    """
     head, rest = data[:1], data[1:MAX_INPUT]
     selector = head[0] if head else 0
     policy, allowed = _POLICIES[selector % len(_POLICIES)], bool(selector & 0x80)
@@ -415,7 +372,7 @@ def check_redirect_targets(data: bytes) -> None:
     if not accepted:
         return
 
-    # Python's str.strip() is wider than WHATWG's, and the check strips first; what it then holds is what decides.
+    # Python's str.strip() is wider than WHATWG's, and the function under test strips first.
     candidate = url.strip().translate(_TAB_OR_NEWLINE)
     assert not any(ord(char) < 0x20 or ord(char) == 0x7F for char in candidate), f'control character in {url!r}'
     scheme, host = whatwg_reading(candidate.replace('\\', '/'))
@@ -424,9 +381,9 @@ def check_redirect_targets(data: bytes) -> None:
         return
     assert scheme in ('http', 'https'), f'{url!r} has the scheme {scheme!r} and was accepted'
     if host is INVALID:
-        return   # a browser refuses it: no navigation happens
+        return  # a browser refuses it: no navigation happens
     assert host, f'{url!r} has no host and was accepted'
-    own = host.rstrip('.') == server.partition(':')[0]   # is_local_host ignores a trailing dot
+    own = host.rstrip('.') == server.partition(':')[0]  # is_local_host ignores a trailing dot
     if policy == REDIRECT_POLICY_ALL_REFERRERS:
         return
     if policy in (REDIRECT_POLICY_TRUSTED_SERVERS, REDIRECT_POLICY_FEDERATED_SERVERS) and not own:
@@ -439,19 +396,15 @@ def check_redirect_targets(data: bytes) -> None:
     assert own, f'{url!r} accepted under {policy!r}: a browser visits {host!r}, not {server!r}'
 
 
-# ---------------------------------------------------------------------------
-# is_invalid_get_request_uri and is_refused_address
-# ---------------------------------------------------------------------------
-
-# Address blocks that are not publicly routable, from the IANA special-purpose registries, written out here rather
-# than read from ipaddress's own is_global: a differential against the predicate under test would assert nothing.
+# From the IANA special-purpose registries, written out because reading ipaddress's own is_global would assert nothing
+# about a predicate built on it.
 _NOT_PUBLIC_V4 = [ipaddress.IPv4Network(block) for block in (
     '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24',
     '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24',
     '224.0.0.0/4', '240.0.0.0/4')]
-# The registry's "globally reachable" exceptions inside those blocks.
+# The registry's "globally reachable" exceptions inside those blocks
 _PUBLIC_V4 = [ipaddress.IPv4Network(block) for block in ('192.0.0.9/32', '192.0.0.10/32')]
-# IPv6: only 2000::/3 is global unicast, and an IPv4-mapped address is as public as the IPv4 address it maps.
+# Only 2000::/3 is global unicast, and an IPv4-mapped address is as public as the IPv4 address it maps.
 _GLOBAL_UNICAST = ipaddress.IPv6Network('2000::/3')
 _MAPPED = ipaddress.IPv6Network('::ffff:0:0/96')
 _NOT_PUBLIC_V6 = [ipaddress.IPv6Network(block) for block in (
@@ -462,6 +415,7 @@ _PUBLIC_V6 = [ipaddress.IPv6Network(block) for block in (
 
 
 def is_public(address) -> bool:
+    """Whether the IANA registries say `address` is globally reachable."""
     if address.version == 4:
         return (any(address in block for block in _PUBLIC_V4)
                 or not any(address in block for block in _NOT_PUBLIC_V4))
@@ -473,7 +427,7 @@ def is_public(address) -> bool:
 
 
 def _addresses(data: bytes) -> list:
-    """Fuzz-chosen addresses: a tag byte (even: IPv4, odd: IPv6) then 4 or 16 bytes, repeated, at most 8."""
+    """Fuzz-chosen addresses: a tag byte (even IPv4, odd IPv6) then 4 or 16 bytes, repeated, at most 8."""
     addresses = []
     while data and len(addresses) < 8:
         size = 16 if data[0] & 1 else 4
@@ -485,6 +439,7 @@ def _addresses(data: bytes) -> list:
 
 
 def _ascii_name(host: str) -> str:
+    """A host name in its ASCII form, to compare two spellings of it."""
     host = host.lower().rstrip('.')
     try:
         return host.encode('idna').decode('ascii')
@@ -493,12 +448,11 @@ def _ascii_name(host: str) -> str:
 
 
 def check_invalid_get_uri(data: bytes) -> None:
-    """is_invalid_get_request_uri, outside debug, with getaddrinfo answering fuzz-chosen addresses.
+    """A URL cleared for fetching goes to a public address, and the host that was checked is the one httpx fetches.
 
-    A False ("go ahead and fetch") means: the URL httpx would fetch is http(s) on a host that is neither empty nor
-    under .local; that host is the one checked -- the literal itself, or the name handed to getaddrinfo -- and
-    every address checked is public by an independent reading of the IANA registries. The one documented
-    exception is a resolution failure, which fails open. is_refused_address refuses every non-public address."""
+    The one documented exception is a name that does not resolve, which fails open. The second field is the
+    resolver's answer: a first byte of 0xff makes it fail, and the rest is _addresses.
+    """
     uri_bytes, resolver = _fields(data[:MAX_INPUT], 2)
     uri = _text(uri_bytes)
     fail_resolution = resolver[:1] == b'\xff'
@@ -525,12 +479,12 @@ def check_invalid_get_uri(data: bytes) -> None:
     if invalid:
         return
     if fail_resolution and asked:
-        return   # documented: a DNS failure fails open, and the pinned transport refuses the connection instead
+        return  # documented: the pinned transport refuses the connection instead
     try:
         target = httpx.URL(uri)
         fetched_host = target.host
     except (httpx.InvalidURL, ValueError, TypeError):
-        return   # httpx cannot fetch it at all
+        return  # httpx cannot fetch it at all
     assert target.scheme in ('http', 'https'), f'{uri!r} allowed with scheme {target.scheme!r}'
     assert fetched_host and not fetched_host.lower().rstrip('.').endswith('.local'), f'{uri!r} allowed'
     try:
@@ -548,19 +502,13 @@ def check_invalid_get_uri(data: bytes) -> None:
         assert is_public(address), f'{uri!r} allowed: {fetched_host!r} resolves to {address}'
 
 
-# ---------------------------------------------------------------------------
-# requestor_domain and the webfinger resource parse
-# ---------------------------------------------------------------------------
-
 def _header_text(data: bytes) -> str:
     """What a WSGI header value can be: latin-1 text with no CR, LF or NUL."""
     return data.decode('latin-1').translate(str.maketrans('', '', '\r\n\x00'))
 
 
 def check_requestor_domain(data: bytes) -> None:
-    """requestor_domain, with the User-Agent taken from the input: never raises, gives a str or None, and a non-empty
-    answer is the host of the text after the User-Agent's last '+' with ')' removed -- for a well-formed URL, its
-    RFC 3986 host."""
+    """The domain a User-Agent claims is the host of the URL after its last '+'."""
     user_agent = _header_text(data[:MAX_INPUT])
     with current_app.test_request_context('/.well-known/webfinger', headers={'User-Agent': user_agent}):
         domain = requestor_domain()
@@ -569,8 +517,7 @@ def check_requestor_domain(data: bytes) -> None:
         return
     assert '+' in user_agent
     claimed = user_agent.split('+')[-1].replace(')', '')
-    # Not a hostname check: the claim is the visitor's own, and a host furl reads with a space in it names no
-    # instance, so it can neither be banned nor allowed.
+    # Not a hostname check: the claim is the visitor's own, and an odd host names no instance.
     assert not set(domain) & set('@/?#'), f'requestor_domain({user_agent!r}) = {domain!r}'
     reading = rfc3986_authority(claimed)
     if reading is not None and reading[0]:
@@ -590,7 +537,7 @@ class _Lookups:
         self._record = record
 
     @property
-    def ap_id(self):   # the columns local_named reads
+    def ap_id(self):  # the columns local_named reads
         return _REAL_USER.ap_id
 
     @property
@@ -613,6 +560,7 @@ class _Lookups:
 
 @contextmanager
 def _no_actor_lookups():
+    """No actor exists, and each lookup is recorded in the list this yields."""
     record = []
     stub = _Lookups(record)
     saved = ap_routes.User, ap_routes.Community, ap_routes.Feed
@@ -625,7 +573,7 @@ def _no_actor_lookups():
 
 @contextmanager
 def _no_domain_rows():
-    """The domain registry with no rows, which serves SERVER_NAME alone, without the database read behind it."""
+    """The domain registry with no rows, which serves SERVER_NAME alone, without its database read."""
     saved = storefront.domain_rows
     storefront.domain_rows = storefront_links.domain_rows = lambda: (storefront._synthesised_primary(),)
     try:
@@ -635,18 +583,16 @@ def _no_domain_rows():
 
 
 def check_webfinger_resource(data: bytes) -> None:
-    """process_webfinger_request's resource parse and domain check, with the actor lookups and domain rows stubbed.
+    """A resource on another domain is refused with a 4xx, never looked up, and nothing causes a 500.
 
-    Only an HTTPException with a 4xx code or a response escapes -- never another exception, which is a 500. A
-    response is the instance actor's, and only for a resource naming it on this server. A lookup happens only for
-    a resource whose domain is this server: for acct:, the text after the first '@'; for a well-formed http(s) URL,
-    its RFC 3986 host."""
+    For acct: the domain is the text after the first '@'; for a URL it is the RFC 3986 host.
+    """
     resource = _text(data[:MAX_INPUT])
     server = current_app.config['SERVER_NAME'].lower()
     with _no_actor_lookups() as lookups, _no_domain_rows(), \
             current_app.test_request_context('/.well-known/webfinger'):
         try:
-            response = ap_routes.process_webfinger_request.uncached(resource, server)   # asked of this server
+            response = ap_routes.process_webfinger_request.uncached(resource, server)
         except HTTPException as refusal:
             assert 400 <= refusal.code < 500, f'{resource!r} gave {refusal.code}'
             response = None
@@ -655,8 +601,8 @@ def check_webfinger_resource(data: bytes) -> None:
         domain = resource.split(':')[1].partition('@')[2].lower()
     elif 'https:' in resource or 'http:' in resource:
         reading = rfc3986_authority(resource)
-        # None also when RFC 3986 reads no authority at all ('acc,http://x@host'): a malformed resource may be
-        # looked up by its last path segment, which names no local actor, and gets the same 404.
+        # None also when RFC 3986 reads no authority at all: such a malformed resource may be looked up by its last
+        # path segment, which names no local actor and gets the same 404.
         domain = None if reading is None or not reading[0] else reading[0]
     else:
         assert response is None and not lookups, f'{resource!r} is neither acct: nor a URL and was answered'
@@ -669,17 +615,11 @@ def check_webfinger_resource(data: bytes) -> None:
         assert response.get_json()['subject'] == f'acct:{server}@{server}'
 
 
-# ---------------------------------------------------------------------------
-# cli.strip_tracking
-# ---------------------------------------------------------------------------
-
 _TRACKING = ('utm_', 'at_', 'traffic_source')
 
 
 def check_strip_tracking(data: bytes) -> None:
-    """strip_tracking, which every RSS-imported item's link goes through: never raises, always gives a str, and the
-    query of what it gives has no parameter named with a tracking prefix -- except for a link furl cannot read,
-    which has no query furl can strip and comes back unchanged."""
+    """No tracking parameter is left in an imported link, and a link furl cannot read comes back unchanged."""
     text = _text(data[:MAX_INPUT])
     stripped = strip_tracking(text)
     assert isinstance(stripped, str), f'strip_tracking gave {stripped!r}'
@@ -697,12 +637,8 @@ def check_strip_tracking(data: bytes) -> None:
         assert not key.startswith(_TRACKING), f'strip_tracking({text!r}) kept {key!r}'
 
 
-# ---------------------------------------------------------------------------
-# Remote nodeinfo
-# ---------------------------------------------------------------------------
-
 def _fetch_host(url: str):
-    """The host httpx connects to for `url`, or None when it cannot fetch it (no host, or a URL it refuses)."""
+    """The host httpx connects to for `url`, or None when it cannot fetch it."""
     try:
         target = httpx.URL(url)
         host = target.raw_host.decode('ascii').lower().rstrip('.')
@@ -712,12 +648,10 @@ def _fetch_host(url: str):
 
 
 def check_nodeinfo_hrefs(data: bytes) -> None:
-    """remote_instance_software and _nodeinfo2_software, with _nodeinfo_json serving the input's three documents.
+    """A peer's nodeinfo cannot send this server to fetch from any host but the peer's own, as httpx reads it.
 
-    Every URL read is one of the two well-known paths under remote_url or an https href whose host -- as httpx, the
-    client that fetches it, reads it -- is the host this server already asked for /.well-known/nodeinfo. What it
-    returns is a non-empty lower-case str; anything else it raises (both callers catch Exception).
-    _nodeinfo_href_on_host never accepts an href that is not https or names another host."""
+    The input is the remote URL and three documents, served by a fake _nodeinfo_json.
+    """
     remote_bytes, first, second, third = _fields(data[:MAX_INPUT], 4)
     remote_url = _text(remote_bytes)
     documents = {'nodeinfo': first, 'nodeinfo2': third, 'other': second}
@@ -727,10 +661,10 @@ def check_nodeinfo_hrefs(data: bytes) -> None:
 
     def nodeinfo_json(uri, deadline):
         fetched.append(uri)
-        if _fetch_host(uri) is None:   # httpx refuses a URL it cannot read before any connection
+        if _fetch_host(uri) is None:  # as httpx does, before any connection
             raise httpx.UnsupportedProtocol(f'fuzz: httpx cannot fetch {uri!r}')
         body = documents['nodeinfo' if uri == well_known else 'nodeinfo2' if uri == well_known2 else 'other']
-        return json.loads(body)   # ValueError for a body that is not JSON, as the real one
+        return json.loads(body)  # ValueError for a body that is not JSON, as the real one
 
     saved = app_utils._nodeinfo_json
     app_utils._nodeinfo_json = nodeinfo_json
@@ -755,7 +689,7 @@ def check_nodeinfo_hrefs(data: bytes) -> None:
         assert uri.lower().startswith('https://'), f'{uri!r} read for {remote_url!r}'
         href_host = _fetch_host(uri)
         if href_host is None:
-            continue   # httpx cannot fetch it
+            continue  # httpx cannot fetch it
         assert own_host and href_host == own_host, f'{uri!r} (httpx host {href_host!r}) read for {remote_url!r}'
     for name in (software, software2):
         assert name is None or (isinstance(name, str) and name and name == name.lower()), f'software {name!r}'
@@ -769,7 +703,7 @@ def check_nodeinfo_hrefs(data: bytes) -> None:
                 assert url_host(href) and (url_host(href) or '').lower().rstrip('.') == (
                     url_host(remote_url) or '').lower().rstrip('.')
                 href_host = _fetch_host(href)
-                if href_host is not None and own_host is not None:   # both fetchable: one host
+                if href_host is not None and own_host is not None:  # both fetchable: one host
                     assert href_host == own_host, f'{href!r} accepted for {remote_url!r}'
 
 
@@ -780,18 +714,12 @@ _CSS_URL_SPELLINGS = ('url(', 'u\\72l(', '\\75 rl(', '\\url(', 'UR\\4c(')
 
 
 def check_browser_host(data: bytes) -> None:
-    """storefront.browser_host reads the host a browser loads a URL from, as whatwg_reading does.
+    """storefront_links.browser_host reads the host a browser loads a URL from, and the CSS and srcset scanners find it.
 
-    The oracle is compared on PURE ASCII hosts only: an input that is ASCII even after percent-decoding, whose host
-    is an ASCII domain, an IPv4 address (an IPv4-mapped IPv6 literal is that address) or an IPv6 literal. whatwg_reading
-    approximates UTS-46 for anything else (NFKC and casefold, where a browser maps non-transitionally: it keeps
-    the sharp s), so a non-ASCII host is covered by the metamorphic checks instead: spelling an ASCII domain with a
-    character UTS-46 deletes, or with its fullwidth forms, does not change the host. For a URL the browser refuses,
-    browser_host may still name a host (hiding too much is safe) but never raises.
-    The S3 media scanners finish inside the target's budget on any input and never raise; _srcset_urls returns slices
-    of it, _css_urls finds the URL of a url(...), its name spelled with or without escapes, behind any prefix of
-    balanced quotes, comments, earlier tokens and functions whose name ends in url, and browser_host reads each
-    token it returns."""
+    whatwg_reading is exact for ASCII hosts only, so other hosts are covered by respelling an ASCII one with
+    characters UTS-46 deletes or maps back. For a URL the browser refuses, a host may still be named: hiding too much
+    is safe.
+    """
     url = _text(data[:MAX_INPUT])
     for candidate in (url, 'https:' + url, '//' + url):
         host = storefront_links.browser_host(candidate)
@@ -811,7 +739,7 @@ def check_browser_host(data: bytes) -> None:
 
     host = storefront_links.browser_host('https:' + url)
     if host.isascii() and host.isprintable() and host and ':' not in host and host != storefront_links.UNMAPPABLE \
-            and not storefront_links._ends_in_a_number(host):   # a dropped trailing dot ('0..') made it a domain, not an address
+            and not storefront_links._ends_in_a_number(host):  # dropping a trailing dot ('0..') made it a domain
         cut = len(data) % len(host)
         spellings = [f'https://{host[:cut]}{ignored}{host[cut:]}/x' for ignored in _IGNORED_BY_UTS46]
         spellings.append('https://' + ''.join(chr(ord(c) + 0xfee0) if '!' <= c <= '~' else c for c in host) + '/x')
@@ -820,7 +748,7 @@ def check_browser_host(data: bytes) -> None:
 
     for token in storefront_links._css_urls(url):
         assert isinstance(token, str)
-        assert isinstance(storefront_links.browser_host(token), str)   # a token may hold any code point an escape names
+        assert isinstance(storefront_links.browser_host(token), str)  # a token may hold any code point an escape names
     for s3_host in ('cdn.example.test', '203.0.113.5'):
         assert isinstance(storefront_links._names_host(url, s3_host), bool)
     for start, end in storefront_links._srcset_urls(url):
@@ -832,17 +760,13 @@ def check_browser_host(data: bytes) -> None:
                 assert bare in storefront_links._css_urls(f'{prefix}{spelling}{bare})'), f'{prefix!r} hides {spelling}{bare!r})'
 
 
-# ---------------------------------------------------------------------------
-# storefront.domain_of_url (federation_urls names it too)
-# ---------------------------------------------------------------------------
-
 _SISTER = 'shop.example'
 _LOCAL_ONLY = 'abc.onion'
 
 
 @contextmanager
 def _a_sister_domain():
-    """The primary domain, a federating sister and a local-only one, without the database read behind domain_rows."""
+    """domain_rows gives the primary domain, a federating sister and a local-only one, without its database read."""
     default = storefront._synthesised_primary()
     sister = default._replace(domain=_SISTER, is_primary=False, is_onion=False, id=2, instance_id=2)
     local_only = default._replace(domain=_LOCAL_ONLY, scheme='http', federates=False, is_primary=False, is_onion=True,
@@ -859,10 +783,7 @@ _DEFAULT_PORT = {'http': 80, 'https': 443}
 
 
 def check_domain_of_url(data: bytes) -> None:
-    """domain_of_url names a hosted domain only for an http(s) URL a browser reads that domain's host from (a trailing
-    dot aside), on that domain's port or, for a domain with none, the scheme's default, with no userinfo: a lookalike
-    (a suffix, a prefix, a backslash, an @, another scheme, no scheme) is never ours. federating_domain_of_url names
-    it only when it federates. Neither raises."""
+    """A lookalike is never one of ours: the host, the scheme and the port must all match, with no userinfo."""
     url = _text(data[:MAX_INPUT])
     with _a_sister_domain() as hosted:
         for candidate in (url, f'https://{url}', f'https://{_SISTER}{url}', f'//{_SISTER}{url}',
@@ -882,8 +803,7 @@ def check_domain_of_url(data: bytes) -> None:
             assert parts.port in ({authority_port} if authority_port else {None, _DEFAULT_PORT[scheme]}), candidate
 
 
-# None is budgeted: no regex here has a backtracking shape. The redirect, request-host, webfinger and resolver
-# targets need an app: they read current_app.config or push a request context.
+# No regex here has a backtracking shape, but browser_host's scanners are timed.
 TARGETS = [
     Target(name='url_predicates', check=check_url_predicates, surface='urls', budget_ms=None, needs_app=False),
     Target(name='url_host_helpers', check=check_host_helpers, surface='urls', budget_ms=None, needs_app=False),

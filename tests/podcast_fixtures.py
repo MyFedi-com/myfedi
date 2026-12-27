@@ -1,5 +1,5 @@
-"""Fixtures for the tests of a local podcast community's episodes: a ready MP3 upload with no cover art, followed
-from a Mastodon and a Lemmy instance."""
+"""Imports only: the podcast episode fixtures are in tests/shared_fixtures/podcast.py, and nothing imports this
+module."""
 import uuid
 from types import SimpleNamespace
 

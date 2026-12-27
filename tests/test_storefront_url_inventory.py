@@ -1,17 +1,10 @@
-"""Every direct read of SERVER_URL / SERVER_NAME in app/ is sorted (onion storefront spec §3.4).
+"""Every direct read of SERVER_URL or SERVER_NAME in app/ is accounted for.
 
-A federation or identity use reads the config directly and is listed in
-tests/storefront_url_inventory.py's CANONICAL_USES. A presentation use calls
-`storefront_url()` instead, so it is not a direct read at all. Anything else is
-unsorted, and this sweep names it.
+A federation or identity use reads the config directly and is listed in tests/storefront_url_inventory.py's
+CANONICAL_USES. A presentation use calls `storefront_url()` instead. Any other direct read fails here, by name.
 
-The forms walked are every one app/ uses: `current_app.config['X']`,
-`app.config['X']`, `<anything>.config.get('X')` (string literal keys, single or
-double quoted, f-strings included since the subscript is a node inside the
-f-string), and `Config.X` attribute reads. Assignments
-(the app factory's assignment to `app.config['SERVER_URL']`) are writes, not reads,
-and are not counted. The enclosing function is named by its qualified name
-(`Class.method`, `outer.inner`), or '<module>' at module level.
+Reads are found in every form app/ uses: subscripts and `.get()` on a config object, f-strings included, and `Config.X`.
+Assignments are not counted. A function is named by its qualified name, or '<module>' at module level.
 """
 import ast
 import pathlib
@@ -91,8 +84,7 @@ def test_every_direct_use_is_inventoried():
 
 
 def test_no_inventoried_use_is_stale():
-    """Holds before Task 4c too: an inventoried function never has fewer reads than listed, so a removed or
-    converted canonical use cannot leave its allowance behind for a presentation use to hide in."""
+    """A removed or converted use must not leave its allowance behind for a presentation use to hide in."""
     actual = direct_uses()
     stale = [f'{file}:{function}: {actual.get(file, {}).get(function, 0)} direct reads, {count} inventoried'
              for file, functions in sorted(CANONICAL_USES.items()) for function, count in sorted(functions.items())

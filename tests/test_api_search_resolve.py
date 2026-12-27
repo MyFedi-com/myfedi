@@ -1,16 +1,8 @@
-"""The search, resolve-object and suggestion endpoints.
+"""The search, resolve-object and suggestion endpoints of app/api/alpha/utils/misc.py.
 
-Sub-project 84, slice F -- `app/api/alpha/utils/misc.py` without the modlog.
-Two defects, both measured:
-
-* `get_search`'s guard was `'q' not in data and 'type_' not in data`, so
-  either key satisfied it -- and `data['type_']` is read on the next line, so
-  a search carrying only `q` was `KeyError: 'type_'` (D1189);
-* `get_resolve_object`'s local dispatch put `('/comment/' not in query)` at
-  the end of an `or` chain, and `and` binds tighter, so the exclusion applied
-  to the third disjunct alone. A comment url that names its community --
-  which is the shape PieFed's own permalinks take -- resolved as the
-  COMMUNITY (D1190).
+`get_resolve_object` tries in turn: something already here by its ActivityPub id, a local url or a `!`, `@` or `~` name,
+then a fetch from the other server. The fetch and the searches are patched, so nothing leaves the test. The
+`api_search_resolve_env` fixture gives `user`, who wrote the post, and `author`, who wrote the comment.
 """
 from unittest.mock import patch
 
@@ -31,14 +23,8 @@ def local_url(path):
     return f"https://{current_app.config['SERVER_NAME']}{path}"
 
 
-# --------------------------------------------------------------------------
-# D1189 -- the search guard
-# --------------------------------------------------------------------------
-
-
 def test_a_search_needs_both_a_query_and_a_type(app, api_search_resolve_env):
-    """D1189. The guard asked for `q` OR `type_` and the body reads `type_`
-    on the next line. Measured: `PROBE bj1 outcome: KeyError: 'type_'`."""
+    """Either one alone is refused by name, not with a KeyError."""
     from app.api.alpha.utils.misc import get_search
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -66,8 +52,7 @@ def test_a_search_answers_under_the_key_for_its_type(app, api_search_resolve_env
 
 
 def test_the_listing_type_is_passed_on_as_the_type(app, api_search_resolve_env):
-    """`data['type_'] = listing_type` before the list is fetched: the list
-    endpoints read `type_` as the LISTING type, not the search type."""
+    """The list endpoints read `type_` as the listing type, not as the search type."""
     from app.api.alpha.utils.misc import get_search
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -90,16 +75,9 @@ def test_a_search_finds_a_post(app, api_search_resolve_env):
     assert post.id in [p['post']['id'] for p in answer['posts']]
 
 
-# --------------------------------------------------------------------------
-# D1190 -- a comment url that names its community
-# --------------------------------------------------------------------------
-
-
 def test_a_comment_url_that_names_its_community_resolves_to_the_comment(app,
                                                                         api_search_resolve_env):
-    """D1190. `and` binds tighter than `or`, so `('/comment/' not in query)`
-    applied to the third disjunct alone and this url was dispatched as a
-    community lookup. Measured: `PROBE bj2 outcome: ['community']`."""
+    """PieFed's own permalinks have this shape. The `/comment/` part must win over the `/c/` part."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -112,7 +90,6 @@ def test_a_comment_url_that_names_its_community_resolves_to_the_comment(app,
 
 
 def test_a_community_url_still_resolves_to_the_community(app, api_search_resolve_env):
-    """The guard the fix must not break."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -123,7 +100,6 @@ def test_a_community_url_still_resolves_to_the_community(app, api_search_resolve
 
 
 def test_a_comment_url_without_a_community_resolves_too(app, api_search_resolve_env):
-    """Measured alongside D1190 as `PROBE bj3 outcome: ['comment']`."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -134,13 +110,8 @@ def test_a_comment_url_without_a_community_resolves_too(app, api_search_resolve_
     assert answer['comment']['comment']['id'] == reply.id
 
 
-# --------------------------------------------------------------------------
-# What is already here
-# --------------------------------------------------------------------------
-
-
 def test_a_query_that_is_already_a_known_comment(app, api_search_resolve_env):
-    """The first lookup: the canonical ap_id of something this instance has."""
+    """By its ActivityPub id, which is looked up first."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -177,7 +148,7 @@ def test_a_deleted_post_is_not_found(app, api_search_resolve_env):
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
-    post.user_id = author.id   # the author is shown a post that was deleted (follow-up F5: as the post page has it)
+    post.user_id = author.id  # its author is still shown a deleted post
     post.deleted = True
     db.session.commit()
 
@@ -257,11 +228,6 @@ def test_a_banned_feed_is_not_found(app, api_search_resolve_env):
     assert str(refused.value) == 'No object found.'
 
 
-# --------------------------------------------------------------------------
-# Who may ask, and about what
-# --------------------------------------------------------------------------
-
-
 def test_a_resolve_needs_something_to_resolve(app, api_search_resolve_env):
     from app.api.alpha.utils.misc import get_resolve_object
 
@@ -286,12 +252,8 @@ def test_a_query_that_names_no_server_is_not_found(app, api_search_resolve_env):
 
 @pytest.mark.parametrize('remote', [True, False])
 def test_an_anonymous_caller_may_not_resolve_anything(app, api_search_resolve_env, remote):
-    """PERM-1, fixed (owner ruling). Resolving can fetch and store remote
-    content, so it requires an authenticated caller: with no Authorization
-    header the API's standard `incorrect_login` refusal (a 400) is raised,
-    for a local lookup as well as a remote one. Anonymous callers used to be
-    allowed through, the only credential-free path to `create_resolved_object`
-    in the permission audit."""
+    """Resolving can fetch and store remote content, so it needs an account, for a local lookup as well as a remote one.
+    """
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -304,8 +266,7 @@ def test_an_anonymous_caller_may_not_resolve_anything(app, api_search_resolve_en
 
 
 def test_a_banned_instance_is_not_resolved_from(app, api_search_resolve_env):
-    """A server this instance has banned is not fetched from, however the
-    query is addressed."""
+    """However the query is addressed, a banned server is not fetched from."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -316,11 +277,6 @@ def test_a_banned_instance_is_not_resolved_from(app, api_search_resolve_env):
         get_resolve_object(token(user), {'q': 'https://nasty.example/c/x'})
 
     assert str(refused.value) == 'No object found.'
-
-
-# --------------------------------------------------------------------------
-# The notations
-# --------------------------------------------------------------------------
 
 
 def test_a_community_in_bang_notation(app, api_search_resolve_env):
@@ -348,7 +304,7 @@ def test_a_person_in_at_notation(app, api_search_resolve_env):
         answer = get_resolve_object(token(user), {'q': name})
 
     assert answer['person']['person']['id'] == author.id
-    assert searched.call_args.args[0] == name.lower()   # R1: the handle whole, so it is looked up on its domain
+    assert searched.call_args.args[0] == name.lower()  # the whole handle, so it is looked up on its own domain
 
 
 def test_a_feed_in_tilde_notation(app, api_search_resolve_env):
@@ -393,7 +349,7 @@ def test_a_local_post_by_its_url(app, api_search_resolve_env):
 
 @pytest.mark.parametrize('prefix', ['/post/', '/p/', '/t/'])
 def test_every_post_url_shape_this_instance_knows(app, api_search_resolve_env, prefix):
-    """Lemmy writes /post/, recent PieFed /p/, mbin /t/."""
+    """Lemmy writes /post/, recent PieFed /p/, and mbin /t/."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -501,11 +457,6 @@ def test_a_user_url_that_names_nobody(app, api_search_resolve_env):
     assert str(refused.value) == 'No object found.'
 
 
-# --------------------------------------------------------------------------
-# Suggestions
-# --------------------------------------------------------------------------
-
-
 def test_a_person_suggestion_prefers_people_in_the_thread(app, api_search_resolve_env):
     from app.api.alpha.utils.misc import get_suggestion
 
@@ -518,11 +469,11 @@ def test_a_person_suggestion_prefers_people_in_the_thread(app, api_search_resolv
 
 
 def test_the_api_passes_post_id_so_people_in_the_thread_come_first(app, api_search_resolve_env, monkeypatch):
-    """post_id was not in the request schema, which drops unknown fields, so the thread was never consulted."""
+    """The request schema drops unknown fields, so `post_id` has to be declared there."""
     user, author, community, post, reply, baseline = api_search_resolve_env
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     prefix = author.user_name[:3]
-    for number in range(8):   # better known than the author: without the thread they fill all seven places
+    for number in range(8):  # better known than the author: without the thread they fill all seven places
         make_user(baseline.instance_local, f'{prefix}busy{number}', local=True).reputation = 100
     db.session.commit()
 
@@ -562,7 +513,7 @@ def test_a_post_the_caller_may_not_see_puts_nobody_first(app, api_search_resolve
 
 
 def test_a_private_community_post_puts_nobody_first_for_a_non_member(app, api_search_resolve_env):
-    """Its comments are its members' (refuse_private_thread), so who wrote them is too."""
+    """Its comments are its members', so who wrote them is too."""
     from app.api.alpha.utils.misc import get_suggestion
 
     user, author, community, post, reply, baseline = api_search_resolve_env   # author is no member of the post's community
@@ -620,7 +571,7 @@ def test_a_person_suggestion_without_a_thread(app, api_search_resolve_env):
 
 
 def test_a_person_suggestion_falls_back_to_a_looser_match(app, api_search_resolve_env):
-    """The prefix search first, then `%name%` if seven have not been found."""
+    """The prefix search first, then `%name%` when that finds fewer than seven."""
     from app.api.alpha.utils.misc import get_suggestion
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -663,18 +614,9 @@ def test_a_suggestion_about_neither(app, api_search_resolve_env):
     assert get_suggestion({'q': 'general'}) == {'result': []}
 
 
-# --------------------------------------------------------------------------
-# Reaching off the instance
-# --------------------------------------------------------------------------
-
-
 def remote(name='faraway', profile_id=None):
-    """A community on another server, as the fetch would leave it.
-
-    `profile_id` defaults to something the query will NOT match: the first
-    lookup in `get_resolve_object` is `filter_by(ap_profile_id=query)`, so a
-    community whose profile id equals the url under test is answered there
-    and the fetch path is never reached.
+    """A community on another server, as the fetch would leave it. Unless `profile_id` is given it matches no url under
+    test, because `get_resolve_object` first looks for `ap_profile_id == query` and would never reach the fetch.
     """
     community = make_community(name, host='remote.example')
     community.ap_id = f'{name}@remote.example'
@@ -684,8 +626,7 @@ def remote(name='faraway', profile_id=None):
 
 
 def test_a_remote_community_already_federated_is_answered_locally(app, api_search_resolve_env):
-    """`search_for_community(..., allow_fetch=False)` decides whether this is
-    a local lookup: something already federated is not fetched again."""
+    """Something already federated is not fetched again."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -727,8 +668,7 @@ def test_a_remote_feed_already_federated(app, api_search_resolve_env):
 
 
 def test_a_url_hint_sends_a_community_to_the_actor_fetch(app, api_search_resolve_env):
-    """`/c/` in a url with no local match: `find_actor_or_create` is what
-    goes and asks the other server."""
+    """`find_actor_or_create` asks the other server."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -759,8 +699,7 @@ def test_a_url_hint_sends_a_person_to_the_actor_fetch(app, api_search_resolve_en
 
 
 def test_a_remote_feed_document_becomes_a_feed(app, api_search_resolve_env):
-    """A feed url carries no `/u/`, `/c/` or `/m/` hint, so it goes to the
-    document fetch rather than the actor fetch."""
+    """A feed url has none of the `/u/`, `/c/` or `/m/` hints, so the document is fetched rather than the actor."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -797,7 +736,6 @@ def test_a_document_the_other_server_will_not_hand_over(app, api_search_resolve_
 @pytest.mark.parametrize('document', [{}, {'type': 'Note'},
                                       {'id': 'https://remote.example/x'}])
 def test_a_document_missing_what_it_needs(app, api_search_resolve_env, document):
-    """No `id`, or an `id` that matches and no `type`."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -811,8 +749,7 @@ def test_a_document_missing_what_it_needs(app, api_search_resolve_env, document)
 
 
 def test_a_document_that_names_another_url_is_followed(app, api_search_resolve_env):
-    """"query URL doesn't match original author's URL" -- the canonical id
-    wins, and the function calls itself with it."""
+    """The document's own id is the canonical one, so it is resolved in place of the query."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -901,8 +838,7 @@ def test_a_comment_document_is_created_too(app, api_search_resolve_env):
 
 
 def test_a_document_whose_community_is_named_in_its_audience(app, api_search_resolve_env):
-    """With no community known, the audience/cc/to fields are resolved in
-    turn until one of them answers with a community."""
+    """With no community known, the audience, cc and to fields are tried in turn until one names a community."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1006,8 +942,7 @@ def test_a_document_that_cannot_be_created_at_all(app, api_search_resolve_env):
 
 
 def test_a_reply_whose_parent_is_fetched_first(app, api_search_resolve_env):
-    """"if object can't be created due to missing a parent post or reply" --
-    the parent is resolved and the creation tried once more."""
+    """The parent is resolved and the creation tried once more."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1028,11 +963,7 @@ def test_a_reply_whose_parent_is_fetched_first(app, api_search_resolve_env):
 
 
 def test_an_actor_document_with_no_name_is_not_found(app, api_search_resolve_env):
-    """D1191. `type == 'Person' or ... or type == 'Feed' and
-    'preferredUsername' in ap_json` -- `and` binds tighter, so the membership
-    test guarded the Feed arm alone while the line below read the key for all
-    four types. Measured: `PROBE bk1 outcome: KeyError:
-    'preferredUsername'`. D1190's shape, second instance in this file."""
+    """Every actor type needs a `preferredUsername`, not only a Feed."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1046,14 +977,8 @@ def test_an_actor_document_with_no_name_is_not_found(app, api_search_resolve_env
     assert str(refused.value) == 'No object found.'
 
 
-# --------------------------------------------------------------------------
-# The many ways a query resolves to nothing
-# --------------------------------------------------------------------------
-
-
 def test_a_local_person_addressed_with_this_instances_domain(app, api_search_resolve_env):
-    """`@name@this-instance` is passed whole, on both the local-request test
-    and the search itself: R1, a bare name matched that name on every domain."""
+    """The whole handle is searched for: a bare name would match that name on every domain."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1068,7 +993,6 @@ def test_a_local_person_addressed_with_this_instances_domain(app, api_search_res
 
 
 def test_a_community_url_with_no_name_in_it(app, api_search_resolve_env):
-    """The `/c/` regex matches nothing, so there is no name to look up."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1081,7 +1005,7 @@ def test_a_community_url_with_no_name_in_it(app, api_search_resolve_env):
 
 
 def test_a_community_url_carrying_its_domain(app, api_search_resolve_env):
-    """A name that already names its instance is not given ours as well."""
+    """A name that already gives its instance is not given ours as well."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1104,7 +1028,7 @@ def test_a_person_url_carrying_this_instances_domain(app, api_search_resolve_env
                return_value=author) as searched:
         get_resolve_object(token(user), {'q': local_url(f'/u/{name}')})
 
-    assert searched.call_args.args[0] == name.lower()   # R1: `/u/name@host` names its own domain
+    assert searched.call_args.args[0] == name.lower()  # `/u/name@host` names its own domain
 
 
 def test_a_person_url_with_no_name_in_it(app, api_search_resolve_env):
@@ -1161,8 +1085,7 @@ def test_a_feed_url_carrying_its_domain(app, api_search_resolve_env):
 
 
 def test_a_bang_query_with_no_local_match_is_fetched(app, api_search_resolve_env):
-    """The hint block below the local one: `!name@server` that this instance
-    does not already have goes out to fetch it."""
+    """The name is searched for here first, then fetched."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1206,8 +1129,7 @@ def test_a_tilde_query_with_no_local_match_is_fetched(app, api_search_resolve_en
 
 
 def test_an_actor_fetch_that_answers_a_feed(app, api_search_resolve_env):
-    """`/m/` without `/t/` is the mbin community shape, and the fetch can
-    answer with any of the three actor kinds."""
+    """`/m/` is mbin's community url, and the fetch can answer with any of the three actor kinds."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1224,8 +1146,7 @@ def test_an_actor_fetch_that_answers_a_feed(app, api_search_resolve_env):
 
 
 def test_an_actor_fetch_that_finds_nothing_falls_through(app, api_search_resolve_env):
-    """`find_actor_or_create` answering None is not the end: the document
-    fetch below it still runs."""
+    """The document fetch still runs after it."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1242,8 +1163,7 @@ def test_an_actor_fetch_that_finds_nothing_falls_through(app, api_search_resolve
 
 
 def test_a_reply_whose_parent_is_itself_fetched(app, api_search_resolve_env):
-    """The parent is not here, so it is resolved recursively and its
-    community used."""
+    """The parent is not here, so it is resolved first and its community used."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1275,8 +1195,7 @@ def test_a_suggestion_for_a_name_nobody_has(app, api_search_resolve_env):
 
 
 def test_an_anonymous_feed_lookup_carries_empty_lists(app, api_search_resolve_env):
-    """`feed_view_arguments` without a caller: nothing is subscribed, nothing
-    is blocked, and no database lookup is made for any of it."""
+    """Without a caller nothing is subscribed and nothing is blocked."""
     from app.api.alpha.utils.misc import feed_view_arguments
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1289,7 +1208,7 @@ def test_an_anonymous_feed_lookup_carries_empty_lists(app, api_search_resolve_en
 
 
 def test_a_bare_name_with_no_server_in_it(app, api_search_resolve_env):
-    """`!name` with no `@server`: there is no instance to ask."""
+    """With no `@server` there is no instance to ask."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1301,7 +1220,6 @@ def test_a_bare_name_with_no_server_in_it(app, api_search_resolve_env):
 
 
 def test_a_post_url_the_regex_cannot_read(app, api_search_resolve_env):
-    """`/p/` with a non-numeric id: the pattern matches nothing."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1324,8 +1242,6 @@ def test_a_comment_url_the_regex_cannot_read(app, api_search_resolve_env):
 
 
 def test_a_local_url_that_is_none_of_the_shapes(app, api_search_resolve_env):
-    """A url on this instance naming nothing the dispatch recognises falls
-    past every branch."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1339,8 +1255,7 @@ def test_a_local_url_that_is_none_of_the_shapes(app, api_search_resolve_env):
 
 
 def test_a_local_feed_already_known_by_its_profile_id(app, api_search_resolve_env):
-    """The early lookup answers a feed without the query having to look like
-    one -- which is what D1192 was about."""
+    """The first lookup answers a feed even when its url does not look like one."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1355,7 +1270,7 @@ def test_a_local_feed_already_known_by_its_profile_id(app, api_search_resolve_en
 
 
 def test_a_document_whose_audience_names_nothing_useful(app, api_search_resolve_env):
-    """The w3 namespace and a followers collection are both skipped."""
+    """The public address and a followers collection are both skipped."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1395,8 +1310,7 @@ def test_a_reply_whose_parent_cannot_be_resolved_either(app, api_search_resolve_
 
 
 def test_a_suggestion_does_not_repeat_somebody(app, api_search_resolve_env):
-    """Somebody who replied to the post and also matches the looser search is
-    listed once."""
+    """The author is found both in the thread and by the name search."""
     from app.api.alpha.utils.misc import get_suggestion
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1407,9 +1321,7 @@ def test_a_suggestion_does_not_repeat_somebody(app, api_search_resolve_env):
 
 
 def test_a_remote_comment_url_that_names_its_community(app, api_search_resolve_env):
-    """D1190's twin, on the path that reaches off the instance: the same
-    precedence bug decided whether a remote comment permalink was fetched as
-    an actor."""
+    """A remote comment permalink must not be fetched as an actor because of its `/c/` part."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1426,15 +1338,13 @@ def test_a_remote_comment_url_that_names_its_community(app, api_search_resolve_e
 
 
 def test_a_bare_feed_url_is_given_this_instances_domain(app, api_search_resolve_env):
-    """`/f/newsfeed` with no `@` names a feed here, and the lookup is made
-    with the full address."""
+    """With no `@` it names a feed here, and the lookup is made with the full address."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
     feed = make_local_feed('newsfeed', public=True)
     feed.user_id = user.id
-    # Not the url under test: the early `filter_by(ap_profile_id=query)`
-    # answers before the dispatch this row is about is reached.
+    # Not the url under test, which the first lookup would answer.
     feed.ap_profile_id = local_url('/other/newsfeed')
     db.session.commit()
 
@@ -1447,13 +1357,11 @@ def test_a_bare_feed_url_is_given_this_instances_domain(app, api_search_resolve_
 
 
 def test_seven_suggestions_even_when_the_thread_fills_them(app, api_search_resolve_env):
-    """The cap is checked inside the loop, not only by the query's limit: the
-    people who replied to the post are added first."""
+    """The people in the thread are added first, and the cap holds for the name search after them."""
     from app.api.alpha.utils.misc import get_suggestion
 
     user, author, community, post, reply, baseline = api_search_resolve_env
-    # Seven from the thread fills the list, so the loop below it breaks on
-    # its first iteration rather than running out of candidates.
+    # Seven from the thread fill the list, so the name search must stop at its first candidate.
     for number in range(7):
         somebody = make_user(baseline.instance_local, f'samename{number}',
                              local=True)
@@ -1468,9 +1376,9 @@ def test_seven_suggestions_even_when_the_thread_fills_them(app, api_search_resol
 
 
 def test_a_lookalike_domain_is_not_this_instance(app, api_search_resolve_env):
-    """`@name@sub.<server>` ends with our domain but is not it. R1: the old
-    suffix test trimmed it to a bare name and found OUR account; it is asked
-    for whole now, as the remote handle it is."""
+    """`@name@sub.<server>` ends with our domain but is another server, so it is asked for whole, not cut down to our
+    own account.
+    """
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1485,15 +1393,12 @@ def test_a_lookalike_domain_is_not_this_instance(app, api_search_resolve_env):
 
 
 def test_seven_suggestions_from_the_looser_search_too(app, api_search_resolve_env):
-    """The cap is checked in the second loop as well, which only runs when
-    the first one left room."""
+    """The looser search stops at seven too."""
     from app.api.alpha.utils.misc import get_suggestion
 
     user, author, community, post, reply, baseline = api_search_resolve_env
-    # Six whose name STARTS with the query, so the prefix loop leaves room
-    # for exactly one more -- and two that only the `%name%` search finds,
-    # given the reputation to sort FIRST in it. The second loop then reaches
-    # seven on its first candidate and breaks on its second.
+    # Six names start with the query, which leaves one place. The two that only the looser search finds have the
+    # reputation to sort first there, so it fills the place with its first candidate and must stop at the second.
     for number in range(6):
         make_user(baseline.instance_local, f'findme{number}', local=True)
     for number in range(2):
@@ -1508,8 +1413,6 @@ def test_seven_suggestions_from_the_looser_search_too(app, api_search_resolve_en
 
 
 def test_an_at_query_that_names_nobody_here(app, api_search_resolve_env):
-    """The at-notation branch of a local request: the name is ours to
-    resolve, and nobody answers to it."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1523,17 +1426,13 @@ def test_an_at_query_that_names_nobody_here(app, api_search_resolve_env):
     assert str(refused.value) == 'No object found.'
 
 
-# --------------------------------------------------------------------------
-# Coverage floor: the remaining branches of get_resolve_object, _own_host_author
-# and get_suggestion
-# --------------------------------------------------------------------------
-
 REMOTE_X = 'https://remote.example/x'
 
 
 def resolve_document(user, document, *, community=None, **patches):
-    """Resolve REMOTE_X as `document`, with find_community answering `community`; any other name in
-    app.api.alpha.utils.misc can be replaced through `patches`."""
+    """Resolve REMOTE_X as `document`, with find_community answering `community`. `patches` replaces any other name in
+    app.api.alpha.utils.misc.
+    """
     from app.api.alpha.utils.misc import get_resolve_object
 
     patches.setdefault('remote_object_to_json', lambda query, retry_delay=3: document)
@@ -1548,7 +1447,7 @@ def resolve_document(user, document, *, community=None, **patches):
     ['https://remote.example/users/author'],
 ])
 def test_an_object_attributed_to_an_actor_on_its_own_host_names_that_author(app, attributed_to):
-    """The attributedTo may be one actor object, a list of them or a list of ids; D24 R2 hands the author on."""
+    """`attributedTo` may be one actor object, a list of them or a list of ids."""
     from app.api.alpha.utils.misc import _own_host_author
 
     assert _own_host_author({'id': REMOTE_X, 'attributedTo': attributed_to}) == 'https://remote.example/users/author'
@@ -1562,7 +1461,7 @@ def test_an_author_on_another_host_is_not_the_object_s_author(app):
 
 
 def test_a_banned_podcasts_episode_is_dropped(app, api_search_resolve_env):
-    """D24: a top-level episode whose podcast twin is banned is not resolved into microblogs."""
+    """A top-level episode whose podcast community is banned is not resolved as a microblog post instead."""
     user, author, community, post, reply, baseline = api_search_resolve_env
     from app.models import Instance
     instance = Instance.query.filter_by(domain='remote.example').first()
@@ -1583,8 +1482,7 @@ def test_a_banned_podcasts_episode_is_dropped(app, api_search_resolve_env):
 
 
 def test_an_audience_that_is_not_a_community_is_not_taken_for_one(app, api_search_resolve_env):
-    """The audience resolves to a post here, so it cannot supply the community; with no other source the
-    document is not found."""
+    """The audience is a post here, so it cannot be the community, and there is no other source."""
     user, author, community, post, reply, baseline = api_search_resolve_env
 
     with pytest.raises(Exception) as refused:
@@ -1594,7 +1492,6 @@ def test_an_audience_that_is_not_a_community_is_not_taken_for_one(app, api_searc
 
 
 def test_a_parent_that_resolves_to_nothing_gives_no_community(app, api_search_resolve_env):
-    """The parent is resolved recursively; when that answers nothing the reply has no community."""
     from app.api.alpha.utils import misc
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1642,7 +1539,6 @@ def test_a_created_object_that_is_neither_post_nor_reply_is_not_found(app, api_s
     ('~somefeed@remote.example', 'search_for_feed'),
 ])
 def test_a_hint_that_finds_nothing_falls_through_to_the_fetch(app, api_search_resolve_env, query, finder):
-    """A !, @ or ~ query nobody answers to goes on to the actor fetch and the document fetch."""
     from app.api.alpha.utils.misc import get_resolve_object
 
     user, author, community, post, reply, baseline = api_search_resolve_env
@@ -1672,8 +1568,7 @@ def test_an_actor_fetch_that_answers_something_unexpected_falls_through(app, api
 
 @pytest.mark.parametrize('model', [None, object()])
 def test_an_actor_document_that_makes_no_known_actor_falls_through(app, api_search_resolve_env, model):
-    """actor_json_to_model answering nothing (or something that is not an actor) leaves a Group document with
-    no community to be posted into."""
+    """The document is then left with no community to be posted into."""
     user, author, community, post, reply, baseline = api_search_resolve_env
 
     with patch('app.api.alpha.utils.misc.actor_json_to_model', return_value=model):

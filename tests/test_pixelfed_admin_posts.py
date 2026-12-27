@@ -1,6 +1,6 @@
-"""Pixelfed's admin API, the rest (spec 2026-11-30-peertube-pixelfed-completion §14.5): the posts screens (the content
-page's posts), a post's moderation (the removal, the label form, unlisting, and a spammer's account states), the
-instance graphs and an instance's counts."""
+"""Pixelfed's admin API, the rest: the posts screens, a post's moderation (removal, labels, unlisting, marking its
+author a spammer), an instance's counts and the week's graphs. tests/test_pixelfed_admin.py covers the other screens.
+"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -26,7 +26,7 @@ CONTENT = ('administer communities pages', 'moderate all communities', 'remove a
 
 @pytest.fixture
 def world(app, api_baseline):
-    """tests.test_pixelfed_admin's, the mapped role holding the content page's permissions too."""
+    """As in tests/test_pixelfed_admin.py, but the mapped role also holds the content page's permissions."""
     staff = _role('Staff', *EVERYTHING, *CONTENT)
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Pixelfed', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -44,6 +44,9 @@ def world(app, api_baseline):
 
 @pytest.fixture
 def posts(world):
+    """33 posts by the member, just over the page of 30. Number 3 is NSFW, 4 is unlisted and 5 has a body to search
+    for. Also a remote post and a followers-only one.
+    """
     community = make_community('pfposts')
     rows = [make_post(community, world['member'], ap_id=f'https://test.piefed.local/post/pfp{n}', title=f'Pic {n}')
             for n in range(33)]
@@ -173,8 +176,6 @@ def test_a_domain_scoped_content_admin_sees_their_domains_posts_alone(world):
     assert response.status_code == 400 and elsewhere.nsfw is not True   # out of reach: as one nobody holds
 
 
-# A post's moderation -------------------------------------------------------------------------------------------------
-
 def _moderate(world, post, action, token=None):
     return _post(world, f'/api/admin/moderate/post/{ids.status_id(post)}', {'action': action}, token)
 
@@ -207,7 +208,7 @@ def test_deleting_is_the_moderators_removal(world, posts):
     assert response.status_code == 200 and response.get_json() == []
     assert post.deleted is True and post.deleted_by == world['staffer'].id
     assert db.session.get(Post, post.id) is not None   # kept as evidence
-    assert _moderate(world, post, 'delete').status_code == 400   # gone: not found to act on
+    assert _moderate(world, post, 'delete').status_code == 400  # gone: no post to act on
 
 
 def test_a_spammer_is_silenced_and_sensitized(world, posts):
@@ -242,8 +243,6 @@ def test_each_action_needs_its_web_permission(world, posts, action, permission):
     assert _moderate(world, post, action, _without(world, permission)).status_code == 403
     assert post.nsfw is not True and post.visibility == 'public' and post.deleted is not True
 
-
-# Instances: their counts and the week's graphs -----------------------------------------------------------------------
 
 def test_an_instances_counts_are_read_afresh(world):
     far = make_instance('far.example.test')
@@ -284,11 +283,10 @@ def test_the_graphs_show_only_what_the_person_may_see(world):
     assert User.query.count() and EVERYTHING
 
 
-# The token reaches no further than the mapped role (security review, 2026-12-01) -------------------------------------
-
 def _mapped_to(world, *permissions) -> str:
     """A token of someone who holds every content and users permission through a role of their own, while the admin
-    scopes map to a role holding `permissions` alone."""
+    scopes map to a role holding `permissions` alone. The token must reach no further than the mapped role.
+    """
     mapped = _role('Mapped', *permissions)
     set_setting(admin_scopes.SETTING, mapped.id)
     holder = make_user(None, 'pfmappedholder', local=True)

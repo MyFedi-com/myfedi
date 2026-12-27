@@ -1,7 +1,5 @@
-"""Connected accounts P5: YouTube (spec 2026-11-13-connected-accounts-design.md §2, §6, §8).
-
-respx plays Google's token endpoints, the YouTube Data API and its upload host. There is no YouTube to run end to
-end: the owner's live check with a verified Google app (spec §11) is the end-to-end test.
+"""Connected accounts: YouTube. respx plays Google's token endpoints, the YouTube Data API and its upload host. There
+is no YouTube to run end to end, so only a live check with a verified Google app covers that.
 """
 import base64
 import hashlib
@@ -53,10 +51,6 @@ def a_post(**changes):
 def tokens(**changes):
     return {'access_token': 'at-1', 'refresh_token': 'rt-1', 'expires_at': time.time() + 3600, **changes}
 
-
-# --------------------------------------------------------------------------
-# the service
-# --------------------------------------------------------------------------
 
 def test_youtube_is_configured_by_its_google_client(app, monkeypatch):
     service = YouTubeService()
@@ -128,10 +122,6 @@ def test_revoking(app, yt, http_mock):
     assert route.call_count == 1 and form(route)['token'] == 'rt-1'
 
 
-# --------------------------------------------------------------------------
-# Google's answers, and the daily allowance
-# --------------------------------------------------------------------------
-
 def _error(status, reason=None, message='nope'):
     errors = [{'reason': reason}] if reason else []
     return httpx.Response(status, json={'error': {'code': status, 'message': message, 'errors': errors}})
@@ -178,10 +168,6 @@ def test_the_daily_allowance(app, yt, monkeypatch):
     assert raised.value.until == next_reset()
 
 
-# --------------------------------------------------------------------------
-# what a post becomes
-# --------------------------------------------------------------------------
-
 def test_the_snippet(app):
     post = a_post(title='A <b>clip</b>', body='Look at <this>', tags=[SimpleNamespace(name='cats'),
                                                                    SimpleNamespace(name=None)])
@@ -197,6 +183,7 @@ def test_the_snippet(app):
 
 
 def _session(http_mock, location=SESSION):
+    """Answer the request that opens a resumable upload with the session's address, or without one."""
     headers = {'Location': location} if location else {}
     return http_mock.post(f'{UPLOAD}/videos').respond(200, headers=headers)
 
@@ -289,6 +276,7 @@ def test_an_upload_past_the_allowance_waits(app, yt, monkeypatch, tmp_path):
 
 
 def _local_video(monkeypatch, tmp_path, data=b'v') -> bytes:
+    """Give the post a stored video on this disk."""
     video = tmp_path / 'v.mp4'
     video.write_bytes(data)
     monkeypatch.setattr('app.connections.content.media_local_path', lambda post: str(video))
@@ -366,10 +354,6 @@ def test_a_poster_that_is_no_picture_is_not_sent(app, yt, http_mock, monkeypatch
     poster.write_bytes(b'not a picture')
     yt._thumbnail(a_post(image_id=5, image=SimpleNamespace(file_path=str(poster))), 'at-1', 'vid-1')   # no call made
 
-
-# --------------------------------------------------------------------------
-# what the member is told first
-# --------------------------------------------------------------------------
 
 def test_the_member_is_told_what_youtube_gets(connections_world, yt):
     page = connections_world.client.get('/user/settings/connections').data

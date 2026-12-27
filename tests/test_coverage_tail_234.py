@@ -1,21 +1,6 @@
-"""Round 234: the ActivityPub actor endpoints, and the inbox's two unparseable bodies.
-
-`app/activitypub/routes.py` is the federation surface -- every line in it answers a request
-from another server. Six clusters were uncovered:
-
-    /testredis                  a liveness probe with both its arms unexercised
-    webfinger's `g.site` fill   the arm taken when `before_request` has not run
-    resolve_remote_handle    two of its three refusals: an anonymous caller and an
-                                ActivityPub one. This is the guard that stops another
-                                server making THIS server fetch a third host.
-    /u/<actor>/outbox           answered nothing in any test, though it is a public
-                                endpoint every peer polls
-    /c/<actor> not found        the redirect to a remote lookup for a signed-in viewer
-    the shared inbox            `BlockingIOError` -- a peer that disconnects mid-body
-
-The `resolve_remote_handle` rows are the ones that carry weight. It is called while
-answering `/u/<actor>`, so a caller who can get past its refusals chooses a hostname this
-server then connects to. Two of the three refusals had no row.
+"""Endpoints of app/activitypub/routes.py: who may make this server look up a remote account, a user's outbox, a
+community this instance does not have, inbox bodies that cannot be read, /testredis, and how webfinger identifies its
+caller.
 """
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -53,23 +38,14 @@ AP_HEADERS = {'Accept': 'application/activity+json'}
 BROWSER_HEADERS = {'Accept': 'text/html,application/xhtml+xml'}
 
 
-# --------------------------------------------------------------------------
-# resolve_remote_handle
-# --------------------------------------------------------------------------
-
-
 class TestWhoMayMakeThisServerFetchAnother:
-    """`/u/<actor>` for an actor this instance does not hold calls
-    `resolve_remote_handle`, which will go and FETCH the named account from whatever
-    host the string names. Its three refusals are what stop a stranger choosing that host:
-    the name must look remote, the caller must be signed in, and the request must not
-    itself be an ActivityPub request -- otherwise a peer asking about
-    `victim@third.example` makes this server connect there.
+    """`/u/<actor>` for an unknown account looks the name up on the host it names. A stranger must not choose which
+    host this server connects to, so the reader must be signed in, and the request must not be an ActivityPub one.
     """
 
     @staticmethod
     def _caller(env):
-        """A real signed-in account, not a stand-in that answers yes to everything."""
+        """A real signed-in account."""
         caller = make_user(env.baseline.instance_local, 'apcaller', local=True)
         db.session.commit()
         return caller
@@ -80,11 +56,7 @@ class TestWhoMayMakeThisServerFetchAnother:
         return resolve_remote_handle(actor)
 
     def test_an_anonymous_caller_is_refused(self, env):
-        """`:486`. Nothing is fetched for somebody with no account, which is the case an
-        unauthenticated scraper is in."""
-        # An HTML Accept header, so the refusal under test is the anonymous one and not
-        # the ActivityPub one below it -- a bare context has no Accept at all, and the
-        # request then looks like a peer's.
+        # an HTML Accept header: a request without one looks like a peer's, and the other refusal would answer
         with env.app.test_request_context('/u/someone@remote.example',
                                           headers=BROWSER_HEADERS):
             with patch('app.activitypub.routes.search_for_user') as search:
@@ -93,9 +65,7 @@ class TestWhoMayMakeThisServerFetchAnother:
         assert search.call_count == 0
 
     def test_an_activitypub_request_is_refused(self, env):
-        """`:490`. A peer's own request carries `Accept: application/activity+json`, and
-        answering it by fetching a third host is how one server turns another into a
-        proxy."""
+        """Otherwise a peer asking about a third server's account would use this one as a proxy."""
         with env.app.test_request_context('/u/someone@remote.example',
                                           headers=AP_HEADERS):
             login_user(self._caller(env))
@@ -105,11 +75,8 @@ class TestWhoMayMakeThisServerFetchAnother:
         assert search.call_count == 0
 
     def test_a_local_name_is_refused_before_anything_else(self, env):
-        """`if '@' not in actor`. A bare name is a local account, and this function exists
-        only to resolve remote ones.
-
-        The caller is signed in here on purpose: with an anonymous one the guard below
-        would answer for it, and a mutant deleting THIS guard would survive.
+        """A name without an "@" may be an ATProto handle, but never a fediverse account to search for. The caller is
+        signed in, so that the refusal of anonymous readers cannot answer instead.
         """
         with env.app.test_request_context('/u/someone', headers=BROWSER_HEADERS):
             login_user(self._caller(env))
@@ -119,8 +86,7 @@ class TestWhoMayMakeThisServerFetchAnother:
         assert search.call_count == 0
 
     def test_a_signed_in_browser_request_does_fetch(self, env):
-        """The arm the three refusals guard, so that the rows above cannot be satisfied by
-        a function that never fetches at all."""
+        """Without this, a function that never fetched would pass the tests above."""
         found = object()
 
         with env.app.test_request_context('/u/someone@remote.example',
@@ -133,9 +99,7 @@ class TestWhoMayMakeThisServerFetchAnother:
         assert search.call_count == 1
 
     def test_a_refusal_from_the_search_is_swallowed(self, env):
-        """`except Exception: return None`. `search_for_user` RAISES for a banned instance
-        rather than returning None, and the caller's own 404 is the right answer -- a
-        traceback here would be a 500 on a URL anybody can request."""
+        """`search_for_user` raises for a banned instance. The page's own 404 is the right answer, not a 500."""
         with env.app.test_request_context('/u/someone@banned.example',
                                           headers=BROWSER_HEADERS):
             login_user(self._caller(env))
@@ -144,16 +108,8 @@ class TestWhoMayMakeThisServerFetchAnother:
                 assert self._search('someone@banned.example') is None
 
 
-# --------------------------------------------------------------------------
-# The public actor endpoints
-# --------------------------------------------------------------------------
-
-
 class TestTheUserOutbox:
-    """Every peer polls `/u/<actor>/outbox`. Since interop C1 item 7 it lists the user's public
-    posts and comments; an account with none answers an empty collection. The owner is looked
-    up, as the Person document is: `/u/<name>` already tells anyone whether the name exists, so
-    answering an unknown name with 404 here discloses nothing new.
+    """The outbox lists the user's public posts and comments. An unknown name is a 404, as `/u/<name>` already answers.
     """
 
     def test_it_answers_an_empty_ordered_collection(self, env):
@@ -169,17 +125,15 @@ class TestTheUserOutbox:
         assert body['orderedItems'] == []
 
     def test_it_is_served_as_activitypub_and_varies_on_accept(self, env):
-        """The three headers. `Vary: Accept` is what stops a cache handing an HTML answer
-        to a peer asking for JSON, and this endpoint is cacheable for the collection
-        max-age (D180, fixed by owner ruling: ten seconds before)."""
+        """`Vary: Accept` stops a cache from giving a peer the HTML answer."""
         make_user(env.baseline.instance_local, 'anybody', local=True)
         db.session.commit()
 
         response = env.client.get('/u/anybody/outbox', headers={'Accept': 'application/activity+json'})
 
         assert response.content_type == 'application/activity+json'
-        # `Accept` as a whole entry: Flask appends `Accept-Encoding` to Vary on its own, so
-        # a substring test passes even with the header this route sets removed.
+        # Whole entries are compared: Flask adds Accept-Encoding to Vary, so a substring would match without this
+        # header.
         assert 'Accept' in [part.strip()
                             for part in response.headers['Vary'].split(',')]
         assert response.headers['Cache-Control'] == 'public, max-age=60'
@@ -193,9 +147,6 @@ class TestTheUserOutbox:
 class TestACommunityThisInstanceDoesNotHave:
 
     def test_a_signed_in_viewer_is_sent_to_the_remote_lookup(self, env):
-        """`:610-612`. A browser following `/c/name@host` for a community this instance has
-        never seen is offered the federated lookup, with the handle split back into its two
-        halves."""
         reader = make_user(env.baseline.instance_local, 'seeker', local=True)
         reader.verified = True
         db.session.commit()
@@ -203,13 +154,12 @@ class TestACommunityThisInstanceDoesNotHave:
         response = signed_in_client(env.app, reader).get('/c/elsewhere@peer.example')
 
         assert response.status_code == 302
-        # The two halves go to two different parameters, so the assertion names both --
-        # passing the whole handle as each is a redirect that still mentions both strings.
+        # each half of the handle has its own place in the address
         assert response.headers['Location'].endswith(
             '/community/lookup/elsewhere/peer.example')
 
     def test_a_signed_in_viewer_asking_for_a_bare_name_is_offered_the_add_form(self, env):
-        """The `elif` below it: no `@`, so there is no host to look the community up on."""
+        """With no "@" there is no host to look the community up on."""
         reader = make_user(env.baseline.instance_local, 'seeker', local=True)
         reader.verified = True
         db.session.commit()
@@ -219,18 +169,15 @@ class TestACommunityThisInstanceDoesNotHave:
         assert response.status_code == 302
 
     def test_an_anonymous_viewer_gets_a_404(self, env):
-        """The `else`. A stranger is told nothing about what this instance does or does not
-        hold, and is not offered a lookup that would make the server fetch a host they
-        named."""
+        """A stranger is not offered a lookup that would make this server fetch a host they named."""
         response = env.client.get('/c/elsewhere@peer.example')
 
         assert response.status_code == 404
 
     def test_a_peer_asking_for_json_is_refused(self, env):
-        """`if is_activitypub_request(): abort(404)` sits ahead of every branch above, so
-        no peer can reach the redirect. A handle containing `@` is refused earlier still,
-        with a 400 from the route's own validation -- so the row asserts the refusal rather
-        than a particular code, and pins the bare-name case at 404."""
+        """A handle with an "@" is refused earlier, by the route's own validation, so only the bare name's code is
+        fixed.
+        """
         with_host = env.client.get('/c/elsewhere@peer.example', headers=AP_HEADERS)
         bare = env.client.get('/c/nosuchcommunity', headers=AP_HEADERS)
 
@@ -238,29 +185,19 @@ class TestACommunityThisInstanceDoesNotHave:
         assert bare.status_code == 404
 
     def test_the_subscribe_intent_redirects_to_the_community(self, env):
-        """`:623`, the FEP-3b86 activity intent: a bookmarkable URL on the reader's OWN
-        instance that starts a subscribe."""
+        """A FEP-3b86 activity intent: an address on the reader's own instance that starts a subscription."""
         community = make_community('intentland')
         db.session.commit()
 
         response = env.client.get(f'/c/{community.name}/subscribe')
 
         assert response.status_code == 302
-        # The community page, not the subscribe route: subscribe is POST-only since
-        # D994's sibling fix, so the intent lands where the reader confirms with Join.
+        # The community's page, where the reader confirms with Join: subscribing itself takes a POST.
         assert response.headers['Location'] == f'/c/{community.name}'
 
 
-# --------------------------------------------------------------------------
-# The shared inbox's unparseable bodies
-# --------------------------------------------------------------------------
-
-
 class TestABodyTheInboxCannotRead:
-    """Three ways a POST to `/inbox` carries nothing usable. Each answers 400 and logs,
-    rather than raising -- an inbox that 500s on a malformed body gives every peer a way to
-    fill the error log.
-    """
+    """Each answers 400 and logs one line. Raising instead would let any peer fill the error log."""
 
     def test_a_body_that_is_not_json_is_refused(self, env):
         response = env.client.post('/inbox', data='not json at all',
@@ -269,17 +206,14 @@ class TestABodyTheInboxCannotRead:
         assert response.status_code == 400
 
     def test_an_empty_body_is_refused(self, env):
-        """`request_json is None` -- distinct from the parse failure above, because
-        `get_json(force=True)` returns None for a body that parses to JSON null."""
+        """The body is JSON, but it is null."""
         response = env.client.post('/inbox', data='null',
                                    content_type='application/activity+json')
 
         assert response.status_code == 400
 
     def test_a_peer_that_disconnects_mid_body_is_refused(self, env):
-        """`:634-636`. `BlockingIOError` is what werkzeug raises when the client stops
-        sending partway through, and it is NOT a `BadRequest`, so it needs its own arm --
-        without it this is an unhandled exception on a route every peer can reach."""
+        """werkzeug raises BlockingIOError, which is not a BadRequest, when the client stops sending partway."""
         with patch('flask.Request.get_json',
                    side_effect=BlockingIOError('client went away')):
             response = env.client.post('/inbox', data='{}',
@@ -289,16 +223,9 @@ class TestABodyTheInboxCannotRead:
         assert response.get_data(as_text=True) == ''
 
 
-# --------------------------------------------------------------------------
-# /testredis
-# --------------------------------------------------------------------------
-
-
 class TestTheRedisProbe:
-    """A liveness probe an operator curls. Both arms exist so that a failure is reported as
-    text rather than as a traceback, which means both need a row -- the failing one cannot
-    be reached by breaking redis, so it is driven through the connection helper. Only an admin gets an answer: it
-    says how the server is doing, and writes to Redis.
+    """A probe for operators: a failure is reported as text, not as a traceback. Only an admin gets an answer, because
+    it says how the server is doing and writes to Redis.
     """
 
     @staticmethod
@@ -328,8 +255,7 @@ class TestTheRedisProbe:
         assert response.get_data(as_text=True) == 'Redis: OK'
 
     def test_it_reports_failure_when_the_key_does_not_come_back(self, env):
-        """The `else`. A redis that accepts the write and returns nothing on the read is
-        exactly the half-broken state this probe exists to name."""
+        """Redis accepts the write and gives nothing back."""
         class Forgetful:
             def set(self, *args, **kwargs):
                 return True
@@ -357,9 +283,8 @@ class TestTheRedisProbe:
 
 
 class TestWebfingerIdentifiesItsCaller:
-    """`requestor_domain()` reads the host out of a peer's User-Agent -- Lemmy and friends
-    send `Lemmy/1.0; +https://peer.example` -- and webfinger uses it to apply the allowlist
-    or the blocklist BEFORE answering anything about a local account.
+    """A peer names its host in its User-Agent (`Lemmy/1.0; +https://peer.example`). Webfinger checks it against the
+    allowlist or the blocklist before it says anything about a local account.
     """
 
     PEER_UA = 'Lemmy/0.19.3; +https://peer.example'
@@ -376,14 +301,8 @@ class TestWebfingerIdentifiesItsCaller:
         assert response.status_code == 200
 
     def test_the_site_row_is_fetched_when_the_request_context_has_none(self, env):
-        """`:60`. `g.site` is normally filled by `before_request`; webfinger re-fetches it
-        rather than trusting that, because the allowlist decision one line below is an
-        access check and `AttributeError` is not a refusal.
-
-        Reaching it means calling the view with a `g` that has no `site`, which a test
-        client cannot produce -- `before_request` always runs. `g` belongs to the app
-        context, and the suite pushes one for the whole test, so the attribute is deleted
-        rather than expected to be absent.
+        """The allowlist check needs `g.site`, so webfinger fetches it when it is missing. A test client always runs
+        before_request, which sets it, so the view is called directly with `g.site` deleted.
         """
         from app.activitypub.routes import webfinger
 
@@ -393,10 +312,7 @@ class TestWebfingerIdentifiesItsCaller:
             del g.site
             assert not hasattr(g, 'site')
 
-            # `acct:nobody@example.com` is not an account here, so the view's own lookup
-            # answers 404 -- which is raised, not returned. The assertion is that the
-            # allowlist check above it ran at all, and it could only run with `g.site`
-            # filled in by this line.
+            # The account is unknown, so the view answers 404. It gets that far only with g.site set.
             with pytest.raises(NotFound):
                 webfinger()
 
@@ -404,9 +320,7 @@ class TestWebfingerIdentifiesItsCaller:
         g.site = env.site
 
     def test_a_request_with_no_peer_in_its_user_agent_skips_the_check(self, env):
-        """The `if` itself. A browser sends no `+https://...`, so `requesting_domain` is
-        empty and neither the allowlist nor the blocklist is consulted -- webfinger is a
-        public discovery endpoint for everyone else."""
+        """A browser names no host in its User-Agent, and webfinger is public."""
         author = make_user(env.baseline.instance_local, 'fingered', local=True)
         db.session.commit()
 

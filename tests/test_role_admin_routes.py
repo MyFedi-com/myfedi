@@ -1,7 +1,5 @@
-"""RBAC build step 7: the /admin/roles pages (spec 2026-11-03-rbac-design.md, Admin UI; RB5, RB7, RB15, RB17).
-
-The rules behind them are tested in tests/test_role_admin.py; here, that each page reaches them, shows what the spec
-says it shows, and is Admin's alone.
+"""The /admin/roles pages. The rules behind them are tested in tests/test_role_admin.py; here, that each page reaches
+them, shows what it should, and is an admin's alone.
 """
 import re
 from datetime import date, timedelta
@@ -25,7 +23,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A form token `client` may post, with its session holding the raw half."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -39,6 +37,7 @@ def csrf(app, client):
 
 @pytest.fixture
 def env(app, db_session):
+    """An admin by grant (not user 1) signed in as `client`, a member with no role, and a second domain."""
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
@@ -84,12 +83,8 @@ def a_role(name='Helpers', *permissions, listed=False):
     return role
 
 
-# --------------------------------------------------------------------------
-# Admin's alone
-# --------------------------------------------------------------------------
-
 def test_every_page_is_refused_to_anyone_but_an_admin(env):
-    """RB5. The holder holds every permission there is, and is still not an admin."""
+    """The holder holds every permission there is, and is still not an admin."""
     grant_permissions(env.holder, *ROLE_PERMISSIONS)
     role = a_role()
     grant = RoleGrant(user_id=env.founder.id, role_id=role.id)
@@ -113,10 +108,6 @@ def test_the_old_permissions_page_sends_an_admin_to_the_roles(env):
     response = env.client.get('/admin/permissions')
     assert response.status_code == 302 and response.headers['Location'].endswith('/admin/roles')
 
-
-# --------------------------------------------------------------------------
-# List and view
-# --------------------------------------------------------------------------
 
 def test_the_list_pins_admin_first_with_only_a_view_action(env):
     staff = staff_role()
@@ -155,10 +146,6 @@ def test_admins_view_page_says_it_has_every_permission(env):
 def test_an_unknown_role_is_a_404(env):
     assert env.client.get('/admin/roles/999999').status_code == 404
 
-
-# --------------------------------------------------------------------------
-# Create, duplicate, edit
-# --------------------------------------------------------------------------
 
 def test_the_create_form_offers_every_permission_grouped_with_its_guard(env):
     body = page(env, '/admin/roles/new')
@@ -208,7 +195,6 @@ def test_an_edit_of_a_role_nobody_holds_saves_at_once(env):
 
 
 def test_an_edit_that_changes_access_asks_first_then_takes_effect_live(env):
-    """RB15: the next request sees it, with no restart."""
     role = a_role('Helpers', 'ban users')
     grant_role(env.holder, role)
     response = post(env, f'/admin/roles/{role.id}/edit', name='Helpers', permissions=['view modlog'])
@@ -250,8 +236,7 @@ def test_a_refused_scope_is_a_form_error(env):
     ('Helpers', {'scope-view modlog': 'selected'}, 'Choose at least one domain'),
 ], ids=['a duplicate name', 'the Admin name', 'a scope with no domain'])
 def test_a_refused_edit_is_a_form_error_and_changes_nothing(env, name, form, message):
-    """Audit L2: update_role's RoleError on the edit page: the form again with the reason, and the role as it was
-    (the route rolls back whatever update_role had begun)."""
+    """update_role's RoleError shows the form again with the reason, and the route rolls back whatever it had begun."""
     a_role('Others', 'view modlog')
     role = a_role('Helpers', 'ban users')
     response = post(env, f'/admin/roles/{role.id}/edit', name=name, permissions=['view modlog'], **form)
@@ -277,10 +262,6 @@ def test_admin_has_no_edit_form(env):
     assert response.status_code == 302 and response.headers['Location'].endswith(f'/admin/roles/{admin_role().id}')
 
 
-# --------------------------------------------------------------------------
-# Delete
-# --------------------------------------------------------------------------
-
 def test_the_delete_page_lists_the_grants_and_needs_the_tick(env):
     role = a_role('Helpers', 'ban users')
     grant_role(env.holder, role)
@@ -297,10 +278,6 @@ def test_admin_cannot_be_deleted_from_the_page(env):
     post(env, f'/admin/roles/{admin_role().id}/delete', revoke_all='1')
     assert Role.admin() is not None
 
-
-# --------------------------------------------------------------------------
-# Grants
-# --------------------------------------------------------------------------
 
 def test_a_grant_is_added_on_the_role_page_by_name_with_an_expiry(env):
     role = a_role('Helpers', 'ban users')
@@ -372,11 +349,8 @@ def test_an_expired_grant_on_the_page_reads_as_its_date(env):
         (utcnow() + timedelta(days=2)).date().isoformat() in page(env, f'/admin/roles/{role.id}')
 
 
-# --------------------------------------------------------------------------
-# Forms that cannot be read, and refusals the pages pass on
-# --------------------------------------------------------------------------
-
 def flashed_after(env, path):
+    """The messages waiting in the session. `path` is unused."""
     with env.client.session_transaction() as session:
         return [message for _, message in session.get('_flashes', [])]
 
@@ -426,7 +400,7 @@ def test_a_revoke_without_its_csrf_token_changes_nothing(env, monkeypatch):
 
 
 def test_the_user_pages_role_list_makes_nobody_an_admin_by_default(env):
-    """Seen in a browser: it opened on Admin, so "Add grant" with nothing chosen made an admin."""
+    """The list must open on no role: "Add grant" with nothing chosen must not make an admin."""
     response = post(env, f'/admin/user/{env.holder.id}/grants', **{'grant-role': '0'})
     assert response.status_code == 302
     assert RoleGrant.query.filter_by(user_id=env.holder.id).count() == 0
@@ -435,10 +409,6 @@ def test_the_user_pages_role_list_makes_nobody_an_admin_by_default(env):
         first = GrantForm().role.choices[0]
     assert (first.value, str(first.label)) == (0, 'Choose a role')
 
-
-# --------------------------------------------------------------------------
-# The form's layout: groups that fold, a domain choice that shows only where it matters (admin_role_form.js)
-# --------------------------------------------------------------------------
 
 def groups_of(body):
     """Each permission group's name, whether it starts open, and its count."""

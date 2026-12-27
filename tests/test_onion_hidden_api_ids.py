@@ -1,6 +1,7 @@
-"""The alpha API's actions on an id in the body or query answer an onion row off the onion exactly as an id nobody
-holds (follow-up F6, re-review N1 to N5, N-m5, N-m6). Ruling: one shared API finder applies `hidden_here` and raises
-what a missing row raises, so the two answers are one; no endpoint keeps its own copy of the rule."""
+"""The alpha API's actions on an id in the body or query: off the onion, one naming an onion row answers exactly as an
+id nobody holds. Most of the ids are looked up through one shared finder, `app.local_only.found_here`, which applies the
+hiding rule. Also covers the lists and counts such a row could show in.
+"""
 import gc
 
 import pytest
@@ -27,6 +28,7 @@ NOBODY = 2 ** 30   # an id no row holds
 
 
 def call(app, viewer, method, path, json=None, host=FIRST):
+    """Call the API as `viewer` on `host`, with their token."""
     forget_login()
     client = app.test_client()
     headers = {'Authorization': f'Bearer {viewer.encode_jwt_token()}'}
@@ -36,19 +38,21 @@ def call(app, viewer, method, path, json=None, host=FIRST):
 
 
 def assert_same(app, viewer, method, path, hidden, missing):
-    """`hidden` and `missing` are the bodies (or for a GET, the query strings) naming a hidden row and no row."""
+    """Assert that naming a hidden row and naming no row give the same 4xx answer. `hidden` and `missing` are the
+    bodies, or for a GET the query strings.
+    """
     if method == 'GET':
         found, absent = call(app, viewer, 'GET', f'{path}?{hidden}'), call(app, viewer, 'GET', f'{path}?{missing}')
     else:
         found, absent = call(app, viewer, method, path, hidden), call(app, viewer, method, path, missing)
     assert (found.status_code, found.get_data()) == (absent.status_code, absent.get_data()), \
         (path, found.status_code, found.get_data()[:300], absent.get_data()[:300])
-    assert 400 <= found.status_code < 500, path   # accepted (round 3): an id nobody holds is 400- or 404-shaped
+    assert 400 <= found.status_code < 500, path
     return found
 
 
 def body_ids(world):
-    """Each listed endpoint, who calls it, and the body naming the hidden row and the one naming no row."""
+    """Endpoint by endpoint: who calls it, the body naming the hidden row, and the body naming no row."""
     bob, art, post, reply = world.onion_bob.id, world.onion_art.id, world.post.id, world.reply.id
     first_art = world.first_art.id
     admin, user = world.admin, world.first_bob
@@ -112,15 +116,13 @@ def test_on_the_onion_the_same_actions_reach_them(app, onion_hidden_api_ids_alph
 
 
 def test_marking_onion_posts_read_writes_nothing_on_the_default_domain(app, onion_hidden_api_ids_alpha):
-    """N-m6: the batch form."""
+    """The batch form of the endpoint."""
     call(app, onion_hidden_api_ids_alpha.first_bob, 'POST', '/api/alpha/post/mark_as_read',
          {'post_ids': [onion_hidden_api_ids_alpha.post.id, onion_hidden_api_ids_alpha.first_post.id], 'read': True})
     read = {row.read_post_id for row in db.session.execute(read_posts.select().where(
         read_posts.c.user_id == onion_hidden_api_ids_alpha.first_bob.id))}
     assert read == {onion_hidden_api_ids_alpha.first_post.id}
 
-
-# --- N3: the moderator list a mod change answers ---------------------------------------------------------------
 
 def test_a_mod_change_answers_a_moderator_list_without_onion_accounts(app, onion_hidden_api_ids_alpha):
     db.session.execute(db.text('INSERT INTO community_member (user_id, community_id, is_moderator, is_owner, is_banned)'
@@ -132,10 +134,9 @@ def test_a_mod_change_answers_a_moderator_list_without_onion_accounts(app, onion
     assert response.status_code == 200 and ONION not in response.get_data(as_text=True)
 
 
-# --- N4: report lists -------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def onion_in_reply(onion_hidden_api_ids_alpha):
+    """A reply by the onion account to the primary domain's post."""
     onion_hidden_api_ids_alpha.onion_in_reply = make_post_reply(onion_hidden_api_ids_alpha.first_post, onion_hidden_api_ids_alpha.onion_bob, 'ONIONCOMMENT')
     onion_hidden_api_ids_alpha.onion_in_reply.local_only = True
     db.session.commit()
@@ -168,10 +169,9 @@ def test_resolving_a_report_about_an_onion_row_answers_as_a_report_nobody_holds(
                     {'report_id': NOBODY, 'resolved': True})
 
 
-# --- N5: replies and mentions -------------------------------------------------------------------------------------
-
 @pytest.fixture
 def replied(onion_hidden_api_ids_alpha):
+    """The onion account answered first_bob's reply and mentioned him, so he has two unread notifications to hide."""
     onion = onion_hidden_api_ids_alpha
     mine = make_post_reply(onion.post, onion.first_bob, 'MINE')
     theirs = make_post_reply(onion.post, onion.onion_bob, 'ONIONANSWER')
@@ -204,9 +204,10 @@ def test_the_unread_count_leaves_them_out_on_the_default_domain(app, replied):
     assert (counts['replies'], counts['mentions']) == (1, 1), counts
 
 
-# --- N-m5: a message of a conversation with an onion account, by its id -------------------------------------------------
-
 def message_ids(world):
+    """The private-message actions, each with the id of a message, or the conversation, that first_bob has with the
+    onion account.
+    """
     sent = ChatMessage.query.filter_by(conversation_id=world.with_onion.id, sender_id=world.first_bob.id).first()
     got = ChatMessage.query.filter_by(conversation_id=world.with_onion.id, recipient_id=world.first_bob.id).first()
     conversation = world.with_onion.id
@@ -221,6 +222,7 @@ def message_ids(world):
 
 @pytest.fixture
 def chatted(onion_hidden_api_ids_alpha, talking):
+    """first_bob has also written to the onion account, so there is a message of his own to edit or delete."""
     db.session.add(ChatMessage(conversation_id=onion_hidden_api_ids_alpha.with_onion.id, sender_id=onion_hidden_api_ids_alpha.first_bob.id,
                                recipient_id=onion_hidden_api_ids_alpha.onion_bob.id, body='MINE', body_html='<p>MINE</p>'))
     db.session.commit()
@@ -233,8 +235,6 @@ def test_a_message_of_a_conversation_with_an_onion_account_answers_as_one_nobody
     key = 'conversation_id' if 'conversation_id' in hidden else 'private_message_id'
     assert_same(app, chatted.first_bob, method, path, hidden, {**hidden, key: NOBODY})
 
-
-# --- N6: the community's banned lists ------------------------------------------------------------------------
 
 def test_a_communitys_banned_list_names_no_onion_account_on_the_default_domain(app, onion_hidden_api_ids_alpha, monkeypatch):
     db.session.add(CommunityBan(community_id=onion_hidden_api_ids_alpha.first_art.id, user_id=onion_hidden_api_ids_alpha.onion_bob.id, banned_by=onion_hidden_api_ids_alpha.admin.id,
@@ -249,8 +249,6 @@ def test_a_communitys_banned_list_names_no_onion_account_on_the_default_domain(a
                     host=ONION).get_data(as_text=True)
     assert f'"id":{onion_hidden_api_ids_alpha.onion_bob.id}' in on_onion.replace(' ', '')
 
-
-# --- the finder itself ----------------------------------------------------------------------------------------------
 
 def test_the_finder_answers_a_hidden_conversation_or_message_and_junk_ids_as_none(app, chatted):
     message = ChatMessage.query.filter_by(conversation_id=chatted.with_onion.id).first()
@@ -271,10 +269,9 @@ def test_the_profile_an_action_answers_with_is_refused_for_a_hidden_account(app,
             user_view(onion_hidden_api_ids_alpha.onion_bob.id, variant=variant, user_id=onion_hidden_api_ids_alpha.first_bob.id)
 
 
-# --- an onion account's report names no reporter off the onion (round 3, concern 4) -----------------------------
-
 @pytest.fixture
 def reported_by_onion(onion_hidden_api_ids_alpha, talking):
+    """Three reports filed by the onion account about rows of the primary domain."""
     onion = onion_hidden_api_ids_alpha
     reply = make_post_reply(onion.first_post, onion.first_bob, 'FIRSTCOMMENT')
     message = ChatMessage.query.filter_by(conversation_id=onion.with_admin.id).first()
@@ -311,22 +308,20 @@ def test_on_the_onion_the_report_list_names_the_reporter(app, reported_by_onion)
     assert f'"id":{reported_by_onion.onion_bob.id},' in body.replace(' ', '')
 
 
-# --- round 4 ------------------------------------------------------------------------------------------------------
-
 def test_setting_an_onion_notifications_state_answers_as_one_nobody_holds(app, replied):
-    """R1: the answer rendered the notification in full, with the onion author and the reply."""
+    """The answer renders the notification in full, with its author and the reply."""
     notification = Notification.query.filter_by(user_id=replied.first_bob.id).first()
     assert_same(app, replied.first_bob, 'PUT', '/api/alpha/user/notification_state',
                 {'notif_id': notification.id, 'read_state': True}, {'notif_id': NOBODY, 'read_state': True})
     db.session.expire_all()
-    assert not notification.read   # nothing written
+    assert not notification.read
     on_onion = call(app, replied.first_bob, 'PUT', '/api/alpha/user/notification_state',
                     {'notif_id': notification.id, 'read_state': True}, host=ONION)
     assert on_onion.status_code == 200 and 'ONIONANSWER' in on_onion.get_data(as_text=True)
 
 
 def test_the_comment_report_list_of_an_onion_community_answers_as_one_nobody_holds(app, onion_hidden_api_ids_alpha):
-    """R2: a non-moderator got `incorrect login` for an onion community and `community not found` for none."""
+    """"incorrect login" for a non-moderator would tell an onion community from one nobody holds."""
     for viewer in (onion_hidden_api_ids_alpha.admin, onion_hidden_api_ids_alpha.first_bob):
         assert_same(app, viewer, 'GET', '/api/alpha/comment/report/list', f'community_id={onion_hidden_api_ids_alpha.onion_art.id}',
                     f'community_id={NOBODY}')
@@ -334,6 +329,7 @@ def test_the_comment_report_list_of_an_onion_community_answers_as_one_nobody_hol
 
 @pytest.fixture
 def applied(onion_hidden_api_ids_alpha):
+    """Two pending registrations, one of them the onion account's."""
     grant_permission(onion_hidden_api_ids_alpha.admin, 'approve registrations')
     db.session.add_all([UserRegistration(user_id=onion_hidden_api_ids_alpha.onion_bob.id, answer='ONIONAPPLIES', status=0),
                         UserRegistration(user_id=onion_hidden_api_ids_alpha.first_bob.id, answer='FIRSTAPPLIES', status=0)])
@@ -343,7 +339,7 @@ def applied(onion_hidden_api_ids_alpha):
 
 @pytest.mark.parametrize('pending_only', ['true', 'false'])
 def test_the_apis_registration_queue_lists_no_onion_applicant_on_the_default_domain(app, applied, pending_only):
-    """R3: the queue carried each onion applicant's email beside the onion name."""
+    """The queue carries each applicant's email beside their name."""
     path = f'/api/alpha/admin/registration_application/list?pending_only={pending_only}&sort=Old'
     body = call(app, applied.admin, 'GET', path).get_data(as_text=True)
     assert 'FIRSTAPPLIES' in body and 'ONIONAPPLIES' not in body and ONION not in body
@@ -355,12 +351,12 @@ def test_approving_or_denying_an_onion_applicant_answers_as_one_nobody_holds(app
         assert_same(app, applied.admin, 'PUT', '/api/alpha/admin/registration_application/approve',
                     {'user_id': applied.onion_bob.id, 'approve': approve}, {'user_id': NOBODY, 'approve': approve})
     db.session.expire_all()
-    assert db.session.get(User, applied.onion_bob.id) is not None   # not denied, so not deleted
+    assert db.session.get(User, applied.onion_bob.id) is not None   # not denied, which would delete the account
     assert UserRegistration.query.filter_by(user_id=applied.onion_bob.id, status=0).count() == 1
 
 
 def test_the_unread_totals_leave_out_onion_notifications_on_the_default_domain(app, replied):
-    """m1: a count the list never fills tells that someone on the onion addressed this account."""
+    """A count the list never fills tells that someone on the onion addressed this account."""
     bob = replied.first_bob
     assert call(app, bob, 'GET', '/api/alpha/user/notifications_count').get_json()['count'] == 0
     counts = call(app, bob, 'GET', '/api/alpha/user/notifications?status=All').get_json()['counts']
@@ -379,7 +375,7 @@ def test_the_web_badge_leaves_out_onion_notifications_on_the_default_domain(app,
 
 @pytest.mark.parametrize('path', ['/api/alpha/post/list', '/api/alpha/post/list2'])
 def test_a_post_list_of_a_private_onion_community_answers_as_one_nobody_holds(app, onion_hidden_api_ids_alpha, path):
-    """m2: a private onion community answered `membership required` where one nobody holds listed nothing."""
+    """"membership required" for a private onion community would tell it from one nobody holds."""
     onion_hidden_api_ids_alpha.onion_art.private = True
     CommunityMember.query.filter_by(user_id=onion_hidden_api_ids_alpha.first_bob.id, community_id=onion_hidden_api_ids_alpha.onion_art.id).delete()
     db.session.commit()
@@ -393,8 +389,8 @@ def test_a_post_list_of_a_private_onion_community_answers_as_one_nobody_holds(ap
 
 
 def test_the_notification_counts_match_a_world_without_the_onion_ones(app, replied):
-    """Security scan, round 4: read onion notifications counted in `total` and `read`, so the total told how many
-    there were. A mix of hidden read, hidden unread and visible rows counts as if the hidden ones did not exist."""
+    """Hidden read notifications must not be in `total` or `read` either, or the totals would tell how many there are.
+    """
     bob = replied.first_bob
     hidden_read = Notification(user_id=bob.id, title='t', url=f'/comment/{replied.theirs.id}', notif_type=4,
                                subtype='new_reply_on_followed_comment', author_id=replied.onion_bob.id, read=True,
@@ -414,8 +410,9 @@ def test_the_notification_counts_match_a_world_without_the_onion_ones(app, repli
 
 
 def test_the_report_clause_tests_each_reports_own_targets(app, reports):
-    """m5: an uncorrelated IN (SELECT id FROM post_reply WHERE hidden) ran the hidden test over every local-only
-    reply on each list. The clause is EXISTS correlated with the report's own row, and still finds the same reports."""
+    """An uncorrelated IN (SELECT ... WHERE hidden) would run the hidden test over every local-only reply on each
+    list, so the clause is an EXISTS on the report's own row.
+    """
     with primary_request(app):
         clause = hidden_report_clause()
         assert ' IN (SELECT' not in str(clause.compile()).replace('\n', ' ')
@@ -431,16 +428,16 @@ REPORTERS = {LISTS[0]: 'app.api.alpha.utils.post.prime_reporters',
 
 @pytest.mark.parametrize('path', LISTS)
 def test_a_report_list_reads_its_reporters_in_one_query(app, reported_by_onion, path, monkeypatch):
-    """m5: reporter_hidden_here read each report's reporter with its own query."""
     calls = []
     monkeypatch.setattr(REPORTERS[path], lambda items: calls.append(len(list(items))) or prime_reporters(items))
     assert call(app, reported_by_onion.admin, 'GET', path).status_code == 200
-    assert calls == [1], calls   # once for the page
+    assert calls == [1], calls
 
 
 def test_primed_reporters_cost_no_query_each(app, onion_hidden_api_ids_alpha):
-    """N2 (re-review 3): the session's identity map holds rows weakly, so reporters read and dropped were read again,
-    one query per report. Here no reporter is held by the test."""
+    """The session's identity map holds rows weakly, so a primed reporter that nothing keeps is read again, one query
+    per report. The test holds no reporter itself, and collects garbage to show it.
+    """
     for index in range(4):
         reporter = make_user(onion_hidden_api_ids_alpha.first_art.instance, f'reporter{index}', local=True)
         db.session.add(Report(reasons='spam', description='R', type=1, reporter_id=reporter.id, status=0,
@@ -459,7 +456,7 @@ def test_primed_reporters_cost_no_query_each(app, onion_hidden_api_ids_alpha):
 
 
 def test_a_report_list_reads_its_reporters_once(app, onion_hidden_api_ids_alpha):
-    """N2: the whole list request, not the helper alone: its user reads do not grow with its reports' reporters."""
+    """The whole list request, not the helper alone."""
     def reads(count):
         for index in range(count):
             reporter = make_user(onion_hidden_api_ids_alpha.first_art.instance, f'lister{count}{index}', local=True)
@@ -484,8 +481,7 @@ def test_a_report_list_reads_its_reporters_once(app, onion_hidden_api_ids_alpha)
 @pytest.mark.parametrize('method, path', [('PUT', '/api/alpha/community/flair'),
                                           ('POST', '/api/alpha/community/flair/delete')])
 def test_editing_or_deleting_an_onion_communitys_flair_answers_as_a_flair_nobody_holds(app, onion_hidden_api_ids_alpha, method, path):
-    """m8: a clearnet admin could edit or delete an onion community's flair, and anyone could tell its id from a
-    missing one."""
+    """An admin off the onion must not edit or delete it, and nobody may tell its id from a missing one."""
     flair = CommunityFlair(community_id=onion_hidden_api_ids_alpha.onion_art.id, flair='ONIONFLAIR')
     db.session.add(flair)
     db.session.commit()
@@ -495,11 +491,13 @@ def test_editing_or_deleting_an_onion_communitys_flair_answers_as_a_flair_nobody
         assert (found.status_code, found.get_data()) == \
             (absent.status_code, absent.get_data().replace(str(NOBODY).encode(), str(flair.id).encode()))
     db.session.expire_all()
-    assert db.session.get(CommunityFlair, flair.id).flair == 'ONIONFLAIR'   # neither edited nor deleted
+    assert db.session.get(CommunityFlair, flair.id).flair == 'ONIONFLAIR'
 
 
 def test_the_live_badge_asks_the_storefront_for_the_count_it_may_show(app, replied):
-    """N1 (re-review 3): the SSE event carried the raw count, onion notifications included, into the clearnet tab."""
+    """The live badge asks this route for the number, because the pushed event's raw count includes onion
+    notifications.
+    """
     on_first = Visitor(app, replied.first_bob, FIRST).get('/notifications/unread_count')
     assert on_first.status_code == 200 and on_first.get_json() == {'num_notifs': 0}
     assert Visitor(app, replied.first_bob, ONION).get('/notifications/unread_count').get_json() == {'num_notifs': 2}

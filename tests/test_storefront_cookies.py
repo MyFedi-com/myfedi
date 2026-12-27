@@ -1,4 +1,6 @@
-"""Cookies per storefront: host-only everywhere, Secure only on https storefronts (onion storefront spec, task 7)."""
+"""Cookies per storefront: the session and remember-me cookies are host-only, and cookies are Secure only on https
+storefronts.
+"""
 import pytest
 from werkzeug.exceptions import NotFound
 from flask import Response, g, session
@@ -89,7 +91,9 @@ def test_config_is_not_mutated(app, storefronts, secure_config):
 
 
 def _hooked(app, base_url, *cookies):
-    """`cookies` as `(name, value, kwargs)` set on a response that then passes through the after_request hook."""
+    """The Set-Cookie headers left after `cookies`, as `(name, value, kwargs)`, are set on a response that passes
+    through the after_request hook.
+    """
     with app.test_request_context(base_url=base_url):
         app.preprocess_request()
         response = Response()

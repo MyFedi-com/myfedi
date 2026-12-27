@@ -17,6 +17,7 @@ from tests.test_storefront_presentation import CANONICAL, MEDIA, ONION, THUMB
 
 @pytest.fixture
 def storefront_presentation_onion(db_session):
+    """The onion's domain, served beside the canonical host."""
     if SiteDomain.query.filter_by(domain=CANONICAL).first() is None:   # the canonical host stays served
         db.session.add(SiteDomain(domain=CANONICAL, scheme='https', is_primary=True))
     db.session.add(SiteDomain(domain=ONION, scheme='http', federates=False))
@@ -29,6 +30,7 @@ def storefront_presentation_onion(db_session):
 
 @pytest.fixture
 def storefront_presentation_world(app, storefront_presentation_onion):
+    """A public instance with one image post, whose URL, author and body all name the canonical host."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     local = make_instance(CANONICAL, software='piefed')
@@ -36,7 +38,7 @@ def storefront_presentation_world(app, storefront_presentation_onion):
     author = make_user(local, 'author', local=True)
     author.ap_profile_id = f'https://{CANONICAL}/u/author'
     author.ap_public_url = f'https://{CANONICAL}/u/author'
-    # their profiles show every post and comment, as these tests were written for (spec 2026-11-26-profile-privacy)
+    # their profile shows every post and comment, which these tests rely on
     author.profile_community_posts = author.profile_comments = True
     community = make_community('general')
     make_community_member(author, community)

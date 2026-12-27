@@ -1,6 +1,7 @@
-"""Pixelfed's sign-up modes mapped onto PieFed's (spec 2026-11-30-peertube-pixelfed-completion §14.8): the pre-flight
-(`iarpfc`) says whether the web form takes anyone without a code, and admin invites are PieFed's referral codes in
-referral-code mode (`invite/admin/verify`, `uc`, `ec`). The older link sign-up (iar, iarc, iarer) stays refused."""
+"""Pixelfed's sign-up modes mapped onto PieFed's. The pre-flight (`iarpfc`) says whether the web form takes anyone
+without a code. Pixelfed's admin invites (`invite/admin/verify`, `uc`, `ec`) are PieFed's referral codes, in
+referral-code mode only. Pixelfed's older link sign-up (iar, iarc, iarer) is refused.
+"""
 from datetime import timedelta
 
 import pytest
@@ -17,6 +18,7 @@ from tests.factories import make_community, make_user
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A site in referral-code mode, and a member with a referral code."""
     site = api_baseline.site
     site.registration_mode, site.private_instance = REFERRAL_MODE, False
     db.session.commit()
@@ -46,8 +48,9 @@ def test_a_referral_code_is_an_invite(world):
 
 
 def test_an_invites_max_uses_never_reveals_an_organizers_quota(world):
-    """Anyone holding a code may ask, so an organizer's code reports the site's cap, not the organizer quota that
-    would tell which tier they pay for (spec 2026-12-17 D3; security review 2026-12-17)."""
+    """Anyone holding a code may ask, so an organizer's code reports the site's cap: the organizer's own quota would
+    tell which tier they pay for.
+    """
     set_setting('referral_max_per_code', 5)
     offer = Offer(provider_kind='btcpay', kind='subscription', title='Organizer', offer_group='tiers',
                   amount_minor=1500, currency='usd', interval='month')

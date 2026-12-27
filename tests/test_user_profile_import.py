@@ -1,21 +1,8 @@
-"""Editing a profile, and importing or exporting settings.
+"""Editing a profile, changing the account's email address, removing its images, marking notifications read, and
+exporting and importing settings (app/user/routes.py).
 
-Sub-project 81, slice B. Six defects, all measured:
-
-* `remove_avatar` and `remove_cover` accepted GET and deleted the viewer's
-  image, two of D988's eleven (D1041);
-* the settings import read the WHOLE upload into memory and stored it in Redis
-  for an hour, and this application sets no `MAX_CONTENT_LENGTH` at all, so
-  the size was whatever the client sent (D1042);
-* `/notifications/all_read?type=abc` was a `ValueError` -- a 500 from a URL
-  anyone could construct (D1043) -- and the route accepted GET, so a forged
-  `<img>` marked every notification read (D1044);
-* the import task iterated whatever it found under each key, so a string
-  where a list belongs was iterated CHARACTER BY CHARACTER, each character
-  becoming an actor lookup (D1045);
-* and the list length was uncapped, so one upload drove one outbound actor
-  fetch per entry -- `find_actor_or_create` defaults to
-  `create_if_not_found=True` (D1046).
+The import task works on a file the member supplies, so neither its shapes nor its lengths are trusted. `env` gives a
+client signed in as `viewer`, `viewer` itself and a second account, `other`.
 """
 import io
 import json
@@ -37,7 +24,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -50,7 +37,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -63,6 +50,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     login(client, user)
     return client
@@ -75,7 +63,7 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     viewer = make_user(local, 'viewer', local=True)
     other = make_user(local, 'other', local=True)
     db.session.commit()
@@ -86,6 +74,7 @@ def env(app, db_session):
 
 
 def profile_payload(token, **overrides):
+    """A complete submission of the profile form."""
     data = {'title': 'A Display Name', 'email': 'viewer@example.com',
             'password': '', 'about': 'about me', 'matrixuserid': '',
             'timezone': 'Europe/London', 'submit': 'Save',
@@ -103,11 +92,6 @@ def an_image(name='avatar.png'):
     db.session.add(image)
     db.session.commit()
     return image
-
-
-# --------------------------------------------------------------------------
-# Editing a profile
-# --------------------------------------------------------------------------
 
 
 def test_the_profile_form_opens_on_the_stored_values(app, env):
@@ -135,9 +119,7 @@ def test_the_profile_form_opens_on_the_stored_values(app, env):
 
 
 def test_the_password_field_never_opens_pre_filled(app, env):
-    """`form.password.data = ''` -- the field is a PasswordField and a
-    rendered value would put the stored hash, or a previous submission, into
-    the page."""
+    """A value here would put the password into the page."""
     client, viewer, other = env
 
     with patch('app.user.routes.render_template',
@@ -164,8 +146,7 @@ def test_saving_the_profile(app, env):
 
 
 def test_extra_fields_are_replaced_not_appended(app, env):
-    """`current_user.extra_fields = []` before the four appends -- a save that
-    added to the list would grow it by four every time."""
+    """Otherwise every save would add the fields again."""
     client, viewer, other = env
     db.session.add(UserExtraField(user_id=viewer.id, label='Old', text='old'))
     db.session.commit()
@@ -182,8 +163,7 @@ def test_extra_fields_are_replaced_not_appended(app, env):
 
 
 def test_an_extra_field_needs_both_halves(app, env):
-    """Each pair is stored only when the label AND the text are non-empty, so
-    a half-filled row does not become a blank badge on the profile."""
+    """A half-filled row must not become a blank badge on the profile."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -199,8 +179,7 @@ def test_an_extra_field_needs_both_halves(app, env):
 
 @pytest.mark.parametrize('number', [1, 2, 3, 4])
 def test_each_extra_field_is_stored(app, env, number):
-    """Four near-identical blocks; a row for one says nothing about the rest,
-    and a copy-paste error in any of them would be invisible."""
+    """Each of the four pairs has code of its own."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -225,15 +204,18 @@ def change_address(client, token, address, **more):
 
 
 def open_and_confirm(member, link):
+    """Opens the emailed link and presses its button, as `member`."""
     return member.client.post(link, data={'csrf_token': member.token})
 
 
 def link_in(text):
+    """The address-change link in a mail's text."""
     return re.search(r'/auth/change_email/\S+', text).group(0)
 
 
 @pytest.fixture
 def member(app, env):
+    """`env` with a verified viewer, a known address on each account, and a CSRF token."""
     client, viewer, other = env
     viewer.verified, viewer.email, viewer.verification_token = True, 'viewer@example.com', 'unchanged-token'
     other.email = 'Other@Example.com'
@@ -391,8 +373,7 @@ def test_keeping_your_email_does_not_reverify(app, env):
 
 
 def test_verification_can_be_turned_off_instance_wide(app, env):
-    """`get_setting('email_verification', True)` -- an instance that does not
-    verify addresses must not un-verify the account on every email change."""
+    """An instance that does not verify addresses must not un-verify an account when its address changes."""
     client, viewer, other = env
     viewer.verified = True
     db.session.commit()
@@ -411,9 +392,7 @@ def test_verification_can_be_turned_off_instance_wide(app, env):
 
 
 def test_setting_a_new_password(app, env):
-    """`set_password()` stamps `password_updated_at`, which is what revokes
-    the account's API tokens -- so the row asserts the stamp as well as the
-    hash."""
+    """`password_updated_at` is what revokes the account's API tokens, so it is asserted too."""
     client, viewer, other = env
     before = viewer.password_hash
     token = csrf(app, client)
@@ -429,9 +408,7 @@ def test_setting_a_new_password(app, env):
 
 
 def test_an_empty_password_field_leaves_the_password_alone(app, env):
-    """The field is Optional and blank on every render, so an empty
-    submission is the ordinary case -- treating it as a change would reset
-    the password on every profile save."""
+    """The field is blank on every render, so an empty one is the ordinary case and not a change."""
     client, viewer, other = env
     viewer.set_password('the old password')
     db.session.commit()
@@ -446,14 +423,7 @@ def test_an_empty_password_field_leaves_the_password_alone(app, env):
 
 
 def test_a_banned_account_cannot_save_its_profile(app, env):
-    """A banned account keeps the bio and display name it had -- and the
-    refusal comes from the LOOKUP, not from the `and not current_user.banned`
-    conjunct further down.
-
-    `edit_profile` resolves the actor with `banned=False` and then requires
-    `current_user.id == user.id`, so a banned caller is a 404 before the form
-    is reached and that conjunct cannot decide anything. Registered as an
-    equivalent mutant (D1049) rather than contorted into a kill."""
+    """The lookup leaves out banned accounts, so the answer is a 404."""
     client, viewer, other = env
     viewer.title = 'Before'
     viewer.banned = True
@@ -486,8 +456,6 @@ def test_editing_an_unknown_profile_is_a_404(app, env):
 
 
 def test_a_deleted_account_has_no_profile_form(app, env):
-    """The lookup filters `deleted=False` and `banned=False`, so both are a
-    404 rather than a refusal."""
     client, viewer, other = env
     viewer.deleted = True
     db.session.commit()
@@ -519,9 +487,7 @@ def test_uploading_an_avatar_replaces_the_old_one(app, env):
 
 
 def test_a_rejected_avatar_leaves_the_old_one(app, env):
-    """`if file:` -- `save_icon_file` answers None for an upload it will not
-    store, and losing the old avatar to a failed replacement would be worse
-    than the failure."""
+    """`save_icon_file` answers None for an upload it will not store."""
     client, viewer, other = env
     old = an_image('old.png')
     viewer.avatar_id = old.id
@@ -558,8 +524,7 @@ def test_uploading_a_banner_replaces_the_old_one(app, env):
 
 
 def test_an_ldap_failure_does_not_fail_the_save(app, env):
-    """The whole point of that try/except: an instance whose LDAP server is
-    down must still let people edit their profile."""
+    """People must be able to edit their profile while the directory is down."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -575,9 +540,7 @@ def test_an_ldap_failure_does_not_fail_the_save(app, env):
 
 
 def test_the_new_password_is_synced_to_ldap(app, env):
-    """`form.password.data if password_updated else None` -- LDAP is told the
-    new password only when there is one, and must not be sent an empty string
-    on every other save."""
+    """The directory is told of a password only when there is a new one, and never an empty string."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -593,11 +556,6 @@ def test_the_new_password_is_synced_to_ldap(app, env):
 
     assert with_password[2] == 'a new password'
     assert without_password[2] is None
-
-
-# --------------------------------------------------------------------------
-# D1041 -- removing your own images
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('path, column, message', [
@@ -623,9 +581,7 @@ def test_removing_your_own_image(app, env, path, column, message):
     ('remove_avatar', 'avatar_id'), ('remove_cover', 'cover_id'),
 ])
 def test_removing_an_image_is_not_a_get(app, env, path, column):
-    """D1041. Two of D988's eleven. `login_required` validates CSRF only for
-    POST, so as a GET an `<img src="/user/remove_avatar">` deleted the
-    viewer's own image."""
+    """Only a POST is checked for a CSRF token, so as a GET a forged `<img>` could delete the member's own image."""
     client, viewer, other = env
     image = an_image()
     setattr(viewer, column, image.id)
@@ -655,11 +611,6 @@ def test_removing_an_image_you_do_not_have(app, env, path):
     assert (viewer.avatar_id, viewer.cover_id) == (None, None)
 
 
-# --------------------------------------------------------------------------
-# D1043, D1044 -- notifications
-# --------------------------------------------------------------------------
-
-
 def a_notification(user, read=False, notif_type=0):
     notification = Notification(user_id=user.id, title='a notification',
                                 url='/', author_id=user.id, read=read,
@@ -683,8 +634,7 @@ def test_marking_every_notification_read(app, env):
 
 
 def test_marking_one_type_read(app, env):
-    """The `type` filter is a set of notif_type ids formatted as `{41, 10}`,
-    and only those are marked."""
+    """The `type` filter is a set of notif_type ids, written `{41, 10}`."""
     client, viewer, other = env
     kept = a_notification(viewer, notif_type=10)
     marked = a_notification(viewer, notif_type=41)
@@ -714,10 +664,7 @@ def test_only_your_own_notifications_are_marked(app, env):
 
 
 def test_a_junk_type_filter_is_not_a_500(app, env):
-    """D1043. `int(x)` on a query parameter: `?type=abc` was
-    `ValueError: invalid literal for int() with base 10: 'abc'`, measured. An
-    unusable filter means "all of them", which is what an empty filter already
-    means."""
+    """An unusable filter means all of them, as an empty one does."""
     client, viewer, other = env
     a_notification(viewer)
     token = csrf(app, client)
@@ -730,8 +677,7 @@ def test_a_junk_type_filter_is_not_a_500(app, env):
 
 
 def test_marking_everything_read_is_not_a_get(app, env):
-    """D1044, the last of D988's eleven. Measured as a bare GET:
-    `PROBE v3 status: 302 unread rows: 0`."""
+    """A forged `<img>` could otherwise mark everything read."""
     client, viewer, other = env
     a_notification(viewer)
 
@@ -742,8 +688,7 @@ def test_marking_everything_read_is_not_a_get(app, env):
 
 
 def test_the_unread_filter_marks_everything(app, env):
-    """`notif_type == 'Unread'` takes the same arm as the empty filter -- the
-    unread tab's button means "all of these", and all of these are unread."""
+    """The unread tab's button means all of these, and all of these are unread."""
     client, viewer, other = env
     a_notification(viewer)
     token = csrf(app, client)
@@ -754,12 +699,8 @@ def test_the_unread_filter_marks_everything(app, env):
     assert Notification.query.filter_by(read=False).count() == 0
 
 
-# --------------------------------------------------------------------------
-# Exporting settings
-# --------------------------------------------------------------------------
-
-
 def exported(app, client):
+    """The export's response and its JSON."""
     response = client.post('/user/settings/import_export',
                            data={'export_settings': 'Export',
                                  'csrf_token': csrf(app, client)})
@@ -793,9 +734,7 @@ def test_exporting_your_settings(app, env):
 ])
 def test_the_export_inverts_the_hide_settings(app, env, column, key, value,
                                               expected):
-    """PieFed stores "hide this"; the Lemmy format the export targets stores
-    "show this". Both directions, because an export that inverted only one way
-    would still look right in half the cases."""
+    """We store "hide this"; the Lemmy format the export uses stores "show this"."""
     client, viewer, other = env
     setattr(viewer, column, value)
     db.session.commit()
@@ -833,9 +772,7 @@ def test_the_export_lists_blocks(app, env):
 
 
 def test_the_export_skips_a_community_with_no_actor_id(app, env):
-    """`if c.ap_profile_id is None: continue` -- a local community created
-    before its actor id was assigned would otherwise export as null, which the
-    importing instance cannot resolve."""
+    """It would export as null, which no importing instance can resolve."""
     client, viewer, other = env
     community = make_community('general')
     db.session.commit()
@@ -848,12 +785,8 @@ def test_the_export_skips_a_community_with_no_actor_id(app, env):
     assert exported_json['followed_communities'] == []
 
 
-# --------------------------------------------------------------------------
-# D1042 -- importing settings
-# --------------------------------------------------------------------------
-
-
 def import_payload(app, client, contents, filename='settings.json'):
+    """An import form holding `contents` as a file."""
     data = {'submit': 'Import', 'csrf_token': csrf(app, client)}
     data['import_file'] = (io.BytesIO(contents), filename)
     return data
@@ -886,10 +819,7 @@ def test_an_import_file_must_be_json(app, env):
 
 
 def test_an_oversized_import_is_refused(app, env):
-    """D1042. `stream.read()` with no argument read the whole upload into
-    memory and stored it in Redis for an hour, and this application sets no
-    `MAX_CONTENT_LENGTH` at all -- measured: `PROBE v1 MAX_CONTENT_LENGTH:
-    None`. So the size was whatever the client chose to send."""
+    """The whole file is read into memory and kept in Redis, so it needs a limit of its own."""
     from app.user.routes import SETTINGS_IMPORT_MAX_BYTES
 
     client, viewer, other = env
@@ -910,8 +840,7 @@ def test_an_oversized_import_is_refused(app, env):
 
 
 def test_an_import_at_the_limit_is_accepted(app, env):
-    """The read takes one byte more than the limit so that a file exactly AT
-    it is not refused by an off-by-one."""
+    """The read takes one byte more than the limit, so a file exactly at it is not refused."""
     from app.user.routes import SETTINGS_IMPORT_MAX_BYTES
 
     client, viewer, other = env
@@ -959,12 +888,8 @@ def test_a_deleted_account_cannot_import_or_export(app, env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1045, D1046 -- what the import task will accept
-# --------------------------------------------------------------------------
-
-
 def run_import(app, user, contents_json):
+    """Runs the import task on `contents_json` with every actor lookup finding nobody; returns the lookup's mock."""
     from app.user.routes import import_settings_task
 
     with patch('app.user.routes.json.loads', return_value=contents_json):
@@ -976,10 +901,7 @@ def run_import(app, user, contents_json):
 
 
 def test_a_string_where_a_list_belongs_is_ignored(app, env):
-    """D1045. The task iterated whatever it found, so a single URL given as a
-    bare string was iterated CHARACTER BY CHARACTER, each character becoming
-    an actor lookup. Measured: `PROBE v4 find_actor_or_create calls: 25 first
-    arg: h`."""
+    """A bare string would be iterated character by character, each one an actor lookup."""
     client, viewer, other = env
 
     find = run_import(app, viewer,
@@ -998,11 +920,7 @@ def test_other_wrong_shapes_are_ignored_too(app, env, value):
 
 
 def test_a_long_list_is_capped(app, env):
-    """D1046. `find_actor_or_create` defaults to `create_if_not_found=True`,
-    which reaches `create_actor_from_remote` -- an outbound fetch of a URL the
-    uploader chose. An uncapped list is therefore an unbounded outbound-fetch
-    primitive, the same family as D993 and D1025. Measured before the cap: 50
-    entries, 50 lookups."""
+    """Each unknown entry makes this instance fetch a URL that the member chose, so the list needs a limit."""
     from app.constants import IMPORT_MAX_ENTRIES
 
     client, viewer, other = env
@@ -1024,8 +942,7 @@ def test_a_list_under_the_cap_is_processed_whole(app, env):
 
 
 def test_every_import_key_is_capped(app, env):
-    """Seven keys, one helper -- and a row per key, because a key that was
-    left calling the old expression would be invisible here otherwise."""
+    """Several keys at once: one that was read without the cap would raise the count."""
     from app.constants import IMPORT_MAX_ENTRIES
 
     client, viewer, other = env
@@ -1062,13 +979,9 @@ def run_import_of_stored(app, user, stored):
 ], ids=['top_level_list', 'top_level_string', 'null', 'not_json', 'not_utf8', 'nested_past_the_decoder_stack',
         'expired_from_redis'])
 def test_a_file_that_is_not_a_json_object_imports_nothing(app, env, stored):
-    """Found by the settings_import fuzz target. The upload is checked for a .json
-    extension and nothing else, and the task did `json.loads(contents).get(...)`: a
-    top-level list or string raised AttributeError, a file that is not JSON (or not
-    UTF-8, or nested past the decoder's stack) raised out of json.loads, and a key that
-    expired in Redis before the worker ran was json.loads(None). Each failed the task --
-    and, on a debug server, which runs it inline, the request -- instead of importing
-    nothing."""
+    """The upload is checked only for a .json extension, so the task must survive anything in it, and a key that expired
+    in Redis before it ran.
+    """
     client, viewer, other = env
 
     find = run_import_of_stored(app, viewer, stored)
@@ -1086,10 +999,9 @@ def test_a_stored_json_object_is_still_imported(app, env):
 
 @pytest.mark.parametrize('key', ['followed_communities', 'blocked_communities', 'blocked_users', 'followed_users'])
 def test_an_entry_that_is_not_a_string_is_skipped(app, env, key):
-    """Found by the settings_import fuzz target. Entries went to find_actor_or_create
-    unchecked, which calls `.strip()` on them: a number raised AttributeError, an
-    object without an `id` KeyError, and the whole task failed. A string entry beside
-    them is still looked up."""
+    """find_actor_or_create needs a string. One bad entry must not fail the task: the string beside them is still looked
+    up.
+    """
     client, viewer, other = env
 
     find = run_import(app, viewer, {key: [42, None, {'name': 'x'}, ['y'], True,
@@ -1109,10 +1021,7 @@ def test_an_entry_that_is_not_a_string_is_skipped(app, env, key):
 ], ids=['a_string', 'no_text', 'body_not_a_string', 'note_not_a_string', 'note_shadows_body', 'target_not_a_string',
         'no_target'])
 def test_a_user_note_that_is_not_a_target_and_text_is_skipped(app, env, note):
-    """Found by the settings_import fuzz target. `user_note['target']` and
-    `user_note['body']` were read unchecked: a string entry raised TypeError, a missing
-    key KeyError, and a body that is not a string reached the database. The task failed
-    on the first one. The text is read from 'note', else 'body' (import_note_text)."""
+    """The text is read from 'note', else from 'body'."""
     client, viewer, other = env
 
     find = run_import(app, viewer, {'user_notes': [note]})
@@ -1121,8 +1030,7 @@ def test_a_user_note_that_is_not_a_target_and_text_is_skipped(app, env, note):
 
 
 def test_an_instance_block_that_is_not_a_string_is_skipped(app, env):
-    """Found by the settings_import fuzz target: an object compared with
-    Instance.domain failed the query, and the task."""
+    """Any other type would fail the query on Instance.domain, and the whole task."""
     from app.models import InstanceBlock
 
     client, viewer, other = env
@@ -1136,11 +1044,7 @@ def test_an_instance_block_that_is_not_a_string_is_skipped(app, env):
 
 
 def test_an_import_for_a_user_who_has_since_gone(app, env):
-    """D1048. The task is queued and runs later, so the account can be gone by
-    the time it does -- and every arm dereferences `user`. Measured with an
-    EMPTY import file, which is what makes it a nil guard rather than a
-    per-entry one: `AttributeError: 'NoneType' object has no attribute 'id'`.
-    D992's shape, in a background task rather than a route."""
+    """The task is queued, so the account may be gone by the time it runs."""
     from app.user.routes import import_settings_task
 
     client, viewer, other = env
@@ -1151,14 +1055,8 @@ def test_an_import_for_a_user_who_has_since_gone(app, env):
             import_settings_task(9999, 'a-redis-key')
 
 
-# --------------------------------------------------------------------------
-# What the import task actually does with entries it can resolve
-# --------------------------------------------------------------------------
-
-
 def run_import_with(app, user, contents_json, resolver):
-    """Like `run_import`, but `find_actor_or_create` answers real objects, so
-    the follow and block bodies run rather than being skipped."""
+    """Like `run_import`, but `find_actor_or_create` is `resolver`, so real rows are followed and blocked."""
     from app.user.routes import import_settings_task
 
     with patch('app.user.routes.json.loads', return_value=contents_json):
@@ -1182,17 +1080,12 @@ def test_importing_a_local_community_joins_it(app, env):
     membership = CommunityMember.query.filter_by(user_id=viewer.id,
                                                  community_id=community.id).one()
     assert membership.is_moderator is False
-    # `subscriptions_count` is NOT asserted here: the task runs in its own
-    # session (`get_task_session`), and the community object these rows hand it
-    # through the `find_actor_or_create` double belongs to the test's session,
-    # so the counter is incremented on an instance the task never flushes. The
-    # membership row is written through the task's session and is the real
-    # evidence.
+    # `subscriptions_count` is not asserted: the community handed over here belongs to the test's session, not to the
+    # task's, so its counter is never flushed.
 
 
 def test_importing_a_community_you_are_banned_from_does_not_join_it(app, env):
-    """The local arm checks `CommunityBan` -- an import file is a list the
-    account supplies, so a ban has to survive one."""
+    """The member supplies the file, so a ban must survive an import."""
     from app.models import CommunityBan, CommunityMember
 
     client, viewer, other = env
@@ -1228,9 +1121,7 @@ def test_importing_a_community_you_already_belong_to_changes_nothing(app, env):
 
 
 def test_importing_a_remote_community_asks_to_follow(app, env):
-    """A remote community is joined by sending a Follow and waiting for the
-    Accept, so the import writes a CommunityJoinRequest and puts a request on
-    the wire."""
+    """A remote community is joined by sending a Follow and waiting for the Accept."""
     from app.models import CommunityJoinRequest, CommunityMember
 
     client, viewer, other = env
@@ -1256,7 +1147,7 @@ def test_importing_a_remote_community_asks_to_follow(app, env):
 
 
 def test_a_community_deleted_on_its_home_server_is_not_joined_or_asked(app, env):
-    """Interop C1 item 10: a gone Group takes no new members, and nothing is sent to it."""
+    """A deleted community takes no new members, and nothing is sent to it."""
     from app.models import CommunityJoinRequest, CommunityMember, utcnow
 
     client, viewer, other = env
@@ -1282,8 +1173,7 @@ def test_a_community_deleted_on_its_home_server_is_not_joined_or_asked(app, env)
 
 
 def test_a_remote_community_on_a_dead_instance_is_not_asked(app, env):
-    """`if not community.instance.gone_forever:` -- there is nobody to accept
-    the follow, and the request would be a wasted delivery attempt."""
+    """There is nobody to accept the follow."""
     client, viewer, other = env
     other_instance = make_instance('other.example', software='piefed')
     other_instance.gone_forever = True
@@ -1303,8 +1193,7 @@ def test_a_remote_community_on_a_dead_instance_is_not_asked(app, env):
 
 
 def test_a_community_with_posts_is_not_backfilled(app, env):
-    """`if community.posts.count() == 0:` -- backfilling is for a community
-    this instance has never seen content from."""
+    """Backfilling is for a community this instance holds no posts of."""
     from tests.factories import make_post
 
     client, viewer, other = env
@@ -1387,9 +1276,7 @@ def test_importing_user_notes(app, env):
 
 
 def test_importing_a_user_note_under_the_key_the_export_writes(app, env):
-    """export_user_settings writes a note as {'target', 'note'}; the import read only
-    'body', so every note in a PieFed export was skipped. 'note' is read first, and
-    'body' -- what the import always read -- is still taken when 'note' is absent."""
+    """'note' is read first, and 'body' only when 'note' is absent."""
     from app.models import UserNote
 
     client, viewer, other = env
@@ -1435,8 +1322,7 @@ def test_importing_blocked_instances(app, env):
 
 
 def test_importing_an_unknown_instance_block_is_skipped(app, env):
-    """`if instance:` -- an instance this server has never heard of has no row
-    to block."""
+    """An instance this server has never heard of has no row to block."""
     from app.models import InstanceBlock
 
     client, viewer, other = env
@@ -1468,8 +1354,7 @@ def test_importing_saved_posts(app, env):
 
 
 def test_a_saved_post_that_cannot_be_resolved_is_skipped(app, env):
-    """The `except Exception: continue` -- one unresolvable bookmark must not
-    cost the rest of the import."""
+    """One bookmark that cannot be resolved must not cost the rest of the import."""
     from app.models import PostBookmark
 
     client, viewer, other = env
@@ -1493,7 +1378,7 @@ def test_importing_saved_comments(app, env):
     post = make_post(community, viewer, 'https://other.example/p/1',
                      title='a post')
     reply = make_post_reply(post, viewer, body='a reply')
-    # An export lists a comment by its ap_id, a string; the factory leaves it None, which the import now skips.
+    # The factory leaves ap_id None, which the import skips: an export lists a comment by its ap_id.
     reply.ap_id = 'https://other.example/comment/1'
     db.session.commit()
 
@@ -1507,8 +1392,7 @@ def test_importing_saved_comments(app, env):
 
 
 def test_the_import_runs_inline_in_debug(app, env):
-    """`import_settings` chooses between the task and the worker, and a
-    developer wants it inline."""
+    """A developer has no worker running."""
     from app.user.routes import import_settings
 
     client, viewer, other = env
@@ -1539,8 +1423,7 @@ def test_the_import_goes_to_a_worker_otherwise(app, env):
 
 
 def test_the_export_carries_the_images(app, env):
-    """Both image URLs are absolute, because the file is for importing into
-    ANOTHER instance -- a relative path there points at that instance."""
+    """Absolute URLs, because the file is for another instance, where a relative path would point at that instance."""
     client, viewer, other = env
     viewer.avatar_id = an_image('avatar.png').id
     viewer.cover_id = an_image('banner.png').id
@@ -1600,13 +1483,11 @@ def test_the_export_lists_user_notes(app, env):
     _response, exported_json = exported(app, client)
 
     assert exported_json['user_notes'] == [
-        {'target': other.profile_id(), 'body': 'a note about them'}]   # 'body' since v1.8.10
+        {'target': other.profile_id(), 'body': 'a note about them'}]
 
 
 def test_a_community_with_no_subscriber_counts_is_still_joinable(app, env):
-    """`if community.subscriptions_count is None:` -- a remote community
-    created from a profile that carried no counts starts at None, and `+= 1`
-    on None is a TypeError."""
+    """A remote community whose actor carried no counts starts at None, which cannot be added to."""
     from app.models import CommunityMember
 
     client, viewer, other = env
@@ -1630,8 +1511,7 @@ def test_a_community_with_no_subscriber_counts_is_still_joinable(app, env):
 
 
 def test_an_import_that_fails_rolls_back(app, env):
-    """The task's `except Exception: session.rollback(); raise` -- a failure
-    half way through must not leave half the file applied."""
+    """The failure is raised again, so the worker records it."""
     from app.user.routes import import_settings_task
 
     client, viewer, other = env
@@ -1646,9 +1526,6 @@ def test_an_import_that_fails_rolls_back(app, env):
 
 
 def test_backfilling_runs_inline_in_debug(app, env):
-    """`if current_app.debug: retrieve_mods_and_backfill(...)` -- the same
-    inline/worker split as everywhere else, and the inline arm is the one a
-    developer sees."""
     client, viewer, other = env
     other_instance = make_instance('other.example', software='piefed')
     remote = make_community('remote', host='other.example')
@@ -1671,8 +1548,7 @@ def test_backfilling_runs_inline_in_debug(app, env):
 
 
 def test_a_saved_comment_that_cannot_be_resolved_is_skipped(app, env):
-    """The second `except Exception: continue`, on the comment loop. It is a
-    separate try block from the post loop's and needs its own row."""
+    """Comments have a loop of their own."""
     from app.models import PostReplyBookmark
 
     client, viewer, other = env
@@ -1687,9 +1563,7 @@ def test_a_saved_comment_that_cannot_be_resolved_is_skipped(app, env):
 
 
 def test_blocking_a_remote_user_by_import_records_the_block(app, env):
-    """The `if not blocked_user.is_local():` arm is a `...` placeholder for
-    federating the block, so the row asserts what it does today: the local
-    record is written either way."""
+    """The block is not federated, but the local row is written as for a local account."""
     client, viewer, other = env
     remote = make_user(make_instance('other.example', software='piefed'),
                        'remote')
@@ -1703,9 +1577,7 @@ def test_blocking_a_remote_user_by_import_records_the_block(app, env):
 
 
 def test_importing_a_saved_post_twice_stores_one_bookmark(app, env):
-    """`if not existing_bookmark:` -- an import file can name a post the
-    account has already bookmarked, and `PostBookmark` has no unique
-    constraint to catch the second row."""
+    """A file can name a post the account has already bookmarked."""
     from app.models import PostBookmark
     from tests.factories import make_post
 
@@ -1749,19 +1621,15 @@ def test_importing_a_saved_comment_twice_stores_one_bookmark(app, env):
                                              post_reply_id=reply.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# Followed users: exported, imported from a settings file, and imported from
-# a Mastodon follows CSV
-# --------------------------------------------------------------------------
-
-
 def a_remote_user(name='remote', domain='other.example'):
+    """A remote account on `domain`."""
     remote = make_user(instance(domain, software='mastodon'), name)
     db.session.commit()
     return remote
 
 
 def outward_follows(user):
+    """The rows of the accounts `user` follows or has asked to follow."""
     from app.models import UserFollower
 
     return UserFollower.query.filter_by(local_user_id=user.id, is_inward=False).all()
@@ -1823,8 +1691,9 @@ def test_importing_a_followed_remote_user_asks_to_follow(app, env):
 
 
 def test_each_followed_user_is_looked_up_as_written_with_retry(app, env):
-    """The task is a Celery task, so a lookup may wait and try again (D775); a handle and a URL both go to
-    find_actor_or_create as they are, which resolves either."""
+    """A Celery task may wait and try a lookup again. A handle and a URL both go to find_actor_or_create as they are,
+    which resolves either.
+    """
     client, viewer, other = env
 
     with patch('app.user.routes.json.loads',
@@ -1985,6 +1854,7 @@ MASTODON_FOLLOWS_CSV = (b'Account address,Show boosts,Notify on new posts,Langua
 
 
 def uploaded(app, client, contents, filename):
+    """Uploads a file on the import page: the response, the Redis and import mocks, and the page's messages."""
     with patch('app.user.routes.import_settings') as imported:
         with patch('app.redis_client') as redis:
             with patch('app.user.routes.flash') as flashed:

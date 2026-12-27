@@ -10,14 +10,14 @@ from tests.test_front_page_view_filters import HOST, _peer_instance, make_instan
 
 @pytest.fixture
 def front_page_view_filters_env(app, db_session):
-    """Five communities, one post in each, so every filter has something it must
-    include and something it must leave out.
+    """Five communities, one post in each, so every filter has something it must include and something it must leave
+    out.
 
-    * `local_open`    -- local, public, in All and Popular
-    * `local_private` -- local, PRIVATE; the reader is a member, the stranger is not
-    * `local_quiet`   -- local, public, `show_popular` off: in All, not in Popular
-    * `local_hidden`  -- local, public, `show_all` off: in Popular, not in All
-    * `remote_open`   -- a REMOTE community, which `local` must exclude
+    * `local_open`: in All and Popular
+    * `local_private`: private; the reader is a member, the stranger is not
+    * `local_quiet`: in All, not in Popular
+    * `local_hidden`: in Popular, not in All
+    * `remote_open`: a remote community, which `local` must exclude
     """
     from types import SimpleNamespace
     site = db.session.get(Site, 1)
@@ -56,8 +56,7 @@ def front_page_view_filters_env(app, db_session):
         posts[name] = post
     db.session.commit()
 
-    # The reader belongs to the private community and to local_open; the stranger
-    # belongs to nothing, which is what makes `subscribed` discriminate.
+    # The stranger belongs to nothing, which is what tells `subscribed` apart.
     make_community_member(reader, communities['local_private'])
     make_community_member(reader, communities['local_open'])
     db.session.commit()

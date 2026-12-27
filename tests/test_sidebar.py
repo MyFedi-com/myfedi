@@ -1,8 +1,7 @@
-"""Admins order the sidebars' boxes and hide some of them, the site and each domain its own (app/sidebar.py).
-
-Owner rulings, 2026-11-12: both sidebars, the home page's and the community pages', each its own order (S1); per
-domain, a domain without its own order showing the site's (S2); a box can be hidden as well as moved, and a shown box
-with nothing in it still shows nothing (S3); one POST per up, down, hide or show button, no JavaScript (S4)."""
+"""Admins order the sidebars' boxes and hide some of them (app/sidebar.py). The home page's and the community pages'
+sidebars each have their own order, and a domain without an order of its own shows the site's. A shown box with nothing
+in it shows nothing. Each up, down, hide or show button is its own POST, with no JavaScript.
+"""
 import pytest
 from sqlalchemy import inspect
 
@@ -35,9 +34,6 @@ def default(area):
     """Every box of `area` in the default order, an optional one hidden."""
     return [(name, name not in OPTIONAL) for name in BOXES[area]]
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Reading and changing a stored order
 
 def test_a_blank_order_is_every_box_in_the_default_order_the_optional_ones_hidden():
     assert layout('', HOME) == default(HOME)
@@ -83,9 +79,6 @@ def test_toggling_hides_then_shows_one_box():
     assert toggled(hidden, 'about') == layout('', HOME)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Which domain's order
-
 def test_a_domain_without_its_own_order_shows_the_sites(app, two_domains, site):
     first, onion = two_domains.domains
     site.home_sidebar = 'about,-new_communities'
@@ -118,9 +111,6 @@ def test_sidebar_boxes_writes_the_shown_boxes_in_order_and_skips_empty_ones(app,
                                        'recent_tags': '<p>tags</p>', 'new_communities': '  \n  '})
     assert str(written) == '<p>tags</p>\n<p>about</p>'
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What pages show
 
 def positions(body: str, markers: list[str]) -> list[int]:
     return [body.index(marker) for marker in markers]
@@ -182,16 +172,15 @@ def test_the_dillo_theme_follows_the_order(app, branded):
 
 
 def test_each_box_after_the_first_has_a_gap_above():
-    """The boxes no longer carry their own margins, which depended on their old fixed order: the stylesheet spaces
-    whichever comes second and later."""
+    """The boxes carry no margins of their own, since any of them can come first: the stylesheet spaces the second and
+    later.
+    """
     for path in ('styles.css', 'styles.scss'):
         assert '> .card + .card' in (REPO / 'app' / 'static' / path).read_text()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The admin pages
-
 def press(admin, path, action):
+    """Press one button of the sidebar form at `path`, as the admin."""
     client, token = admin
     forget_login()
     return client.post(path, data={'csrf_token': token, 'action': action})
@@ -227,7 +216,7 @@ def test_the_buttons_move_hide_and_show_a_box_on_the_site(admin_domain_branding_
     assert dict(layout(site_row().community_sidebar, COMMUNITY))['actions'] is True
     press(admin_domain_branding_admin, '/admin/sidebar', 'community:down:actions')
     assert layout(site_row().community_sidebar, COMMUNITY)[1] == ('actions', True)
-    assert layout(site_row().home_sidebar, HOME)[3][0] == 'about'   # the other sidebar is untouched
+    assert layout(site_row().home_sidebar, HOME)[3][0] == 'about'
 
 
 def test_the_page_shows_the_result(admin_domain_branding_admin, admin_domain_branding_domains):
@@ -285,7 +274,7 @@ def test_a_domains_first_change_starts_from_the_sites_order(admin_domain_brandin
     assert response.headers['Location'].endswith(f'/admin/sidebar?domain={shop.id}#sidebar-home')
     own = layout(own_row(shop).home_sidebar, HOME)
     assert own[:2] == [('new_communities', False), ('about', True)]
-    assert own_row(shop).community_sidebar is None    # the other sidebar still shows the site's
+    assert own_row(shop).community_sidebar is None
     assert site_row().home_sidebar == 'about,-new_communities'
     assert branding_for(shop).home_sidebar == own_row(shop).home_sidebar
 
@@ -344,12 +333,9 @@ def page_on(admin, domains) -> str:
     return admin[0].get('/').get_data(as_text=True)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
-
 def test_the_migration_adds_and_drops_the_sidebar_columns(db_session):
     migration = load_migration('*_sidebar_box_order.py')
-    later = DomainConfigMigrations()   # it folded domain_branding and these columns into domain_config
+    later = DomainConfigMigrations()   # domain_branding and these columns were later folded into domain_config
     db.session.commit()
 
     def columns(table):

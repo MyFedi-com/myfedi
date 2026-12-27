@@ -1,7 +1,7 @@
-"""What this branch took from v1.9.4 to v1.9.6, where no older test covers it.
-
-The bearer token's 401, a site ban's expiry over the API, the modlog of a community ban, the notifications' pages, the
-global tag cloud, the favicon, the refresh locks, and whose ban an expired instance_ban lifts."""
+"""What v1.9.4 to v1.9.6 changed, where no other test file covers it. Among others: the 401 for a refused API token, a
+site ban's expiry, the modlog of a community ban, paging notifications, the global tag cloud, the favicon, the refresh
+locks, blockquotes, and whose ban an expired instance_ban lifts.
+"""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
@@ -32,6 +32,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """An open site with the alpha API on, an admin who is user 1, and a member."""
     from types import SimpleNamespace
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     db.session.get(Site, 1).private_instance = False
@@ -45,10 +46,6 @@ def world(app, db_session, monkeypatch):
 def bearer(user):
     return {'Authorization': f'Bearer {user.encode_jwt_token()}'}
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A token that is refused is a 401, so an app knows to sign in again
-# ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('headers', [{}, {'Authorization': 'Bearer not.a.token'}, {'Authorization': 'Token abc'}])
 def test_a_request_with_no_usable_token_is_a_401(world, headers):
@@ -67,7 +64,7 @@ def test_a_banned_accounts_token_is_a_401(world):
 
 @pytest.mark.parametrize('module, status', [('app.mastodon.errors', 422), ('app.peertube.auth', 400)])
 def test_the_other_protocols_still_read_it_as_a_refusal(app, db_session, module, status):
-    """Not as a fault: both answer a 500 to an exception class they do not know."""
+    """Both answer 500 to an exception class they do not know."""
     import importlib
     with app.test_request_context('/'):
         answer = app.make_response(importlib.import_module(module).failure(ApiAuthError('incorrect_login')))
@@ -76,7 +73,7 @@ def test_the_other_protocols_still_read_it_as_a_refusal(app, db_session, module,
 
 
 def test_a_private_instances_api_view_lets_a_signed_in_browser_through(app, world, monkeypatch):
-    """The web UI calls some of them with its session alone, an image upload from the comment editor among them."""
+    """The web UI calls some API views with its session alone, such as the comment editor's image upload."""
     monkeypatch.setattr('app.utils.login_required_here', lambda: True)
     view = auth_required_if_private(lambda: 'reached')
     with app.test_request_context('/api/alpha/upload/image', method='POST'):
@@ -86,11 +83,8 @@ def test_a_private_instances_api_view_lets_a_signed_in_browser_through(app, worl
         assert view() == 'reached'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# POST /api/alpha/user/ban: expires_at
-# ---------------------------------------------------------------------------------------------------------------------
-
 def ban(world, **fields):
+    """Ban the member over the API as the admin. Returns the answer and the double of the federating task."""
     with patch('app.shared.user.task_selector') as federated:
         answer = world.client.post('/api/alpha/user/ban', headers=bearer(world.admin), json={
             'person_id': world.member.id, 'ban_ip_address': False, 'purge_content': False, 'reason': 'spam', **fields})
@@ -133,13 +127,9 @@ def test_an_unban_clears_the_expiry(world):
     assert (world.member.banned, world.member.banned_until) == (False, None)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# An expired instance_ban
-# ---------------------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('auto_ban, still_banned', [(True, False), (False, True), (None, True)])
 def test_only_an_auto_bans_expiry_lifts_the_accounts_own_ban(world, auto_ban, still_banned):
-    """Any other row only records that a peer banned the account there; an admin here may have banned it since."""
+    """Any other row only records that a peer banned the account there. An admin here may have banned it since."""
     peer = make_instance('peer.example')
     someone = make_user(make_instance('elsewhere.example'), 'someone')
     someone.banned = True
@@ -154,7 +144,7 @@ def test_only_an_auto_bans_expiry_lifts_the_accounts_own_ban(world, auto_ban, st
 
 
 def test_the_migration_keeps_what_lifted_older_bans(world):
-    """Migration f2b7d9a4c6e8: a peer's auto-ban is marked; the expiry of a home instance's ban goes to the account."""
+    """Migration f2b7d9a4c6e8 marks a peer's auto-ban, and moves the expiry of a home instance's ban to the account."""
     home, peer = make_instance('home.example'), make_instance('peer.example')
     until = utcnow() + timedelta(days=3)
 
@@ -179,10 +169,6 @@ def test_the_migration_keeps_what_lifted_older_bans(world):
     assert [person.banned_until for person, _row in (auto, at_home, monitored, ours)] == [None, until, None, None]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The site document
-# ---------------------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('mode, question, told', [('RequireApplication', 'Why?', 'Why?'), ('RequireApplication', '', None),
                                                   ('Open', 'Why?', None)])
 def test_the_site_document_asks_the_application_question_where_there_is_one(world, mode, question, told):
@@ -197,10 +183,6 @@ def test_the_site_document_asks_the_application_question_where_there_is_one(worl
     assert isinstance(said['captcha_enabled'], bool)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The list of tags: the busiest first
-# ---------------------------------------------------------------------------------------------------------------------
-
 def test_the_tag_list_starts_with_the_busiest_and_settles_ties_by_name(world):
     for name, count in (('quiet', 0), ('never', None), ('busy', 9), ('also', 0)):
         db.session.add(Tag(name=name, display_as=name, banned=False, post_count=count))
@@ -211,10 +193,6 @@ def test_the_tag_list_starts_with_the_busiest_and_settles_ties_by_name(world):
         world.client.get('/tags')
     assert [tag.name for tag in render.call_args.kwargs['tags'].items] == ['busy', 'also', 'quiet', 'never']
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The modlog of a community ban made over the API
-# ---------------------------------------------------------------------------------------------------------------------
 
 def test_a_community_ban_and_its_end_are_in_the_modlog(world):
     community = make_community('gardening')
@@ -230,13 +208,9 @@ def test_a_community_ban_and_its_end_are_in_the_modlog(world):
         ('ban_user', community.id, world.member.id), ('unban_user', community.id, world.member.id)]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Notifications: filtered before they are paged
-# ---------------------------------------------------------------------------------------------------------------------
-
 def test_a_page_of_unread_notifications_skips_the_read_ones(world):
-    """It took a page of every notification and then dropped the read ones, so a page could be empty with unread
-    ones still to come."""
+    """Read notifications must be filtered out before paging, or a page could be empty with unread ones still to come.
+    """
     post = make_post(make_community('gardening'), world.admin, 'https://test.piefed.local/post/1')
     for read in (False, True, True):   # newest last
         row = make_notification(world.member, post, notif_type=NOTIF_USER)
@@ -254,10 +228,6 @@ def test_a_page_of_unread_notifications_skips_the_read_ones(world):
     assert len(page('All')) == 1
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# A member's own comments are never hidden from them
-# ---------------------------------------------------------------------------------------------------------------------
-
 def test_the_hide_threshold_spares_the_viewers_own_replies(world):
     post = make_post(make_community('gardening'), world.admin, 'https://test.piefed.local/post/1')
     mine, theirs = make_post_reply(post, world.member, 'mine'), make_post_reply(post, world.admin, 'theirs')
@@ -270,11 +240,8 @@ def test_the_hide_threshold_spares_the_viewers_own_replies(world):
     assert [reply.id for reply in shown.all()] == [mine.id]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The global tag cloud
-# ---------------------------------------------------------------------------------------------------------------------
-
 def tagged(name, community, author, number, **values):
+    """A post tagged `name`, with `values` set on it; makes the tag when it is new."""
     tag = Tag.query.filter_by(name=name).first()
     if tag is None:
         tag = Tag(name=name, display_as=name, banned=False, post_count=0)
@@ -319,10 +286,6 @@ def test_the_global_clouds_list_pages_stay_global(world, monkeypatch):
     assert (second['prev_url'], second['next_url']) == ('/tags/cloud?view=list&page=1', None)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# /favicon.ico
-# ---------------------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('logo, served', [(None, 'images/favicon.ico'), ('https://cdn.example/x.png', 'images/favicon.ico'),
                                           ('/static/images/favicon-16x16.png', 'images/favicon-16x16.png')])
 @pytest.mark.parametrize('private', [False, True])
@@ -336,10 +299,6 @@ def test_the_favicon_is_the_sites_small_logo_or_the_default(app, world, logo, se
     with open(os.path.join(app.static_folder, served), 'rb') as file:
         assert answer.get_data() == file.read()
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A wiki page belongs to its community
-# ---------------------------------------------------------------------------------------------------------------------
 
 def test_a_wiki_page_is_not_reached_through_another_community(app, world):
     mine, other = make_community('gardening'), make_community('cooking')
@@ -355,10 +314,6 @@ def test_a_wiki_page_is_not_reached_through_another_community(app, world):
         assert answer.status_code == 404, action
     assert db.session.get(CommunityWikiPage, page.id) is not None
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# One refresh of an actor at a time
-# ---------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('kind', ['user', 'community', 'feed'])
 def test_a_second_refresh_waits_for_the_first_unless_it_brings_the_actor(app, db_session, monkeypatch, kind):
@@ -376,10 +331,6 @@ def test_a_second_refresh_waits_for_the_first_unless_it_brings_the_actor(app, db
     assert not app_pkg.redis_client.exists(key)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Quoting
-# ---------------------------------------------------------------------------------------------------------------------
-
 def test_blockquote_text_quotes_every_line():
     assert blockquote_text('  one  \n\ntwo ') == '> one\n> \n> two'
 
@@ -389,13 +340,10 @@ def test_nested_quotes_close_where_they_end():
     assert quoted.index('inner') < quoted.index('</blockquote>') < quoted.index('outer')
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The lightbox's captions
-# ---------------------------------------------------------------------------------------------------------------------
-
 def test_the_lightbox_writes_a_caption_as_text(app):
     """A caption is an image's alt text, which any peer may write. The library's own release writes it with innerHTML,
-    so a plain upgrade of the file would let a peer's alt text run script in the page."""
+    so replacing our copy with a plain upgrade would let a peer run script in the page.
+    """
     import os
     with open(os.path.join(app.static_folder, 'js/lightbox/baguetteBox.js'), encoding='utf-8') as file:
         source = file.read()

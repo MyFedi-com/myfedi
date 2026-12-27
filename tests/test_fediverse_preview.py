@@ -1,10 +1,9 @@
-"""A link preview for fediverse servers on a members-only domain (app/fediverse_preview.py, spec
-2026-12-20-fediverse-link-preview-design.md).
+"""A link preview for fediverse servers on a members-only domain (app/fediverse_preview.py).
 
-A fediverse server fetching a community or profile page signed out, with a browser's Accept header, on a domain that
-requires login to browse, gets a page with the actor's handle and the site's name instead of the login redirect. It
-must show nothing an unsigned ActivityPub fetch of the same actor does not, so each actor the ActivityPub branch
-refuses keeps the page it had (doubled here: the renderers' own login redirect is theirs to test).
+A fediverse server that fetches a community or profile page signed out, with a browser's Accept header, gets a page with
+the actor's handle and the site's name instead of the login redirect. The page must show nothing that an unsigned
+ActivityPub fetch of the same actor does not, so an actor the ActivityPub branch refuses gets no preview. The page
+renderers are doubled: their login redirect is tested with them.
 """
 import re
 from types import SimpleNamespace
@@ -22,11 +21,15 @@ FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.
 
 
 def fetch(app, path, agent=LEMMY, accept='text/html', method='get'):
+    """Request `path` with the given User-Agent and Accept headers."""
     with app.test_client() as client:
         return getattr(client, method)(path, headers={'Accept': accept, 'User-Agent': agent})
 
 
 def members_only(monkeypatch, private=True):
+    """A site that asks for a login (unless `private` is False). Returns the doubled renderers' calls and the local
+    instance.
+    """
     site, instance = seed_actors()
     site.private_instance = private
     site.name = 'Quiet Place'
@@ -58,7 +61,7 @@ def test_a_fediverse_server_gets_a_community_preview_with_its_handle_only(app, d
 
 
 def test_the_preview_is_never_cached_and_varies_by_user_agent(app, db_session, monkeypatch):
-    """F3: the same URL sends a browser to the login page."""
+    """The same URL sends a browser to the login page, so no cache may give one the other's answer."""
     members_only(monkeypatch)
     make_community(name='books')
 
@@ -98,7 +101,7 @@ def test_anything_but_fediverse_software_gets_the_page_as_before(app, db_session
 
 
 def test_an_open_domain_serves_its_own_page(app, db_session, monkeypatch):
-    """No login to get past, so the page itself, with its own Open Graph tags, is the preview."""
+    """There is no login to get past, and the page has Open Graph tags of its own."""
     calls, _ = members_only(monkeypatch, private=False)
     community = make_community(name='books')
 
@@ -126,7 +129,7 @@ def test_a_head_request_is_answered_as_before(app, db_session, monkeypatch):
 
 
 def test_a_domain_that_does_not_federate_shows_no_preview(app, db_session, monkeypatch):
-    """There, an unsigned ActivityPub fetch is a 404: the actor does not exist to other servers."""
+    """An unsigned ActivityPub fetch is a 404 there: the actor does not exist to other servers."""
     calls, _ = members_only(monkeypatch)
     community = make_community(name='books')
     monkeypatch.setattr(fediverse_preview, 'current_storefront', lambda: SimpleNamespace(federates=False))
@@ -155,8 +158,9 @@ def test_a_community_the_activitypub_branch_refuses_gets_no_preview(app, db_sess
 
 @pytest.mark.parametrize('refusal', ['remote', 'deleted', 'banned', 'user_local_only', 'owned_elsewhere'])
 def test_a_user_the_activitypub_branch_refuses_gets_no_preview(app, db_session, monkeypatch, refusal):
-    """A deleted or banned local account never comes out of the route's own lookups; resolve_remote_handle is doubled
-    to hand one over, so the preview's own guard is what is tested."""
+    """The route's own lookups never return a deleted or banned local account. resolve_remote_handle is doubled to hand
+    one over, so that the preview's own guard is tested.
+    """
     calls, instance = members_only(monkeypatch)
     user = make_user(instance, 'bob', local=refusal != 'remote')
     path = '/u/bob'

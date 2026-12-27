@@ -1,8 +1,9 @@
-"""Whether PeerTube 9.0.0 acts on a document we send or serve (spec 2026-12-11-federation-interop-contracts-design.md
-§3.7). The shapes are in tests/fixtures/ap_contracts/peertube.json (interop/peertube_rules.py, read by hand from
-PeerTube's source); this module routes a delivery as PeerTube's inbox does and adds the rules that relate fields or
-need what the receiving PeerTube holds. Paths are under PeerTube's `server/core/` at v9.0.0: V/ is
-helpers/custom-validators/activitypub/, P/ lib/activitypub/process/, VC lib/activitypub/video-comments.ts.
+"""Whether PeerTube 9.0.0 acts on a document we send or serve. The shapes are in
+tests/fixtures/ap_contracts/peertube.json
+(interop/peertube_rules.py, read by hand from PeerTube's source); this module routes a delivery as PeerTube's inbox does
+and adds the rules that relate fields or need what the receiving PeerTube holds. Paths are under PeerTube's
+`server/core/` at v9.0.0: V/ is helpers/custom-validators/activitypub/, P/ lib/activitypub/process/, VC
+lib/activitypub/video-comments.ts.
 
 `peertube_inbox(activity, PeerTube(...))` answers what stops PeerTube acting on a delivery, [] when nothing does."""
 import re
@@ -54,8 +55,8 @@ def host(url) -> str | None:
 
 
 def url_valid(url) -> bool:
-    """V/misc.ts:12-14; helpers/custom-validators/urls.ts:14-37: a string, http or https, a host with a top-level
-    domain, at most 2000 characters (constants.ts:623)."""
+    """Whether PeerTube takes a URL (V/misc.ts:12-14; helpers/custom-validators/urls.ts:14-37): a string, http or https,
+    a host with a top-level domain, at most 2000 characters (constants.ts:623)."""
     if not isinstance(url, str) or not 3 <= len(url) <= 2000:
         return False
     parts = urlsplit(url)

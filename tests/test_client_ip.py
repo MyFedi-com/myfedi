@@ -1,18 +1,9 @@
-"""The trusted client-IP source.
+"""The trusted client-IP source: `app.get_ip_address`, Flask-Limiter's key function, and `app.utils.ip_address`, behind
+IP bans, geolocation and the `user.ip_address` column. The client must not be able to choose the address either gives.
 
-`app.get_ip_address` is Flask-Limiter's key function (`app/__init__.py`) and
-`app.utils.ip_address` is what IP bans, the honeypot ban, geolocation and the
-`user.ip_address` audit column are derived from. Both must resolve the client
-address from a source the client cannot write.
-
-The default source is `request.remote_addr`, which `ProxyFix(x_for=1)` has
-already resolved from the LAST entry of `X-Forwarded-For` -- the entry appended
-by the single trusted reverse proxy PieFed sits behind. `TRUSTED_CLIENT_IP_HEADER`
-names a header to read instead, for deployments behind a CDN that publishes the
-real client in a header of its own (Cloudflare: `CF-Connecting-IP`).
-
-Every test that mutates config restores it in a `finally`: the `app` fixture is
-session-scoped, so a leak corrupts later tests.
+The default is `request.remote_addr`, which `ProxyFix(x_for=1)` takes from the last entry of `X-Forwarded-For`, the one
+the trusted reverse proxy appended. `TRUSTED_CLIENT_IP_HEADER` names a header to read instead, for a CDN with its own
+(Cloudflare: `CF-Connecting-IP`). The `app` fixture lasts the whole session, so tests that change config put it back.
 """
 
 import pytest
@@ -22,15 +13,14 @@ from app.utils import ip_address
 
 HEADER_SETTING = 'TRUSTED_CLIENT_IP_HEADER'
 
-# Both names must resolve to the same implementation, so every behavioural test
-# below runs against both. If they ever drift apart again, every test doubles up.
+# every behavioural test runs against both names, which must stay one implementation
 BOTH = pytest.mark.parametrize('resolve', [get_ip_address, ip_address],
                                ids=['limiter_key_function', 'app.utils.ip_address'])
 
 
 @pytest.fixture
 def trusted_header(app):
-    """Set TRUSTED_CLIENT_IP_HEADER for one test and put the old value back."""
+    """Set TRUSTED_CLIENT_IP_HEADER for one test."""
     original = app.config.get(HEADER_SETTING)
 
     def configure(value):
@@ -41,12 +31,8 @@ def trusted_header(app):
 
 
 class TestDefaultIsRemoteAddr:
-    """The regression guard for the spoofing vulnerability.
-
-    Before this was fixed both functions read `CF-Connecting-IP` and then
-    `X-Forwarded-For` straight off the request and kept the FIRST entry of the
-    chain -- the one the client wrote. Any client could therefore pick its own
-    rate-limit bucket and step around an IP ban by sending a header.
+    """Headers a client can write are ignored. Otherwise anyone could pick their own rate-limit bucket or step around
+    an IP ban by sending one.
     """
 
     @BOTH
@@ -77,6 +63,7 @@ class TestDefaultIsRemoteAddr:
 
 
 class TestConfiguredHeader:
+    """The header the deployment names."""
     @BOTH
     def test_the_configured_header_is_used(self, app, resolve, trusted_header):
         trusted_header('CF-Connecting-IP')
@@ -99,12 +86,8 @@ class TestConfiguredHeader:
 
     @BOTH
     def test_a_comma_separated_header_yields_the_last_entry(self, app, resolve, trusted_header):
-        """The LAST entry, not the first.
-
-        Counter-intuitive but deliberate: each hop APPENDS the address it saw,
-        so the last entry was written by the proxy closest to PieFed -- the one
-        entry a client cannot forge. Everything before it is whatever the client
-        sent.
+        """Each hop appends the address it saw, so only the last entry, written by the nearest proxy, cannot be forged
+        by the client.
         """
         trusted_header('X-Forwarded-For')
         with app.test_request_context(headers={'X-Forwarded-For': '1.2.3.4, 5.6.7.8, 9.9.9.9'},
@@ -120,8 +103,7 @@ class TestConfiguredHeader:
 
     @BOTH
     def test_a_header_name_is_matched_case_insensitively(self, app, resolve, trusted_header):
-        """HTTP header names are case-insensitive; an operator writing
-        `cf-connecting-ip` must not silently get the default."""
+        """An operator who writes `cf-connecting-ip` must not silently get the default."""
         trusted_header('cf-connecting-ip')
         with app.test_request_context(headers={'CF-Connecting-IP': '1.2.3.4'},
                                       environ_base={'REMOTE_ADDR': '9.9.9.9'}):
@@ -129,10 +111,9 @@ class TestConfiguredHeader:
 
 
 class TestNoAddressAtAll:
+    """Callers use the answer in Redis keys and columns, so it is an empty string and never None."""
     @BOTH
     def test_a_request_without_a_remote_addr_yields_the_empty_string(self, app, resolve):
-        """Callers index Redis keys and DB columns with this; None would break
-        them in ways an empty string does not."""
         with app.test_request_context(environ_base={'REMOTE_ADDR': None}):
             assert resolve() == ''
 
@@ -142,8 +123,7 @@ class TestNoAddressAtAll:
 
 
 class TestTheTwoFunctionsAgree:
-    """`app.utils.ip_address` and the limiter key function must never drift
-    apart again: rate limiting and IP bans have to bucket a request identically."""
+    """Rate limiting and IP bans have to see one client the same way."""
 
     def test_they_are_the_same_implementation(self):
         assert ip_address is get_ip_address
@@ -165,12 +145,8 @@ class TestTheTwoFunctionsAgree:
 
 
 class TestThroughTheRealWsgiStack:
-    """End to end, through `ProxyFix(x_for=1)` and a real route.
-
-    `app.test_request_context` bypasses WSGI middleware, so the tests above
-    cannot show that ProxyFix and the default setting fit together. This one
-    drives `/test_ip` through `app.wsgi_app`, which is what a deployed request
-    goes through.
+    """End to end through ProxyFix, which `app.test_request_context` bypasses, so the tests above cannot show that it
+    and the default fit together.
     """
 
     def test_the_proxys_appended_entry_wins_over_the_clients(self, app, site):
@@ -182,8 +158,6 @@ class TestThroughTheRealWsgiStack:
                                       headers={'X-Forwarded-For': '1.2.3.4, 203.0.113.7'},
                                       environ_base={'REMOTE_ADDR': '10.0.0.1'})
             assert response.status_code == 200
-            # 203.0.113.7 is what the trusted proxy appended; 1.2.3.4 is what the
-            # client claimed. ProxyFix(x_for=1) puts the former in remote_addr.
             assert response.text.split(' ')[0] == '203.0.113.7'
         finally:
             app.config['DEBUG'] = original_debug

@@ -1,5 +1,6 @@
-"""Migration f7c2a4e9b1d3: the trigram indexes a file's other records are found by (plan C3), built without locking
-writes, rebuilt when an interrupted build left an INVALID one, and reversed cleanly."""
+"""Migration f7c2a4e9b1d3: the trigram indexes that find the other records of a file. They are built without locking
+writes, rebuilt when an interrupted build left an INVALID one, and reversed cleanly.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -11,8 +12,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 
-# A concurrent index build waits on every transaction of the server and loads it hard: run alone, after the parallel
-# phase (run_tests.sh). Three full runs lost a Postgres backend of another worker ~10 s after this test's build.
+# A concurrent index build waits for every transaction on the server and loads it hard enough to cost other workers
+# their connections, so these run alone, after the parallel phase.
 pytestmark = pytest.mark.serial
 
 MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' / \
@@ -31,11 +32,13 @@ def definition(connection, name):
 
 
 def valid(connection, name):
+    """Whether the index is usable. An interrupted concurrent build leaves an INVALID one."""
     return connection.execute(text('SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
                                    'WHERE c.relname = :name'), {'name': name}).scalar()
 
 
 def run(connection, step):
+    """Run one direction of the migration on this connection."""
     connection.commit()    # autocommit_block refuses a transaction it did not begin
     with Operations.context(MigrationContext.configure(connection)):
         step()
@@ -47,6 +50,7 @@ def all_built(connection, migration):
 
 
 def restore(connection, migration):
+    """Put back whatever a failed test left missing, for the tests after it."""
     connection.rollback()
     if not all_built(connection, migration):
         for name, _table, _column in migration.INDEXES:
@@ -78,9 +82,9 @@ def test_downgrade_then_upgrade_restores_every_index(app, db_session):
 
 
 def test_the_upgrade_rebuilds_an_index_an_interrupted_build_left_invalid(app, db_session):
-    """N-M1. `CREATE INDEX CONCURRENTLY IF NOT EXISTS` takes an INVALID leftover of an interrupted build for the
-    index, and the planner never uses it: the ~400 ms scans came back silently. The leftover is made the way
-    PostgreSQL makes one, a concurrent unique build that fails part-way."""
+    """`CREATE INDEX CONCURRENTLY IF NOT EXISTS` takes an INVALID leftover for the index, and the planner never uses it.
+    The leftover is made as PostgreSQL makes one, by a concurrent unique build that fails part-way.
+    """
     db.session.close()
     migration = load_migration()
     with db.engine.connect() as connection:

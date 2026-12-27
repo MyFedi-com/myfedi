@@ -1,15 +1,11 @@
+"""Small string and URL helpers in app/utils.py. `inbox_domain` is covered in tests/test_instance_domain_lookup.py."""
 from app.utils import (domain_from_email, is_bot, is_video_hosting_site,
                        mimetype_from_url, reply_is_just_link_to_gif_reaction,
                        reply_is_low_effort, shorten_string, shorten_url)
 
-# NOTE: inbox_domain is covered in tests/test_instance_domain_lookup.py, together
-# with the four instance_* lookups that used to carry a copy of its body inline.
-# It had no callers when task-2-report.md was written; the duplication was the
-# defect, not the unused function.
-
 
 class TestIsVideoHostingSite:
-    """Fails if the None/empty guard, the prefix list, or the PeerTube check is removed."""
+    """is_video_hosting_site."""
 
     def test_none(self):
         assert is_video_hosting_site(None) is False
@@ -30,15 +26,12 @@ class TestIsVideoHostingSite:
         assert is_video_hosting_site('https://example.com/page') is False
 
     def test_prefix_match_is_anchored(self):
-        """A host that merely contains youtube.com must not match."""
         assert is_video_hosting_site('https://notyoutube.com/watch') is False
 
 
 class TestDomainFromEmail:
-    """RFC 5321 §4.1.2: a Mailbox is Local-part "@" Domain. The Domain itself
-    cannot contain an unescaped '@', so taking the segment after the last '@'
-    always recovers the domain even when the local-part is a quoted string
-    containing '@'. No divergence found for this function.
+    """A domain cannot contain '@' (RFC 5321 section 4.1.2), so what follows the last one is always the domain, even
+    when a quoted local part holds another.
     """
 
     def test_extracts_the_domain(self):
@@ -59,6 +52,8 @@ class TestDomainFromEmail:
 
 
 class TestMimetypeFromUrl:
+    """mimetype_from_url."""
+
     def test_png(self):
         assert mimetype_from_url('https://example.com/a.png') == 'image/png'
 
@@ -69,20 +64,13 @@ class TestMimetypeFromUrl:
         assert mimetype_from_url('https://example.com/a.unknownext') is None
 
     def test_fragment_does_not_leak_into_the_extension(self):
-        """RFC 3986 §3.5: '#' introduces the fragment component, which terminates
-        the URI just as '?' terminates it for the query. The implementation only
-        does `path.split('?')[0]`, with no equivalent split on '#' — but this is
-        NOT a bug: `urlparse()` (called first) already separates path, query and
-        fragment into distinct components per RFC 3986, so `parsed_url.path` never
-        contains a fragment to begin with. Verified directly against CPython's
-        urllib.parse for schemed, scheme-less and relative forms. This test is a
-        regression guard: it would fail if a future change stopped using
-        `urlparse()` (e.g. naive string slicing on the raw URL).
-        """
+        """`urlparse` separates the fragment before the extension is read; slicing the raw URL would not."""
         assert mimetype_from_url('https://example.com/a.png#frag') == 'image/png'
 
 
 class TestReplyIsJustLinkToGifReaction:
+    """reply_is_just_link_to_gif_reaction."""
+
     def test_each_known_gif_host(self):
         for host in ['https://media.tenor.com/', 'https://media1.tenor.com/',
                      'https://media2.tenor.com/', 'https://media3.tenor.com/',
@@ -99,6 +87,8 @@ class TestReplyIsJustLinkToGifReaction:
 
 
 class TestReplyIsLowEffort:
+    """reply_is_low_effort."""
+
     def test_the_three_recognised_forms(self):
         for body in ['this', 'this.', 'this!']:
             assert reply_is_low_effort(body) is True, body
@@ -111,6 +101,8 @@ class TestReplyIsLowEffort:
 
 
 class TestShortenString:
+    """shorten_string."""
+
     def test_short_input_is_unchanged(self):
         assert shorten_string('abc') == 'abc'
 
@@ -125,30 +117,21 @@ class TestShortenString:
 
 
 class TestShortenUrl:
+    """shorten_url."""
+
     def test_scheme_is_stripped(self):
         assert shorten_url('https://example.com') == 'example.com'
         assert shorten_url('http://example.com') == 'example.com'
 
     def test_falsy_input_returns_empty_string(self):
-        """Regression guard for a real bug (ruled and fixed 2026-08-25): `else: ''`
-        at app/utils.py:1274 was missing its `return`, so this yielded None. Since
-        `shorten_url` is registered as the Jinja filter `shorten_url`
-        (app/request_hooks.py:75, profile_app.py:40), the defect was user-visible:
-        a template rendering a falsy value interpolated the literal text "None".
-        Fixed to `return ''`, per controller ruling, precisely because of that
-        Jinja-filter exposure.
-        """
+        """This is also a Jinja filter, where None would be printed as the word "None"."""
         assert shorten_url('') == ''
 
     def test_none_input_returns_empty_string(self):
-        """The realistic production path to the bug above: the Jinja filter can be
-        handed a null column value (e.g. a None url/body), not just ''.
-        """
+        """A template can pass a null column."""
         assert shorten_url(None) == ''
 
     def test_max_length_is_honoured(self):
-        """It used to ignore max_length and always cut at shorten_string's default of 50 (owner ruling
-        2026-10-13: honour it). No caller or template passes a length, so nothing displayed depended on 50."""
         url = 'https://' + 'a' * 80
         assert shorten_url(url) == 'a' * 17 + '…'
         assert shorten_url(url, max_length=30) == 'a' * 27 + '…'
@@ -156,6 +139,8 @@ class TestShortenUrl:
 
 
 class TestIsBot:
+    """is_bot."""
+
     def test_bot_substring(self):
         assert is_bot('Googlebot/2.1') is True
 

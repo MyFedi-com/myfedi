@@ -1,6 +1,6 @@
-"""Custom emoji from Mastodon and other microblog servers (spec 2026-12-10-mastodon-custom-emoji): Emoji tags are
-learned under the author's instance, remote content is drawn with its own instance's emoji only, and the markup is
-escaped and accessible."""
+"""Custom emoji from Mastodon and other microblog servers: Emoji tags are learned under the author's instance, remote
+content is drawn with its own instance's emoji only, and the markup is escaped and accessible.
+"""
 import contextlib
 
 import pytest
@@ -37,6 +37,8 @@ def clean_cache(app):
 
 
 class _RedisLockOnlyDouble:
+    """A Redis that is always unlocked and always empty."""
+
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -62,8 +64,6 @@ def world(app, db_session, clean_cache, monkeypatch):
     db.session.commit()
     return community, author, parent, peer, other
 
-
-# --- emoji_tags ---------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('obj', [None, 'x', {}, {'tag': 'x'}, {'tag': 3}])
 def test_an_object_without_a_tag_list_has_no_emoji(obj):
@@ -110,8 +110,6 @@ def test_no_more_than_the_cap_is_read():
     tags = emoji_tags({'tag': [tag(f':e{n}:') for n in range(EMOJI_TAGS_MAX + 5)]})
     assert len(tags) == EMOJI_TAGS_MAX
 
-
-# --- learning -----------------------------------------------------------------------------------------------------
 
 def _rows(instance):
     return {(e.token, e.url) for e in Emoji.query.filter_by(instance_id=instance.id)}
@@ -218,8 +216,6 @@ def test_remote_emoji_is_the_instances_overridden_by_the_objects_own(world):
 def test_remote_emoji_for_our_own_content_is_nothing(world):
     assert remote_emoji({'tag': [tag()]}, 1) == {}
 
-
-# --- rendering ----------------------------------------------------------------------------------------------------
 
 def test_emoji_img_escapes_its_values():
     assert emoji_img(':a:', 'https://x.example/?a=1&b="2"') == (
@@ -332,8 +328,6 @@ def test_name_emoji_only_escapes_a_local_or_instanceless_name(world):
     author.instance_id, author.title = None, ':blobcat:'
     assert name_emoji(author) == Markup(':blobcat:')
 
-
-# --- ingestion ----------------------------------------------------------------------------------------------------
 
 def _create(obj):
     return {'id': obj['id'] + '/create', 'type': 'Create', 'to': [PUBLIC], 'object': obj}

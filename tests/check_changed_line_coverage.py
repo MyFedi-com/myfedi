@@ -1,45 +1,31 @@
 """Fail a branch for every line it added that no test executed.
 
-tests/check_coverage_floors.py holds each module to a percentage, which lets a
-new untested line hide inside a module that is still above its floor. This gate
-looks at the lines themselves: every line the branch or the working tree added under app/ that
-coverage.py measured and did not execute is a failure.
+tests/check_coverage_floors.py holds each module to a percentage, which lets a new untested line hide inside a module
+that is still above its floor. This gate looks at the added lines themselves.
 
 Usage, after a run that wrote coverage.json:
 
     python tests/check_changed_line_coverage.py coverage.json <base-ref> [--branches] [paths...]
 
-With --branches it also fails every branch coverage.py measured out of an added
-line that no test took (`missing_branches`, written when the run used
---cov-branch or `branch = True`). A report with no branch data at all is an
-error under --branches, not a pass.
+With --branches it also fails every branch out of an added line that no test took (`missing_branches`, written when
+the run used --cov-branch or `branch = True`). A report with no branch data is then an error, not a pass.
 
-It compares the working tree with <base-ref> over the given paths (all of app/
-when none are given), so work not yet committed is judged too, and collects each added line, and reports the ones
-coverage.json lists in `missing_lines` for that file. A line that is not
-executable (a comment, a blank line, a docstring, an excluded line) is in
-neither `executed_lines` nor `missing_lines` and is ignored. The report may key
-a file as `app/...` or as `/app/app/...`; both are matched to the repository
-path.
+It compares the working tree with <base-ref> over the given paths (all of app/ when none are given), so work not yet
+committed is judged too. An added line that is not executable (a comment, a blank line, a docstring, an excluded
+line) is ignored.
 
-This script FAILS CLOSED, like check_coverage_floors.py. Each of these is an
-error (exit 2), never "no uncovered lines, all clear":
+This script FAILS CLOSED, like check_coverage_floors.py. Each of these is an error (exit 2), never "all clear":
 
-  * a missing, unreadable or non-JSON report, or one that lists no files
-    (every added line would then look like a non-statement);
+  * a missing, unreadable or non-JSON report, or one that lists no files;
   * a git failure (a base ref that does not exist, git not installed);
   * a Python file git does not know yet, whose lines no diff shows (`git add` it);
   * a path argument that does not exist (git prints an empty diff for it);
-  * an added line in a .py file the report has no entry for, because that
-    file's lines cannot be judged either way.
+  * an added line in a .py file the report has no entry for.
 
-It also prints the report's path and modification time on every run, because
-coverage.json is gitignored and persists in the working tree: a pytest run that
-fails to start leaves the previous run's file behind. Chain this command to the
-test run with `&&`.
+It prints the report's path and modification time, because a pytest run that fails to start leaves the previous run's
+coverage.json behind. Chain this command to the test run with `&&`.
 
-Exit codes: 0 every added measured line was executed, 1 at least one was not,
-2 the check could not be performed.
+Exit codes: 0 every added measured line was executed, 1 at least one was not, 2 the check could not be performed.
 """
 
 import datetime
@@ -67,10 +53,10 @@ def untracked(paths):
 
 
 def run_git(base_ref, paths, to='..HEAD'):
-    """The text of `git diff --unified=0 <base_ref>..HEAD -- <paths>`, or with to='' of the working tree against base_ref.
+    """The text of `git diff --unified=0 <base_ref>..HEAD -- <paths>`, or with to='' of the working tree against
+    base_ref.
 
-    Raises GateError when git is missing or exits non-zero, because an empty
-    answer from a failed command would read as "nothing was added".
+    Raises GateError when git fails, because an empty answer would read as "nothing was added".
     """
     command = ['git', 'diff', '--unified=0', '--no-color', '--no-ext-diff', f'{base_ref}{to}', '--', *paths]
     try:

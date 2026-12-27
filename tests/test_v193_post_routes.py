@@ -1,6 +1,6 @@
-"""app/post/routes.py additions and gaps after v1.9.3: a teaser image's measured dimensions (set_dimensions), the
-continue-discussion page's adult-content and restricted-country gates, the comment-edit preview target, and the
-404 a vanished post or reply gives on the bookmark and notification toggles.
+"""app/post/routes.py: a teaser image's measured dimensions, the adult-content and restricted-country gates of the
+continue-discussion page, the target of the comment-edit preview, and the 404 of a vanished post or reply on the
+bookmark and notification toggles.
 """
 from unittest.mock import patch
 
@@ -19,20 +19,18 @@ pytestmark = pytest.mark.usefixtures('db_session')
 
 @pytest.fixture
 def s(app, db_session):
+    """A post in a public community, with nobody signed in."""
     world = seed_post_context(private=False, community_name='posts')
     g.pop('_login_user', None)
     return world
 
 
 def post_as(app, user, url, data=None):
+    """POST as `user`, with the CSRF token a form carries."""
     g.pop('_login_user', None)
     client = logged_in(app, user)
     return client.post(url, data={**(data or {}), 'csrf_token': csrf(app, client)})
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# /post_image/<fid>/set_dimensions
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_measured_dimensions_fill_a_file_that_has_none(app, s):
     file = make_file(source_url='https://example.com/pic.jpg')
@@ -89,10 +87,6 @@ def test_setting_dimensions_needs_a_login(app, s):
     assert db.session.get(File, file.id).width is None
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /post/<id>/comment/<id>: the post page's own gates
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_an_anonymous_reader_of_an_nsfl_discussion_is_sent_to_log_in(app, s, monkeypatch):
     monkeypatch.setitem(app.config, 'ANOOBIS', False)
     s.post.nsfl = True
@@ -114,10 +108,6 @@ def test_a_reader_in_a_restricted_country_may_not_open_an_nsfw_discussion(app, s
     assert logged_in(app, s.voter).get(f'/post/{s.post.id}/comment/{reply.id}').status_code == 403
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /post_preview
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_a_comment_edit_preview_targets_that_replys_edit_box(app, s):
     g.pop('_login_user', None)
     client = logged_in(app, s.voter)
@@ -129,10 +119,6 @@ def test_a_comment_edit_preview_targets_that_replys_edit_box(app, s):
     assert 'id = "comment_preview_7"' in page
     assert '<em>words</em>' in page
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Toggles on a post or reply that has gone
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_notifications_for_a_deleted_post_are_a_404(app, s):
     s.post.deleted = True
@@ -158,8 +144,9 @@ def test_notifications_for_a_deleted_reply_are_a_404(app, s):
     ('app.post.routes.remove_bookmark_reply', '/post/{post}/comment/{reply}/remove_bookmark'),
 ])
 def test_a_bookmark_on_something_that_vanishes_before_the_write_is_a_404(app, s, target, path):
-    """refuse_invisible_ids answers a missing id first; the shared layer's NoResultFound (the row gone between that
-    check and the write) is a 404 too, not a 500."""
+    """refuse_invisible_ids answers a missing id first. A row that goes between that check and the write raises
+    NoResultFound in the shared layer, and must be a 404 too.
+    """
     reply = make_post_reply(s.post, s.author)
     with patch(target, side_effect=NoResultFound) as shared:
         response = post_as(app, s.voter, path.format(post=s.post.id, reply=reply.id))

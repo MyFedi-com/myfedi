@@ -1,9 +1,9 @@
-"""I1 + I2 (Loops spike 2026-10-30, spec 2026-10-30 §3.1): a video Note's `preview` becomes the post's thumbnail, with
-the video attachment's alt text.
+"""A video Note's `preview` becomes the post's thumbnail, with the video attachment's alt text.
 
-Loops sends each video as a `Note` whose `attachment` is a `video/mp4` `Document` (alt text in its `name`) and whose
-`preview` is the thumbnail it made: `{type: Image, name, width, height, url: {href, mediaType}}`. PieFed kept the mp4
-as the post's url and dropped the rest, so the player had no poster and card views no picture."""
+Loops sends each video as a `Note` with a `video/mp4` `Document` in `attachment` (its alt text in `name`) and its own
+thumbnail in `preview`: `{type: Image, name, width, height, url: {href, mediaType}}`. Without it the player has no
+poster and card views no picture.
+"""
 import pytest
 from flask import current_app, g
 
@@ -24,6 +24,7 @@ PREVIEW = {'type': 'Image', 'name': 'a test clip', 'width': 720, 'height': 1280,
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch, http_mock):
+    """A Loops author in a local community, with the video's address answering as a video."""
     from types import SimpleNamespace
 
     from tests.factories import make_community, make_community_member, make_user
@@ -43,6 +44,7 @@ def env(app, api_baseline, monkeypatch, http_mock):
 
 
 def video_note(counter=[0], **fields):
+    """A Note as Loops sends it, with `fields` changed; a field given as `...` is left out."""
     counter[0] += 1
     note = {'id': f'https://loops.example/ap/users/1/video/{counter[0]}', 'type': 'Note',
             'attributedTo': AUTHOR, 'to': [PUBLIC], 'cc': [AUTHOR + '/followers'],

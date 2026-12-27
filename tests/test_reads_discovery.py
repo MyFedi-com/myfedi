@@ -1,5 +1,6 @@
-"""Finding hashtags and servers to follow (spec 2026-12-12-tag-and-server-discovery-design.md): Following's hashtag
-posts (TD1, app.reads.timeline) and app.reads.discovery's servers, trending and followed hashtags (TD2, TD3)."""
+"""Finding hashtags and servers to follow: followed hashtags in the Following timeline (app.reads.timeline), and the
+servers, trending hashtags and followed hashtags of app.reads.discovery.
+"""
 from datetime import timedelta
 
 import pytest
@@ -26,6 +27,7 @@ def tag(name, display_as=None, banned=False):
 
 
 def carrying(post, *tags):
+    """`post`, with `tags` on it."""
     post.tags.extend(tags)
     db.session.commit()
     return post
@@ -48,6 +50,9 @@ def tagged(world):
 
 
 class TestFollowingHashtags:
+    """Following with the setting on: notes with a followed hashtag join those of followed people, by the same rules on
+    who may see what.
+    """
     def test_a_followed_hashtags_note_joins_following_and_names_it(self, tagged):
         theirs = tagged['note'](tagged['friend'], 5)
         result = timeline.following(tagged['viewer'])
@@ -138,6 +143,7 @@ class TestFollowingHashtags:
 
 
 class TestFollowedTags:
+    """The hashtags that a person follows."""
     def test_most_recently_followed_first_banned_left_out_and_a_limit(self, world):
         viewer = world['viewer']
         old, new, gone = tag('old'), tag('new'), tag('gone', banned=True)
@@ -155,6 +161,9 @@ class TestFollowedTags:
 
 
 class TestTrendingTags:
+    """Hashtags by the number of people who used them lately, less those the viewer follows. The side card caches the
+    ids, so it checks them again.
+    """
     @pytest.fixture
     def trending(self, world):
         knit, art, cats = tag('knit'), tag('art'), tag('cats')
@@ -192,10 +201,12 @@ class TestTrendingTags:
 
 
 class TestServers:
+    """Servers to look at: those of the people the viewer follows, then this week's most active ones."""
     @pytest.fixture
     def servers(self, world):
-        """Peers: two people the viewer follows on far.example, one on remote.example (friend), and the week's
-        notes: near.example's two authors, remote.example's stranger."""
+        """Two people that the viewer follows on far.example and one on remote.example; and this week's notes, by two
+        authors on near.example and one on remote.example.
+        """
         far, near = make_instance('far.example'), make_instance('near.example')
         for name in ('a', 'b'):
             make_follow(world['viewer'], make_user(far, name))

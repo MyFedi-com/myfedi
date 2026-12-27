@@ -1,35 +1,10 @@
 """`CreateEventForm.validate`: what an event submission is refused for.
 
-Fourteen statements of the last gate between an event form and a database write had
-no test. It decides four things, and each has both arms here:
+* A start or end in the past, or in the wrong order. They are compared in UTC, after being read in the event's timezone.
+* An online event without a link, or a physical one without an address, a city and a country.
+* A banner over 10 MB, the cap for an uploaded post image too, or any banner in a local community that takes no images.
 
-* whether the start and end are in the past, and in the right order -- compared in
-  **UTC**, after being read in the submitter's own timezone, which is the part a
-  naive comparison gets wrong twice a year;
-* whether an ONLINE event carries a link, or a PHYSICAL one an address, a city and a
-  country;
-* whether an uploaded banner is under 10 MB;
-* whether images may be posted to a local community at all -- D1001's third site.
-
-**The size cap was general here and GIF-only on image posts** -- R207, since fixed:
-both forms now share one check capping every image upload at 10 MB, and
-`MAX_CONTENT_LENGTH` refuses an oversized body before any form sees it.
-
-**`if self.communities:` is a truthiness test on the FIELD OBJECT**, which is always
-truthy -- a guard that cannot discriminate (fact 75 CAUSE 9). It appears in both
-copies of the block. It is harmless: `communities` carries `DataRequired()` and
-`super().validate()` has already run, so `.data` is a valid choice by the time the
-line is reached, and `db.session.get` cannot answer None. Pinned as behaviour rather
-than repaired, because changing it to `self.communities.data` changes nothing and
-removing it changes nothing either.
-
-HARNESS. Bound as formdata inside a request context rather than driven through a
-route, for the reason tests/test_forms_validation.py gives: the route drags in
-everything other files already cover and what is under test is the refusal. The
-`submitted` helper is this file's own copy of the one in
-tests/test_form_validate_guards_super.py, kept local because it sets the three choice
-lists a route would set and two files needing the same three lines is not duplication
-worth sharing.
+The form is bound inside a request context rather than sent to a route, because only the refusal is under test.
 """
 import io
 from contextlib import contextmanager
@@ -48,8 +23,9 @@ TZ = 'Europe/London'
 
 @pytest.fixture
 def post_env(db_session, site):
-    """A community and a Language, the two rows any CreatePostForm submission must
-    name before its own validators can run."""
+    """A community and a Language, the two rows any CreatePostForm submission must name before its own validators can
+    run.
+    """
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'formowner', local=True)
     community = make_community('eventguard')
@@ -60,6 +36,7 @@ def post_env(db_session, site):
 
 
 def _event_data(post_env, **overrides):
+    """The fields of a valid physical event tomorrow, with `overrides`; None leaves a field out."""
     community, language = post_env
     start = utcnow() + timedelta(days=1)
     end = start + timedelta(hours=2)
@@ -79,9 +56,8 @@ def _event_data(post_env, **overrides):
 def submitted(app, post_env, form_cls=CreateEventForm, **overrides):
     """Bind an event submission and yield the form, with the context still open.
 
-    `validate` reads `request.files`, so the context cannot close before the caller
-    calls it. `g.site` is set by hand because `before_request` does not run for a
-    bare test_request_context and `CreatePostForm.validate_nsfw` reads it.
+    `validate` reads `request.files`, so the context cannot close before the caller calls it. `g.site` is set by hand
+    because a bare test_request_context runs no `before_request`, and `CreatePostForm.validate_nsfw` reads it.
     """
     community, language = post_env
     files = overrides.pop('files', None)
@@ -98,38 +74,26 @@ def submitted(app, post_env, form_cls=CreateEventForm, **overrides):
 
 
 def _errors(form):
-    """Every message the form produced, flattened -- a refusal that explains nothing
-    leaves the submitter with a form that will not submit and will not say why."""
+    """Every message the form produced, to show when a form is refused that should not be."""
     return [message for field in form for message in (field.errors or [])]
 
 
-# --------------------------------------------------------------------------
-# A valid submission
-# --------------------------------------------------------------------------
-
-
 def test_a_complete_physical_event_validates(app, post_env):
-    """The control every refusal below is measured against. Without it, a validator
-    that refused everything would pass the whole file."""
+    """The control for every refusal below: a validator that refused everything would otherwise pass the whole file."""
     with submitted(app, post_env) as form:
         assert form.validate() is True, _errors(form)
 
 
 def test_a_complete_online_event_validates(app, post_env):
-    """The other arm of the online/physical split, with no address at all -- which
-    the physical arm would refuse."""
+    """It has no address at all, which a physical event would be refused for."""
     with submitted(app, post_env, online='y',
                    online_link='https://meet.example/room',
                    irl_address=None, irl_city=None, irl_country=None) as form:
         assert form.validate() is True, _errors(form)
 
 
-# --------------------------------------------------------------------------
-# The times
-# --------------------------------------------------------------------------
-
-
 class TestTheTimes:
+    """The start and end: not in the past, in order, and read in the event's timezone."""
     def test_a_start_in_the_past_is_refused(self, app, post_env):
         past = utcnow() - timedelta(days=2)
         end = utcnow() + timedelta(days=1)
@@ -144,9 +108,7 @@ class TestTheTimes:
         assert 'This time is in the past.' in messages
 
     def test_an_end_in_the_past_is_refused(self, app, post_env):
-        """Both timestamps are checked, and against `utcnow()` rather than each
-        other -- an event that ended yesterday is refused even if its start is
-        earlier still."""
+        """The end is checked against the clock too, not only against the start."""
         start = utcnow() - timedelta(days=3)
         end = utcnow() - timedelta(days=2)
 
@@ -160,19 +122,9 @@ class TestTheTimes:
         assert 'This time is in the past.' in messages
 
     def test_the_end_check_can_never_be_the_only_reason(self, app, post_env):
-        """AN EQUIVALENT MUTANT, proved rather than left as a survivor.
-
-        Removing the refusal from the `utc_end < utcnow()` branch alone changes no
-        answer, and no input can make it: if the end is in the past then either
-
-        * the start is at or before it, so the start is in the past too and that
-          branch refuses; or
-        * the start is after it, so the ordering branch refuses.
-
-        Both shapes are submitted here and both are refused, with the end's own
-        message present either way -- the message is on a different line from the
-        refusal and is what tells the submitter WHICH field is wrong, so it is worth
-        keeping even though the refusal beside it is redundant.
+        """The end's own check decides nothing by itself: if the end is past, either the start is past too, or it is
+        after the end and the ordering refuses. The message is what matters, because it tells the submitter which field
+        is wrong, so both shapes must carry it.
         """
         earlier_start = utcnow() - timedelta(days=3)
         past_end = utcnow() - timedelta(days=2)
@@ -201,7 +153,7 @@ class TestTheTimes:
         assert 'Start must be less than end.' in out_of_order_start
 
     def test_an_end_before_the_start_is_refused(self, app, post_env):
-        """Both in the future, so only the ordering can refuse this one."""
+        """Both are in the future, so only the ordering can refuse this one."""
         start = utcnow() + timedelta(days=3)
         end = utcnow() + timedelta(days=2)
 
@@ -215,19 +167,12 @@ class TestTheTimes:
         assert 'Start must be less than end.' in messages
 
     def test_the_times_are_read_in_the_submitters_timezone(self, app, post_env):
-        """The reason `ZoneInfo(self.event_timezone.data)` is there at all.
-
-        A wall-clock time an hour into the future in a zone twelve hours AHEAD of UTC
-        is in the past in UTC; the same string in a zone twelve hours BEHIND is well
-        in the future. Only the conversion can tell them apart, and a naive
-        comparison against `utcnow()` would treat both the same.
+        """One wall-clock string, an hour ahead of UTC now, is submitted in two zones. Fourteen hours ahead of UTC it
+        names a time in the past; ten hours behind, one in the future. A comparison without the conversion would accept
+        both.
         """
         from zoneinfo import ZoneInfo
 
-        # ONE wall-clock string, an hour ahead of UTC now, submitted twice. Read in a
-        # zone fourteen hours AHEAD of UTC it names an instant thirteen hours in the
-        # PAST; read in a zone ten hours BEHIND it is eleven hours in the future. A
-        # naive comparison against utcnow() would accept both.
         wall_clock = (utcnow() + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M')
         later = (utcnow() + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
 
@@ -246,8 +191,7 @@ class TestTheTimes:
         assert 'This time is in the past.' in ahead_messages
         assert valid_behind is True
 
-        # The discrimination the conversion buys, stated directly: the same naive
-        # reading is in the future, and only one of the two zones puts it in the past.
+        # The same reading, converted by hand: only one of the two zones puts it in the past.
         from datetime import datetime
         naive = datetime.strptime(wall_clock, '%Y-%m-%dT%H:%M')
         assert naive > utcnow()
@@ -257,12 +201,8 @@ class TestTheTimes:
             ZoneInfo('UTC')) > utcnow(naive=False)
 
 
-# --------------------------------------------------------------------------
-# Online versus physical
-# --------------------------------------------------------------------------
-
-
 class TestWhereTheEventIs:
+    """An online event needs a link and nothing else; a physical one an address, a city and a country."""
     def test_an_online_event_needs_a_link(self, app, post_env):
         with submitted(app, post_env, online='y', online_link=None) as form:
             valid = form.validate()
@@ -272,8 +212,6 @@ class TestWhereTheEventIs:
         assert any('Online link is required' in str(m) for m in messages)
 
     def test_a_link_of_only_spaces_is_not_a_link(self, app, post_env):
-        """`not self.online_link.data.strip()` -- the second operand, which a
-        non-empty string of whitespace is the only way to reach."""
         with submitted(app, post_env, online='y', online_link='   ') as form:
             valid = form.validate()
             messages = form.online_link.errors
@@ -297,15 +235,12 @@ class TestWhereTheEventIs:
 
     @pytest.mark.parametrize('field', ['irl_address', 'irl_city', 'irl_country'])
     def test_whitespace_is_not_an_address(self, app, post_env, field):
-        """The `.strip()` operand for each of the three."""
         with submitted(app, post_env, **{field: '   '}) as form:
             valid = form.validate()
 
         assert valid is False
 
     def test_an_online_event_needs_no_address(self, app, post_env):
-        """The branch, not just its arms: an online event must not be asked for the
-        three physical fields."""
         with submitted(app, post_env, online='y',
                        online_link='https://meet.example/room',
                        irl_address=None, irl_city=None, irl_country=None) as form:
@@ -316,16 +251,13 @@ class TestWhereTheEventIs:
             assert form.validate() is True, _errors(form)
 
 
-# --------------------------------------------------------------------------
-# The banner
-# --------------------------------------------------------------------------
-
-
 def _image(size, name='banner.png'):
+    """An upload of `size` bytes for the banner field; the form reads the size only."""
     return {'image_file': (io.BytesIO(b'x' * size), name)}
 
 
 class TestTheBanner:
+    """The banner's size cap, and the setting that keeps images out of local communities."""
     def test_a_banner_over_ten_megabytes_is_refused(self, app, post_env):
         with submitted(app, post_env,
                        files=_image(10 * 1024 * 1024 + 1)) as form:
@@ -336,8 +268,6 @@ class TestTheBanner:
         assert 'This image filesize is too large.' in messages
 
     def test_a_banner_at_exactly_ten_megabytes_is_accepted(self, app, post_env):
-        """`>`, not `>=`. The boundary is worth a row because the constant is
-        written as `10 * 1024 * 1024` and read as a limit."""
         with submitted(app, post_env, files=_image(10 * 1024 * 1024)) as form:
             assert form.validate() is True, _errors(form)
 
@@ -346,9 +276,9 @@ class TestTheBanner:
             assert form.validate() is True, _errors(form)
 
     def test_the_file_is_rewound_for_whoever_reads_it_next(self, app, post_env):
-        """`uploaded_file.seek(0)` after the size check. `len(uploaded_file.read())`
-        leaves the stream at EOF, and the route saves the same handle afterwards --
-        without the rewind an accepted banner would be written as zero bytes."""
+        """Measuring the size leaves the stream at its end, and the route saves the same handle afterwards. Without the
+        rewind an accepted banner would be written as zero bytes.
+        """
         from flask import request
 
         with submitted(app, post_env, files=_image(64)) as form:
@@ -356,15 +286,13 @@ class TestTheBanner:
             assert request.files['image_file'].read() == b'x' * 64
 
     def test_a_submission_with_no_banner_is_accepted(self, app, post_env):
-        """`if 'image_file' in request.files:` -- the banner is Optional, so the
-        whole block is skipped and the local-image gate below it with it."""
+        """The banner is optional."""
         with submitted(app, post_env) as form:
             assert form.validate() is True, _errors(form)
 
     def test_a_banner_cannot_be_posted_to_a_local_community_when_disallowed(
             self, app, post_env):
-        """D1001's third site. `allow_local_image_posts` off must refuse AND say so;
-        the defect it is named for appended the message and returned True."""
+        """It must refuse as well as say so."""
         community, _ = post_env
         assert community.is_local() is True
         site = db.session.get(Site, 1)
@@ -390,10 +318,7 @@ class TestTheBanner:
             assert form.validate() is True, _errors(form)
 
     def test_the_gate_does_not_fire_for_a_remote_community(self, app, post_env):
-        """The other operand. `community.is_local()` is
-        `self.ap_id is None or self.ap_profile_id.startswith(SERVER_URL)`, so the
-        row needs an `ap_id` as well as a remote profile url -- a community built
-        with only a remote host is still local."""
+        """The community needs an `ap_id` as well as a remote profile url: without one it counts as local."""
         community, language = post_env
         community.ap_id = 'elsewhere@remote.example'
         community.ap_profile_id = 'https://remote.example/c/elsewhere'
@@ -407,10 +332,7 @@ class TestTheBanner:
 
     def test_a_banner_too_large_is_refused_before_the_local_gate(self, app,
                                                                 post_env):
-        """Order, which is behaviour: the size check returns False first, so an
-        oversized banner to a local community with the setting off is reported as
-        oversized rather than as disallowed. A reader of the two messages would
-        otherwise not know which came first."""
+        """The order is part of the behaviour: the size is checked first, so the submitter reads one reason, not two."""
         site = db.session.get(Site, 1)
         site.allow_local_image_posts = False
         db.session.commit()
@@ -426,18 +348,9 @@ class TestTheBanner:
         assert gate_messages == []
 
 
-# --------------------------------------------------------------------------
-# The two divergences: the size cap (fixed) and the communities guard
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('name', ['big.png', 'big.gif'])
 def test_the_image_form_limits_every_image(app, post_env, name):
-    """R207, fixed. The identical ten-megabyte block was general on the event form
-    and `.gif`-only on the image form, so a 500 MB PNG passed the image form while a
-    12 MB banner was refused. Both forms now share one check capping every image at
-    10 MB (owner ruling 2026-09-30).
-    """
+    """The image form shares the event form's cap, and it holds for every image type, not only for a GIF."""
     with submitted(app, post_env, form_cls=CreateImageForm,
                    files=_image(10 * 1024 * 1024 + 1, name=name)) as form:
         valid = form.validate()
@@ -448,20 +361,13 @@ def test_the_image_form_limits_every_image(app, post_env, name):
 
 
 def test_the_communities_guard_cannot_discriminate(app, post_env):
-    """RECORDED, NOT REPAIRED. `if self.communities:` tests the FIELD OBJECT, which
-    is always truthy -- fact 75 CAUSE 9, a guard that cannot discriminate. It appears
-    in both copies of the block.
-
-    Harmless, and this row is the proof rather than an assertion about the route:
-    `communities` carries `DataRequired()` and `super().validate()` has already
-    returned, so by the time the line is reached `.data` is one of the choices the
-    route set and `db.session.get` cannot answer None. Writing
-    `if self.communities.data:` would change nothing, and so would deleting the line.
+    """`if self.communities:` in the form tests the field object, which is always truthy, so it guards nothing. That is
+    harmless: `communities` is required and has been validated by then, so the community exists.
     """
     community, language = post_env
 
     with submitted(app, post_env) as form:
         assert bool(form.communities) is True
         assert bool(form.communities.data) is True
-        # An unbound field object is truthy too, which is the whole point.
+        # An unbound field object is truthy too.
         assert bool(CreateEventForm.communities) is True

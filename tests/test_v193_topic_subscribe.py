@@ -17,6 +17,7 @@ TOO_BIG = 2 ** 31
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A topic, a member and a client, with the alpha API on."""
     g.admin_ids = [api_baseline.user1.id]
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')

@@ -33,6 +33,9 @@ def pds_router():
 
 @pytest.fixture
 def hosted_world(app, community_add_post_poster, pds_router, monkeypatch):
+    """A poster on a domain whose hosted Bluesky accounts are turned on, with the fake PDS behind them, small account
+    limits and budgets too large to run out.
+    """
     client, token, community, author, english = community_add_post_poster
     home = storefront.domain_by_id(author.site_domain_id).domain
     for name, value in (('ATPROTO_PDS_URL', PDS), ('ATPROTO_PDS_ADMIN_PASSWORD', ADMIN_PASSWORD),
@@ -55,6 +58,7 @@ def hosted_world(app, community_add_post_poster, pds_router, monkeypatch):
 
 
 def a_member(name: str):
+    """A local user without a connection."""
     user = make_user(instance(), name, local=True)
     db.session.commit()
     return user
@@ -77,6 +81,7 @@ def a_hosted(world, user, state=hosted.ACTIVE, **columns) -> SocialConnection:
 
 
 def a_microblog(world, user=None, **columns):
+    """A post in the microblogs community, by the world's author unless `user` is given."""
     post = make_post(world.microblogs, user or world.author, f'https://{world.home}/post/m{next(_numbers)}',
                      title='')
     post.body = f'note {post.id}'
@@ -87,6 +92,7 @@ def a_microblog(world, user=None, **columns):
 
 
 def follow(user, count: int):
+    """Give `user` `count` accepted followers."""
     for number in range(count):
         follower = a_member(f'fan{user.id}x{number}')
         db.session.add(UserFollower(local_user_id=user.id, remote_user_id=follower.id, is_accepted=True,

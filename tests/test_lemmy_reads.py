@@ -1,5 +1,6 @@
-"""A community, a person and search in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2): each
-answers Lemmy 0.19.11's model from alpha's handler, under Lemmy's names."""
+"""Reading a community, a person and search results in Lemmy's API for the Jerboa app, each answered in Lemmy 0.19.11's
+model by the alpha API's handler.
+"""
 import uuid
 
 import pytest
@@ -11,10 +12,11 @@ from tests.factories import make_community, make_community_member, make_post, ma
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in member of a community, and its moderator with a post and a comment to find."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, author = make_user(None, 'lemmyreader', local=True), make_user(None, 'lemmywriter', local=True)
-    author.profile_community_posts = author.profile_comments = True   # shows everything on its profile (spec 2026-11-26-profile-privacy)
+    author.profile_community_posts = author.profile_comments = True  # or the reader would not see them
     community = make_community('lemmyreads')
     community.title = 'Lemmy reads'
     make_community_member(author, community, is_moderator=True)
@@ -29,6 +31,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _get(world, path, model, **args):
+    """Read something that must be served, check the answer against Lemmy's `model`, and return its JSON."""
     response = world['client'].get(path, query_string=args, headers=world['headers'])
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_json()

@@ -1,6 +1,6 @@
-"""Migration e5c1d8a2b7f9 (ruling R-XPOSTCLEAN): followers-only posts are taken out of every cross-post list.
-
-The function is imported from the revision itself and run against seeded rows, so this tests what ships."""
+"""Migration e5c1d8a2b7f9: followers-only posts are taken out of every cross-post list. The function is imported from
+the revision itself and run on seeded rows, so this tests what ships.
+"""
 import importlib.util
 import pathlib
 
@@ -32,8 +32,9 @@ def _run():
 
 @pytest.fixture
 def posts(db_session):
-    """a, b (public), u (unlisted) and f (followers-only) all share one link and were all cross-referenced, as
-    calculate_cross_posts used to do. Reply counts 1, 2, 4, 8; x is an unrelated public pair, untouched."""
+    """a and b (public), u (unlisted) and f (followers-only) share one link and all name each other, with reply counts
+    1, 2, 4 and 8. x and y are an unrelated public pair.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     author = make_user(local, 'founder', local=True)
     community = make_community('general')
@@ -49,7 +50,7 @@ def posts(db_session):
         rows[name].cross_posts = [rows[o].id for o in group if o != name]
         rows[name].reply_count_cross_posted = 15
     rows['x'].cross_posts, rows['y'].cross_posts = [rows['y'].id], [rows['x'].id]
-    rows['x'].reply_count_cross_posted = rows['y'].reply_count_cross_posted = 999   # stale on purpose: untouched
+    rows['x'].reply_count_cross_posted = rows['y'].reply_count_cross_posted = 999   # wrong on purpose
     db.session.commit()
     return {name: post.id for name, post in rows.items()}
 
@@ -88,7 +89,7 @@ def test_a_list_left_empty_counts_only_the_posts_own_replies(posts):
 
 
 def test_a_null_reply_count_counts_as_zero(posts):
-    """new_reply's sum() skips NULLs; the recount must not turn the whole total NULL."""
+    """SQL's sum() skips a NULL, but adding one would turn the whole total NULL."""
     a = _get(posts, 'a')
     a.reply_count = None
     db.session.commit()

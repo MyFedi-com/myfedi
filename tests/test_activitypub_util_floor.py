@@ -1,8 +1,5 @@
-"""app/activitypub/util.py: the arms the per-topic suites never reached (coverage-floor work).
-
-Every test is about what happens to input a remote peer controls: a peer that
-cannot be fetched at all, a Note whose content is not text, an episode whose
-post vanished between ingest and the queued fetch.
+"""app/activitypub/util.py on input a remote peer controls: a peer that cannot be fetched at all, a Note whose content
+is not text, an episode whose post vanished between ingest and the queued fetch. Also what a local post's Page carries.
 """
 import httpx
 import pytest
@@ -108,7 +105,7 @@ def test_an_episode_link_without_text_leaves_the_title_to_the_next(app, db_sessi
 
 
 def test_links_without_a_usable_host_are_no_episodes(app, db_session):
-    """`host_of` answers '' for them, which must not match an account whose own address has no host either (D32)."""
+    """`host_of` answers '' for them, which must not match an account whose own address has no host either."""
     author, community = _podcast_and_twin('/@mypodcast')
 
     note = _linking(('https://[broken/@mypodcast/episodes/one', 'Broken'), ('/@mypodcast/episodes/one', 'Relative'))
@@ -148,7 +145,7 @@ def test_an_episode_for_a_post_that_no_longer_exists_changes_nothing(app, db_ses
 
 
 def test_an_episode_for_a_deleted_post_does_not_resurrect_its_link(app, db_session, http_mock):
-    """A post deleted between ingest and the queued fetch must not be rewritten to the audio link."""
+    """The post may be deleted between ingest and the queued fetch."""
     http_mock.get(EPISODE).respond(404)
     post = _ingest(ANNOUNCEMENT)
     original_url = post.url
@@ -182,9 +179,8 @@ def test_a_failure_while_storing_the_audio_rolls_back_and_propagates(app, db_ses
     assert post.url == original_url
 
 
-# ---- arcs ---------------------------------------------------------------------------------------
-
 def _local_post_with_image(post_type):
+    """A local post of `post_type` that has a picture, whatever its type."""
     from app.models import File
     from tests.factories import make_community, make_post, make_user
     from tests.test_ap_content_objects import seed_local_post

@@ -13,7 +13,7 @@ def community_show_env(app, db_session):
     public_instance()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     author = make_user(local, 'author', local=True)
     community = make_community('general')
     db.session.add(Language(code='und', name='Undetermined'))

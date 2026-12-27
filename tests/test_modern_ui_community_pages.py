@@ -23,6 +23,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world` with people in every role (owner, moderator, banned, admin), and one of everything a community's
+    moderation pages list.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     monkeypatch.setitem(app.config, 'RSS_FEEDS', True)
     world = build_world()
@@ -105,22 +108,26 @@ PAGES = {
 
 
 def body(soup):
+    """The page's own content, whichever UI drew it."""
     return soup.find('main', class_='main_pane') or soup.find('main', id='m-main') or soup.find(id='outer_container')
 
 
 def posting(soup):
+    """The paths the page posts to, by a form or by htmx."""
     main = body(soup)
     found = {urlsplit(f.get('action') or '').path for f in main.find_all('form') if (f.get('method') or '').lower() == 'post'}
     found |= {urlsplit(a.get('data-url') or a['hx-post']).path for a in main.select('a[data-url], a[hx-post]')}
-    return found - {'/post_preview'}   # the modern editor asks /post/preview instead
+    return found - {'/post_preview'}
 
 
 def named(soup):
+    """The names of the page's fields, without those only one UI needs."""
     return {c['name'] for c in body(soup).find_all(['input', 'select', 'textarea'])
             if c.get('name') and c.get('type') != 'submit'} - {'csrf_token', 'back', 'select_all', 'theme', 'local_remote'}   # a theme is the Appearance page's; the last does nothing
 
 
 def going(soup):
+    """Where the page's own links go, without menus, breadcrumbs and links that act through htmx."""
     main = body(soup)
     menus = main.find_all('aside') + main.find_all(class_='breadcrumb') + main.find_all(class_='post_reply')
     return {a['href'] for a in main.find_all('a', href=True)
@@ -128,6 +135,7 @@ def going(soup):
 
 
 def address(world, name):
+    """(user or None, address) of a page in PAGES."""
     who, path = PAGES[name]
     return world.get(who), path.format(**world)
 
@@ -168,6 +176,7 @@ def test_a_moderator_who_is_not_an_owner_has_no_settings_tab(app, world):
 
 
 def press(app, user, url, **data):
+    """Post as `user` with a valid token, coming from the page /here."""
     forget_login()
     client = app.test_client()
     login(client, user)
@@ -222,8 +231,6 @@ def test_a_community_found_elsewhere_is_joined_from_there(app, world, monkeypatc
     soup = fetch(app, '/community/add_remote', world['member'])[1]
     assert soup.find(id='found_community').form['action'].endswith(f'/{way}')
 
-
-# --- posts ---
 
 @pytest.mark.parametrize('modern', [True, False])
 def test_a_link_shared_before_is_said_to_be(app, world, monkeypatch, modern):

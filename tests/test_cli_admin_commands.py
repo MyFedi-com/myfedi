@@ -1,6 +1,7 @@
-"""The small admin and developer commands of app/cli.py that no job script runs: translations, key generation,
-lifting a federation pause, archiving, space usage, vote-manipulation and alt-account reports, the community
-notification migration and the cross-host actor audit."""
+"""The small admin and developer commands of app/cli.py that no job script runs: translations, key generation, lifting
+a federation pause, archiving, space usage, vote-manipulation and alt-account reports, the community notification
+migration and the cross-host actor audit.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -14,6 +15,9 @@ from tests.factories import make_community, make_community_member, make_instance
 
 @pytest.fixture
 def commands(app, db_session):
+    """`invoke` runs a command, fails the test if it raises, and returns its output; `runner` is for commands that
+    should fail.
+    """
     cli.register(app)
     runner = app.test_cli_runner()
 
@@ -111,7 +115,7 @@ def test_detect_vote_manipulation_reports_two_accounts_voting_alike(commands, mo
     other, quiet, away = (make_user(instance, name, local=True) for name in ('other', 'quiet', 'away'))
     for user in (*alike, other, quiet):
         user.last_seen = utcnow()
-    away.last_seen = utcnow() - timedelta(days=8)   # not seen this week: not checked
+    away.last_seen = utcnow() - timedelta(days=8)  # more than a week ago, so not checked
     db.session.commit()
     votes = {alike[0].id: range(20), alike[1].id: range(20), other.id: range(100, 120), quiet.id: range(5),
              away.id: range(20)}
@@ -123,7 +127,7 @@ def test_detect_vote_manipulation_reports_two_accounts_voting_alike(commands, mo
     output = commands.invoke('detect_vote_manipulation')
 
     pairs = [line.split(' votes the same as ') for line in output.splitlines() if 'votes the same as' in line]
-    assert [sorted(pair) for pair in pairs] == [sorted(user.link() for user in alike)]   # users come in no set order
+    assert [sorted(pair) for pair in pairs] == [sorted(user.link() for user in alike)]  # users come in no set order
 
 
 def test_find_alt_accounts_lists_same_name_accounts_elsewhere(commands, tmp_path):

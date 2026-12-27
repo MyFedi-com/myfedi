@@ -1,9 +1,9 @@
-"""Step 3, Task 5: probe_media validates an upload in the sandbox, thumbnails it, moves it to S3 when S3 is on, and
-then publishes its post, or fails it and tells the author (spec §5.2, A13.4, A13.5, A13.7, A13.8, A13.9).
+"""probe_media validates an upload in the sandbox, makes its thumbnail, moves it to S3 when S3 is on and publishes its
+post, or fails it and tells the author. The sweep (requeue_stuck_media) queues an upload whose probe was lost again.
 
-The tests run the real ffprobe and ffmpeg on the tiny fixtures in tests/fixtures/media. Each runs from a private
-static tree, so the files it provokes are its own; it still removes them. Federation and the subscriber notifications
-are recorded, not run: what is asserted is that they are asked for, once, and only for a ready post.
+The tests run the real ffprobe and ffmpeg on the small files in tests/fixtures/media, each from a private static tree.
+Federation and the subscriber notifications are recorded, not run: they must be asked for once, and only for a ready
+post.
 """
 import io
 import math
@@ -40,15 +40,13 @@ FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')
 
 
 def probe(*streams, duration='12.5'):
+    """ffprobe's answer for a file with these streams."""
     return {'streams': list(streams), 'format': {'duration': duration}}
 
 
 V = {'codec_type': 'video', 'codec_name': 'h264', 'width': 1280, 'height': 720, 'avg_frame_rate': '30000/1001'}
 A = {'codec_type': 'audio', 'codec_name': 'aac'}
 COVER = {'codec_type': 'video', 'codec_name': 'mjpeg', 'disposition': {'attached_pic': 1}}
-
-
-# ---------------------------------------------------------------- validate_probe: no database, no ffmpeg
 
 
 def test_video_metadata():
@@ -149,10 +147,8 @@ def test_cover_art_alone_is_not_audio():
         validate_probe(probe(COVER), 'audio')
 
 
-# ---------------------------------------------------------------- probe_media against the database
-
-
 def stored_post(env, fixture='video_h264.mp4', kind='video', title='Processing', **columns):
+    """A media post as an upload leaves it: the file stored, the probe not yet run."""
     community = env.chan if kind == 'video' else env.cast
     post = make_post(community, env.mod, ap_id=f'https://test.piefed.local/post/{title}', title=title)
     post.type = POST_TYPE_VIDEO if kind == 'video' else POST_TYPE_LINK
@@ -174,6 +170,7 @@ def run(post):
 
 
 def files_on_disk():
+    """Every file in the test's private static tree."""
     return sorted(os.path.join(d, f) for d, _, files in os.walk('app/static') for f in files)
 
 
@@ -238,7 +235,7 @@ def test_a_refused_codec_fails_the_post_and_tells_the_author(media_probe_env):
     media = media_of(post)
     assert media['status'] == 'failed' and 'mpeg4' in media['error'] and 'codec' in media['error']
     assert_nothing_published(media_probe_env, post)
-    assert not os.path.exists(local) and files_on_disk() == []   # ruling: a failed upload's file is removed
+    assert not os.path.exists(local) and files_on_disk() == []
     notification = Notification.query.one()
     assert notification.user_id == media_probe_env.mod.id and notification.author_id == media_probe_env.mod.id
     assert (notification.notif_type, notification.subtype) == (NOTIF_DEFAULT, 'media_failed')
@@ -282,7 +279,7 @@ def test_a_thumbnail_that_cannot_be_written_fails_the_post_and_leaves_nothing(me
     post = run(post)
 
     assert media_of(post)['status'] == 'failed'
-    assert media_of(post)['error'] == 'the thumbnail could not be made'   # no local path reaches the author
+    assert media_of(post)['error'] == 'the thumbnail could not be made'   # names no local path
     assert_nothing_published(media_probe_env, post)
     assert post.image_id is None and File.query.count() == 0
     assert not os.path.exists(media_file) and files_on_disk() == []
@@ -348,14 +345,15 @@ def test_a_media_upload_refused_by_s3_removes_the_local_file_and_the_thumbnail_l
 
     assert media_of(post)['status'] == 'failed' and media_of(post)['error'] == 'the file could not be stored'
     assert_nothing_published(media_probe_env, post)
-    assert not os.path.exists(local) and files_on_disk() == []   # ruling: a failed upload's file is removed
+    assert not os.path.exists(local) and files_on_disk() == []
     assert media_probe_s3.list_objects_v2(Bucket='pyfedi-test').get('KeyCount') == 0
     assert File.query.count() == 0
 
 
 def test_the_post_row_is_not_locked_while_its_files_go_to_the_bucket(media_probe_env, media_probe_s3, monkeypatch):
-    """An S3 upload of up to 500 MB can take minutes. Until the run holds its claim, nothing of the post is written,
-    so the author editing it, a mod removing it or a ban's bulk update does not wait on the upload."""
+    """Uploading a large file can take minutes. Nothing of the post is written until then, so an author's edit, a
+    moderator's removal or a ban does not wait for it.
+    """
     post = stored_post(media_probe_env)
     post_id = post.id
     real_upload = media_tasks.upload_file_to_s3
@@ -504,12 +502,10 @@ def test_with_s3_on_audio_without_art_moves_only_the_media(media_probe_env, medi
     assert files_on_disk() == [] and post.status == POST_STATUS_PUBLISHED
 
 
-# ---------------------------------------------------------------- the author's rights, re-checked at publish time
-
-
 def while_probing(monkeypatch, change):
-    """Run `change(session, post)` in another transaction, committed while probe_media is busy probing: the author or
-    the community changes between the upload and the publish."""
+    """Run `change(session)` in another transaction, committed while probe_media is busy probing: the author or the
+    community changes between the upload and the publish.
+    """
     real = media_tasks.run_ffprobe
 
     def probing(path):
@@ -521,13 +517,13 @@ def while_probing(monkeypatch, change):
 
 
 def setting_off(name):
-    def change(other):   # the default domain's configuration (app.domain_config)
+    def change(other):   # the default domain's configuration
         setattr(other.query(DomainConfig).filter(DomainConfig.site_domain_id.is_(None)).one(), name, 'no')
     return change
 
 
 GONE, NO_RIGHT = 'the community is gone', 'you may no longer post this media in this community'
-# Each revocation, committed while probing, and the reason the author is then given
+# Each revocation, committed while probing, and the reason the author is then given.
 REVOCATIONS = {
     'the post was deleted': (
         lambda env, post: lambda o: setattr(o.get(Post, post.id), 'deleted', True), 'the post was deleted'),
@@ -575,8 +571,9 @@ def test_a_right_lost_before_a_scheduled_upload_is_ready_fails_it_too(media_prob
 
 
 def test_an_author_whose_posts_need_approval_is_held_for_review_when_ready(media_probe_env, monkeypatch):
-    """`ban_posts` (v1.8.10's approval queue) is not a lost right: make_post holds such an author's posts for
-    review, and a ready upload is held the same way -- not published, not announced, and the admins are told."""
+    """`ban_posts` is not a lost right. A ready upload is held for review as make_post holds any post of such an author:
+    neither published nor announced, and the admins are told.
+    """
     post = stored_post(media_probe_env)
     while_probing(monkeypatch, lambda o: setattr(o.get(User, media_probe_env.mod.id), 'ban_posts', True))
     with patch('app.shared.tasks.media.notify_admins_of_post_needing_approval') as notify_admins:
@@ -587,18 +584,16 @@ def test_an_author_whose_posts_need_approval_is_held_for_review_when_ready(media
 
 
 def test_rights_unchanged_while_probing_publish_as_before(media_probe_env, monkeypatch):
-    while_probing(monkeypatch, lambda other: None)   # positive control: the same hook, with nothing revoked
+    while_probing(monkeypatch, lambda other: None)   # the same hook as above, with nothing revoked
     post = run(stored_post(media_probe_env))
     assert media_of(post)['status'] == 'ready' and post.status == POST_STATUS_PUBLISHED
     assert media_probe_env.tasks == [('make_post', {'post_id': post.id})] and media_probe_env.notified == [post.id]
 
 
-# ---------------------------------------------------------------- one run per upload
-
-
 def test_a_second_run_while_the_first_is_probing_does_nothing(media_probe_env, monkeypatch):
-    """Two deliveries of the same task: the second starts while the first is inside ffprobe. It finds the upload
-    already claimed and leaves it alone, so the post is probed, published and announced once."""
+    """Two deliveries of one task: the second starts while the first is inside ffprobe and finds the upload already
+    claimed.
+    """
     post = stored_post(media_probe_env)
     real, probes, inner = media_tasks.run_ffprobe, [], []
 
@@ -621,8 +616,9 @@ def test_a_failure_does_not_leave_the_upload_claimed(media_probe_env):
 
 
 def test_a_local_copy_that_cannot_be_removed_after_its_upload_does_not_fail_the_post(media_probe_env, media_probe_s3, monkeypatch):
-    """The media and its thumbnail are safe in the bucket once uploaded, so a failed unlink of the local copies is
-    logged and the post is published; post.url already names the bucket, so the object is not orphaned."""
+    """The media and its thumbnail are safe in the bucket by then, and post.url names it. The failed unlink is only
+    logged.
+    """
     post = stored_post(media_probe_env)
     local = media_local_path(post)
     name = os.path.basename(local)
@@ -645,8 +641,7 @@ def test_a_local_copy_that_cannot_be_removed_after_its_upload_does_not_fail_the_
 
 
 def test_the_local_copy_goes_even_when_federating_the_published_post_fails(media_probe_env, media_probe_s3, monkeypatch):
-    """Once the commit names the bucket the local copy is only a leftover: an error federating or announcing the
-    post after that commit must not keep it on disk forever."""
+    """Once the commit names the bucket the local copy is only a leftover, and nothing would remove it later."""
     post = stored_post(media_probe_env)
     local = media_local_path(post)
 
@@ -664,8 +659,7 @@ def test_the_local_copy_goes_even_when_federating_the_published_post_fails(media
 
 
 def test_an_owner_without_the_moderator_flag_still_publishes(media_probe_env, monkeypatch):
-    """The project's moderator is is_owner OR is_moderator (Community.moderators). An AP Remove can leave an owner
-    with is_moderator False; that owner may upload, so the publish-time check must let the post through."""
+    """Community.moderators counts owners too. An ActivityPub Remove can leave an owner with is_moderator False."""
     post = stored_post(media_probe_env)
 
     def owner_only(other):
@@ -675,9 +669,6 @@ def test_an_owner_without_the_moderator_flag_still_publishes(media_probe_env, mo
     post = run(post)
     assert media_of(post)['status'] == 'ready' and post.status == POST_STATUS_PUBLISHED
     assert media_probe_env.tasks == [('make_post', {'post_id': post.id})]
-
-
-# ---------------------------------------------------------------- the stuck-probe sweep (A13.9)
 
 
 def test_a_claim_stamps_the_time_and_counts_the_attempt(media_probe_env, monkeypatch):
@@ -698,6 +689,7 @@ def test_a_claim_stamps_the_time_and_counts_the_attempt(media_probe_env, monkeyp
 
 @pytest.fixture
 def sweep(media_probe_env, monkeypatch):
+    """The media_probe_env with the probes the sweep queues recorded instead of queued."""
     queued = []
     monkeypatch.setattr(media_tasks, 'queue_probe', queued.append)
     media_probe_env.queued = queued
@@ -706,7 +698,8 @@ def sweep(media_probe_env, monkeypatch):
 
 def stuck(env, status, minutes_ago=None, attempts=1, title='Processing', **media):
     """An upload past its budget unless `minutes_ago` says otherwise: 30 minutes for a claimed probe, 2 hours for one
-    still waiting for its claim."""
+    still waiting for its claim.
+    """
     if minutes_ago is None:
         minutes_ago = 31 if status == 'probing' else 121
     post = stored_post(env, title=title)
@@ -721,6 +714,7 @@ def stuck(env, status, minutes_ago=None, attempts=1, title='Processing', **media
 
 
 def swept(post):
+    """The post after one run of the sweep."""
     requeue_stuck_media()
     db.session.expire_all()
     return db.session.get(Post, post.id)
@@ -753,8 +747,9 @@ def test_an_upload_never_probed_is_queued_again(sweep):
 
 
 def test_an_upload_whose_task_is_lost_before_it_claims_times_out_too(sweep):
-    """Only a claim counts an attempt, so a task lost before it claims would be queued again every 2 hours
-    forever. The sweep's requeues are counted as well, and the same cap of 3 applies."""
+    """Only a claim counts an attempt, so a task lost before it claims would be queued again forever. The sweep's
+    requeues are capped at 3 as well.
+    """
     post = stuck(sweep, 'processing', attempts=0)
     for requeue in (1, 2, 3):
         post = swept(post)
@@ -767,8 +762,9 @@ def test_an_upload_whose_task_is_lost_before_it_claims_times_out_too(sweep):
 
 
 def test_one_post_the_sweep_cannot_handle_does_not_stop_the_others(sweep, monkeypatch, caplog):
-    """The sweep runs inside send-queue's minute: an error on one post is logged and the sweep goes on, so the
-    other posts, and the rest of the minute's cron work, still run."""
+    """The sweep runs inside the per-minute send-queue command, so an error on one post must not stop the rest of that
+    minute's work either.
+    """
     first, second = stuck(sweep, 'processing', title='first'), stuck(sweep, 'processing', title='second')
 
     def queue(post_id):
@@ -782,8 +778,9 @@ def test_one_post_the_sweep_cannot_handle_does_not_stop_the_others(sweep, monkey
 
 
 def test_a_post_the_sweep_cannot_reload_after_its_error_is_still_logged(sweep, monkeypatch, caplog):
-    """The rollback after an error expires the post, so reading post.id in the handler would go back to the database:
-    with the row gone (or the connection dropped) that raises out of the handler and stops the sweep."""
+    """The rollback after an error expires the post. Reading post.id in the handler would then query the database, and
+    raise out of the handler if the row or the connection is gone.
+    """
     first, second = stuck(sweep, 'processing', title='first'), stuck(sweep, 'processing', title='second')
     default_id = first.id
     real_sweep = media_tasks._sweep
@@ -845,7 +842,7 @@ def test_the_per_minute_cron_runs_the_sweep(sweep, monkeypatch):
     calls = []
     monkeypatch.setattr('app.cli.requeue_stuck_media', lambda: calls.append(True))
     monkeypatch.setattr('app.cli.sleep', lambda seconds: None)   # send-queue's random start delay
-    cli.register(sweep.app)   # pyfedi.py registers the commands; the test app has none
+    cli.register(sweep.app)   # the test app registers no commands
     result = sweep.app.test_cli_runner().invoke(args=['send-queue'])
     assert result.exception is None, result.exception
     assert calls == [True]
@@ -853,8 +850,9 @@ def test_the_per_minute_cron_runs_the_sweep(sweep, monkeypatch):
 
 @pytest.mark.parametrize('attempts', [1, 3])
 def test_the_sweep_leaves_an_upload_a_live_probe_moved_first(sweep, monkeypatch, attempts):
-    """The sweep read the upload as stuck, but a probe claimed or finished it before the sweep's own move: the move
-    changes no row, and the sweep neither queues it nor fails it."""
+    """A probe claimed or finished the upload after the sweep read it as stuck, so the sweep's own move changes no
+    row.
+    """
     post = stuck(sweep, 'probing', attempts=attempts)
     monkeypatch.setattr(media_tasks, '_move_media_status', lambda *args, **kwargs: False)
     swept(post)
@@ -863,8 +861,9 @@ def test_the_sweep_leaves_an_upload_a_live_probe_moved_first(sweep, monkeypatch,
 
 
 def test_a_failed_release_does_not_hide_the_error_that_caused_it(media_probe_env, monkeypatch, caplog):
-    """The run fails unexpectedly, and then its release of the claim fails too (the database went away, say). The
-    release's error is logged; the error raised is still the one that broke the run."""
+    """The run fails, and then so does its release of the claim. The release's error is logged, and the one raised is
+    still the one that broke the run.
+    """
     post = stored_post(media_probe_env)
     real_move = media_tasks._move_media_status
 
@@ -882,12 +881,10 @@ def test_a_failed_release_does_not_hide_the_error_that_caused_it(media_probe_env
     assert 'the database went away' in caplog.text
 
 
-# ---------------------------------------------------------------- the claim token: a stale run writes nothing
-
-
 def reclaimed_while_probing(monkeypatch, post, then_raise=None):
-    """While this run is inside ffprobe, the sweep takes the upload back and a second run claims it: committed from
-    another session, the media record now carries the second run's token."""
+    """While this run is inside ffprobe, the sweep takes the upload back and a second run claims it: the media record
+    now carries the second run's token.
+    """
     real = media_tasks.run_ffprobe
 
     def probing(path):
@@ -908,7 +905,7 @@ def assert_left_to_the_second_run(env, post, media_file):
     assert post.status == POST_STATUS_PROCESSING and post.image_id is None
     assert env.tasks == [] and env.notified == [] and Notification.query.count() == 0
     assert File.query.count() == 0
-    assert files_on_disk() == [media_file]   # its thumbnail is gone; the media is the second run's to probe
+    assert files_on_disk() == [media_file]   # its thumbnail is gone, and the media is the second run's to probe
 
 
 def test_a_run_that_lost_its_claim_does_not_publish(media_probe_env, monkeypatch):
@@ -930,8 +927,9 @@ def test_a_run_that_lost_its_claim_does_not_fail_the_post(media_probe_env, monke
 
 
 def test_a_run_that_lost_its_claim_after_moving_to_s3_removes_only_its_thumbnail(media_probe_env, media_probe_s3, monkeypatch):
-    """Both runs upload the media under the same key, so the loser leaves that object, and the local file the
-    winner may still be reading; it removes the thumbnail object it uploaded under its own name."""
+    """Both runs upload the media under the same key, so the loser leaves that object and the local file, which the
+    winner may still be reading. The thumbnail has a name of its own.
+    """
     post = stored_post(media_probe_env)
     media_file = media_local_path(post)
     name = os.path.basename(media_file)
@@ -953,13 +951,9 @@ def test_a_stale_release_leaves_the_live_claim_alone(media_probe_env, monkeypatc
     assert_left_to_the_second_run(media_probe_env, db.session.get(Post, post.id), media_file)
 
 
-# ---------------------------------------------------------------- ruling (final review #3): a failure removes the file
-
-
-@pytest.mark.parametrize('debug', [True, False])   # debug deletes in line; otherwise the delete is queued
+@pytest.mark.parametrize('debug', [True, False])   # debug deletes in line, otherwise through the queue
 def test_a_failure_after_the_move_to_s3_removes_the_object(media_probe_env, media_probe_s3, monkeypatch, debug):
-    """The right is lost while probing, after the media is in the bucket: post.url names the object, and the failure
-    removes it with the local copy."""
+    """The right is lost while probing, and noticed only after the media is in the bucket."""
     monkeypatch.setattr(media_probe_env.app, 'debug', debug)
     post = stored_post(media_probe_env)
     local = media_local_path(post)
@@ -972,13 +966,13 @@ def test_a_failure_after_the_move_to_s3_removes_the_object(media_probe_env, medi
 
 
 def test_a_failed_post_removes_its_bucket_object_even_when_a_link_names_it(media_probe_env, media_probe_s3, monkeypatch):
-    """Security ruling: a post that only links to the URL is not a reference, as for purge (A13.8)."""
+    """A post that only links to the URL is not a reference, as for a purge."""
     post = stored_post(media_probe_env)
     other_id = make_post(media_probe_env.chan, media_probe_env.mod, ap_id='https://test.piefed.local/post/other', title='Other').id
     db.session.commit()
 
     def refused_after_a_crosspost(post):
-        # the bucket URL, named by a second post before this one fails; db.session is the task's session here
+        # The bucket URL, named by a second post before this one fails. db.session is the task's session here.
         db.session.get(Post, other_id).url = post.url
         db.session.commit()
         return 'the post was deleted'
@@ -1010,7 +1004,7 @@ def test_a_failure_whose_file_is_already_gone_is_quiet(media_probe_env, monkeypa
 
 
 def test_the_sweep_does_not_load_a_failed_post(sweep, monkeypatch):
-    """A failed post stays POST_STATUS_PROCESSING for good; the sweep's query leaves it out in SQL, not after loading."""
+    """A failed post stays POST_STATUS_PROCESSING for good, so the sweep's query leaves it out in SQL."""
     failed = stuck(sweep, 'probing', title='failed')
     with_media(failed, status='failed')
     waiting = stuck(sweep, 'processing', title='waiting')
@@ -1019,9 +1013,6 @@ def test_the_sweep_does_not_load_a_failed_post(sweep, monkeypatch):
     monkeypatch.setattr(media_tasks, '_sweep', lambda post, cutoff: loaded.append(post.id))
     requeue_stuck_media()
     assert loaded == [waiting.id]
-
-
-# ---------------------------------------------------------------- final review M2: a sticky upload is featured when ready
 
 
 def test_a_sticky_upload_is_featured_once_it_is_published(media_probe_env, monkeypatch):
@@ -1045,13 +1036,9 @@ def test_a_post_not_marked_sticky_is_not_featured(media_probe_env, monkeypatch):
     assert media_probe_env.tasks == [('make_post', {'post_id': post.id})] and ModLog.query.count() == 0
 
 
-# ---------------------------------------------------------------- ruling (final review M3): a backlog is not stuck
-
-
 @pytest.mark.parametrize('minutes_ago', [31, 119])
 def test_an_upload_waiting_for_its_claim_has_two_hours(sweep, minutes_ago):
-    """A long background queue is not a lost task: an upload never claimed since its upload, or since its last
-    requeue, is queued again only after 2 hours."""
+    """A long background queue is not a lost task."""
     post = swept(stuck(sweep, 'processing', minutes_ago=minutes_ago, attempts=0))
     assert sweep.queued == [] and 'requeues' not in media_of(post)
 
@@ -1067,12 +1054,8 @@ def test_a_claimed_probe_gone_stale_keeps_thirty_minutes(sweep):
     assert media_of(post)['status'] == 'processing' and sweep.queued == [post.id]
 
 
-# ---------------------------------------------------------------- final review M7: the thumbnail sizes before the announce
-
-
 def test_an_announce_error_still_queues_the_thumbnail_sizes(media_probe_env, monkeypatch):
-    """The post is committed published before it is announced: an error federating it must not leave its thumbnail
-    without the sizes listings show."""
+    """The post is committed as published before it is announced, and listings need its thumbnail's sizes."""
     def broker_down(key, **kw):
         raise ConnectionError('the broker went away')
     monkeypatch.setattr(media_tasks, 'task_selector', broker_down)
@@ -1086,13 +1069,11 @@ def test_an_announce_error_still_queues_the_thumbnail_sizes(media_probe_env, mon
     assert media_probe_env.sized == [(post.image_id, 512, 1200, 'posts', post.community.low_quality)]
 
 
-# ---------------------------------------------------------------- security review: the sweep re-checks what it moves
-
-
 @pytest.mark.parametrize('change', ['media ready and published', 'published, media record not yet updated'])
 def test_a_post_that_changes_between_the_query_and_the_handling_is_left_alone(sweep, monkeypatch, change):
-    """The sweep's query read the upload as stuck, then a probe finished it before the sweep handled it. The move
-    requires both the media status read and the post still POST_STATUS_PROCESSING, so the sweep changes nothing."""
+    """A probe finished the upload after the sweep's query read it as stuck. The move requires both the media status
+    that was read and a post still POST_STATUS_PROCESSING.
+    """
     post = stuck(sweep, 'processing', attempts=1)
     post_id = post.id
     real_sweep = media_tasks._sweep

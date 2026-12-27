@@ -1,5 +1,5 @@
-"""v1.9.3 in app/shared: the API's community creation refusing an unknown downvote mode, delete_rss_feed_post (the
-retention sweep deleting the feed bot's own posts without a modlog entry), the sweep's feed-bot branch, and the
+"""v1.9.3 in app/shared: the API refusing an unknown downvote mode for a new community, `delete_rss_feed_post` (the
+retention sweep's way to delete the feed bot's own posts without a modlog entry), the sweep's choice of it, and the
 archive sweep passing over an S3 failure.
 """
 import contextlib
@@ -23,8 +23,9 @@ from tests.test_shared_community_lifecycle import _api_input, _keyed_user, _seed
 
 
 class _LockOnlyRedis:
-    """`app.redis_client` for `.lock(...)` only: fakeredis raises on a lock's release (tests/README.md, "The fakeredis
-    lock limitation"). Records each key it is asked to lock."""
+    """Stands in for `app.redis_client` in `.lock(...)`, since fakeredis raises on a lock's release (tests/README.md,
+    "The fakeredis lock limitation"). Records each key it is asked to lock.
+    """
 
     def __init__(self):
         self.keys = []
@@ -47,10 +48,6 @@ def lock_redis(monkeypatch):
     return double
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# make_community (SRC_API): downvote_accept_mode
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_the_api_refuses_a_downvote_mode_the_form_would_not_offer(app, db_session):
     s = _community_seed()
     _seed_und_language()
@@ -69,12 +66,9 @@ def test_the_api_stores_an_allowed_downvote_mode(app, db_session):
     assert Community.query.filter_by(name='membersonly').one().downvote_accept_mode == DOWNVOTE_ACCEPT_MEMBERS
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# delete_rss_feed_post
-# ----------------------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def feed_bot_post(app, db_session, lock_redis):
+    """The feed bot, its community and one post of its own."""
     instance = make_instance('test.piefed.local', software='piefed')
     assert make_user(instance, 'burnseat', local=True).id == 1
     bot = make_user(instance, 'feed_bot', local=True)
@@ -146,10 +140,6 @@ def test_a_post_that_went_since_the_sweep_chose_it_is_left_alone(app, feed_bot_p
         assert db.session.get(Post, post.id).deleted_by == 99
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# remove_old_community_content: the feed bot's posts
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_the_retention_sweep_deletes_the_feed_bots_posts_as_the_feed_bot(app, feed_bot_post):
     bot, community, post = feed_bot_post
     human = make_user(bot.instance, 'human', local=True)
@@ -168,8 +158,8 @@ def test_the_retention_sweep_deletes_the_feed_bots_posts_as_the_feed_bot(app, fe
 
     db.session.expire_all()
     assert db.session.get(Post, post.id).deleted and db.session.get(Post, post.id).deleted_by == bot.id
-    assert deleted_by_moderation == [theirs.id]   # everyone else's go through delete_post, as before
-    assert db.session.get(Community, community.id).post_count == 4   # only the feed bot's is counted here
+    assert deleted_by_moderation == [theirs.id]  # everyone else's go through delete_post
+    assert db.session.get(Community, community.id).post_count == 4  # only the feed bot's is counted here
 
 
 def test_without_a_feed_bot_every_old_post_goes_through_delete_post(app, db_session, lock_redis):
@@ -187,10 +177,6 @@ def test_without_a_feed_bot_every_old_post_goes_through_delete_post(app, db_sess
     assert handed == [post.id]
     rss.assert_not_called()
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# archive_old_posts: an S3 failure skips that post only
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_an_s3_failure_on_one_post_does_not_stop_the_archive(app, db_session, monkeypatch):
     instance = make_instance('peer.example')

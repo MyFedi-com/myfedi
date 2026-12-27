@@ -1,3 +1,7 @@
+"""The helpers in app/utils.py that read the request (its referrer, cookies and User-Agent), the debug-mode guard, the
+redirect a banned visitor gets, and the event sent when an account's unread count changes. `ip_address` is
+covered in tests/test_client_ip.py.
+"""
 import json
 
 import pytest
@@ -12,14 +16,9 @@ from app.models import User
 from tests.factories import make_instance, make_user
 
 
-# NOTE: ip_address is covered in tests/test_client_ip.py, not here. The tests that
-# used to live in this file pinned the pre-fix behaviour -- CF-Connecting-IP, then
-# X-Forwarded-For, first entry of the chain -- which is exactly the spoofing defect
-# TRUSTED_CLIENT_IP_HEADER fixed. ip_address is now the same object as Flask-Limiter's
-# key function, so its tests cover both and belong in one place.
-
-
 class TestRequestorDomain:
+    """requestor_domain, which reads the domain from the User-Agent."""
+
     def test_domain_is_taken_from_a_bot_style_user_agent(self, app):
         ua = 'SomeCrawler/1.0 (+https://crawler.example/info)'
         with app.test_request_context(headers={'User-Agent': ua}):
@@ -35,19 +34,18 @@ class TestRequestorDomain:
 
     @pytest.mark.parametrize('ua', ['x (+https://[x)', 'x (+https://a.example:port/)', 'x (+https://%zz/)'])
     def test_a_claimed_url_furl_refuses_names_no_domain(self, app, ua):
-        """The User-Agent is the visitor's to write, and furl raises ValueError on an unterminated IPv6 bracket, a
-        port that is not a number or a host it will not accept: /.well-known/webfinger and every signed-fetch
-        route answered 500. A claim with no readable host names no domain, as one with no host already does."""
+        """The visitor writes the User-Agent, and furl raises ValueError on these. A claim with no readable host names
+        no domain; an exception would be a 500 on every signed-fetch route.
+        """
         with app.test_request_context(headers={'User-Agent': ua}):
             assert requestor_domain() is None
 
 
 class TestReferrer:
-    """referrer() reads three user-controlled sources -- ?next=, a posted
-    `referrer` form field, and the Referer header -- and ~29 call sites hand the
-    result straight to redirect(). Every source goes through
-    is_safe_redirect_target; a source that fails falls through to the next one
-    and ultimately to the default."""
+    """`referrer()` reads three sources the visitor controls: ?next=, a posted `referrer` field and the Referer header.
+    Its callers redirect to the answer, so each source must be a safe target; one that is not falls through to the
+    next, and at last to the default.
+    """
 
     def test_the_next_query_parameter_wins(self, app):
         with app.test_request_context('/?next=/somewhere'):
@@ -62,18 +60,12 @@ class TestReferrer:
             assert referrer() == 'https://test.piefed.local/x'
 
     def test_an_off_site_referer_header_is_ignored(self, app):
-        """Fails if the origin check is dropped -- an open-redirect guard."""
         with app.test_request_context('/', headers={'Referer': 'https://evil.example/x'}):
             assert referrer(default='/fallback') == '/fallback'
 
-    # ---- the open-redirect / phishing vector -------------------------------
-    # ?next= and the posted `referrer` field used to be returned VERBATIM, with
-    # no check at all, and the Referer header was guarded only by the substring
-    # test `SERVER_NAME in referrer`. These four are the regression guards.
 
     def test_a_cross_origin_next_parameter_is_rejected(self, app):
-        """THE phishing vector. `/?next=https://evil.example` used to be returned
-        unchecked and redirected to."""
+        """The phishing vector: a link to this site that would send the visitor on to another."""
         with app.test_request_context('/?next=https://evil.example'):
             assert referrer(default='/fallback') == '/fallback'
 
@@ -92,9 +84,7 @@ class TestReferrer:
             assert referrer(default='/fallback') == 'https://test.piefed.local/x'
 
     def test_a_referer_that_merely_mentions_the_server_name_is_rejected(self, app):
-        """`SERVER_NAME in referrer` was a substring check, not an origin check:
-        https://evil.example/?x=test.piefed.local contains the SERVER_NAME as a
-        query-string value and used to be accepted. It is not this site."""
+        """Our server name in the query string of another site's address does not make it our address."""
         with app.test_request_context(
                 '/', headers={'Referer': 'https://evil.example/?x=test.piefed.local'}):
             assert referrer(default='/fallback') == '/fallback'
@@ -103,7 +93,6 @@ class TestReferrer:
         with app.test_request_context('/?next=//evil.example/x'):
             assert referrer(default='/fallback') == '/fallback'
 
-    # ---- fall-through ------------------------------------------------------
 
     def test_a_rejected_next_falls_through_to_the_form_field(self, app):
         with app.test_request_context('/?next=https://evil.example',
@@ -138,6 +127,8 @@ class TestReferrer:
 
 
 class TestUserCookieBanned:
+    """user_cookie_banned."""
+
     def test_the_ban_cookie_is_detected(self, app):
         with app.test_request_context('/', headers={'Cookie': 'sesion=17489047567495'}):
             assert user_cookie_banned() is True
@@ -148,6 +139,8 @@ class TestUserCookieBanned:
 
 
 class TestCompactionLevel:
+    """The compaction level: the cookie, or the default without one."""
+
     def test_the_cookie_value_is_returned(self, app):
         with app.test_request_context('/', headers={'Cookie': 'compact_level=compact-max'}):
             assert compaction_level() == 'compact-max'
@@ -167,6 +160,8 @@ class TestCompactionLevel:
 
 
 class TestDisplayBackButton:
+    """Only iOS, coming from a page of ours, needs a back button."""
+
     def test_ios_with_an_on_site_referrer_shows_the_button(self, app):
         ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'
         with app.test_request_context('/', headers={
@@ -185,6 +180,8 @@ class TestDisplayBackButton:
 
 
 class TestBlockBots:
+    """The block_bots decorator."""
+
     def test_a_human_reaches_the_view(self, app):
         decorated = block_bots(lambda: 'view ran')
         with app.test_request_context('/', headers={'User-Agent': 'Mozilla/5.0'}):
@@ -199,6 +196,8 @@ class TestBlockBots:
 
 
 class TestDebugModeOnly:
+    """The debug_mode_only decorator."""
+
     def test_the_view_runs_in_debug_mode(self, app):
         decorated = debug_mode_only(lambda: 'view ran')
         original = app.debug
@@ -223,8 +222,10 @@ class TestDebugModeOnly:
 
 
 class TestShowBanMessage:
+    """show_ban_message."""
+
     def test_redirects_to_the_index_and_sets_the_ban_cookie(self, app, db_session):
-        """Fails if the cookie stops being set -- it is how the ban survives logout."""
+        """The cookie is how a ban outlasts signing out."""
         with app.test_request_context('/'):
             response = show_ban_message()
 
@@ -233,11 +234,10 @@ class TestShowBanMessage:
 
 
 class TestUnreadNotificationsListener:
-    def test_setting_the_count_publishes_an_sse_event(self, app, db_session, redis_double):
-        """Fails if the event listener is unregistered, or stops publishing.
+    """A change of a user's unread count is published once it commits."""
 
-        NOTIF_SERVER must be truthy or the listener returns early by design.
-        """
+    def test_setting_the_count_publishes_an_sse_event(self, app, db_session, redis_double):
+        """Without NOTIF_SERVER set the listener returns early and sends nothing."""
         original = app.config['NOTIF_SERVER']
         app.config['NOTIF_SERVER'] = 'https://notif.example'
         try:
@@ -252,21 +252,20 @@ class TestUnreadNotificationsListener:
 
             message = pubsub.get_message(timeout=1)
             assert message is not None, 'no SSE event was published'
-            # a change only: the page asks its own storefront for the count it may show (follow-up F6, N1)
+            # The count is left out: the page asks its own domain's server for the count it may show.
             assert json.loads(message['data']) == {'notifs_changed': True}
         finally:
             app.config['NOTIF_SERVER'] = original
 
     def test_setting_the_same_value_publishes_nothing(self, app, db_session, redis_double):
-        """The `value != oldvalue` guard: re-saving an unchanged count must not
-        wake every connected client."""
+        """Saving an unchanged count must not wake every connected client."""
         original = app.config['NOTIF_SERVER']
         app.config['NOTIF_SERVER'] = 'https://notif.example'
         try:
             instance = make_instance('test.instance.example')
             user = make_user(instance, 'unchanged', local=True)
             user.unread_notifications = 5
-            db.session.commit()   # its event goes out here, before the subscription
+            db.session.commit()  # its event goes out here, before the subscription
             pubsub = redis_double.pubsub()
             pubsub.subscribe(f'notifications:{user.id}')
             pubsub.get_message(timeout=1)
@@ -280,8 +279,9 @@ class TestUnreadNotificationsListener:
 
     @pytest.fixture
     def published(self, app, monkeypatch):
-        """The events published, each with the count another connection reads at that moment: what the page's
-        fetch of /notifications/unread_count would find."""
+        """The events published, each with the count another connection reads at that moment, which is what the page's
+        fetch of /notifications/unread_count would find.
+        """
         monkeypatch.setitem(app.config, 'NOTIF_SERVER', 'https://notif.example')
         events = []
 
@@ -294,8 +294,9 @@ class TestUnreadNotificationsListener:
         return events
 
     def test_the_event_is_published_after_the_commit(self, app, db_session, published):
-        """Re-review 4, M4: the event says only that the count changed, and the page then asks the server for it. Sent
-        before the commit, that fetch could read the old count, and the badge stayed stale until the next event."""
+        """The event says only that the count changed, and the page then asks for it. Sent before the commit, it would
+        let the page read the old count and keep it until the next event.
+        """
         user = make_user(make_instance('test.instance.example'), 'notified', local=True)
         user.unread_notifications = 5
         user.unread_notifications = 6   # one event per account and commit
@@ -326,7 +327,7 @@ class TestUnreadNotificationsListener:
         assert published == []
 
     def test_a_redis_failure_while_publishing_is_logged_and_swallowed(self, app, db_session, monkeypatch, caplog):
-        """Re-review 5, m1: the data is committed, so the caller gets no error and a retry cannot write it twice."""
+        """The data is already committed. An error would make the caller retry and write it twice."""
         monkeypatch.setitem(app.config, 'NOTIF_SERVER', 'https://notif.example')
 
         def broken(key, value):

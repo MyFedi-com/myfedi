@@ -1,36 +1,8 @@
-"""A peer's `image` key, at the four sites that turn it into a File.
+"""The `image` key of a peer's post, at two places that turn it into a File: `new_post` in
+`app/shared/new_content.py`, and `update_post_from_activity` in `app/activitypub/util.py`.
 
-`new_post` (twice) in `app/models.py`, and `update_post_from_activity` and
-`create_post`'s thumbnail fallback in `app/activitypub/util.py`.
-
-D1352. Two of the four read `request_json['object']['image']['url']` with no guard
-at all. The other two were guarded by `'url' in request_json['object']['image']`,
-which is a guard that subscripts what it guards: on a bare-string `image` that is a
-SUBSTRING test, so a url containing the letters "url" passed it and the subscript
-below raised anyway. Measured through `new_post`:
-
-    image='https://peer.test/pic.png'            TypeError: string indices must
-                                                 be integers, not 'str'
-    image='https://peer.test/url.png'            the same, past the 'url' in ...
-                                                 guard the other two sites use
-    image={}                                     KeyError: 'url'
-    image=[]                                     TypeError: list indices must be
-                                                 integers or slices, not str
-    image=[{'url': 'https://peer.test/pic.png'}] the same
-    image=5                                      TypeError: 'int' object is not
-                                                 subscriptable
-    image=None                                   TypeError: 'NoneType' object is
-                                                 not subscriptable
-    image={'url': 5}                             stored, source_url='5'
-
-Only `{'url': '<a string>'}` worked, and `create_post`'s `except Exception` then
-dropped the peer's whole post. A bare-string `image` is valid ActivityPub and is
-the commonest spelling outside Lemmy, so this was most of the fediverse's link
-posts.
-
-`image_url_from` is the one reading of `icon` and `image` -- D1325's helper, which
-D1341 extended to `new_post`'s Video branch. This round is the third copy of the
-same key it did not yet cover.
+`image` may be a url, an object with a `url`, or a list of either, and a peer may send anything else. `image_url_from`
+is the one reading of it. A shape it cannot read must not cost the post or the edit.
 """
 from datetime import datetime
 
@@ -50,6 +22,7 @@ PICTURE = 'https://peer.test/pic.png'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A community with a remote member, `AUTHOR`, and image hashing off."""
     from types import SimpleNamespace
 
     from tests.factories import make_community, make_community_member, make_user
@@ -72,10 +45,8 @@ def env(app, api_baseline, monkeypatch):
 def link_target(http_mock):
     """The HEAD `is_image_url` makes to classify the link a Page points at.
 
-    The opengraph GET is NOT registered here: it only happens when no image was
-    recognised, and `http_mock` asserts every route it is given is used, so a test
-    that DOES recognise an image would fail on the unused route. `opengraph` below
-    adds it for the tests that reach the fallback.
+    `http_mock` asserts that every route is used, so the opengraph GET, which only follows when the peer gave no
+    usable image, is the separate `opengraph` fixture.
     """
     http_mock.head(ARTICLE).respond(200, headers={'Content-Type': 'text/html'})
     return ARTICLE
@@ -90,6 +61,9 @@ def opengraph(http_mock):
 
 
 def a_link_post(env, image, counter=[0]):
+    """Receive a Page linking to ARTICLE. Pass `...` as `image` to leave the key out. `counter` gives each post its
+    own id.
+    """
     counter[0] += 1
     document = {'id': f'https://remote.test/p/{counter[0]}', 'type': 'Page',
                 'name': 'a post', 'attributedTo': AUTHOR, 'to': [PUBLIC],
@@ -103,9 +77,7 @@ def a_link_post(env, image, counter=[0]):
 
 
 class TestTheShapesThatUsedToLoseThePost:
-    """Every one of these raised out of `new_post` before the repair. The post has
-    to arrive: an image this instance cannot read is not a reason to drop a peer's
-    article."""
+    """An image this instance cannot read is no reason to drop a peer's article."""
 
     @pytest.mark.parametrize('image', [
         {},
@@ -129,16 +101,16 @@ class TestTheShapesThatUsedToLoseThePost:
         assert post.image is None
 
     def test_a_bare_string_image_is_used(self, env, link_target):
-        """The shape that lost the most posts, and it is a url: it should be
-        STORED, not merely survived."""
+        """A bare string is valid ActivityPub and common outside Lemmy, so it is stored, not merely survived."""
         post = a_link_post(env, PICTURE)
 
         assert post.image is not None
         assert post.image.source_url == PICTURE
 
     def test_a_bare_string_containing_the_word_url(self, env, link_target):
-        """`'url' in image` is a substring test on a string. This is the value that
-        passed the guard the other two sites used and raised one line later."""
+        """`'url' in image` is a substring test on a string, so a guard written that way would let this one through to
+        a subscript.
+        """
         post = a_link_post(env, 'https://peer.test/url.png')
 
         assert post.image is not None
@@ -150,8 +122,9 @@ class TestTheShapesThatUsedToLoseThePost:
         assert post.image.source_url == PICTURE
 
     def test_a_list_of_objects_uses_the_first(self, env, link_target):
-        """`image_url_from` takes the FIRST entry of an image list and the LAST of
-        an icon list, which is the convention each key is served under."""
+        """`image_url_from` takes the first entry of an image list and the last of an icon list, the convention each
+        key is served under.
+        """
         post = a_link_post(env, [{'url': PICTURE},
                                  {'url': 'https://peer.test/second.png'}])
 
@@ -165,8 +138,7 @@ class TestTheShapesThatUsedToLoseThePost:
 
     def test_a_numeric_url_is_not_stored_as_a_string(self, env, link_target,
                                                      opengraph):
-        """`{'url': 5}` used to be stored, leaving `source_url = '5'` -- a column
-        holding a value nothing can fetch and `delete_from_disk` cannot read."""
+        """`source_url` must never hold a value that nothing can fetch."""
         post = a_link_post(env, {'url': 5})
 
         assert File.query.filter_by(source_url='5').count() == 0
@@ -174,8 +146,7 @@ class TestTheShapesThatUsedToLoseThePost:
 
 
 class TestTheHelperReadsBothKeysOneWay:
-    """`image_url_from` directly, for the `image` end of it. The `icon` end and the
-    prefer_last argument belong to D1325 and D1341 and are pinned with those."""
+    """`image_url_from` called directly, for `image`. The `icon` side and `prefer_last` are tested elsewhere."""
 
     @pytest.mark.parametrize('value, expected', [
         (PICTURE, PICTURE),
@@ -199,17 +170,12 @@ class TestTheHelperReadsBothKeysOneWay:
 
 
 class TestAnEventEdit:
-    """`update_post_from_activity`'s Event branch, which is where the fourth
-    `image` read lives -- and D1353: the same thirteen keys round 150 repaired in
-    `new_post`'s Event branch (D1339) were still read outright here.
-
-    Every one was `request_json['object'][...]`, so an Event edit missing ANY key
-    was a KeyError, and nine of the thirteen are optional in the vocabulary. The
-    two timestamps went into `datetime.fromisoformat` directly, a ValueError for
-    anything that is not a date. Both raise out of the inbox, so the edit was lost.
+    """`update_post_from_activity`'s Event branch. Most event keys are optional, so an edit missing one, or holding an
+    unreadable one, must still be applied.
     """
 
     def an_event_post(self, env):
+        """A stored event post with every detail set, and its Event row."""
         from app.constants import POST_TYPE_EVENT
         from app.models import Event
         from tests.factories import make_post
@@ -231,6 +197,7 @@ class TestAnEventEdit:
         return post, Event.query.filter_by(post_id=post.id).one()
 
     def an_update(self, **fields):
+        """An Update of that event, with no event keys but those in `fields`."""
         document = {'id': 'https://remote.test/p/event', 'type': 'Event',
                     'name': 'an edited event', 'attributedTo': AUTHOR,
                     'to': [PUBLIC], 'content': '<p>new body</p>'}
@@ -239,8 +206,7 @@ class TestAnEventEdit:
                 'to': [PUBLIC], 'object': document}
 
     def test_an_update_with_no_event_keys_at_all_is_applied(self, env):
-        """The KeyError, thirteen times over: a peer that sends only what it
-        changed used to lose the whole edit."""
+        """A peer may send only what it changed."""
         from app.activitypub.util import update_post_from_activity
 
         post, event = self.an_event_post(env)
@@ -251,9 +217,9 @@ class TestAnEventEdit:
         assert post.title == 'an edited event'
 
     def test_the_details_it_did_not_send_are_kept(self, env):
-        """An Update carries the whole object, so a key this instance cannot read
-        is not the peer clearing the field. Guessing the other way erases an
-        event's details silently."""
+        """A key that is missing or unreadable is not the peer clearing the field. Reading it that way would erase an
+        event's details silently.
+        """
         from app.activitypub.util import update_post_from_activity
         from app.models import Event
 
@@ -270,7 +236,6 @@ class TestAnEventEdit:
 
     @pytest.mark.parametrize('start', ['whenever', '', 5, [], {}, None])
     def test_a_start_time_that_is_not_a_date_leaves_the_old_one(self, env, start):
-        """`datetime.fromisoformat('whenever')` is a ValueError out of the inbox."""
         from app.activitypub.util import update_post_from_activity
         from app.models import Event
 
@@ -337,8 +302,7 @@ class TestAnEventEdit:
         assert post.title == 'an edited event'
 
     def test_a_timezone_longer_than_the_column_is_truncated(self, env):
-        """`_as_text(..., 30)`: `Event.timezone` is String(30), and a longer value
-        was a DataError at commit that lost the edit."""
+        """`Event.timezone` is String(30). A longer value would be a DataError at commit and lose the edit."""
         from app.activitypub.util import update_post_from_activity
         from app.models import Event
 
@@ -361,7 +325,6 @@ class TestAnEventEdit:
         assert post.title == 'an edited event'
 
     def test_a_bare_string_image_becomes_the_events_image(self, env, monkeypatch):
-        """The fourth site, and the one whose guard was a substring test."""
         from app.activitypub.util import update_post_from_activity
 
         monkeypatch.setattr('app.activitypub.util.get_setting',

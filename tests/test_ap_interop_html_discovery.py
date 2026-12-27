@@ -1,22 +1,12 @@
-"""ActivityPub interop C1, item 1: HTML discovery.
+"""HTML discovery: a page about a post, user, community or feed names its ActivityPub id in `<link rel="alternate"
+type="application/activity+json">`, in the default and the dillo themes. Profile, community and post pages also send it
+as an HTTP `Link` header, with `Vary: Accept`.
 
-Every HTML page whose subject has an ActivityPub id -- a post, a user profile
-(local or remote), a community, a feed -- names that id in its head with
-`<link rel="alternate" type="application/activity+json" href="...">`, in the
-default theme's base.html and in the dillo theme's. The user profile and the
-community page also send it as an HTTP `Link` header, with `Vary: Accept`, as
-the post page has since D1086. The alternate is the id itself: our
-public_url() for a local actor, the actor's ap_profile_id for a remote one --
-never a remote ap_public_url, which Mastodon sets to its HTML page.
+The alternate is the id itself: our public_url() for a local actor, ap_profile_id for a remote one. It is never a remote
+ap_public_url, which Mastodon sets to its HTML page. The page of a private or local-only community still names it,
+though the ActivityPub side answers 403.
 
-A private or local-only community still emits the alternate: the page is the
-same for every viewer (no ETag change), and the ActivityPub side already
-answers 403 for both (community_profile).
-
-`fediverse:creator` (fep-2345) is also offered for a plain Page post -- image
-and video, the types the old list left out -- when its author is local.
-
-Spec: docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md, item 1.
+`fediverse:creator` (fep-2345) is offered on image and video posts too, when the author is local.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,7 +27,7 @@ AP_HEADER = '<{}>; rel="alternate"; type="application/activity+json"'
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """The local Instance row, created once (tests/test_post_show.py's helper)."""
+    """The local Instance row, created once."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain, software=software)
 
@@ -71,7 +61,8 @@ def show_community(client, path):
 def env(app, db_session):
     """A public instance, a local viewer and author, and a local community holding one post by the author.
 
-    Site.private_instance defaults to True, which would redirect every anonymous request before the route runs."""
+    Site.private_instance defaults to True, which would redirect every anonymous request before the route runs.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -92,9 +83,6 @@ def env(app, db_session):
     return viewer, author, community, post
 
 
-# --- the post page ---------------------------------------------------------
-
-
 def test_the_post_page_links_its_activitypub_id(app, env):
     viewer, author, community, post = env
     post_id, ap_id = post.id, post.profile_id()
@@ -105,7 +93,6 @@ def test_the_post_page_links_its_activitypub_id(app, env):
 
 
 def test_the_dillo_theme_links_the_activitypub_id_too(app, env, monkeypatch):
-    """The dillo base template had none of the discovery links (spec item 1)."""
     viewer, author, community, post = env
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # dillo's post page renders form.csrf_token()
     viewer.theme = 'dillo'
@@ -145,12 +132,9 @@ def test_a_remote_authors_plain_page_post_names_no_creator(app, env):
     assert render.call_args.kwargs['creator'] is None
 
 
-# --- the user profile ------------------------------------------------------
-
-
 def test_a_local_profile_links_its_activitypub_id_in_the_page_and_the_headers(app, env):
     viewer, author, community, post = env
-    expected = 'https://test.piefed.local/u/author'   # public_url(), the id user_profile serves
+    expected = 'https://test.piefed.local/u/author'  # public_url(), the id user_profile serves
 
     response = as_user(app, viewer).get('/u/author')
 
@@ -165,16 +149,13 @@ def test_a_remote_profile_links_the_actors_own_id_not_its_html_page(app, env):
     remote = make_user(make_instance('peer.example'), 'wakko')
     remote.ap_public_url = 'https://peer.example/@wakko'   # the HTML page, as Mastodon publishes it
     db.session.commit()
-    expected = remote.ap_profile_id                         # https://peer.example/users/wakko
+    expected = remote.ap_profile_id
 
     response = as_user(app, viewer).get('/u/wakko@peer.example')
 
     assert response.status_code == 200
     assert AP_LINK.format(expected) in response.get_data(as_text=True)
     assert ap_link_headers(response) == [AP_HEADER.format(expected)]
-
-
-# --- the community page ----------------------------------------------------
 
 
 def test_the_community_page_passes_and_sends_its_activitypub_id(app, env):
@@ -230,9 +211,6 @@ def test_a_private_community_still_advertises_its_alternate_to_a_member(app, env
     assert context['ap_alternate'] == 'https://test.piefed.local/c/general'
 
 
-# --- the feed page ---------------------------------------------------------
-
-
 def test_the_feed_page_passes_its_activitypub_id(app, env):
     viewer, author, community, post = env
     feed = Feed(user_id=viewer.id, title='news', name='news', machine_name='news', instance_id=1, public=True,
@@ -245,9 +223,6 @@ def test_the_feed_page_passes_its_activitypub_id(app, env):
 
     assert response.status_code == 200
     assert render.call_args.kwargs['ap_alternate'] == 'https://test.piefed.local/f/news'
-
-
-# --- an id a remote server chose is advertised only when it is a clean URL --
 
 
 UNCLEAN_IDS = [
@@ -305,7 +280,7 @@ def test_a_remote_post_with_an_unclean_id_advertises_nothing(app, env):
 
     assert response.status_code == 200
     assert '<link rel="alternate" type="application/activity+json"' not in response.get_data(as_text=True)
-    # the header names our own /post/<id>, not the peer's id, so it stays (D1086)
+    # The header names our own /post/<id>, not the peer's id, so it stays.
     assert ap_link_headers(response) == [AP_HEADER.format(f'https://test.piefed.local/post/{remote_post.id}')]
 
 
@@ -331,7 +306,7 @@ def test_a_remote_feed_with_an_unclean_id_advertises_nothing(app, env):
 
     response = as_user(app, viewer).get('/f/news@peer.example')
 
-    # the rendered page itself, not the template's arguments (Task 11 review): no tag, and no header either
+    # Check the rendered page, not the template's arguments: no tag, and no header either.
     assert 'news' in response.get_data(as_text=True)
     assert_no_alternate(response)
 

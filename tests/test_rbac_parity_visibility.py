@@ -14,7 +14,6 @@ pytestmark = pytest.mark.usefixtures('site')
 
 VISIBILITY = [
     Row('tpl.base.admin_menu', 'DDAAA', shows('/communities', 'admin_menu_parent')),
-    # the base dropdown's Spam link became the Content and spam page of the one admin navigation (usability D1)
     Row('tpl.admin_home.admin_content_link', 'DDAAA', shows('/admin/', 'href="/admin/content')),
     Row('tpl.profile.admin_edit_link', 'DDAAA', shows(PROFILE, lambda w: f'/admin/user/{w.target.id}/edit')),
     Row('tpl.profile.moderate_user', 'DDAAA', shows(PROFILE, 'Moderate user')),

@@ -1,7 +1,6 @@
-"""What the route oracle's budget times (FR1): the request alone. The snapshot restore that follows each input (a
-bulk rewrite of every table the request touched, and a scan of Redis's keys) is the harness's own work; timed with the
-request, it put a 30 ms read over its 4 s budget whenever the restore waited on a loaded database (a full parallel
-run, the PeerTube account videos seed: 5.1 s)."""
+"""What the route oracle's budget times: a warm request, and nothing else. The snapshot restore after each input is the
+harness's own work, and on a loaded database it can take longer than the request.
+"""
 import time
 from pathlib import Path
 
@@ -47,9 +46,9 @@ def _slow_view(app, monkeypatch, slow_calls):
 
 
 def test_a_routes_first_request_in_a_process_is_its_warm_up_not_its_time(app, db_session, monkeypatch):
-    """A route's first request in a process compiles its templates and queries and fills its caches (about 10 times
-    its warm time here); under a loaded full run that cold start alone went over budget. The budget is a warm
-    request's: a route new to the process is asked once untimed first."""
+    """A route's first request in a process compiles its templates and queries and fills its caches, which can take many
+    times as long as a warm request. So a route new to the process is asked once untimed first.
+    """
     monkeypatch.setattr(routes, '_WARM_RULES', set(), raising=False)
     routes.prepare(force=True)
     try:
@@ -95,7 +94,7 @@ def test_a_request_within_budget_is_asked_once(monkeypatch):
 
 
 def test_one_stall_over_budget_is_timed_again_and_the_faster_kept(monkeypatch):
-    check, asked = _timed(monkeypatch, 4161.0, 107.0)   # the stall a loaded CI runner gave /modlog
+    check, asked = _timed(monkeypatch, 4161.0, 107.0)  # one stall, as on a loaded machine
     check(b'')
     assert asked == ['web', 'web']
 

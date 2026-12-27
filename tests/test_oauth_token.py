@@ -1,5 +1,4 @@
-"""POST /oauth/token: an app trades a code, a refresh token or its own credentials for an access token (plan W0.2
-step 4; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5)."""
+"""POST /oauth/token: an app trades a code, a refresh token or its own credentials for an access token."""
 from base64 import b64encode, urlsafe_b64encode
 from hashlib import sha256
 
@@ -17,17 +16,20 @@ CHALLENGE = urlsafe_b64encode(sha256(VERIFIER.encode()).digest()).rstrip(b'=').d
 
 @pytest.fixture
 def world(app, api_baseline):
+    """An app with its secret, a local person and a client."""
     registered, secret = tokens.register_app('Tusky', [CALLBACK], 'read write follow push', None)
     user = make_user(None, 'oauthtoken', local=True)
     return {'app': registered, 'secret': secret, 'user': user, 'client': app.test_client()}
 
 
 def _code(world, scope='read write', redirect_uri=CALLBACK, challenge=None, user=None):
+    """A code issued to the app for the person, or for `user`."""
     return tokens.issue_code(world['app'], user or world['user'], redirect_uri, scope, challenge,
                              'S256' if challenge else None)
 
 
 def _exchange(world, the_code, **fields):
+    """Trade the code; `fields` replaces parameters, and None leaves one out."""
     data = {'grant_type': 'authorization_code', 'code': the_code, 'redirect_uri': CALLBACK,
             'client_id': world['app'].client_id, 'client_secret': world['secret']}
     data.update(fields)
@@ -85,10 +87,10 @@ def test_a_code_works_once(world):
 
 @pytest.mark.parametrize('fields, status, error', [
     ({'client_secret': 'wrong'}, 401, 'invalid_client'),
-    ({'client_id': 'nobody'}, 400, 'invalid_client'),   # 401 is for a client that tried Basic (RFC 6749 5.2)
+    ({'client_id': 'nobody'}, 400, 'invalid_client'),   # 401 is for a client that tried Basic (RFC 6749 §5.2)
     ({'redirect_uri': 'https://app.example/other'}, 400, 'invalid_grant'),
     ({'code': 'not-a-code'}, 400, 'invalid_grant'),
-    # the password grant is a domain's PeerTube local client's alone (ruling P1, app.peertube.auth)
+    # the password grant is for a domain's PeerTube local client alone (app.peertube.auth)
     ({'grant_type': 'password', 'username': 'oauthtoken', 'password': 'x'}, 400, 'unauthorized_client'),
 ], ids=['wrong-secret', 'unknown-app', 'other-redirect', 'unknown-code', 'password-grant'])
 def test_a_bad_exchange_is_refused(world, fields, status, error):
@@ -150,6 +152,7 @@ def test_no_token_for_a_person_who_can_no_longer_sign_in(world, change):
 
 
 def _refresh(world, refresh_token, **fields):
+    """Trade the refresh token; `fields` replaces parameters, and None leaves one out."""
     data = {'grant_type': 'refresh_token', 'refresh_token': refresh_token, 'client_id': world['app'].client_id,
             'client_secret': world['secret']}
     data.update(fields)
@@ -183,6 +186,7 @@ def test_no_refresh_for_a_banned_person(world):
 
 
 def _app_token(world, **fields):
+    """Ask for a token of the app's own; `fields` replaces parameters, and None leaves one out."""
     data = {'grant_type': 'client_credentials', 'client_id': world['app'].client_id, 'client_secret': world['secret']}
     data.update(fields)
     return world['client'].post('/oauth/token', data={name: value for name, value in data.items() if value is not None})
@@ -253,8 +257,6 @@ def test_a_refresh_refused_for_its_scope_keeps_the_old_token(world):
     assert tokens.token_for(first['access_token']) is not None
 
 
-# RFC 6749 §5.1 and §5.2 -------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('grant', ['authorization_code', 'refresh_token', 'client_credentials'])
 def test_a_token_response_is_never_cached(world, grant):
     """RFC 6749 §5.1: the response carrying a token MUST have Cache-Control: no-store and Pragma: no-cache."""
@@ -269,6 +271,7 @@ def test_a_token_response_is_never_cached(world, grant):
 
 
 def _basic(client_id, secret):
+    """The HTTP Basic header for these credentials."""
     return {'Authorization': 'Basic ' + b64encode(f'{client_id}:{secret}'.encode()).decode()}
 
 
@@ -291,9 +294,8 @@ def test_a_wrong_secret_in_the_body_that_gets_401_carries_a_challenge(world):
     assert response.status_code == 401 and response.headers['WWW-Authenticate'].startswith('Basic ')
 
 
-# RFC 7636 §4.1: a code_verifier is 43 to 128 characters of [A-Za-z0-9-._~] ----------------------------------------
-
 def _challenge(verifier):
+    """The S256 challenge of this verifier."""
     return urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b'=').decode()
 
 

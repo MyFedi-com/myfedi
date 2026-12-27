@@ -1,19 +1,7 @@
-"""The site's public RSS feed: `index_rss` in `app/main/routes.py`.
-
-No test had ever requested it. It is served to anonymous callers, it authenticates
-with a pre-issued token in the query string, and `feed_type=subscribed` reads the
-caller's PRIVATE community memberships, so it is three access checks in one route.
-
-D1356. The token was matched on its own -- `User.query.filter(User.rss_token ==
-rss_token.strip()).first()` -- so an account that had been banned or deleted kept a
-working feed, including the posts of the private communities it belonged to.
-Measured before the repair, with `deleted = True` and then `banned = True`: the feed
-was still built as that user.
-
-`authorise_api_user` in `app/utils.py` already refuses a JWT from a remote,
-unverified, banned or deleted account. Three of those four now apply here too;
-`verified` deliberately does not, because an instance with email verification off
-has legitimate accounts with `verified = False`.
+"""The site's RSS feed, `index_rss` in app/main/routes.py. Anyone may read it. A member's `rss_token` in the query
+string reads it as that member, and opens `subscribed`, which is built from the member's own communities. So the token
+of a banned, deleted or remote account must not work. An unverified account's does, because a site can turn email
+verification off.
 """
 import pytest
 from flask import current_app, g
@@ -25,8 +13,7 @@ from app.utils import etag_stamp, site_last_active
 
 @pytest.fixture
 def env(app, api_baseline):
-    """A public instance -- `api_baseline`'s Site is private, and a private
-    instance aborts before any of this is reached."""
+    """A public instance; `api_baseline`'s Site is private, which would refuse every request here."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -45,6 +32,7 @@ def a_token(user, token='r' * 20):
 
 
 class TestTheFeedAnyoneCanRead:
+    """What an anonymous reader gets: the feed types, their titles and the ETag."""
     def test_it_answers_without_a_token(self, env):
         response = env.client.get('/index/feed')
 
@@ -67,11 +55,9 @@ class TestTheFeedAnyoneCanRead:
         assert f'<title>Test Site - {shown}</title>' in response.text
 
     def test_an_unknown_feed_type_is_a_404(self, env):
-        """A guessed feed name is no feed this site has (it was answered as All once)."""
         assert env.client.get('/index/feed/FOO').status_code == 404
 
     def test_a_feed_type_that_looks_like_markup_is_escaped(self, env):
-        """`feed_type` comes from the URL path and reaches the channel title."""
         response = env.client.get('/index/feed/%3Cb%3Ex%3C/b%3E')
 
         assert '<b>x</b></title>' not in response.text
@@ -90,11 +76,7 @@ class TestTheFeedAnyoneCanRead:
 
 
 class TestAPrivateInstance:
-    """The refusal comes BEFORE the 304, which is what an earlier round repaired
-    here: a caller holding an ETag from before the instance was made private --
-    or one guessed, since it is `home_{hash(last_active)}` -- used to get 304
-    where a fresh request got 404, and a 304 is an answer.
-    """
+    """The refusal must come before the 304, because a 304 would still be an answer to a caller with an old ETag."""
 
     @pytest.fixture
     def private(self, env):
@@ -115,9 +97,7 @@ class TestAPrivateInstance:
         assert response.status_code == 404
 
     def test_a_members_token_opens_a_private_instance(self, private):
-        """R219, fixed (owner ruling): an RSS reader presents no session, so a
-        member's RSS token in the url is what opens the feed on a private
-        instance. It used to be refused like an anonymous request."""
+        """An RSS reader has no session, so the token in the URL is what opens the feed."""
         token = a_token(private.baseline.user1)
 
         assert private.client.get(
@@ -125,9 +105,8 @@ class TestAPrivateInstance:
 
 
 class TestTheTokenInTheQueryString:
-    """D1356. `feed_type=subscribed` is the arm the token unlocks, so it is the one
-    asserted: an anonymous caller gets `community_ids = [-1]` and the All feed,
-    while an authenticated one gets their own memberships.
+    """Asserted on `subscribed`, the feed a token unlocks. A caller without a valid token gets the local feed under
+    that name.
     """
 
     def subscribed(self, env, token=None):
@@ -137,13 +116,8 @@ class TestTheTokenInTheQueryString:
         return env.client.get(url)
 
     def a_post_in_a_community_they_joined(self, env):
-        """`api_baseline` makes user1 a member of community1, which is REMOTE.
-
-        That is the discriminator this route needs: the `subscribed` arm reads the
-        caller's memberships, and an unauthenticated caller falls through to the
-        `local` arm, which is `instance_id = 1`. So a post in a remote community
-        the user belongs to is visible with the token and invisible without it,
-        with no private-community plumbing to arrange.
+        """A post in community1, which user1 has joined and which is remote. So the `subscribed` feed shows it with
+        user1's token, and the local feed, which a caller without a valid token gets, does not.
         """
         post = Post(user_id=env.baseline.user2.id,
                     community_id=env.baseline.community1.id,
@@ -168,9 +142,7 @@ class TestTheTokenInTheQueryString:
         assert '<title>Test Site - Subscribed</title>' in response.text
 
     def test_surrounding_whitespace_is_stripped(self, env):
-        """Asserted on the CONTENT, not the status: an unauthenticated request for
-        this feed is also a 200, so a status assertion cannot tell a stripped token
-        from an ignored one."""
+        """Asserted on the content, because a request with an ignored token is also a 200."""
         token = a_token(env.baseline.user1)
         self.a_post_in_a_community_they_joined(env)
 
@@ -188,10 +160,7 @@ class TestTheTokenInTheQueryString:
     OTHER_TITLE = 'a post from a community they never joined'
 
     def a_post_in_a_community_they_did_not_join(self, env):
-        """`api_baseline` puts user2, not user1, in community2 -- so this post is
-        the difference between the `subscribed` feed and the `all` feed, and
-        without it nothing separates an arm that reads the memberships from one
-        that falls through to All."""
+        """A post in community2, which user1 has not joined. It tells the `subscribed` feed from the `all` feed."""
         post = Post(user_id=env.baseline.user2.id,
                     community_id=env.baseline.community2.id,
                     title=self.OTHER_TITLE, type=0, posted_at=utcnow(),
@@ -214,14 +183,8 @@ class TestTheTokenInTheQueryString:
         assert self.OTHER_TITLE not in body
 
     def test_the_all_feed_holds_both(self, env):
-        """The other side, so the assertion above is known to be about the
-        membership rather than about the post being invisible everywhere.
-
-        It needs the token: the `local` arm's condition is `feed_type == 'local' or
-        not current_user_is_authenticated`, so an ANONYMOUS request for `all` takes
-        the local arm and sees neither of these remote posts. That is asserted
-        separately below -- it is the route's existing behaviour and it is the
-        conservative direction, so it is pinned rather than changed.
+        """The control for the test above: the other post is missing there because of the membership, not because no
+        feed shows it.
         """
         token = a_token(env.baseline.user1)
         self.a_post_in_a_community_they_joined(env)
@@ -232,18 +195,7 @@ class TestTheTokenInTheQueryString:
         assert self.TITLE in body and self.OTHER_TITLE in body
 
     def test_an_anonymous_all_feed_is_the_all_feed(self, env):
-        """D1419 changed this row. It used to pin the opposite, on the reading that
-        `not current_user_is_authenticated` was the second half of the `local` arm's
-        condition and that "every feed_type an anonymous caller asks for that is not
-        `popular` is answered from local communities only".
-
-        That reading was wrong about `popular` as well: the arm came BEFORE the popular
-        one, so it caught every type, and the anonymous branch of the popular query was
-        unreachable. The chain is ordered by `feed_type` now, so a reader gets the feed
-        they named -- and `all` from an anonymous reader is the same surface the web UI's
-        All gives a logged-out visitor, since `get_deduped_post_ids` applies
-        `c.private is false` and the anonymous nsfw/nsfl/bot filters either way.
-        """
+        """Without a token `all` is still the All feed, not the local one."""
         self.a_post_in_a_community_they_joined(env)
         self.a_post_in_a_community_they_did_not_join(env)
 
@@ -252,8 +204,7 @@ class TestTheTokenInTheQueryString:
         assert self.TITLE in body and self.OTHER_TITLE in body
 
     def test_the_token_is_what_reaches_their_communities(self, env):
-        """The control for the two tests below: without it they could not tell a
-        revoked token from a feed that never showed this post anyway."""
+        """The control for the tests below: this post shows only with a working token."""
         token = a_token(env.baseline.user1)
         self.a_post_in_a_community_they_joined(env)
 
@@ -261,8 +212,6 @@ class TestTheTokenInTheQueryString:
         assert self.TITLE not in self.subscribed(env, None).text
 
     def test_a_deleted_account_no_longer_authenticates(self, env):
-        """The defect. A deleted account's token kept working, and with it the
-        communities that account belonged to."""
         token = a_token(env.baseline.user1)
         self.a_post_in_a_community_they_joined(env)
 
@@ -281,8 +230,7 @@ class TestTheTokenInTheQueryString:
         assert self.TITLE not in self.subscribed(env, token).text
 
     def test_a_remote_account_does_not_authenticate(self, env):
-        """`authorise_api_user` refuses a remote actor for the same reason: a
-        credential of ours belongs to a local account."""
+        """A credential of ours belongs to a local account."""
         user = env.baseline.user1
         token = a_token(user)
         self.a_post_in_a_community_they_joined(env)
@@ -292,9 +240,7 @@ class TestTheTokenInTheQueryString:
         assert self.TITLE not in self.subscribed(env, token).text
 
     def test_the_refusal_is_not_a_failure(self, env):
-        """A stale token falls back to the anonymous feed rather than erroring:
-        a feed reader holding a revoked token should stop seeing private posts,
-        not start seeing 500s."""
+        """A feed reader with a revoked token should stop seeing its private posts, not start seeing errors."""
         token = a_token(env.baseline.user1)
         env.baseline.user1.deleted = True
         db.session.commit()
@@ -309,9 +255,7 @@ class TestTheTokenInTheQueryString:
         assert self.subscribed(env, '').status_code == 200
 
     def test_a_user_with_no_token_is_not_matched_by_an_empty_one(self, env):
-        """`rss_token` is NULL until the front page sets one, and `'' == NULL` is
-        not a match in SQL -- asserted so the walrus guard's falsy arm is known to
-        be doing the work rather than the comparison."""
+        """Most accounts have no `rss_token`, and an empty one must not match them."""
         env.baseline.user1.rss_token = None
         db.session.commit()
 
@@ -319,6 +263,7 @@ class TestTheTokenInTheQueryString:
 
 
 class TestWhatTheEntriesCarry:
+    """What the document says about each post."""
     def a_local_post(self, env, title='a local post'):
         community = db.session.get(Community, env.baseline.community1.id)
         community.instance_id = 1
@@ -340,9 +285,7 @@ class TestWhatTheEntriesCarry:
         assert 'a local post' in response.text
 
     def test_the_entry_carries_the_body(self, env):
-        """Not the author name: `fe.author(name=...)` is set, and feedgen's RSS
-        serialiser writes `<author>` only from an email address, so the name does
-        not appear in the document. Measured, not assumed."""
+        """The author's name is not checked, because feedgen's RSS writes `<author>` only from an email address."""
         self.a_local_post(env)
 
         response = env.client.get('/index/feed/local')

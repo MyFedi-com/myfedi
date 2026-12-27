@@ -1,9 +1,7 @@
-"""Phase S6 groundwork: what a shared cache may do with a public post or comment response.
+"""What a shared cache may do with a public post or comment response.
 
-It used to vary on User-Agent and Signature for an author who blocks instances, as the author-block guard (D194)
-refused a blocked instance with a 401. v1.8.10 dropped that guard (449ffac0d) and so does the branch: a public
-object is answered alike to every requester and varies on Accept alone. None of these views is cached server-side
-either: Flask-Caching's @cache.cached keys on the URL alone, and a non-public object is answered per signer.
+A public object is answered alike to every requester and varies on Accept alone. None of these views is cached
+server-side: Flask-Caching's @cache.cached keys on the URL alone, and a non-public object is answered per signer.
 """
 import pytest
 

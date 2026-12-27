@@ -1,11 +1,11 @@
-"""A domain's uploads are linked on that domain (plan C3, task 6).
+"""A domain's uploads are linked on that domain.
 
-shop.example federates beside the primary domain (the test app's SERVER_NAME). A new upload's stored URL is on its uploader's
-domain (a community's icon or banner on the community's), and what a peer receives names a local file on the domain
-that federates it: the post's, or for an emoji, the domain serving the document. Owner ruling: nothing a sister domain
-federates names the primary domain. The same files are served on every one of our hosts (Caddy imports piefed_routes in every
-site block), so a shop URL resolves. URLs stored before this are never rewritten, and the primary domain's are built from
-SERVER_URL as before (golden strings below)."""
+shop.example federates beside the primary domain. A new upload's stored URL is on its uploader's domain (a community's
+icon or banner on the community's); a local-only domain's is on the primary domain. What a peer receives names a local
+file on the domain that federates it: the post's, or for an emoji, the domain serving the document. Nothing a sister
+domain federates names the primary domain. The same files are served on every one of our hosts, so a shop URL resolves.
+URLs already stored are never rewritten.
+"""
 import io
 import json
 import os
@@ -79,10 +79,6 @@ def a_video():
         return FileStorage(stream=io.BytesIO(f.read()), filename='upload.bin')
 
 
-# --------------------------------------------------------------------------
-# stored URLs of new uploads
-# --------------------------------------------------------------------------
-
 def test_a_shop_users_upload_is_stored_on_the_shop(app, sites):
     url = process_upload(an_image(), user=sites.sam)
     assert re.fullmatch(rf'{SHOP_BASE}/static/media/posts/{NAME}\.\w+', url), url
@@ -90,7 +86,7 @@ def test_a_shop_users_upload_is_stored_on_the_shop(app, sites):
 
 
 def test_a_first_users_upload_is_unchanged(app, sites):
-    """Golden string: SERVER_URL then the served path, as before C3."""
+    """Golden string: SERVER_URL, then the served path."""
     url = process_upload(an_image(), user=sites.hal)
     assert re.fullmatch(rf'https://test\.piefed\.local/static/media/posts/{NAME}\.\w+', url), url
 
@@ -99,7 +95,7 @@ def test_an_upload_no_one_is_named_for_is_the_acting_domains(app, sites):
     """The API's community and account image uploads name no user: the file is the caller's domain's."""
     with request_on(app, sites.shop):
         assert process_upload(an_image()).startswith(f'{SHOP_BASE}/static/media/posts/')
-    assert process_upload(an_image()).startswith(f'{FIRST_BASE}/static/media/posts/')   # no request: the default
+    assert process_upload(an_image()).startswith(f'{FIRST_BASE}/static/media/posts/')   # no request: the primary
 
 
 def test_the_api_community_image_upload_is_the_callers_domains(app, sites, monkeypatch):
@@ -107,13 +103,13 @@ def test_the_api_community_image_upload_is_the_callers_domains(app, sites, monke
     with request_on(app, sites.shop):
         url = post_upload_community_image('token', an_image())['url']
     assert url.startswith(f'{SHOP_BASE}/static/media/communities/')
-    # counted against the caller, in their media library (the Owner, 2026-12-24), with its stored size
+    # counted against the caller, in their media library, with its stored size
     counted = db.session.execute(db.text('SELECT size FROM "user_file" WHERE user_id = :u'), {'u': sites.sam.id}).scalars().all()
     assert len(counted) == 1 and counted[0] > 0
 
 
 def test_a_feeds_upload_is_its_domains(app, sites):
-    """A feed's images are stored on the feed's home domain (per-domain feeds), wherever the upload is made."""
+    """Wherever the upload is made."""
     with request_on(app, sites.first):
         shop_icon, shop_banner = store_icon_and_banner(an_image(), an_image(), sites.shop)
         first_icon, first_banner = store_icon_and_banner(an_image(), an_image(), sites.first)
@@ -148,8 +144,9 @@ def test_a_shop_posts_uploaded_image_is_the_shops_and_federates_on_the_shop(app,
 
 
 def test_an_image_a_first_admin_uploads_into_a_shop_post_is_the_posts(app, sites, http_mock):
-    """A moderator's or admin's upload while editing someone else's post is the post's: the shop post federates it
-    (ruling 4), so it is stored on the shop."""
+    """A moderator's or admin's upload while editing someone else's post is the post's. The shop post federates it, so
+    it is stored on the shop.
+    """
     http_mock.head(url__regex=r'.*').respond(200, headers={'Content-Type': 'image/png'})
     post = a_post(sites.wares, sites.sam)
     edit_post(_api_input(), post, POST_TYPE_IMAGE, SRC_API, user=sites.hal, uploaded_file=an_image())
@@ -178,7 +175,7 @@ def test_an_image_link_a_shop_user_read_on_first_is_stored_on_the_shop(app, site
 
 
 @pytest.mark.parametrize('author, typed, stored', [
-    ('sam', f'{FIRST_BASE}/post/5', f'{FIRST_BASE}/post/5'),   # The primary domain's post, named on the primary domain: the shop would 404 it
+    ('sam', f'{FIRST_BASE}/post/5', f'{FIRST_BASE}/post/5'),   # the shop would 404 it
     ('sam', f'{FIRST_BASE}/c/pit', f'{FIRST_BASE}/c/pit'),
     ('sam', f'{FIRST_BASE}/u/hal', f'{FIRST_BASE}/u/hal'),
     ('hal', f'{SHOP_BASE}/post/5', f'{SHOP_BASE}/post/5'),
@@ -190,8 +187,9 @@ def test_an_image_link_a_shop_user_read_on_first_is_stored_on_the_shop(app, site
      f'{SHOP_BASE}/static/media/posts/ab/cd/abcdefghijklmno.png'),   # a file of ours: the post's to federate
 ])
 def test_a_pasted_link_keeps_the_federating_host_typed(app, onion_rows, http_mock, author, typed, stored):
-    """Only a file of ours moves (onto the post's domain), and a local-only host (onto the primary domain's base);
-    a link to any federating domain of ours names that domain's object and keeps its host (ruling 2)."""
+    """Only a file of ours moves, onto the post's domain, and a local-only host, onto the primary domain's base. A link
+    to any federating domain of ours names that domain's object and keeps its host.
+    """
     http_mock.head(url__regex=r'.*').respond(200, headers={'Content-Type': 'image/png'})
     user = getattr(onion_rows, author)
     community = {'sam': onion_rows.wares, 'hal': onion_rows.pit, 'ollie': onion_rows.pit}[author]
@@ -202,8 +200,9 @@ def test_a_pasted_link_keeps_the_federating_host_typed(app, onion_rows, http_moc
 
 
 def test_a_stored_image_link_sent_back_as_read_on_the_shop_is_kept(app, sites, http_mock):
-    """A shop post whose image was stored on the primary domain before C3, edited with its URL as the shop showed it: the same
-    file of ours, so it is kept as stored, not deleted and re-made."""
+    """A shop post's image may be stored on a primary-domain URL. Edited with its URL as the shop showed it, it is the
+    same file of ours, so it is kept as stored, not deleted and made again.
+    """
     http_mock.head(url__regex=r'.*').respond(200, headers={'Content-Type': 'image/png'})
     stored = f'{FIRST_BASE}/static/media/posts/ab/cd/abcdefghijklmno.png'
     post = a_post(sites.wares, sites.sam)
@@ -251,17 +250,13 @@ def test_a_communitys_icon_stored_on_first_sent_back_as_read_on_the_shop_is_kept
 
 
 def test_a_stored_url_is_not_rewritten(app, sites):
-    """A shop post whose image was stored on the primary domain before C3 keeps that URL."""
+    """A shop post whose image is stored on a primary-domain URL keeps that URL."""
     post = a_post(sites.wares, sites.sam)
     post.type = POST_TYPE_IMAGE
     post.image = File(source_url=f'{FIRST_BASE}/static/media/posts/ab/cd/old.png')
     db.session.commit()
     assert post_to_page(post)['attachment'][0]['url'] == f'{FIRST_BASE}/static/media/posts/ab/cd/old.png'
 
-
-# --------------------------------------------------------------------------
-# URLs of local files built when a document is serialised
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('where', ['first', 'shop'])
 def test_a_posts_image_with_no_stored_url_is_named_on_the_posts_domain(app, sites, monkeypatch, where):
@@ -302,10 +297,6 @@ def test_an_emojis_icon_is_named_on_the_posts_domain(app, sites, where):
         assert no_first(post_to_page(post)) and no_first(note)
 
 
-# --------------------------------------------------------------------------
-# media posts: the stored file and the thumbnail the Celery task makes
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def channel(sites, monkeypatch):
     for community in (sites.pit, sites.wares):
@@ -342,7 +333,7 @@ def test_a_media_upload_and_its_thumbnail_are_on_the_uploaders_domain(app, chann
 
 
 def test_a_shop_media_post_on_first_storage_is_still_its_own(app, channel):
-    """A shop post whose media was stored on the primary domain's URL before C3 is still found on disk."""
+    """A shop post whose media is stored on a primary-domain URL is still found on disk."""
     post = a_post(channel.wares, channel.sam)
     post.type = POST_TYPE_VIDEO
     assert store_uploaded_media(post, a_video(), 'video') is None
@@ -350,10 +341,6 @@ def test_a_shop_media_post_on_first_storage_is_still_its_own(app, channel):
     db.session.commit()
     assert os.path.isfile(media_local_path(post))
 
-
-# --------------------------------------------------------------------------
-# the media route on a sister host
-# --------------------------------------------------------------------------
 
 def test_the_media_route_serves_a_file_on_the_shop_host(app, sites):
     directory = os.path.join(app.static_folder, 'media', 'posts', 'zq', 'zq')
@@ -373,10 +360,6 @@ def test_the_media_route_serves_a_file_on_the_shop_host(app, sites):
             if not os.listdir(empty):
                 os.rmdir(empty)
 
-
-# --------------------------------------------------------------------------
-# a local-only owner (the onion): its host is never stored (C1 I4, C2)
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def onion_rows(sites, two_domains):
@@ -409,7 +392,7 @@ def test_an_onion_users_post_and_its_image_name_no_onion_host(app, onion_rows, h
     assert re.fullmatch(rf'{DEFAULT_BASE}/static/media/posts/{NAME}\.\w+', post.image.source_url)
     reply = a_reply(post, onion_rows.ollie)
     assert reply.ap_id == f'{DEFAULT_BASE}/comment/{reply.id}'
-    if where == 'first':   # the author's own actor URL stays what C1 made it: an identity, not one of these
+    if where == 'first':   # the author's own actor URL is an identity, not one of these
         assert no_onion(post.ap_id) and no_onion({key: value for key, value in post_to_page(post).items()
                                                    if key not in ('attributedTo', 'cc', 'to')})
 
@@ -498,13 +481,9 @@ def test_default_domains_api_and_rss_name_no_onion_host_for_an_onion_users_conte
     db.session.get(Site, 1).private_instance = False   # an RSS reader reads a public instance's feeds
     db.session.commit()
     rss = served('/community/pit/feed').get_data(as_text=True)
-    # no URL in it names the onion (the author's handle, `ollie@<onion>`, is C1's identity, not a URL of ours)
+    # no URL in it names the onion; the author's handle, `ollie@<onion>`, is an identity, not a URL of ours
     assert '/static/media/posts/' in rss and f'//{ONION}' not in rss
 
-
-# --------------------------------------------------------------------------
-# links in text: only a local-only host is rewritten, onto the author's federating base (ruling 3)
-# --------------------------------------------------------------------------
 
 def test_canonicalisation_rewrites_only_a_local_only_host(app, onion_rows):
     text = f'see {SHOP_BASE}/post/5, {FIRST_BASE}/post/6 and http://{ONION}/post/7'
@@ -557,8 +536,9 @@ def test_a_communitys_description_and_rules_and_an_accounts_about_are_on_their_b
 
 
 def test_an_onion_senders_message_id_is_ours_and_opens_its_conversation(app, onion_rows, monkeypatch):
-    """The id is stored on the default base (a local-only domain's host is never stored); the route must still know
-    it as ours, so its reader is sent to the conversation rather than told it does not exist."""
+    """The id is stored on the primary domain's base, since a local-only domain's host is never stored. The route must
+    still know it as ours, so its reader is sent to the conversation rather than told it does not exist.
+    """
     conversation = Conversation(user_id=onion_rows.ollie.id)
     conversation.members.append(onion_rows.ollie)
     conversation.members.append(onion_rows.hal)
@@ -570,14 +550,10 @@ def test_an_onion_senders_message_id_is_ours_and_opens_its_conversation(app, oni
     client = app.test_client()
     with client.session_transaction(base_url=f'http://{ONION}') as session:
         session['_user_id'], session['_fresh'] = str(onion_rows.hal.id), True
-    # on the onion: off it a conversation with an onion account answers as one nobody holds (follow-up F6)
+    # on the onion, because off it a conversation with an onion account answers as one nobody holds
     response = client.get(f'/private_message/{message.id}', base_url=f'http://{ONION}')
     assert response.status_code == 302 and response.headers['Location'].endswith(f'/chat/{conversation.id}')
 
-
-# --------------------------------------------------------------------------
-# the rest of the stored texts: a local-only host's links go onto the owner's federating base (ruling 3, M-a)
-# --------------------------------------------------------------------------
 
 ONION_LINK = f'http://{ONION}/post/7'
 

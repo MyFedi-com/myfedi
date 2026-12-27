@@ -1,4 +1,6 @@
-"""Each request is served as the storefront its Host names (onion storefront spec §3.3)."""
+"""Each request is served as the storefront its Host names, and an unknown Host is a 421, except on the health checks.
+Also the URLs built from the storefront, and SERVER_NAME with a port.
+"""
 import pytest
 from flask import g, url_for
 
@@ -95,7 +97,8 @@ def test_other_paths_on_localhost_still_421(app, db_session, site):
 
 @pytest.fixture
 def server_name(app, db_session, site, monkeypatch):
-    db.session.query(SiteDomain).delete()   # the empty table: SERVER_NAME is the one implicit default
+    """Sets SERVER_NAME for one test, with the domain table empty so that it is the one implicit default."""
+    db.session.query(SiteDomain).delete()
     db.session.commit()
 
     def set_name(value):
@@ -115,7 +118,7 @@ def test_server_name_with_port_serves_with_empty_table(app, server_name, name, h
 
 def test_server_name_with_port_serves_with_seeded_row(app, server_name):
     server_name('127.0.0.1:5000')
-    db.session.add(SiteDomain(domain='127.0.0.1:5000', scheme='http', is_primary=True))   # as an old migration seeded it
+    db.session.add(SiteDomain(domain='127.0.0.1:5000', scheme='http', is_primary=True))   # an old migration's form
     db.session.commit()
     clear_domain_cache()
     assert app.test_client().get('/robots.txt', headers={'Host': '127.0.0.1:5000'}).status_code == 200

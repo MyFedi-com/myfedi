@@ -1,7 +1,7 @@
-"""Pixelfed's own routes for its official app (plan W1.4a; spec 2026-11-10-pixelfed-app-design §2, §3): its config
-and compose limits, explore's trending photos, an account by name and mutual followers, a post's report, and the
-answers for what PieFed has none of: stories when nobody posted one (the rest in tests/test_pixelfed_stories.py),
-Pixelfed's push relay, collections, computed trends."""
+"""Pixelfed's own routes for its official app: its config and compose limits, explore's trending photos and hashtags,
+an account by name, mutual followers and reports; and the answers for what PieFed has none of, such as collections and
+Pixelfed's push relay. Stories are in tests/test_pixelfed_stories.py.
+"""
 import uuid
 from datetime import datetime
 
@@ -35,6 +35,7 @@ def _get(world, path, **query):
 
 
 def _photo(world, title='A photo', votes=1):
+    """An image post by the author with this many upvotes."""
     picture = make_file(file_path=f'app/static/media/posts/aa/{uuid.uuid4().hex[:8]}.webp')
     post = make_post(world['community'], world['author'], ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex}',
                      title=title)
@@ -44,7 +45,7 @@ def _photo(world, title='A photo', votes=1):
 
 
 def test_the_v2_1_config_says_a_pixelfed_the_app_takes(world):
-    """Pixelfed's app (2.0.1) refuses a server whose /api/v2.1/config version is below 0.14.4; read before login."""
+    """Pixelfed's app reads this before login and refuses a server whose version is below 0.14.4."""
     config = world['client'].get('/api/v2.1/config').get_json()
     assert config['version'] == '0.15.2' and config['oauth'] is True
     assert config['limits']['account']['max_bio_length'] == 1000
@@ -74,7 +75,7 @@ def test_trending_is_the_most_voted_photos_as_pixelfeds_statuses(world, path, qu
 
 
 @pytest.mark.parametrize('path', ['/api/v1.1/discover/accounts/popular',
-                                  '/api/v1.2/discover/accounts/popular',   # the app's release (2.0.1) reads v1.2
+                                  '/api/v1.2/discover/accounts/popular',  # the app itself reads v1.2
                                   '/api/v1.1/collections/self'])
 def test_what_is_not_kept_here_is_an_empty_list(world, path):
     assert _get(world, path).get_json() == []
@@ -82,8 +83,9 @@ def test_what_is_not_kept_here_is_an_empty_list(world, path):
 
 @pytest.mark.parametrize('path', ['/api/v1.1/discover/posts/hashtags', '/api/pixelfed/v1/discover/posts/hashtags'])
 def test_the_trending_hashtags_are_the_weeks(world, path):
-    """DiscoverController::trendingHashtags over app.reads.trends' hashtags, which Mastodon's trends read (spec
-    2026-11-30-peertube-pixelfed-completion §14.12): the twenty the most authors used, as the reader may read them."""
+    """The hashtags come from app.reads.trends, which Mastodon's trends read too: the first twenty, as this reader may
+    see them.
+    """
     pie = Tag(name='pie', display_as='Pie')
     db.session.add(pie)
     db.session.commit()
@@ -128,7 +130,7 @@ def _report(world, **fields):
 
 
 def test_a_post_is_reported_by_the_status_id_its_app_was_given(world):
-    """The app reports a post by the id this API gave its status (ids.status_id), not by the post's row."""
+    """The app knows a post only by the id this API gave its status (ids.status_id), not by the post's row."""
     post = _photo(world)
     response = _report(world, object_id=ids.status_id(post), object_type='post', report_type='sensitive')
     assert response.status_code == 200 and response.get_json()['code'] == 200
@@ -193,8 +195,9 @@ def test_the_app_reads_its_config_from_a_private_instance_before_it_signs_in(pri
 
 
 def test_an_extended_account_says_whether_it_is_local(world):
-    """Pixelfed's app badges an account "Remote" unless its `_pe=1` account says `local`; a remote one says when it
-    was last fetched."""
+    """Pixelfed's app badges an account "Remote" unless its `_pe=1` form says `local`; a remote one says when it was
+    last fetched.
+    """
     remote = make_user(make_instance('pixels.example'), 'pfremote')
     remote.ap_fetched_at = datetime(2026, 11, 1, 12, 0)
     db.session.commit()
@@ -203,6 +206,6 @@ def test_an_extended_account_says_whether_it_is_local(world):
     assert (mine['local'], mine['last_fetched_at']) == (True, None)
     assert theirs['local'] is False and theirs['last_fetched_at'].startswith('2026-11-01T12:00')
     assert 'local' not in _get(world, f"/api/v1/accounts/{world['author'].id}").get_json()
-    remote.ap_fetched_at = None   # one never fetched again since it was made
+    remote.ap_fetched_at = None  # never fetched again since it was made
     db.session.commit()
     assert _get(world, f'/api/v1/accounts/{remote.id}', _pe=1).get_json()['last_fetched_at'] is None

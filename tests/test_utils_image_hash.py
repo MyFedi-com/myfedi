@@ -1,21 +1,8 @@
-"""Asking the hashing endpoint what an image is.
+"""`retrieve_image_hash` in app/utils.py asks the configured `IMAGE_HASHING_ENDPOINT` for an image's PDQ hash, which
+`hash_matches_blocked_image` compares with the blocked ones.
 
-Sub-project 122 -- `retrieve_image_hash` in `app/utils.py`. It asks the
-configured `IMAGE_HASHING_ENDPOINT` for a PDQ hash of an image url, and the answer
-feeds `hash_matches_blocked_image`, which is how an instance refuses an image it
-has blocked.
-
-Every value it read came out of that endpoint's response and none of it was
-checked, so four answers an endpoint can give with a 200 raised instead of
-answering: a `quality` that is a string or null (`TypeError`), a body that is not
-JSON (`JSONDecodeError`), and a JSON list (`AttributeError`). None of them is an
-`httpx.HTTPError`, so none was caught -- and this function is called from
-`new_post`, where the exception loses the whole federated post, and from the post
-and admin routes, where it is a 500 (D1336).
-
-A hash this instance cannot obtain is no hash, which is what every caller already
-handles: `app/models.py:2210` and `app/post/routes.py:2467` both test the result
-before using it.
+An endpoint can answer 200 with anything. Whatever cannot be read as a hash must count as no hash, never an exception:
+`new_post` calls this, and an exception there would lose the whole federated post.
 """
 import httpx
 import pytest
@@ -31,13 +18,12 @@ ENDPOINT = 'https://hash.example/hash'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """The app with a hashing endpoint configured, and the sleep between 429 retries removed."""
     from types import SimpleNamespace
 
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'IMAGE_HASHING_ENDPOINT', ENDPOINT)
-    # The real one sleeps between 429 retries; two of them would add up to six
-    # seconds of a worker's time inside the inbox path.
     import app.utils as utils
     monkeypatch.setattr(utils, 'sleep', lambda seconds: None)
     return SimpleNamespace(app=app)
@@ -53,6 +39,8 @@ def ask(url_suffix, **response):
 
 
 class TestAnAnswerItCanUse:
+    """A 200 whose quality is good enough gives the hash."""
+
     def test_a_hash_of_good_quality(self, env):
         answer, _route = ask('good', status_code=200,
                              json={'quality': 90, 'pdq_hash_binary': '0101'})
@@ -76,21 +64,20 @@ class TestAnAnswerItCanUse:
 
 
 class TestAnAnswerItCannotUse:
+    """Every answer that gives no hash; all are caught inside the function, whose callers only test the result."""
+
     def test_quality_below_the_threshold(self, env):
         answer, _route = ask('low', status_code=200,
                              json={'quality': 10, 'pdq_hash_binary': '0101'})
         assert answer is None
 
     def test_no_quality_at_all(self, env):
-        """The key is absent, so `.get('quality', 0)` answers 0."""
         answer, _route = ask('noquality', status_code=200,
                              json={'pdq_hash_binary': '0101'})
         assert answer is None
 
     def test_no_hash_in_a_good_answer(self, env):
-        """`''` rather than None, which every caller treats the same way -- and
-        `hash_matches_blocked_image('')` is False because its pattern needs at
-        least one digit."""
+        """The answer is `''` rather than None. Callers treat them alike, and `''` matches no blocked image."""
         from app.utils import hash_matches_blocked_image
 
         answer, _route = ask('nohash', status_code=200, json={'quality': 90})
@@ -99,14 +86,9 @@ class TestAnAnswerItCannotUse:
 
     @pytest.mark.parametrize('quality', ['high', None, [], {}, True, False])
     def test_a_quality_that_is_not_a_number(self, env, quality):
-        """D1336. A string or null was `TypeError: '>=' not supported between
-        instances of 'str' and 'int'`.
-
-        The two booleans reach None by a different route from the rest: `True` is
-        an `int` in Python, so the type check lets it through and `True >= 70`
-        refuses it. That is why there is no explicit `isinstance(quality, bool)`
-        clause in the function -- a mutant removing one survived, because it
-        cannot change any answer."""
+        """Comparing a string or null with the threshold would raise TypeError. A boolean passes the number check,
+        since `True` is an int, but is below the threshold.
+        """
         answer, _route = ask(f'quality_{quality!r}', status_code=200,
                              json={'quality': quality, 'pdq_hash_binary': '0101'})
         assert answer is None
@@ -117,7 +99,7 @@ class TestAnAnswerItCannotUse:
         assert answer is None
 
     def test_a_body_that_is_not_json(self, env):
-        """D1336. `JSONDecodeError` is not an `httpx.HTTPError`."""
+        """`JSONDecodeError` is not an `httpx.HTTPError`, so it needs its own handling."""
         answer, _route = ask('nojson', status_code=200, text='<html>nope</html>')
         assert answer is None
 
@@ -127,8 +109,6 @@ class TestAnAnswerItCannotUse:
 
     @pytest.mark.parametrize('payload', [[1, 2], 'a string', 5, None, True])
     def test_json_that_is_not_an_object(self, env, payload):
-        """D1336. A list was `AttributeError: 'list' object has no attribute
-        'get'`."""
         answer, _route = ask(f'shape_{payload!r}', status_code=200, json=payload)
         assert answer is None
 
@@ -139,16 +119,16 @@ class TestAnAnswerItCannotUse:
 
 
 class TestWhenTheEndpointIsUnreachable:
+    """One lookup whose request raises `error`."""
+
     def _failing(self, url_suffix, error):
+        """Ask for a hash while the endpoint fails with `error`."""
         url = f'https://images.example/{url_suffix}.png'
         with respx.mock(assert_all_called=False) as mock:
             mock.get(url__startswith=ENDPOINT).mock(side_effect=error)
             return retrieve_image_hash(url)
 
     def test_a_read_error(self, env):
-        """`httpx.ReadError` had a clause of its own, after the `HTTPError` one
-        it is a subclass of, so that clause had never run. It is gone, and this
-        asserts the behaviour did not move with it."""
         assert self._failing('readerror', httpx.ReadError('boom')) is None
 
     def test_a_connect_error(self, env):
@@ -158,11 +138,9 @@ class TestWhenTheEndpointIsUnreachable:
         assert self._failing('timeout', httpx.ReadTimeout('too slow')) is None
 
     def test_the_read_error_clause_is_gone_from_this_function(self, env):
-        """Scoped to `retrieve_image_hash` with `inspect.getsource`, not to the
-        file: `get_request` further up has a `ReadError` clause of its own, and
-        there it is load-bearing -- it retries with a longer timeout before any
-        HTTPError conversion. Asserting over the whole module would forbid that
-        one too."""
+        """A separate `ReadError` clause after `HTTPError` could never run. Only this function's source is read,
+        because `get_request` has a `ReadError` clause of its own that it needs.
+        """
         import inspect
 
         from app.utils import retrieve_image_hash as target
@@ -173,11 +151,13 @@ class TestWhenTheEndpointIsUnreachable:
         assert 'except httpx.HTTPError' in source
 
     def test_read_error_really_is_an_http_error(self, env):
-        """Why that clause was dead, asserted rather than asserted-about."""
+        """The premise of the test above."""
         assert issubclass(httpx.ReadError, httpx.HTTPError)
 
 
 class TestWhenTheEndpointIsBusy:
+    """A 429 is retried."""
+
     def test_a_429_is_retried_and_then_given_up_on(self, env):
         url = 'https://images.example/busy.png'
         with respx.mock(assert_all_called=False) as mock:
@@ -199,7 +179,6 @@ class TestWhenTheEndpointIsBusy:
         assert len(route.calls) == 2
 
     def test_a_429_whose_retry_returns_something_unreadable(self, env):
-        """The retry goes through the same guards, not around them."""
         url = 'https://images.example/busythenjunk.png'
         answers = [httpx.Response(429, text='slow down'),
                    httpx.Response(200, text='<html>nope</html>')]

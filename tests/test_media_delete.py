@@ -1,4 +1,4 @@
-"""Step 3, Task 6: purging a media post removes its file, locally or in S3 (A13.8); a soft delete keeps it."""
+"""Purging a media post removes its file, locally or in S3. A soft delete keeps it."""
 import os
 
 
@@ -91,9 +91,9 @@ def test_a_link_post_naming_another_posts_media_leaves_it(media_probe_env, app):
 
 @pytest.mark.parametrize('origin', ['local', 'remote'])
 def test_the_owning_posts_purge_removes_its_local_media_a_link_names(media_probe_env, origin):
-    """Security ruling (content removal): a post that only links to the media is not a reference. Anyone can make one,
-    a remote post included, so letting it keep the file would let anyone stop a takedown. The owner's purge removes
-    the file, and the link post becomes a dead link."""
+    """A post that only links to the media is not a reference. Anyone can make one, so letting it keep the file would
+    let anyone stop a takedown. The link post becomes a dead link.
+    """
     post = run(stored_post(media_probe_env))
     media_file = media_local_path(post)
     if origin == 'remote':
@@ -124,8 +124,9 @@ def test_the_owning_posts_purge_removes_its_s3_media_a_link_names(media_probe_en
 
 
 def test_a_legacy_video_post_keeps_an_s3_object_another_post_names(media_probe_env, media_probe_s3):
-    """A video post with no media record (a federated video mirrored into the bucket) owns nothing: up to ten
-    cross-posts name one object, and purging one of them leaves it (D1343)."""
+    """A video post with no media record (a federated video mirrored into the bucket) owns nothing. Several cross-posts
+    may name one object, so purging one of them leaves it.
+    """
     key = 'posts/le/ga/legacyvideo0001.mp4'
     media_probe_s3.put_object(Bucket='pyfedi-test', Key=key, Body=b'video')
     first = make_post(media_probe_env.chan, media_probe_env.mod, ap_id='https://test.piefed.local/post/v1', title='v1')

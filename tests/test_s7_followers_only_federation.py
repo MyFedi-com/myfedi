@@ -1,8 +1,7 @@
-"""Amendment B, S7.2: a followers-only post in local microblogs reaches the author's accepted followers and the
-people it mentions -- nobody else. No community Announce, no Public anywhere, canQuote limited to the author.
+"""A followers-only post in local microblogs reaches the author's accepted followers and the people it mentions, and
+nobody else: no community Announce, no Public anywhere, canQuote limited to the author. Its Delete goes the same way.
 
-Deliveries are captured by replacing each module's `send_post_request` (the precedent is tests/test_chat_util.py and
-tests/test_visibility_outbound.py). No signature is involved, so nothing honest is lost.
+Deliveries are captured by replacing each module's `send_post_request`, so no signature is made.
 """
 import copy
 import json
@@ -23,6 +22,8 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 class Sent(list):
+    """Stands in for `send_post_request`, recording each delivery's inbox, body and key id."""
+
     def __call__(self, inbox, body, private_key, key_id, *args, **kwargs):
         self.append(SimpleNamespace(inbox=inbox, body=copy.deepcopy(body), key_id=key_id))
 
@@ -46,10 +47,8 @@ def _peer(domain, software='mastodon'):
 
 
 def _world(visibility=VISIBILITY_FOLLOWERS):
-    """Instance 1 is local (built first, fact 21). Five peers:
-
-    peer1 (mastodon) and peer5 (piefed) each host an ACCEPTED follower of alice; peer2 hosts a PENDING one;
-    peer3 (lemmy) only follows the community; peer4 hosts carol, who is mentioned."""
+    """alice (local) wrote the post. peer1 (mastodon) and peer5 (piefed) each host an accepted follower of hers; peer2
+    hosts a pending one; peer3 (lemmy) only follows the community; peer4 hosts carol, who is mentioned."""
     local = make_instance('test.piefed.local', software='piefed')
     make_site()
     author = make_user(local, 'alice', local=True)
@@ -71,11 +70,6 @@ def _world(visibility=VISIBILITY_FOLLOWERS):
     return SimpleNamespace(author=author, community=community, post=post, peers=peers)
 
 
-# --------------------------------------------------------------------------
-# follower_instances
-# --------------------------------------------------------------------------
-
-
 def test_follower_instances_counts_accepted_inward_followers_only(db_session):
     w = _world()
     outward = _peer('peer6.example')
@@ -86,11 +80,6 @@ def test_follower_instances_counts_accepted_inward_followers_only(db_session):
     make_follow(w.author, make_user(w.peers['peer1.example'], 'bob2'), is_inward=True)   # second follower, same host
     db.session.commit()
     assert sorted(i.domain for i in follower_instances(w.author)) == ['peer1.example', 'peer5.example']
-
-
-# --------------------------------------------------------------------------
-# send_post
-# --------------------------------------------------------------------------
 
 
 def test_a_followers_only_post_goes_to_follower_hosts_and_mentions_only(db_session, sent):
@@ -139,8 +128,7 @@ CAROL = 'https://peer4.example/users/carol'
 
 
 def test_cc_names_the_mentioned_users_only(db_session, sent):
-    """S7.2: cc is the mentions; the followers collection in `to` carries the follower audience, so no follower's
-    actor URL is listed."""
+    """The followers collection in `to` carries the follower audience, so no follower's actor URL is listed."""
     w = _world()
     send_post(w.post.id, session=db.session)
     for s in sent:
@@ -173,17 +161,11 @@ def test_with_no_accepted_followers_only_mentions_are_sent(db_session, sent):
 
 
 def test_a_public_post_in_microblogs_is_still_announced(db_session, sent):
-    """Control: the public path is unchanged -- the community's follower host gets the Announce."""
     w = _world(visibility='public')
     w.author.private_key = 'k'
     db.session.commit()
     send_post(w.post.id, session=db.session)
     assert any(s.inbox == 'https://peer3.example/inbox' and s.body['type'] == 'Announce' for s in sent)
-
-
-# --------------------------------------------------------------------------
-# delete_object: the Delete follows the post, with no Public
-# --------------------------------------------------------------------------
 
 
 FOLLOWER_AND_MENTION_HOSTS = ['https://peer1.example/inbox', 'https://peer4.example/inbox',
@@ -220,8 +202,8 @@ def _moderator(w):
 
 @pytest.mark.parametrize('reason', [None, 'spam'], ids=['no-reason', 'reason'])
 def test_a_moderator_removal_is_sent_as_the_author_to_the_authors_audience(db_session, sent, reason):
-    """R-FODELETE: the post went to the author's followers and mentions, so its Delete does too, signed by its
-    author -- the instance is authoritative for its own accounts. The reason stays local."""
+    """The post went to the author's followers and mentions, so its Delete does too, signed by its author: the instance
+    is authoritative for its own accounts. The reason stays local."""
     w = _world()
     mod = _moderator(w)
     deletes.delete_post(None, mod.id, w.post.id, reason=reason)

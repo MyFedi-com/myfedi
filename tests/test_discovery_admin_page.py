@@ -1,5 +1,6 @@
-"""Interop D24: the admin discovery page holds the channel/podcast pre-load and names every data source. Castopod
-podcasts come from index.castopod.org, which needs no credentials, so the page asks for none."""
+"""The admin discovery page: who may open it, where it is linked from, and that it names every data source. No source
+needs credentials, so the page asks for none.
+"""
 import re
 
 import pytest

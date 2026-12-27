@@ -1,40 +1,10 @@
-"""Group A of `app/shared/tasks/maintenance.py` -- the ten pure-database tasks.
+"""The scheduled tasks in `app/shared/tasks/maintenance.py` that only touch the database: cleanups, recounts, expired
+bans and activity statistics.
 
-`maintenance.py` is 1179 lines and 634 statements, three times the largest
-module this campaign has closed in one round, so it is split by TESTING
-SURFACE rather than by subject. Group A is the ten tasks that need no
-transport at all:
+Each task works on a database connection of its own. Rows must be committed before it runs, and objects a test already
+holds are stale afterwards, so the tests call `db.session.expire_all()` or run a fresh query.
 
-  `cleanup_old_notifications:25`   `cleanup_old_read_posts:45`
-  `cleanup_send_queue:61`          `update_hashtag_counts:195`
-  `update_community_stats:284`     `cleanup_old_voting_data:328`
-  `unban_expired_users:393`        `recalculate_user_attitudes:713`
-  `calculate_community_activity_stats:749`
-  `cleanup_old_activitypub_logs:871`
-
-NONE OF THE FEDERATION ORACLES APPLY HERE. These tasks are invoked from cron
-entry points in `app/cli.py:808-947`, never from a route and never through
-`task_selector`. There is no `flash()`, no `SRC_`-forked return value, no
-delivered-inbox set, no `post_request`, and no `ActivityPubLog` row written by
-any of them. Fact 148's warning about respx swallowing unmatched requests is
-irrelevant in this file. The oracle is a row count or a column value.
-
-THE TASK RUNS ON ITS OWN CONNECTION. `get_task_session()` returns
-`Session(bind=db.engine)` (app/utils.py:3673-3675), so rows a test seeds must
-be COMMITTED before the task runs or the task cannot see them, and an ORM
-attribute read after the task runs is stale unless the test calls
-`db.session.expire_all()` first (fact 153). Reading through a fresh query is
-immune and is what most tests here do.
-
-THE ERROR PATHS ARE THE SAME TEST TEN TIMES. Every task in this group wraps
-its body in `try / except Exception: session.rollback(); raise / finally:
-session.close()`, which is about thirty of the group's 149 statements. Nine of
-the ten call `utcnow()` inside the `try`, and `utcnow` is bound into this
-module's namespace at `app/shared/tasks/maintenance.py:16`, so monkeypatching
-`app.shared.tasks.maintenance.utcnow` raises inside the `try` without touching
-`tests/factories.py`, which reaches `utcnow` through `app.models`.
-`update_hashtag_counts` calls no clock and is the one exception -- its
-error-path test patches `app.shared.tasks.maintenance.text`.
+To make a task fail, the tests replace a name that it calls inside its `try`: `utcnow` or `text`.
 """
 
 from datetime import timedelta
@@ -60,17 +30,12 @@ from tests.factories import (
 
 
 def _boom(*args, **kwargs):
-    """Raise from inside a task's `try`, to reach its `except` arm."""
+    """Replacement for a function that a task calls, to make the task fail."""
     raise RuntimeError('the task itself failed')
 
 
 def _seed():
-    """instance, a local user, a community, and one post -- all committed.
-
-    Every factory here commits, so the task's own connection can see these
-    rows. `make_community` leaves `ap_id` None, which makes `is_local()` true
-    (app/models.py:796) -- a test that needs the false arm sets `ap_id` and
-    `ap_profile_id` to a remote host and commits.
+    """An instance, a local user, a community and one post, committed. The community is local because it has no `ap_id`.
     """
     instance = make_instance('peer.example')
     user = make_user(instance, 'reader', local=True)
@@ -80,7 +45,7 @@ def _seed():
 
 
 class TestCleanupSendQueue:
-    """`cleanup_send_queue:61` -- SendQueue rows older than seven days."""
+    """Rows older than seven days are deleted."""
 
     def test_a_send_queue_row_older_than_seven_days_is_removed(self, db_session):
         old = SendQueue(destination_domain='peer.example',
@@ -93,12 +58,7 @@ class TestCleanupSendQueue:
         assert db.session.query(SendQueue).count() == 0
 
     def test_a_send_queue_row_inside_seven_days_survives(self, db_session):
-        """The BOUNDARY, which is the half a deletion test cannot prove.
-
-        A test that only checks the old row is gone passes just as well against
-        a task with no cutoff at all. This is the test that fails if the
-        comparison at `:66` is widened.
-        """
+        """Without this, a task with no cutoff at all would pass."""
         fresh = SendQueue(destination_domain='peer.example',
                           created=utcnow() - timedelta(days=6))
         db.session.add(fresh)
@@ -116,12 +76,7 @@ class TestCleanupSendQueue:
 
 
 class TestCleanupOldNotifications:
-    """`cleanup_old_notifications:25` -- TWO tables, TWO cutoffs.
-
-    `:29-30` deletes Notification rows older than 90 days; `:33-34` deletes
-    RevokedToken rows older than 365 days. The docstring at `:26` names only
-    the first, which is registered as a finding rather than fixed.
-    """
+    """Notifications are kept for 90 days, revoked API tokens for a year."""
 
     def test_a_notification_older_than_ninety_days_is_removed(self, db_session):
         _, user, _, post = _seed()
@@ -144,12 +99,7 @@ class TestCleanupOldNotifications:
         assert db.session.query(Notification).count() == 1
 
     def test_the_two_cutoffs_are_different(self, db_session):
-        """A RevokedToken 100 days old outlives a Notification 100 days old.
-
-        This is the assertion that fails if `:33`'s 365 is changed to 90, or
-        if the RevokedToken delete is dropped onto the notification cutoff.
-        Neither of the two single-table tests above can see that.
-        """
+        """At 100 days the notification goes and the token stays, so sharing one cutoff would fail here."""
         _, user, _, post = _seed()
         notification = make_notification(user, post)
         notification.created_at = utcnow() - timedelta(days=100)
@@ -180,7 +130,7 @@ class TestCleanupOldNotifications:
 
 
 class TestCleanupOldActivityPubLogs:
-    """`cleanup_old_activitypub_logs:871` -- logs older than three days."""
+    """Logs older than three days are deleted."""
 
     def test_a_log_older_than_three_days_is_removed(self, db_session):
         log = make_activitypub_log('https://peer.example/activities/create/1')
@@ -208,16 +158,7 @@ class TestCleanupOldActivityPubLogs:
 
 
 class TestCleanupOldReadPosts:
-    """`cleanup_old_read_posts:45` -- a raw DELETE against an association table.
-
-    `:50` reads the cutoff from `get_setting('read_posts_cutoff', 180)`, which
-    goes through `db.session`; `:49` wraps the body in
-    `patch_db_session(session)`. `tests/conftest.py:112` pushes only an app
-    context, so `has_request_context()` is false and the patch does apply
-    under this harness (facts 156 and 157) -- but see
-    `test_the_cutoff_comes_from_the_setting_not_the_default` for why no test
-    here can show that the patch matters.
-    """
+    """Read marks older than the `read_posts_cutoff` setting, 180 days by default, are deleted."""
 
     def test_a_read_post_older_than_the_cutoff_is_removed(self, db_session):
         _, user, _, post = _seed()
@@ -246,26 +187,7 @@ class TestCleanupOldReadPosts:
             db.text('SELECT COUNT(*) FROM read_posts')).scalar() == 1
 
     def test_the_cutoff_comes_from_the_setting_not_the_default(self, db_session):
-        """A row 100 days old survives at the default and dies at a 90-day setting.
-
-        This proves `:50`'s `get_setting` return value is load-bearing -- the
-        cutoff comes from the setting, not a hardcoded 180 -- because the row
-        would have survived at the default and only dies once the setting is
-        lowered to 90.
-
-        It does NOT prove `:49`'s `patch_db_session` is necessary, and under
-        this harness no test can. `get_task_session()` opens a second
-        connection to the same database (`app/utils.py:3673-3675`); the
-        setting row this test writes is committed on `db.session` before the
-        task runs, so it is visible from either connection under READ
-        COMMITTED whether or not `get_setting` reads through the patched
-        session. Deleting `:49`'s `with patch_db_session(session):` would not
-        make this test fail. `patch_db_session` exists for a live Celery
-        worker, where `db.session` is not the session the task is writing
-        through -- a distinction this in-process harness cannot reproduce,
-        since it is the same app-context `db.session` that makes the
-        unpatched path work too.
-        """
+        """At 100 days the row would survive the default."""
         from app.utils import set_setting
         _, user, _, post = _seed()
         db.session.execute(db.text(
@@ -288,8 +210,6 @@ class TestCleanupOldReadPosts:
 
 
 class TestUnbanExpiredUsers:
-    """`unban_expired_users:393` -- one UPDATE with three conditions."""
-
     def test_a_user_whose_ban_has_expired_is_unbanned(self, db_session):
         instance, user, _, _ = _seed()
         user.banned = True
@@ -313,13 +233,6 @@ class TestUnbanExpiredUsers:
         assert db.session.get(User, user.id).banned is True
 
     def test_a_permanent_ban_has_no_banned_until_and_survives(self, db_session):
-        """`:398`'s third condition, `banned_until is not null`.
-
-        Without it the NULL comparison would already exclude the row, so this
-        test cannot fail by deleting that conjunct alone -- it pins the
-        BEHAVIOUR (a permanent ban is not lifted) rather than the conjunct, and
-        the mutation transcript records that distinction.
-        """
         instance, user, _, _ = _seed()
         user.banned = True
         user.banned_until = None
@@ -338,11 +251,7 @@ class TestUnbanExpiredUsers:
 
 
 class TestUpdateHashtagCounts:
-    """`update_hashtag_counts` -- one grouped UPDATE that writes only changed counts, no clock at all.
-
-    This is the one task in Group A that never calls `utcnow()`, so its
-    error-path test patches `app.shared.tasks.maintenance.text` instead.
-    """
+    """One UPDATE that writes only the counts that changed."""
 
     def test_a_tag_count_is_recomputed_from_post_tag(self, db_session):
         _, user, community, post = _seed()
@@ -364,12 +273,7 @@ class TestUpdateHashtagCounts:
         assert db.session.get(Tag, tag.id).post_count == 2
 
     def test_a_tag_with_no_posts_is_set_to_zero(self, db_session):
-        """The UPDATE has no WHERE, so a stale count on an unused tag is reset.
-
-        This is the arm that distinguishes "recompute every tag" from
-        "recompute the tags that have posts", and nothing else in the file
-        covers it.
-        """
+        """Tags without posts are reset too, not skipped."""
         tag = Tag(name='stale', display_as='Stale', post_count=7)
         db.session.add(tag)
         db.session.commit()
@@ -405,7 +309,7 @@ class TestUpdateHashtagCounts:
         assert db.session.get(Tag, tag_id).post_count == 1
 
     def test_a_tag_with_no_count_yet_is_set(self, db_session):
-        """`IS DISTINCT FROM`: a NULL count is a change, which `<>` would miss."""
+        """A NULL count is a change, which a plain `<>` in the SQL would miss."""
         _, user, community, post = _seed()
         counted = self._tag('counted', None, post)
         unused = self._tag('unused', None)
@@ -428,7 +332,7 @@ class TestUpdateHashtagCounts:
         assert (db.session.get(Tag, one).post_count, db.session.get(Tag, two).post_count) == (1, 2)
 
     def test_a_tag_whose_count_is_right_is_not_written(self, db_session):
-        """The nightly run used to rewrite every tag row; now only those whose count changed."""
+        """Postgres gives a row a new `xmin` each time it is written, which shows whether the task touched it."""
         _, user, community, post = _seed()
         right = self._tag('right', 1, post)
         wrong = self._tag('wrong', 5, post)
@@ -449,22 +353,17 @@ class TestUpdateHashtagCounts:
 
 
 class TestCleanupOldVotingData:
-    """`cleanup_old_voting_data:328` -- four DELETEs behind two config guards.
+    """Local and remote votes have a cutoff each, in months of 28 days, 6 by default. A setting of -1 keeps them
+    forever.
 
-    `:335`'s `if local_months != -1` and `:360`'s `if remote_months != -1` read
-    `KEEP_LOCAL_VOTE_DATA_TIME` and `KEEP_REMOTE_VOTE_DATA_TIME`
-    (config.py:177-178, both defaulting to 6). The cutoff is 28 days per month,
-    so at the default a vote older than 168 days goes and one younger stays.
-
-    LOCAL AND REMOTE ARE `instance_id = 1` AND `instance_id != 1`. The
-    `db_session` fixture resets sequences, so the first `make_instance` in a
-    test receives id 1; a test that wants both kinds of voter builds two
-    instances and takes the first as local.
+    A voter is local when their instance is one we host. That is instance id 1 here, so the local instance is created
+    first.
     """
 
     def _two_voters_with_votes(self, age_days):
-        """A local voter and a remote voter, each with a post vote and a reply
-        vote of the given age. Returns (local_user, remote_user)."""
+        """A local and a remote voter, each with a post vote and a reply vote of the given age. Returns (local_user,
+        remote_user).
+        """
         local_instance = make_instance('local.example')
         remote_instance = make_instance('remote.example')
         assert local_instance.id == 1
@@ -503,13 +402,7 @@ class TestCleanupOldVotingData:
         assert self._vote_counts() == (2, 2)
 
     def test_minus_one_for_local_keeps_local_votes_and_drops_remote(self, db_session, app):
-        """`:335`'s false arm. -1 means "keep local vote data forever".
-
-        The remote deletes still run, so this test also proves the two guards
-        are independent rather than one guard read twice. The survivor is
-        named by `user_id` rather than just counted, so the test fails if the
-        task drops the local vote and keeps the remote one instead.
-        """
+        """The voters left are named, not just counted, so that dropping the wrong side fails."""
         local_user, remote_user = self._two_voters_with_votes(age_days=28 * 6 + 1)
         original = app.config['KEEP_LOCAL_VOTE_DATA_TIME']
         app.config['KEEP_LOCAL_VOTE_DATA_TIME'] = -1
@@ -527,12 +420,6 @@ class TestCleanupOldVotingData:
         assert surviving_reply_voters == {local_user.id}
 
     def test_minus_one_for_remote_keeps_remote_votes_and_drops_local(self, db_session, app):
-        """`:360`'s false arm, the mirror of the test above.
-
-        The survivor is named by `user_id` rather than just counted, so the
-        test fails if the task drops the remote vote and keeps the local one
-        instead.
-        """
         local_user, remote_user = self._two_voters_with_votes(age_days=28 * 6 + 1)
         original = app.config['KEEP_REMOTE_VOTE_DATA_TIME']
         app.config['KEEP_REMOTE_VOTE_DATA_TIME'] = -1
@@ -550,7 +437,6 @@ class TestCleanupOldVotingData:
         assert surviving_reply_voters == {remote_user.id}
 
     def test_minus_one_for_both_deletes_nothing(self, db_session, app):
-        """Both false arms at once -- the task becomes a no-op."""
         self._two_voters_with_votes(age_days=28 * 6 + 1)
         original_local = app.config['KEEP_LOCAL_VOTE_DATA_TIME']
         original_remote = app.config['KEEP_REMOTE_VOTE_DATA_TIME']
@@ -573,23 +459,8 @@ class TestCleanupOldVotingData:
 
 
 class TestUpdateCommunityStats:
-    """`update_community_stats:284` -- recount subscribers, posts and replies.
-
-    `:289-291` selects communities that are not banned and were active in the
-    last three days. `:304` writes `subscriptions_count` from a join that
-    excludes banned members and bots; `:310` and `:314` write `post_count` and
-    `post_reply_count` from counts that exclude deleted rows, and for replies
-    bot authors too (D552).
-
-    `:306-307` IS THREE CONDITIONS IN ONE ARC PAIR. Branch coverage reads 100%
-    with two of them untested (fact 142), so each gets its own test:
-    `is_local()`, `total_subscriptions_count is None`, and
-    `total_subscriptions_count < subscriptions_count`.
-
-    Every test below only ever seeds one eligible community, so none of them
-    can distinguish a commit-per-iteration from a single commit after the
-    loop -- `TestUpdateCommunityStatsCommitsEachCommunity`, below, is what
-    tests that distinction (D342: a commit per community, owner ruling).
+    """Subscribers, posts and replies are recounted for communities that are not banned and were active in the last
+    three days.
     """
 
     def test_subscriptions_count_excludes_bots_and_banned_members(self, db_session):
@@ -625,10 +496,7 @@ class TestUpdateCommunityStats:
         assert (refreshed.post_count, refreshed.post_reply_count) == (1, 1)
 
     def test_reply_count_excludes_bot_replies(self, db_session):
-        """D552, fixed (owner ruling): bot replies are not counted. Creation and
-        both delete/restore paths already skipped a bot's reply, but this
-        recompute counted it, so the column changed meaning once a day. The
-        recompute now excludes replies whose author is a bot."""
+        """Creating, deleting and restoring a reply skip a bot's too, so the recount must agree with them."""
         instance, user, community, post = _seed()
         bot = make_user(instance, 'botty', local=True)
         bot.bot = True
@@ -665,7 +533,6 @@ class TestUpdateCommunityStats:
         assert db.session.get(Community, community.id).post_count == 99
 
     def test_a_local_community_with_no_total_gets_one(self, db_session):
-        """`:306-307`'s second condition: total_subscriptions_count is None."""
         instance, user, community, _ = _seed()
         make_community_member(user, community)
         community.total_subscriptions_count = None
@@ -677,7 +544,6 @@ class TestUpdateCommunityStats:
         assert db.session.get(Community, community.id).total_subscriptions_count == 1
 
     def test_a_local_community_whose_total_lags_is_raised(self, db_session):
-        """`:306-307`'s third condition: total < subscriptions."""
         instance, user, community, _ = _seed()
         make_community_member(user, community)
         community.total_subscriptions_count = 0
@@ -689,9 +555,7 @@ class TestUpdateCommunityStats:
         assert db.session.get(Community, community.id).total_subscriptions_count == 1
 
     def test_a_local_communitys_total_is_recounted_from_its_members(self, db_session):
-        """Since v1.8.10 a local community's total is counted from its members, local and remote, rather than only
-        raised to the local count: a stale total is corrected, whichever way it is wrong.
-        """
+        """The total is counted from the members, not only raised: one that is too high comes down."""
         instance, user, community, _ = _seed()
         make_community_member(user, community)
         community.total_subscriptions_count = 50
@@ -703,14 +567,7 @@ class TestUpdateCommunityStats:
         assert db.session.get(Community, community.id).total_subscriptions_count == 1
 
     def test_a_remote_community_keeps_its_total_untouched(self, db_session):
-        """`:306`'s first condition, `is_local()`, taking its false arm.
-
-        `make_community` leaves `ap_id` None, which makes `is_local()` true at
-        app/models.py:796's first disjunct. Setting both `ap_id` and
-        `ap_profile_id` to a remote host makes it false, and `profile_id()`
-        (app/models.py:787) then returns a URI that does not start with
-        SERVER_URL.
-        """
+        """Both `ap_id` and `ap_profile_id` are set: with `ap_id` alone, `is_local()` stays true."""
         instance, user, community, _ = _seed()
         make_community_member(user, community)
         community.ap_id = 'microblogs@peer.example'
@@ -733,12 +590,8 @@ class TestUpdateCommunityStats:
 
 
 class TestUpdateCommunityStatsCommitsEachCommunity:
-    """D342, owner ruling: the task commits once per community again, so one
-    community that keeps failing no longer starves every other of its recount,
-    and it holds at most one community row lock at a time. `expire_on_commit` is
-    off on its session, so the per-community commit does not bring back the
-    re-SELECT the single commit had removed; communities are taken in id order,
-    the order calculate_community_activity_stats also uses.
+    """The task commits once per community, so that one that keeps failing does not lose the others their recount, and
+    only one community row is locked at a time.
     """
 
     def test_a_failure_partway_through_keeps_the_communities_already_done(self, db_session, monkeypatch):
@@ -752,9 +605,7 @@ class TestUpdateCommunityStatsCommitsEachCommunity:
         second.subscriptions_count = 0
         db.session.commit()
 
-        # Each community costs two text() calls, at `:310` and `:314`. Letting
-        # two through and failing on the third puts the failure inside the
-        # SECOND community, after the first has been fully processed.
+        # Each community takes two text() calls, so failing on the third stops in the second community.
         real_text = maintenance.text
         calls = {'n': 0}
 
@@ -793,22 +644,8 @@ class TestUpdateCommunityStatsCommitsEachCommunity:
         assert len(eligibility) == 1 and 'ORDER BY community.id' in eligibility[0]
 
     def test_the_number_of_community_selects_does_not_scale_with_the_loop(self, db_session):
-        """PC2's second consequence: `expire_on_commit` forced a re-SELECT.
-
-        `expire_on_commit` defaults to True (fact 58), so before this task's
-        fix each commit inside the loop expired every loaded Community and the
-        next iteration's first attribute read reloaded its row. Counting
-        statements on `db.engine` catches the task's own connection, because
-        `get_task_session()` binds to that same engine (app/utils.py:3673-3675).
-
-        With 4 eligible communities the unmodified code produced exactly 4
-        matching statements: the one eligibility query at `:288-291`, plus one
-        re-SELECT by primary key at the top of each of iterations 2, 3 and 4,
-        on the Community object the previous iteration's commit had just
-        expired -- for N communities the mechanism predicts N. After the fix
-        it predicts exactly 1: the eligibility query alone, since with no
-        in-loop commit nothing is ever expired and autoflush emits UPDATEs,
-        not SELECTs, for the pending attribute changes.
+        """The session does not expire objects on commit. If it did, each commit would make the next community be read
+        again.
         """
         import re
 
@@ -830,10 +667,7 @@ class TestUpdateCommunityStatsCommitsEachCommunity:
         finally:
             event.remove(db.engine, 'before_cursor_execute', _record)
 
-        # A WORD BOUNDARY, not a substring. `:295-303`'s
-        # `select(func.count()).select_from(CommunityMember)` emits
-        # `FROM community_member`, which `' FROM community' in s.lower()` would
-        # match -- an oracle that counts a statement it did not name.
+        # A word boundary, because a plain substring would also match `FROM community_member`.
         selects = [s for s in statements
                    if s.lstrip().upper().startswith('SELECT')
                    and re.search(r'\bfrom\s+community\b', s, re.IGNORECASE)]
@@ -841,14 +675,7 @@ class TestUpdateCommunityStatsCommitsEachCommunity:
 
 
 class TestRecalculateUserAttitudes:
-    """`recalculate_user_attitudes:750` -- recompute attitude and post stats.
-
-    `:758-760` selects users seen in the last day, `:765` batches them 100 at
-    a time (`batch_size`, `:753`), and `:772-773` call `recalculate_attitude`
-    and `recalculate_post_stats` on each. Both model methods read
-    `db.session` (app/models.py:1351, :1421), which is what `:756`'s
-    `patch_db_session` redirects onto the task's own session.
-    """
+    """Users seen in the last day have their attitude and post count recalculated."""
 
     def test_a_recently_seen_user_has_post_stats_recomputed(self, db_session):
         instance, user, community, post = _seed()
@@ -863,7 +690,6 @@ class TestRecalculateUserAttitudes:
         assert db.session.get(User, user.id).post_count == 2
 
     def test_a_user_not_seen_for_a_day_is_skipped(self, db_session):
-        """`:765`'s zero-iteration arm: no eligible users, no batches."""
         instance, user, community, post = _seed()
         user.last_seen = utcnow() - timedelta(days=2)
         user.post_count = 99
@@ -894,23 +720,11 @@ class TestRecalculateUserAttitudes:
 
 
 class TestCalculateCommunityActivityStats:
-    """`calculate_community_activity_stats:749` -- four activity sources.
+    """The people active in a community are counted over a day, a week, a month and six months, from posts, replies,
+    post votes and reply votes.
 
-    `:764-770` builds a temporary table, `:773-815` fills it from posts, post
-    replies, post votes and post reply votes, `:818-820` indexes it, `:826-838`
-    aggregates over four windows, and `:844-857` writes the four columns back.
-
-    EACH INSERT HAS ITS OWN BOT EXCLUSION: `from_bot = False` for posts and
-    replies, `u.bot = False` for the two vote sources. A test that seeds only
-    posts executes every statement while pinning one quarter of the behaviour,
-    so these tests seed all four and then remove them one kind at a time.
-
-    The two window tests below bound only the day threshold: both seeded ages
-    (-1h and -2d) fall on the same side of the week, month and half-year
-    thresholds, so they would not catch a mutation that merged the week
-    threshold into the month. Closing that residual needs a third seeded age
-    between one week and six months, which is outside this class's approved
-    scope.
+    Each of the four sources leaves out bots on its own, so each has its own bot test. The two window tests separate
+    only the day from the longer windows, not those from each other.
     """
 
     def _community_with_one_activity_of_each_kind(self, when):
@@ -954,7 +768,6 @@ class TestCalculateCommunityActivityStats:
                 refreshed.active_6monthly) == (len(actors), len(actors), len(actors))
 
     def test_a_bot_author_is_excluded(self, db_session):
-        """`:778`'s `p.from_bot = False`, on the post INSERT."""
         instance, author, community, post = _seed()
         post.from_bot = True
         post.posted_at = utcnow() - timedelta(hours=1)
@@ -967,12 +780,7 @@ class TestCalculateCommunityActivityStats:
         assert db.session.get(Community, community.id).active_daily == 0
 
     def test_a_bot_voter_is_excluded(self, db_session):
-        """`:800`'s `u.bot = False`, on the post-vote INSERT.
-
-        The post itself is seeded outside the window so the only candidate
-        activity is the vote, which makes the assertion about the vote rather
-        than about whatever else happens to be in range.
-        """
+        """The post is outside every window, so the vote is the only activity that could count."""
         instance, author, community, post = _seed()
         bot = make_user(instance, 'botty', local=True)
         bot.bot = True
@@ -988,12 +796,7 @@ class TestCalculateCommunityActivityStats:
         assert db.session.get(Community, community.id).active_daily == 0
 
     def test_a_bot_replier_is_excluded(self, db_session):
-        """`:788`'s `pr.from_bot = False`, on the post-replies INSERT.
-
-        The post itself is seeded outside the window so the only candidate
-        activity is the reply, which makes the assertion about the reply
-        rather than about whatever else happens to be in range.
-        """
+        """The post is outside every window, so the reply is the only activity that could count."""
         instance, author, community, post = _seed()
         bot = make_user(instance, 'botty_replier', local=True)
         reply = make_post_reply(post, bot)
@@ -1009,12 +812,7 @@ class TestCalculateCommunityActivityStats:
         assert db.session.get(Community, community.id).active_daily == 0
 
     def test_a_bot_reply_voter_is_excluded(self, db_session):
-        """`:813`'s `u.bot = False`, on the post-reply-votes INSERT.
-
-        The post is seeded outside the window so the only candidate activity
-        is the reply vote, which makes the assertion about the vote rather
-        than about whatever else happens to be in range.
-        """
+        """The post and reply are outside every window, so the vote is the only activity that could count."""
         instance, author, community, post = _seed()
         replier = make_user(instance, 'replier', local=True)
         reply = make_post_reply(post, replier)
@@ -1033,10 +831,7 @@ class TestCalculateCommunityActivityStats:
         assert db.session.get(Community, community.id).active_daily == 0
 
     def test_a_banned_community_reads_zero_not_its_activity(self, db_session):
-        """`c.banned = FALSE` keeps a banned community out of the counting, and
-        D343's owner ruling zeroes it rather than leaving what it last held: its
-        recent activity is not counted (that would read 1) and its stale 77 is
-        not kept."""
+        """A banned community is set to zero: it neither counts its recent activity nor keeps its old number."""
         community, _ = self._community_with_one_activity_of_each_kind(
             utcnow() - timedelta(hours=1))
         community.banned = True
@@ -1056,21 +851,7 @@ class TestCalculateCommunityActivityStats:
 
 
 class TestCommunityActivityStatsAreNotStale:
-    """PC1: a quiet community now reads zero instead of keeping stale counts.
-
-    `:844-857`'s UPDATE runs once per row `:826-838` returns. That SELECT used
-    to read FROM the temp table with an INNER JOIN onto `community`, so a
-    community with no post, reply or vote in six months contributed no row,
-    the join dropped it, and its four columns kept whatever they last held.
-    `:826-838` now drives the SELECT from `community` with a LEFT JOIN onto
-    the temp table (`:833-834`), so an inactive-but-eligible community still
-    produces a row -- with its CASE/COUNT expressions counting no matching
-    `tca` rows -- and gets its four columns overwritten with zero. The
-    eligibility filter at `:835-836` is unchanged: a banned community, or one
-    whose `last_active` has fallen outside six months, is excluded from the
-    SELECT entirely and keeps its stale numbers regardless. Nothing else in
-    app/ writes these four columns -- app/cli.py:788 is a separate command.
-    """
+    """A community without recent activity is set to zero instead of keeping its old counts."""
 
     def test_a_community_that_went_quiet_reads_zero(self, db_session):
         _, user, community, post = _seed()
@@ -1090,11 +871,8 @@ class TestCommunityActivityStatsAreNotStale:
                 refreshed.active_monthly, refreshed.active_6monthly) == (0, 0, 0, 0)
 
     def test_a_community_dormant_beyond_the_window_reads_zero(self, db_session):
-        """`c.last_active > :half_year` -- the other half of the filter.
-
-        D343, owner ruling: a community the eligibility filter excludes no longer
-        keeps whatever it last held; it reads zero, as a banned one does in
-        `test_a_banned_community_reads_zero_not_its_activity` above.
+        """The community itself was last active more than six months ago, so the counting leaves it out. It must still
+        read zero.
         """
         _, user, community, post = _seed()
         post.posted_at = utcnow() - timedelta(weeks=40)
@@ -1113,8 +891,7 @@ class TestCommunityActivityStatsAreNotStale:
                 refreshed.active_monthly, refreshed.active_6monthly) == (0, 0, 0, 0)
 
     def test_the_communities_are_locked_in_id_order(self, db_session):
-        """D342/D343, owner ruling: both stats tasks take community rows in id
-        order, so the two cannot lock the same rows in opposite orders."""
+        """`update_community_stats` takes the rows in the same order, so the two tasks cannot deadlock."""
         from sqlalchemy import event
 
         _seed()

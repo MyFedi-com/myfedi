@@ -1,15 +1,9 @@
-"""Feeds do not load a peer's original image at full size (usability L1).
+"""Feeds do not load a peer's original image at full size when our resized copy could not be made.
 
-A teaser shows our resized copy of a post's image. When there was none it loaded the peer's original instead: one
-12.7 MB PNG made a community page 15.7 MB. Two causes, two fixes:
-
-  * the resizer refused anything over MEDIA_MAX_BYTES (10 MB), and a 16 MP screenshot as PNG is often bigger. It now
-    takes a peer's image up to REMOTE_IMAGE_MAX_BYTES; REMOTE_THUMBNAIL_PIXEL_CAP, read from the header, still bounds
-    the decoding;
-  * when the resizer gives up on an image (too many pixels, unreachable, not an image) it sets
-    `File.local_copy_failed`, and feeds then show no preview. A GIF (kept animated) and an SVG (needs no resizing) are
-    left alone on purpose and are not marked. Until the resizer has run, or on a site that does not cache remote
-    images, feeds load the original as before. The post page still shows the image.
+The resizer takes a peer's image up to REMOTE_IMAGE_MAX_BYTES, with REMOTE_THUMBNAIL_PIXEL_CAP bounding the decoding.
+When it gives up it sets `File.local_copy_failed`, and feeds then show no preview. A GIF (kept animated) and an SVG
+(needs no resizing) are left alone and not marked. Until the resizer has run, or on a site that does not cache remote
+images, feeds load the original. The post page always shows the image.
 """
 import importlib.util
 import json
@@ -39,6 +33,8 @@ def test_the_resizer_takes_bigger_images_than_other_media():
 
 
 class TestWhatTheResizerRecords:
+    """When make_image_sizes_async sets `local_copy_failed`."""
+
     def test_a_copy_made_is_not_a_failure(self, env):
         stored = run(a_file(env), answered_with(image_bytes(800, 600)))
         assert stored.file_path and stored.local_copy_failed is False
@@ -68,7 +64,7 @@ class TestWhatTheResizerRecords:
         db.session.expire_all()
         stored = db.session.get(File, file.id)
         assert stored.file_path is None and stored.local_copy_failed is True
-        assert REMOTE_THUMBNAIL_PIXEL_CAP == 16_000_000   # the real cap is unchanged
+        assert REMOTE_THUMBNAIL_PIXEL_CAP == 16_000_000
 
     def test_a_gif_is_left_to_animate_and_not_marked(self, env):
         stored = run(a_file(env, 'https://remote.test/media/animated.gif'), answered_with(b'GIF89a'))
@@ -102,6 +98,8 @@ def test_when_a_feed_may_show_a_preview(file_path, thumbnail_path, failed, shown
 
 @pytest.fixture
 def feed(app, db_session, site):
+    """(page, post_with): `page(query)` is the community feed's HTML for a member, and `post_with(type, failed, n)`
+    stores a post whose image has no local copy."""
     make_instance('test.piefed.local', software='piefed')
     author = make_user(make_instance('remote.test'), 'poster')
     viewer = make_user(None, 'reader', local=True)
@@ -169,10 +167,11 @@ def test_the_column_is_required_and_off(app, db_session):
 @pytest.mark.parametrize('teaser', ['post/post_teaser/_macros.html', 'themes/dillo/post/post_teaser/_macros.html'])
 def test_every_teaser_image_waits_for_a_preview(teaser):
     """Both themes' teasers: each block that shows a post's image asks preview_available() first. The low-bandwidth
-    magnifier only links to the image, and loads nothing."""
+    magnifier only links to the image, and loads nothing.
+    """
     lines = (Path(__file__).resolve().parent.parent / 'app' / 'templates' / teaser).read_text().splitlines()
-    # an if whose condition names the image; not v1.9.3's inline `{% if ... %}data-fid="{{ post.image_id }}"`, which
-    # only marks an image already gated for the dimensions script
+    # an if whose condition names the image; not the inline `{% if ... %}data-fid="{{ post.image_id }}"`, which only
+    # marks an image already gated for the dimensions script
     gates = [(number, line) for number, line in enumerate(lines) if re.search(r'^\s*\{%-?\s*if[^%]*post\.image_id', line)]
     assert len(gates) >= 6
     for number, line in gates:
@@ -183,8 +182,9 @@ def test_every_teaser_image_waits_for_a_preview(teaser):
 
 @pytest.mark.parametrize('post_type', [POST_TYPE_IMAGE, POST_TYPE_LINK, POST_TYPE_ARTICLE])
 def test_the_tile_layout_says_there_is_no_preview_instead_of_loading_the_original(feed, post_type):
-    """Masonry and gallery views are image-first, and loaded the original whatever its size; now a tile says why
-    there is no picture and links to the image, which loads only if the reader asks for it."""
+    """Masonry and gallery views are image-first, so a tile says why there is no picture and links to the image, which
+    loads only if the reader asks for it.
+    """
     page, post_with = feed
     given_up = post_with(post_type, True, 1)
     waiting = post_with(post_type, False, 2)

@@ -1,5 +1,6 @@
-"""The `block_pages_dev` setting: posts linking to a *.pages.dev site are refused until an admin turns the rule off,
-at each place that applies it: a post received from another server, one edited there, one made here, and one edited here."""
+"""The `block_pages_dev` setting: links to *.pages.dev sites are refused until an admin turns the rule off. Tested for
+posts received, edited on another server, made here and edited here.
+"""
 import pytest
 
 from app import cache, db
@@ -25,16 +26,17 @@ def no_memoized_answers():
 
 @pytest.fixture(autouse=True)
 def no_link_preview(monkeypatch):
+    """Stop the code that makes and edits posts from fetching the linked page."""
     monkeypatch.setattr('app.shared.new_content.opengraph_parse', lambda url: None)
     monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: 'text/html')
 
 
 @pytest.mark.parametrize('name, banned, setting, refused', [
-    ('pet.pages.dev', False, None, True),      # on by default
+    ('pet.pages.dev', False, None, True),  # on by default
     ('pet.pages.dev', False, True, True),
     ('pet.pages.dev', False, False, False),
-    ('pet.pages.dev', True, False, True),      # a ban holds whatever the setting says
+    ('pet.pages.dev', True, False, True),  # a ban holds whatever the setting says
     ('notpages.dev', False, True, False),
     ('ordinary.example', False, True, False),
     ('ordinary.example', True, False, True),
@@ -50,6 +52,7 @@ def test_which_domains_are_refused(db_session, name, banned, setting, refused):
 
 
 def _received(app, monkeypatch):
+    """Receive a post from another server that links to URL."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, community = _seed_announcing_community()
     author = make_user(instance, 'alice')

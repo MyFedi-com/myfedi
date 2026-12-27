@@ -1,14 +1,5 @@
-"""Markup a Lighthouse/axe scan of a public instance flagged, pinned on the rendered pages.
-
-  * Both skip links carried role="navigation", which strips a link's accessible name: axe's link-name, aria-allowed-role.
-  * The home sort <select> had no label: select-name.
-  * The smiley sprite's <g> carried aria-label with no role: aria-prohibited-attr.
-  * The comment tree held an <hr> among its treeitems: aria-required-children.
-  * The registration question's text was not a <label>, and its browser cap (255) was half the server's (512).
-  * The captcha image had no alt.
-  * Each row of the communities list had an unnamed icon link beside the named one: link-name.
-  * The mobile settings menu's options were announced with the sort menu's words ("Trending now" for Settings).
-"""
+"""Accessibility of the rendered pages' markup: labels, names and roles that a Lighthouse or axe scan checks, and the
+status announcements around votes."""
 import re
 
 import pytest
@@ -177,7 +168,7 @@ def _vote_controls(body):
 
 
 def test_a_members_vote_arrows_are_buttons_with_their_state(app, a_feed):
-    """They were <div role="button" tabindex="0"> with hx-trigger="click": Enter and Space did nothing."""
+    """Real <button>s, so Enter and Space work."""
     founder, community, post = a_feed
 
     for path in ('/c/voteland', f'/post/{post.id}'):
@@ -215,7 +206,7 @@ def test_a_visitors_vote_arrows_are_named_buttons(app, a_feed):
 
 
 def test_a_feed_has_no_assertive_regions_around_votes(app, a_feed):
-    """Every vote box, button and score was aria-live="assertive": 60 and more on a feed page."""
+    """A page holds dozens of vote controls: assertive regions on each would interrupt a screen reader all the time."""
     founder, community, post = a_feed
 
     for path in ('/', f'/post/{post.id}', '/c/voteland'):

@@ -1,6 +1,7 @@
-"""What PeerTube keeps and PieFed does not, answered as PeerTube answers for nothing there (spec
-2026-11-30-peertube-pixelfed-completion §3.4, O4, O5): every row of app.peertube.absent's table, asked as its caller
-would ask, signed out and signed in, as an admin too."""
+"""Every row of the table in app.peertube.absent, asked signed out and signed in, and as an admin where the row is
+administration. These are operations of PeerTube's that PieFed has nothing for: each is answered empty, accepted, not
+found or refused, as its row says.
+"""
 import re
 
 import pytest
@@ -16,11 +17,12 @@ CASES = [(path, method, kind, who, detail, names) for path, methods, kind, who, 
 @pytest.fixture
 def world(app, api_baseline):
     built = build(app, 'ptab')
-    built['admin'] = api_baseline.user1   # the baseline's first account, an admin
+    built['admin'] = api_baseline.user1   # the baseline's first account is an admin
     return built
 
 
 def _concrete(path: str, world) -> str:
+    """The row's path with each placeholder filled in, by something that exists where the world has one."""
     values = {'video_id': str(world['post'].id), 'handle': world['community'].name, 'user_id': str(world['person'].id),
               'registration_id': '1', 'abuse_id': '1', 'playlist_id': '1', 'comment_id': '1', '_ref': '1',
               '_video': '1', '_answer': 'accept'}
@@ -51,7 +53,7 @@ def test_each_operation_is_answered_honestly(world, path, method, kind, who, det
     response = _ask(world, method, concrete, True)
     if kind == ADMIN:
         assert response.status_code == 403 and 'web pages' in response.get_json()['detail']
-        assert _ask(world, method, concrete, token_for(world['admin'])).status_code == 403   # admins too (O4)
+        assert _ask(world, method, concrete, token_for(world['admin'])).status_code == 403   # admins too
     elif kind == REFUSED:
         assert response.status_code == 403 and response.get_json()['detail'] == detail
         assert response.mimetype == 'application/problem+json'

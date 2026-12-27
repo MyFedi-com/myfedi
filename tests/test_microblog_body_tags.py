@@ -1,7 +1,7 @@
-"""Body `#words` of a local microblogs post are stored as post tags on create and edit (spec 2026-10-14 §10 A12,
-replacing A8). The rule is link_hashtags': a `#` at the start or after a non-alphanumeric, then a word holding a letter,
-outside <a>, <code> and <pre>. Body tags are added to the explicit ones, each tag once. Other communities are not
-scanned."""
+"""Body `#words` of a local microblogs post are stored as post tags on create and edit, added to the explicit ones, each
+tag once. Other communities are not scanned. The rule is link_hashtags': a `#` at the start or after a non-alphanumeric,
+then a word holding a letter, outside <a>, <code> and <pre>.
+"""
 import pytest
 
 from app import db
@@ -74,8 +74,7 @@ def test_an_edit_keeps_an_explicit_tag_the_body_no_longer_names(db_session, monk
 
 
 def test_the_note_lists_the_stored_tags_and_no_other_body_word(db_session, monkeypatch):
-    """The Note's tag list is post.tags (A12): a body #word that is not stored -- a post saved before A12, here one
-    whose tag was removed afterwards -- is linked in content and absent from the list."""
+    """A body #word that is not stored, here one whose tag was removed afterwards, is still linked in the content."""
     from app.activitypub.serializers import microblog_note
     _, post = _create(monkeypatch, 'hello #cats and #dogs', tags='news')
     post = db.session.get(Post, post.id)
@@ -89,14 +88,13 @@ def test_the_note_lists_the_stored_tags_and_no_other_body_word(db_session, monke
 
 
 def test_a_body_hashtag_longer_than_a_tag_name_is_not_stored(db_session, monkeypatch):
-    """Tag.name and display_as are String(256); a longer #word failed the whole save."""
+    """Tag.name and display_as hold 256 characters, and a longer word would fail the whole save."""
     longest, too_long = 'a' * 256, 'b' * 257
     _, post = _create(monkeypatch, f'#{longest} #{too_long} #cats')
     assert _names(post) == sorted([longest, 'cats'])
 
 
 def test_a_new_body_tag_keeps_the_spelling_first_used(db_session, monkeypatch):
-    """link_hashtags matches case-blind; the Tag it creates shows #SolarStorm as written, not as solarstorm."""
     _, post = _create(monkeypatch, 'a #SolarStorm, then #solarstorm')
     tags = db.session.get(Post, post.id).tags
     assert [(tag.name, tag.display_as) for tag in tags] == [('solarstorm', 'SolarStorm')]

@@ -1,22 +1,5 @@
-"""Reading a post's replies, live or out of the archive.
-
-Sub-project 92 -- `app/post/util.py`. Two jobs: assembling a post's replies
-into a tree for the page, and reading them back out of a gzipped archive once
-a post is old enough to have been rolled up.
-
-One thing recorded and deliberately NOT repaired, at both of the two sites it
-appears:
-
-    comments.filter(PostReply.score > -20)
-
-The result is discarded -- every other filter in both functions is
-`comments = comments.filter(...)`. So the line that hides heavily downvoted
-replies from anonymous visitors has never run. Repairing it is a product
-decision rather than a defect fix: it would hide whole subtrees under a
-downvoted parent from logged-out readers, and on a permalink to such a reply
-it would answer with nothing at all. The tests below pin what the code does
-TODAY, and say so, so that changing it is a decision somebody makes rather
-than a side effect (D1277).
+"""app/post/util.py: a post's replies as a tree, live or read back from the gzipped archive of an old post, and the
+small helpers of the post pages (counts, tags, flair, archive links, pronouns).
 """
 import gzip
 import json
@@ -45,6 +28,7 @@ from tests.factories import (make_community, make_community_member, make_post,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A local community with a post, its author, and a reader who is not a member."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -61,6 +45,7 @@ def env(app, api_baseline):
 
 
 def a_reply(env, body='a reply', parent=None, **columns):
+    """A reply to the post by its author; `columns` sets anything else on the row."""
     reply = make_post_reply(env.post, env.author, body=body)
     if parent is not None:
         reply.parent_id = parent.id
@@ -72,18 +57,15 @@ def a_reply(env, body='a reply', parent=None, **columns):
 
 
 def bodies(tree):
+    """The bodies at the top level of a reply tree."""
     return {node['comment'].body for node in tree}
 
-
-# --------------------------------------------------------------------------
-# the archive
-# --------------------------------------------------------------------------
 
 ARCHIVED = {'replies': [{'id': 900, 'body': 'an archived reply',
                          'body_html': '<p>an archived reply</p>',
                          'author_name': 'Somebody', 'replies': [],
-                         # as archive_post now writes it: with no key and no author, the reply would be taken as
-                         # local-only and shown to no anonymous reader (spec §3.4)
+                         # without this key, a reply with no known author is taken as local-only and hidden from
+                         # anonymous readers
                          'local_only': False}]}
 
 
@@ -102,16 +84,16 @@ class TestReadingAnArchive:
             'https://archive.test/a.json.gz') == ARCHIVED
 
     def test_one_a_proxy_has_already_decompressed(self, env, http_mock):
-        """Cloudflare unzips it in transit, so the bytes arrive as plain
-        JSON and `gzip.decompress` raises `BadGzipFile`."""
+        """A CDN may unzip it in transit, so the bytes arrive as plain JSON."""
         http_mock.get('https://archive.test/b.json.gz').mock(
             return_value=httpx.Response(200, content=orjson.dumps(ARCHIVED)))
         assert retrieve_archived_post(
             'https://archive.test/b.json.gz') == ARCHIVED
 
     def test_an_archive_over_the_default_cap_is_read_under_its_own(self, env, http_mock):
-        """A long thread, decompressed by a proxy in transit, passes get_request's default 1 MiB: an archive is
-        capped at MEDIA_MAX_BYTES instead."""
+        """A long thread, decompressed by a proxy in transit, passes get_request's default cap. An archive has the
+        larger media cap instead.
+        """
         big = {'replies': [dict(ARCHIVED['replies'][0], body='x' * FETCH_MAX_BYTES)]}
         http_mock.get('https://archive.test/big.json.gz').mock(
             return_value=httpx.Response(200, content=orjson.dumps(big)))
@@ -231,6 +213,7 @@ class TestFindingOneReplyInAnArchive:
 class TestAPostThatHasBeenArchived:
     @pytest.fixture
     def archived(self, env, tmp_path):
+        """The post with an archive on disk, and a live reply that the archive does not hold."""
         path = tmp_path / 'post.json.gz'
         with gzip.open(path, 'wb') as handle:
             handle.write(orjson.dumps(ARCHIVED))
@@ -255,8 +238,6 @@ class TestAPostThatHasBeenArchived:
         assert bodies(tree) == {'a live reply'}
 
     def test_an_archive_that_says_nothing_about_replies(self, env, tmp_path):
-        """The membership test matters: `archived_data['replies']` on an
-        archive that holds only the post would be `KeyError: 'replies'`."""
         path = tmp_path / 'post-only.json.gz'
         with gzip.open(path, 'wb') as handle:
             handle.write(orjson.dumps({'post': {'id': 1}}))
@@ -274,10 +255,6 @@ class TestAPostThatHasBeenArchived:
         assert get_comment_branch(archived, 999, 'new', viewer=None) == []
 
 
-# --------------------------------------------------------------------------
-# the live tree
-# --------------------------------------------------------------------------
-
 class TestAssemblingTheTree:
     def test_replies_are_nested_under_their_parents(self, env):
         first = a_reply(env, body='first')
@@ -288,8 +265,7 @@ class TestAssemblingTheTree:
         assert tree[0]['replies'][0]['comment'].body == 'second'
 
     def test_a_reply_whose_parent_is_not_in_the_list(self, env):
-        """The parent can be filtered out from under it, and an orphan is
-        dropped rather than promoted to the top."""
+        """A filter can remove the parent. The orphan is then dropped, not promoted to the top."""
         orphan = a_reply(env, body='orphan')
         orphan.parent_id = 999999
         db.session.commit()
@@ -402,10 +378,9 @@ class TestWhatAnAnonymousVisitorIsShown:
         assert bodies(tree) == {'from here'}
 
     def test_a_heavily_downvoted_reply_is_shown_anyway(self, env):
-        """D1277, pinned as it stands. `comments.filter(PostReply.score >
-        -20)` discards its result, so the line has never run. Changing that
-        is a product decision, not a defect fix, and this test is here to
-        make the change visible when somebody makes it."""
+        """Only a signed-in reader's own threshold hides a reply by its score. Hiding them from anonymous readers would
+        be a product decision.
+        """
         a_reply(env, body='deeply unpopular', score=-500)
         assert bodies(post_replies(env.post, 'new', viewer=None)) == \
             {'deeply unpopular'}
@@ -491,15 +466,10 @@ class TestOneBranchOfTheTree:
         assert tree[0]['replies'] == []
 
     def test_an_anonymous_visitor_sees_a_downvoted_branch(self, env):
-        """D1277's second site, pinned the same way as the first."""
         only = a_reply(env, body='deeply unpopular', score=-500)
         assert bodies(get_comment_branch(env.post, only.id, 'new',
                                          viewer=None)) == {'deeply unpopular'}
 
-
-# --------------------------------------------------------------------------
-# the small helpers
-# --------------------------------------------------------------------------
 
 class TestCountingReplies:
     def test_a_post_with_none(self, env):
@@ -564,7 +534,7 @@ class TestArchiveLinks:
 class TestWhichFormAPostTypeNeeds:
     @pytest.mark.parametrize('post_type,url,expected', [
         (POST_TYPE_LINK, 'https://example.test/x', 'link'),
-        # v1.8.10: an image, gallery or video post is cross-posted through the link form
+        # an image, gallery or video post is cross-posted through the link form
         (POST_TYPE_IMAGE, 'https://example.test/x.png', 'link'),
         (POST_TYPE_GALLERY, None, 'link'),
         (POST_TYPE_VIDEO, 'https://example.test/x.mp4', 'link'),
@@ -581,8 +551,6 @@ class TestWhichFormAPostTypeNeeds:
 
 class TestTheEdgesOfOneBranch:
     def test_an_archive_that_holds_no_replies_key(self, env, tmp_path):
-        """The post is archived but the archive says nothing about replies,
-        so the database answers instead."""
         path = tmp_path / 'no-replies.json.gz'
         with gzip.open(path, 'wb') as handle:
             handle.write(orjson.dumps({'post': {'id': 1}}))
@@ -619,8 +587,9 @@ class TestTheEdgesOfOneBranch:
 
 
 def test_pronouns_are_read_from_the_authors_and_commenters_profiles(env):
-    """v1.8.10's user_pronouns_on_post: a 'pronouns' or 'species' extra field of the post's author or of
-    anyone who replied (on it or a cross-post), up to 22 characters, its HTML reduced to text."""
+    """`user_pronouns_on_post` reads a 'pronouns' or 'species' extra field of the post's author and of anyone who
+    replied, and reduces its HTML to text.
+    """
     commenter, quiet = env.reader, env.baseline.user1
     a_reply(env)
     make_post_reply(env.post, commenter, body='me too')

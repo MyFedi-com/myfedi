@@ -1,6 +1,5 @@
-"""Admin screens v1.8.10 added: the approval queue, the liabilities filter, contacting a peer's admins, the emoji
-url filter, and the vote-manipulation and posting-pattern pages.
-"""
+"""Admin screens that came with upstream's v1.8.10: the approval queue, the liabilities filter, contacting a peer's
+admins, the emoji url filter, and the vote-manipulation and posting-pattern pages."""
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +21,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def admin(app, api_baseline, monkeypatch):
+    """An admin who is not user 1, holding the permissions these pages need, with a client that visits the first
+    domain."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the forms render form.csrf_token, as in production
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
@@ -33,8 +34,6 @@ def admin(app, api_baseline, monkeypatch):
         grant_permission(user, permission)
     return SimpleNamespace(user=user, client=Visitor(app, user, FIRST), baseline=api_baseline)
 
-
-# --- the approval queue ---------------------------------------------------------------------------------------
 
 def test_the_approval_queue_lists_held_posts_oldest_first(app, admin):
     community = make_community('talk')
@@ -67,8 +66,6 @@ def test_with_post_approval_on_the_user_form_says_so(app, admin):
     assert b'Manually approve posts' in page
 
 
-# --- instances ------------------------------------------------------------------------------------------------
-
 def test_the_liabilities_filter(app, admin):
     risky = make_instance('risky.example', software='lemmy')
     risky.liability = True
@@ -82,6 +79,7 @@ def test_the_liabilities_filter(app, admin):
 
 @pytest.fixture
 def peer_admin(admin):
+    """A peer instance and its admin's account."""
     peer = make_instance('peer.example', software='piefed')
     them = make_user(peer, 'peeradmin')
     db.session.add(InstanceRole(instance_id=peer.id, user_id=them.id, role='admin'))
@@ -125,8 +123,6 @@ def test_an_unknown_instance_has_no_admins_to_contact(app, admin):
     assert admin.client.get('/admin/instance/999999/contact').status_code == 404
 
 
-# --- the emoji filter -----------------------------------------------------------------------------------------
-
 def test_the_emoji_filter_is_saved_and_hides_matching_emoji(app, admin):
     db.session.add_all([Emoji(token=':ok:', url='https://cdn.example/ok.png', aliases=''),
                         Emoji(token=':bad:', url='https://bad.example/bad.png', aliases='')])
@@ -139,8 +135,6 @@ def test_the_emoji_filter_is_saved_and_hides_matching_emoji(app, admin):
     page = admin.client.get('/admin/emoji').data
     assert b':ok:' in page and b':bad:' not in page
 
-
-# --- vote manipulation ----------------------------------------------------------------------------------------
 
 def row(**columns):
     return SimpleNamespace(**columns)
@@ -175,7 +169,7 @@ def test_a_span_reads_in_the_largest_unit_that_fits(app, seconds, text):
 
 
 def test_a_detector_that_fails_degrades_to_no_rows(app, admin, monkeypatch):
-    """A statement past its budget is rolled back and answered None, so the other detector still renders."""
+    """A query past its time budget must not take the other detector's results with it."""
     def slow(*args, **kwargs):
         raise OperationalError('SELECT', {}, Exception('canceling statement due to statement timeout'))
     with app.test_request_context():

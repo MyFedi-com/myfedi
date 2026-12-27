@@ -1,4 +1,6 @@
-"""A login name means the account on the storefront's own domain, or the hosted domain a full handle names (plan B task 3)."""
+"""A login name means the account on the storefront's own domain, or on the hosted domain a full handle names. Covers
+the web, API, passkey, NNTP and LDAP logins, and the same lookup for mentions and for names already taken.
+"""
 import logging
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -31,8 +33,7 @@ LOGIN = {'timezone': 'UTC', 'submit': 'Log In'}
 
 @pytest.fixture
 def world(app, db_session, monkeypatch, redis_double):
-    """The primary domain and an onion, and one `wakko` on each with its own password. The second row is inserted
-    straight in: creation refuses a name any domain holds until plan C, but the database allows it."""
+    """The primary domain and an onion, and one `wakko` on each with its own password."""
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)   # so an onion request is one, and the guard runs
     monkeypatch.setattr('app.auth.routes.render_login_form', lambda form: 'the login form')
     monkeypatch.setattr('app.auth.routes.onion_proof_refused', lambda form: False)

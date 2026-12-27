@@ -1,5 +1,7 @@
-"""Follow-up F5: every way `resolve_object` can return a post, reply, community, user or feed applies the viewer gate
-the matching page applies, and a thing the caller may not see is answered exactly as one that does not exist."""
+"""Every way `resolve_object` can return a post, reply, community, user or feed applies the viewer gate the matching
+page applies, and a thing the caller may not see is answered exactly as one that does not exist. The local branch (our
+own URL) and the stored branch (a peer's ap_id) are both driven, and so is an object fetched from a peer.
+"""
 import ast
 import inspect
 
@@ -28,6 +30,7 @@ def api_globals(app, db_session):
 
 
 def caller(name='carol'):
+    """A verified local member who holds nothing special."""
     user = make_user(None, name, local=True)
     user.verified = True
     db.session.commit()
@@ -39,6 +42,7 @@ def resolve(user, url, recursive=False):
 
 
 def refused(user, url, recursive=False):
+    """The text of the error `url` is refused with."""
     with pytest.raises(Exception) as caught:
         resolve(user, url, recursive)
     return str(caught.value)
@@ -84,8 +88,6 @@ def _private_community(post, world):
 HIDDEN = [_followers_only, _draft, _deleted, _banned_community, _private_community]
 
 
-# ---- a post from another server, by its stored ap_id --------------------------------------------------------------
-
 def test_a_visible_peer_post_resolves_by_its_ap_id(local_only_invisible_world):
     post = peer_post(local_only_invisible_world)
     assert resolve(caller(), post.ap_id)['post']['post']['id'] == post.id
@@ -108,9 +110,8 @@ def test_a_peer_post_in_a_private_community_resolves_for_a_member(local_only_inv
     assert resolve(user, post.ap_id)['post']['post']['id'] == post.id
 
 
-# ---- deleted posts: the stored and the local branch answer as the post page does ----------------------------------
-
 def _urls(app, post):
+    """Both ways to name a stored peer post: by its ap_id and by our own URL for it."""
     return [post.ap_id, f"https://{app.config['SERVER_NAME']}/post/{post.id}"]
 
 
@@ -140,8 +141,6 @@ def test_a_post_its_author_deleted_is_shown_on_both_branches_as_the_post_page_sh
     assert [resolve(user, url)['post']['post']['id'] for url in _urls(app, post)] == [post.id] * 2
 
 
-# ---- recursive=True ------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('hide', HIDDEN)
 def test_a_recursive_call_is_gated_too(local_only_invisible_world, hide):
     post = peer_post(local_only_invisible_world)
@@ -161,8 +160,6 @@ def test_a_recursive_call_for_a_private_community_is_refused_to_a_non_member(loc
     db.session.commit()
     assert refused(caller(), local_only_invisible_world.clearnet.ap_profile_id, recursive=True) == 'No object found.'
 
-
-# ---- replies --------------------------------------------------------------------------------------------------------
 
 def test_a_visible_peer_reply_resolves(local_only_invisible_world):
     reply = peer_reply(peer_post(local_only_invisible_world))
@@ -189,8 +186,6 @@ def test_a_deleted_reply_is_not_found_on_both_branches(app, local_only_invisible
     assert [refused(user, url) for url in (reply.ap_id, local)] == ['No object found.'] * 2
 
 
-# ---- communities ----------------------------------------------------------------------------------------------------
-
 def test_a_visible_community_resolves_by_every_route(app, local_only_invisible_world):
     user = caller()
     for url in (local_only_invisible_world.clearnet.ap_profile_id, f"!clearnet@{app.config['SERVER_NAME']}"):
@@ -216,14 +211,12 @@ def test_a_community_the_page_would_refuse_is_not_found_by_every_route(app, loca
 
 
 def test_a_local_only_community_is_open_to_a_logged_in_reader_and_not_to_a_logged_out_one(app, local_only_invisible_world):
-    """On the onion; off it, to nobody (follow-up F6)."""
+    """On the onion; off it, to nobody."""
     with request_on(app, domain_for_host('abc.onion')):
         assert misc._community_open_to(local_only_invisible_world.hidden, 1) and not misc._community_open_to(local_only_invisible_world.hidden, None)
     assert not misc._community_open_to(local_only_invisible_world.hidden, 1)
     assert misc._community_open_to(local_only_invisible_world.clearnet, None)
 
-
-# ---- users ----------------------------------------------------------------------------------------------------------
 
 def test_a_visible_user_resolves_by_every_route(app, local_only_invisible_world):
     user = caller()
@@ -242,14 +235,12 @@ def test_a_deleted_or_banned_user_is_not_found_by_every_route(app, local_only_in
 
 
 def test_a_local_only_account_is_open_to_a_logged_in_reader_and_not_to_a_logged_out_one(app, local_only_invisible_world):
-    """On the onion; off it, to nobody (follow-up F6)."""
+    """On the onion; off it, to nobody."""
     with request_on(app, domain_for_host('abc.onion')):
         assert misc._user_open_to(local_only_invisible_world.onionite, 1) and not misc._user_open_to(local_only_invisible_world.onionite, None)
     assert not misc._user_open_to(local_only_invisible_world.onionite, 1)
     assert misc._user_open_to(local_only_invisible_world.bob, None)
 
-
-# ---- feeds ----------------------------------------------------------------------------------------------------------
 
 def feed_url(feed):
     return feed.ap_profile_id
@@ -276,8 +267,6 @@ def test_a_banned_feed_is_not_found(local_only_invisible_world):
     db.session.commit()
     assert refused(caller(), feed_url(feed)) == 'No object found.'
 
-
-# ---- no oracle --------------------------------------------------------------------------------------------------------
 
 def _get(app, user, url):
     return app.test_client().get('/api/alpha/resolve_object', query_string={'q': url},
@@ -355,8 +344,6 @@ def test_a_hidden_post_is_answered_byte_for_byte_as_a_missing_one(app, local_onl
     assert _answer(_get(app, user, post.ap_id)) == _answer(_get(app, user, f"{app.config['SERVER_URL']}/post/424242"))
 
 
-# ---- the protocol handler ------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('hide', HIDDEN)
 def test_the_protocol_handler_does_not_open_a_peer_post_the_viewer_may_not_open(app, local_only_invisible_world, hide):
     from tests.test_hosted_post_resolve import handler
@@ -407,8 +394,6 @@ def test_a_follower_of_the_author_resolves_the_reply_and_sees_its_followers_only
     assert resolve(follower, post.ap_id)['post']['post']['id'] == post.id
 
 
-# ---- a parent fetched on the way: only the child's own gates decide (follow-up F5) -------------------------------
-
 PARENT = 'https://peer.example/post/9'
 CHILD = 'https://peer.example/comment/9'
 MENTIONED = 'https://peer.example/u/mia'
@@ -454,6 +439,7 @@ class FakePeer:
 
 @pytest.fixture
 def peer(local_only_invisible_world, monkeypatch):
+    """Installs a FakePeer over misc's fetching functions: `hide` marks the parent as it is stored."""
     def install(hide=_followers_only, community_known=False):
         fake = FakePeer(local_only_invisible_world, hide, community_known)
         for name in ('remote_object_to_json', 'find_actor_or_create', 'find_community', 'create_resolved_object'):
@@ -492,8 +478,6 @@ def test_the_not_found_text_is_one_shared_value():
     assert len(literals) == 1 and misc.NOT_FOUND == 'No object found.'
 
 
-# ---- a post fetched from a peer is gated like a stored one ----------------------------------------------------------
-
 @pytest.mark.parametrize('hide', HIDDEN)
 def test_a_post_fetched_from_a_peer_is_gated_before_it_is_returned(peer, hide):
     fake = peer(hide)
@@ -519,8 +503,6 @@ def test_a_reply_fetched_from_a_peer_resolves_when_the_caller_may_open_it(peer):
     fake.create_resolved_object(PARENT, {}, 'peer.example', None, '', False)
     assert resolve(caller(), CHILD)['comment']['comment']['id'] == Post.get_by_ap_id(PARENT).replies[0].id
 
-
-# ---- recursive users and feeds ----------------------------------------------------------------------------------------
 
 def _banned_user(world):
     world.bob.banned = True
@@ -575,8 +557,6 @@ def test_a_recursive_call_returns_the_feed_object_for_a_visible_one(local_only_i
     assert resolve(caller(), feed.ap_profile_id, recursive=True) == feed
     assert isinstance(feed, Feed)
 
-
-# ---- who sees what others cannot ------------------------------------------------------------------------------------
 
 def moderator_of(community):
     user = caller('mona')
@@ -634,8 +614,6 @@ def test_an_admin_is_refused_a_community_the_page_refuses_to_an_admin(local_only
     assert refused(an_admin(), local_only_invisible_world.clearnet.ap_profile_id) == 'No object found.'
 
 
-# ---- what the inner fetch leaves alone ---------------------------------------------------------------------------------
-
 def test_a_failure_other_than_not_found_on_the_way_is_not_swallowed(peer, monkeypatch):
     fake = peer(_followers_only, community_known=False)
 
@@ -652,8 +630,6 @@ def test_a_caller_with_no_id_is_not_found_for_what_is_not_stored_here():
         get_resolve_object(None, {'q': 'https://peer.example/post/5'}, user_id=0)
     assert str(caught.value) == 'No object found.'
 
-
-# ---- a reply whose inReplyTo names no post or reply (follow-up F5) ----------------------------------------------------
 
 def _targets(app, world):
     """What an inReplyTo can name instead of a post: nothing stored, or an account, community or feed, hidden or not."""

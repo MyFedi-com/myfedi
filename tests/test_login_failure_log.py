@@ -1,12 +1,9 @@
-"""A failed credential check logs `auth: login failed ip=<ip>` at WARNING, for fail2ban on the host (task 11).
+"""A failed credential check logs `auth: login failed ip=<ip>` once, at WARNING, for fail2ban on the host.
 
-Every failed check logs exactly once: web login, API login and verify_credentials, whether the account is unknown,
-the password is wrong, the directory bind failed, or the account is in the hidden backoff (which has to look like a
-wrong password, in the log too). On the onion no line is written: those requests share the proxy's address, so no
-ban could act on one and the line would only record onion use. The line holds neither the user name nor the email.
-
-Not logged, because no password was checked: a refused or missing proof-of-work or wait token, a visible typed-key
-wait refusal, and the session-first redirect. Nor is a correct password for a banned account.
+That covers web login, API login and verify_credentials, whether the account is unknown, the password is wrong or the
+directory bind failed. The line holds neither the user name nor the email. Nothing is logged when no password was
+checked (a refused proof of work, a visible wait, the session redirect) or when a banned account's password was right.
+The onion never logs, because its requests share the proxy's address and no ban could act on one.
 """
 import logging
 from unittest.mock import patch
@@ -15,7 +12,7 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from app import db
-from app.auth.util import validate_user_login   # a deleted row is reached by name only: find_user never returns one
+from app.auth.util import validate_user_login  # find_user never returns a deleted row
 from app.models import SiteDomain, User
 from app.shared.auth import api_log_user_in
 from app.utils import log_login_failure
@@ -31,7 +28,7 @@ def failures(caplog):
 
 
 def only_failure(caplog, ip):
-    """The one failure line, WARNING, exactly `ip`, and nothing of the typed name in any part of the record."""
+    """Checks for exactly one line, naming `ip`, with nothing that was typed in any part of the record."""
     found = failures(caplog)
     assert len(found) == 1
     record = found[0]
@@ -89,7 +86,8 @@ def test_a_deleted_account_logs(app, onion_guard_limits_alice, ldap_off, caplog)
 
 
 def test_a_failed_bind_and_a_wrong_local_password_log_once(app, onion_guard_limits_alice, directory, caplog):
-    onion_guard_limits_alice.site_domain_id = SiteDomain.query.filter_by(domain='test.piefed.local').first().id   # the directory's domain
+    # the directory's domain
+    onion_guard_limits_alice.site_domain_id = SiteDomain.query.filter_by(domain='test.piefed.local').first().id
     db.session.commit()
     clearnet_login(app, 'alice', 'a wrong password')
     assert directory.call_count == 1
@@ -223,7 +221,7 @@ def test_verify_credentials_writes_no_line_for_a_hidden_refusal(app, onion_guard
 
 def test_verify_credentials_logs_nothing_for_success_or_ban(app, onion_guard_limits_alice, caplog):
     with app.test_request_context('/', environ_base=CLEARNET):
-        # alice is the onion's account: on the clearnet her full handle names her, as for web login
+        # alice is the onion's account, so on the clearnet only her full handle names her.
         assert post_user_verify_credentials({'username': 'alice@abc.onion', 'password': PASSWORD}) == {}
         onion_guard_limits_alice.banned = True
         db.session.commit()

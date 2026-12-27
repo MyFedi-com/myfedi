@@ -1,4 +1,4 @@
-"""Interop D24: the fork migration adding discovery_entry and post.extensions, and the two models."""
+"""The migration that adds discovery_entry and post.extensions, and the two models."""
 import importlib.util
 from pathlib import Path
 

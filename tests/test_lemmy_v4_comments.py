@@ -1,6 +1,6 @@
-"""Comments in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): one comment, a thread in full or slim, by
-cursor or whole by depth, and commenting, editing, deleting, voting, saving, distinguishing and locking, each answer
-lemmy-js-client 1.0's type."""
+"""Comments in Lemmy 1.0's API: one comment, a thread in full or slim, by cursor or whole by depth, and commenting,
+editing, deleting, voting, saving, distinguishing and locking. Each answers in lemmy-js-client 1.0's type.
+"""
 import uuid
 
 import pytest
@@ -14,9 +14,10 @@ from tests.lemmy_v4_client import bearer, call, refused
 
 @pytest.fixture
 def world(lemmy_v4):
+    """The shared world, whose person may comment, with a post by someone else."""
     author = make_user(None, 'lemmyfourcommenter', local=True)
-    author.profile_comments = True   # their profile shows their comments to everyone
-    lemmy_v4['person'].private_key, lemmy_v4['person'].public_key = a_keypair()   # a local account comments with keys
+    author.profile_comments = True  # or their comments would not be listed by creator
+    lemmy_v4['person'].private_key, lemmy_v4['person'].public_key = a_keypair()  # a local account needs keys to comment
     community = make_community('lemmyfourcomments')
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex[:10]}')
     db.session.commit()
@@ -24,6 +25,7 @@ def world(lemmy_v4):
 
 
 def _top(world, body='top', author=None):
+    """Add a comment at the top level, by the post's author unless `author` is given."""
     reply = make_post_reply(world['post'], author or world['author'], body=body)
     reply.path, reply.depth = [0, reply.id], 0
     db.session.commit()
@@ -31,6 +33,7 @@ def _top(world, body='top', author=None):
 
 
 def _thread(world, model='PagedResponse<CommentView>', path='/comment/list', **query):
+    """The post's comments as the signed-in person gets them."""
     return call(world, 'get', path, {'post_id': world['post'].id, **query}, model)
 
 

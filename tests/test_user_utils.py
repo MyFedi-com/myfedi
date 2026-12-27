@@ -1,34 +1,9 @@
-"""Looking a person up, and what their profile shows about them.
+"""app/user/utils.py: looking a person up, what their profile shows about them, and deleting an account with everything
+it wrote.
 
-Sub-project 89 -- `app/user/utils.py`. Two halves: `search_for_user`, which
-turns `@name@server` into a User row and fetches the remote one if this
-instance has never seen it, and the `_get_user_*` helpers behind
-`/u/<actor>`, which decide what a visitor is shown about somebody else's
-account.
-
-Four defects, measured first:
-
-* `name, server = address.lower().split('@')` unpacked whatever it was
-  given, so `@a@b@c` was `ValueError: too many values to unpack` -- a 500
-  from a crafted URL, where "no such person" was the answer. The community
-  side of this was D1258; this is the same line on the user side (D1268);
-* `webfinger_json['links']`, `links['href']` and `object['type']` were all
-  read out of another instance's JSON without a membership test, each one a
-  500 (D1269);
-* the retry loop around the actor fetch had no `break`, so a request that
-  SUCCEEDED was made a second time. Every user lookup on this instance cost
-  the remote instance two fetches, and every 401 cost it two more (D1270);
-* the profile's overview tab -- posts and replies interleaved -- filtered
-  neither `post.private` nor `post_reply.private`, though the posts tab and
-  the replies tab beside it both do. The community-membership filter it
-  relies on instead only covers private communities the account is STILL a
-  member of, so anything it posted in a private community it has since left,
-  or been banned from, was shown to anonymous visitors (D1271).
-
-Also hardened: `_get_user_same_ip` lists the other accounts sharing an IP
-address and checked only that the viewer was logged in. The template gates
-the block on `is_admin_or_staff`, so nothing leaked through the profile page,
-but the gate now lives in the function as well.
+`search_for_user` turns `@name@server` into a User row and fetches the remote account when this instance does not know
+it, so everything in the answer is another server's word. The `_get_user_*` helpers decide what a visitor is shown of
+somebody else's account.
 """
 from unittest.mock import patch
 
@@ -66,6 +41,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 def self_link(**extra):
+    """A WebFinger answer whose self link is ACTOR."""
     link = {'rel': 'self', 'type': 'application/activity+json', 'href': ACTOR}
     link.update(extra)
     return {'links': [link]}
@@ -77,12 +53,8 @@ PERSON = {'type': 'Person', 'id': ACTOR, 'preferredUsername': 'someone',
                                                    'publicKeyPem': 'x'}}
 
 
-# --------------------------------------------------------------------------
-# search_for_user
-# --------------------------------------------------------------------------
-
 class TestAnAddressThatIsNotOne:
-    """D1268. Each of these can come out of a URL segment or a search box."""
+    """Each of these can come out of a URL segment or a search box."""
 
     @pytest.mark.parametrize('address', [
         '@a@b@c',            # two servers
@@ -99,6 +71,8 @@ class TestAnAddressThatIsNotOne:
 
 
 class TestSomebodyThisInstanceAlreadyKnows:
+    """Accounts with a row here, found without asking anybody."""
+
     def test_a_local_account_is_found_by_name(self, env):
         assert search_for_user(env.baseline.user2.user_name,
                                allow_fetch=False) == env.baseline.user2
@@ -115,10 +89,7 @@ class TestSomebodyThisInstanceAlreadyKnows:
                                allow_fetch=False) == remote
 
     def test_the_handle_is_matched_in_lower_case(self, env):
-        """D1272. `name` and `server` were lowercased and then the lookup
-        used the ORIGINAL address, so a handle with a capital letter in it
-        found nobody -- and with fetching allowed, asked the remote instance
-        for somebody this one already had."""
+        """Otherwise a capital letter would make this instance fetch somebody it already has."""
         remote = make_user(env.baseline.instance_remote, 'someone')
         remote.ap_id = 'someone@remote.test'
         db.session.commit()
@@ -126,12 +97,13 @@ class TestSomebodyThisInstanceAlreadyKnows:
                                allow_fetch=False) == remote
 
     def test_a_remote_handle_is_not_mistaken_for_a_local_name(self, env):
-        """The local branch requires `ap_id is None`."""
         assert search_for_user('@someone@remote.test',
                                allow_fetch=False) is None
 
 
 class TestInstancesThisOneWillNotTalkTo:
+    """A banned server is refused with an exception that says why."""
+
     def test_a_banned_instance_is_refused_loudly(self, env):
         db.session.add(BannedInstances(domain='nasty.test',
                                        reason='spam'))
@@ -155,6 +127,8 @@ class TestInstancesThisOneWillNotTalkTo:
 
 
 class TestWhatWebfingerSays:
+    """WebFinger answers of the wrong shape find nobody instead of raising."""
+
     def test_a_webfinger_that_answers_404(self, env, http_mock):
         http_mock.get(WEBFINGER).mock(return_value=httpx.Response(404))
         assert search_for_user('@someone@remote.test') is None
@@ -165,7 +139,6 @@ class TestWhatWebfingerSays:
         assert search_for_user('@someone@remote.test') is None
 
     def test_a_webfinger_with_no_links_key(self, env, http_mock):
-        """D1269. This was `KeyError: 'links'`."""
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json={'subject': 'acct:someone'}))
         assert search_for_user('@someone@remote.test') is None
@@ -176,17 +149,13 @@ class TestWhatWebfingerSays:
         assert search_for_user('@someone@remote.test') is None
 
     def test_links_that_are_not_iterable_at_all(self, env, http_mock):
-        """`for links in 5` is `TypeError: 'int' object is not iterable`,
-        which is why the list check is there as well as the per-link one."""
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json={'links': 5}))
         assert search_for_user('@someone@remote.test') is None
 
     def test_links_that_are_an_object_rather_than_a_list(self, env,
                                                           http_mock):
-        """Iterating a dict yields its KEYS, so `'rel' in links` was true of
-        the string `'rel'` and `links['rel']` was `TypeError: string indices
-        must be integers`."""
+        """Iterating an object yields its keys, and `'rel' in links` is true of the string 'rel'."""
         http_mock.get(WEBFINGER).mock(return_value=httpx.Response(
             200, json={'links': {'rel': 'self', 'href': ACTOR}}))
         assert search_for_user('@someone@remote.test') is None
@@ -197,14 +166,12 @@ class TestWhatWebfingerSays:
         assert search_for_user('@someone@remote.test') is None
 
     def test_a_link_that_is_a_list(self, env, http_mock):
-        """`'rel' in ['rel', 'self']` is true, and `links['rel']` on a list
-        is `TypeError: list indices must be integers`."""
+        """`'rel' in links` is true of this list, but a list cannot be indexed by 'rel'."""
         http_mock.get(WEBFINGER).mock(return_value=httpx.Response(
             200, json={'links': [['rel', 'self']]}))
         assert search_for_user('@someone@remote.test') is None
 
     def test_a_self_link_with_no_href(self, env, http_mock):
-        """D1269. This was `KeyError: 'href'`."""
         http_mock.get(WEBFINGER).mock(return_value=httpx.Response(
             200, json={'links': [{'rel': 'self',
                                   'type': 'application/activity+json'}]}))
@@ -231,15 +198,15 @@ class TestWhatWebfingerSays:
         assert actor.calls[0].request.headers['Accept'] == AP_FETCH_ACCEPT
 
     def test_a_webfinger_that_never_answers_raises(self, env, http_mock):
-        """Nothing here catches it -- the source says so: "todo: try, except
-        block around every get_request". Pinned as it stands so that changing
-        it is a decision rather than an accident."""
+        """Nothing catches it. Pinned as it stands, so that changing it is a decision rather than an accident."""
         http_mock.get(WEBFINGER).mock(side_effect=httpx.ConnectError('no route'))
         with pytest.raises(httpx.HTTPError):
             search_for_user('@someone@remote.test')
 
 
 class TestWhatTheActorSays:
+    """Which actor documents become a user here."""
+
     def test_a_person_is_created(self, env, http_mock):
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
@@ -256,7 +223,7 @@ class TestWhatTheActorSays:
         assert search_for_user('@someone@remote.test') is not None
 
     def test_an_application_bot_is_created_as_a_bot(self, env, http_mock):
-        """Owner ruling 2026-10-12: an Application that is not an instance actor is a bot account."""
+        """An Application that is not an instance actor is a bot account."""
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
         http_mock.get(ACTOR).mock(return_value=httpx.Response(
@@ -272,7 +239,6 @@ class TestWhatTheActorSays:
         assert search_for_user('@someone@remote.test') is None
 
     def test_an_actor_with_no_type(self, env, http_mock):
-        """D1269. This was `KeyError: 'type'`."""
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
         http_mock.get(ACTOR).mock(return_value=httpx.Response(
@@ -301,9 +267,7 @@ class TestWhatTheActorSays:
 
 
 class TestHowOftenTheRemoteIsAsked:
-    """D1270. The retry loop had no `break`, so a request that succeeded was
-    made again -- two fetches per lookup, four for an actor behind
-    authorized-fetch."""
+    """What one lookup costs the remote instance."""
 
     def test_an_actor_that_answers_is_fetched_once(self, env, http_mock):
         http_mock.get(WEBFINGER).mock(
@@ -314,9 +278,9 @@ class TestHowOftenTheRemoteIsAsked:
         assert actor.call_count == 1
 
     def test_a_connection_error_is_retried(self, env, http_mock):
-        """`get_request`'s own retry is what recovers here, so the loop in
-        `search_for_user` never reaches its second pass. Only a Celery caller
-        asks for retries (D738; tests/test_search_request_path_no_wait.py)."""
+        """`get_request`'s own retry recovers here, so the loop in `search_for_user` never reaches its second pass. Only
+        a Celery caller asks for retries.
+        """
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
         actor = http_mock.get(ACTOR).mock(side_effect=[
@@ -326,10 +290,9 @@ class TestHowOftenTheRemoteIsAsked:
         assert actor.call_count == 2
 
     def test_an_actor_that_never_answers_is_given_up_on(self, env, http_mock):
-        """Four requests, not two: `get_request` retries once by itself, and
-        the loop here wraps another retry around it. The loop is nearly
-        redundant, which is recorded rather than changed -- what matters is
-        that a remote that never answers is eventually given up on."""
+        """Four requests, not two: `get_request` retries once by itself, and the loop here wraps another retry around
+        it.
+        """
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
         actor = http_mock.get(ACTOR).mock(
@@ -339,6 +302,8 @@ class TestHowOftenTheRemoteIsAsked:
 
 
 class TestAnActorBehindAuthorizedFetch:
+    """An instance that answers 401 to an unsigned request is asked again with a signature."""
+
     def test_a_401_is_asked_again_with_a_signature(self, env, http_mock):
         http_mock.get(WEBFINGER).mock(
             return_value=httpx.Response(200, json=self_link()))
@@ -378,6 +343,8 @@ class TestAnActorBehindAuthorizedFetch:
 
 
 class TestWhenTheRemoteMayNotBeAsked:
+    """Lookups that must not make a request."""
+
     def test_an_unknown_handle_with_fetching_turned_off(self, env, http_mock):
         assert search_for_user('@someone@remote.test',
                                allow_fetch=False) is None
@@ -388,11 +355,9 @@ class TestWhenTheRemoteMayNotBeAsked:
         assert len(http_mock.calls) == 0
 
 
-# --------------------------------------------------------------------------
-# unsubscribing, on behalf of an account being deleted
-# --------------------------------------------------------------------------
-
 class TestUnsubscribingFromACommunity:
+    """Leaving a community on behalf of an account being deleted."""
+
     @pytest.fixture
     def remote_community(self, env):
         community = make_community('faraway', host='remote.test')
@@ -437,14 +402,11 @@ class TestUnsubscribingFromACommunity:
         assert send.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# the profile page
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def scene(env):
-    """An account with one public post, one deleted post, and one post and
-    reply in a private community it has since been banned from."""
+    """An account with one public post and reply, one post it deleted, and a post and a reply in a private community it
+    is a member of.
+    """
     from types import SimpleNamespace
 
     owner = env.baseline.user2
@@ -490,13 +452,13 @@ def release(context):
 
 
 def titles(items):
+    """The titles of the posts and the bodies of the replies."""
     return {getattr(item, 'title', None) or getattr(item, 'body', None)
             for item in items}
 
 
 class TestTheOverviewTab:
-    """D1271. Posts and replies interleaved, and the only tab that did not
-    filter the private flag."""
+    """Posts and replies interleaved. Nothing from a private community is shown to somebody outside it."""
 
     def test_a_stranger_is_not_shown_a_private_community_post(self, env,
                                                               scene):
@@ -523,8 +485,7 @@ class TestTheOverviewTab:
         assert 'said privately' not in titles(items)
 
     def test_nor_while_the_account_is_still_a_member(self, env, scene):
-        """The membership filter covers this one; the private flag covers it
-        too, and either alone would be enough here."""
+        """It is the viewer's membership that counts, not the account's."""
         context = as_viewer(env.app)
         try:
             items, _ = _get_user_posts_and_replies(scene.owner, 1)
@@ -574,6 +535,8 @@ class TestTheOverviewTab:
 
 
 class TestThePostsTab:
+    """The same rules for posts alone, a page at a time."""
+
     def test_a_stranger_sees_neither_deleted_nor_private(self, env, scene):
         scene.membership.is_banned = True
         db.session.commit()
@@ -621,6 +584,8 @@ class TestThePostsTab:
 
 
 class TestTheRepliesTab:
+    """The same rules for replies alone."""
+
     def test_a_stranger_sees_neither_deleted_nor_private(self, env, scene):
         scene.membership.is_banned = True
         scene.open_reply.deleted = False
@@ -668,6 +633,8 @@ class TestTheRepliesTab:
 
 
 class TestTheOtherProfileBlocks:
+    """Archived replies, and the communities an account moderates."""
+
     def test_archived_replies_are_listed_newest_first(self, env, scene):
         from datetime import timedelta
 
@@ -742,8 +709,8 @@ class TestTheOtherProfileBlocks:
 
 
 class TestOtherAccountsOnTheSameAddress:
-    """The list of alt accounts. The template gates the block on
-    `is_admin_or_staff`; so does the function now."""
+    """The list of accounts that share an IP address, for those who may view user details. The template has a gate too.
+    """
 
     @pytest.fixture
     def alt(self, env, scene):
@@ -806,6 +773,8 @@ class TestOtherAccountsOnTheSameAddress:
 
 
 class TestUpvotedPosts:
+    """Upvotes are shown to the account itself and to an admin."""
+
     @pytest.fixture
     def upvoted(self, env, scene):
         post = make_post(scene.public, scene.stranger, 'https://x.test/p/liked',
@@ -856,6 +825,8 @@ class TestUpvotedPosts:
 
 
 class TestSubscribedCommunities:
+    """Subscriptions are shown to the account itself, to an admin, and to other members if the account allows it."""
+
     def test_the_account_itself_sees_them(self, env, scene):
         make_community_member(scene.owner, scene.public)
         scene.owner.show_subscribed_communities = False
@@ -921,6 +892,8 @@ class TestSubscribedCommunities:
 
 
 class TestNotesOnAnAccount:
+    """A member's private note about somebody else."""
+
     def test_a_note_is_written(self, env, scene):
         context = as_viewer(env.app, scene.stranger)
         try:
@@ -959,6 +932,8 @@ class TestNotesOnAnAccount:
 
 
 class TestSimplePagination:
+    """The stand-in for Flask-SQLAlchemy's pagination object."""
+
     def test_it_reports_what_it_was_given(self):
         page = SimplePagination(['a', 'b'], 2, 20, has_next=True,
                                 has_prev=True)
@@ -973,14 +948,10 @@ class TestSimplePagination:
         assert page.total == 0
 
 
-# --------------------------------------------------------------------------
-# deleting an account and everything it wrote
-# --------------------------------------------------------------------------
-
 class TestPurgingAnAccount:
-    """`purge_user_then_delete` is what an admin's "ban, delete and remove
-    all their content" runs. It is queued, so its failures are a traceback in
-    a worker log rather than anything the admin sees."""
+    """What an admin's "ban, delete and remove all their content" runs. It is queued, so a failure shows only in a
+    worker's log.
+    """
 
     @pytest.fixture
     def doomed(self, env, scene):
@@ -994,6 +965,9 @@ class TestPurgingAnAccount:
         return scene.owner
 
     def run_task(self, user_id, flush=True):
+        """Runs the task with everything it calls replaced; returns the mocks for the queue, the unsubscribing and the
+        purge.
+        """
         from app.user.utils import purge_user_then_delete_task
         with patch('app.user.utils.task_selector') as selector, \
                 patch('app.user.utils.unsubscribe_from_community') as unsub, \
@@ -1019,17 +993,15 @@ class TestPurgingAnAccount:
         assert unsub.call_count >= 1
 
     def test_the_flush_flag_is_the_cdn_one(self, env, doomed):
-        """D1273. `purge_content(flush)` put the CDN flag into `soft`, so a
-        deletion with the CDN purge turned OFF hard-deleted every post and
-        reply from the database -- and purged the CDN anyway, since `flush`
-        then fell back to its default."""
+        """By keyword: `soft` comes first, so by position a deletion with the CDN purge off would delete every post for
+        good.
+        """
         _, _, purge = self.run_task(doomed.id, flush=False)
         assert purge.call_args.kwargs == {'flush': False}
         assert purge.call_args.args == ()
 
     def test_an_account_that_is_already_gone(self, env):
-        """The task is queued with an id; by the time it runs the row may not
-        be there. Nothing is done for it."""
+        """The row may be gone by the time the queued task runs."""
         selector, unsub, purge = self.run_task(999999)
         assert (selector.call_args, unsub.call_args, purge.call_args) == (None, None, None)
 
@@ -1044,6 +1016,8 @@ class TestPurgingAnAccount:
 
 
 class TestHowThePurgeIsDispatched:
+    """Inline in debug, where there may be no worker, and queued otherwise."""
+
     def test_in_debug_it_runs_here_and_now(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
         with patch('app.user.utils.purge_user_then_delete_task') as task:
@@ -1060,8 +1034,7 @@ class TestHowThePurgeIsDispatched:
 
 
 class TestPurgingARemoteAccount:
-    """v1.8.10's purge_remote_user_then_delete: a remote account's content goes, then the account is marked
-    deleted, run here in debug and queued otherwise."""
+    """A remote account's content goes, then the account is marked deleted: inline in debug, queued otherwise."""
 
     def test_in_debug_it_runs_here_and_now(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
@@ -1083,8 +1056,9 @@ class TestPurgingARemoteAccount:
 
 
 class TestAnAccountInNoPrivateCommunities:
-    """The overview query builds its exclusion list first and only appends a
-    `NOT IN` when there is something to exclude."""
+    """The overview query adds its `NOT IN` only when there is something to exclude: an empty list would be a syntax
+    error in SQL. That it runs at all is what these check.
+    """
 
     def test_an_admin_looking_at_one(self, env, scene):
         context = as_viewer(env.app, scene.admin)

@@ -1,5 +1,6 @@
-"""Lemmy 1.0's multi-communities are PieFed's feeds (spec 2026-11-30-lemmy-v4-design §9 V2): read, listed, made,
-edited, deleted, filled and followed through alpha's feed handlers, with their rules."""
+"""Lemmy 1.0's multi-communities, which are PieFed's feeds: read, listed, made, edited, deleted, filled and followed
+through the alpha API's feed handlers, with their rules.
+"""
 import pytest
 
 from app import db
@@ -12,6 +13,9 @@ VIEW = 'MultiCommunityResponse'
 
 @pytest.fixture
 def feeds(lemmy_v4):
+    """The shared world with someone else's public feed of one community, their private feed, and a community in
+    neither.
+    """
     owner = make_user(None, 'lemmyfourowner', local=True)
     community, other = make_community('lemmyfourfeedc'), make_community('lemmyfourfeedd')
     feed = make_local_feed('fourfeed', public=True, user=owner)
@@ -64,7 +68,7 @@ def test_a_feed_is_followed_and_left(feeds):
     body = call(feeds, 'post', '/multi_community/follow', {'multi_community_id': feeds['feed'].id, 'follow': True},
                 VIEW)
     assert body['multi_community_view']['follow_state'] == 'accepted'
-    make_feed_member(feeds['person'], feeds['private'])   # a private feed not theirs is not shown them, followed or not
+    make_feed_member(feeds['person'], feeds['private'])  # a private feed of someone else is never shown, even followed
     me = call(feeds, 'get', '/account', model='MyUserInfo')
     assert [view['multi']['id'] for view in me['multi_community_follows']] == [feeds['feed'].id]
     assert [view['multi']['name'] for view in call(feeds, 'get', '/multi_community/list', {'type_': 'subscribed'},

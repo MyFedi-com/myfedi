@@ -1,4 +1,5 @@
-"""Discount codes (spec 2026-11-15-paid-membership-design.md PM6, Q2, Q3; plan phase 3, D1-D8)."""
+"""Discount codes: the price after one, finding one, holding one for a checkout, and accepting the discounted payment.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -49,7 +50,7 @@ def a_code(code='spring-twenty', kind='percent', **values):
 
 class TestThePrice:
     def test_percent_off(self, env):
-        assert discounted(a_code(percent=20), env.knight) == 532   # rounded down: the member's way
+        assert discounted(a_code(percent=20), env.knight) == 532   # rounded down, in the member's favour
 
     def test_an_amount_off(self, env):
         assert discounted(a_code('five-off', kind='amount', amount_minor=166), env.knight) == 500
@@ -133,7 +134,7 @@ class TestReserving:
 
 
 class TestTheLedger:
-    """A payment at the discounted price is no mismatch when it was reserved (D5)."""
+    """A payment at the discounted price is accepted only when a reservation expects that price for that offer."""
 
     def pay(self, env, amount, reference='inv_1', offer=None):
         apply_event('btcpay', f'evt_{reference}', [Paid(reference, amount, 'usd', env.member.id, (offer or env.knight).id)])

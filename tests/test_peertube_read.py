@@ -1,6 +1,7 @@
-"""PeerTube's read API, for NewPipe (plan W2.1a; spec 2026-11-09-peertube-read-api-design, rulings V1, V2, D4): a
-video is an upload or a remote video file a signed-out reader may read; every community is a channel, every person an
-account; each list is paged by start and count with a true total; each shape carries the keys NewPipe requires."""
+"""PeerTube's read API, as NewPipe uses it. A video is an upload or a remote video file that a signed-out reader may
+read; a community is a channel, unless it is private, and a person is an account, unless banned. Each list is paged by
+start and count with a true total, and each shape carries the keys NewPipe requires.
+"""
 import uuid
 from datetime import datetime, timedelta
 from itertools import count
@@ -60,6 +61,7 @@ def _get(world, path, base_url=None, **query):
 
 
 def _listed(response, among=None):
+    """The ids a list answered, or only those among the given posts, since the shared baseline has posts of its own."""
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_json()
     assert set(body) >= {'total', 'data'}
@@ -67,16 +69,12 @@ def _listed(response, among=None):
     return ids if among is None else [value for value in ids if value in {row.id for row in among}]
 
 
-# /api/v1/config
-
 def test_config_names_the_instance_and_the_api_level_served(world):
     body = _get(world, '/api/v1/config').get_json()
     assert body['instance']['name']
-    assert body['serverVersion'] == entities.API_LEVEL   # D4: the PeerTube API level, not PieFed's version
+    assert body['serverVersion'] == entities.API_LEVEL   # the PeerTube API level, not PieFed's version
     assert set(body['signup']) >= {'allowed', 'requiresApproval', 'requiresEmailVerification'}   # test_peertube_signup
 
-
-# /api/v1/videos
 
 def test_uploads_and_remote_files_are_videos_and_nothing_else_is(world):
     upload, remote = _upload(world, 1), _remote_file(world, 2)
@@ -128,7 +126,7 @@ def test_a_video_in_a_private_community_is_not_listed(world):
 
 
 def test_on_an_onion_a_remote_file_is_not_a_video(world):
-    """V1: a viewer of an onion must reach nothing but the onion."""
+    """A viewer of an onion must reach nothing but the onion."""
     db.session.add(SiteDomain(domain='ptabc.onion', scheme='http', federates=False, is_onion=True))
     db.session.commit()
     clear_domain_cache()
@@ -138,8 +136,9 @@ def test_on_an_onion_a_remote_file_is_not_a_video(world):
 
 
 def test_on_another_domain_an_uploads_file_is_served_from_that_domain(world):
-    """An upload's URL names its uploader's domain; JSON gets no link rewrite, so a viewer of an onion would be sent
-    to the clearnet for the file. The file is fetched from the domain asked, which serves the same media."""
+    """An upload's URL names its uploader's domain, and JSON gets no link rewrite, so a viewer of an onion would be sent
+    to the clearnet for the file. It is given on the domain asked, which serves the same media.
+    """
     db.session.add(SiteDomain(domain='ptdef.onion', scheme='http', federates=False, is_onion=True))
     db.session.commit()
     clear_domain_cache()
@@ -161,8 +160,6 @@ def test_a_list_item_has_what_newpipe_requires_and_never_a_channel_or_playlist_k
     assert item['publishedAt'].endswith('Z') and item['duration'] == 31 and item['isLive'] is False
     assert 'followersCount' not in item and 'videosLength' not in item
 
-
-# /api/v1/videos/{id}
 
 def test_a_video_by_id_or_uuid_has_newpipes_required_fields(world):
     upload = _upload(world)
@@ -193,8 +190,7 @@ def test_a_remote_files_one_entry_is_its_url(world):
 
 @pytest.mark.parametrize('key', ['999999999', '00000000-0000-4000-8000-00003b9ac9ff', 'nonsense', '9' * 30])
 def test_an_unknown_video_is_a_404_in_peertubes_shape(world, key):
-    """PeerTube's problem+json, as its login's refusals are, keeping the `error` field PeerTube kept for older clients
-    (NewPipe reads it): every PeerTube error of PieFed's in one shape (fuzz-routes finding, 2026-11-13)."""
+    """PeerTube's problem+json, with the `error` field that PeerTube kept for older clients and NewPipe reads."""
     response = _get(world, f'/api/v1/videos/{key}')
     body = response.get_json()
     assert response.status_code == 404 and response.mimetype == 'application/problem+json'
@@ -222,7 +218,7 @@ def test_the_empty_extras_answer_peertubes_empty_shapes(world):
 
 
 def test_captions_are_listed_with_their_tracks(world):
-    """Modern UI P3 task 6: each a cleaned WebVTT file at the web's address."""
+    """Each is a WebVTT file, served at the same address as on the web."""
     from app.models import MediaCaption
     upload = _upload(world)
     caption = MediaCaption(post_id=upload.id, language='en', label='English', vtt='WEBVTT\n')
@@ -242,8 +238,6 @@ def test_a_tag_is_listed_with_the_video(world):
     db.session.commit()
     assert _get(world, f'/api/v1/videos/{upload.id}').get_json()['tags'] == ['cats']
 
-
-# comments
 
 def test_comment_threads_are_the_top_level_replies_with_their_counts(world):
     upload = _upload(world)
@@ -274,11 +268,9 @@ def test_a_deleted_reply_is_left_out(world):
     assert (body['total'], body['data']) == (0, [])
 
 
-# accounts and channels
-
 def test_a_person_is_an_account_listing_their_videos(world):
     upload = _upload(world)
-    world['author'].profile_community_posts = True   # a community video, which the author shows (spec 2026-11-26)
+    world['author'].profile_community_posts = True   # the author shows their community videos
     db.session.commit()
     account = _get(world, '/api/v1/accounts/ptauthor').get_json()
     assert account['name'] == 'ptauthor' and account['displayName'] and account['host']
@@ -288,7 +280,7 @@ def test_a_person_is_an_account_listing_their_videos(world):
 
 
 def test_an_accounts_videos_follow_its_profile_settings(world):
-    """Profile privacy (spec 2026-11-26-profile-privacy): community videos only when the person shows them."""
+    """Community videos are listed only when the person shows them on their profile."""
     upload = _upload(world)
     assert _listed(_get(world, '/api/v1/accounts/ptauthor/videos'), [upload]) == []
 
@@ -333,8 +325,6 @@ def test_a_banned_person_is_not_an_account(world):
     assert _get(world, '/api/v1/accounts/ptauthor').status_code == 404
 
 
-# search
-
 def test_search_finds_videos_by_title_and_by_tag(world):
     found = _upload(world, title='Kittens playing')
     _upload(world, 1, title='Something else')
@@ -350,8 +340,6 @@ def test_search_finds_channels_and_no_playlists(world):
     assert _get(world, '/api/v1/search/video-playlists', search='x').get_json() == {'total': 0, 'data': []}
 
 
-# web links NewPipe shares
-
 def test_a_shared_video_link_goes_to_the_post(world):
     upload = _upload(world)
     for path in (f'/videos/watch/{entities.video_uuid(upload)}', f'/w/{upload.id}'):
@@ -359,8 +347,6 @@ def test_a_shared_video_link_goes_to_the_post(world):
         assert response.status_code == 302 and response.headers['Location'].endswith(f'/post/{upload.id}')
     assert _get(world, '/w/nonsense').status_code == 404
 
-
-# the edges of each shape
 
 def test_an_image_of_this_domain_is_a_path_and_one_elsewhere_is_left_out(world):
     local, remote = _upload(world), _upload(world, 1)
@@ -485,8 +471,7 @@ def test_a_comment_thread_of_an_unknown_video_is_a_404(world):
 
 
 def test_live_videos_are_none_and_non_live_ones_are_every_video(world):
-    """PieFed has no live streams: PeerTube's app lists "Current lives" with isLive=true, which must be empty, and
-    every video under isLive=false."""
+    """PieFed has no live streams. PeerTube's app lists "Current lives" with isLive=true, which must be empty."""
     upload = _upload(world)
     assert _listed(_get(world, '/api/v1/videos', isLive='true')) == []
     assert upload.id in _listed(_get(world, '/api/v1/videos', isLive='false'))
@@ -494,13 +479,13 @@ def test_live_videos_are_none_and_non_live_ones_are_every_video(world):
 
 
 def test_the_servers_this_one_follows_are_none(world):
-    """PeerTube's app lists them on a platform's page; PieFed follows no servers as PeerTube does."""
+    """PeerTube's app lists them on a platform's page."""
     response = _get(world, '/api/v1/server/following', state='accepted', count=5, start=0)
     assert response.status_code == 200 and response.get_json() == {'total': 0, 'data': []}
 
 
 def test_a_count_of_zero_is_the_total_alone(world):
-    """PeerTube takes count=0, and its app asks comment threads for their total so (comment-threads/?count=0)."""
+    """PeerTube's app asks for a video's number of comment threads this way."""
     upload = _upload(world)
     make_post_reply(upload, world['author'])
     assert _get(world, '/api/v1/videos', count=0).get_json()['data'] == []
@@ -510,8 +495,9 @@ def test_a_count_of_zero_is_the_total_alone(world):
 
 @pytest.mark.parametrize('locale', ['en', 'fr', 'pt-BR'])
 def test_server_translations_are_an_empty_map(world, locale):
-    """PeerTube's app reads its server's translations of category, licence and privacy labels, and waits for them
-    before showing a video; PieFed's labels are English and need none."""
+    """PeerTube's app waits for its server's translations of category, licence and privacy labels before it shows a
+    video. PieFed's labels are English and need none.
+    """
     response = _get(world, f'/client/locales/{locale}/server.json')
     assert response.status_code == 200 and response.get_json() == {}
 

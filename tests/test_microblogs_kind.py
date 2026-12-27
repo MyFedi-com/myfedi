@@ -1,5 +1,6 @@
-"""The local microblogs community is marked by kind (spec 2026-10-14 §3.1, §10 A15.3). Name tests that also match
-a remote PieFed's microblogs community keep the name."""
+"""The local microblogs community is known by its kind, not its name, and a migration marks it. A remote
+community of that kind is not the local one.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -18,9 +19,10 @@ MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' /
 
 
 def _local():
+    """The site, its instance and user 1, who will own the community."""
     make_site()
     make_instance('test.piefed.local')
-    make_user(None, 'admin', local=True)   # id 1: find_microblogging_community's owner
+    make_user(None, 'admin', local=True)   # id 1, find_microblogging_community's owner
 
 
 def test_a_new_microblogs_community_has_the_kind(app, db_session):
@@ -30,7 +32,7 @@ def test_a_new_microblogs_community_has_the_kind(app, db_session):
 
 def test_is_local_microblogs_reads_the_kind(app, db_session):
     _local()
-    named = make_community('microblogs')          # the name alone no longer makes it the microblogs community
+    named = make_community('microblogs')          # the name alone does not make it one
     assert not is_local_microblogs(named)
     assert not live_is_local_microblogs(named)
     named.kind = COMMUNITY_KIND_MICROBLOGS

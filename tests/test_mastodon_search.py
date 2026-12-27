@@ -1,4 +1,4 @@
-"""Mastodon's search, v2 (plan W1.2): accounts, statuses and hashtags, narrowed by type, paged by offset."""
+"""Mastodon's search, v2: accounts, statuses and hashtags, narrowed by type and paged by offset."""
 from datetime import datetime, timedelta
 from itertools import count
 

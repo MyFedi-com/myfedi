@@ -1,4 +1,9 @@
-"""tests/test_inbox_dispatch_create_update.py"""
+"""The inbox dispatcher's Create/Update arm: an object given only as a URL, chat messages, poll votes sent as Notes, the
+checks before content is stored, PeerTube video edits, community updates, and Creates announced by a feed.
+
+What the arm hands work to (`process_chat`, `process_new_content` and others) is mostly doubled, so those tests show
+only which path was chosen. Poll votes are really recorded.
+"""
 from datetime import timedelta
 
 import pytest
@@ -14,22 +19,12 @@ from tests.test_inbox_dispatch_preamble import dispatch
 
 
 def create_activity(actor, obj, *, activity_type='Create', **outer):
-    """A Create (or Update) whose `object` is `obj`.
-
-    `inbox_activity` applies **fields last, so passing `object=` replaces its
-    default string object. `obj` may be a dict OR a bare string -- the arm's
-    first branch exists precisely to handle the string form.
+    """A Create (or Update) from `actor` whose `object` is `obj`: a dict, or a bare string for an object named by URL.
     """
     return inbox_activity(actor, activity_type=activity_type, object=obj, **outer)
 
 
 def test_an_unverifiable_string_object_logs_the_refusal_reason(app, db_session, monkeypatch):
-    """`isinstance(core_activity['object'], str)` sends the activity to
-    `verify_object_from_source`, which returns `(None, reason)` on refusal. The
-    arm puts that reason into the log rather than a generic sentence, which is
-    the whole point of the delegate returning it -- so the assertion pins the
-    reason, not merely the failure.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     author = make_user(instance, 'author')
@@ -44,11 +39,7 @@ def test_an_unverifiable_string_object_logs_the_refusal_reason(app, db_session, 
 
 
 def test_a_verified_string_object_continues_into_the_normal_path(app, db_session, monkeypatch):
-    """On success `verify_object_from_source` returns the activity with its
-    `object` replaced by the fetched document, and processing continues. The
-    double returns a ChatMessage object so the continuation is observable via
-    `process_chat` without also exercising the content path.
-    """
+    """The double returns a ChatMessage, so reaching `process_chat` shows that processing went on."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     author = make_user(instance, 'author')
@@ -66,12 +57,6 @@ def test_a_verified_string_object_continues_into_the_normal_path(app, db_session
 
 
 def test_a_chat_message_object_delegates_to_process_chat_and_returns(app, db_session, monkeypatch):
-    """The `ChatMessage` branch delegates and returns immediately. `user` is the
-    signed outer actor, and `session` is the dispatcher's own task session --
-    both asserted positionally here, because the delegate's signature is
-    `process_chat(user, store_ap_json, core_activity, session)` and a later
-    reader cannot otherwise tell which argument is which.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     author = make_user(instance, 'author')
@@ -89,11 +74,8 @@ def test_a_chat_message_object_delegates_to_process_chat_and_returns(app, db_ses
 
 
 def seed_poll_post(host='peer.example', choice_text='yes', local_author=False):
-    """A post carrying a poll with one choice, plus the voter.
-
-    Returns (instance, voter, post, poll, choice). `local_author` controls
-    whether the POST's author is local, which is what the arm's
-    `post_being_replied_to.author.is_local()` branch keys off -- not the voter.
+    """A post with a poll of one choice, and a voter. Returns (instance, voter, post, poll, choice). `local_author`
+    makes the post's author local, not the voter.
     """
     instance = seed_community_owner(host)
     community = make_community(host=host)
@@ -102,7 +84,7 @@ def seed_poll_post(host='peer.example', choice_text='yes', local_author=False):
     else:
         author = make_user(instance, 'author')
     voter = make_user(instance, 'voter')
-    voter.ap_domain = host  # PERM-2: can_create_post_reply checks the voter's instance by ap_domain
+    voter.ap_domain = host  # the permission check finds the voter's instance by ap_domain
     post = make_post(community, author, f'https://{host}/post/1')
     poll = make_poll(post)
     choice = make_poll_choice(post, choice_text)
@@ -111,11 +93,8 @@ def seed_poll_post(host='peer.example', choice_text='yes', local_author=False):
 
 
 def poll_note(post_ap_id, choice_text, **extra):
-    """The exact object shape the poll-vote guard selects: a Note carrying a
-    `name`, an `inReplyTo` and an `attributedTo`, and NO `published`.
-
-    `**extra` lets a test add or override one field to break exactly one
-    conjunct, which is how the five mutation kills below stay independent.
+    """A Note shaped as a poll vote: it has `name`, `inReplyTo` and `attributedTo`, and no `published`. Keywords add or
+    override fields.
     """
     obj = {'type': 'Note', 'name': choice_text, 'inReplyTo': post_ap_id,
            'attributedTo': 'https://peer.example/u/voter'}
@@ -124,10 +103,6 @@ def poll_note(post_ap_id, choice_text, **extra):
 
 
 def test_a_poll_shaped_note_is_selected_and_records_the_vote(app, db_session, monkeypatch):
-    """All five conjuncts true. The vote is asserted through PollChoiceVote
-    rather than through the delegate, because the arm calls
-    `poll_data.vote_for_choice(...)` directly rather than a doubled function.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post()
     calls = record_moderation(monkeypatch, 'process_new_content')
@@ -138,7 +113,7 @@ def test_a_poll_shaped_note_is_selected_and_records_the_vote(app, db_session, mo
     db.session.expire_all()
     vote = db_session.query(PollChoiceVote).filter_by(user_id=voter.id).one()
     assert vote.choice_id == choice.id
-    assert calls['process_new_content'] == []   # selected the poll path, not content
+    assert calls['process_new_content'] == []
 
     log = ActivityPubLog.query.one()
     assert log.result == 'success'
@@ -152,15 +127,7 @@ def test_a_poll_shaped_note_is_selected_and_records_the_vote(app, db_session, mo
     ({'published': '2026-01-01T00:00:00Z'}, 'published present'),
 ])
 def test_breaking_any_one_conjunct_leaves_the_poll_path(app, db_session, monkeypatch, breaker, description):
-    """Each parametrisation breaks exactly ONE of the guard's five conjuncts and
-    asserts the activity no longer takes the poll path -- it reaches
-    `process_new_content` instead (a Note is in new_content_types).
-
-    A `None` value in `breaker` means "delete this key", since four of the five
-    conjuncts are membership tests rather than value tests.
-
-    This is what makes each conjunct independently load-bearing: five separate
-    parametrisations, five separate failures if any conjunct is dropped.
+    """Each case breaks one of the five conditions that make a Note a vote. None in `breaker` means "delete this key".
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post()
@@ -184,12 +151,7 @@ def test_breaking_any_one_conjunct_leaves_the_poll_path(app, db_session, monkeyp
 
 
 def test_a_poll_shaped_note_for_an_unknown_post_falls_through_to_content(app, db_session, monkeypatch):
-    """D116, fixed (owner ruling). Was `..._is_now_logged`: a poll-vote-shaped
-    Note whose `inReplyTo` names no post here matched no poll, yet the poll
-    block's unconditional `return` dropped it. It is now processed as ordinary
-    content -- `process_new_content` is doubled and must be called once, and
-    no 'Poll vote for an unknown post' outcome is logged.
-    """
+    """A Note with the shape of a vote that matches no poll is an ordinary reply, and must not be lost."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post()
     monkeypatch.setattr(activitypub_routes, 'find_community', lambda request_json, author=None: None)
@@ -203,11 +165,8 @@ def test_a_poll_shaped_note_for_an_unknown_post_falls_through_to_content(app, db
 
 
 def test_a_poll_shaped_note_on_a_post_with_no_poll_falls_through_to_content(app, db_session, monkeypatch):
-    """D116, fixed (owner ruling). Was `..._is_now_logged`: the post exists
-    but carries no Poll row, so the Note matched no poll and is processed as
-    ordinary content (a reply to that post) rather than dropped. The
-    unknown-choice case below is different: a poll was matched, so it stays a
-    refused vote.
+    """With no poll there is nothing to vote in, so this is a reply. An unknown choice of a real poll is a refused vote
+    instead.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
@@ -227,11 +186,6 @@ def test_a_poll_shaped_note_on_a_post_with_no_poll_falls_through_to_content(app,
 
 
 def test_a_poll_vote_for_an_unknown_choice_is_now_logged(app, db_session, monkeypatch):
-    """Was `test_a_poll_vote_for_an_unknown_choice_is_dropped_silently`.
-    `choice` is None: the poll exists but has no option with this `name`. The
-    other conjunct of `if poll_data and choice:`, distinct from the no-poll
-    case above -- so its message must be distinct too.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post(choice_text='yes')
 
@@ -245,11 +199,6 @@ def test_a_poll_vote_for_an_unknown_choice_is_now_logged(app, db_session, monkey
 
 
 def test_a_second_note_vote_in_a_single_mode_poll_replaces_the_first(app, db_session, monkeypatch):
-    """D120, fixed. The Note-shaped path shares vote_for_choice with
-    process_poll_vote, which used to dedupe only per (user, choice). In a
-    single-choice poll a new vote from the same user now replaces the
-    earlier one.
-    """
     instance, voter, post, poll, yes = seed_poll_post(choice_text='yes')
     no = make_poll_choice(post, 'no', sort_order=1)
 
@@ -264,11 +213,8 @@ def test_a_second_note_vote_in_a_single_mode_poll_replaces_the_first(app, db_ses
 
 
 def test_a_poll_vote_from_a_banned_instance_is_refused(app, db_session, monkeypatch):
-    """D119, fixed. process_poll_vote refuses a voter whose instance is
-    banned; this Note-shaped path had no such check. It is now refused the
-    same way. The preamble's actor lookup already turns away an actor whose
-    URL is on a banned instance, so routes' own `instance_banned` is patched
-    to isolate this arm's check rather than seeding a BannedInstances row.
+    """The actor lookup already turns away an actor from a banned instance, so `instance_banned` is patched in routes to
+    reach this arm's own check.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post()
@@ -284,10 +230,7 @@ def test_a_poll_vote_from_a_banned_instance_is_refused(app, db_session, monkeypa
 
 
 def test_a_note_poll_vote_from_a_user_who_may_not_reply_is_refused(app, db_session, monkeypatch):
-    """PERM-2, fixed (owner ruling). Voting in a poll is allowed only when
-    `can_create_post_reply(user, community)` passes; this Note-shaped vote path
-    consulted no permission at all. A voter banned from commenting is now
-    refused and logged as a failure, and no vote is recorded."""
+    """Voting needs the same permission as replying."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post()
     voter.ban_comments = True
@@ -303,12 +246,7 @@ def test_a_note_poll_vote_from_a_user_who_may_not_reply_is_refused(app, db_sessi
 
 
 def test_a_poll_vote_on_a_local_authors_post_stamps_it_and_schedules_an_edit(app, db_session, monkeypatch):
-    """`post_being_replied_to.author.is_local()` -- the LOCAL branch. `edited_at`
-    is seeded to a stale value first, so the stamp is evidence of the write
-    rather than a default sitting there. `task_selector` is doubled and its
-    kwargs asserted, because the task key and post id are a contract with the
-    background worker.
-    """
+    """A poll of ours must tell other servers its new totals, so a vote sends out an edit of the post."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post(local_author=True)
     stale = utcnow() - timedelta(days=3)
@@ -329,10 +267,6 @@ def test_a_poll_vote_on_a_local_authors_post_stamps_it_and_schedules_an_edit(app
 
 
 def test_a_poll_vote_on_a_remote_authors_post_neither_stamps_nor_schedules(app, db_session, monkeypatch):
-    """The other side of `is_local()`. Paired with the test above so the guard
-    cannot be dropped in either direction. `edited_at` is seeded stale and must
-    stay exactly stale.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, voter, post, poll, choice = seed_poll_post(local_author=False)
     stale = utcnow() - timedelta(days=3)
@@ -352,10 +286,7 @@ def test_a_poll_vote_on_a_remote_authors_post_neither_stamps_nor_schedules(app, 
 
 
 def test_an_unresolvable_community_falls_back_to_process_chat_and_returns(app, db_session, monkeypatch):
-    """`find_community` returns None, so `process_chat` is tried; a truthy
-    return means it handled the activity and the arm returns immediately --
-    proved here by `ensure_domains_match` never being reached.
-    """
+    """A True from `process_chat` means it handled the activity, so the arm must stop before the domain check."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     author = make_user(instance, 'author')
@@ -369,10 +300,6 @@ def test_an_unresolvable_community_falls_back_to_process_chat_and_returns(app, d
 
 
 def test_a_falsy_process_chat_continues_into_the_domain_check(app, db_session, monkeypatch):
-    """The other side: `process_chat` returns falsy, so the arm does NOT return
-    and reaches `ensure_domains_match`. Paired with the test above so the
-    `if process_chat(...)` guard cannot be dropped in either direction.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     author = make_user(instance, 'author')
@@ -388,9 +315,6 @@ def test_a_falsy_process_chat_continues_into_the_domain_check(app, db_session, m
 
 
 def test_a_mismatched_domain_is_refused(app, db_session, monkeypatch):
-    """`ensure_domains_match` False -> FAILURE, and `process_new_content` is
-    never reached.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -407,9 +331,6 @@ def test_a_mismatched_domain_is_refused(app, db_session, monkeypatch):
 
 
 def test_a_remote_create_into_a_local_only_community_is_refused(app, db_session, monkeypatch):
-    """`community.local_only` -- seeded explicitly True, since the column's
-    default is False and an assertion resting on that would prove nothing.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -428,12 +349,6 @@ def test_a_remote_create_into_a_local_only_community_is_refused(app, db_session,
 
 
 def test_a_remote_create_into_a_non_local_only_community_proceeds_to_content(app, db_session, monkeypatch):
-    """The other side of `community.local_only`: seeded explicitly False
-    (the column's default, but stated explicitly here since resting an
-    assertion on a default is forbidden), the arm does NOT refuse and
-    reaches `process_new_content` -- proving `local_only` is actually
-    consulted rather than the mere truthiness of `community`.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -452,13 +367,7 @@ def test_a_remote_create_into_a_non_local_only_community_proceeds_to_content(app
 
 @pytest.mark.parametrize('object_type', ['Page', 'Article', 'Link', 'Question', 'Event'])
 def test_each_new_content_type_reaches_process_new_content(app, db_session, monkeypatch, object_type):
-    """Every member of `new_content_types` except 'Note', which is covered
-    separately because a bare Note without the poll fields also reaches here
-    (see the poll-guard tests) and parametrising it twice would obscure that.
-
-    `announced` is passed through to the delegate, so it is asserted: this
-    activity is not announced, so the fifth positional argument must be False.
-    """
+    """Note is left out because the poll tests above cover it."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -475,9 +384,6 @@ def test_each_new_content_type_reaches_process_new_content(app, db_session, monk
 
 
 def test_an_unacceptable_object_type_names_itself_in_the_failure(app, db_session, monkeypatch):
-    """The fallthrough. The type is concatenated into the message, so the
-    assertion pins the whole string rather than just the failure.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -493,11 +399,6 @@ def test_an_unacceptable_object_type_names_itself_in_the_failure(app, db_session
 
 
 def test_a_create_of_a_group_is_unacceptable_because_the_group_branch_requires_update(app, db_session, monkeypatch):
-    """`elif object_type == 'Group' and core_activity['type'] == 'Update'` --
-    the second conjunct. A CREATE of a Group therefore falls through to the
-    unacceptable-type log rather than refreshing a community profile. This is
-    the test that kills that conjunct.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -537,9 +438,6 @@ def test_a_peertube_video_edit_by_its_owner_updates_the_post(app, db_session, mo
 
 
 def test_a_peertube_video_edit_by_another_user_is_denied(app, db_session, monkeypatch):
-    """`user.id == post.user_id` is the ownership test; a different actor is
-    refused. Paired with the test above so the guard dies in both directions.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, community, owner, post = _seed_video_post()
     interloper = make_user(instance, 'interloper')
@@ -568,19 +466,7 @@ def test_a_peertube_video_update_for_an_unknown_post_is_ignored(app, db_session,
 
 
 def test_a_group_update_from_a_non_moderator_of_a_LOCAL_community_is_refused(app, db_session, monkeypatch):
-    """`community.is_local() and not community.is_moderator(user)`. Both
-    conjuncts matter: this test supplies the local half, and the remote-community
-    test below supplies the other.
-
-    `make_community` never sets `ap_id` (see `tests/factories.py`'s
-    `make_community`), so `Community.is_local()`
-    (`self.ap_id is None or self.profile_id().startswith(SERVER_URL)`,
-    `app/models.py:778`) is True through its FIRST disjunct -- `ap_id is
-    None` -- for every community this factory builds, regardless of which
-    `host` is passed. This community is local because of that, not because
-    `host` was given as `app.config['SERVER_NAME']`; passing that host is
-    harmless but not what makes it local.
-    """
+    """The community is local because `make_community` leaves `ap_id` unset, not because of its host."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     local_community = make_community(host=app.config['SERVER_NAME'])
@@ -598,14 +484,8 @@ def test_a_group_update_from_a_non_moderator_of_a_LOCAL_community_is_refused(app
 
 
 def test_a_user_signed_group_update_of_a_REMOTE_community_is_refused(app, db_session, monkeypatch):
-    """Interop C1 item 2. A remote Group's document is taken only from the Group itself -- announced by it or sent
-    by it (tests/test_ap_interop_actor_update.py). A user's direct Update of a remote community used to refresh it
-    from whatever document that user pushed; it is now refused before the refresh.
-
-    The bare factory is NOT enough to make this community remote: `make_community` never sets `ap_id`, and
-    `Community.is_local()` returns True whenever `ap_id is None` regardless of `host`. `ap_id` is set explicitly
-    to a URL that does not start with `SERVER_URL`, which is the only thing `is_local()` checks once `ap_id` is
-    not None. Without it the moderator guard would answer 'Comm edit by non-moderator' instead.
+    """A remote community's document is taken only from the community itself, or any user could rewrite its profile.
+    `ap_id` is set because without it the community counts as local.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
@@ -629,27 +509,6 @@ def test_a_user_signed_group_update_of_a_REMOTE_community_is_refused(app, db_ses
 
 
 def test_a_group_update_from_a_LOCAL_communitys_moderator_refreshes_and_announces(app, db_session, monkeypatch):
-    """The success path the REMOTE test cannot reach: a LOCAL community
-    (`ap_id` left `None` by the bare `make_community` factory, so
-    `is_local()` is True via its first disjunct) whose editor IS a
-    moderator. The permission guard's `not community.is_moderator(user)`
-    conjunct is then False, so the guard as a whole is False and the refresh
-    runs; `community.is_local()` is checked a SECOND time afterward and is
-    True, so `announce_activity_to_followers` also fires here -- the one
-    statement in the arm no other test in this file reaches.
-
-    `make_community_member(editor, community, is_moderator=True)` creates a
-    `CommunityMember` row with `is_moderator=True`, `is_owner=False`,
-    `is_banned=False` (all set explicitly by the factory, not left to
-    column defaults). `Community.is_moderator(user)` (`app/models.py:719`)
-    delegates to `moderators()` (`app/models.py:699`), which selects
-    `CommunityMember` rows for this community where `is_owner OR
-    is_moderator` is true AND `is_banned == False`, then checks whether any
-    such row's `user_id` matches. This row satisfies that: `is_moderator`
-    is True and `is_banned` is False, so `editor` is picked up by
-    `moderators()` and `is_moderator(editor)` is True -- confirmed by
-    reading both methods, not assumed.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     local_community = make_community(host=app.config['SERVER_NAME'])
@@ -657,7 +516,7 @@ def test_a_group_update_from_a_LOCAL_communitys_moderator_refreshes_and_announce
     make_community_member(editor, local_community, is_moderator=True)
     monkeypatch.setattr(activitypub_routes, 'find_community', lambda request_json, author=None: local_community)
     monkeypatch.setattr(activitypub_routes, 'ensure_domains_match', lambda activity: True)
-    # a local community applies the edit at once, then relays its own actor document (final review M1)
+    # a local community applies the edit at once, then relays its own actor document
     calls = record_moderation(monkeypatch, 'refresh_community_profile', 'refresh_community_profile_task',
                               'announce_activity_to_followers')
 
@@ -671,33 +530,9 @@ def test_a_group_update_from_a_LOCAL_communitys_moderator_refreshes_and_announce
     assert log.result == 'success'
 
 
-# --- Feed-Announce crash surface (routes.py:914-924 into the Create/Update arm) ---
-#
-# Reachability was verified by reading the preamble before any test here was written.
-# For an Announce whose OUTER actor resolves to a Feed: routes.py:862 resolves
-# `community` to None (the actor isn't a Community); routes.py:864 then resolves
-# `feed` to the Feed row; routes.py:865's `if not feed:` is False so `user` is never
-# looked up there. routes.py:867's `if not community and not feed and not user:`
-# guard does not fire, since `feed` is truthy. At routes.py:914, `if not feed:` is
-# again False, so the else at 923-924 runs: `user = None` explicitly. `community`
-# is never reassigned anywhere in this path, so it is still the None from 862.
-# routes.py:928 sets `announced = True`. So the Create/Update arm is entered
-# (routes.py:1193) with `user is None`, `community is None`, `announced is True` --
-# exactly the brief's claim. 5a's test_an_announce_from_a_feed_skips_the_inner_actor_walk
-# (tests/test_inbox_dispatch_announce.py:386-417) independently confirms `user is
-# None` is reached this way; this file adds the observation of what the Create/Update
-# arm specifically does with that state, since 5a's test never reaches core_activity's
-# 'Create'/'Update' branch (line 1193) at all -- it uses a 'Like' inner activity.
-
-
 def _seed_feed_announcer(host='peer.example'):
-    """A Feed resolvable as the OUTER Announce actor.
-
-    This is the whole crash surface in one fixture. When the preamble resolves
-    an Announce's actor to a FEED, its `if not feed:` takes the else, so `user`
-    is left None -- and `community` was never set either -- while `announced`
-    becomes True. 5a proved this shape reachable in
-    tests/test_inbox_dispatch_announce.py::_seed_announcing_feed.
+    """A Feed that can announce, and its instance. A feed's Announce leaves the arm with neither a user nor a community,
+    and it must refuse that before anything reads one of them.
     """
     make_site()
     instance = make_instance(host)
@@ -706,12 +541,8 @@ def _seed_feed_announcer(host='peer.example'):
 
 
 def announced_create(feed, inner_object, *, inner_type='Create'):
-    """An Announce sent BY a feed, wrapping a Create/Update.
-
-    The preamble sets `core_activity = request_json['object']`, so the inner
-    dict IS the Create activity the arm then dispatches on. The inner `actor`
-    is deliberately absent: it is read only under `if not feed:`, which a feed
-    Announce skips, and including one would imply it mattered.
+    """An Announce sent by a feed, wrapping a Create or Update. The inner activity has no `actor`, which a
+    feed's Announce does not need while the inner id is on the feed's own host.
     """
     return inbox_activity(feed, activity_type='Announce',
                           object={'id': f'{feed.ap_profile_id}/activities/inner',
@@ -721,17 +552,6 @@ def announced_create(feed, inner_object, *, inner_type='Create'):
 
 def test_a_feed_announced_group_update_is_refused_instead_of_crashing_on_a_none_community(
         app, db_session, monkeypatch):
-    """Was `test_a_feed_announced_group_update_crashes_on_a_none_community`,
-    which pinned the Group half of the crash: `announced` is True, so the arm
-    skipped its `if not announced and not community:` resolution chain
-    entirely and `community` was still None at `community.is_local()`.
-
-    Now the arm refuses before it ever reaches the object_type dispatch --
-    `user is None and community is None` is caught immediately after the
-    ChatMessage branch, well before the Group branch's `community.is_local()`
-    would be evaluated. `refresh_community_profile` is doubled here (unlike
-    the crash-pinning version) precisely to prove it is never reached.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, feed = _seed_feed_announcer()
     calls = record_moderation(monkeypatch, 'refresh_community_profile')
@@ -750,25 +570,8 @@ def test_a_feed_announced_group_update_is_refused_instead_of_crashing_on_a_none_
 
 def test_a_feed_announced_poll_vote_is_refused_instead_of_crashing_on_a_none_user(
         app, db_session, monkeypatch):
-    """Was `test_a_feed_announced_poll_vote_crashes_on_a_none_user`, which
-    pinned the poll half of the crash: `vote_for_choice(choice.id, user.id)`
-    used to raise once a post, its poll and a matching choice all resolved --
-    so all three are still seeded here, to prove the new guard fires even
-    though every downstream conjunct would otherwise be satisfied. A test
-    that seeded less would pass for the wrong reason, by returning early
-    before ever reaching the poll block at all.
-
-    `author` is created BEFORE `make_community`: make_community hardcodes
-    `user_id=1` (tests/factories.py:140), and `_seed_feed_announcer` creates no
-    User at all (only a Site, an Instance and a Feed) -- so a User has to exist
-    first or the community insert violates the user.id foreign key. Creating
-    `author` here first also makes it the row that lands on id 1, satisfying
-    that constraint; the instance from `_seed_feed_announcer` is likewise the
-    first Instance row, landing on id 1 to satisfy make_community's hardcoded
-    `instance_id=1`.
-
-    No vote is recorded, since the guard now fires before the poll block is
-    ever reached.
+    """The post, poll and choice all exist, so only the missing user stops the vote. `author` is created before the
+    community because `make_community` needs a user with id 1.
     """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, feed = _seed_feed_announcer()
@@ -792,21 +595,6 @@ def test_a_feed_announced_poll_vote_is_refused_instead_of_crashing_on_a_none_use
 
 def test_a_feed_announced_page_is_refused_instead_of_reaching_process_new_content(
         app, db_session, monkeypatch):
-    """Was `test_a_feed_announced_page_hands_process_new_content_two_nones`,
-    which pinned the third consequence as a NON-crash: at the time, `process_new_content`
-    was doubled, so the test only observed that it received two `None`s
-    (`user` and `community`), not what it would have done with them.
-
-    That was an artefact of doubling, not of the real code: `process_new_content`'s
-    first executable line is `if user.user_name == 'rimu':`, so
-    `process_new_content(None, ...)` crashes on `user.user_name` immediately.
-    All three of Task 8's consequences were crashes; this one only looked
-    survivable because the delegate was replaced. `process_new_content` is
-    doubled here too (to keep the assertion cheap and avoid depending on its
-    internals), but the finding is recorded correctly as "no longer reached"
-    -- because the pre-fix code would have crashed here, not merely produced
-    a bad call.
-    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, feed = _seed_feed_announcer()
     calls = record_moderation(monkeypatch, 'process_new_content')
@@ -821,21 +609,7 @@ def test_a_feed_announced_page_is_refused_instead_of_reaching_process_new_conten
 
 def test_a_feed_announced_chat_message_is_refused_instead_of_crashing_on_a_none_user(
         app, db_session, monkeypatch):
-    """A fourth consequence Task 8 did not enumerate: the ChatMessage branch
-    sits ABOVE the poll-vote/object_type dispatch, so a guard placed only
-    below it (as this campaign's first pass at Fix A did) leaves this branch
-    unprotected. `process_chat`'s third statement is
-    `sender = session.query(User).get(user.id)`, so `process_chat(None, ...)`
-    crashes on `user.id` immediately -- and the inner object's `type` is
-    entirely peer-controlled, so any peer announcing through a feed could
-    reach this by wrapping a ChatMessage instead of a Page or a Group.
-
-    The guard now sits before the ChatMessage check as well as everything
-    else in the arm, so this is refused the same way and `process_chat` is
-    never reached. `process_chat` is doubled and asserted never called, since
-    the crash would otherwise be immediate and uninformative about what was
-    prevented.
-    """
+    """Chat messages are handled first in the arm, so the refusal must come before them too."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, feed = _seed_feed_announcer()
     calls = record_moderation(monkeypatch, 'process_chat')

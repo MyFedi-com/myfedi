@@ -1,6 +1,7 @@
-// A small DOM for the client tests: elements in a tree, a few selectors (tag, .class, [attr], [attr^="v"],
-// [attr="v"], descendant and comma lists), events and attributes. Enough for prose.js and reading.js; not a browser.
+// A small DOM for the client tests: elements in a tree, events and attributes, and a few selectors (tag, .class,
+// [attr], [attr^="v"], [attr="v"], descendants and comma lists). An unsupported selector throws. Not a browser.
 
+/** One compound selector (no spaces or commas), parsed. */
 function parseCompound(text) {
     const m = { tag: null, classes: [], attrs: [] };
     const re = /([a-zA-Z][\w-]*)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)"([^"]*)")?\]/g;
@@ -28,6 +29,7 @@ function matchesCompound(el, c) {
     });
 }
 
+/** Whether `el` matches a selector with descendant parts, given parsed. */
 function matchesComplex(el, parts) {
     if (!matchesCompound(el, parts[parts.length - 1])) return false;
     let index = parts.length - 2;
@@ -37,6 +39,7 @@ function matchesComplex(el, parts) {
     return index < 0;
 }
 
+/** Element.matches for the supported selectors. */
 export function matches(el, selector) {
     return selector.split(',').some(one => matchesComplex(el, one.trim().split(/\s+/).map(parseCompound)));
 }
@@ -55,6 +58,7 @@ class Listeners {
     fire(type, event) { for (const { fn } of this.map[type] || []) fn(event); }
 }
 
+/** An element. dispatch() fires an event through the tree; a test may set `rect` as its bounding box. */
 export class Element {
     constructor(document, tag) {
         this.ownerDocument = document;
@@ -110,6 +114,7 @@ export class Element {
         for (let node = other; node; node = node.parentElement) if (node === this) return true;
         return false;
     }
+    /** Every element below this one, in document order. */
     *descendants() {
         for (const child of this.children) {
             yield child;
@@ -133,7 +138,7 @@ export class Element {
     addEventListener(type, fn, options) { this.listeners.add(type, fn, options); }
     dispatch(type, event = {}) {
         const full = { type, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...event };
-        // capture listeners on the document first, then bubble from the target up
+        // Capture listeners from the root down, then the others from the target up.
         const chain = [];
         for (let node = this; node; node = node.parentElement) chain.push(node);
         if (this.ownerDocument && !chain.includes(this.ownerDocument.root)) chain.push(this.ownerDocument.root);
@@ -149,13 +154,14 @@ export class Element {
     getBoundingClientRect() { return this.rect || { top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0 }; }
 }
 
+/** A document with an html and a body element. Listeners added to it sit on `root`. */
 export class Document {
     constructor() {
         this.root = new Element(this, '#document');
         this.documentElement = this.root.appendChild(new Element(this, 'html'));
         this.body = this.documentElement.appendChild(new Element(this, 'body'));
         this.activeElement = this.body;
-        this.popover = true;   // whether created elements have showPopover
+        this.popover = true; // whether created elements have showPopover
     }
     createElement(tag) {
         const el = new Element(this, tag);
@@ -176,7 +182,7 @@ export class Document {
     addEventListener(type, fn, options) { this.root.addEventListener(type, fn, options); }
 }
 
-// Build a tree from a nested description: ['tag', {attrs}, ...children] or a string (a <span> with that text).
+// Build a tree from a nested description: ['tag', {attrs}, ...children], or a string for a <span> with that text.
 export function h(document, spec) {
     if (typeof spec === 'string') {
         const span = document.createElement('span');
@@ -193,6 +199,7 @@ export function h(document, spec) {
     return el;
 }
 
+/** A window with a fixed size: fire() sends it an event, and runFrames() runs the requested animation frames. */
 export function fakeWindow({ width = 1000, height = 800 } = {}) {
     const listeners = new Listeners();
     const frames = [];

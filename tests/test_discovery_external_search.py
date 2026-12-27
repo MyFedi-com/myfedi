@@ -1,4 +1,4 @@
-"""Interop D24: an opt-in search of PeerTube videos across the network, through SepiaSearch."""
+"""The opt-in search of PeerTube videos across the network, through SepiaSearch."""
 import pytest
 from cachelib import SimpleCache
 
@@ -19,10 +19,12 @@ def real_cache(app, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 def raw(n=1, host='tube.example', nsfw=False, **over):
+    """One video as SepiaSearch lists it; `over` replaces fields."""
     video = {'url': f'https://{host}/videos/watch/{n}', 'name': f'Video {n}', 'nsfw': nsfw,
              'channel': {'displayName': 'Chan', 'host': host}}
     video.update(over)
@@ -36,6 +38,7 @@ class Answers(list):
 
 @pytest.fixture
 def answers(monkeypatch):
+    """Replaces fetch_json with one that records its calls and answers with `payload`."""
     calls = Answers()
 
     def fetch(url, params=None, headers=None, max_bytes=None, max_seconds=15):
@@ -104,7 +107,7 @@ def test_at_most_ten(db_session, answers):
 @pytest.mark.parametrize('bad', [
     'not a dict',
     raw(url='http://tube.example/videos/watch/1'),              # not https
-    raw(url='https://elsewhere.example/videos/watch/1'),        # Review Focus 5: url host != channel host
+    raw(url='https://elsewhere.example/videos/watch/1'),  # the url's host is not the channel's
     raw(channel={'host': 'Not A Host'}),
     raw(channel='x'),
     raw(url=5),
@@ -156,9 +159,9 @@ def test_a_url_keeps_its_path_parameters():
 
 @pytest.mark.parametrize('url', ['https://[::1/', 'https://x.example:notaport/'])
 def test_fetch_json_answers_none_for_a_url_httpx_cannot_parse(monkeypatch, app, url):
-    """Audit L7: httpx.URL refuses a malformed url with httpx.InvalidURL, which is neither a ValueError nor an
-    httpx.HTTPError, so it escaped fetch_json to its caller. That is no answer, as a transport error is, and nothing
-    is fetched."""
+    """httpx.URL raises httpx.InvalidURL for these, which is neither a ValueError nor an httpx.HTTPError, so fetch_json
+    has to catch it by name. Nothing is fetched.
+    """
     fetched = []
     monkeypatch.setattr(sources, 'get_request_capped', lambda *args, **kwargs: fetched.append(args) or (200, b'{}'))
     with app.app_context():

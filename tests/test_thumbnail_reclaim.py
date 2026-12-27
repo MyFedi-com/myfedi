@@ -1,6 +1,9 @@
-"""Follow-up F3: a thumbnail our thumbnailer wrote is marked (`File.thumbnail_written_by_us`), and deleting the post
-reclaims it; so is a `file_path` our server wrote (`File.file_written_by_us`), such as the 512px copy. Only new rows are marked: a path shaped like our thumbnailer's is no proof that we wrote it, so a legacy
-row (marker false) is left where it is, as before. A thumbnail another record names is kept either way."""
+"""Deleting a post reclaims a thumbnail or a `file_path` that our server wrote. These are marked by
+`File.thumbnail_written_by_us` and `File.file_written_by_us`.
+
+Only new rows are marked. A path shaped like our thumbnailer's is no proof that we wrote it, so an unmarked row's file
+stays on disk. A file another record names is kept either way.
+"""
 import ast
 import functools
 import importlib.util
@@ -42,8 +45,9 @@ def gone(file):
 
 
 def a_peer_posts_image(env_path, written_by_us, **columns):
-    """A peer post whose image is the File our server made from the peer's picture: its own thumbnail on our disk,
-    its `source_url` the peer's, and no local account, community or upload name to prove anything."""
+    """A peer post whose image is the File our server made from the peer's picture. Its `source_url` is the peer's, and
+    no local account, community or upload name proves that the thumbnail is ours.
+    """
     peer = make_user(make_instance('peer.test'), 'peerauthor')
     post = make_post(make_community('thumbland'), peer, ap_id='https://peer.test/post/f3')
     post.image = a_file(source_url='https://peer.test/media/photo.png', thumbnail_path=env_path,
@@ -176,15 +180,13 @@ class TestInTheBucket:
         assert self.deleted_keys(monkeypatch, file) == []
 
 
-# ---- nothing a peer, an API caller or a form supplies can set the mark ------------------------------------------
-
 MARKS = ('thumbnail_written_by_us', 'file_written_by_us')
 PATHS = ('thumbnail_path', 'file_path')
 
-# The exact functions that set a mark, each beside a path our own code has just written; nothing else may. No function
-# that reads a peer's object sets one: _make_image_sizes (make_image_sizes_async's body) resizes a picture it fetched and writes both files
-# itself, replace_local_upload_task copies the marks of our own row onto the copy it deletes the files of, and
-# _frame_thumbnail stores the frame its own _frame just wrote (or put in the bucket) as a Loops video file's thumbnail.
+# The only functions that may set a mark, each beside a path our own code has just written. None reads a peer's object:
+# _make_image_sizes resizes a picture it fetched and writes both files itself, replace_local_upload_task copies the
+# marks of our own row onto the copy it deletes the files of, and _frame_thumbnail stores the frame its own _frame just
+# wrote as a Loops video file's thumbnail.
 MARK_SITES = {
     ('app/shared/post_images.py', '_make_image_sizes'),
     ('app/activitypub/util.py', 'replace_local_upload_task'),
@@ -237,9 +239,9 @@ def a_mark_value_is_ours(name, value):
 
 
 def test_a_mark_is_set_only_by_the_exact_functions_that_write_our_own_files():
-    """Per call site, not per module: no other function in any module (the inbox's, the API's and the forms' included)
-    sets a mark, so no incoming object, API field or form value reaches it. A new use must be added to MARK_SITES on
-    purpose."""
+    """Checked per function, so no incoming object, API field or form value reaches a mark. A new use must be added to
+    MARK_SITES on purpose.
+    """
     sites = sites_in_app()
     assert {(module, function) for module, function, kind, name, _ in sites if name in MARKS} == MARK_SITES
     assert [site for site in sites if site[3] == '**' or site[2] == 'string'] == []
@@ -249,9 +251,8 @@ def test_a_mark_is_set_only_by_the_exact_functions_that_write_our_own_files():
 
 
 def test_a_path_is_stored_only_where_our_own_code_wrote_the_file():
-    """A File's thumbnail_path or file_path is set (other than cleared) only in the functions above and the move of our
-    own file to the bucket, so a peer-supplied path has no way in beside a mark. Each `File(...)` call that names a
-    path names its mark too."""
+    """So a peer-supplied path has no way in beside a mark. Each `File(...)` call that names a path names its mark too.
+    """
     stored = {(module, function) for module, function, kind, name, value in sites_in_app()
               if name in PATHS and not (isinstance(value, ast.Constant) and value.value is None)}
     assert stored == PATH_SITES
@@ -277,8 +278,6 @@ def test_the_guard_sees_a_mark_that_is_not_ours():
     (site,) = call_sites("def f(file, doc):\n    file.file_written_by_us = doc['x']\n")
     assert not a_mark_value_is_ours('file_written_by_us', site[3])
 
-
-# ---- the migration ----------------------------------------------------------------------------------------------
 
 def load_migration():
     spec = importlib.util.spec_from_file_location('thumbnail_written_by_us_migration', MIGRATION)

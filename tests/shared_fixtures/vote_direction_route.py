@@ -15,6 +15,7 @@ from tests.test_vote_direction_route import Voting
 
 @pytest.fixture
 def voter(app, db_session):
+    """An approved account logged in to vote, and a post and a reply by someone else: (Voting, post, reply)."""
     local = make_instance('test.piefed.local', software='piefed')
     author = make_user(local, 'voteauthor', local=True)
     user = make_user(local, 'votevoter', local=True, with_keys=True)   # an approved account (approval_required)

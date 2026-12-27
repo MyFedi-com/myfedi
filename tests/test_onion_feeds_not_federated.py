@@ -1,6 +1,7 @@
-"""An onion feed never federates (plan F4, task 7; spec goal 8): no Accept or Reject for a Follow of it, no Announce,
-no actor, no listing, and a URL of ours naming it names nothing off the onion. The same holds for a legacy feed filed
-under the primary domain that an onion account owns (ruling N-m8)."""
+"""An onion feed never federates: no Accept or Reject for a Follow of it, no Announce, no actor and no listing, and a
+URL of ours naming it names nothing off the onion. The same holds for a "legacy" feed, filed under the primary domain
+but owned by an onion account.
+"""
 import pytest
 
 import app.shared.feed as shared_feed
@@ -18,8 +19,6 @@ from tests.three_domains import FIRST, ONION, ap_get, request_on
 pytestmark = pytest.mark.usefixtures('site')
 
 
-# --- federation ---------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('target', ['onion', 'legacy'])
 def test_a_follow_of_an_onion_feed_gets_no_answer(app, onion_feeds_hidden_world, three_domains_peer, monkeypatch, target):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
@@ -34,7 +33,7 @@ def test_a_follow_of_an_onion_feed_gets_no_answer(app, onion_feeds_hidden_world,
 
     assert sends == []
     assert FeedMember.query.filter_by(feed_id=feed.id, user_id=follower.id).first() is None
-    if target == 'legacy':   # the onion's URL is no actor of ours to other servers at all
+    if target == 'legacy':   # the onion's own URL is no actor of ours to other servers, so it logs nothing like this
         assert ActivityPubLog.query.one().exception_message == 'Local only cannot be followed by remote users'
 
 
@@ -63,7 +62,7 @@ def test_a_legacy_feed_of_an_onion_account_still_does_not_federate(app, onion_fe
 
 
 def test_a_url_of_ours_naming_an_onion_feed_names_nothing_off_the_onion(app, onion_feeds_hidden_world):
-    """Task 2 review I1: `local_object_for_url` reads the database, so it is the rule's to answer for a hidden feed."""
+    """`local_object_for_url` reads the database itself, so it has to apply the hiding rule itself."""
     urls = (f'https://{FIRST}/f/onionfeed@{ONION}', f'{ONION_BASE}/f/onionfeed', onion_feeds_hidden_world.onion_feed.ap_profile_id,
             f'https://{FIRST}/f/legacyfeed')
     for url in urls:
@@ -76,8 +75,9 @@ def test_a_url_of_ours_naming_an_onion_feed_names_nothing_off_the_onion(app, oni
 
 
 def test_a_relayed_onion_feed_url_is_ignored_as_one_nobody_holds(app, onion_feeds_hidden_world, redis_double, monkeypatch):
-    """The relay caller of `local_object_for_url`, which runs off the onion: the hidden feed and a missing one are
-    logged alike."""
+    """The relay handler calls `local_object_for_url` off the onion, and must log the hidden feed and a missing one
+    alike.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     relay = Relay(url='https://relay.example/inbox', style=STYLE_MASTODON, inbox_url='https://relay.example/inbox',
                   actor_id='https://relay.example/actor', public_key='PEM', state=RELAY_ACCEPTED,

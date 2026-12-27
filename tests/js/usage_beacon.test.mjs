@@ -6,6 +6,7 @@ import { KEY, sendBeacon } from '../../app/static/js/usage_beacon.js';
 const NOON = () => new Date('2026-01-02T12:34:56Z');
 const ONE = () => new Date('2026-01-02T13:00:01Z');
 
+/** The page, storage and navigator the beacon needs; `sent` lists the addresses it called. */
 function env({ script = true, storage = new Map(), beacon = true } = {}) {
     const sent = [];
     const store = storage && {

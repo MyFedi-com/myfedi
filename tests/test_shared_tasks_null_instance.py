@@ -1,10 +1,7 @@
-"""D331, fixed: a community with no instance_id federates nothing.
+"""The sending tasks in CALLS leave a community without an instance alone.
 
-`Community.instance_id` is a nullable FK. The senders in app/shared/tasks/
-read `community.instance.online()` with no `instance_id` check, so such a row
-raised AttributeError on NoneType mid-task. Each site now checks the FK first,
-as app/activitypub/util.py's refresh tasks do, and treats a community with no
-instance as one it cannot deliver for.
+`Community.instance_id` may be NULL. A task that read `community.instance.online()` without checking it first would
+crash.
 """
 import pytest
 
@@ -38,7 +35,7 @@ def scene(db_session):
     make_community_member(user, community)
     make_poll(post)
     make_poll_choice(post, 'a')
-    community.ap_id = 'orphan@peer.example'  # remote, so the join/leave arms are reached
+    community.ap_id = 'orphan@peer.example'  # remote, for the join and leave tasks
     community.instance_id = None
     db.session.commit()
     return user, community, post, reply

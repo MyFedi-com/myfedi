@@ -1,37 +1,12 @@
-"""D1413: the sweep was not exhausted -- a whole blueprint had been off the listing.
+"""A private instance's directories and wiki pages are closed to an anonymous visitor: the instances it federates with,
+a peer's overview, people and posts, the domains its posts link to, and community wikis. They use
+`login_required_if_private_instance`, because a member opens them in a browser.
 
-D1410, D1411 and D1412 read "the GET routes carrying neither privacy decorator nor
-`login_required`" and fixed sixteen. D1412's ledger entry then said the sweep was
-exhausted. It was not: the listing that drove those rounds was printed through `| head -45`
-and `| tail -45`, and the first pass also filtered out every route declaring
-`methods=['GET', 'POST']`. Fact 820 -- never `| head` a sweep -- broken by the sweep that
-was checking for missing guards.
+The last test sweeps app/*/routes.py: a GET route that renders a template or JSON needs a gate, or a stated reason to be
+public. It skips the ActivityPub, auth, API and admin blueprints.
 
-Re-run with both corrections, this is what was behind the cut. Measured, anonymous, with
-`private_instance` on, one post titled SECRET TITLE and one wiki page:
-
-    /instances                      200  the domains this instance federates with
-    /instance/peer.example          200  that peer's overview
-    /instance/peer.example/people   200  its users, by name
-    /instance/peer.example/posts    200  THE POST TITLE, its author, its community
-    /community/general/wiki/rules   200  THE WIKI PAGE BODY
-    /domains                        200  the domains posts here link to
-    /community/general/sidebar      404  (needs a fragment request)
-    /sitemap.xml                    200  461 bytes for this fixture
-
-`/instance/<domain>/posts` is the same leak D1410 closed for RSS, through a door nobody
-had looked at: a listing of this instance's posts, filtered by which remote instance they
-came from. `/community/<name>/wiki/<slug>` serves a community's wiki page -- prose written
-by members, for members -- and carries `methods=['GET', 'POST']`, which is exactly why the
-first pass never printed it.
-
-All seven get `login_required_if_private_instance`, the decorator D1411 and D1412 used:
-they are pages a person opens in a browser, and a member may open them.
-
-`/sitemap.xml` was left alone here deliberately; R222 later settled it the way `index_rss`
-settles feeds -- a private instance publishes no sitemap (owner ruling 2026-09-30). Since
-2026-12-14 (owner) it lists only what a logged-out reader may open there: the profiles
-members list in search and the About page, never a post or a community.
+The sitemap stays reachable, but on a private instance it lists only what a logged-out reader may open there, never a
+post or a community.
 """
 import pytest
 
@@ -47,6 +22,7 @@ WIKI = 'SECRET WIKI BODY'
 
 @pytest.fixture
 def seeded(app, db_session):
+    """A remote author's post in a public community that has a wiki page."""
     from types import SimpleNamespace
 
     make_site()
@@ -80,6 +56,7 @@ NAMES = list(URLS)
 
 
 class TestAPrivateInstance:
+    """An anonymous visitor is sent to the login page; a member still gets every page."""
     @pytest.mark.parametrize('name', NAMES)
     def test_an_anonymous_visitor_is_sent_to_the_login_page(self, app, seeded, name):
         seeded.site.private_instance = True
@@ -91,9 +68,6 @@ class TestAPrivateInstance:
         assert '/auth/login' in response.headers['Location']
 
     def test_the_peer_post_list_no_longer_serves_a_post(self, app, seeded):
-        """The worst of the four rounds' findings, and the one that says the sweep had to
-        be re-run: a listing of this instance's posts, by originating instance, with no
-        gate at all."""
         seeded.site.private_instance = True
         db.session.commit()
 
@@ -102,9 +76,6 @@ class TestAPrivateInstance:
         assert SECRET not in body
 
     def test_the_wiki_page_no_longer_serves_its_body(self, app, seeded):
-        """Prose written by members for members. This route declares
-        `methods=['GET', 'POST']`, which is why the first pass of the sweep filtered it
-        out before printing anything."""
         seeded.site.private_instance = True
         db.session.commit()
 
@@ -126,6 +97,7 @@ class TestAPrivateInstance:
 
 
 class TestAPublicInstance:
+    """The controls: the same pages answer anyone, with their content."""
     @pytest.mark.parametrize('name', NAMES)
     def test_every_one_of_them_still_answers(self, app, seeded, name):
         seeded.site.private_instance = False
@@ -134,7 +106,6 @@ class TestAPublicInstance:
         assert app.test_client().get(URLS[name]).status_code == 200
 
     def test_the_post_list_and_the_wiki_still_serve_their_content(self, app, seeded):
-        """The control that makes the two rows above mean something."""
         seeded.site.private_instance = False
         db.session.commit()
         client = app.test_client()
@@ -145,12 +116,8 @@ class TestAPublicInstance:
 
 
 def test_a_private_instance_s_sitemap_lists_no_post_or_community(app, seeded):
-    """R222, fixed. The sitemap was left public on a private instance and listed its post
-    slugs. It still lists none: only what a logged-out reader may open there (owner,
-    2026-12-14), the About page here.
-
-    Fetched once while public first: the route is `@cache.cached`, and the copy cached for
-    the public instance must not answer for the private one.
+    """Fetched once while the instance is public, because the route is cached and that copy must not answer for the
+    private instance.
     """
     from app import cache
 
@@ -172,6 +139,7 @@ def test_a_private_instance_s_sitemap_lists_no_post_or_community(app, seeded):
 
 
 def test_the_seven_routes_carry_the_decorator():
+    """Read from the source, so a dropped decorator fails here by name."""
     import ast
     import pathlib
 
@@ -183,11 +151,7 @@ def test_the_seven_routes_carry_the_decorator():
                 ('app/instance/routes.py', 'instance_posts'),
                 ('app/community/routes.py', 'community_wiki_view'),
                 ('app/domain/routes.py', 'domains'),
-                # Found by the pinned sweep below on its first run, not by the hand-run
-                # listing: it serves a post's whole comment thread past a hundred
-                # comments. D1106 already gave it `refuse_private_community` and
-                # `refuse_unpublished_post` -- per-COMMUNITY checks, which say nothing
-                # about whether the instance is private.
+                # serves a post's whole thread; its other checks are about the community and the post, not the instance
                 ('app/post/routes.py', 'post_lazy_replies')}
 
     for path, name in expected:
@@ -200,13 +164,8 @@ def test_the_seven_routes_carry_the_decorator():
 
 
 def test_no_get_route_outside_the_known_list_is_ungated():
-    """THE SWEEP ITSELF, pinned -- because running it by hand is what let a blueprint hide
-    behind `| head`.
-
-    Every GET-capable route in `app/*/routes.py` that renders a template or returns JSON
-    must carry a gate, or be named here with a reason. Routes declaring POST as well are
-    INCLUDED, which the hand-run version filtered out and which is how the wiki page was
-    missed.
+    """Every GET route in `app/*/routes.py` that renders a template or returns JSON must carry a gate, or be listed here
+    with a reason. Routes that also declare POST are included.
     """
     import ast
     import pathlib
@@ -215,7 +174,7 @@ def test_no_get_route_outside_the_known_list_is_ungated():
              'login_required_if_private_instance', 'refuse_if_private_instance',
              'jwt_required',
              'require_oauth'}   # an OAuth token (app/oauth_server/protect.py); optional=True still refuses on a private instance
-    # Public by design. Each entry says why, so the exemption is an argument.
+    # Public by design. Each group says why.
     PUBLIC = {
         # served to anyone, by definition: the instance's own public documents
         ('main', 'about_page'), ('main', 'privacy'), ('main', 'robots'),

@@ -1,14 +1,8 @@
-"""v1.8.10's three admin views of an account: /u/<actor>/voting_patterns, /voting_patterns_down and /post_timing
-(permission 'manage users').
+"""The admin views of one account, for holders of 'manage users': /u/<actor>/voting_patterns, /voting_patterns_down and
+/post_timing.
 
-Defects in v1.8.10's version, fixed here:
-
-* an actor naming nobody was an empty 200 from two of them and a 500 from the third (it returned None);
-* they found the account by name alone, so on the clearnet `/u/bob@<onion>/...` showed an admin the onion's account,
-  which no clearnet viewer, admins included, may see (follow-up F6 ruling); the downvote list likewise named the
-  onion authors a clearnet account had downvoted.
-
-An admin looks at banned accounts too, so a banned one is shown.
+An actor that names nobody is a 404 in all three. A banned account is shown, because an admin looks at those too. An
+onion account, and an onion author the account downvoted, is not shown on the clearnet, not even to an admin.
 """
 from datetime import timedelta
 
@@ -30,6 +24,9 @@ VIEWS = ['voting_patterns', 'voting_patterns_down', 'post_timing']
 
 @pytest.fixture
 def staff(app, db_session):
+    """An admin with 'manage users', a local account with three timed posts and one downvote, and the author of the post
+    it downvoted. The first two posts are 20 seconds apart, the third hours earlier.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     admin = make_user(local, 'boss', local=True)
     target = make_user(local, 'suspect', local=True)

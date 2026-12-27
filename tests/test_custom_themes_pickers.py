@@ -1,7 +1,8 @@
-"""Custom themes appear in their domain's theme pickers (custom themes plan, Task 3; spec §3.4, CT3, CT9).
+"""Custom themes appear in their domain's theme pickers.
 
-Every picker offers the shipped themes, then the custom themes of the domain the choice is for, retired ones left
-out unless one is the field's saved value. A choice outside that list is refused, as any other unoffered choice is."""
+Every picker offers the shipped themes, then the custom themes of the domain the choice is for, retired ones left out
+unless one is the field's saved value. A choice outside that list is refused, as any other unoffered choice is.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -172,8 +173,9 @@ def test_the_admin_pickers_offer_their_domains_themes(app, two_domains, themes):
 
 
 def test_the_new_community_form_offers_the_themes_of_the_domain_it_is_on(app, two_domains, themes):
-    """The community is made where the form is (owner 2026-11-19), so it offers that domain's themes: an onion account
-    on the default domain sees the default domain's, not its own home's."""
+    """The community is made where the form is, so it offers that domain's themes: an onion account on the default
+    domain sees the default domain's, not its own home's.
+    """
     creator = two_domains.local_user('creator', two_domains.domains[1])
     able_to_create(creator)
     db.session.commit()

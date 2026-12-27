@@ -1,16 +1,9 @@
-"""Federation interop contracts §6 (docs/superpowers/specs/2026-12-11-federation-interop-contracts-design.md): what a
-Lemmy server sends us.
+"""What a Lemmy server sends us: Lemmy 0.19.22's own sample activities
+(tests/fixtures/ap_documents/lemmy-0.19.22) go through our inbox, and each must be acted on.
 
-Lemmy 0.19.22's own sample activities (tests/fixtures/ap_documents/lemmy-0.19.22, the ones its tests parse) go
-through our inbox, in an order where each one's subject exists, the way we would receive them: an activity in a
-community arrives Announced by that community, which a local member follows; a Follow of one of our communities, the
-Accept of one of ours, a private message to a local user, a report and an account deletion arrive as they are.
-
-Read as sent, except where noted: every URL is https (a Lemmy server federates only over https), the hosts are moved
-under .example (Lemmy's samples name lemmy.ml hosts, and `lemmy-alpha:8541` is its own test host, the same server as
-ds9 here), and a document addressed to a party on our side names that party (`OURS`).
-
-Each document must be acted on, or refused for the reason `OUTCOMES` gives.
+They run in an order where each one's subject exists. An activity in a community arrives Announced by that
+community, which a local member follows; the rest arrive as they are. `as_received` moves the samples' hosts
+under .example, makes every url https, and names our side where a document is addressed to it (`OURS`).
 """
 import json
 from contextlib import nullcontext
@@ -39,7 +32,7 @@ DS9_MAIN = f'https://{DS9}/c/main'
 ALPHA, BETA = f'https://{DS9}/u/lemmy_alpha', f'https://{ENTERPRISE}/u/lemmy_beta'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
-# document -> what in it is a party on our side, and who that is here
+# document -> the party in it that is on our side, and who that is here
 OURS = {
     'activities/following/follow.json': {MAIN: f'{SERVER}/c/main'},
     'activities/following/undo_follow.json': {MAIN: f'{SERVER}/c/main'},
@@ -84,6 +77,7 @@ DELIVERIES = [
 
 
 def as_received(name: str) -> dict:
+    """The sample `name`, as this server would receive it."""
     text = (DOCUMENTS / name).read_text()
     text = text.replace('http://', 'https://').replace('https://lemmy-alpha:8541', f'https://{DS9}')
     text = text.replace('.lemmy.ml', '.lemmy.example').replace('https://lemmy.ml/', 'https://lemmy.example/')
@@ -93,20 +87,24 @@ def as_received(name: str) -> dict:
 
 
 def announced(activity: dict, community: str, n: int) -> dict:
+    """`activity` in the Announce `community` relays it with; `n` makes the id unique."""
     return {'@context': 'https://www.w3.org/ns/activitystreams', 'id': f'{community}/activities/announce/{n}',
             'type': 'Announce', 'actor': community, 'to': [PUBLIC], 'cc': [f'{community}/followers'],
             'object': activity}
 
 
 class LemmyServers:
-    """The two Lemmy servers, answering what we fetch from them the way they would: an object as its latest
-    activity carried it, an actor as stored here (Lemmy's /u/ and /c/ documents), 404 for anything else; and taking
-    what we deliver (202)."""
+    """The two Lemmy servers: they answer a fetch with the object as its latest activity carried it, 410 for a
+    deleted one and 404 for anything else, and accept what we deliver (202).
+
+    Call `publish` with each activity before delivering it, so that a fetch finds its object.
+    """
 
     def __init__(self):
         self.objects, self.gone, self.delivered = {}, set(), []
 
     def publish(self, activity: dict):
+        """Hold what `activity` creates, updates, deletes or restores, as its server would."""
         inner = activity.get('object')
         if isinstance(inner, dict) and activity.get('type') in ('Create', 'Update') and 'id' in inner:
             self.objects[inner['id']] = inner
@@ -118,6 +116,7 @@ class LemmyServers:
             self.publish(inner)
 
     def answer(self, request: httpx.Request) -> httpx.Response:
+        """Answer one request; the respx side effect."""
         if request.method == 'POST':
             self.delivered.append((str(request.url), json.loads(request.content)))
             return httpx.Response(202)
@@ -132,15 +131,17 @@ class LemmyServers:
 
 @pytest.fixture
 def lemmy():
+    """The two Lemmy servers, answering every request to their hosts."""
     servers = LemmyServers()
     with respx.mock(assert_all_called=False) as router:
-        for host in (DS9, ENTERPRISE, 'lemmy.example'):   # the last holds a post's image
+        for host in (DS9, ENTERPRISE, 'lemmy.example'):  # the last holds a post's image
             router.route(host=host).mock(side_effect=servers.answer)
         yield servers
 
 
 @pytest.fixture
 def world(app, db_session, monkeypatch, lemmy, redis_double):
+    """alice, a local member, with the accounts, communities and post that the samples need to exist already."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     monkeypatch.setattr(redis_double, 'lock', lambda *args, **kwargs: nullcontext())   # tests/README.md: fakeredis locks
     seed_actors()
@@ -148,11 +149,11 @@ def world(app, db_session, monkeypatch, lemmy, redis_double):
     alice = make_user(None, 'alice', local=True, with_keys=True)
     alice.ap_profile_id = alice.ap_public_url = f'{SERVER}/u/alice'
     alpha, beta = make_user(ds9, 'lemmy_alpha'), make_user(enterprise, 'lemmy_beta')
-    for user in (alpha, beta):   # a Lemmy user's actor is /u/, its inbox its own; known here for a while
+    for user in (alpha, beta):  # known for a while, as a new account meets the anti-spam limits
         user.ap_profile_id = user.ap_public_url = f'https://{user.ap_domain}/u/{user.user_name}'
         user.ap_inbox_url = user.ap_own_inbox_url = f'{user.ap_profile_id}/inbox'
         user.created = utcnow() - timedelta(days=30)
-        user.ap_fetched_at = utcnow()   # fetched lately: no lookup refreshes it (actor.py, a day)
+        user.ap_fetched_at = utcnow()  # fetched lately, so no lookup refreshes it
     ours = make_community(name='main')
     ours.public_key, ours.private_key = alice.public_key, alice.private_key
     main = make_community(name='main', host=ENTERPRISE)
@@ -174,6 +175,7 @@ def world(app, db_session, monkeypatch, lemmy, redis_double):
 
 
 def outcome(activity_id: str) -> list[tuple[str, str | None]]:
+    """The (result, message) of each row the incoming-activity log holds for `activity_id`."""
     rows = db.session.query(ActivityPubLog).filter_by(direction='in', activity_id=activity_id).order_by(
         ActivityPubLog.id)
     return [(row.result, row.exception_message) for row in rows]
@@ -214,7 +216,7 @@ def _message():
 
 
 OURS_MAIN, ALICE = f'{SERVER}/c/main', f'{SERVER}/u/alice'
-# document -> (its row in the incoming-activity log, what it did here); every one not listed logs a plain success
+# document -> its rows in the incoming-activity log, for those that log more than a plain success
 REFUSED = {
     # Lemmy's samples have the author Like their own comment, which they upvoted by writing it: nothing to change
     'activities/voting/like_note.json': [('ignored', 'Vote already cast')],
@@ -248,7 +250,7 @@ EFFECTS = {
     'activities/deletion/undo_remove_note.json': lambda: not _comment().deleted,
     'activities/deletion/delete_page.json': lambda: _post(1).deleted,
     'activities/deletion/undo_delete_page.json': lambda: not _post(1).deleted,
-    # a ban with removeData: Lemmy's own sample takes the banned user's content in the community with it
+    # the sample carries removeData, so the banned user's content in the community goes too
     'activities/block/block_user.json': lambda: _one(CommunityBan, user_id=_user(ALPHA).id,
                                                      community_id=_community(MAIN).id) and _post(1).deleted,
     'activities/block/undo_block_user.json': lambda: not _one(CommunityBan, user_id=_user(ALPHA).id,
@@ -280,6 +282,7 @@ def test_we_act_on_what_lemmy_sends(world, lemmy):
 
 
 def _served(lemmy, name: str) -> dict:
+    """Have the Lemmy servers serve the sample `name`, and return it."""
     document = as_received(name)
     lemmy.objects[document['id']] = document
     return document

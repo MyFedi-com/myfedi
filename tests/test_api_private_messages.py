@@ -1,22 +1,7 @@
-"""The private-message API: reading a conversation, sending to it, leaving
-it, and reporting it.
+"""The private-message API (app/api/alpha/utils/private_message.py): reading a conversation, sending to it, leaving it,
+reporting it, and the admins' report lists.
 
-Sub-project 84, slice A -- `app/api/alpha/utils/private_message.py`. Three
-defects, all measured:
-
-* `post_private_message_conversation_report` tested `if not (conversation or
-  conversation.is_member(user) or user_access(...))` -- **`or`** where each
-  arm was meant to be required -- so a conversation that exists made the whole
-  disjunction true and NOTHING was refused. Any account could report any
-  conversation by id, and the admin report list hands back that
-  conversation's message history (D1167);
-* `get_private_message_conversation` read `data['person_id']` ten lines above
-  the `if 'person_id' in data` meant to guard it, so every call that did not
-  pass one -- including the `conversation_id` form the endpoint documents --
-  was `KeyError: 'person_id'` (D1168);
-* both report-resolve endpoints read `.targets` and
-  `.suspect_conversation_id` off a `db.session.get` that answers None
-  (D1169).
+The util functions are called directly with a bearer token, so `env` sets the `g.admin_ids` a request would have.
 """
 import pytest
 from flask import g
@@ -37,12 +22,8 @@ def token(user):
 
 
 def make_admin(user):
-    """`user_access('administer all users', id)` reads role_permission joined
-    to the `user_role` association table; there is no UserRole model.
-
-    `Site.admins()` answers from `g.admin_ids` whenever that is set -- which
-    the fixture sets to [] so `private_message_view` can run -- so the new
-    admin has to be added there too or nobody is notified (fact 548).
+    """Give `user` the 'administer all users' permission. `Site.admins()` answers from `g.admin_ids` when that is set,
+    so the new admin is added there too, or nobody is notified.
     """
     role = Role(name=f'admin-{user.id}')
     db.session.add(role)
@@ -57,6 +38,7 @@ def make_admin(user):
 
 
 def a_message(sender, recipient, conversation, body='SECRETBODY', **columns):
+    """A message from `sender` to `recipient` in `conversation`; `columns` sets anything else on the row."""
     message = make_chat_message(
         sender, recipient,
         f'https://test.piefed.local/m/{sender.id}-{recipient.id}-{body}')
@@ -71,12 +53,7 @@ def a_message(sender, recipient, conversation, body='SECRETBODY', **columns):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`alice` and `bob` are talking; `stranger` is not in the conversation,
-    which is what both D1167 and the membership filters are about.
-
-    `private_message_view` reads `g.admin_ids`, which a real request gets from
-    `before_request` and a direct call to the util function does not.
-    """
+    """`alice` and `bob` are talking, with one message from alice to bob; `stranger` is not in the conversation."""
     g.admin_ids = []
     alice = api_baseline.user1
     bob = api_baseline.user2
@@ -86,15 +63,8 @@ def env(app, api_baseline):
     return alice, bob, stranger, conversation, message
 
 
-# --------------------------------------------------------------------------
-# D1167 -- the report that showed admins somebody else's conversation
-# --------------------------------------------------------------------------
-
-
 def test_a_stranger_may_not_report_a_conversation(app, env):
-    """D1167. `or` where each arm was meant to be required: a conversation
-    that exists made the disjunction true, so `not` was false and nothing was
-    refused. Measured: `PROBE ba1 outcome: accepted | reports filed: 1`."""
+    """A conversation report shows the admins its message history, so only a member may file one."""
     from app.api.alpha.utils.private_message import \
         post_private_message_conversation_report
 
@@ -110,9 +80,7 @@ def test_a_stranger_may_not_report_a_conversation(app, env):
 
 
 def test_a_strangers_report_does_not_reach_the_administrators(app, env):
-    """D1167's consequence, which is what makes it serious: the conversation
-    report list hands an admin the message history of every reported
-    conversation. Measured: `PROBE ba2 1 reports, bodies: ['SECRETBODY']`."""
+    """The refused report must not leave a row that shows the message history to an admin."""
     from app.api.alpha.utils.private_message import (
         get_private_message_conversation_report_list,
         post_private_message_conversation_report)
@@ -138,8 +106,7 @@ def api_baseline_admin(app):
 
 
 def test_a_member_may_report_their_own_conversation(app, env):
-    """The feature the guard must leave working, and what it does: a report
-    row, and every admin told."""
+    """A member's report writes a row and notifies every admin."""
     from app.api.alpha.utils.private_message import \
         post_private_message_conversation_report
 
@@ -159,8 +126,7 @@ def test_a_member_may_report_their_own_conversation(app, env):
 
 
 def test_an_administrator_may_report_any_conversation(app, env):
-    """The third arm: somebody who administers all users is not a member and
-    is allowed anyway."""
+    """Somebody who administers all users is not a member, and may report it anyway."""
     from app.api.alpha.utils.private_message import \
         post_private_message_conversation_report
 
@@ -174,8 +140,7 @@ def test_an_administrator_may_report_any_conversation(app, env):
 
 
 def test_a_conversation_that_does_not_exist_cannot_be_reported(app, env):
-    """The other half of D1167's expression: with no conversation,
-    `conversation.is_member` was an AttributeError on None."""
+    """Refused like a stranger's report, not with an AttributeError on the missing conversation."""
     from app.api.alpha.utils.private_message import \
         post_private_message_conversation_report
 
@@ -188,16 +153,8 @@ def test_a_conversation_that_does_not_exist_cannot_be_reported(app, env):
     assert 'not a part of this conversation' in str(refused.value)
 
 
-# --------------------------------------------------------------------------
-# D1168 -- reading a conversation
-# --------------------------------------------------------------------------
-
-
 def test_a_conversation_can_be_read_by_its_id(app, env):
-    """D1168. `person_id = int(data['person_id'])` stood ten lines above the
-    `if 'person_id' in data` meant to guard it, so this documented form was
-    `KeyError: 'person_id'` for everybody. Measured: `PROBE ba3 outcome:
-    KeyError: 'person_id'`."""
+    """`conversation_id` alone is enough; `person_id` is not needed."""
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 
@@ -223,8 +180,7 @@ def test_a_conversation_can_be_read_by_the_other_person(app, env):
 
 
 def test_asking_for_nothing_answers_nothing(app, env):
-    """Neither id given: an empty list, not an exception. Measured before the
-    fix as `PROBE ba6 outcome: KeyError: 'person_id'`."""
+    """With neither id the answer is an empty list, not an error."""
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 
@@ -235,8 +191,9 @@ def test_asking_for_nothing_answers_nothing(app, env):
 
 
 def test_a_stranger_reads_nothing_of_somebody_elses_conversation(app, env):
-    """The person_id form collects every conversation that person is in, and
-    the membership filter is what keeps a stranger out of them."""
+    """The person_id form collects every conversation that person is in, and the membership filter keeps a stranger out
+    of them.
+    """
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 
@@ -262,7 +219,6 @@ def test_a_stranger_may_not_read_a_conversation_by_its_id(app, env):
 
 
 def test_a_conversation_id_that_does_not_resolve_is_refused(app, env):
-    """`db.session.get` answers None, and the line after it read `.id`."""
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 
@@ -276,7 +232,7 @@ def test_a_conversation_id_that_does_not_resolve_is_refused(app, env):
 
 
 def test_somebody_who_has_left_reads_nothing_more_of_it(app, env):
-    """`joined = false` is what leaving writes, and both filters read it."""
+    """Leaving sets `joined` to false, and the read checks it."""
     from app.api.alpha.utils.private_message import (
         get_private_message_conversation, post_leave_conversation)
 
@@ -306,7 +262,6 @@ def test_a_long_conversation_is_paged(app, env):
 
 
 def test_the_page_length_is_capped(app, env):
-    """A caller asking for more than PAGE_LENGTH gets PAGE_LENGTH."""
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 
@@ -320,11 +275,6 @@ def test_the_page_length_is_capped(app, env):
             token(alice), {'conversation_id': conversation.id, 'limit': 100})
 
     assert len(answer['private_messages']) == 2
-
-
-# --------------------------------------------------------------------------
-# The message list
-# --------------------------------------------------------------------------
 
 
 def test_the_message_list_carries_both_ends_of_a_conversation(app, env):
@@ -341,8 +291,9 @@ def test_the_message_list_carries_both_ends_of_a_conversation(app, env):
 
 
 def test_a_message_that_cannot_be_shown_is_left_out_of_the_list(app, env, monkeypatch):
-    """v1.8.10 (fa0f49516): a message whose view cannot be built (an AttributeError: something it reads is gone)
-    is skipped rather than failing the whole list."""
+    """One message whose view cannot be built, because something it reads is gone, is skipped and does not fail the
+    whole list.
+    """
     alice, bob, stranger, conversation, message = env
     a_message(bob, alice, conversation, body='broken')
     real_view = private_message_module.private_message_view
@@ -395,11 +346,6 @@ def test_the_message_list_is_paged(app, env):
     assert answer['next_page'] == '2'
 
 
-# --------------------------------------------------------------------------
-# Sending, editing, deleting, leaving
-# --------------------------------------------------------------------------
-
-
 def test_a_message_starts_a_conversation_when_there_is_none(app, env):
     from app.api.alpha.utils.private_message import post_private_message
 
@@ -413,7 +359,7 @@ def test_a_message_starts_a_conversation_when_there_is_none(app, env):
         'hello there'
     assert Conversation.query.count() == 2
     started = answer['private_message_view']['conversation_id']
-    assert membership.member(started, stranger.id).state == membership.REQUEST   # spec 2026-11-10 §6
+    assert membership.member(started, stranger.id).state == membership.REQUEST
 
 
 def test_a_message_joins_the_conversation_that_already_exists(app, env):
@@ -489,7 +435,7 @@ def test_a_deleted_message_cannot_be_edited(app, env):
 
 @pytest.mark.parametrize('blocker', ['recipient', 'sender'])
 def test_a_block_either_way_refuses_a_message(app, env, blocker):
-    # as the web chat (chat/routes.py) and the C2S and Mastodon APIs (may_message) refuse it
+    """As the web chat and the other client APIs refuse it."""
     from app.api.alpha.utils.private_message import post_private_message
 
     alice, bob, stranger, conversation, message = env
@@ -505,7 +451,7 @@ def test_a_block_either_way_refuses_a_message(app, env, blocker):
 
 @pytest.mark.parametrize('blocker', ['recipient', 'sender'])
 def test_a_block_either_way_refuses_an_edit(app, env, blocker):
-    # an edit notifies the recipient as a message does, so the rule for sending one applies
+    """An edit notifies the recipient as a message does, so the rule for sending one applies."""
     from unittest.mock import patch
 
     from app.api.alpha.utils.private_message import put_private_message
@@ -538,7 +484,7 @@ def test_an_edit_needs_what_sending_needs(app, env):
 
 
 def test_a_message_to_nobody_is_not_found_to_edit(app, env):
-    # D761: recipient_id is nullable. The answer names the recipient, so the edit used to be saved and then crash
+    """`recipient_id` is nullable, and the answer names the recipient. The edit must be refused before it is saved."""
     from sqlalchemy.exc import NoResultFound
 
     from app.api.alpha.utils.private_message import put_private_message
@@ -623,12 +569,8 @@ def test_leaving_a_conversation_that_does_not_exist(app, env):
     assert 'not a part of this conversation' in str(refused.value)
 
 
-# --------------------------------------------------------------------------
-# Marking as read
-# --------------------------------------------------------------------------
-
-
 def a_notification(user, message, conversation, read=False):
+    """The chat notification `user` got for `message`. Sets the user's unread counter to match."""
     notification = Notification(title='New message', url='/chat/1',
                                 user_id=user.id, author_id=message.sender_id,
                                 notif_type=NOTIF_MESSAGE,
@@ -699,11 +641,6 @@ def test_only_the_recipient_may_mark_a_message_read(app, env):
                                            'read': True})
 
 
-# --------------------------------------------------------------------------
-# Reporting one message
-# --------------------------------------------------------------------------
-
-
 def test_only_the_recipient_may_report_a_message(app, env):
     from app.api.alpha.utils.private_message import \
         post_private_message_report
@@ -737,12 +674,8 @@ def test_the_recipient_reports_a_message(app, env):
     assert Notification.query.filter_by(user_id=admin.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# The report lists, and resolving
-# --------------------------------------------------------------------------
-
-
 def a_message_report(reporter, message):
+    """A report of one message, as `post_private_message_report` files it."""
     report = Report(reasons='spam', description='', type=REPORT_TYPE_MESSAGE,
                     reporter_id=reporter.id,
                     suspect_conversation_id=message.conversation_id,
@@ -757,6 +690,7 @@ def a_message_report(reporter, message):
 
 
 def a_conversation_report(reporter, conversation):
+    """A report of a whole conversation: its targets name no message."""
     report = Report(reasons='spam', type=REPORT_TYPE_MESSAGE,
                     reporter_id=reporter.id,
                     suspect_conversation_id=conversation.id,
@@ -953,9 +887,7 @@ def test_a_message_report_is_resolved_and_reopened(app, env):
 
 
 def test_a_report_that_does_not_exist_cannot_be_resolved(app, env):
-    """D1169. `db.session.get` answers None for an id that does not resolve,
-    and the line below read `.targets` off it. Measured: `PROBE ba7 outcome:
-    AttributeError: 'NoneType' object has no attribute 'targets'`."""
+    """Refused by name, not with an AttributeError on the missing report."""
     from app.api.alpha.utils.private_message import \
         put_private_message_report_resolve
 
@@ -1018,7 +950,6 @@ def test_a_conversation_report_is_resolved_and_reopened(app, env):
 
 
 def test_a_conversation_report_that_does_not_exist(app, env):
-    """D1169's twin, on `.suspect_conversation_id`."""
     from app.api.alpha.utils.private_message import \
         put_private_message_conversation_report_resolve
 
@@ -1050,8 +981,7 @@ def test_a_message_report_is_not_a_conversation_report(app, env):
 
 
 def test_the_history_helper_takes_an_id_or_a_conversation(app, env):
-    """`_get_single_conversation_history` accepts either, because its callers
-    have one or the other."""
+    """It accepts either, because its callers have one or the other."""
     from app.api.alpha.utils.private_message import \
         _get_single_conversation_history
 
@@ -1076,8 +1006,7 @@ def test_the_message_list_page_length_is_capped(app, env):
 
 
 def test_a_notification_about_another_message_is_left_alone(app, env):
-    """The loop walks every unread chat notification and stops at the one
-    naming this message; one that names a different message is not touched."""
+    """Only the notification that names this message is marked read."""
     from app.api.alpha.utils.private_message import \
         post_private_message_mark_as_read
 
@@ -1094,8 +1023,6 @@ def test_a_notification_about_another_message_is_left_alone(app, env):
 
 
 def test_a_counter_already_at_zero_is_not_taken_below_it(app, env):
-    """`unread_notifications` is unsigned in spirit: reading a message when
-    the counter already says zero leaves it there."""
     from app.api.alpha.utils.private_message import \
         post_private_message_mark_as_read
 
@@ -1113,9 +1040,9 @@ def test_a_counter_already_at_zero_is_not_taken_below_it(app, env):
 
 
 def test_a_message_that_has_not_been_addressed_yet_is_not_shown(app, env):
-    """`send_message` writes the row first and sets `recipient_id` once it
-    knows who the other member is, so a conversation can momentarily hold a
-    message addressed to nobody. The reader is not shown it."""
+    """`send_message` writes the row before it knows the recipient, so a conversation can briefly hold a message
+    addressed to nobody.
+    """
     from app.api.alpha.utils.private_message import \
         get_private_message_conversation
 

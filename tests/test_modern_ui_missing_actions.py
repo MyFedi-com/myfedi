@@ -1,4 +1,6 @@
-"""Actions classic pages offered and their modern pages did not: found by comparing the two, page by page, 2026-12-23."""
+"""Actions and boxes classic pages have that are easy to leave out of their modern pages: featuring a person, choosing
+an answer, hiding a post from the site, retrying a crosspost, and others.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -19,6 +21,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world` with a friend, an admin and the friend's reply to the post."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     world = build_world()
     local = world['community'].instance
@@ -34,10 +37,12 @@ def world(app, db_session, monkeypatch):
 
 
 def form_to(soup, ending):
+    """The first form whose action ends so, or None."""
     return next((form for form in soup.find_all('form') if (form.get('action') or '').endswith(ending)), None)
 
 
 def link_to(soup, ending):
+    """The first link whose address ends so, or None."""
     return next((a for a in soup.find_all('a') if (a.get('href') or '').endswith(ending)), None)
 
 
@@ -50,12 +55,14 @@ def press(app, user, form, page):
 
 
 def follows(follower, followed, accepted=True):
+    """Record that `follower` follows `followed`, both local."""
     db.session.add(UserFollower(local_user_id=follower.id, remote_user_id=followed.id, is_accepted=accepted,
                                 is_inward=False))
     db.session.commit()
 
 
 class TestProfile:
+    """A profile's actions on its followers and on a followed person."""
     def test_its_owner_removes_a_follower_after_being_asked(self, app, world):
         asker = make_user(make_instance('far.example'), 'asker')
         db.session.flush()
@@ -73,7 +80,7 @@ class TestProfile:
 
     def test_a_followed_person_is_featured_and_no_longer(self, app, world):
         member, friend = world['member'], world['friend']
-        assert form_to(fetch(app, '/u/friend', member)[1], '/endorse') is None   # not followed yet
+        assert form_to(fetch(app, '/u/friend', member)[1], '/endorse') is None
         follows(member, friend)
         form = form_to(fetch(app, '/u/friend', member)[1], f'/user/{friend.id}/endorse')
         assert form.get_text(strip=True) == 'Feature on my profile'
@@ -89,7 +96,9 @@ class TestProfile:
 
 
 class TestAnswers:
+    """The author of a question chooses a reply as its answer, or takes that back, from the reply's menu."""
     def menu(self, app, world, who):
+        """The menu of the reply as `who` gets it."""
         client, _token = signed_in(app, world[who])
         return soup_of(client.get(f"/post/{world['post'].id}/comment/{world['reply'].id}/options_menu", headers=MODERN))
 
@@ -114,6 +123,7 @@ class TestAnswers:
 
 
 class TestPost:
+    """A post's page: hiding it from the site, the offer of a Bluesky account, and where its author crossposted it."""
     def test_staff_can_hide_it_from_the_whole_site(self, app, world):
         path, ending = f"/post/{world['post'].id}/options_menu", f"/post/{world['post'].id}/site_hide"
         for who, offered in (('admin', True), ('friend', False)):
@@ -166,6 +176,7 @@ class TestPost:
 
 
 class TestCommunity:
+    """A community's page: turning its theme off and on, and the calendar feed of its events."""
     def test_a_member_turns_its_theme_off_and_on(self, app, world, monkeypatch):
         member, community = world['member'], world['community']
         member.allow_community_themes = True
@@ -196,6 +207,7 @@ class TestCommunity:
 
 
 class TestLiveFeedBox:
+    """The sidebar's live feed box, which a member asks for or a domain turns on; a visitor never gets it."""
     def test_a_member_who_asked_for_it_gets_it(self, app, world):
         member = world['member']
         pages = (('/', 'home_sidebar'), ('/c/woodworking', 'community_sidebar'))

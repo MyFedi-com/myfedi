@@ -1,5 +1,6 @@
-"""A stand-in Bluesky PDS for tests, on respx: accounts, sessions, invites, records, as the P0 spike found the real
-one answering (interop/spike_atproto/report.json). interop/ runs the same code against a real PDS."""
+"""A stand-in Bluesky PDS for tests, on respx: accounts, sessions, invites and records, answering as a real one did
+(interop/spike_atproto/report.json).
+"""
 import base64
 import hashlib
 import itertools
@@ -43,6 +44,9 @@ CREATED_CID, PUT_CID, LISTED_CID, GOT_CID = cid('created'), cid('put'), cid('lis
 
 
 class FakePDS:
+    """A PDS on pds.example and a PLC directory on plc.example, on `router`. Set `fail[nsid]` for an answer to give
+    once; a call it has no method for answers 501.
+    """
     def __init__(self, router, domains: list[str], invite: bool = False):
         self.domains, self.invite, self.router = domains, invite, router
         self.accounts: dict[str, dict] = {}     # did -> handle, password, active
@@ -59,7 +63,6 @@ class FakePDS:
         router.route(host='pds.example').mock(side_effect=self._handle)
         router.route(host='plc.example').mock(side_effect=self._plc)
 
-    # ------------------------------------------------------------------
     def account(self, handle: str, password: str = 'pw', active: bool = True) -> str:
         did = new_did()
         self.accounts[did] = {'handle': handle, 'password': password, 'active': active}
@@ -93,7 +96,6 @@ class FakePDS:
                 'access_token': answer['accessJwt'], 'refresh_token': answer['refreshJwt'],
                 'expires_at': time.time() + lifetime, 'pds': PDS}
 
-    # ------------------------------------------------------------------
     def _handle(self, request: httpx.Request) -> httpx.Response:
         nsid = request.url.path.removeprefix('/xrpc/')
         self.calls.append(nsid)

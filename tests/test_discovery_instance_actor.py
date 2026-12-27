@@ -1,4 +1,4 @@
-"""Interop D24 proactive sync: the instance actor (/actor) follows and unfollows synced channels."""
+"""The instance actor (/actor) follows and unfollows the channels that discovery syncs."""
 import pytest
 from flask import current_app
 
@@ -17,17 +17,19 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def site_key(site):
-    """The instance actor signs here (relays, the discovery sync): Site row 1 needs a key (plan C3)."""
+    """The instance actor signs with the key of Site row 1."""
     give_site_a_key()
 
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture
 def sent(monkeypatch):
+    """The requests that would have been sent, in order; every send succeeds."""
     calls = []
     monkeypatch.setattr(instance_actor, 'send_post_request',
                         lambda uri, body, private_key, key_id, timeout=10: calls.append(
@@ -37,6 +39,7 @@ def sent(monkeypatch):
 
 @pytest.fixture
 def synced(db_session):
+    """A PeerTube channel's community and its sync row, not followed yet. The target keeps the actor url's case."""
     instance = make_instance('tube.example', software='peertube')
     community = make_community('zqchan', host='tube.example')
     community.instance_id = instance.id

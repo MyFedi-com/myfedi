@@ -1,75 +1,20 @@
-"""Property checks for image decode (tier T7).
+"""Property checks for image decode: Pillow over a user's upload or a peer's image, and the C2PA manifest reader.
 
-Every image PieFed stores is decoded by Pillow first, and the bytes are somebody else's: a user's upload
-(app/shared/upload.py process_upload, app/shared/post.py edit_post, app/community/util.py save_icon_file and
-save_banner_file) or a peer's (app/utils.py url_to_thumbnail_file, and app/activitypub/util.py
-make_image_sizes_async for a federated post's image, an avatar, an icon or a banner). Pillow's C decoders are the main
-crash surface, and how many of them a hostile file can reach depends on which formats each path lets through.
+The upload, icon and banner, and remote thumbnail checks repeat decode steps that are inline in production, on BytesIO
+with the production helpers and allowlists; a selector byte at the front of their input picks the MEDIA_IMAGE_*FORMAT
+settings and the file extension. The other checks call the production function. No database, no network, no files.
 
-The decode/transform steps are inline in those functions, between writing the upload to disk and writing the
-results back, so each check below runs the same steps in the same order, on BytesIO instead of files, calling
-the production helpers they call (to_srgb, scale_gif, get_new_frames, save_new_gif) and reading the production
-allowlists (app.community.util.allowed_extensions, app.utils.allowed_thumbnail_extensions). Each step names the
-lines it mirrors. A selector byte at the front of the input picks the configuration the step depends on: the
-instance's MEDIA_IMAGE_*FORMAT settings and the uploaded file's extension.
+A refusal is any exception raised from Pillow's or a plugin's own code. Its type says little: load() raises
+SyntaxError for a broken PNG, and pillow_avif RuntimeError for a damaged AVIF. So a refusal is judged by where it was
+raised (_refused), and an exception from the app's own code is the finding. The remote thumbnail check takes any
+exception as a refusal.
 
-Properties:
+app/__init__.py makes Pillow refuse images over IMAGE_PIXEL_CAP at the header; every input image is held to
+that (_within_cap). Nothing bounds the frames get_new_frames walks, each a full-canvas paste, so scale_gif skips
+inputs over MAX_FRAMES instead of judging them.
 
-* upload_decode -- the process_upload and edit_post sequence: open_uploaded_image (open, the format check, the
-  decode), then exif_transpose, convert (or to_srgb on edit_post's JPEG arm), thumbnail to
-  MEDIA_IMAGE_MAX_DIMENSION, save. Pillow may refuse inside open_uploaded_image, which turns that into 'filetype
-  not allowed'; nothing may raise after it, where nothing catches. An image the format check passes is one of the
-  formats the extension list names; the result is RGB for a JPEG target and RGBA otherwise, fits
-  MEDIA_IMAGE_MAX_DIMENSION on both sides, and saves and reopens as the format it was saved as, at that size,
-  carrying no EXIF and no XMP (the uploader's GPS position and camera make; app.utils.save_image_without_metadata).
-* icon_banner_decode -- save_icon_file (its still-image and its animated-GIF arm) and save_banner_file: the same,
-  through open_upload_image (which decodes every frame for the GIF arm and refuses with a 400), with their own
-  caps (250 and 40 for an icon and its thumbnail, 1600x600 and 878x500 for a banner).
-* remote_thumbnail_decode -- url_to_thumbnail_file's resize: any format Pillow opens (a peer chooses), the
-  REMOTE_THUMBNAIL_PIXEL_CAP check at the header (16 MP, width x height x frames), exif_transpose, convert, the 170
-  and 512 thumbnails, saved in MEDIA_IMAGE_MEDIUM_FORMAT. The function catches Exception around all of it, so the
-  property is the output: nothing over the remote cap was thumbnailed, both thumbnails fit their caps, are RGB or
-  RGBA as configured, and reopen as saved. make_image_sizes_async makes the same refuse_over_remote_thumbnail_cap
-  call right after its Image.open, before exif_transpose, so the cap half of the property -- nothing over 16 MP
-  gets past the header -- holds for it too (png_4001x4000_just_over_the_remote_cap is the shape it is sent);
-  its medium/thumbnail tail is not mirrored here.
-* to_srgb -- any image Pillow opens and loads, with its own ICC profile or with the input's bytes as one, comes
-  out of to_srgb as RGB at the same size, and to_srgb itself raises nothing.
-* scale_gif -- scale_gif on any image Pillow opens gives an animation with one frame per input frame, each within
-  the scale. Not "no larger than the input": production calls it to bring the canvas down to 250x250 and 40x40,
-  and a re-encode of full RGBA frames is routinely more bytes than a delta-coded GIF of the same frames.
-* c2pa_inspect -- inspect_image_c2pa returns its dict, of exactly its shape and types, for any bytes and any
-  mimetype string (the mimetype is the browser's to send), and raises nothing -- not even a Rust panic, which
-  surfaces as pyo3's PanicException, a BaseException its `except Exception` does not catch.
-
-A refusal is an exception Pillow (or its HEIF/AVIF plugin) raises from its own code for a file it will not
-decode. The types are not a closed set: besides UnidentifiedImageError, OSError, ValueError and
-DecompressionBombError, the first campaigns found "SyntaxError: broken PNG file" out of load() for a PNG whose chunk
-after IDAT is garbage (Image.open turns SyntaxError into UnidentifiedImageError, load() does not), and pillow_avif's
-"RuntimeError: Failed to decode frame 0" for a damaged AVIF (upload_decode's png_broken_chunk_after_idat and
-avif_color_planes_fail_to_decode). So the production paths have to catch Exception around their Pillow steps, as
-url_to_thumbnail_file does (D1328), and a refusal here is judged by where it was raised, not by its type (_refused).
-An exception raised in PieFed's own code -- app/, or a check -- is the finding.
-
-Decompression bombs. app/__init__.py sets Pillow's ceiling so that every Image.open in the process refuses an image
-of more than IMAGE_PIXEL_CAP (50 MP) at its header, with DecompressionBombError, before a pixel is decoded -- and
-Pillow repeats the check for the sizes it learns later (GIF frames, ICO and ICNS entries, TIFF tiles). Before the
-cap, Pillow raised only above 178,956,970 pixels and warned above half that, and a 140 KB PNG of 12000x12000 went
-through upload_decode's steps in about 4 s and 1.2 GB; the checks turned the warning into a refusal to keep campaigns
-on the codecs. They now run Pillow as production does, with no warning filter, and hold every image Pillow opens or
-decodes to the cap (_within_cap): one larger than it is the finding (upload_decode's png_7072x7072_over_the_cap).
-
-Frame counts. Nothing bounds the frames get_new_frames walks, and each costs a full-canvas RGBA paste and a
-thumbnail: a 14 KB GIF of 400 frames on a 2000x2000 screen (each frame a one-pixel delta) took 30 s of CPU and 3.3
-GB in get_new_frames -- reachable through save_icon_file's .gif arm, so through any user's avatar. Refusing such
-files is again the owner's call, so scale_gif skips inputs of more than MAX_FRAMES frames rather than judging them,
-and the per-input budget catches a canvas-times-frames product that grows past what the seeds take.
-
-Plugins: register_heif_opener() and `import pillow_avif` are called at import, because production calls them on
-the first .heic/.heif/.avif upload and they stay registered for the life of the worker -- after that every later
-Image.open in the process accepts HEIF and AVIF whatever the file is called.
-
-No database, no network, no files: everything is BytesIO.
+HEIF is registered at import, because in production the first such upload registers it for the life of the worker. The
+full plugin list is loaded too.
 """
 
 import io
@@ -88,40 +33,37 @@ from config import Config
 from tests.fuzz.targets._target import Target
 
 register_heif_opener()
-# Every plugin, now rather than on the first unknown format: run_campaign imports this module inside
-# atheris.instrument_imports, and only a module imported there is instrumented (see its comment on PIL).
-# Production loads them all the same way, on the first Image.open of a format preinit() does not cover.
+# Every plugin now, not on the first unknown format: run_campaign imports this module inside
+# atheris.instrument_imports, and only a module imported there is instrumented.
 Image.init()
 
-# Where a refusal is raised from: Pillow and the two plugins production registers.
 PILLOW_PACKAGES = tuple(os.path.dirname(module.__file__) + os.sep for module in (PIL, pillow_heif))
 
-# The upload cap (R207) is 10 MB, but a fuzz input past 64 KiB says nothing about the codecs a shorter one does not,
-# and the seeds stay under it.
+# A longer input says nothing about the codecs that a shorter one does not.
 MAX_INPUT = 64 * 1024
 
 MAX_DIMENSION = Config.MEDIA_IMAGE_MAX_DIMENSION
 
-# The values MEDIA_IMAGE_FORMAT and its medium/thumbnail siblings take: unset (keep the upload's own format), or a
-# format to re-encode everything as.
+# Unset keeps the upload's own format.
 FORMATS = ('', 'JPEG', 'WEBP', 'PNG', 'AVIF')
 
-# The extension an upload is saved under decides two things in these sequences: RGB or RGBA, and the save format
-# when no MEDIA_IMAGE_FORMAT is set. '.svg' and '.gif' never reach the still-image sequences. '.mpo' is saved by
-# Pillow's MPO writer, which writes JPEG, so the four upload paths convert it to RGB as they do '.jpg'.
+# '.svg' and '.gif' never reach the still-image sequences. '.mpo' is saved by Pillow's MPO writer, which writes JPEG,
+# so it is converted to RGB as '.jpg' is.
 UPLOAD_EXTENSIONS = tuple(ext for ext in allowed_extensions if ext not in ('.svg', '.gif'))
 RGB_EXTENSIONS = ['.jpg', '.jpeg', '.mpo']
 THUMBNAIL_EXTENSIONS = tuple(ext for ext in allowed_thumbnail_extensions if ext != '.svg') + ('.img',)
 
 
 def accepted_format(img) -> bool:
-    """process_upload's and edit_post's format check, which save_banner_file spells differently to the same effect:
-    the format Pillow read is one the extension list names, HEIF standing for .heic (D579)."""
+    """The format check of open_uploaded_image: the format Pillow read is one the extension list names.
+
+    Pillow says HEIF for a .heic file.
+    """
     return '.' + img.format.lower() in allowed_extensions or (img.format == 'HEIF' and '.heic' in allowed_extensions)
 
 
 def icon_format_allowed(img) -> bool:
-    """open_upload_image's check, in front of save_banner_file and both of save_icon_file's Pillow arms."""
+    """The format check of open_upload_image, which the icon and banner paths go through."""
     return ('.heic' if img.format == 'HEIF' else '.' + img.format.lower()) in allowed_extensions
 
 
@@ -129,7 +71,7 @@ ACCEPTED_FORMATS = frozenset(ext[1:].upper() for ext in allowed_extensions) | {'
 
 
 def _within_cap(img):
-    """img, if it is no larger than IMAGE_PIXEL_CAP, which Pillow should have refused it for (module docstring)."""
+    """img, after asserting it is within IMAGE_PIXEL_CAP; Pillow should have refused a larger one."""
     assert img.width * img.height <= IMAGE_PIXEL_CAP, f'Pillow let {img.size} through, over {IMAGE_PIXEL_CAP} pixels'
     return img
 
@@ -140,13 +82,14 @@ def _open(data: bytes):
 
 
 def _open_loaded(data: bytes):
+    """_open, then the decode, which may learn a larger size than the header gave."""
     img = _open(data)
     img.load()
     return _within_cap(img)
 
 
 def raised_by_pillow(exc: BaseException) -> bool:
-    """Whether `exc` was raised from Pillow's or a plugin's own code: the innermost frame of its traceback."""
+    """Whether `exc` was raised from Pillow's or a plugin's own code, by the innermost frame of its traceback."""
     tb = exc.__traceback__
     while tb.tb_next is not None:
         tb = tb.tb_next
@@ -154,8 +97,7 @@ def raised_by_pillow(exc: BaseException) -> bool:
 
 
 def _refused(step, *args):
-    """step(*args), or None when Pillow refuses (module docstring). Anything else propagates: an AssertionError is
-    a check's property break, and any other exception raised outside Pillow is PieFed's."""
+    """step(*args), or None when Pillow refuses. A failed assertion or the app's own exception propagates."""
     try:
         return step(*args)
     except AssertionError:
@@ -167,8 +109,7 @@ def _refused(step, *args):
 
 
 def _save(img, fmt: str, quality=None) -> bytes:
-    """save_image_without_metadata(img, path, optimize=True, format=..., quality=...) as the production paths call
-    it, into memory."""
+    """Save as the production paths do, into memory."""
     buffer = io.BytesIO()
     kwargs = {'quality': quality} if quality else {}
     save_image_without_metadata(img, buffer, format=fmt, optimize=True, **kwargs)
@@ -176,17 +117,17 @@ def _save(img, fmt: str, quality=None) -> bytes:
 
 
 def _format_of(ext: str) -> str:
-    """The format Pillow saves `path` as when no format is given: the one registered for its extension."""
+    """The format Pillow picks from the extension when none is given."""
     return Image.registered_extensions()[ext]
 
 
 def _assert_saved(saved: bytes, fmt: str, size, label: str) -> None:
-    """The stored output reopens as the format and size it was saved at, and carries no EXIF and no XMP: the
-    uploader's GPS position and camera make are not published with the image (pillow_avif wrote them from
-    img.info, and a malformed block made it raise or write an AVIF Pillow cannot reopen -- upload_decode's
-    avif_invalid_exif_payload and avif_unreadable_exif)."""
+    """The stored output reopens at the format and size it was saved at, with no EXIF and no XMP.
+
+    That metadata would publish the uploader's GPS position. A malformed block could also make pillow_avif raise, or
+    write an AVIF that Pillow cannot reopen.
+    """
     reopened = Image.open(io.BytesIO(saved))
-    # One frame saved as MPO is a plain JPEG, and Pillow reads it as one.
     expected = 'JPEG' if fmt == 'MPO' else fmt
     assert reopened.format == expected, f'{label}: saved as {fmt}, reopened as {reopened.format}'
     assert reopened.size == size, f'{label}: saved at {size}, reopened at {reopened.size}'
@@ -195,17 +136,15 @@ def _assert_saved(saved: bytes, fmt: str, size, label: str) -> None:
 
 
 def _fits(img, box, label: str) -> None:
+    """Assert `img` is non-empty and fits `box`."""
     assert 1 <= img.width <= box[0] and 1 <= img.height <= box[1], f'{label}: {img.size} does not fit {box}'
 
 
-# ---------------------------------------------------------------------------
-# upload_decode: app/shared/upload.py open_uploaded_image and process_upload, app/shared/post.py edit_post
-# ---------------------------------------------------------------------------
-
 def _open_uploaded_image(image: bytes):
-    """open_uploaded_image (app/shared/upload.py) on BytesIO, None for its 'filetype not allowed': the format check,
-    then the decode. Run under _refused, because production catches what Pillow raises here; what the steps after
-    it raise, production does not catch, so they run outside it."""
+    """open_uploaded_image (app/shared/upload.py) on BytesIO; None for its 'filetype not allowed'.
+
+    Run it under _refused, because production catches what Pillow raises here but not in the steps after it.
+    """
     img = _open(image)
     if not accepted_format(img):
         return None
@@ -214,9 +153,10 @@ def _open_uploaded_image(image: bytes):
 
 
 def check_upload_decode(data: bytes) -> None:
-    """Selector byte: bit 0 edit_post (else process_upload); bits 1-3 MEDIA_IMAGE_FORMAT; bits 4-7 extension.
+    """The process_upload and edit_post sequences: once the format check passes, nothing may raise.
 
-    The steps after open_uploaded_image: upload.py process_upload's and post.py edit_post's Pillow block."""
+    Selector byte: bit 0 edit_post (else process_upload), bits 1-3 MEDIA_IMAGE_FORMAT, bits 4-7 extension.
+    """
     data = data[:MAX_INPUT]
     if not data:
         return
@@ -231,7 +171,7 @@ def check_upload_decode(data: bytes) -> None:
     assert img.format in ACCEPTED_FORMATS, f'the format check let {img.format} through'
     img = ImageOps.exif_transpose(img)
     rgb = image_format == 'JPEG' or ext in RGB_EXTENSIONS
-    if srgb and rgb:    # edit_post converts its JPEG arm with to_srgb; process_upload converts it plainly
+    if srgb and rgb:  # process_upload converts its JPEG arm plainly
         img = to_srgb(img)
     else:
         img = img.convert('RGB' if rgb else 'RGBA')
@@ -242,20 +182,17 @@ def check_upload_decode(data: bytes) -> None:
     _assert_saved(_save(img, fmt, Config.MEDIA_IMAGE_QUALITY), fmt, img.size, 'upload')
 
 
-# ---------------------------------------------------------------------------
-# icon_banner_decode: app/community/util.py open_upload_image, save_icon_file, save_banner_file
-# ---------------------------------------------------------------------------
-
 class _NamedBuffer(io.BytesIO):
-    """A BytesIO with a file name, so scale_gif's save, which passes no format, picks GIF from the name as it does
-    for the path production gives it."""
+    """A BytesIO with a file name, from which scale_gif's save picks the format as it does from production's path."""
     name = 'fuzz.gif'
 
 
 def _open_upload_image(image: bytes, every_frame: bool):
-    """open_upload_image (app/community/util.py) on BytesIO, None for its 400: the format check, then the decode of
-    the first frame or, for the GIF arm, of every frame. Run under _refused, because production catches what Pillow
-    raises here; what the steps after it raise, production does not catch, so they run outside it."""
+    """open_upload_image (app/community/util.py) on BytesIO; None for its 400. The GIF arm decodes every frame.
+
+    Run it under _refused, because production answers 400 for whatever Pillow raises here. Of the steps after it, only
+    the GIF resize (_icon_gif) is guarded like that.
+    """
     img = _open(image)
     if not icon_format_allowed(img):
         return None
@@ -268,9 +205,10 @@ def _open_upload_image(image: bytes, every_frame: bool):
 
 
 def _icon_gif(image: bytes, img):
-    """save_icon_file's animated-GIF arm: whatever the bytes are, under a .gif name. Run under _refused, because
-    production catches what Pillow raises from its two scale_gif calls (a GIF Pillow decodes but cannot write
-    back, icon_gif_identical_frames_over_the_delay_limit)."""
+    """save_icon_file's animated-GIF arm, for any bytes under a .gif name.
+
+    Run it under _refused: Pillow can decode a GIF it cannot write back, and production catches that.
+    """
     if img.width > 250 or img.height > 250:
         scaled = _NamedBuffer()
         scale_gif(io.BytesIO(image), (250, 250), scaled)
@@ -283,7 +221,7 @@ def _icon_gif(image: bytes, img):
 
 
 def _two_sizes(img, ext, image_format, thumbnail_format, box, thumbnail_box, label):
-    """The resize-and-thumbnail tail both functions share (util.py:862-888 and 993-1018)."""
+    """The resize-and-thumbnail tail that save_icon_file and save_banner_file share."""
     if img.width > box[0] or img.height > box[1] or image_format or thumbnail_format:
         img = img.convert('RGB' if (image_format == 'JPEG' or ext in RGB_EXTENSIONS) else 'RGBA')
         img.thumbnail(box, resample=Image.LANCZOS)
@@ -292,17 +230,17 @@ def _two_sizes(img, ext, image_format, thumbnail_format, box, thumbnail_box, lab
         _fits(img, box, label)
     img = img.convert('RGB' if thumbnail_format == 'JPEG' else 'RGBA')
     img.thumbnail(thumbnail_box, resample=Image.LANCZOS)
-    fmt = thumbnail_format.upper() if thumbnail_format else 'WEBP'    # the path is '<name>_thumbnail.webp'
+    fmt = thumbnail_format.upper() if thumbnail_format else 'WEBP'  # the path is '<name>_thumbnail.webp'
     _assert_saved(_save(img, fmt, Config.MEDIA_IMAGE_THUMBNAIL_QUALITY), fmt, img.size, label + ' thumbnail')
     _fits(img, thumbnail_box, label + ' thumbnail')
 
 
 def check_icon_banner_decode(data: bytes) -> None:
-    """Selector byte: bits 0-1 the path (icon still, icon GIF, banner, banner); bits 2-4 MEDIA_IMAGE_FORMAT;
-    bit 5 MEDIA_IMAGE_THUMBNAIL_FORMAT WEBP (its default), else the same as MEDIA_IMAGE_FORMAT; bits 6-7 the
-    extension.
+    """save_icon_file's still and GIF arms, and save_banner_file, which differs from the still arm only in its caps.
 
-    save_icon_file's still arm (util.py:850-888) and save_banner_file (util.py:984-1018) differ only in their caps."""
+    Selector byte: bits 0-1 the path (icon still, icon GIF, banner, banner), bits 2-4 MEDIA_IMAGE_FORMAT, bit 5 WEBP
+    thumbnails (the default; else as MEDIA_IMAGE_FORMAT), bits 6-7 the extension.
+    """
     data = data[:MAX_INPUT]
     if not data:
         return
@@ -325,16 +263,12 @@ def check_icon_banner_decode(data: bytes) -> None:
         _two_sizes(img, ext, image_format, thumbnail_format, (1600, 600), (878, 500), 'banner')
 
 
-# ---------------------------------------------------------------------------
-# remote_thumbnail_decode: app/utils.py url_to_thumbnail_file:4541-4568; the cap check, as
-# app/activitypub/util.py make_image_sizes_async makes it
-# ---------------------------------------------------------------------------
-
 def check_remote_thumbnail_decode(data: bytes) -> None:
-    """Selector byte: bits 0-2 MEDIA_IMAGE_MEDIUM_FORMAT; bits 3-7 the extension the content type mapped to.
+    """url_to_thumbnail_file's resize: nothing over the remote pixel cap is thumbnailed, and what survives is sound.
 
-    Production wraps every step in `except Exception` and drops the thumbnail, so any exception is a refusal
-    here -- except the pixel cap's AssertionError; what is checked is what a thumbnail that survives looks like."""
+    Production drops the thumbnail on any exception, so any exception is a refusal here. Selector byte: bits 0-2
+    MEDIA_IMAGE_MEDIUM_FORMAT, bits 3-7 the extension the content type mapped to.
+    """
     data = data[:MAX_INPUT]
     if not data:
         return
@@ -366,13 +300,11 @@ def check_remote_thumbnail_decode(data: bytes) -> None:
         _assert_saved(saved, fmt, copy.size, f'remote {box[0]} thumbnail')
 
 
-# ---------------------------------------------------------------------------
-# to_srgb: app/utils.py
-# ---------------------------------------------------------------------------
-
 def check_to_srgb(data: bytes) -> None:
-    """Selector byte: bit 0 replaces the image's ICC profile with the next field's bytes (a two-byte big-endian
-    length, then that many bytes); the rest is the image."""
+    """to_srgb gives RGB at the same size and never raises, whatever the ICC profile.
+
+    Selector byte: bit 0 replaces the profile with the next field's bytes (a two-byte length, then that many bytes).
+    """
     data = data[:MAX_INPUT]
     if not data:
         return
@@ -391,18 +323,14 @@ def check_to_srgb(data: bytes) -> None:
     assert out.size == img.size, f'to_srgb changed {img.size} to {out.size}'
 
 
-# ---------------------------------------------------------------------------
-# scale_gif: app/utils.py scale_gif, get_new_frames, save_new_gif
-# ---------------------------------------------------------------------------
-
 MAX_FRAMES = 1000
 
 
 def _scale(image: bytes, scale):
+    """(frames in the input, the scaled image reopened), or None for an input with too many frames."""
     source = _open(image)
     frames = getattr(source, 'n_frames', 1)
-    # The frame count of the input is the bound on the work: get_new_frames does one paste and one thumbnail per
-    # frame. Inputs with more are skipped here, not judged -- see the module docstring's note on frame counts.
+    # get_new_frames does one paste and one thumbnail per frame, so more frames are skipped, not judged.
     if frames > MAX_FRAMES:
         return None
     scaled = _NamedBuffer()
@@ -411,7 +339,10 @@ def _scale(image: bytes, scale):
 
 
 def check_scale_gif(data: bytes) -> None:
-    """Selector byte: the scale, 1-256 on both sides; the rest is the image."""
+    """The scaled animation fits the scale and gains no frames.
+
+    It may be larger in bytes: full RGBA frames often outweigh a delta-coded GIF. Selector byte: the scale, 1-256.
+    """
     data = data[:MAX_INPUT]
     if not data:
         return
@@ -421,16 +352,11 @@ def check_scale_gif(data: bytes) -> None:
         return
     frames, out = result
     out_frames = getattr(out, 'n_frames', 1)
-    # save_new_gif may merge consecutive identical frames (Pillow does, adding their durations), never add one.
+    # save_new_gif may merge identical consecutive frames, as Pillow does, but never adds one.
     assert 1 <= out_frames <= frames, f'{frames} frames in, {out_frames} out'
     _fits(out, scale, 'scaled gif')
 
 
-# ---------------------------------------------------------------------------
-# c2pa_inspect: app/utils.py inspect_image_c2pa
-# ---------------------------------------------------------------------------
-
-# File signatures, by the formats c2pa reads. Only used to give libFuzzer something to tell inputs apart by.
 _SIGNATURES = ((b'\xff\xd8', 'jpeg'), (b'\x89PNG', 'png'), (b'RIFF', 'riff'), (b'GIF8', 'gif'), (b'II*\x00', 'tiff'),
                (b'MM\x00*', 'tiff'), (b'<svg', 'svg'), (b'<?xml', 'svg'), (b'ID3', 'mp3'))
 
@@ -438,9 +364,9 @@ _SIGNATURES = ((b'\xff\xd8', 'jpeg'), (b'\x89PNG', 'png'), (b'RIFF', 'riff'), (b
 def _c2pa_shape(mimetype: str, body: bytes) -> tuple:
     """Which signature the body starts with and which family the mimetype names, by branches the campaign can see.
 
-    The c2pa reader is native (Rust), so atheris has no coverage inside it: every input looked alike, a 60 s run
-    kept one one-byte input and mutated that blind. Branching here on the two things the reader dispatches on keeps
-    a seed of each format in the corpus, so mutations start from files the reader parses some way into."""
+    The c2pa reader is native, so atheris has no coverage inside it. Branching here on what the reader dispatches on
+    keeps a seed of each format in the corpus.
+    """
     for signature, name in _SIGNATURES:
         if body.startswith(signature):
             break
@@ -457,8 +383,11 @@ def _c2pa_shape(mimetype: str, body: bytes) -> tuple:
 
 
 def check_c2pa_inspect(data: bytes) -> None:
-    """The first field (two-byte big-endian length, then that many bytes, as UTF-8 with replacement) is the
-    mimetype the browser sent; the rest is the file."""
+    """inspect_image_c2pa returns its documented dict for any bytes and mimetype, and raises nothing.
+
+    A Rust panic would surface as a BaseException, which its `except Exception` misses. The first field is the
+    mimetype; the rest is the file.
+    """
     data = data[:MAX_INPUT]
     length = int.from_bytes(data[:2], 'big')
     mimetype = data[2:2 + length].decode('utf-8', errors='replace')
@@ -474,17 +403,9 @@ def check_c2pa_inspect(data: bytes) -> None:
     assert not c2pa['ai_generated'] or c2pa['present'], 'AI-generated without a manifest'
 
 
-# Budgets are about ten times the slowest committed seed, measured 2026-10-14 in the test container (CPU time):
-# upload_decode 36 ms (heif), icon_banner_decode 8 ms, to_srgb 8 ms, scale_gif 6 ms, c2pa_inspect 0.4 ms. The
-# campaign's -timeout is ten times the budget again, so a decode that runs for seconds -- the shape of a
-# decompression bomb Pillow lets through -- comes out of a campaign as a timeout artifact.
-#
-# remote_thumbnail_decode is the exception: its budget covers the slowest image its cap lets through, not ten times
-# a seed. At REMOTE_THUMBNAIL_PIXEL_CAP (4000x4000) the check takes 0.71 s for gif_4000x4000_screen_at_the_remote_cap
-# (29 bytes), and 0.71-0.88 s for an AVIF, HEIF, WebP, GIF or RGBA PNG of that size that fits MAX_INPUT (measured
-# 2026-10-14, test container, CPU time). 1200 ms holds the worst of them with a third to spare, and still fails the
-# 37.7 MP gif_6144x6144_screen_over_the_remote_cap (1.6 s) were the cap to go; the 12 s -timeout leaves room for
-# atheris's instrumentation.
+# Budgets are about ten times the slowest committed seed, so a decompression bomb that Pillow lets through comes out of
+# a campaign as a timeout artifact. remote_thumbnail_decode's instead covers the slowest image its cap lets through,
+# and would still fail one well over it.
 TARGETS = [
     Target(name='upload_decode', check=check_upload_decode, surface='images', budget_ms=500, needs_app=False),
     Target(name='icon_banner_decode', check=check_icon_banner_decode, surface='images', budget_ms=200,

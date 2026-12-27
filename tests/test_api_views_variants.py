@@ -1,21 +1,7 @@
-"""What the alpha API serialises, variant by variant.
+"""What app/api/alpha/views.py serialises, variant by variant: the media a post carries, the fields an account shows, a
+community's flair, and the places that decide who may see a private community or feed.
 
-Sub-project 91 -- `app/api/alpha/views.py`. Every response the API sends is
-built here, so this is the file that decides what leaves the instance. The
-routes above it were covered in sub-project 85; what was left uncovered were
-the variants and the optional keys: the media a post carries, the fields an
-account chooses to show, the flair on a community, and -- the reason this
-file is worth the effort -- the three places access is decided, two for a
-private community and one for a private feed.
-
-One defect: the private-feed branch built its `actor_id` as
-`feed.public_url() + "/" + feed.name.rsplit("/", 1)[1]`, and `feed.name` is
-the url slug the feed was created with, which holds no "/". So the branch
-raised `IndexError` every time, and every private feed was a 500 for the
-owner who asked for it and for an admin (D1276).
-
-These are driven as functions rather than over HTTP: a view's variant is
-picked by its caller, and several variants have no route of their own.
+The views are called as functions, not over HTTP, so that each test picks the variant.
 """
 import pytest
 from flask import current_app, g
@@ -41,6 +27,7 @@ from tests.factories import (make_community, make_community_flair,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """`community` has one post, by `author`, who is a member. `reader` is not."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -58,7 +45,7 @@ def env(app, api_baseline):
 
 
 def promote(user, community):
-    """Make an existing member a moderator; `env` has already joined them."""
+    """Make an existing member a moderator. `env` has already joined `author`."""
     from app.models import CommunityMember
     membership = CommunityMember.query.filter_by(
         user_id=user.id, community_id=community.id).one()
@@ -68,6 +55,7 @@ def promote(user, community):
 
 
 def an_image(env, **columns):
+    """A File row: `columns` may name its paths or any other column."""
     image = make_file(**{k: v for k, v in columns.items()
                          if k in ('file_path', 'source_url')})
     for key, value in columns.items():
@@ -78,6 +66,7 @@ def an_image(env, **columns):
 
 
 class TestThePostAsItIsSerialised:
+    """Links, videos and images, and the keys left out when there is nothing for them."""
     def test_a_link_post_carries_its_url(self, env):
         env.post.type = POST_TYPE_LINK
         env.post.url = 'https://example.test/an-article'
@@ -114,8 +103,8 @@ class TestThePostAsItIsSerialised:
         assert view['thumbnail_url'] == 'https://cdn.test/medium.png'
 
     def test_an_image_whose_urls_are_all_empty_adds_no_keys(self, env):
-        """`medium_url()` falls back to `thumbnail_url()`, which is '' when
-        there is neither a thumbnail nor a source."""
+        """`medium_url()` falls back to `thumbnail_url()`, which is '' when there is neither a thumbnail nor a source.
+        """
         env.post.type = POST_TYPE_LINK
         env.post.url = 'https://example.test/an-article'
         env.post.image = an_image(env)
@@ -161,6 +150,7 @@ class TestThePostAsItIsSerialised:
 
 
 class TestCrossPosts:
+    """The cross-posts a post lists."""
     @pytest.fixture
     def crossed(self, env):
         other = make_post(env.community, env.author,
@@ -183,8 +173,7 @@ class TestCrossPosts:
         assert post_view(env.post, variant=1)['cross_posts'] == []
 
     def test_one_that_has_since_been_deleted_is_skipped(self, env, crossed):
-        """Variant 3 builds each cross-post as a view of its own, and the id
-        can outlive the row."""
+        """Variant 3 builds a view of each cross-post, and an id can outlive its row."""
         env.post.cross_posts = [crossed.id, 999999]
         db.session.commit()
         view = post_view(env.post, variant=3, user_id=env.author.id)
@@ -192,6 +181,7 @@ class TestCrossPosts:
 
 
 class TestAPrivateCommunitysPost:
+    """A private community's post is for its members."""
     @pytest.fixture
     def private(self, env):
         env.community.private = True
@@ -212,6 +202,7 @@ class TestAPrivateCommunitysPost:
 
 
 class TestTheAccountAsItIsSerialised:
+    """The fields of an account, and which of them a stub leaves out."""
     def test_the_about_text_is_included_in_full(self, env):
         env.author.about = 'a paragraph'
         env.author.about_html = '<p>a paragraph</p>'
@@ -265,6 +256,7 @@ class TestTheAccountAsItIsSerialised:
 
 
 class TestTheCommunityAsItIsSerialised:
+    """A community's flair, moderators, and the shape of each variant."""
     def test_its_flair_is_listed(self, env):
         make_community_flair(env.community, name='discussion')
         db.session.commit()
@@ -303,6 +295,7 @@ class TestTheCommunityAsItIsSerialised:
 
 
 class TestAPrivateCommunity:
+    """Both variants that show a community in detail check that the caller is a member."""
     @pytest.fixture
     def private(self, env):
         env.community.private = True
@@ -330,6 +323,7 @@ class TestAPrivateCommunity:
 
 
 class TestFlair:
+    """One flair, named by its id."""
     def test_a_flair_can_be_named_by_its_id(self, env):
         flair = make_community_flair(env.community, name='announcement')
         db.session.commit()
@@ -342,6 +336,7 @@ class TestFlair:
 
 
 class TestAnInstanceAsItIsSerialised:
+    """Another instance: its software and version."""
     def test_it_carries_its_software_and_version(self, env):
         instance = env.baseline.instance_remote
         instance.software = 'lemmy'
@@ -352,8 +347,7 @@ class TestAnInstanceAsItIsSerialised:
         assert view['version'] == '0.19.3'
 
     def test_an_instance_that_has_never_said_its_version(self, env):
-        """Clients parse the field, so an empty one is answered with the
-        lowest version there is rather than left blank."""
+        """Clients parse this field, so an unknown version is answered as the lowest one and not left blank."""
         instance = env.baseline.instance_remote
         instance.version = None
         db.session.commit()
@@ -365,6 +359,7 @@ class TestAnInstanceAsItIsSerialised:
 
 
 class TestTheReplyPath:
+    """The path from the post to a reply, and how many children a reply has."""
     def test_a_top_level_reply(self, env):
         reply = make_post_reply(env.post, env.author)
         db.session.commit()
@@ -417,6 +412,7 @@ class TestTheReplyPath:
 
 
 class TestTheListsOnAnAccount:
+    """What an account moderates, has joined and has blocked."""
     def test_the_communities_it_moderates(self, env):
         promote(env.author, env.community)
         listed = moderating_communities_view(env.author)
@@ -461,6 +457,7 @@ class TestTheListsOnAnAccount:
 
 
 class TestTheModeratorLists:
+    """The moderator lists that are cached."""
     def test_a_community_with_no_moderators(self, env):
         assert cached_modlist_for_community(env.community.id) == []
 
@@ -475,6 +472,7 @@ class TestTheModeratorLists:
 
 
 class TestTheInstanceItself:
+    """This instance: its accounts, its own view and the ones it federates with."""
     def test_how_many_accounts_there_are(self, env):
         assert users_total() >= 1
 
@@ -492,9 +490,9 @@ class TestTheInstanceItself:
 
 
 class TestTheSiteAsItIsSerialised:
+    """The sidebar, announcement and description, each in Markdown and HTML."""
     def test_a_sidebar_written_as_plain_text(self, env):
-        """When the markdown and the rendered HTML are the same string there
-        is nothing to send twice."""
+        """When the Markdown and the HTML are the same there is nothing to send twice."""
         g.site.sidebar = 'the rules'
         g.site.sidebar_html = 'the rules'
         db.session.commit()
@@ -553,7 +551,7 @@ class TestTheSiteAsItIsSerialised:
 
 
 class TestTheInstanceChooser:
-    """What a brand-new instance shows about itself to a directory."""
+    """What an instance shows about itself to a directory."""
 
     def test_an_instance_that_has_chosen_a_language(self, env):
         from app.models import Language
@@ -615,6 +613,7 @@ class TestTheInstanceChooser:
 
 
 class TestPrivateMessages:
+    """Private messages between two accounts, old ones included."""
     @pytest.fixture
     def message(self, env):
         from tests.factories import make_chat_message
@@ -637,8 +636,7 @@ class TestPrivateMessages:
             'private_message']['content'] == 'Deleted by author'
 
     def test_an_old_local_message_with_no_ap_id(self, env, message):
-        """Messages predating the column have none, and the schema requires
-        one, so it is derived rather than left out."""
+        """An old message may have none, and the schema requires one, so it is derived."""
         from app.api.alpha.views import private_message_view
         message.ap_id = None
         db.session.commit()
@@ -664,6 +662,7 @@ class TestPrivateMessages:
 
 
 class TestConversations:
+    """Who is in a conversation, and a report about one."""
     @pytest.fixture
     def conversation(self, env):
         from tests.factories import make_conversation
@@ -695,6 +694,7 @@ class TestConversations:
 
 
 class TestRegistrations:
+    """What an admin is shown about an applicant."""
     @pytest.fixture
     def registration(self, env):
         from tests.factories import make_user_registration
@@ -721,8 +721,7 @@ class TestRegistrations:
 
 
 class TestAFeedAsItIsSerialised:
-    """A feed that is not public is its owner's alone, and `feed_view` is
-    where that is decided."""
+    """A feed that is not public is shown to its owner and to admins only, and `feed_view` decides it."""
 
     @pytest.fixture
     def feed(self, env):
@@ -736,6 +735,7 @@ class TestAFeedAsItIsSerialised:
     def view(self, feed, user_id=None, include_communities=False,
              subscribed=None, banned_from=None, blocked_community_ids=None,
              blocked_instance_ids=None, variant=1):
+        """The feed's view for a caller with no blocks or bans, unless given."""
         from app.api.alpha.views import feed_view
         return feed_view(feed, variant=variant, user_id=user_id,
                          subscribed=subscribed or [],
@@ -764,10 +764,7 @@ class TestAFeedAsItIsSerialised:
             self.view(feed, user_id=None)
 
     def test_its_owner_is_shown_it(self, env, feed):
-        """D1276. `feed.name.rsplit('/', 1)[1]` was `IndexError: list index
-        out of range`: `name` is the url slug the feed was created with and
-        holds no '/', so this branch had never once returned. Every private
-        feed was a 500 for the one account entitled to see it."""
+        """The view must work for the one account that may always see the feed."""
         feed.public = False
         db.session.commit()
         view = self.view(feed, user_id=env.author.id)
@@ -851,6 +848,7 @@ class TestAFeedAsItIsSerialised:
 
 
 class TestATopicAsItIsSerialised:
+    """A topic's fields, and naming it by its id."""
     @pytest.fixture
     def topic(self, env):
         from app.models import Topic

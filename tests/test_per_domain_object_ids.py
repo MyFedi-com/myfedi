@@ -1,11 +1,10 @@
-"""Posts, comments, private messages and activities are named on their owner's domain (plan C3, task 3).
+"""Posts, comments, private messages and activities are named on their owner's domain.
 
-shop.example federates beside the primary domain (the test app's SERVER_NAME). A post's or comment's id is on its author's
-home domain, whatever community it is in; an activity's id is on its actor's domain (a user, a community, or the
-primary domain for a feed). The send paths run here as Celery runs them: no request, so nothing can come from the
-storefront. Owner ruling: nothing a sister domain federates names the primary domain, and an ActivityPub fetch on one of our
-domains for another of our domains' object is the 404 of an unknown object, so no fetch shows the two are one server.
-The primary domain's ids keep their shape (golden strings below)."""
+shop.example federates beside the primary domain (the test app's SERVER_NAME). A post's or comment's id is on its
+author's home domain, whatever community it is in; an activity's id is on its actor's domain. The send paths run here
+with no request, as Celery runs them, so nothing can come from the storefront. An ActivityPub fetch on one of our
+domains for another one's object is the 404 of an unknown object, so no fetch shows the two are one server.
+"""
 import json
 import re
 import uuid
@@ -60,6 +59,7 @@ def onion_proxy(app, monkeypatch):
 
 
 def _keyed(row, kind):
+    """Give an actor row the keys and URLs federation needs, and a user (kind 'u') an inbox."""
     row.private_key, row.public_key = a_keypair()
     row.ap_public_url = row.ap_profile_id
     if kind == 'u':
@@ -67,7 +67,7 @@ def _keyed(row, kind):
 
 
 def captured(monkeypatch, *modules):
-    """What each module's send_post_request was asked to send: (inbox, body, key id)."""
+    """What each module's send_post_request was asked to send: a list of (inbox, body, key id)."""
     sent = []
     for module in modules:
         monkeypatch.setattr(module, 'send_post_request',
@@ -76,6 +76,7 @@ def captured(monkeypatch, *modules):
 
 
 def a_post(community, author, title='a post'):
+    """A post named by the app's own `generate_ap_id`, not by the factory."""
     post = make_post(community, author, ap_id=None, title=title)
     post.generate_ap_id(community)
     db.session.commit()
@@ -83,6 +84,7 @@ def a_post(community, author, title='a post'):
 
 
 def a_reply(post, author, parent=None):
+    """A comment named by the app's own `profile_id`, not by the factory."""
     reply = make_post_reply(post, author)
     reply.ap_id = None
     if parent is not None:
@@ -93,12 +95,9 @@ def a_reply(post, author, parent=None):
 
 
 def no_first(body) -> bool:
+    """True when nothing in the document names the primary domain."""
     return FIRST not in json.dumps(body)
 
-
-# --------------------------------------------------------------------------
-# object ids
-# --------------------------------------------------------------------------
 
 def test_a_shop_users_post_is_named_on_the_shop(app, sites):
     post = a_post(sites.wares, sites.sam)
@@ -123,7 +122,7 @@ def test_a_post_or_comment_is_named_on_its_authors_domain_whatever_the_community
 
 
 def test_default_domains_ids_keep_their_shape(app, sites):
-    """Golden strings: the primary domain's ids are built from SERVER_URL exactly as before C3."""
+    """The primary domain's ids are spelled out in full, because remote servers already hold them in this form."""
     post = a_post(sites.pit, sites.hal)
     assert post.ap_id == f'https://test.piefed.local/c/pit@test.piefed.local/p/{post.id}/a-post'
     reply = a_reply(post, sites.hal)
@@ -145,10 +144,11 @@ def test_a_remote_post_is_named_on_the_community_that_serves_it(app, sites):
     message = ChatMessage(sender_id=sites.rem.id, body='hi')
     db.session.add(message)
     db.session.commit()
-    assert object_base(message) == FIRST_BASE   # no domain of ours names it: as before C3
+    assert object_base(message) == FIRST_BASE  # no domain of ours names it
 
 
 def two_domains_away(sites):
+    """A community on the remote server peer.example, of which we hold a copy."""
     away = make_community('away', host='peer.example')
     away.ap_id, away.instance_id = 'away@peer.example', sites.peer.id
     away.ap_inbox_url = 'https://peer.example/c/away/inbox'
@@ -204,13 +204,10 @@ def test_a_shop_microblog_notes_hashtags_and_collections_are_the_shops(app, site
         f'<p><a class="mention hashtag" href="{SHOP_BASE}/tag/gold" rel="tag">#<span>gold</span></a></p>'
 
 
-# --------------------------------------------------------------------------
-# Review Focus 1: a primary-domain user replies in a shop.example community
-# --------------------------------------------------------------------------
-
 def test_a_first_users_reply_in_a_shop_community(app, sites, monkeypatch):
-    """The reply and its Create are the primary domain's, signed by hal's key; the community's Announce is the shop's, signed by
-    the community's key. Nothing is sent to a domain of ours: sam (on the shop) is told here."""
+    """The reply and its Create are the primary domain's, signed by hal's key; the community's Announce is the shop's,
+    signed by the community's key. Nothing is sent to a domain of ours: sam (on the shop) is told here.
+    """
     other = make_instance('other.example', software='mastodon')
     other.inbox = 'https://other.example/inbox'
     rex = make_user(other, 'rex')
@@ -247,11 +244,8 @@ def test_a_hosted_domains_accounts_are_never_sent_to(app, sites):
             Instance.id.in_([sites.first.instance_id, sites.onion.instance_id, shop_instance.id])))}
 
 
-# --------------------------------------------------------------------------
-# Review Focus 2: a shop user's activities, as a Celery worker sends them (no request)
-# --------------------------------------------------------------------------
-
 def assert_shops(body, verb, key_id, actor=f'{SHOP_BASE}/u/sam'):
+    """The activity's id and signing key are the shop's, and nothing in it names the primary domain."""
     assert no_first(body), json.dumps(body)
     assert re.fullmatch(rf'{SHOP_BASE}/activities/{verb}/{TOKEN}', body['id']), body['id']
     assert key_id == f'{actor}#main-key'
@@ -320,7 +314,7 @@ def test_a_shop_communitys_accept_of_a_follow_is_the_shops(app, sites, monkeypat
 
 @pytest.mark.parametrize('kind', ['community', 'feed'])
 def test_a_follow_of_another_servers_actor_is_not_answered(app, sites, monkeypatch, kind):
-    """No domain of ours names an Accept for a community or feed that is not ours, nor holds its key."""
+    """No domain of ours may name an Accept for a community or feed that is not ours, nor holds its key."""
     sent = captured(monkeypatch, activitypub_routes)
     if kind == 'community':
         target = two_domains_away(sites).ap_profile_id
@@ -356,10 +350,6 @@ def test_a_shop_users_private_message_is_the_shops(app, sites, monkeypatch):
     assert_shops(update, 'update', update_key)
 
 
-# --------------------------------------------------------------------------
-# a remote server's activity on a shop post
-# --------------------------------------------------------------------------
-
 def test_a_remote_like_of_a_shop_post_is_matched(app, sites, monkeypatch):
     post = a_post(sites.wares, sites.sam)
     captured(monkeypatch, activitypub_routes)
@@ -379,11 +369,8 @@ def test_a_quote_of_a_shop_posts_own_url_is_found(app, sites):
     assert found == {f'{SHOP_BASE}/post/{post.id}': post}
 
 
-# --------------------------------------------------------------------------
-# an ActivityPub fetch through another of our domains is a 404 (owner ruling)
-# --------------------------------------------------------------------------
-
 def fetch(app, path, host, headers=AP):
+    """GET `path` on `host` as a remote server does; the onion goes through its guard, which wants a session first."""
     client = app.test_client()
     if host == ONION:
         a_session(client)
@@ -393,7 +380,9 @@ def fetch(app, path, host, headers=AP):
 
 @pytest.fixture
 def owned(sites):
-    """A post, a comment and a private message of each of the primary domain's and the shop's, and a public feed of the primary domain's."""
+    """A post, a comment and a private message from each of the primary domain and the shop, and a public feed of the
+    primary domain's.
+    """
     rows = {}
     for name, community, author in (('first', sites.pit, sites.hal), ('shop', sites.wares, sites.sam)):
         post = a_post(community, author)
@@ -417,6 +406,7 @@ def owned(sites):
 
 
 def object_paths(row) -> list[str]:
+    """Every ActivityPub URL of one domain's post, comment, user and community."""
     name, community = row.user.user_name, row.community.name
     return [f'/post/{row.post.id}', f'/post/{row.post.id}/replies', f'/post/{row.post.id}/context',
             f'/post/{row.post.id}/likes', row.post.slug, f'/comment/{row.reply.id}', f'/comment/{row.reply.id}/likes',
@@ -475,32 +465,30 @@ def test_an_activity_is_looked_up_on_the_domain_asked(app, sites):
         assert response.status_code == 200 and json.loads(response.data)['id'] == f'{base}/activities/like/{token}'
     db.session.query(ActivityPubLog).filter(ActivityPubLog.activity_id.startswith(SHOP_BASE)).delete()
     db.session.commit()
-    assert fetch(app, f'/activities/like/{token}', SHOP).status_code == 404   # The primary domain's is not the shop's
+    assert fetch(app, f'/activities/like/{token}', SHOP).status_code == 404  # the primary domain's is not the shop's
 
 
 def test_a_browser_request_is_answered_as_before(app, sites, owned):
-    """HTML is unaffected: the shop's storefront answers a primary-domain post's page as C2 left it (a login first), not 404."""
+    """The 404 is for ActivityPub fetches only: a browser asking the shop for a primary-domain post gets the login
+    redirect of a private instance.
+    """
     post_id = owned['first'].post.id
     db.session.get(Site, 1).private_instance = True
     for row in SiteDomain.query:
-        row.private_instance = True   # each domain's own
+        row.private_instance = True
     db.session.commit()
     clear_domain_cache()
     response = fetch(app, f'/post/{post_id}', SHOP, headers={})
     assert (response.status_code, response.headers['Location']) == (302, f'/auth/login?next=/post/{post_id}')
-    assert fetch(app, f'/post/{post_id}', FIRST, headers={}).status_code == 302   # as for anyone logged out
+    assert fetch(app, f'/post/{post_id}', FIRST, headers={}).status_code == 302
 
 
 def test_owned_elsewhere_reads_the_requests_domain(app, sites, owned):
     with request_on(app, sites.shop):
         assert owned_elsewhere(owned['first'].post) and not owned_elsewhere(owned['shop'].post)
         assert not owned_elsewhere(make_post(two_domains_away(sites), sites.rem, ap_id='https://peer.example/p/9'))
-    assert owned_elsewhere(owned['shop'].reply) and not owned_elsewhere(owned['first'].reply)   # no request: default
+    assert owned_elsewhere(owned['shop'].reply) and not owned_elsewhere(owned['first'].reply)  # no request
 
-
-# --------------------------------------------------------------------------
-# what a remote account has no domain of ours to name
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('module', [admin_util, user_utils])
 def test_no_undo_follow_is_sent_for_a_remote_account(app, sites, monkeypatch, module):
@@ -520,12 +508,8 @@ def test_a_shop_moderators_site_ban_targets_the_shop(app, sites, monkeypatch):
     assert_shops(block, 'block', key_id)
 
 
-# --------------------------------------------------------------------------
-# Fix round 1
-# --------------------------------------------------------------------------
-
 def test_a_shop_owners_feed_delete_is_the_shops(app, sites, monkeypatch):
-    """I1: the Delete is the owner's activity, so its id is on the owner's domain, as its actor and key are."""
+    """The Delete is the owner's activity, so its id is on the owner's domain, as its actor and key are."""
     sent = captured(monkeypatch, shared_feed)
     shared_feed.announce_feed_delete_to_subscribers(sites.sam.id, f'{FIRST_BASE}/f/samsfeed',
                                                     ['https://peer.example/inbox'])
@@ -544,24 +528,26 @@ def test_a_first_owners_feed_delete_keeps_its_shape(app, sites, monkeypatch):
 
 
 def page_alternates(response) -> list[str]:
+    """The page's Link headers that point to an ActivityPub document."""
     return [link for link in response.headers.getlist('Link') if 'application/activity+json' in link]
 
 
 @pytest.mark.parametrize('owner', ['first', 'shop'])
 def test_a_posts_page_advertises_its_activitypub_id_on_its_owners_domain(app, sites, owner):
-    """I2: the HTML page's ActivityPub alternate is the URL that answers the fetch, on the post's domain."""
+    """The page's ActivityPub alternate must be a URL that answers the fetch, so it is on the post's own domain."""
     author, community, host, base = (sites.hal, sites.pit, FIRST, FIRST_BASE) if owner == 'first' else \
         (sites.sam, sites.wares, SHOP, SHOP_BASE)
     post = a_post(community, author)
-    db.session.get(Site, 1).private_instance = False   # a logged-out visitor sees the page
+    db.session.get(Site, 1).private_instance = False
     db.session.commit()
     response = app.test_client().get(f'/post/{post.id}', base_url=f'https://{host}')
     assert response.status_code == 200
     assert page_alternates(response) == [f'<{base}/post/{post.id}>; rel="alternate"; type="application/activity+json"']
-    assert fetch(app, f'/post/{post.id}', host).status_code == 200   # the advertised URL answers there
+    assert fetch(app, f'/post/{post.id}', host).status_code == 200
 
 
 def remote_authors_post(sites, community):
+    """A remote user's post in one of our communities, after a moderator marked it NSFW."""
     post = make_post(community, sites.rem, ap_id='https://peer.example/post/77', title='theirs')
     post.nsfw = True   # a moderator's NSFW edit
     db.session.commit()
@@ -570,9 +556,9 @@ def remote_authors_post(sites, community):
 
 @pytest.mark.parametrize('where', ['first', 'shop'])
 def test_a_moderators_edit_of_a_remote_authors_post_is_announced_by_the_community(app, sites, monkeypatch, where):
-    """I3: the community Announces the Update of a remote author's post, signed by the community, as at BASE; only
-    what would go out as the author (whose key its own server holds) is skipped. The ids are the community's
-    domain's: the primary domain's as before, the shop's for a shop community."""
+    """The community Announces the Update, signed by its own key and named on its domain. What would go out as the
+    author is skipped: only the author's server holds that key.
+    """
     community, base = (sites.pit, FIRST_BASE) if where == 'first' else (sites.wares, SHOP_BASE)
     post = remote_authors_post(sites, community)
     mastodon = make_instance('toot.example', software='mastodon')
@@ -639,8 +625,9 @@ def test_a_moderators_edit_of_a_remote_authors_video_is_announced_by_the_communi
 
 
 def test_object_base_never_raises_and_agrees_with_the_models(app, sites):
-    """One decision for a post's or comment's domain (Task 3 review M1): federation_urls.object_base is the models'
-    federation_base, so the two cannot drift; a row with no author yet is named on its community's domain."""
+    """federation_urls.object_base must give what the models' federation_base gives, so the two cannot drift. A row
+    with no author yet is named on its community's domain.
+    """
     orphan = Post(community=sites.wares, title='no author yet')
     assert object_base(orphan) == SHOP_BASE
     post = a_post(sites.pit, sites.sam)

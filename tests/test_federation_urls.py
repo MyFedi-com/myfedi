@@ -1,5 +1,6 @@
-"""Each federating domain is its own ActivityPub server: its own instance actor key and the URLs that name what it
-federates (plan C3 task 1). The primary domain keeps today's strings exactly and Site row 1's key."""
+"""Each federating domain is its own ActivityPub server, with its own instance actor key and its own URLs for what it
+federates. The primary domain is named by SERVER_URL and signs with the key of Site row 1.
+"""
 import importlib.util
 import re
 from pathlib import Path
@@ -27,6 +28,7 @@ MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' /
 
 
 def load_migration():
+    """The migration that added the domains' keys, as a module."""
     spec = importlib.util.spec_from_file_location('site_domain_keys_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -34,7 +36,8 @@ def load_migration():
 
 
 @pytest.fixture
-def shop(app, two_domains):  # -- two_domains is the imported fixture
+def shop(app, two_domains):
+    """A second federating domain beside the primary one."""
     db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))
     db.session.commit()
     clear_domain_cache()
@@ -44,6 +47,7 @@ def shop(app, two_domains):  # -- two_domains is the imported fixture
 
 @pytest.fixture
 def keyed_site(app, db_session):
+    """Site row 1 with a key pair."""
     site = Site(name='Test Site', blocked_phrases='')
     site.private_key, site.public_key = a_keypair()
     db.session.add(site)
@@ -52,6 +56,7 @@ def keyed_site(app, db_session):
 
 
 def _signs_with(private_pem: str, public_pem: str) -> bool:
+    """Whether the two keys are a pair."""
     private = serialization.load_pem_private_key(private_pem.encode(), password=None)
     public = serialization.load_pem_public_key(public_pem.encode())
     signature = private.sign(b'probe', padding.PKCS1v15(), hashes.SHA256())
@@ -62,9 +67,7 @@ def _signs_with(private_pem: str, public_pem: str) -> bool:
     return True
 
 
-# --- the primary domain: today's strings ---
-
-def test_the_primary_domains_helpers_are_todays_literals(app, keyed_site, two_domains):  # -- two_domains is the imported fixture
+def test_the_primary_domains_helpers_are_todays_literals(app, keyed_site, two_domains):
     server_url = app.config['SERVER_URL']
     default = primary_domain()
     assert instance_actor_url(default) == f'{server_url}/actor'
@@ -82,9 +85,7 @@ def test_a_synthesised_primary_signs_with_site_one(app, keyed_site):
                                                         f"{app.config['SERVER_URL']}/actor#main-key")
 
 
-# --- whose domain a row is federated from ---
-
-def test_a_shop_rows_owner_is_the_shop(app, shop, two_domains):  # -- two_domains is the imported fixture
+def test_a_shop_rows_owner_is_the_shop(app, shop, two_domains):
     first = two_domains.domains[0]
     bob, first_bob = two_domains.local_user('bob', shop), two_domains.local_user('firstbob', first)
     art = two_domains.local_community('art', shop)
@@ -101,7 +102,7 @@ def test_a_shop_rows_owner_is_the_shop(app, shop, two_domains):  # -- two_domain
     assert owner_domain(make_post_vote(first_bob, post, 1.0)) == first
 
 
-def test_a_remote_authors_rows_have_no_owner_here(app, shop, two_domains):  # -- two_domains is the imported fixture
+def test_a_remote_authors_rows_have_no_owner_here(app, shop, two_domains):
     peer = make_instance('peer.example')
     remote = make_user(peer, 'remote')
     art = two_domains.local_community('art', shop)
@@ -114,7 +115,7 @@ def test_a_remote_authors_rows_have_no_owner_here(app, shop, two_domains):  # --
             activity_id('like', row)
 
 
-def test_a_feed_is_the_primary_domains(app, shop, two_domains):  # -- two_domains is the imported fixture
+def test_a_feed_is_the_primary_domains(app, shop, two_domains):
     local_feed = make_feed(two_domains.instance, 'myfeed', local=True)
     assert owner_domain(local_feed) == primary_domain()
     assert owner_domain(make_feed(make_instance('peer.example'), 'theirs')) is None
@@ -125,15 +126,13 @@ def test_an_unknown_owner_is_an_error(app, shop):
         owner_domain(object())
 
 
-def test_the_owner_not_the_request_decides(app, shop, two_domains):  # -- two_domains is the imported fixture
+def test_the_owner_not_the_request_decides(app, shop, two_domains):
     bob = two_domains.local_user('bob', shop)
     assert owner_domain(bob) == shop                   # no request at all: a Celery task
     with onion_request(app):
         assert owner_domain(bob) == shop               # a request on another storefront
         assert activity_id('follow', bob, 'tok') == f'https://{SHOP}/activities/follow/tok'
 
-
-# --- which hosted domain a URL names ---
 
 @pytest.mark.parametrize('url, expected', [
     (f'https://{SHOP}/u/bob', SHOP),
@@ -177,8 +176,6 @@ def test_only_a_federating_domain_is_a_federating_domain_of_a_url(app, shop):
     assert federating_domain_of_url('https://peer.example/u/bob') is None
 
 
-# --- the keys ---
-
 def test_a_new_sister_domain_gets_its_own_key_pair_and_the_default_none(app, shop):
     rows = {row.domain: row for row in db.session.query(SiteDomain)}
     for domain in (SHOP, ONION):
@@ -218,8 +215,9 @@ def test_a_domain_with_no_key_does_not_sign(app, db_session, shop):
 
 
 def test_the_hook_makes_keys_with_the_real_generator(app, db_session, pooled_domain_keys, monkeypatch):
-    """The suite hands the hook pooled keys (conftest's pooled_domain_keys): the name it replaced is the real class,
-    and with that class back the hook makes a fresh pair of its own."""
+    """The suite hands the hook ready-made keys (conftest's pooled_domain_keys). With the real class back, the hook
+    makes a fresh pair of its own.
+    """
     assert pooled_domain_keys is RsaKeys
     monkeypatch.setattr('app.models.RsaKeys', RsaKeys)
     db.session.add(SiteDomain(domain=SHOP))
@@ -239,8 +237,6 @@ def test_the_key_is_read_on_demand_not_cached(app, keyed_site, shop):
     assert instance_actor_signing(shop)[0] == private_key
 
 
-# --- the migration ---
-
 def test_the_revision_chain():
     migration = load_migration()
     assert (migration.revision, migration.down_revision) == ('d3a7e5c1f9b2', 'c8f4d2a6b9e1')
@@ -255,6 +251,7 @@ def test_the_key_columns_are_nullable_text(app, db_session):
 
 
 def _keys(connection):
+    """Each domain's private and public key."""
     return {domain: (private_key, public_key) for domain, private_key, public_key in connection.execute(
         text('SELECT domain, private_key, public_key FROM site_domain'))}
 

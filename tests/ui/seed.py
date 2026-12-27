@@ -1,6 +1,6 @@
-"""The world the browser checks see (plan P0 task 9): run once inside test-runner, after `flask db upgrade`, before
-the app serves them. The people and posts are the mockups' invented ones; every domain is under example.*. Dates and
-ages are the same on every run, so screenshots do not change from run to run.
+"""The world the browser checks see: run once inside test-runner, after `flask db upgrade`, before the app serves them.
+The people and posts are invented; every remote domain is under .example. Dates and ages are the same on every run,
+so screenshots do not change from run to run.
 
     python -m tests.ui.seed
 """
@@ -56,7 +56,6 @@ def seed() -> None:
     answer.parent_id, answer.depth, answer.body_html = reply.id, 1, '<p>About 1.5 mm. Any more and oak splits too.</p>'
     answer.posted_at = answer.created_at = utcnow() - AGE
     post.reply_count = 2
-    # The signed-in checks (plan P1 task 14) sign in as Ana through the login form, with a password used nowhere else.
     ana.set_password(UI_PASSWORD)
     founder.set_password(UI_PASSWORD)   # user 1, who may see every admin page
     ana.unread_notifications = 1
@@ -70,8 +69,8 @@ def seed() -> None:
     ])
     # The microblogs community, which the app would otherwise make on the first request after this, a moment later
     microblogs = find_microblogging_community()
-    # Microblog mode (plan P2): Ana follows Ben; Ben's notes, one a self-thread, Ana's reply to one; Ben boosts Ana's
-    # discussion. Ana saw the top of her timeline after all of it, so the caught-up divider is first on every visit.
+    # Microblog mode: Ana saw the top of her timeline after all of these, so the caught-up divider is first on every
+    # visit.
     db.session.add(UserFollower(local_user_id=ana.id, remote_user_id=ben.id, is_accepted=True, is_inward=False))
     notes = []
     for author, words in ((ben, 'Is there a reading list for people starting out with hand tools? Books, not videos.'),
@@ -94,8 +93,7 @@ def seed() -> None:
     notes[0].reply_count = notes[1].reply_count = 1
     db.session.add(PostBoost(user_id=ben.id, post_id=post.id, created_at=utcnow() - AGE))
     ana.timeline_seen_at = utcnow() - SEEN
-    # Tube mode (plan P3): Ana's video channel with a ready upload (chapters and English captions), and a podcast show
-    # with an episode. Local addresses only: the checks reach nothing outside the test network.
+    # Tube mode. Local addresses only: the checks reach nothing outside the test network.
     channel = make_community('carpentry', host='test.piefed.local', kind=COMMUNITY_KIND_VIDEO_CHANNEL)
     channel.ap_id, channel.title = None, 'Carpentry'
     channel.description = 'Slow, careful videos of hand-tool work.'
@@ -120,8 +118,6 @@ def seed() -> None:
                           'media': {'duration_s': 2470}}
     episode.posted_at = episode.created_at = utcnow() - AGE
     db.session.flush()
-    # Profile customization (plan P4): Ana pins her table post, shows two fields (one verified), and features a
-    # heading, her community and her shop; her picture is a rounded square
     db.session.add(ProfilePin(user_id=ana.id, post_id=post.id, position=0))
     db.session.add_all([UserExtraField(user_id=ana.id, label='Website', text='https://anaruiz.example', position=0,
                                        verified_at=FIXED, checked_at=FIXED),
@@ -136,8 +132,6 @@ def seed() -> None:
     db.session.add(MediaCaption(post_id=video.id, language='en', label='English', user_id=ana.id,
                                 vtt='WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nToday: dovetails, by hand.\n\n'
                                     '00:02:14.000 --> 00:02:18.000\nA pencil line shows up on end grain.\n'))
-    # Community theming (plan P5): Ana's channel has a published theme in two versions (a moss accent, Fraunces
-    # headings), a draft, a compact header and a reordered sidebar
     from app.tokens import sets as token_sets
     import json as _json
     from app.tokens import DEFAULT_PATH
@@ -158,7 +152,6 @@ def seed() -> None:
     channel.appearance = {'header': 'compact', 'banner_alt': '', 'banner_decorative': True,
                           'banner_focus': [50, 30], 'sidebar': 'related_communities,about_community'}
     channel.default_sort = 'new'
-    # The customizer check (plan P8): a customizer origin, and an OAuth token for Ana with a known value
     from app.oauth_server import tokens as oauth_tokens
     from app.utils import set_setting
     set_setting('customizer_url', 'https://customizer.example')
@@ -166,8 +159,7 @@ def seed() -> None:
                                                     None)
     # Used already, so that the apps page shows "Last used" whether or not customizer.spec.mjs ran before its screenshot
     oauth_tokens.store_token(customizer, ana, 'tokens', CUSTOMIZER_TOKEN, None).last_used_at = utcnow()
-    # A merged page (plan P7): a local "turning" and a remote one of the same name, so /c/turning shows both and
-    # "New post" asks which
+    # A local "turning" and a remote one of the same name, so /c/turning shows both and "New post" asks which
     turning = make_community('turning', host='test.piefed.local')
     turning.ap_id, turning.title = None, 'Turning'
     turning.description = 'Bowls, spindles and the lathe.'
@@ -180,7 +172,6 @@ def seed() -> None:
     db.session.flush()
     bowl = make_post(turning, ana, None, title='A first bowl from green ash')
     bowl.posted_at = bowl.created_at = utcnow() - AGE
-    # Every community's ages: shown as "3 days ago", the same on every run
     for each in Community.query.all():
         each.last_active = each.created_at = utcnow() - AGE
     config = default_config()

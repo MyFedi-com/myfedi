@@ -1,8 +1,7 @@
-"""No log line or error email connects anyone to onion activity, and the app writes no log file (project 5, task 4;
-spec goals 4, 9 and 10, and section 5, "Error emails for an onion request").
+"""No log line or error email connects anyone to onion activity, and the app writes no log file.
 
-Clearnet output stays exactly as it was: the three fail2ban lines are byte-identical, and a clearnet error mail still
-carries its message and its source lines.
+Clearnet output keeps its details: the fail2ban lines are pinned exactly, because fail2ban matches them, and a
+clearnet error mail carries its message and its source lines.
 """
 import logging
 import os
@@ -31,6 +30,9 @@ ERROR_PATH = '/some/path?token=hunter2'
 
 @pytest.fixture
 def restores_the_shared_logger():
+    """For a test that calls create_app, which adds handlers to the process-wide `app` logger: removes and closes them
+    after.
+    """
     logger = logging.getLogger('app')
     before = list(logger.handlers)
     yield
@@ -42,7 +44,9 @@ def restores_the_shared_logger():
 
 @pytest.fixture
 def mail_handler(app):
-    """An SMTPHandler wired as create_app wires it, with emit replaced by a capture of the formatted text."""
+    """The mails sent for `app`'s errors, as text: an SMTPHandler with create_app's filter, its emit replaced by a
+    capture.
+    """
     sent = []
     handler = SMTPHandler(mailhost=('localhost', 25), fromaddr='a@example.com', toaddrs=['b@example.com'],
                           subject='PieFed error')
@@ -55,6 +59,7 @@ def mail_handler(app):
 
 
 def raise_in(app, context, message=f'no such user {SECRET}'):
+    """Log an exception naming a user from within `context`, as Flask does for a failed request."""
     with context:
         try:
             raise ValueError(message)
@@ -200,7 +205,7 @@ def test_the_factory_wires_the_sentry_filter_in(restores_the_shared_logger):
 
 
 class FakeSMTP:
-    """smtplib.SMTP with no network: the handler's own emit runs, builds its message, and hands it here."""
+    """smtplib.SMTP with no network: the handler's own emit builds its message and hands it here."""
     sent = []
 
     def __init__(self, *args, **kwargs):
@@ -221,8 +226,9 @@ class FakeSMTP:
 
 @pytest.fixture
 def factory_mail(restores_the_shared_logger, onion_guard_limits_onion, monkeypatch):
-    """An app built by the real create_app with ERRORS_TO and the onion proxy configured, a route that fails with
-    a message naming a user and an URL, and the mail the factory's own error mailer would have sent."""
+    """An app built by the real create_app with ERRORS_TO and the onion proxy set, with a route that fails with a
+    message naming a user and a URL; and a callable giving the bodies of the mails its own error mailer sent.
+    """
     FakeSMTP.sent = []
     monkeypatch.setattr('smtplib.SMTP', FakeSMTP)
     monkeypatch.setattr('smtplib.SMTP_SSL', FakeSMTP)   # MAIL_USE_TLS unset is implicit TLS
@@ -231,7 +237,7 @@ def factory_mail(restores_the_shared_logger, onion_guard_limits_onion, monkeypat
         'MAIL_FROM': 'piefed@example.org', 'ONION_PROXY_IP': '10.89.0.2', 'PROPAGATE_EXCEPTIONS': False})
     factory_app = create_app(config)
     [handler] = [h for h in factory_app.logger.handlers if isinstance(h, SMTPHandler)]
-    assert handler.emit.__func__ is ErrorMailHandler.emit      # the real emit, not a stand-in
+    assert handler.emit.__func__ is ErrorMailHandler.emit
 
     @factory_app.route('/boom')
     def boom():

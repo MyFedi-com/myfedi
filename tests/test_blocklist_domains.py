@@ -1,10 +1,10 @@
-"""v1.9.3's blocklists on a multi-domain site (plan C3's rule, merged).
+"""Blocklists on a site that serves several domains. A blocklist is named on the primary domain whoever owns it, and so
+is everything the Blocklist actor sends. What an account sends about a blocklist (its Follow, its Undo, its owner's
+Delete) is named on the account's own domain.
 
-A blocklist is named on the primary domain alone, whoever owns it: its actor, its collections and the activities the
-Blocklist actor sends (Announce, Accept) are the primary domain's, as the `/b/` routes serve them there alone. What an
-account sends about a blocklist (its Follow, its Undo, its owner's Delete) is named on that account's own domain, as
-every other activity of it is (`federation_urls.activity_id`). Accounts that hold a grant (Admin, Staff, any role with a
-permission, and user 1) are never blocked through a blocklist, as `block_another_user` refuses them by hand (RBAC)."""
+Two groups of tests cover rules that came with blocklists: accounts that hold a grant are never blocked through one, and
+an admin's report names their home domain.
+"""
 import re
 from types import SimpleNamespace
 
@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def acting(monkeypatch):
-    """Who the API's token names, as authorise_api_user answers it."""
+    """Set `user` to choose whom the API token names. Reading a remote list is stubbed."""
     who = SimpleNamespace(user=None)
     monkeypatch.setattr(shared_blocklist, 'authorise_api_user',
                         lambda auth, return_type=None: who.user if return_type == 'model' else who.user.id)
@@ -35,6 +35,7 @@ def acting(monkeypatch):
 
 
 def a_remote_blocklist(sites) -> Blocklist:
+    """A blocklist on the peer instance."""
     blocklist = Blocklist(user_id=sites.rem.id, title='Theirs', machine_name='theirs', ap_id='theirs@peer.example',
                           ap_profile_id='https://peer.example/b/theirs', ap_public_url='https://peer.example/b/theirs',
                           ap_inbox_url='https://peer.example/b/theirs/inbox', ap_domain='peer.example',
@@ -63,9 +64,9 @@ def test_a_blocklists_own_urls_name_the_primary_domain_when_none_is_stored(app, 
     with request_on(app, sites.shop):
         assert blocklist.profile_id() == blocklist.public_url() == f'{FIRST_BASE}/b/samlist'
         assert blocklist.lemmy_link() == f'%samlist@{FIRST}'
-        assert blocklist.creator() == 'sam'   # its owner as a link names him: bare on his own domain
+        assert blocklist.creator() == 'sam'  # its owner's bare name, on their own domain
     with request_on(app, sites.first):
-        assert blocklist.creator() == f'sam@{SHOP}'   # and by his handle on another
+        assert blocklist.creator() == f'sam@{SHOP}'
     hal_list = Blocklist(user_id=sites.hal.id, title='Hal', machine_name='hallist')
     db.session.add(hal_list)
     db.session.commit()
@@ -113,35 +114,37 @@ def test_its_owners_delete_is_named_on_his_domain_and_its_announces_on_the_defau
 
 
 def test_a_privileged_account_on_a_blocklist_is_never_blocked_through_it(app, sites, acting):
-    """D558's rule, for blocklists: the statements read the user_role table, which RBAC dropped, so subscribing to a
-    list or adding to one raised instead of leaving the privileged account out."""
+    """As with a block made by hand, an account with a grant is left out, both when somebody subscribes to the list and
+    when it is added to a list they subscribe to.
+    """
     target = make_user(sites.peer, 'boss')
     grant_role(target, admin_role())
     plain = make_user(sites.peer, 'plain')
     acting.user = sites.hal
-    blocklist = Blocklist(user_id=sites.rem.id, title='Rems', machine_name='remslist')   # subscribed to, not owned
+    blocklist = Blocklist(user_id=sites.rem.id, title='Rems', machine_name='remslist')  # subscribed to, not owned
     db.session.add(blocklist)
     db.session.commit()
     for user in (target, plain):
         db.session.add(BlocklistItem(blocklist_id=blocklist.id, user_id=user.id))
     db.session.commit()
 
-    shared_blocklist.join_blocklist(blocklist, SRC_API, 'token')   # apply_blocklist_to_user
+    shared_blocklist.join_blocklist(blocklist, SRC_API, 'token')
     assert {block.blocked_id for block in UserBlock.query.filter_by(blocker_id=sites.hal.id)} == {plain.id}
 
     later = make_user(sites.peer, 'later')
     grant_role(later, admin_role())
-    shared_blocklist.add_to_blocklist(blocklist, later.id, federate=False)   # _apply_item_to_subscribers
+    shared_blocklist.add_to_blocklist(blocklist, later.id, federate=False)
     newcomer = make_user(sites.peer, 'newcomer')
     shared_blocklist.add_to_blocklist(blocklist, newcomer.id, federate=False)
     assert {block.blocked_id for block in UserBlock.query.filter_by(blocker_id=sites.hal.id)} == {plain.id, newcomer.id}
 
 
 def test_the_grant_test_in_sql_agrees_with_holds_any_grant(app, sites):
+    """The rule exists twice, in SQL and in Python, and the two must agree."""
     admin = make_user(sites.peer, 'boss')
     grant_role(admin, admin_role())
     plain = make_user(sites.peer, 'plain')
-    for user_id in (1, admin.id, plain.id):   # user 1 whether or not it holds a grant
+    for user_id in (1, admin.id, plain.id):  # user 1 counts whether or not it holds a grant
         in_sql = db.session.execute(db.text(f'SELECT {holds_any_grant_sql("CAST(:id AS integer)")}'),
                                     {'id': user_id}).scalar()
         assert in_sql is holds_any_grant(user_id) is (user_id != plain.id)
@@ -149,7 +152,7 @@ def test_the_grant_test_in_sql_agrees_with_holds_any_grant(app, sites):
 
 
 def test_a_communitys_following_instances_leave_out_every_hosted_domain(app, sites):
-    make_community_member(sites.sam, sites.pit)   # a shop account in a primary-domain community
+    make_community_member(sites.sam, sites.pit)
     make_community_member(sites.hal, sites.pit)
     assert _community_following_instance_ids(sites.pit.id, False) == [sites.peer.id]
 

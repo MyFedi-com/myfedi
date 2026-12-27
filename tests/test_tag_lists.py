@@ -1,33 +1,8 @@
-"""app/tag/routes.py -- the two tag lists, the ban pair, and the post list.
+"""The lists of tags and of banned tags, banning and unbanning a tag, and a tag's post list (`tags`,
+`tags_blocked_list`, `tag_ban`, `tag_unban` and `tag_posts` in app/tag/routes.py).
 
-MEASUREMENT BASIS. The module stood at 47.688% on the full-suite --cov=app run
-at 1bf93f295, carrying 119 missing statements. This round takes 77 of them --
-`tags`, `tags_blocked_list`, `tag_ban`, `tag_unban` and `tag_posts`; sub-project
-68 takes `tag_cloud` and closes the package.
-
-Five defects are pinned here and repaired together:
-
-  P1  tag_ban and tag_unban have no `else`, so a tag that is not found falls off
-      the end of the view and returns None -- a TypeError and a 500.
-  P2  tags_blocked_list's pagination links were copied from tags() and point at
-      tag.tags, so page 2 of the banned list is page 2 of the unbanned one.
-  P3  tag_posts filtered neither Community.private nor Post.private, so an
-      anonymous request was served posts from invite-only communities.
-  P4  community_id reached int(), and topic_id and feed_id reached .get()
-      followed by an attribute access -- three crafted parameters, three 500s.
-      HALF REPAIRED, and corrected by D1395. community_id got its `type=int`;
-      topic_id and feed_id got only an `or abort(404)`, which answers the id
-      naming no row -- a different failure with the same symptom. The id that is
-      not an id never reached the `or`, so `?topic_id=abc` stayed an
-      InvalidTextRepresentation out of the driver until D1395 measured it.
-      tests/test_crafted_id_parameters.py holds that measurement and the rows.
-  P5  banning a tag flashed "and all content deleted" while purge_content() is
-      commented out and every post survives.
-
-Fact 292 applies: render_template is patched for anything that renders. Fact 293
-applies to the ban pair, which is POST-only and needs a real CSRF token. Fact
-322 applies throughout: one request per test, because flask_login answers a
-second one as the first one's user.
+Where a list is checked, template rendering is patched and the assertions are on its arguments. A test sends requests as
+one user only: the `app` fixture's context outlives a request, and Flask-Login keeps answering as the first one's user.
 """
 import pytest
 from unittest.mock import patch
@@ -50,6 +25,7 @@ def login(client, user):
 
 
 def csrf(app, client):
+    """A CSRF token for `client`, whose session gets the matching secret. Banning is POST only and checks it."""
     with app.test_request_context():
         token = generate_csrf()
         raw = session['csrf_token']
@@ -59,6 +35,9 @@ def csrf(app, client):
 
 
 def _seed():
+    """An open instance with two ordinary users, alice and bob. Id 1 goes to another user, because id 1 is always an
+    admin.
+    """
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
     assert burn.id == 1
@@ -71,9 +50,8 @@ def _seed():
 
 
 def _moderator(user):
-    """A user `permission_required('manage users')` lets through, and that
-    `trustworthy()` does not refuse: reputation below 100 on a recently created
-    account is what tags_blocked_list turns into a 404.
+    """Give `user` 'manage blocklists', and the reputation that `trustworthy()` asks of a new account before it shows
+    the banned list.
     """
     grant_permission(user, 'manage blocklists')
     user.reputation = 100
@@ -89,6 +67,7 @@ def _tag(name='solarstorm', banned=False):
 
 
 def _tagged(tag, community, author, title, **kwargs):
+    """A post carrying `tag`. Keyword arguments set columns on the post."""
     post = make_post(community, author,
                      ap_id=f'https://test.piefed.local/post/{title.replace(" ", "")}',
                      title=title)
@@ -107,21 +86,9 @@ def _posted(render):
     return [post.title for post in render.call_args.kwargs['posts']]
 
 
-# --------------------------------------------------------------------------
-# P1: a ban or unban naming no tag
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize('action', ['ban', 'unban'])
 def test_banning_a_tag_that_does_not_exist_is_refused_not_a_crash(app, db_session, action):
-    """Before the repair, both halves of the pair fell off the end of the view:
-
-        PROBE k2 exception: TypeError The view function for 'tag.tag_ban' did
-        not return a valid response.
-
-    A tag another moderator banned a moment earlier is the ordinary way to
-    reach it.
-    """
     instance, alice, bob = _seed()
     _moderator(alice)
     client = app.test_client()
@@ -139,9 +106,7 @@ def test_banning_a_tag_that_does_not_exist_is_refused_not_a_crash(app, db_sessio
 ])
 def test_the_ban_pair_still_acts_on_a_tag_that_does_exist(app, db_session, action,
                                                           banned_before, banned_after):
-    """The inversion of the row above: a repair that aborted unconditionally
-    would pass it.
-    """
+    """The positive control: refusing every request would pass the test above."""
     instance, alice, bob = _seed()
     _moderator(alice)
     tag = _tag(banned=banned_before)
@@ -155,19 +120,9 @@ def test_the_ban_pair_still_acts_on_a_tag_that_does_exist(app, db_session, actio
     assert db.session.get(Tag, tag.id).banned is banned_after
 
 
-# --------------------------------------------------------------------------
-# P2: paging the banned list
-# --------------------------------------------------------------------------
-
 
 def test_paging_the_banned_list_stays_on_the_banned_list(app, db_session):
-    """Before the repair:
-
-        PROBE k3 next_url: /tags?page=2
-
-    which is page 2 of a different list with different contents. An admin
-    auditing bans past the hundredth read the unbanned tags and could not tell.
-    """
+    """A link to /tags would show page 2 of the tags that are not banned, with nothing to say so."""
     instance, alice, bob = _seed()
     _moderator(alice)
     for index in range(101):
@@ -183,9 +138,7 @@ def test_paging_the_banned_list_stays_on_the_banned_list(app, db_session):
 
 
 def test_the_second_page_of_the_banned_list_holds_banned_tags(app, db_session):
-    """The inversion: following the link has to reach banned tags, not merely a
-    URL that starts with the right prefix.
-    """
+    """Follows the link, rather than trusting its prefix."""
     instance, alice, bob = _seed()
     _moderator(alice)
     for index in range(101):
@@ -216,20 +169,9 @@ def test_the_previous_link_of_the_banned_list_stays_on_it_too(app, db_session):
     assert render.call_args.kwargs['prev_url'].startswith('/tags/banned?')
 
 
-# --------------------------------------------------------------------------
-# P3: the post list and private communities
-# --------------------------------------------------------------------------
-
 
 def test_an_anonymous_reader_is_not_served_a_private_communitys_posts(app, db_session):
-    """Community.private is invite-only and is real access control
-    (tests/README.md, "Three different tables have a `private` column").
-    show_tag filters it; tag_posts, the same tag's posts for the same readers,
-    did not:
-
-        PROBE k4 status: 200
-        PROBE k4 posts: ['post 0']
-    """
+    """`Community.private` means invite-only, so this is access control and not a listing preference."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -275,11 +217,6 @@ def test_a_private_communitys_posts_reach_its_members_only(app, db_session, a_me
 
 
 def test_an_ingested_microblog_is_not_in_the_tags_post_list(app, db_session):
-    """The other half of P3. show_tag filters Post.private; this route did not:
-
-        PROBE k5 microblog posts: 1
-        PROBE k5 show_tag posts: 0
-    """
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -295,16 +232,8 @@ def test_an_ingested_microblog_is_not_in_the_tags_post_list(app, db_session):
     assert _posted(fl.render_template) == ['an article']
 
 
-# --------------------------------------------------------------------------
-# P4: three crafted query parameters
-# --------------------------------------------------------------------------
-
 
 def test_a_community_id_that_is_not_a_number_narrows_nothing(app, db_session):
-    """PROBE n3 exception: ValueError invalid literal for int() with base 10:
-    'abc'. show_tag reads the same idea through `type=int` (:30); this one
-    reached int() bare.
-    """
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -321,10 +250,6 @@ def test_a_community_id_that_is_not_a_number_narrows_nothing(app, db_session):
 
 @pytest.mark.parametrize('parameter', ['topic_id', 'feed_id'])
 def test_a_topic_or_feed_that_does_not_exist_is_a_404(app, db_session, parameter):
-    """PROBE k7 / PROBE n4 exception: AttributeError 'NoneType' object has no
-    attribute 'show_posts_in_children'. show_tag uses get_or_404 for both of
-    these lookups (:67, :81).
-    """
     instance, alice, bob = _seed()
     tag = _tag()
     client = app.test_client()
@@ -334,19 +259,9 @@ def test_a_topic_or_feed_that_does_not_exist_is_a_404(app, db_session, parameter
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# P5: the ban that says it deleted the content
-# --------------------------------------------------------------------------
-
 
 def test_banning_a_tag_does_not_claim_to_have_deleted_anything(app, db_session):
-    """purge_content() is commented out at :224 and the flash was not:
-
-        PROBE n2 tag banned: True
-        PROBE n2 post still there: True
-
-    A moderator who believes the posts are gone does not go and delete them.
-    """
+    """A moderator who believes the posts are gone does not go and delete them."""
     from flask import get_flashed_messages
     instance, alice, bob = _seed()
     _moderator(alice)
@@ -365,10 +280,6 @@ def test_banning_a_tag_does_not_claim_to_have_deleted_anything(app, db_session):
     assert 'deleted' not in messages[0]
     assert 'solarstorm' in messages[0]
 
-
-# --------------------------------------------------------------------------
-# tags: the list of every tag
-# --------------------------------------------------------------------------
 
 
 def test_the_tag_list_leaves_out_banned_tags(app, db_session):
@@ -404,9 +315,6 @@ def test_a_private_instance_refuses_an_anonymous_reader_the_tag_list(app, db_ses
 ])
 def test_the_tag_list_can_be_searched_without_regard_to_case(app, db_session, search,
                                                              expected):
-    """`if search != ''` both ways, and `ilike` rather than `like`: a reader
-    typing STORM is looking for the same tag as one typing storm.
-    """
     instance, alice, bob = _seed()
     _tag('solarstorm')
     _tag('aurora')
@@ -437,11 +345,7 @@ def test_the_tag_list_is_ordered_by_name(app, db_session):
     ('anonymous', False),
 ])
 def test_only_staff_are_offered_the_ban_controls(app, db_session, reader, expected):
-    """ban_visibility_permission is what the template hangs the ban button on.
-    `current_user.is_authenticated and current_user.is_admin_or_staff()` is two
-    operands, and the anonymous row is what makes the first load-bearing --
-    is_admin_or_staff() does not exist on an anonymous user.
-    """
+    """The template shows the ban button by `ban_visibility_permission`, which needs 'manage blocklists'."""
     instance, alice, bob = _seed()
     _tag()
     client = app.test_client()
@@ -496,10 +400,6 @@ def test_paging_the_tag_list(app, db_session):
         assert render.call_args.kwargs['next_url'] is None
 
 
-# --------------------------------------------------------------------------
-# tags_blocked_list: the list of banned tags
-# --------------------------------------------------------------------------
-
 
 def test_the_banned_list_needs_a_login(app, db_session):
     instance, alice, bob = _seed()
@@ -512,10 +412,7 @@ def test_the_banned_list_needs_a_login(app, db_session):
 
 
 def test_a_new_account_with_no_reputation_cannot_see_the_banned_list(app, db_session):
-    """`trustworthy()` is False for an account created recently with reputation
-    below 100 (app/models.py:1286), and the route turns that into a 404 rather
-    than a refusal -- so the page does not admit it exists.
-    """
+    """A 404 rather than a refusal, so the page does not admit that it exists."""
     instance, alice, bob = _seed()
     _tag('hidden', banned=True)
     client = app.test_client()
@@ -574,10 +471,6 @@ def test_the_banned_list_offers_no_links_when_everything_fits(app, db_session):
     assert render.call_args.kwargs['prev_url'] is None
 
 
-# --------------------------------------------------------------------------
-# the ban pair: the gates in front of them
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize('action', ['ban', 'unban'])
 def test_the_ban_pair_needs_a_login(app, db_session, action):
@@ -601,8 +494,7 @@ def test_a_reader_without_the_permission_cannot_ban_a_tag(app, db_session, actio
 
     response = client.post(f'/tag/solarstorm/{action}', data={'csrf_token': token})
 
-    # permission_required redirects to auth.permission_denied rather than
-    # answering 401 (app/utils.py:1961); the tag is what proves the refusal.
+    # permission_required redirects rather than answering 401, so the tag is what proves the refusal
     assert response.status_code == 302
     assert '/permission_denied' in response.headers['Location']
     assert db.session.get(Tag, tag.id).banned is False
@@ -622,9 +514,6 @@ def test_the_tag_in_a_ban_url_is_matched_without_regard_to_case(app, db_session)
 
 
 def test_an_unban_sends_the_moderator_to_the_tag_it_freed(app, db_session):
-    """The two halves of the pair redirect to different places: a ban to the
-    list, an unban to the tag that is readable again.
-    """
     from flask import get_flashed_messages
     instance, alice, bob = _seed()
     _moderator(alice)
@@ -653,10 +542,6 @@ def test_a_ban_sends_the_moderator_back_to_the_list(app, db_session):
 
     assert response.headers['Location'] == '/tags'
 
-
-# --------------------------------------------------------------------------
-# tag_posts: the rest of it
-# --------------------------------------------------------------------------
 
 
 def test_the_post_list_leaves_out_bots_banned_communities_and_deleted_posts(app, db_session):
@@ -732,9 +617,7 @@ def test_a_logged_in_readers_own_blocks_apply_to_the_post_list(app, db_session):
 
 
 def test_a_reader_who_has_blocked_nothing_sees_every_post(app, db_session):
-    """The four `if <ids>:` guards from the other side, so none of them is
-    load-bearing for the wrong reason.
-    """
+    """The control for the test above: the same posts, with no blocks."""
     from tests.factories import make_domain
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
@@ -757,10 +640,7 @@ def test_a_reader_who_has_blocked_nothing_sees_every_post(app, db_session):
 
 
 def test_a_post_with_no_instance_recorded_survives_an_instance_block(app, db_session):
-    """The NULL half of `or_(Post.instance_id.not_in(...), Post.instance_id ==
-    None)`, which D825 found unexercised in show_tag: SQL's NOT IN answers
-    neither way for NULL, and make_post always records an instance.
-    """
+    """SQL's NOT IN is not true for NULL, so the query has to let these posts through itself."""
     from tests.factories import make_instance_block
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
@@ -919,9 +799,7 @@ def test_the_post_list_shows_the_newest_first_and_stops_at_seventy(app, db_sessi
 
 
 def test_the_post_list_is_rendered_from_its_own_template(app, db_session):
-    """flask.render_template, not the theme-aware one -- this is an htmx
-    fragment, so it must not be wrapped in a theme's base template.
-    """
+    """This is an htmx fragment, so it goes through flask.render_template and gets no theme's base template."""
     instance, alice, bob = _seed()
     tag = _tag()
     client = app.test_client()

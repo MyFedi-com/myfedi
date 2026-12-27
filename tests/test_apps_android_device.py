@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-# The unit suite's image has no adbutils or uiautomator2 (they drive a real emulator): stand-ins, for the import alone
+# The unit suite's image has no adbutils or uiautomator2, which drive a real emulator, so the import gets stand-ins.
 for _name in ('adbutils', 'uiautomator2'):
     sys.modules.setdefault(_name, types.ModuleType(_name))
 
@@ -18,11 +18,12 @@ class AdbError(Exception):
 
 
 class FakeUi:
+    """uiautomator2's device: `answers` are what `app_current` gives in turn, an exception among them raised."""
     def __init__(self, answers):
         self.answers, self.started = list(answers), []
 
     def app_start(self, package, wait=False, stop=False):
-        assert not wait   # uiautomator2's own wait reads `ps -A`, whose output adb can cut short
+        assert not wait  # uiautomator2's own wait reads `ps -A`, whose output adb can cut short
         self.started.append((package, stop))
 
     def app_current(self):
@@ -33,11 +34,13 @@ class FakeUi:
 
 
 class FakeAdb:
+    """adbutils' device, whose shell answers nothing."""
     def shell(self, cmd):
         return ''
 
 
 def device(answers) -> Device:
+    """A Device on the fakes, made without connecting."""
     found = object.__new__(Device)
     found.ui, found.adb = FakeUi(answers), FakeAdb()
     return found
@@ -76,6 +79,7 @@ class Shell:
 
 
 def cut_short():
+    """adb's error for a read cut short."""
     return AdbError('shell output invalid', 'ime list -s -a; echo X4EXIT:$?', b'com.example/.Ime\n')
 
 
@@ -93,7 +97,7 @@ def test_a_read_cut_short_every_time_gives_up():
 
 
 def test_a_command_that_changes_something_is_never_run_twice():
-    """Its output was cut short after it ran: typing again would type twice."""
+    """The output was cut short after the command ran, so running it again would type twice."""
     shell = Shell([cut_short()])
     with pytest.raises(AdbError):
         android_device.retrying_reads(shell)(object(), 'input text hello')
@@ -120,5 +124,5 @@ def test_it_is_put_on_adbutils_device_once(monkeypatch):
 
 def test_without_adbutils_there_is_nothing_to_put_it_on(monkeypatch):
     monkeypatch.setattr(android_device, '_AdbDevice', None)
-    assert android_device.install_read_retry() is None   # the unit suite's stand-in module: nothing to do, no error
+    assert android_device.install_read_retry() is None  # the unit suite's stand-in module: nothing to do, no error
     assert android_device._AdbDevice is None

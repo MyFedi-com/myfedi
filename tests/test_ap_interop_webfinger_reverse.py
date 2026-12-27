@@ -1,35 +1,11 @@
-"""ActivityPub interop C1, item 9: the WebFinger reverse check, and JSON host-meta.
+"""The WebFinger reverse check on a looked-up handle, and JSON host-meta.
 
-A handle `name@server` resolves through `server`'s WebFinger to an actor
-document. That document names its own canonical handle,
-`preferredUsername@<host of its id>`.
+A handle resolves through WebFinger to an actor document, which names its own canonical handle:
+`preferredUsername@<host of its id>`. If the two differ, one capped lookup of the canonical handle must resolve to the
+same actor id, and the actor is stored under that handle. Anything else is refused and logged.
 
-- The canonical handle equals the looked-up one (case-insensitively): the
-  actor is stored as before, with no second request.
-- Otherwise ONE capped WebFinger lookup of the canonical handle must resolve
-  to the same actor id. The actor is then stored under the canonical handle,
-  never under the alias.
-- Otherwise the actor is refused and the refusal logged.
-
-Every WebFinger resolver asks the same helper (spec Amendment A): the webfinger
-arm of create_actor_from_remote, search_for_user, search_for_community and
-search_for_feed.
-
-Before this, a handle whose server differed from the id's host was refused
-outright by actor_json_to_model's host gate (D32), and a same-host alias
-(`nick@host` answered by `preferredUsername: alice`) was stored under the
-alias. The reverse lookup uses get_request_capped, not get_request: the
-latter sleeps and retries on a transport error, which D738/D775 forbid on a
-request path.
-
-preferredUsername is chosen by the peer. Before it goes into the reverse
-lookup's URL or a stored handle it must be a plain name, and the canonical
-host must pass the same instance gate (ban list or allowlist) the looked-up
-host passed: an alias must not carry a banned instance's actor in.
-
-`/.well-known/host-meta.json` is the JRD twin of the XML host-meta.
-
-Spec: docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md, item 9.
+The peer chooses preferredUsername, so it must be a plain name, and the canonical host must pass the same ban list or
+allowlist as the looked-up one.
 """
 import httpx
 import pytest
@@ -71,9 +47,6 @@ def serve_actor(http_mock, document):
     return http_mock.get(document['id']).respond(200, json=document)
 
 
-# --- the reverse check -----------------------------------------------------
-
-
 def test_a_handle_that_is_already_canonical_is_stored_without_a_second_lookup(app, db_session, http_mock):
     make_instance('social.example')
     webfinger = serve_webfinger(http_mock, 'social.example', ALICE)
@@ -97,7 +70,6 @@ def test_the_handle_comparison_ignores_case(app, db_session, http_mock):
 
 
 def test_a_cross_host_handle_is_stored_under_the_canonical_one_when_it_resolves_back(app, db_session, http_mock):
-    """alice@alias.example is answered by an actor on social.example. Before C1 the host gate refused it."""
     make_instance('social.example')
     alias = serve_webfinger(http_mock, 'alias.example', ALICE)
     serve_actor(http_mock, actor_document(ALICE, 'alice'))
@@ -147,7 +119,7 @@ def test_a_reverse_lookup_that_fails_refuses_the_actor(app, db_session, http_moc
 
 
 def test_a_document_without_a_preferred_username_skips_the_check(app, db_session, http_mock):
-    """Nothing to compare: actor_json_to_model refuses it as before (D1372), and no reverse lookup is made."""
+    """Nothing to compare: actor_json_to_model refuses the document, and no reverse lookup is made."""
     make_instance('social.example')
     webfinger = serve_webfinger(http_mock, 'social.example', ALICE)
     document = actor_document(ALICE, 'alice')
@@ -164,9 +136,6 @@ def test_a_handle_webfinger_does_not_know_creates_nothing(app, db_session, http_
     assert create_actor_from_remote('alice@social.example') is None
 
 
-# --- hostile values in the peer's document ---------------------------------
-
-
 @pytest.mark.parametrize('name', ['alice/../admin', 'alice@evil.example', 'alice?resource=x', 'alice#x',
                                   'al ice', 'alice\nforged log line', 'alice%40evil.example', 'x' * 256])
 def test_a_preferred_username_that_is_not_a_plain_name_is_refused_without_a_lookup(app, db_session, http_mock,
@@ -174,7 +143,7 @@ def test_a_preferred_username_that_is_not_a_plain_name_is_refused_without_a_look
     """It would go into the reverse lookup's URL and into the stored handle."""
     make_instance('social.example')
     alias = serve_webfinger(http_mock, 'alias.example', ALICE)
-    serve_actor(http_mock, actor_document(ALICE, name))   # no social.example WebFinger route: a call to it fails
+    serve_actor(http_mock, actor_document(ALICE, name))  # no social.example WebFinger route: a call to it fails
 
     with caplog.at_level('WARNING', logger=app.logger.name):
         assert create_actor_from_remote('alice@alias.example') is None
@@ -208,7 +177,7 @@ def test_an_actor_id_without_a_host_is_refused_without_a_lookup(app, db_session,
 
 def test_the_reverse_lookup_goes_to_the_id_host_not_one_the_document_names(app, db_session, http_mock):
     """`url`, `inbox` and the alias server are all ignored: only the id's host may confirm the handle."""
-    reverse = serve_webfinger(http_mock, 'social.example', ALICE)   # no alias.example route: a call to it fails
+    reverse = serve_webfinger(http_mock, 'social.example', ALICE)  # no alias.example route: a call to it fails
     serve_actor(http_mock, actor_document(ALICE, 'alice'))
     document = actor_document(ALICE, 'alice', url='https://alias.example/@alice', inbox='https://alias.example/inbox')
 
@@ -218,11 +187,12 @@ def test_the_reverse_lookup_goes_to_the_id_host_not_one_the_document_names(app, 
 
 
 def test_an_alias_cannot_carry_in_an_actor_of_a_banned_instance(app, db_session, http_mock, caplog):
-    """validate_remote_actor checked alias.example. Its self link points at banned.example, which is gated before
-    the actor is fetched from it: nothing at all is asked of a banned instance (C1 residual R1 item 2)."""
+    """alias.example passes the instance gate, but its self link points at banned.example. That host is gated before
+    the actor is fetched, so nothing is asked of a banned instance.
+    """
     make_banned_instance('banned.example')
     actor_id = 'https://banned.example/users/alice'
-    serve_webfinger(http_mock, 'alias.example', actor_id)   # no banned.example route: any call to it fails
+    serve_webfinger(http_mock, 'alias.example', actor_id)  # no banned.example route: any call to it fails
 
     with caplog.at_level('WARNING', logger=app.logger.name):
         assert create_actor_from_remote('alice@alias.example') is None
@@ -289,7 +259,9 @@ def test_under_an_allowlist_a_listed_canonical_host_is_asked(app, db_session, ht
 
 
 def test_a_looked_up_server_with_a_port_matches_the_id_host(app, db_session, http_mock):
-    """The handle's server is an authority, the id host is a host: compared as hosts, as actor_json_to_model does."""
+    """The handle's server may carry a port and the id's host does not, so they are compared as hosts, as
+    actor_json_to_model does.
+    """
     document = actor_document('https://social.example:8443/users/alice', 'alice')
 
     assert canonical_handle(document, 'alice', 'social.example:8443') == ('alice', 'social.example:8443', document)
@@ -300,9 +272,10 @@ PORTED = 'https://social.example:8443/users/alice'
 
 
 def test_the_reverse_lookup_keeps_the_id_port(app, db_session, http_mock):
-    """The port names the server as much as the host does: the reverse lookup asks the id's own authority, and the
-    handle keeps the port, as a ported server's handle does everywhere else (ap_domain, find_instance_id)."""
-    reverse = serve_webfinger(http_mock, 'social.example:8443', PORTED)   # no port-443 route: a call to it fails
+    """The port names the server as much as the host does. The reverse lookup asks the id's own authority, and the
+    handle keeps the port, as a ported server's handle does everywhere else.
+    """
+    reverse = serve_webfinger(http_mock, 'social.example:8443', PORTED)  # no port-443 route: a call to it fails
     origin = actor_document(PORTED, 'alice')
     serve_actor(http_mock, origin)
 
@@ -325,8 +298,8 @@ def test_a_same_host_alias_keeps_the_id_port(app, db_session, http_mock):
     ('https://user:secret@social.example:8443/users/alice', 'social.example:8443'),
     ('https://user@social.example/users/alice', 'social.example'),
     ('https://[2001:DB8::1]:8443/users/alice', '[2001:db8::1]:8443'),
-    # An IPvFuture literal has no ':' to say it was bracketed; unbracketed it named the reg-name host
-    # v1.social.example instead. Found by the ap_hosts fuzz target.
+    # An IPvFuture literal has no ':' to say it was bracketed. Unbracketed it would name another host,
+    # v1.social.example.
     ('https://[v1.social.example]/users/alice', '[v1.social.example]'),
     ('https://social.example:99999/users/alice', ''),
     ('https://[::1/users/alice', ''),
@@ -336,12 +309,9 @@ def test_authority_of_is_the_host_and_port_without_userinfo(url, authority):
     assert authority_of(url) == authority
 
 
-# --- an actor found through an alias is taken from its own host ------------
-#
-# The reverse check proves the canonical handle names actor_id. It proves nothing about the document the ALIAS
-# served: evil.example can serve `id: https://social.example/users/alice` with its own publicKey, and
-# social.example's WebFinger will truthfully confirm alice. So the actor is refetched from actor_id, and only that
-# document is stored.
+# The reverse check proves that the canonical handle names actor_id. It proves nothing about the document the ALIAS
+# served: evil.example can serve `id: https://social.example/users/alice` with its own publicKey, and social.example's
+# WebFinger will truthfully confirm alice. So the actor is refetched from actor_id, and only that document is stored.
 
 ALIAS_COPY = 'https://alias.example/users/alice'
 ATTACKER_PEM = '-----BEGIN PUBLIC KEY-----\nattacker-key\n-----END PUBLIC KEY-----\n'
@@ -349,9 +319,12 @@ ATTACKER_PEM = '-----BEGIN PUBLIC KEY-----\nattacker-key\n-----END PUBLIC KEY---
 
 def impersonation(http_mock, actor_id=ALICE, name='alice', alias='alias.example', resolve_alias=True,
                   alias_type='Person', **origin_fields):
-    """alias.example's WebFinger points at its own copy of actor_id, carrying the attacker's key and name; the
-    origin serves the real document. Returns (the alias copy, the origin document, the origin route).
-    alias_type is the type the alias copy claims. resolve_alias=False leaves the alias's routes out, for a test that hands the copy to canonical_handle itself."""
+    """alias.example's WebFinger points at its own copy of actor_id, carrying the attacker's key and name; the origin
+    serves the real document. Returns (the alias copy, the origin document, the origin route).
+
+    `alias_type` is the type the alias copy claims. Pass resolve_alias=False to leave the alias's routes out, for a
+    test that hands the copy to canonical_handle itself.
+    """
     alias_copy = actor_document(actor_id, name, type=alias_type, publicKey={'id': f'{actor_id}#main-key', 'owner': actor_id,
                                                            'publicKeyPem': ATTACKER_PEM})
     alias_copy['name'] = 'Impostor'   # the display name; actor_document's own parameter is `name`
@@ -423,8 +396,9 @@ def test_an_origin_id_that_differs_only_in_case_and_space_is_the_same_actor(app,
 
 
 def test_the_reverse_check_normalises_ids_as_the_refetch_check_does(app, db_session, http_mock):
-    """One normaliser for both comparisons: a self href differing from the id only in case and surrounding space
-    confirms it, just as an origin id differing that way is the same actor."""
+    """A self href that differs from the id only in case and surrounding space confirms it, just as an origin id
+    differing that way is the same actor.
+    """
     serve_webfinger(http_mock, 'social.example', f' {ALICE.upper()} ')
     serve_actor(http_mock, actor_document(ALICE, 'alice'))
 
@@ -441,8 +415,9 @@ def test_an_origin_document_of_another_type_stores_nothing(app, db_session, http
 
 @pytest.mark.parametrize('origin_name', ['mallory', None, 42, ''])
 def test_an_origin_document_naming_another_user_stores_nothing(app, db_session, http_mock, caplog, origin_name):
-    """Final review M7. The handle is read from the origin's own document, never from the alias copy: an origin
-    whose preferredUsername differs (or is missing or unusable) does not state the handle that would be stored."""
+    """The handle is read from the origin's own document, never from the alias copy. An origin whose preferredUsername
+    differs, or is missing or unusable, does not state the handle that would be stored.
+    """
     alias_copy, _, _ = impersonation(http_mock, resolve_alias=False, preferredUsername=origin_name)
 
     with caplog.at_level('WARNING', logger=app.logger.name):
@@ -452,15 +427,13 @@ def test_an_origin_document_naming_another_user_stores_nothing(app, db_session, 
 
 
 def test_the_stored_handle_is_the_origin_documents_own_name(app, db_session, http_mock):
-    """Compared stripped and case-insensitively, as the reverse lookup compares; the name returned is the
-    origin's."""
     alias_copy, origin, _ = impersonation(http_mock, resolve_alias=False, preferredUsername=' ALICE ')
 
     assert canonical_handle(alias_copy, 'alice', 'alias.example') == ('alice', 'social.example', origin)
 
 
 def test_a_same_host_alias_is_not_refetched(app, db_session, http_mock):
-    """The document came from the looked-up host's own WebFinger answer: the path before C1, unchanged."""
+    """The document came from the looked-up host's own WebFinger answer, so it is already the origin's."""
     reverse = serve_webfinger(http_mock, 'social.example', ALICE)
     document = actor_document(ALICE, 'alice')
 
@@ -469,10 +442,8 @@ def test_a_same_host_alias_is_not_refetched(app, db_session, http_mock):
     assert reverse.call_count == 1
 
 
-# --- the other three resolvers ask the same helper (Amendment A) -----------
-#
-# actor_json_to_model is recorded, not run: what these tests prove is the handle each resolver hands it, and
-# that a refused actor never reaches it. Row creation is create_actor_from_remote's tests' business above.
+# For the other three resolvers actor_json_to_model is recorded, not run. These tests prove which handle each resolver
+# hands it, and that a refused actor never reaches it.
 
 GROUP = 'https://social.example/c/memes'
 FEED = 'https://social.example/f/news'
@@ -585,13 +556,10 @@ def test_search_for_feed_refuses_an_alias_the_reverse_lookup_does_not_confirm(st
     assert stored_as == []
 
 
-# --- webfinger_self_href ---------------------------------------------------
-
-
 def test_the_first_usable_self_link_is_the_href(app, db_session, http_mock):
-    """Usable: a `self` link with an href AND an ActivityPub type (audit L3). Mastodon follows only a self link of
-    `application/activity+json` or the ActivityStreams ld+json type, so a typeless one, or an HTML or Atom one listed
-    first, is passed over rather than taken for the actor."""
+    """Usable: a `self` link with an href AND an ActivityPub type. As in Mastodon, a typeless link, or an HTML or Atom
+    one listed first, is passed over rather than taken for the actor.
+    """
     http_mock.get('https://social.example/.well-known/webfinger').respond(200, json={'links': [
         {'rel': 'http://webfinger.net/rel/profile-page', 'href': 'https://social.example/@alice'},
         {'rel': 'self'},
@@ -660,9 +628,6 @@ def test_a_transport_error_has_no_href_and_is_not_retried(app, db_session, http_
     assert route.call_count == 1
 
 
-# --- host-meta.json --------------------------------------------------------
-
-
 def test_host_meta_json_is_the_jrd_twin_of_the_xml(app, db_session):
     cache.clear()
 
@@ -723,20 +688,17 @@ def test_each_search_stores_nothing_when_the_origin_refetch_fails(stored_as, htt
     (search_for_a_feed, '~news@alias.example', 'https://banned.example/f/news', 'Feed'),
 ])
 def test_no_search_fetches_a_self_link_on_a_banned_instance(stored_as, http_mock, search, address, actor_id, kind):
-    """C1 residual R1 item 2: the self link's host is gated before the fetch, not only the id's host after it."""
+    """The self link's host is gated before the fetch, not only the id's host after it."""
     make_banned_instance('banned.example')
-    serve_webfinger(http_mock, 'alias.example', actor_id)   # no banned.example route: any call to it fails
+    serve_webfinger(http_mock, 'alias.example', actor_id)  # no banned.example route: any call to it fails
 
     assert search(address) is None
     assert [call.request.url.host for call in http_mock.calls] == ['alias.example']
     assert stored_as == []
 
 
-# --- a trailing dot is the same host (R1 fix round 2, item 3) ---------------
-#
 # `banned.example.` is the fully-qualified form of `banned.example`: DNS resolves it and httpx fetches it. The ban
-# list compares through inbox_domain, which lowercases and strips the trailing dot, so both gates the R1 resolvers
-# add refuse it.
+# list compares through inbox_domain, which strips the trailing dot, so both gates refuse it.
 
 
 def test_a_self_link_on_a_banned_host_written_with_a_trailing_dot_is_not_fetched(app, db_session, http_mock):

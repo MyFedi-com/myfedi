@@ -1,45 +1,10 @@
-"""Replays every committed fuzz input deterministically.
+"""Replays every committed fuzz input, so that a finding stays fixed. The fuzzing itself is random and runs on demand
+(tests/README.md); nothing here imports atheris.
 
-The campaign itself is nondeterministic and runs on demand (see tests/README.md).
-This file is what keeps a finding fixed: an input that once broke a property is
-committed here and checked on every run, forever.
-
-Nothing here imports atheris. The property checks in tests/fuzz/targets/ are
-plain functions, so the corpus replays inside the ordinary suite -- fast,
-deterministic, and without the fuzzer's tracing fighting coverage.py's.
-
-Driven by tests.fuzz.targets.REGISTRY: every registered target's corpus is
-replayed, and a target registered without a corpus fails tests/test_fuzz_registry.py
-rather than silently replaying nothing here. Two Target fields change how a case
-runs:
-
-* needs_app -- the case runs inside the suite's own `app` fixture (an app built
-  from TestConfig with its context pushed). That fixture skips when
-  TEST_DATABASE_URL is unset, so those cases need ./scripts/run_tests.sh; the
-  sanitizer targets do not, and still replay from a bare checkout.
-* budget_ms -- the case also fails if one input takes longer than that, in CPU
-  time of the thread running it (time.thread_time). This is the ReDoS gate: a
-  slow input is the finding, so it has to fail the deterministic suite, not only
-  a campaign. CPU time, not wall-clock: a backtracking regex or a quadratic
-  parser is CPU-bound, while wall-clock also counts the time the scheduler gives
-  the CPU to other work. Measured 2026-10-14 in the test container, the slowest
-  seed (markdown_to_html/pump_image_links, budget 2000 ms) took 0.60 s alone,
-  0.62 s under --cov (coverage's default sys.monitoring core; 0.96 s with
-  COVERAGE_CORE=ctrace), and 1.2-1.3 s wall-clock but 0.82-0.84 s CPU beside 64
-  busy processes on 32 hardware threads. CPU time still grows when the machine
-  slows (2047 ms in a full parallel suite run), so an input over its budget is
-  held to the budget times how much slower than nominal the machine runs a
-  fixed reference workload at that moment (machine_slowdown); see run_case.
-  With markdown_to_html's rewrites switched off, nine of its twelve rewritten
-  pump seeds take 2.5-11 s of CPU, so the budget still catches their return.
-
-The production change that would make these tests fail: any edit to a function
-listed in tests/fuzz/surfaces.py that breaks the property its target asserts --
-for the sanitizer surface, letting script markup, an event-handler attribute, a
-javascript:/vbscript: URL in an anchor's href, or an entity declaration through
-app.utils.allowlist_html or app.utils.sanitize_svg_bytes, or making
-app.utils.is_valid_xml_utf8's character table disagree with XML 1.0 -- or that
-makes a budgeted target's input exceed its budget.
+The cases come from tests.fuzz.targets.REGISTRY; tests/test_fuzz_registry.py fails a target that has no corpus. A
+`needs_app` target runs inside the `app` fixture, which needs a test database; the others replay from a bare checkout. A
+target with `budget_ms` also fails an input that takes longer than that, because for a regex that backtracks the slow
+input is the finding. The time is CPU time, since wall-clock time also counts what the scheduler gives to other work.
 """
 
 import contextlib
@@ -57,34 +22,12 @@ from tests.fuzz.targets._target import REFERENCE_WORK_MS, hold_to_budget, machin
 
 CORPUS_ROOT = pathlib.Path(__file__).parent / 'fuzz' / 'corpus'
 
-# Inputs that break a property because the DEFECT IS REAL AND UNFIXED. Findings
-# are fixed (TDD, one commit per defect; see tests/README.md "Fuzzing"), so an
-# entry belongs here only when the project owner has deferred the fix.
-#
-# strict=True on purpose: when a defect is fixed its cases XPASS and fail the
-# run, which is the signal to delete the entry rather than let a stale xfail hide
-# a later regression.
-#
-# EMPTY, deliberately. It held six entries covering two defects, both of which
-# the project owner authorised and which are now fixed in app/utils.py:
-#
-#   * the javascript:-URL bypass (javascript_url_leading_space,
-#     javascript_url_leading_tab_entity, javascript_url_newline_in_scheme).
-#     allowlist_html decided the scheme with furl(href).scheme, and furl does not
-#     apply the WHATWG normalisation a browser applies before reading a scheme.
-#     It now calls app.utils.has_unsafe_url_scheme, which does.
-#   * IndexError out of escape_non_html_brackets on '</>' (empty_closing_tag,
-#     empty_closing_tag_with_space, empty_closing_tag_indexerror_as_found).
-#
-# Their corpus files are still here and still replayed on every run -- they are
-# now regression pins that PASS, which is exactly what a fixed finding should
-# become. The strict xfails XPASSed the moment the fix landed, which is what
-# prompted deleting these entries rather than relaxing them.
+# Inputs that break a property because the defect is real and its fix is deferred, as {case id: reason}. The xfail is
+# strict, so a case whose defect gets fixed fails the run until its entry is deleted.
 KNOWN_UNFIXED = {}
 
-# Cases whose input makes a library warn on the way to the property holding: a corrupt EXIF block, which Pillow
-# reads past. The warning is asserted, so a library that stops warning, or a case that starts warning, is noticed
-# here rather than in the run's warning count.
+# Cases whose input makes a library warn while the property holds: Pillow reads past a corrupt EXIF block. The warning
+# is asserted, so that a change in it is noticed here.
 EXPECTED_WARNINGS = {
     'upload_decode/jpeg_exif_garbage': (UserWarning, 'Corrupt EXIF data'),
     'icon_banner_decode/icon_jpeg_exif_garbage': (UserWarning, 'Corrupt EXIF data'),
@@ -93,7 +36,7 @@ EXPECTED_WARNINGS = {
 
 
 def corpus_cases():
-    """A list, not a generator: pytest 10 will stop accepting the latter."""
+    """One parameter for each corpus file. A list, because pytest 10 stops accepting a generator."""
     cases = []
     for name, target in REGISTRY.items():
         if target.own_replay:   # replayed by a test of its own (tests/test_fuzz_routes_corpus.py)
@@ -110,28 +53,14 @@ def corpus_cases():
 
 
 def run_case(target, data: bytes, clock=time.thread_time, slowdown=machine_slowdown) -> None:
-    """Push one input through its target's check, then hold it to the budget.
+    """Runs one input through its target's check, then holds the check's CPU time to the budget.
 
-    The check runs first and its AssertionError propagates untouched, so a
-    property break is reported as itself and not as a slow input. The budget is
-    the thread's CPU time around the check alone: reading the file is outside it.
+    The check's own AssertionError comes first, so a broken property is not reported as a slow input. An input over its
+    budget is judged again against the budget times machine_slowdown(), because CPU time grows too when other work slows
+    the cores; a slower function is still caught.
 
-    An input over its budget is held to the budget times machine_slowdown(),
-    measured then and only then. CPU time still grows when the machine slows:
-    beside other busy processes the cores clock down and share their units
-    (SMT), and in a full parallel suite run pump_image_links took 2047 ms of CPU
-    against its 0.60 s alone. reference_work slows by the same factor (its ratio
-    to the pump stayed 6.3-6.8, idle and beside 64 busy processes), so the
-    scaled budget allows for the machine, not for a slower function: a
-    regression is as many times slower than reference_work on any machine.
-
-    The cycle collector is off while the check runs: a gen-2 pass over a
-    long-running worker's heap costs hundreds of ms of CPU (619 ms for 8.4 M
-    objects), which is no input's doing, and fell inside c2pa_inspect/avif
-    once its place in the run moved.
-
-    `clock` and `slowdown` are parameters only so the budget assertion can be
-    tested without a genuinely slow check or machine.
+    The cycle collector is off during the check: a full collection of a long-running worker's heap can cost more than
+    the budget, and is not the input's doing. `clock` and `slowdown` are parameters so that the budget can be tested.
     """
     collecting = gc.isenabled()
     gc.disable()
@@ -149,9 +78,7 @@ def run_case(target, data: bytes, clock=time.thread_time, slowdown=machine_slowd
 @pytest.mark.parametrize('target,path', corpus_cases())
 def test_corpus_input_still_satisfies_its_property(target, path, request):
     if target.needs_app:
-        # The session `app` fixture pushes its app context for the whole
-        # session, so requesting it is all a needs_app case has to do. It is
-        # requested only here, so the sanitizer cases do not need a database.
+        # Asked for only here, so that the other cases need no database.
         request.getfixturevalue('app')
         rows_before = _row_counts(db)
     expected = EXPECTED_WARNINGS.get(f'{target.name}/{path.name}')
@@ -166,32 +93,23 @@ def test_corpus_input_still_satisfies_its_property(target, path, request):
 
 @pytest.mark.parametrize('case_id', sorted(EXPECTED_WARNINGS))
 def test_every_case_expected_to_warn_is_present(case_id):
-    """As for KNOWN_UNFIXED below: a deleted corpus file would take its expectation with it, silently."""
+    """A deleted corpus file would silently take its expectation with it."""
     name, _, filename = case_id.partition('/')
     assert (CORPUS_ROOT / name / filename).is_file(), f'{case_id} is named in EXPECTED_WARNINGS but no longer exists'
 
 
 @pytest.mark.parametrize('case_id', sorted(KNOWN_UNFIXED))
 def test_every_known_unfixed_case_is_present(case_id):
-    """A strict xfail only reports a fix if the file it names still exists.
-
-    Delete the corpus file and the parametrize id disappears with it, taking the
-    xfail and its report of the defect along -- silently. This asserts the
-    pairing so the reminder cannot be removed by accident.
-
-    While KNOWN_UNFIXED is empty this collects as a single test skipped with
-    "got empty parameter set", which is the honest report: there is nothing
-    pinned as unfixed, and the guard is here for the next finding."""
+    """A deleted corpus file would silently take its xfail, and the record of the defect, with it. While KNOWN_UNFIXED
+    is empty this is one skipped test.
+    """
     name, _, filename = case_id.partition('/')
     assert (CORPUS_ROOT / name / filename).is_file(), (
         f'{case_id} is named in KNOWN_UNFIXED but no longer exists')
 
 
 class TestRunCase:
-    """The budget and needs_app paths, which no target exercised when they were
-    written: the sanitizer targets are untimed and need no app. Without these, a
-    run_case that never compared against budget_ms would pass every corpus case
-    above and the ReDoS gate would be a gate in name only."""
+    """run_case itself. If it never compared anything with budget_ms, every corpus case above would still pass."""
 
     @staticmethod
     def _target(check, budget_ms=None, needs_app=False):
@@ -200,7 +118,7 @@ class TestRunCase:
 
     @staticmethod
     def _clock(*readings):
-        """A perf_counter stand-in returning `readings`, in seconds, in order."""
+        """A clock that returns `readings`, in seconds, in order."""
         values = iter(readings)
         return lambda: next(values)
 
@@ -226,8 +144,9 @@ class TestRunCase:
         assert machine_slowdown(clock=self._clock(5.0, 5.0 + nominal / 3)) == 1.0
 
     def test_the_reference_work_takes_about_its_nominal_time_on_an_idle_machine(self):
-        """REFERENCE_WORK_MS is a measurement: re-measure it if the reference work changes. A loose check, since
-        the suite may share the machine; it catches a reference that is now ten times lighter or heavier."""
+        """REFERENCE_WORK_MS is a measurement, to be made again if the reference work changes. The check is loose
+        because the suite may share the machine.
+        """
         started = time.thread_time()
         reference_work()
         elapsed_ms = (time.thread_time() - started) * 1000
@@ -249,8 +168,6 @@ class TestRunCase:
             run_case(target, b'x', clock=self._clock(0.0, 99.0), slowdown=lambda: 1.0)
 
     def test_time_the_check_spends_waiting_is_not_held_against_its_budget(self):
-        """The budget is the check's CPU time: wall-clock time also counted every moment the scheduler gave the
-        CPU to other work, so the pump seeds failed under coverage beside other test files and campaigns."""
         run_case(self._target(lambda data: time.sleep(0.2), budget_ms=50), b'x')
 
     def test_cpu_time_the_check_spends_is_held_against_its_budget(self):
@@ -262,9 +179,9 @@ class TestRunCase:
             run_case(self._target(spin, budget_ms=50), b'x', slowdown=lambda: 1.0)
 
     def test_the_cycle_collector_never_runs_inside_the_timed_check(self):
-        """A full collection of a long-running worker's heap (8.4 M objects) took 619 ms of CPU, and a gen-2 pass
-        that fell inside c2pa_inspect/avif charged it 752 ms against its 50 ms budget. That is the interpreter's
-        time spent on other tests' objects, not the check's."""
+        """A collection spends its time on other tests' objects. The collector must be back on afterwards, even when the
+        check fails.
+        """
         seen = []
         run_case(self._target(lambda data: seen.append(gc.isenabled()), budget_ms=50), b'x')
         assert seen == [False]
@@ -293,9 +210,9 @@ class TestRunCase:
 
 
 class TestDeepLdRefusalBudget:
-    """signatures' _check_deep_ld_refused timed the refusal by wall-clock against a fixed 0.5 s, so a loaded machine
-    failed it with nothing slower in the code. It is held as run_case holds a replay: CPU time, and over the budget,
-    the budget times machine_slowdown() -- the same helper, in tests/fuzz/targets/_target.py."""
+    """The `signatures` target times the refusal of a too-deep document itself. It uses the same rule as run_case: CPU
+    time, scaled by machine_slowdown() once over the budget.
+    """
 
     @staticmethod
     def _deep_document():

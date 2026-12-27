@@ -1,7 +1,7 @@
-"""Who PieFed says it is to Jerboa (plan D3; spec 2026-11-10-lemmy-v3-design §3, ruling L1). Jerboa refuses a server
-whose nodeinfo does not say `lemmy`, and picks its models from the version. It names itself on every request, so
-nodeinfo says Lemmy 0.19.11 to it and PieFed to everyone else, and one answer is never served from the cache to the
-other."""
+"""What nodeinfo says the site is. The Jerboa app refuses a server whose nodeinfo does not say `lemmy`, and picks its
+models from the version, so nodeinfo says Lemmy 0.19.11 to Jerboa, which names itself on every request, and PieFed to
+everyone else. An answer cached for one must never reach the other.
+"""
 import pytest
 
 from app import cache
@@ -28,7 +28,7 @@ def test_jerboa_is_told_lemmy_and_everyone_else_piefed_whichever_asks_first(clie
     assert (software['name'], software['version']) == ('lemmy', '0.19.11')
     assert _software(client, path, 'okhttp/4.12.0')['name'] == 'piefed'
     assert _software(client, path, None)['name'] == 'piefed'
-    assert _software(client, path, 'Jerboa')['name'] == 'lemmy'   # from the cache, still its own
+    assert _software(client, path, 'Jerboa')['name'] == 'lemmy'  # from the cache, still its own
 
 
 @pytest.mark.parametrize('agent', ['Jerboa/0.0.88', 'Jerboa (Android)', 'LemmyKotlinApi'])

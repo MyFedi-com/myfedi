@@ -1,40 +1,28 @@
-"""RBAC parity: who passes every hard-coded admin/staff check today.
+"""The harness of the RBAC parity tables (tests/test_rbac_parity*.py): who passes each admin or staff check.
 
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md, build step 1. The RBAC work replaces ~200 checks of
-`is_admin()` / `is_staff()` / `is_admin_or_staff()` and the eight legacy permission strings with a permission
-catalogue. This file records, against the code as it stood before that work began, whether each of five callers is
-allowed or denied at each site. Every later step must keep this table green. The one intended change is RB5:
-`change user roles` goes away for anyone but Admin, and no row here gives it to anyone else.
-
-The five callers, in the order of every expectation string:
+A `Row` names a site, how to probe it and what each of five callers gets. The callers, in the order of every
+expectation string:
 
     anon     not logged in
     user     a verified local account with no role
     staff    the Staff role exactly as `flask init-db` seeds it (app/roles.py)
     admin    the Admin role exactly as `flask init-db` seeds it, and not user 1
-    founder  user 1, who passes every check (fact 347)
+    founder  user 1, who passes every check
 
 An expectation is one character per caller: A = allowed, D = denied, - = not applicable (the row isn't
 generated). A row whose probe meets a 5xx fails as an error rather than recording D, so a broken setup can't
 pass as a denial.
 
-"target" rows turn the table around: the caller column names the role held by the account acted ON, and the
+"target" rows turn the table around: the caller column names the role held by the account acted on, and the
 acting account is fixed (it is named in the row). They pin the rules that protect staff and admins from being
-banned or blocked, which RB6 replaces.
+banned or blocked.
 
 Sites with no row, and why:
 
-- `admin_users_add`'s 'admin'-registration check and `admin_user_edit`'s role field. Only holders of
-  `administer all users` reach either, and of the five callers only admin and founder hold it, both admins.
-  Neither site tells the five apart; the RBAC work gives them their own rows when scoped grants exist.
-- `is_instance_admin()` in the inbox (block, unblock, delete, restore, poll answers). That is a remote
-  instance's own admin (InstanceRole), which the spec leaves unchanged.
-- `ban_user`'s and `delete_profile`'s "user with role permissions" flashes: messages, no decision.
+- `is_instance_admin()` in the inbox: a remote instance's own admin (InstanceRole), which is no local role.
 - `ban_visibility_permission` in `domain.domains` and `tag.tags`: computed, and read by no template.
-- The dillo theme's side pane and `feed/_feed_table_row.html`: copies of checks rowed elsewhere
-  (`tpl.side_pane.fixup_from_remote`, `feed.*`).
-- `community_mod_list.html`'s staff branches: the route itself admits only owners, moderators and admins
-  (`community.mod_list`), so staff never renders them.
+- `community_mod_list.html`'s staff branches: the route itself admits only owners, moderators and admins, so staff
+  never renders them.
 """
 import re
 from dataclasses import dataclass
@@ -62,15 +50,11 @@ ACTORS = ('anon', 'user', 'staff', 'admin', 'founder')
 SHOP = 'shop.parity.example'
 
 
-# --------------------------------------------------------------------------
-# The world every row runs in
-# --------------------------------------------------------------------------
-
 def build_world():
-    """Ids are fixed because the sequences restart at 1 for every test (tests/README.md)."""
+    """One of everything the rows act on, owned by neither staff nor admin. Its first user is user 1, the founder."""
     server = current_app.config['SERVER_NAME']
-    local = make_instance(server, software='piefed')                      # instance 1
-    peer = make_instance('peer.example', software='piefed')               # instance 2
+    local = make_instance(server, software='piefed')
+    peer = make_instance('peer.example', software='piefed')
     db.session.add(SiteDomain(domain=server, scheme='https', is_primary=True))   # before the roles: Staff is limited to it
     db.session.commit()
     seed_default_roles()
@@ -144,10 +128,6 @@ def build_world():
         blocked_image=blocked_image, activity=activity, file=file, registration=registration, shop=shop,
         actors={'anon': None, 'user': plain, 'staff': staff, 'admin': admin, 'founder': founder})
 
-
-# --------------------------------------------------------------------------
-# Probes
-# --------------------------------------------------------------------------
 
 class Probe:
     """What one row does as one caller. `run` returns True for allowed and False for denied."""
@@ -290,17 +270,11 @@ def refuses(fn, *messages):
 
 @dataclass(frozen=True)
 class Row:
+    """One check of the table: `run` is a probe from the functions above, `expect` its answer per caller (ACTORS)."""
     id: str
     expect: str
     run: Callable
     setup: Callable = None   # setup(ctx), before the caller logs in
-
-
-
-# --------------------------------------------------------------------------
-# Row setups and shared constants
-# --------------------------------------------------------------------------
-
 
 
 
@@ -359,7 +333,7 @@ def second_owner(ctx):
 
 
 def author_is_caller(ctx, thing):
-    """The edit forms open only to the author, so the author is the caller (not a moderator, not the owner)."""
+    """For an edit form open only to the author: the caller becomes the author (not a moderator, not the owner)."""
     user = ctx.world.actors[ctx.actor]
     if user is not None:
         getattr(ctx.world, thing).user_id = user.id
@@ -476,10 +450,6 @@ def quietly(fn, *args):
         return refusal
 
 
-# --------------------------------------------------------------------------
-# Running a row
-# --------------------------------------------------------------------------
-
 def _login(client, user):
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -508,7 +478,7 @@ def params(rows):
 
 def check(app, monkeypatch, row, actor, expected):
     """Build the world, run the row's setup, log the caller in, and compare what the row finds with the table."""
-    # The pages render `form.csrf_token`, which FlaskForm declares only with CSRF on (tests/conftest.py turns it off)
+    # The pages render `form.csrf_token`, which FlaskForm declares only with CSRF on (tests/conftest.py turns it off).
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     world = build_world()
     ctx = SimpleNamespace(app=app, monkeypatch=monkeypatch, world=world, actor=actor)

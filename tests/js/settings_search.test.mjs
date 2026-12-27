@@ -44,6 +44,7 @@ test('the status says how many match, none, or nothing while the box is empty', 
     assert.equal(describe(status, { words: 2, shown: 4 }), '4 settings match.');
 });
 
+/** A settings page with one section and one field. */
 function page() {
     const listeners = {};
     const input = { value: '', addEventListener: (name, handler) => { listeners[name] = handler; } };

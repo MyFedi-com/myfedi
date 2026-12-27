@@ -1,26 +1,7 @@
-"""User administration: `admin_users`, `admin_users_add`, `admin_user_edit`,
-the delete pair and the resend-email endpoint.
+"""User administration: the user list, adding, editing and deleting an account, its roles panel, and resending the
+verification email. Also the background tasks a deletion queues.
 
-Sub-project 79, slice F -- the last of `app/admin/routes.py`'s security
-surface. This is where accounts are created, banned, promoted, demoted and
-destroyed.
-
-Seven defects were found:
-
-* the "Banned" and "Email address is verified" checkboxes on the add-user form
-  did nothing at all (D944);
-* a refused edit silently replaced the admin's typed note and Banned tick with
-  the stored values (D945);
-* a demoted administrator kept every permission for fifty seconds, which the
-  page apologised for in a flash message rather than fixing (D946);
-* deleting a LOCAL user was never written to the modlog, while deleting a
-  remote one was (D947);
-* `unsubscribe_from_everything_then_delete_task` dereferenced a user outside
-  its own `if user:` (D948);
-* the verified filter was dropped from the pagination links (D949);
-* the resend-email endpoint returned the mail exception's text to the browser
-  (D950).
-"""
+Most tests use `users_admin`: a logged-in admin who is not user 1, because user 1 passes every permission check."""
 import io
 import re
 from datetime import datetime
@@ -42,7 +23,7 @@ pytestmark = pytest.mark.usefixtures('site')
 def _roles():
     roles = {}
     for name in ('Anonymous user', 'Authenticated user', 'Staff', 'Admin'):
-        role = Role(name=name, built_in=name == 'Admin')   # Admin is the built-in role (RB16)
+        role = Role(name=name, built_in=name == 'Admin')
         db.session.add(role)
         roles[name] = role
     db.session.commit()
@@ -56,7 +37,8 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token that `client`'s session accepts: `login_required(csrf=True)` checks one even with WTF_CSRF_ENABLED
+    off."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -77,8 +59,8 @@ def no_memoized_answers():
 
 @pytest.fixture
 def users_admin(app, db_session):
-    """An admin who is NOT user 1 (fact 347) and holds the built-in Admin role:
-    'administer all users' opens the pages, and only Admin may change a role (RB5)."""
+    """A client logged in as an admin who is not user 1 and holds the built-in Admin role, which alone may change roles.
+    Returns the client, a CSRF token, the roles by name and the admin."""
     instance = _instance()
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
@@ -98,10 +80,7 @@ def users_admin(app, db_session):
 
 
 def _instance(domain='test.piefed.local', software='piefed'):
-    """Get-or-create. `tests.factories.make_instance` always INSERTs, and
-    `instance.domain` is unique, so calling it twice for the local instance --
-    which the fixture has already made -- is a UniqueViolation rather than a
-    second row."""
+    """Get or create: `instance.domain` is unique and make_instance always inserts."""
     from app.models import Instance
 
     existing = Instance.query.filter_by(domain=domain).first()
@@ -129,8 +108,7 @@ def _add_payload(token, **overrides):
 
 
 def _add(client, token, **overrides):
-    """Fact 362: multipart, because the route reads request.files
-    unconditionally. Fact 363: render_template patched."""
+    """Post the add-user form as a browser does, with the page render and the account setup patched out."""
     with patch('app.admin.routes.render_template', return_value='rendered') as render:
         with patch('app.shared.admin.finalize_user_setup') as finalize:
             response = client.post('/admin/users/add',
@@ -153,11 +131,6 @@ def _edit(client, token, user_id, **overrides):
     return response, render
 
 
-# --------------------------------------------------------------------------
-# Authorization
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('method, path', [
     ('get', '/admin/users'),
     ('get', '/admin/users/add'),
@@ -174,8 +147,7 @@ def test_the_user_pages_need_administer_all_users(app, db_session, method, path)
     client = app.test_client()
     login(client, ordinary)
 
-    # A POST carries a token: login_required, now the outer decorator (D943),
-    # checks it before permission_required can refuse.
+    # login_required checks the token before permission_required can refuse
     data = {'csrf_token': csrf(app, client)} if method == 'post' else None
     response = getattr(client, method)(path, data=data)
 
@@ -184,15 +156,15 @@ def test_the_user_pages_need_administer_all_users(app, db_session, method, path)
 
 
 def test_an_editor_who_is_not_admin_saves_the_form_and_changes_no_role(app, db_session):
-    """The page is 'administer all users', and grants are Admin's alone (RB5): the form carries no role at all
-    since RBAC step 7, so a stray `role` field changes nothing while the rest is saved."""
+    """The page needs only 'administer all users', but only Admin may change roles, so a stray `role` field must change
+    nothing while the rest is saved."""
     instance = _instance()
     make_user(instance, 'founder', local=True)
     admin = make_user(instance, 'editor', local=True)
     admin.verified = True
     db.session.commit()
     roles = _roles()
-    # An editor role, not the built-in Admin: only Admin may change a role (RB5)
+    # Not the built-in Admin: only Admin may change a role
     editor = Role(name='Editor')
     db.session.add(editor)
     db.session.commit()
@@ -219,21 +191,7 @@ def test_an_editor_who_is_not_admin_saves_the_form_and_changes_no_role(app, db_s
         'the role changed for an editor who is not Admin')
 
 
-# --------------------------------------------------------------------------
-# D944: the checkboxes that did nothing
-# --------------------------------------------------------------------------
-
-
 def test_adding_a_user_honours_the_banned_and_verified_checkboxes(users_admin):
-    """D944's pin, inverted.
-
-    `AddUserForm` declares `banned` and `verified` and `admin_users_add` set
-    neither, so an admin creating a pre-banned account got an active one and an
-    admin marking an address verified got an unverified user -- with no error
-    either time. Measured before the fix:
-
-        PROBE u1 ticked Banned and Verified -> banned: False verified: False
-    """
     client, token, roles, admin = users_admin
 
     response, _render, _finalize = _add(client, token, banned='y', verified='y')
@@ -245,7 +203,6 @@ def test_adding_a_user_honours_the_banned_and_verified_checkboxes(users_admin):
 
 
 def test_adding_a_user_without_those_boxes_leaves_them_off(users_admin):
-    """The other half: the fix must read the checkbox, not hard-code True."""
     client, token, roles, admin = users_admin
 
     _add(client, token)
@@ -256,9 +213,6 @@ def test_adding_a_user_without_those_boxes_leaves_them_off(users_admin):
 
 
 def test_adding_a_user_stores_the_rest_of_the_form(users_admin):
-    """The sixteen attributes that were already copied. Asserted together
-    because a row per field would say nothing more, and asserted at all because
-    D944 was two fields missing from exactly this list."""
     client, token, roles, admin = users_admin
 
     _add(client, token, user_name='newbie', email='newbie@example.com',
@@ -281,9 +235,8 @@ def test_adding_a_user_stores_the_rest_of_the_form(users_admin):
 
 
 def test_adding_a_user_finalizes_the_account(users_admin):
-    """`finalize_user_setup` generates the keypair and the local actor; without
-    it the account cannot federate and cannot be deleted by the normal path --
-    `admin_user_delete_task` branches on `private_key is not None`."""
+    """`finalize_user_setup` makes the keypair and the local actor. Without a private key the account cannot federate,
+    not even its own deletion."""
     client, token, roles, admin = users_admin
 
     _response, _render, finalize = _add(client, token)
@@ -293,9 +246,6 @@ def test_adding_a_user_finalizes_the_account(users_admin):
 
 
 def test_adding_a_user_saves_an_avatar_and_a_banner(users_admin):
-    """`request.files` for both fields. The route no longer tries to remove an
-    existing avatar first -- `user` is a fresh `User()`, so there never is one
-    (D951)."""
     from app.models import File
 
     client, token, roles, admin = users_admin
@@ -318,8 +268,7 @@ def test_adding_a_user_saves_an_avatar_and_a_banner(users_admin):
 
 
 def test_an_upload_the_saver_rejects_leaves_no_avatar(users_admin):
-    """`if file:` -- `save_icon_file` returns None for something it will not
-    accept, and assigning that to `user.avatar` would break the profile page."""
+    """`save_icon_file` returns None for a file it will not accept."""
     client, token, roles, admin = users_admin
 
     with patch('app.admin.routes.save_icon_file', return_value=None):
@@ -343,9 +292,8 @@ def _a_png():
 @pytest.mark.parametrize('storage', ['local', 's3'])
 def test_an_avatar_stored_before_its_banner_is_refused_is_removed(app, users_admin, monkeypatch, request, storage,
                                                                   uploads):
-    """save_icon_file stores the new account's avatar, every size, locally or in the bucket; then save_banner_file
-    refuses the banner with its 400 and the account is never made. The avatar was left behind, referred to by
-    nothing. It is deleted again now, and the 400 stands."""
+    """The avatar is stored, in every size, before the banner is looked at. When the banner is refused no account is
+    made, so nothing would ever refer to the avatar's files."""
     import glob
 
     import boto3
@@ -375,8 +323,6 @@ def test_an_avatar_stored_before_its_banner_is_refused_is_removed(app, users_adm
 
 
 def test_a_duplicate_email_is_refused(users_admin):
-    """`AddUserForm.validate_email`. The form's own validator, pinned here
-    because the refusal arm is what renders the page again."""
     client, token, roles, admin = users_admin
     existing = _target('existing')
     existing.email = 'taken@example.com'
@@ -390,7 +336,6 @@ def test_a_duplicate_email_is_refused(users_admin):
 
 
 def test_the_add_user_page_renders_a_blank_form(users_admin):
-    """The GET arm, and the `user = User()` that the template is handed."""
     client, token, roles, admin = users_admin
 
     with patch('app.admin.routes.render_template', return_value='rendered') as render:
@@ -401,27 +346,9 @@ def test_the_add_user_page_renders_a_blank_form(users_admin):
     assert render.call_args.kwargs['user'].id is None
 
 
-# --------------------------------------------------------------------------
-# D945: a refused edit must keep what was typed
-# --------------------------------------------------------------------------
-
-
 def test_a_refused_edit_keeps_what_the_admin_typed(users_admin):
-    """D945's pin, inverted -- D907's shape for the third time in this module.
-
-    The POST branch ended with `else:`, so a submission the form REFUSED fell
-    into the pre-fill arm and was overwritten from the database. The admin's
-    typed note and their Banned tick were both replaced by the stored values,
-    on a page that looked as though they had entered nothing. Measured:
-
-        PROBE u2 errors: {'role': ['Not a valid choice.']}
-        PROBE u2 admin_note redisplayed as: 'the stored note'
-        PROBE u2 banned redisplayed as: False
-
-    Here it destroys moderation input rather than a settings field, which is
-    why it is a P and not another registration. The form has no role since RBAC step 7, so an out-of-range choice
-    of another select stands in for the refused one.
-    """
+    """Refilling a refused form from the database would silently discard the admin's note and Banned tick. An
+    out-of-range choice for `hide_nsfw` is what gets the form refused."""
     client, token, roles, admin = users_admin
     target = _target()
     target.admin_note = 'the stored note'
@@ -434,13 +361,11 @@ def test_a_refused_edit_keeps_what_the_admin_typed(users_admin):
     assert 'hide_nsfw' in form.errors
     assert form.admin_note.data == 'what the admin just typed'
     assert form.banned.data is True
-    # And nothing was saved, which is the point of refusing.
     db.session.expire_all()
     assert db.session.get(User, target.id).admin_note == 'the stored note'
 
 
 def test_the_edit_form_is_prefilled_on_a_get(users_admin):
-    """The pre-fill arm doing its actual job."""
     client, token, roles, admin = users_admin
     target = _target()
     target.bot = True
@@ -483,7 +408,7 @@ def test_a_user_with_no_grants_has_an_empty_roles_panel(users_admin):
 
 
 def test_the_roles_panel_is_not_shown_to_an_editor_who_is_not_admin(app, db_session):
-    """RB5: grants are Admin's alone, so an editor sees the form and no panel."""
+    """Only Admin may change roles, so another editor sees the form without the panel."""
     instance = _instance()
     make_user(instance, 'founder', local=True)
     editor = make_user(instance, 'editor', local=True)
@@ -519,9 +444,7 @@ def test_an_editor_who_is_not_admin_cannot_add_a_user_with_a_grant(app, db_sessi
 
 
 def test_editing_a_remote_user_warns_that_it_will_be_overwritten(users_admin):
-    """Most of this form's fields are replaced on the next refresh of a remote
-    actor, so the warning is the only thing telling the admin their edit is
-    temporary."""
+    """Most of these fields are overwritten when the remote actor is next refreshed."""
     client, token, roles, admin = users_admin
     remote = _target('remoteuser', local=False, domain='remote.example')
 
@@ -557,16 +480,15 @@ def test_an_edit_saves_every_field(users_admin):
     target = db.session.get(User, target.id)
     assert (target.bot, target.bot_override, target.suppress_crossposts) == \
         (True, True, True)
-    assert (target.banned, target.ban_posts, target.ban_comments) == (False, True, True)   # banned is read-only here
+    assert (target.banned, target.ban_posts, target.ban_comments) == (False, True, True)  # banned is read-only here
     assert target.can_send_pm is True
     assert (target.hide_nsfw, target.hide_nsfl) == (2, 3)
     assert target.admin_note == 'a note'
 
 
 def test_marking_a_user_verified_finalizes_their_account(users_admin):
-    """`if form.verified.data and not user.verified: finalize_user_setup(user)`.
-    An account that was never verified has no keypair, so verifying it by hand
-    has to do the setup the verification email would have."""
+    """An account that was never verified has no keypair, so verifying it by hand must do the setup that the
+    verification link would have done."""
     client, token, roles, admin = users_admin
     target = _target()
     target.verified = False
@@ -581,8 +503,8 @@ def test_marking_a_user_verified_finalizes_their_account(users_admin):
 
 
 def test_the_address_of_an_application_still_waiting_is_not_marked_verified(users_admin):
-    """Ticking the box for an account whose application waits would set it up and skip the registration queue: the
-    page keeps it unchecked and says why (§14.9)."""
+    """Ticking the box would set the account up and skip the registration queue, so the page leaves it off and says
+    why."""
     from tests.factories import make_user_registration
     client, token, roles, admin = users_admin
     target = _target()
@@ -601,8 +523,7 @@ def test_the_address_of_an_application_still_waiting_is_not_marked_verified(user
 
 
 def test_an_already_verified_user_is_not_finalized_again(users_admin):
-    """The `and not user.verified` half. Running the setup twice would replace
-    a working keypair on an account that is already federating."""
+    """Running the setup twice could replace the keypair of an account that is already federating."""
     client, token, roles, admin = users_admin
     target = _target()
     target.verified = True
@@ -618,9 +539,7 @@ def test_an_already_verified_user_is_not_finalized_again(users_admin):
                                            ('remove_banner', 'cover_id')])
 def test_removing_an_image_deletes_the_file_from_disk_and_the_row(
         users_admin, field, column):
-    """Both `remove_*` arms. The file is unlinked AND the row deleted AND the
-    column cleared -- leaving any one of the three behind is a different kind
-    of broken."""
+    """All three must go: the file, its row and the column that names it."""
     from app.models import File
 
     client, token, roles, admin = users_admin
@@ -642,8 +561,6 @@ def test_removing_an_image_deletes_the_file_from_disk_and_the_row(
 
 @pytest.mark.parametrize('field', ['remove_avatar', 'remove_banner'])
 def test_removing_an_image_that_is_not_there_does_nothing(users_admin, field):
-    """The `and user.avatar_id` half of each guard -- without it the route
-    would call `delete_from_disk` on None."""
     from app.models import File
 
     client, token, roles, admin = users_admin
@@ -656,22 +573,9 @@ def test_removing_an_image_that_is_not_there_does_nothing(users_admin, field):
     assert delete_from_disk.call_args_list == []
 
 
-# --------------------------------------------------------------------------
-# D946: a demoted admin must lose their permissions now
-# --------------------------------------------------------------------------
-
-
 def test_a_revoke_from_the_roles_panel_invalidates_the_permission_cache(users_admin):
-    """D946's pin, inverted, on the panel that now changes grants.
-
-    `user_access` is `@cache.memoize(timeout=50)` and the old role selector rewrote
-    `user_role` while invalidating nothing, so an administrator stripped of
-    their role went on passing every permission check for up to fifty seconds
-    after the change was saved.
-
-    Fact 378 -- `CACHE_TYPE` is `NullCache` here, so the staleness itself
-    cannot be observed and the assertion is on the call.
-    """
+    """`user_access` is memoized, so without this a demoted admin keeps passing permission checks until the entry
+    expires. The tests run with a NullCache, where that cannot be seen, so the call itself is checked."""
     client, token, roles, admin = users_admin
     target = _target()
     db.session.execute(role_grant.insert().values(user_id=target.id,
@@ -682,13 +586,11 @@ def test_a_revoke_from_the_roles_panel_invalidates_the_permission_cache(users_ad
     with patch('app.roles.permissions_changed') as changed:
         client.post(f'/admin/grants/{grant_id}/revoke', data={'csrf_token': token})
 
-    # RB10: one bump of the target's permission version retires every cached answer about them
+    # one bump of the target's permission version retires every cached answer about them
     assert [call.args for call in changed.call_args_list] == [(target.id,)]
 
 
 def test_a_demotion_actually_removes_the_role(users_admin):
-    """The behaviour the invalidation exists to expose, asserted through
-    `user_access` itself so the row says something under a NullCache."""
     client, token, roles, admin = users_admin
     target = _target()
     db.session.execute(role_grant.insert().values(user_id=target.id,
@@ -703,8 +605,8 @@ def test_a_demotion_actually_removes_the_role(users_admin):
 
 
 def test_an_admin_grant_refreshes_the_cached_admin_ids(users_admin):
-    """`g.admin_ids` comes from the `admin_ids` setting. A grant of Admin empties it, and the next request reads it
-    afresh from `role_grant`, with user 1 in the union unconditionally."""
+    """The `admin_ids` setting is a cache of who is an admin. A grant of Admin empties it and the next request rebuilds
+    it, always with user 1 in it."""
     from app.utils import get_setting
 
     client, token, roles, admin = users_admin
@@ -723,8 +625,6 @@ def test_an_admin_grant_refreshes_the_cached_admin_ids(users_admin):
 
 
 def test_a_banned_user_is_not_counted_as_an_admin(users_admin):
-    """The `u.deleted = false AND u.banned = false` half of that query: an
-    admin who is banned must not remain in `admin_ids` after the next request."""
     from app.utils import get_setting
 
     client, token, roles, admin = users_admin
@@ -733,7 +633,7 @@ def test_a_banned_user_is_not_counted_as_an_admin(users_admin):
                                                  role_id=roles['Admin'].id))
     db.session.commit()
 
-    target.banned = True   # the edit form no longer bans: see test_the_edit_form_no_longer_bans
+    target.banned = True
     db.session.commit()
     client.get('/')
 
@@ -741,8 +641,8 @@ def test_a_banned_user_is_not_counted_as_an_admin(users_admin):
 
 
 def test_the_edit_form_no_longer_bans(users_admin):
-    """The Banned box on Edit user set `user.banned` with no reason, no modlog entry and no federation, unlike the
-    ban flow. It is read-only now, and a forged value is ignored."""
+    """Banning here would skip the reason, the modlog and the federation of the ban flow, so the box is read-only and a
+    forged value is ignored."""
     client, token, roles, admin = users_admin
     target = _target()
 
@@ -753,7 +653,7 @@ def test_the_edit_form_no_longer_bans(users_admin):
 
 
 def test_saving_a_banned_users_edit_form_keeps_the_ban(users_admin):
-    """A disabled box posts nothing; writing form.banned.data would have unbanned the account on every save."""
+    """A disabled box posts nothing, so storing its value would unban the account on every save."""
     client, token, roles, admin = users_admin
     target = _target()
     target.banned = True
@@ -792,12 +692,11 @@ def test_the_edit_page_of_a_banned_user_points_to_the_profile(users_admin):
 
 
 def test_the_ban_page_starts_on_the_reason_and_warns_about_purging(users_admin, app, monkeypatch):
-    """Focus used to start on the Ban button, with "Delete all content" ticked by default: one Enter from the page
-    load banned and purged. Focus now starts in the reason field and the purge box says it cannot be undone."""
+    """With focus on the Ban button, one Enter after the page loads would ban the account and purge its content."""
     client, token, roles, admin = users_admin
     target = _target()
 
-    resolvable(target)   # a bare /u/<name> finds the account by its actor URL
+    resolvable(target)
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders form.csrf_token
 
     body = client.get(f'/u/{target.link()}/ban').get_data(as_text=True)
@@ -817,14 +716,8 @@ def test_editing_a_user_that_does_not_exist_is_a_404(users_admin):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D947 and D948: deletion
-# --------------------------------------------------------------------------
-
-
 def test_user_one_cannot_be_deleted(users_admin):
-    """The instance owner passes every `user_access` check (fact 347), so
-    deleting them would leave an instance nobody can administer."""
+    """User 1 passes every permission check; deleting them could leave an instance nobody can administer."""
     client, token, roles, admin = users_admin
 
     with patch('app.admin.routes.admin_user_delete_task') as task:
@@ -839,9 +732,7 @@ def test_user_one_cannot_be_deleted(users_admin):
 
 
 def test_deleting_a_user_bans_them_immediately_and_queues_the_task(users_admin):
-    """The ban is not the deletion -- it hides the account from the UI while
-    the unsubscribe-from-everything task runs, which can take a long time. Both
-    halves are asserted because either alone leaves the account half-deleted."""
+    """The deletion task can take a long time; the ban hides the account while it runs."""
     client, token, roles, admin = users_admin
     target = _target()
 
@@ -858,7 +749,6 @@ def test_deleting_a_user_bans_them_immediately_and_queues_the_task(users_admin):
 
 
 def test_deleting_a_user_says_the_deletion_is_still_running(users_admin):
-    """It flashed "User deleted" before the background task had run."""
     client, token, roles, admin = users_admin
     target = _target()
 
@@ -869,8 +759,7 @@ def test_deleting_a_user_says_the_deletion_is_still_running(users_admin):
 
 
 def test_the_admin_navigation_has_unique_ids(users_admin):
-    """Two tabs shared id="users-tab"; a repeated id breaks label and ARIA references. The one navigation (D1) has
-    an id per section and per page, and no view-transition-name, which several tabs shared."""
+    """A repeated id breaks label and ARIA references."""
     client, token, roles, admin = users_admin
 
     body = client.get('/admin/users').get_data(as_text=True)
@@ -916,23 +805,13 @@ def test_deleting_a_user_that_does_not_exist_is_a_404(users_admin):
 
 
 @pytest.mark.parametrize('local, finalized, expect_unsubscribe', [
-    (True, True, True),     # a finalized local user federates its deletion
-    (True, False, False),   # a non-finalized one was never federated anywhere
-    (False, False, False),  # a remote user is only dropped locally
+    (True, True, True),
+    (True, False, False),
+    (False, False, False),
 ])
 def test_the_delete_task_writes_a_modlog_entry_for_every_kind_of_user(
         app, db_session, local, finalized, expect_unsubscribe):
-    """D947's pin, inverted.
-
-    `add_to_modlog('delete_user', ...)` was in the REMOTE branch alone, so
-    deleting one of this instance's own accounts -- the case an audit trail
-    exists for -- left no trace anywhere. `unsubscribe_from_everything_then_delete_task`
-    does not log either (`grep -c add_to_modlog app/admin/util.py` gives 0), so
-    neither local path recorded anything.
-
-    All three shapes are parameterised, because the defect was precisely that
-    one of three branches had the call.
-    """
+    """Each kind of user takes a different branch of the task, and every one must leave an audit trail."""
     from app.admin.routes import admin_user_delete_task
 
     instance = _instance()
@@ -944,10 +823,8 @@ def test_the_delete_task_writes_a_modlog_entry_for_every_kind_of_user(
 
     target_id, actor_id = target.id, actor.id
 
-    # The ids are read INSIDE the call. The task holds its own session
-    # (get_task_session) and commits, so by the time the patch's call_args are
-    # inspected the objects it passed are detached and touching .id triggers a
-    # refresh that raises DetachedInstanceError.
+    # The ids are read inside the call: the task closes its own session, and afterwards the objects it passed are
+    # detached and cannot be refreshed.
     logged = []
 
     def record(action, **kwargs):
@@ -963,8 +840,7 @@ def test_the_delete_task_writes_a_modlog_entry_for_every_kind_of_user(
 
 @pytest.mark.parametrize('local', [True, False])
 def test_a_non_federated_user_is_marked_deleted_directly(app, db_session, local):
-    """The two branches that do the deletion inline rather than handing it to
-    the unsubscribe task."""
+    """The task deletes these itself instead of handing them to the unsubscribe task."""
     from app.admin.routes import admin_user_delete_task
 
     instance = _instance()
@@ -984,9 +860,7 @@ def test_a_non_federated_user_is_marked_deleted_directly(app, db_session, local)
 
 def test_the_delete_task_does_nothing_for_a_user_that_is_already_gone(
         app, db_session):
-    """`if user:`. The task is queued from a route that has already committed,
-    so by the time a worker picks it up the row may be gone -- two admins
-    pressing Delete, or a retry."""
+    """The row may be gone when a worker picks the task up: two admins pressing Delete, or a retry."""
     from app.admin.routes import admin_user_delete_task
 
     instance = _instance()
@@ -1000,7 +874,6 @@ def test_the_delete_task_does_nothing_for_a_user_that_is_already_gone(
 
 
 def test_the_delete_task_rolls_back_and_re_raises(app, db_session):
-    """`except Exception: session.rollback(); raise`."""
     from app.admin.routes import admin_user_delete_task
 
     instance = _instance()
@@ -1019,15 +892,7 @@ def test_the_delete_task_rolls_back_and_re_raises(app, db_session):
 
 def test_the_unsubscribe_task_does_nothing_for_a_user_that_is_already_gone(
         app, db_session):
-    """D948's pin, inverted.
-
-    `user.delete_dependencies()` and the UPDATE sat OUTSIDE the `if user:`
-    that guards everything above them, so a user already gone when the task ran
-    raised `AttributeError: 'NoneType' object has no attribute
-    'delete_dependencies'`. The task is queued after the route has committed,
-    and `admin_user_delete` is a plain POST with no idempotency, so two clicks
-    are enough.
-    """
+    """The row may be gone when a worker picks the task up: two admins pressing Delete, or a retry."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
 
     _instance()
@@ -1039,20 +904,10 @@ def test_the_unsubscribe_task_does_nothing_for_a_user_that_is_already_gone(
     assert [(user.id, user.deleted) for user in User.query.order_by(User.id)] == before
 
 
-# --------------------------------------------------------------------------
-# D949: the user list
-# --------------------------------------------------------------------------
-
-
 def test_the_user_list_carries_every_filter_into_its_pagination_links(
         users_admin):
-    """D949's pin, inverted.
-
-    `next_url` and `prev_url` were built without `verified`, so paging past
-    the first page silently dropped the filter the admin had selected and
-    showed the unfiltered list. Every filter is asserted, not just the missing
-    one, because the next one added will be missed the same way.
-    """
+    """Paging that drops a filter silently shows the wrong list. Both links are built separately, so both are
+    checked."""
     client, token, roles, admin = users_admin
     instance = _instance()
     for index in range(501):
@@ -1069,8 +924,6 @@ def test_the_user_list_carries_every_filter_into_its_pagination_links(
                      'last_seen=7', 'sort_by=user_name', 'subscription=never'):
         assert fragment in next_url, f'{fragment} was dropped from next_url'
 
-    # And the same for prev_url, from page 2 -- it is built separately, so a
-    # row that only checks next_url leaves half the defect in place.
     with patch('app.admin.routes.render_template', return_value='rendered') as render:
         client.get('/admin/users?page=2&verified=verified&search=bulk'
                    '&local_remote=local&last_seen=7&sort_by=user_name&subscription=never')
@@ -1083,9 +936,6 @@ def test_the_user_list_carries_every_filter_into_its_pagination_links(
 
 
 def test_the_previous_link_is_absent_on_the_first_page(users_admin):
-    """`users.has_prev and page != 1`. `has_prev` alone is true on page 1 of a
-    paginate() whose page argument came back as 1, so the extra test is what
-    stops a Previous link pointing at page 0."""
     client, token, roles, admin = users_admin
 
     with patch('app.admin.routes.render_template', return_value='rendered') as render:
@@ -1098,9 +948,7 @@ def test_the_previous_link_is_absent_on_the_first_page(users_admin):
     ('local_remote=local', {'localuser'}),
     ('local_remote=remote', {'remoteuser'}),
     ('search=remote', {'remoteuser'}),
-    # The search is an OR over email AND user_name. These two rows separate
-    # them: the address belongs to localuser and the NAME to remoteuser, so
-    # dropping either half of the or_() fails one of them.
+    # the address belongs to localuser and the name to remoteuser, so each half of the search is tested by itself
     ('search=onlyintheaddress', {'localuser'}),
     ('search=remoteus', {'remoteuser'}),
     ('verified=verified', {'localuser'}),
@@ -1108,8 +956,7 @@ def test_the_previous_link_is_absent_on_the_first_page(users_admin):
     ('', {'localuser', 'remoteuser'}),
 ])
 def test_each_user_list_filter_selects_its_own_rows(users_admin, query, expected):
-    """One row per filter, asserted on the names returned rather than on a
-    count -- a count passes when the filter selects the wrong row."""
+    """The names are checked, not a count, which would pass when a filter selects the wrong row."""
     client, token, roles, admin = users_admin
     local = make_user(_instance(), 'localuser', local=True)
     local.verified = True
@@ -1129,8 +976,7 @@ def test_each_user_list_filter_selects_its_own_rows(users_admin, query, expected
 
 
 def test_a_deleted_user_is_never_listed(users_admin):
-    """`User.query.filter_by(deleted=False)` -- a deleted account has had its
-    dependencies removed, so listing it offers actions that cannot work."""
+    """A deleted account's dependencies are gone, so listing it offers actions that cannot work."""
     client, token, roles, admin = users_admin
     gone = _target('gone')
     gone.deleted = True
@@ -1143,9 +989,7 @@ def test_a_deleted_user_is_never_listed(users_admin):
 
 
 def test_sorting_by_attitude_excludes_users_who_have_none(users_admin):
-    """`if 'attitude' in sort_by: users.filter(User.attitude != None)`. A NULL
-    attitude sorts to one end and fills the first page with users the admin
-    cannot judge."""
+    """A NULL attitude sorts to one end and would fill the first page with accounts nobody has rated."""
     client, token, roles, admin = users_admin
     rated = _target('rated')
     rated.attitude = 0.5
@@ -1161,7 +1005,6 @@ def test_sorting_by_attitude_excludes_users_who_have_none(users_admin):
 
 
 def test_the_last_seen_filter_excludes_older_accounts(users_admin):
-    """`if last_seen > 0` -- zero means no filter, which is the default."""
     from datetime import timedelta
 
     from app.models import utcnow
@@ -1182,9 +1025,6 @@ def test_the_last_seen_filter_excludes_older_accounts(users_admin):
 
 
 def test_the_sort_button_redirects_and_carries_the_filters(users_admin):
-    """`sort_by_btn` is a separate parameter so the sort control can be a
-    submit button; the redirect is what turns it back into a URL the admin can
-    bookmark."""
     client, token, roles, admin = users_admin
 
     response = client.get('/admin/users?sort_by_btn=user_name&search=bob'
@@ -1198,8 +1038,7 @@ def test_the_sort_button_redirects_and_carries_the_filters(users_admin):
 
 
 def test_an_unknown_sort_column_is_refused(users_admin):
-    """`safe_order_by(sort_by, User, {...})` -- `sort_by` comes straight from
-    the query string and is interpolated into an ORDER BY."""
+    """`sort_by` comes from the query string and goes into an ORDER BY."""
     client, token, roles, admin = users_admin
     _target('someone')
 
@@ -1210,15 +1049,8 @@ def test_an_unknown_sort_column_is_refused(users_admin):
     assert 'someone' in {user.user_name for user in render.call_args.kwargs['users']}
 
 
-# --------------------------------------------------------------------------
-# D950: the resend-email endpoint
-# --------------------------------------------------------------------------
-
-
 def test_the_resend_endpoint_refuses_a_non_htmx_request(users_admin):
-    """`if not is_htmx: abort(400)`. The response is a bare string rather than
-    a page, so a browser reaching it directly would render it as the whole
-    document."""
+    """The answer is a bare fragment, which a browser would show as the whole page."""
     client, token, roles, admin = users_admin
     target = _target()
 
@@ -1244,8 +1076,7 @@ def test_the_resend_endpoint_sends_the_email(users_admin):
 
 
 def test_the_resend_endpoint_creates_a_missing_verification_token(users_admin):
-    """Without a token the verification link cannot be built, so an account
-    created before tokens existed could never be verified by this button."""
+    """Without a token the verification link cannot be built."""
     client, token, roles, admin = users_admin
     target = _target()
     target.verification_token = None
@@ -1260,8 +1091,7 @@ def test_the_resend_endpoint_creates_a_missing_verification_token(users_admin):
 
 
 def test_an_existing_verification_token_is_not_replaced(users_admin):
-    """The false arm. Replacing it would invalidate a link the user may already
-    have received."""
+    """Replacing it would break a link the user may already have received."""
     client, token, roles, admin = users_admin
     target = _target()
     target.verification_token = 'theirtoken12345'
@@ -1276,23 +1106,14 @@ def test_an_existing_verification_token_is_not_replaced(users_admin):
 
 
 def test_a_mail_failure_does_not_reach_the_browser(users_admin, caplog):
-    """D950's pin, inverted.
-
-    The handler returned `_("Problem sending email: ") + str(e)`, so the mail
-    exception's text went straight into the page -- and a mail failure names
-    the relay, the credentials in use or the recipient's provider. It is also
-    D815's shape: the catalogue was asked for a string ending in a stack of
-    server detail. The text is logged instead.
-    """
+    """A mail error can name the relay, the credentials in use or the recipient's provider, so it goes to the log
+    only."""
     client, token, roles, admin = users_admin
     target = _target()
     secret = 'SMTP AUTH failed for smtp-relay.internal as postmaster@example.com'
 
-    # caplog, not patch('...current_app'): patching the LocalProxy replaces
-    # every config lookup the route makes, and mock auto-creates
-    # `logger.exception` as an AsyncMock, which pytest then reports as
-    # `RuntimeWarning: coroutine ... was never awaited` -- a warning this
-    # campaign counts.
+    # caplog, not a patched current_app: patching the LocalProxy replaces every config lookup the route makes, and mock
+    # would make `logger.exception` an AsyncMock that is never awaited.
     with patch('app.admin.routes.send_email_verification',
                side_effect=RuntimeError(secret)):
         response = client.post(f'/admin/user/{target.id}/resend_email',
@@ -1302,8 +1123,6 @@ def test_a_mail_failure_does_not_reach_the_browser(users_admin, caplog):
     body = response.get_data(as_text=True)
     assert secret not in body
     assert 'server log' in body
-    # The detail is not lost -- it goes to the log, where the operator can
-    # read it and the browser cannot.
     assert secret in caplog.text
 
 
@@ -1317,14 +1136,7 @@ def test_the_resend_endpoint_is_a_404_for_an_unknown_user(users_admin):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# delete_user_files_in_background
-# --------------------------------------------------------------------------
-
-
 def test_the_file_deletion_task_removes_every_file_a_user_owns(app, db_session):
-    """It reads through the `user_file` association rather than from the User,
-    so a file shared with another user is still found by the join."""
     from app.admin.routes import delete_user_files_in_background
     from app.models import File, user_file
 
@@ -1352,8 +1164,6 @@ def test_the_file_deletion_task_removes_every_file_a_user_owns(app, db_session):
 
 
 def test_the_file_deletion_task_leaves_another_users_files_alone(app, db_session):
-    """`filter(user_file.c.user_id == user_id)` -- without it the join would
-    match every file that has any owner at all."""
     from app.admin.routes import delete_user_files_in_background
     from app.models import File, user_file
 
@@ -1394,23 +1204,11 @@ def test_the_file_deletion_task_rolls_back_and_re_raises(app, db_session):
             delete_user_files_in_background(owner.id)
 
 
-# --------------------------------------------------------------------------
-# unsubscribe_from_everything_then_delete_task (app/admin/util.py)
-# --------------------------------------------------------------------------
-
-
 def test_deleting_a_local_user_unsubscribes_and_federates_the_deletion(
         app, db_session):
-    """The whole task, for the case it exists to handle: a finalized local
-    account.
-
-    Three things have to happen and each would be invisible without the
-    others -- an Undo Follow to every community the user belonged to, a Delete
-    of the actor to every live instance, and only then the local row marked
-    deleted. Skipping the Undo leaves the remote community sending content to
-    a user that no longer exists; skipping the Delete leaves every peer holding
-    a live copy of an account this instance destroyed.
-    """
+    """The whole task for a finalized local account: an Undo Follow to each remote community, a Delete to every live
+    instance, then the local row. Without the first, a community goes on sending to a user who is gone; without the
+    second, peers keep a live copy of the account."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
     from app.models import CommunityMember, Instance
     from tests.factories import make_community
@@ -1427,7 +1225,7 @@ def test_deleting_a_local_user_unsubscribes_and_federates_the_deletion(
     remote.gone_forever = False
     community.instance_id = remote.id
     community.ap_inbox_url = 'https://remote.example/c/somewhere/inbox'
-    community.ap_id = 'somewhere@remote.example'   # a remote community: a local one is left without a Leave (C4)
+    community.ap_id = 'somewhere@remote.example'  # a remote community: a local one is left without telling anybody
     db.session.add(CommunityMember(user_id=user.id, community_id=community.id))
     db.session.commit()
     user_id = user.id
@@ -1446,10 +1244,8 @@ def test_deleting_a_local_user_unsubscribes_and_federates_the_deletion(
 
 
 def test_deleting_a_remote_user_does_not_federate_a_delete(app, db_session):
-    """`if user.is_local():` -- this instance does not get to announce the
-    deletion of somebody else's account. Nor an Undo of its Follow (plan C3):
-    the account followed from its own server, so no domain of ours names an
-    Undo of it, and we hold no key to sign one."""
+    """Neither a Delete nor an Undo of its Follow: both are its own server's to send, and we hold no key to sign
+    them."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
     from app.models import CommunityMember, Instance
     from tests.factories import make_community
@@ -1475,9 +1271,7 @@ def test_deleting_a_remote_user_does_not_federate_a_delete(app, db_session):
 
 
 def test_a_community_on_a_dead_instance_is_not_contacted(app, db_session):
-    """`unsubscribe_from_community` returns early for `gone_forever`. Posting
-    to an instance known to be gone costs a timeout per community, and this
-    task runs one per membership."""
+    """Posting to an instance known to be gone would cost a timeout for each membership."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
     from app.models import CommunityMember, Instance
     from tests.factories import make_community
@@ -1504,9 +1298,6 @@ def test_a_community_on_a_dead_instance_is_not_contacted(app, db_session):
 
 def test_the_deletion_is_not_sent_to_this_instance_or_to_dormant_peers(
         app, db_session):
-    """`instance.inbox and instance.online() and instance.id != 1`. Instance 1
-    is always this instance, and delivering our own Delete to ourselves would
-    process it as an inbound activity."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
     from app.models import Instance
 
@@ -1530,10 +1321,8 @@ def test_the_deletion_is_not_sent_to_this_instance_or_to_dormant_peers(
 
 
 def test_this_instance_is_never_sent_its_own_delete(app, db_session):
-    """`instance.id != 1`. Instance 1 is always this instance, so delivering
-    our own Delete to our own inbox would have the activity processed as though
-    a peer had sent it. The other two instances here are live and DO receive
-    it, which is what makes the exclusion visible rather than vacuous."""
+    """A Delete sent to our own inbox would be processed as if a peer had sent it. The peer here is live and does
+    receive one, which shows that the local instance was left out on purpose."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
     from app.models import Instance
 
@@ -1578,14 +1367,8 @@ def test_the_unsubscribe_task_rolls_back_and_re_raises(app, db_session):
     assert db.session.get(User, user_id).deleted is False
 
 
-# --------------------------------------------------------------------------
-# Subscriptions on the user list (2026-11-15)
-# --------------------------------------------------------------------------
-
-
 def test_sorting_keeps_every_filter(users_admin):
-    """The sort buttons redirect, and that redirect dropped `verified` (and would have dropped the subscription
-    filter) the way D949's pagination links once did."""
+    """The sort buttons redirect, and the redirect builds its own link."""
     client, token, roles, admin = users_admin
     response = client.get('/admin/users?sort_by_btn=user_name+ASC&verified=verified&subscription=lapsed'
                           '&search=x&local_remote=local&last_seen=7')

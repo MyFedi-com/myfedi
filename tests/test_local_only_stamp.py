@@ -1,4 +1,6 @@
-"""Content by or for a local-only domain is stamped `local_only` when it is made (plan B task 6)."""
+"""Content by or for a local-only domain is stamped `local_only` when it is made: by its author, its community, or the
+post or reply it answers. The stamp is never worked out again.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -117,7 +119,7 @@ def test_the_stamp_is_not_recomputed(env):
 
 
 def test_a_reply_to_an_ordinary_reply_under_a_local_only_post_is_local_only(env):
-    """Controller ruling: the thread's post decides as well as the direct parent."""
+    """The thread's post decides as well as the direct parent."""
     post = make_post(env.community, env.author, 'https://local.example/p/9')
     parent = _reply(env, env.author, post)
     post.local_only = True

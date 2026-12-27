@@ -1,4 +1,6 @@
-"""Each hosted domain's registration mode decides who may create its accounts (plan B task 4; spec 2026-11-20 MT6)."""
+"""Creating accounts on each hosted domain. The domain's registration mode decides whether the sign-up page is open. It
+does not stop an admin adding an account, and a new OAuth account is refused off the primary domain in any mode.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -25,7 +27,7 @@ def _mode(mode):
 
 
 def _onion_row(registration_mode):
-    """The onion's own registration mode: None is the default domain's (MT6)."""
+    """Set the onion's own registration mode; None follows the primary domain's."""
     row = SiteDomain.query.filter_by(domain='abc.onion').one()
     row.registration_mode = registration_mode
     db.session.commit()
@@ -84,8 +86,9 @@ def test_public_registration_open_is_false_only_where_closed(app, onion_guard_li
 
 
 def test_api_registration_follows_the_storefront(app, onion_guard_limits_onion):
-    """The API has no register endpoint yet (D1181); what it can do is advertise the mode, and a refused domain
-    advertises Closed."""
+    """The site API advertises the mode of the domain it was asked on, so a client does not offer a sign-up that is
+    refused.
+    """
     _mode('Open')
     for registration_mode, advertised in ((None, 'Open'), ('Closed', 'Closed')):
         _onion_row(registration_mode)
@@ -96,6 +99,9 @@ def test_api_registration_follows_the_storefront(app, onion_guard_limits_onion):
 
 
 def _staff_and_admin(onion_row_registration):
+    """The onion's row, a user whose role may administer all users, and a user with the built-in Admin role. A founder
+    takes user id 1, which is an admin whatever its roles.
+    """
     instance = db.session.get(Instance, 1) or make_instance('test.piefed.local')
     make_user(instance, 'founder', local=True)
     staff = make_user(instance, 'staffer', local=True)
@@ -117,6 +123,7 @@ def _staff_and_admin(onion_row_registration):
 
 
 def _add_user(app, who, domain_id):
+    """Post the admin form that adds the user `newbie` on the given domain, signed in as `who`."""
     client = app.test_client()
     g.pop('_login_user', None)   # g outlives a request here, and holds the previous request's user
     g.pop('csrf_token', None)    # generate_csrf caches in g
@@ -136,8 +143,7 @@ def test_adding_a_user_to_a_closed_row_allows_a_holder_of_the_permission(app, on
 
 @pytest.mark.parametrize('mode, staff_may', [('Open', True), ('RequireApplication', True), ('Closed', True)])
 def test_adding_a_primary_domain_user_is_open_to_an_instance_wide_holder_in_every_mode(app, onion_guard_limits_onion, mode, staff_may):
-    """F7: an instance-wide holder of `administer all users` adds accounts whatever the mode, a Closed site's
-    included."""
+    """An instance-wide holder of `administer all users` adds accounts whatever the mode, Closed included."""
     _, staff, admin = _staff_and_admin(None)
     _mode(mode)
     default = SiteDomain.query.filter_by(is_primary=True).one()

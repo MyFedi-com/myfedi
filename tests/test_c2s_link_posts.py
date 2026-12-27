@@ -1,6 +1,6 @@
-"""C2S stage 9, link posts through the outbox (spec docs/superpowers/specs/2026-12-20-c2s-link-posts-design.md §5): a
-post whose object names a link, in Lemmy's `attachment` shape or as `url`, is a link post; replies and direct
-messages share no link."""
+"""Link posts through the C2S outbox: a post that names a link, in an `attachment` as Lemmy does or as `url`, is a link
+post. Replies and direct messages share no link.
+"""
 import json
 from itertools import count
 
@@ -20,12 +20,15 @@ LINK = 'https://recipes.example/pie'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
-    def no_fetch(*args, **kwargs):   # nothing named in an activity is fetched as an actor (spec §5, C3)
+    """Two local people, a community and a token for `me`. `previews` records the links whose preview was asked for, and
+    nothing is fetched.
+    """
+    def no_fetch(*args, **kwargs):  # nothing named in an activity is fetched as an actor
         raise AssertionError('the C2S API fetched an actor')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     previews = []
-    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: previews.append(url))   # a link's preview
-    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: False)   # its HEAD, as for any link post
+    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: previews.append(url))
+    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: False)
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'linkme', local=True, with_keys=True)
     other = make_user(None, 'linkother', local=True, with_keys=True)
@@ -44,6 +47,7 @@ def _send(world, body):
 
 
 def _page(world, content='Worth a read.', **fields) -> dict:
+    """A Page addressed to the community, with `content` as its text."""
     body = {'type': 'Page', 'name': 'Best pie', 'to': [world['cooking'].public_url()], **fields}
     if content is not None:
         body['source'] = {'content': content, 'mediaType': 'text/markdown'}
@@ -55,23 +59,20 @@ def _made(response) -> Post:
     return Post.query.filter_by(ap_id=response.get_json()['object']['id']).one()
 
 
-# ------------------------------------------------------------------------------------------------------- P1, P4
-
-
 @pytest.mark.parametrize('fields', [
     {'attachment': [{'type': 'Link', 'href': LINK}]},
     {'attachment': {'type': 'Link', 'href': f'  {LINK} '}},
-    # an empty Link is skipped; since stage 20 anything but a Link names a picture (c2s-media-upload-design U5)
     {'attachment': [{'type': 'Link', 'href': ''}, {'type': 'Link', 'href': LINK}]},
     {'url': LINK},
     {'url': {'type': 'Link', 'href': LINK}},
-    {'attachment': [{'type': 'Link', 'href': LINK}], 'url': 'https://other.example/'},   # the attachment wins
+    {'attachment': [{'type': 'Link', 'href': LINK}], 'url': 'https://other.example/'},  # the attachment wins
 ])
 def test_a_page_naming_a_link_is_a_link_post(world, fields):
+    """An empty Link is skipped."""
     response = _send(world, _page(world, **fields))
     post = _made(response)
     assert (post.type, post.url, post.title, post.body) == (POST_TYPE_LINK, LINK, 'Best pie', 'Worth a read.')
-    assert response.get_json()['object']['attachment'] == [{'type': 'Link', 'href': LINK}]   # P4
+    assert response.get_json()['object']['attachment'] == [{'type': 'Link', 'href': LINK}]
     assert world['previews'] == [LINK]
 
 
@@ -86,9 +87,6 @@ def test_a_link_that_is_not_http_is_refused(world):
     response = _send(world, _page(world, attachment=[{'type': 'Link', 'href': 'javascript:alert(1)'}]))
     assert (response.status_code, response.get_json()) == (422, {'error': 'url must be an http:// or https:// url'})
     assert Post.query.filter_by(title='Best pie').count() == 0
-
-
-# ------------------------------------------------------------------------------------------------------------ P2
 
 
 def test_a_link_post_may_have_no_body(world):
@@ -108,9 +106,6 @@ def test_a_post_without_a_link_still_needs_text(world):
     assert (response.status_code, response.get_json()) == (422, {'error': "Validation failed: Text can't be blank"})
 
 
-# ------------------------------------------------------------------------------------------------------------ P3
-
-
 def test_a_reply_shares_no_link(world):
     post = make_post(world['cooking'], world['other'], ap_id=f'https://test.piefed.local/post/lk{next(_SERIAL)}')
     body = {'type': 'Note', 'inReplyTo': post.ap_id, 'source': {'content': 'Yes', 'mediaType': 'text/plain'},
@@ -123,7 +118,7 @@ def test_a_reply_shares_no_link(world):
 
 
 def test_a_direct_message_shares_no_link(world):
-    world['me'].created = world['me'].created.replace(year=2020)   # a new account may not message yet
+    world['me'].created = world['me'].created.replace(year=2020)  # a new account may not message yet
     db.session.commit()
     body = {'type': 'Note', 'to': [world['other'].public_url()], 'attachment': [{'type': 'Link', 'href': LINK}],
             'source': {'content': 'Look', 'mediaType': 'text/plain'}}

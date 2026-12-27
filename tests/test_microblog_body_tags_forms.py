@@ -1,6 +1,7 @@
-"""The web forms fill their tags field without the body hashtags of a local microblogs post (spec 2026-10-14 §10
-A12). Those are stored in post.tags on save, so filling them in would turn each into an explicit tag, and taking a
-#word out of the body would no longer drop it. A tag that was both explicit and in the body becomes body-only."""
+"""The web forms fill their tags field without the body hashtags of a local microblogs post. Those are stored in
+post.tags on save, so filling them in would turn each into an explicit tag, and taking a #word out of the body would no
+longer drop it. A tag that was both explicit and in the body becomes body-only.
+"""
 from unittest.mock import patch
 
 from app import db
@@ -37,7 +38,7 @@ def test_a_microblogs_post_fills_only_its_non_body_tags(app, community_add_post_
 
 def test_another_communitys_post_fills_all_its_tags(app, community_add_post_poster):
     _, _, community, author, _ = community_add_post_poster
-    # Post.tags has no order: the tags are compared as a set (the gate saw 'News, Cats' once in 24 000 tests)
+    # Post.tags has no order.
     assert sorted(form_tags_string(_tagged_post(community, author)).split(', ')) == ['Cats', 'News']
 
 

@@ -1,4 +1,6 @@
-"""Interop D24: the search page's opt-in "Include results from the wider network"."""
+"""The search page's opt-in "Include results from the wider network": when it asks the outside video search, and how the
+results are shown. The outside search is a stub.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +19,7 @@ VIDEO = {'url': 'https://tube.example/videos/watch/1', 'title': 'Zq video', 'cha
 
 @pytest.fixture
 def asked(app, db_session, monkeypatch):
+    """Lets anonymous visitors search, and records each (query, allow_nsfw) the outside video search is asked."""
     g.site = db.session.get(Site, 1)
     g.site.private_instance = False  # anonymous search is login-gated on a private instance
     calls = []

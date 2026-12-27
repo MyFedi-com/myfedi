@@ -1,6 +1,6 @@
 // Tests of app/static/js/tag_cloud.js: a tag's name is federated text (an inbound Hashtag's name is stored as it came),
-// so the panel that loads a tag's posts must show it as text, never parse it as markup or put it in an inline handler
-// (audit M9). Run: npm run test:js.
+// so the panel that loads a tag's posts must show it as text, never parse it as markup or put it in an inline handler.
+// Run: npm run test:js.
 //
 // The file is a classic script, not a module, so it runs in a vm context with a small fake document, as
 // scripts_compat.test.mjs runs scripts.js. The fake records every innerHTML assignment and every element created.
@@ -13,6 +13,7 @@ const source = readFileSync(new URL('../../app/static/js/tag_cloud.js', import.m
 
 const MARKUP = `<b>x</b><img src=x onerror="alert(1)">'); alert(2); //`;
 
+/** A page with two tags, the first named MARKUP; `fetchAnswers` are the replies in order (an Error is thrown). */
 function page({ fetchAnswers = [] } = {}) {
     const created = [];
     const innerHTML = [];
@@ -76,6 +77,7 @@ function page({ fetchAnswers = [] } = {}) {
     return { context, cloud, posts, created, innerHTML, fetched };
 }
 
+/** Press and release on the tag at `index`, without a drag. */
 function clickTag(world, index) {
     const tag = world.cloud.children[index];
     world.cloud.fire('pointerdown', { target: tag, clientX: 10, clientY: 10, pointerId: 1, preventDefault() {} });

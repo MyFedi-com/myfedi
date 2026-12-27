@@ -1,4 +1,4 @@
-"""C3 migration b8e2d4f6a1c3: post.language_variants and post_reply.language_variants, and that it reverses cleanly."""
+"""Migration b8e2d4f6a1c3: post.language_variants and post_reply.language_variants, and that it reverses cleanly."""
 import importlib.util
 from pathlib import Path
 

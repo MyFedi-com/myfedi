@@ -1,12 +1,10 @@
-"""Sort and filter choices in words (usability M10, heuristics H6 and H2).
+"""Sort and filter choices are shown in words, not only as icons.
 
-The view filters were icons with their meaning in hover text, and the sorts' meanings lived in title or in an option's
-aria-label: touch readers never saw them, and an aria-label that replaces an option's visible word breaks WCAG 2.5.3
-(label in name). Now the current icon choice shows its name beside the icon from the sm breakpoint up, a caption
-under the home and tag navs says the current choices in words on every screen ("Showing: Local (Posts on this
-instance) · Hot (Trending now)"), the options are named by their own words, and "Scaled" is called "Niche".
-The community, topic and feed pages get the caption too, their desktop icons say what each sort shows rather than
-"Sort by hot", and the "Subscribed" view filter is "Joined", the word the Join button uses (M9).
+Touch readers never see hover text, and an aria-label that replaces an option's visible word breaks WCAG 2.5.3 (label
+in name). So the current icon choice shows its name beside the icon from the sm breakpoint up, a caption under the navs
+of the home, tag, community, topic and feed pages says the current choices ("Showing: Local (Posts on this instance) ·
+Hot (Trending now)"), and each option is named by its own words. "Scaled" is shown as "Niche" and "Subscribed" as
+"Joined", the word of the Join button.
 """
 import re
 from pathlib import Path
@@ -28,6 +26,7 @@ VIEWS = ['moderating', 'subscribed', 'quiet', 'local', 'popular', 'media', 'all'
 
 
 def tables(app):
+    """The word tables of the sorts and the views, as the templates see them."""
     with app.test_request_context():
         rendered = render_template_string(
             "{% from '_home_sorts.html' import home_sorts, home_views with context %}"
@@ -40,8 +39,6 @@ def tables(app):
 def page(client, path):
     return BeautifulSoup(client.get(path).get_data(as_text=True), 'html.parser')
 
-
-# --- the macros ---
 
 def render_nav(app, choices):
     with app.test_request_context():
@@ -84,8 +81,6 @@ def test_the_label_is_hidden_only_where_there_is_no_room():
                      r'[^}]*clip: rect\(0, 0, 0, 0\) !important;', compiled)
 
 
-# --- the word tables ---
-
 def test_every_sort_and_view_has_a_name_and_a_meaning(app):
     sorts, views = tables(app)
     assert set(sorts) == set(SORTS) and set(views) == set(VIEWS)
@@ -94,16 +89,15 @@ def test_every_sort_and_view_has_a_name_and_a_meaning(app):
 
 
 def test_the_words_follow_the_readers_language(app):
-    """Imported with context, so each page gets the words in its reader's language, not those of whichever page
-    imported the table first (an import without context is cached). A stand-in gettext shows which one answered."""
+    """Imported with context, each page gets the words in its reader's language. An import without context is cached
+    and would keep the language of the first page. A stand-in gettext shows which one answered.
+    """
     source = "{% from '_home_sorts.html' import home_views with context %}{{ home_views['all'][1] }}"
     with app.test_request_context():
         shouted = render_template_string(source, _=lambda text: text.upper())
         plain = render_template_string(source)
     assert (shouted, plain) == ('NO FILTER', 'No filter')
 
-
-# --- the home page ---
 
 @pytest.fixture
 def home(front_page_view_filters_env):
@@ -170,8 +164,6 @@ def test_the_default_sort_setting_says_niche_too(app):
     assert choices['scaled'] == 'Niche'
 
 
-# --- the community, topic and feed pages (M10, M9) ---
-
 from tests.test_community_show import url  # noqa: E402
 
 
@@ -203,7 +195,7 @@ def test_the_community_icons_say_what_each_sort_shows(app, community_show_env):
     titles = [a['title'] for a in nav.find_all('a', recursive=False)]
     assert titles == ['Trending now', 'Latest posts', 'Oldest posts', 'Recently commented on']
     assert nav.find('details').summary['title'] == 'Most upvotes, over a time you choose'
-    assert 'Sort by ' not in str(soup)   # the aria-labels that only repeated "Hot" as "Sort by hot" are gone
+    assert 'Sort by ' not in str(soup)  # an aria-label must not only repeat the sort's name
 
 
 def test_a_topic_says_its_sort_in_words(app, db_session, site):
@@ -252,7 +244,7 @@ def test_the_view_filter_says_joined(app):
 
 
 def test_on_a_phone_the_sort_and_the_filters_take_a_line_each(home):
-    """Side by side below md, a signed-in reader's five or six filter buttons ran off a phone's screen."""
+    """Side by side below md, a signed-in reader's filter buttons ran off a phone's screen."""
     soup = page(home, '/home/hot/local')
     row = soup.find('div', class_='home_navs')
     sort_col, filter_col = row.find_all('div', recursive=False)

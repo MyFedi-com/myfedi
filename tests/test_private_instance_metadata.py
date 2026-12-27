@@ -1,35 +1,6 @@
-"""D1412: the last of the sweep -- what a private instance still told an anonymous visitor.
-
-D1410 closed six RSS endpoints and D1411 five embed and calendar routes. Its commit message
-recorded four more that answered 200 and were left for a round with its own argument,
-because none of them carried a post's title and "leaks content" was the wrong description.
-Measured, anonymous, with `private_instance` on:
-
-    /post/1/options_menu                 200  the post's ap_id            988 bytes
-    /post/1/markdown_source/options_menu 200  the post's ap_id            988 bytes
-    /post/1/share_mastodon               200  nothing identifying      12,934 bytes
-    /user/1/preview                      200  the user's BIO and name   1,146 bytes
-    /u/author/feeds                      200  the user's name          12,163 bytes
-    /u/author/myfeeds                    302  -> /auth/login
-    /feeds                               302  -> /auth/login
-
-THE ARGUMENT, now that the measurement is in front of it. `/user/<id>/preview` renders
-`about_html` -- a user's own prose, written for the members of a private instance and served
-to anyone who tried a small integer. That is content, and it settles the round: these are
-gated. The options menus disclose a post's `ap_id`, which is where the post lives on its home
-instance; an anonymous visitor learning that a post with id 1 exists here and is
-`https://.../p/1` there is exactly what "only members may read this instance" is meant to
-prevent. `/u/<actor>/feeds` and `/post/<id>/share_mastodon` disclose less -- a name that was
-in the url already, and a share form -- and are gated with the others rather than left as the
-only ungated members of their own blueprints, which is how this class of defect keeps
-reappearing.
-
-`login_required_if_private_instance`, as D1411 used: all five are pages a person opens in a
-browser, and a member of a private instance should be able to open them.
-
-`/u/<actor>/myfeeds` and `/feeds` needed nothing: they already carry `@login_required`, which
-is stricter -- a public instance requires a session for them too. They are in the table below
-as the twins these five now resemble.
+"""What a private instance tells an anonymous visitor besides its posts: the options menus, which name a post's address
+on its home instance, the Mastodon share form, a user's preview card with their bio, and a user's feed list. All of them
+are pages a member opens in a browser, so they use `login_required_if_private_instance`.
 """
 import pytest
 
@@ -44,6 +15,7 @@ BIO = 'MY PRIVATE BIO'
 
 @pytest.fixture
 def seeded(app, db_session):
+    """A local author with a bio, and their post in a public community."""
     from types import SimpleNamespace
 
     make_site()
@@ -63,6 +35,7 @@ def seeded(app, db_session):
 
 
 def _urls(seeded):
+    """Each route by name, for the seeded post and author."""
     p, uid = seeded.post.id, seeded.author.id
     return {
         "a post's options menu": f'/post/{p}/options_menu',
@@ -77,6 +50,7 @@ NAMES = ["a post's options menu", 'the same menu with markdown',
 
 
 class TestAPrivateInstance:
+    """An anonymous visitor is sent to the login page; a member still gets every page."""
     @pytest.mark.parametrize('name', NAMES)
     def test_an_anonymous_visitor_is_sent_to_the_login_page(self, app, seeded, name):
         seeded.site.private_instance = True
@@ -88,9 +62,7 @@ class TestAPrivateInstance:
         assert '/auth/login' in response.headers['Location']
 
     def test_the_preview_card_no_longer_serves_a_members_bio(self, app, seeded):
-        """The row that settled the round. `about_html` is a user's own prose, written for
-        the members of a private instance; before this it answered to anyone who tried a
-        small integer."""
+        """A bio is written for the instance's members, and user ids are easy to guess."""
         seeded.site.private_instance = True
         db.session.commit()
 
@@ -100,9 +72,7 @@ class TestAPrivateInstance:
         assert BIO not in body
 
     def test_the_options_menu_no_longer_discloses_where_the_post_lives(self, app, seeded):
-        """The other measured disclosure: `ap_id` is the post's address on its home
-        instance, so serving it tells an anonymous visitor both that the post exists here
-        and where to read it there."""
+        """`ap_id` tells a visitor that the post exists here, and where to read it."""
         seeded.site.private_instance = True
         db.session.commit()
 
@@ -112,7 +82,6 @@ class TestAPrivateInstance:
         assert seeded.post.ap_id not in body
 
     def test_a_logged_in_member_still_gets_all_five(self, app, seeded):
-        """Why this is the decorator and not the RSS routes' unconditional refusal."""
         seeded.site.private_instance = True
         db.session.commit()
         client = app.test_client()
@@ -125,10 +94,9 @@ class TestAPrivateInstance:
 
 
 class TestAPublicInstance:
+    """The controls: refusing everyone would pass every test above."""
     @pytest.mark.parametrize('name', NAMES)
     def test_every_one_of_them_still_answers(self, app, seeded, name):
-        """The control. Without it a fix that refused everyone would pass every row above
-        and break five working pages on every public instance."""
         seeded.site.private_instance = False
         db.session.commit()
 
@@ -145,10 +113,9 @@ class TestAPublicInstance:
 
 
 def test_the_two_that_needed_nothing_are_stricter_still():
-    """`/u/<actor>/myfeeds` and `/feeds` carry `@login_required`, so they require a session
-    on a PUBLIC instance too -- stricter than this round's rule, and the reason they were
-    already 302 in the probe. Asserted so that a later edit swapping the stronger decorator
-    for the weaker one shows up as a loss."""
+    """A user's own feed list needs a session on a public instance too. Swapping its `@login_required` for the weaker
+    decorator would be a loss.
+    """
     import ast
     import pathlib
 
@@ -166,7 +133,7 @@ def test_the_two_that_needed_nothing_are_stricter_still():
 
 
 def test_the_five_routes_carry_the_decorator():
-    """Read out of the source, as D1411's equivalent row does."""
+    """Read from the source, so a dropped decorator fails here by name."""
     import ast
     import pathlib
 

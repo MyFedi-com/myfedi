@@ -1,13 +1,6 @@
-"""Characterisation of the Signature request header as app/activitypub/signature.py reads it.
-
-D768 part 3, owner ruling: the module had two parsers for one header --
-`HttpSignature.parse_signature`, which the verify path uses, and `signature_part`,
-which `headers_from_request` used for the `(created)` and `(expires)`
-pseudo-headers -- by acknowledged accident. These rows were written and passing
-BEFORE the two were merged into one, and pass unchanged after: realistic headers
-as Mastodon, Lemmy, Misskey and PieFed itself send them, rsa-sha256 and hs2019,
-and an hs2019 signature over `(created)`/`(expires)` verified end to end with a
-real key.
+"""The Signature request header as app/activitypub/signature.py reads it: headers in the shape that Mastodon, Lemmy,
+Misskey and PieFed send, the `(created)` and `(expires)` pseudo-headers of hs2019 verified with a real key, and the
+limits on those two times.
 """
 import base64
 import time
@@ -73,8 +66,8 @@ def test_the_pseudo_header_values_are_read_bare():
 
 @pytest.mark.parametrize('signature', ['abc', 'ab\u00e9cd==='])
 def test_a_signature_that_is_not_base64_is_a_format_error(signature):
-    """Badly padded base64 raised binascii.Error, and a non-ASCII value ValueError, out of parse_signature.
-    Found by the signature_header fuzz target."""
+    """Bad padding and non-ASCII text fail in different ways inside base64, and neither may escape as another exception.
+    """
     with pytest.raises(VerificationFormatError, match='not valid base64'):
         HttpSignature.parse_signature(f'keyId="k",algorithm="rsa-sha256",headers="host",signature="{signature}"')
 
@@ -87,9 +80,9 @@ def test_a_header_missing_its_signature_is_refused():
 
 @pytest.mark.parametrize('genuine', [True, False])
 def test_signed_headers_that_are_not_ascii_are_a_format_error(genuine):
-    """Werkzeug reads header values as latin-1, so a peer can send a value no ASCII cleartext holds, and
-    verify_signature's encode("ascii") raised UnicodeEncodeError out of verify_request. Found by the
-    http_signature_verify fuzz target."""
+    """Werkzeug reads header values as latin-1, so a peer can send a value that ASCII cannot hold. Even a genuine
+    signature over it is refused.
+    """
     private_key, public_key = a_keypair()
     cleartext = 'host: pi\u00e9fed.example'
     signature = serialization.load_pem_private_key(private_key.encode(), password=None).sign(
@@ -103,6 +96,9 @@ CREATED, EXPIRES = NOW - 60, NOW + 3540
 
 
 def _signed_inbox_request(app, signature_header_for, created=CREATED, expires=EXPIRES):
+    """A request context for a signed inbox POST, and the public key that verifies it. `signature_header_for(names,
+    signature, created, expires)` writes the header.
+    """
     private_key, public_key = a_keypair()
     body = b'{"type": "Create"}'
     headers = {'Host': 'test.piefed.local', 'Digest': HttpSignature.calculate_digest(body),
@@ -119,6 +115,7 @@ def _signed_inbox_request(app, signature_header_for, created=CREATED, expires=EX
 
 
 def _bare(names, sig, created, expires):
+    """A Signature header with created and expires as unquoted numbers."""
     return (f'keyId="https://gts.example/users/a/main-key",algorithm="hs2019",created={created},'
             f'expires={expires},headers="{names}",signature="{sig}"')
 
@@ -130,8 +127,6 @@ def _bare(names, sig, created, expires):
                                           f'signature="{sig}"'),
 ], ids=['bare numbers', 'quoted numbers'])
 def test_an_hs2019_signature_over_created_and_expires_verifies(app, shape):
-    """A signature made a minute ago that expires in 59 minutes, against an injected clock: this row pinned
-    created=1758240000/expires=1758243600, which expired in 2025, and still verified (audit H1)."""
     context, public_key = _signed_inbox_request(app, shape)
     with context:
         assert HttpSignature.verify_request(request, public_key, now=NOW) is True
@@ -150,9 +145,9 @@ def test_an_hs2019_signature_over_created_and_expires_verifies(app, shape):
 ], ids=['created at the age limit', 'created at the skew limit', 'expires at the skew limit', 'created too old',
         'created in the future', 'expired', 'the 2025 values the old row pinned'])
 def test_created_and_expires_are_checked_against_the_clock(app, created, expires, error):
-    """draft-cavage-12 sections 2.1.4 and 2.1.5: a signature whose created is in the future, or whose expires has
-    passed, must not verify. Neither was ever compared with the clock, and a signature over `(created) (expires)` with
-    no `date` could be replayed forever with a fresh unsigned Date. Boundaries on both sides of each window."""
+    """draft-cavage-12 sections 2.1.4 and 2.1.5. Without the check, a signature over `(created) (expires)` and no `date`
+    could be replayed forever. Both sides of each window's edge are tried.
+    """
     context, public_key = _signed_inbox_request(app, _bare, created, expires)
     with context:
         if error is None:
@@ -169,8 +164,7 @@ def test_created_and_expires_are_checked_against_the_clock(app, created, expires
     ({'expires': 'soon'}, 'expires is not an integer'),
 ])
 def test_a_time_parameter_is_checked_even_when_unsigned(parameters, error):
-    """The parameters are checked whenever present, signed or not: refusing on an unsigned value lets a sender do no
-    more than refuse its own request."""
+    """Refusing on an unsigned value is safe: a sender can only make its own request fail."""
     with pytest.raises(VerificationError, match=error):
         HttpSignature.check_signature_times(parameters, now=NOW)
 

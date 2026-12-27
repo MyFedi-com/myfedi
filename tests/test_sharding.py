@@ -1,5 +1,6 @@
 """`--shard=I/N` (tests/sharding.py): the shares are disjoint, cover the suite, keep groups whole and come out the same
-on every machine."""
+on every machine; and the recorded times that weight the split (tests/shard_times.json).
+"""
 import json
 
 import pytest
@@ -57,8 +58,6 @@ def test_more_shares_than_groups_leaves_some_empty():
     shares = [kept(['tests/test_a.py::t', 'tests/test_b.py::t'], index, 4, group_of) for index in (1, 2, 3, 4)]
     assert shares == [['tests/test_a.py::t'], ['tests/test_b.py::t'], [], []]
 
-
-# --- weighting by recorded seconds (tests/shard_times.json) ---
 
 def test_recorded_seconds_outweigh_test_counts():
     # by count: big alone (9) against mid+small (7); by seconds the slow small module goes alone instead

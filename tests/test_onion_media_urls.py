@@ -1,4 +1,4 @@
-"""Signed onion media proxy URLs and their cache file names (onion media proxy spec 2026-10-19, section 3.2)."""
+"""Signed onion media proxy URLs and their cache file names."""
 import pytest
 
 from app.onion_media import EXTENSIONS, MEDIA_SUFFIXES, cache_name, cached_file, kind, proxy_url, remote_for
@@ -7,10 +7,12 @@ URLS = ['https://lemmy.zip/pictrs/image/a.webp', 'https://example.org/p/é中.pn
 
 
 def _split(url):
+    """The signature and key of a proxy URL."""
     return url.split('/')[2:4]
 
 
 def _flip(text):
+    """`text` with its last character changed."""
     return text[:-1] + ('0' if text[-1] != '0' else '1')
 
 
@@ -57,7 +59,7 @@ def test_cached_file_finds_any_allowed_extension(app, tmp_path, monkeypatch):
 
 
 def test_every_stored_extension_is_a_media_suffix_of_its_kind():
-    """A URL that names a file the proxy would store is proxied and guessed as the same kind."""
+    """A URL naming a file the proxy would store must be proxied, and guessed as the same kind."""
     for content_type, extension in EXTENSIONS.items():
         assert MEDIA_SUFFIXES[extension] == kind(content_type)
     assert EXTENSIONS['video/quicktime'] == '.mov' and EXTENSIONS['audio/aac'] == '.aac'

@@ -1,24 +1,8 @@
-"""The work an admin's buttons queue.
+"""app/admin/util.py, the work an admin's buttons queue: deleting an account and telling the fediverse, building the
+topic dropdown, silencing an instance, reading a remote instance's directory and software, and moving a community's
+images onto this instance.
 
-Sub-project 97 -- `app/admin/util.py`. Four jobs: deleting an account and
-telling the fediverse, sending the newsletter, moving a community's images
-onto this instance when the community moves here, and reading a remote
-instance's public directory when an admin wants to follow its people.
-
-One defect, found by reading rather than probing:
-
-    if store_files_in_s3():
-        extra_args = {'ContentType': content_type}
-
-`content_type` is not assigned until inside the loop below. So
-`move_community_images_to_here` was `NameError: name 'content_type' is not
-defined` on every instance that stores its files in S3 -- which is the only
-kind of instance the S3 branch exists for. Each upload builds its own
-arguments now (D1288).
-
-The directory and nodeinfo helpers are driven against respx rather than a
-real instance; the S3 arm runs against moto.
-"""
+Remote instances are played by respx or a patched `get_request`, and S3 by moto."""
 import io
 import os
 from unittest.mock import patch
@@ -46,6 +30,7 @@ from tests.factories import (make_community, make_community_member, make_file,
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A local community with one local member, and file storage on local disk (the S3 settings are cleared)."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -61,11 +46,9 @@ def env(app, api_baseline, monkeypatch):
                            baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# deleting an account
-# --------------------------------------------------------------------------
-
 class TestDeletingAnAccount:
+    """The task that unsubscribes an account from everything, federates its deletion and marks the row."""
+
     def test_it_ends_up_deleted_and_banned(self, env):
         user_id = env.member.id
         with patch('app.admin.util.send_post_request'), \
@@ -95,9 +78,9 @@ class TestDeletingAnAccount:
         assert send.call_args.args[1]['type'] == 'Delete'
 
     def test_leaving_local_communities_of_two_domains_sends_nothing(self, env):
-        """C4: an account in a primary-domain and a shop.example community leaves both with no Leave, no delivery and no
-        'empty uri' or 'hosted domain' failure row; both memberships are gone."""
-        Instance.query.update({Instance.inbox: None})   # the account's own Delete goes nowhere either
+        """Local communities of two hosted domains: nothing is sent for either, no failure is logged about them, and
+        both memberships still go."""
+        Instance.query.update({Instance.inbox: None})  # so the account's own Delete goes nowhere either
         first = make_community('firstcommunity')
         shop = make_community('shopcommunity', host='shop.example')
         user = make_user(env.baseline.instance_local, 'leaver', local=True, with_keys=True)
@@ -137,8 +120,8 @@ class TestDeletingAnAccount:
         assert send.call_count == 0
 
     def test_an_account_that_is_already_gone(self, env):
-        """Two admins pressing Delete, or a retry: the task is queued with an
-        id and the row may not be there when it runs. Nobody else is touched."""
+        """The task is queued with an id, and the row may be gone when it runs: two admins pressing Delete, or a
+        retry."""
         before = [(user.id, user.deleted) for user in User.query.order_by(User.id)]
         unsubscribe_from_everything_then_delete_task(999999)
         assert [(user.id, user.deleted) for user in User.query.order_by(User.id)] == before
@@ -165,6 +148,8 @@ class TestDeletingAnAccount:
 
 
 class TestLeavingACommunityOnTheWayOut:
+    """What unsubscribe_from_community sends for each kind of community."""
+
     @pytest.fixture
     def remote_community(self, env):
         community = make_community('faraway', host='remote.test')
@@ -194,11 +179,9 @@ class TestLeavingACommunityOnTheWayOut:
         assert send.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# the topic dropdown
-# --------------------------------------------------------------------------
-
 class TestTheTopicDropdown:
+    """The choices of a topic's parent field."""
+
     @pytest.fixture
     def topics(self, env):
         parent = Topic(name='Things', machine_name='things',
@@ -234,11 +217,9 @@ class TestTheTopicDropdown:
         assert child.id not in dict(topics_for_form(child.id))
 
 
-# --------------------------------------------------------------------------
-# silencing an instance
-# --------------------------------------------------------------------------
-
 class TestSilencingAnInstance:
+    """Silencing takes an instance's communities out of the listings; unsilencing puts them back."""
+
     def test_its_communities_drop_out_of_the_listings(self, env):
         topic = Topic(name='Things', machine_name='things', num_communities=1)
         db.session.add(topic)
@@ -276,19 +257,16 @@ class TestSilencingAnInstance:
                               env.community.id).show_popular is True
 
 
-# --------------------------------------------------------------------------
-# a remote instance's public directory
-# --------------------------------------------------------------------------
-
 def an_account(acct='someone', statuses=100, followers=50, bot=False):
     return {'acct': acct, 'statuses_count': statuses,
             'followers_count': followers, 'bot': bot}
 
 
 class TestPickingPeopleOutOfADirectory:
+    """directory_candidates: which accounts of a directory are worth following, and why the others are not."""
+
     def test_a_bare_acct_is_qualified_with_the_domain(self, env):
-        """Mastodon returns `acct` unqualified for its own accounts, and an
-        unqualified handle is one `search_for_user` cannot resolve."""
+        """Mastodon gives `acct` without a domain for its own accounts, and `search_for_user` cannot resolve that."""
         handles, stats = directory_candidates(
             [an_account()], 'remote.test', 0, 0, False, 10)
         assert handles == ['someone@remote.test']
@@ -352,6 +330,8 @@ class TestPickingPeopleOutOfADirectory:
 
 
 class TestReadingTheDirectory:
+    """fetch_mastodon_directory's paging, and what it does with an answer that is not a list."""
+
     URL = 'https://remote.test/api/v1/directory'
 
     def test_one_short_page(self, env, http_mock):
@@ -360,8 +340,7 @@ class TestReadingTheDirectory:
         assert len(fetch_mastodon_directory('https://remote.test')) == 2
 
     def test_a_page_over_the_default_cap_is_read_under_its_own(self, env, http_mock):
-        """80 accounts with long bios can pass get_request's default 1 MiB: a directory page is capped at
-        PAGE_MAX_BYTES instead."""
+        """A page of accounts with long bios can pass get_request's default cap, so a directory page has its own."""
         account = an_account('a')
         account['note'] = 'x' * FETCH_MAX_BYTES
         http_mock.get(self.URL).mock(return_value=httpx.Response(200, json=[account]))
@@ -397,9 +376,12 @@ class TestReadingTheDirectory:
 
 
 class TestAskingWhatSoftwareAnInstanceRuns:
+    """remote_instance_software reads nodeinfo. A 2.x link is followed only when it is https on the instance's own host,
+    so an instance cannot send us elsewhere; with no usable link, x-nodeinfo2 is read."""
+
     WELL_KNOWN = 'https://remote.test/.well-known/nodeinfo'
     INFO = 'https://remote.test/nodeinfo/2.0'
-    NODEINFO2 = 'https://remote.test/.well-known/x-nodeinfo2'   # read when no 2.x link is usable (interop D24)
+    NODEINFO2 = 'https://remote.test/.well-known/x-nodeinfo2'  # read when no 2.x link is usable
 
     def no_nodeinfo2(self, http_mock):
         http_mock.get(self.NODEINFO2).mock(return_value=httpx.Response(404, json=''))
@@ -453,8 +435,6 @@ class TestAskingWhatSoftwareAnInstanceRuns:
         with pytest.raises(Exception, match='does not name its software'):
             remote_instance_software('https://remote.test')
 
-    # Security review: the 2.x href is followed only when it is https on remote_url's own host (interop D24).
-
     def test_an_off_host_href_is_not_requested_and_nodeinfo2_is_read(self, env, http_mock):
         elsewhere = http_mock.get('https://elsewhere.test/nodeinfo/2.0').mock(
             return_value=httpx.Response(200, json={'software': {'name': 'mastodon'}}))
@@ -463,7 +443,7 @@ class TestAskingWhatSoftwareAnInstanceRuns:
              'href': 'https://elsewhere.test/nodeinfo/2.0'}]}))
         http_mock.get(self.NODEINFO2).mock(return_value=httpx.Response(
             200, json={'server': {'software': 'Castopod'}}))
-        http_mock._assert_all_called = False   # `elsewhere` must stay uncalled
+        http_mock._assert_all_called = False  # `elsewhere` must stay uncalled
         assert remote_instance_software('https://remote.test') == 'castopod'
         assert elsewhere.call_count == 0
 
@@ -496,10 +476,6 @@ class TestAskingWhatSoftwareAnInstanceRuns:
             remote_instance_software('https://remote.test')
 
 
-# --------------------------------------------------------------------------
-# moving a community's images onto this instance
-# --------------------------------------------------------------------------
-
 def a_png():
     from PIL import Image
     buffer = io.BytesIO()
@@ -517,7 +493,7 @@ HOSTILE_SVG = (b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "'
 
 @pytest.fixture
 def image_post(env):
-    """One image post in the community, with a File pointing somewhere."""
+    """One image post in the community, whose picture is on a remote server."""
     post = make_post(env.community, env.member,
                      ap_id='https://remote.test/p/1')
     post.type = POST_TYPE_IMAGE
@@ -533,7 +509,6 @@ OTHER_PHOTO = 'https://remote.test/media/other.png'
 
 
 def second_image_post(env):
-    """A second image post in the community, beside `image_post`'s."""
     post = make_post(env.community, env.member,
                      ap_id='https://remote.test/p/2')
     post.type = POST_TYPE_IMAGE
@@ -543,7 +518,7 @@ def second_image_post(env):
 
 
 def download_failing_at(failing):
-    """`get_request` as the task sees it: `failing` cannot be reached, any other url is a png."""
+    """A `get_request` that cannot reach `failing` and answers any other url with a png."""
     def answer(url, *args, **kwargs):
         if url == failing:
             raise httpx.ConnectError('no route')
@@ -557,6 +532,9 @@ def written_files():
 
 
 class TestMovingAPostOntoThisInstance:
+    """move_community_images_to_here with files on local disk: posts and replies become ours, and their images are
+    re-hosted."""
+
     def test_the_posts_become_this_instance_s_own(self, env, image_post):
         with patch('app.admin.util.get_request',
                    return_value=httpx.Response(404)):
@@ -674,8 +652,7 @@ class TestMovingAPostOntoThisInstance:
     @pytest.mark.parametrize('failing', [PHOTO, OTHER_PHOTO])
     def test_a_download_that_fails_does_not_stop_the_task(self, env,
                                                           image_post, failing):
-        """Either image may be the one whose download fails, so whichever the
-        task reaches first, the other is still re-hosted after it."""
+        """Either image may be the one that fails, so whichever the task reaches first, the other is still re-hosted."""
         other_post = second_image_post(env)
         before = written_files()
         with patch('app.admin.util.get_request',
@@ -718,6 +695,8 @@ class TestMovingAPostOntoThisInstance:
 
 
 class TestMovingThemIntoS3:
+    """The same move when files are stored in S3."""
+
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
         for key, value in (('S3_ACCESS_KEY', 'key'),
@@ -733,9 +712,6 @@ class TestMovingThemIntoS3:
 
     def test_an_image_on_this_disk_is_pushed_to_the_bucket(self, env, s3,
                                                            image_post):
-        """D1288. `extra_args = {'ContentType': content_type}` stood above
-        every assignment to `content_type`, so this whole task was a
-        NameError on exactly the instances it is for."""
         directory = 'app/static/media/posts/ef/gh'
         os.makedirs(directory, exist_ok=True)
         path = os.path.join(directory, 'to-move.png')
@@ -833,8 +809,7 @@ class TestMovingThemIntoS3:
 
     def test_a_404_that_still_claims_to_be_an_image(self, env, s3,
                                                     image_post):
-        """The status is what decides, not the content type the error page
-        happens to carry."""
+        """An error page may carry any content type."""
         with patch('app.admin.util.get_request', return_value=httpx.Response(
                 404, content=b'not found',
                 headers={'content-type': 'image/png'})):
@@ -853,6 +828,8 @@ class TestMovingThemIntoS3:
 
 
 class TestMoreShapesOfTheMove:
+    """Deeper topics, and a download that breaks off, on local disk."""
+
     def test_a_grandchild_topic_is_indented_twice(self, env):
         parent = Topic(name='Things', machine_name='things',
                        num_communities=0)
@@ -869,8 +846,7 @@ class TestMoreShapesOfTheMove:
         assert dict(topics_for_form(-1))[grandchild.id].startswith('----')
 
     def test_a_body_that_fails_halfway_through(self, env, image_post):
-        """`get_request` returns, so the handler has a response to close --
-        the arm that leaked a pooled connection before it was fixed."""
+        """The response was opened, so it must be closed, or its connection is never returned to the pool."""
         class _Truncated:
             status_code = 200
             headers = {'content-type': 'image/png'}
@@ -895,6 +871,8 @@ class TestMoreShapesOfTheMove:
 
 
 class TestMoreShapesIntoS3:
+    """Downloads pushed to S3: the extension, the storage options and a download that breaks off."""
+
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
         for key, value in (('S3_ACCESS_KEY', 'key'),
@@ -954,6 +932,8 @@ class TestMoreShapesIntoS3:
 
 
 class TestSeveralPostsAtOnce:
+    """More than one post or topic, so that each loop runs past its first item."""
+
     def two_image_posts(self, env):
         posts = []
         for index in (1, 2):
@@ -1047,8 +1027,7 @@ class TestSeveralPostsAtOnce:
 
 
 class TestPostsThatAreSkippedMidLoop:
-    """Each of these is followed by a second post, so the loop has to carry
-    on past the one it skipped."""
+    """Posts whose image cannot be moved. The post keeps its old source_url and the task carries on."""
 
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
@@ -1136,8 +1115,7 @@ class TestPostsThatAreSkippedMidLoop:
 
 
 def test_moving_a_remote_image_retries_a_transport_error_once(env, image_post, http_mock, monkeypatch):
-    """move_community_images_to_here is a Celery task off the request and inbox paths, so it keeps get_request's
-    retry (R1 fix round 3)."""
+    """The move is a background task, so unlike a fetch made during a request it can afford get_request's retry."""
     slept = []
     monkeypatch.setattr('app.utils.sleep', slept.append)
     route = http_mock.get('https://remote.test/media/photo.png').mock(

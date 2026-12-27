@@ -1,5 +1,6 @@
-"""The owner's outbox lists their local-only posts and comments, addressed to their community and never to Public
-(spec docs/superpowers/specs/2026-12-20-c2s-outbox-local-only-design.md, rows L1-L4)."""
+"""Local-only posts and comments in the owner's C2S outbox: the owner sees them, addressed to their community and never
+to Public. The public outbox does not list them.
+"""
 from itertools import count
 
 import pytest
@@ -21,6 +22,9 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Two local people, a full token for `me`, and four communities: microblogs, an open one, a local-only one (`here`)
+    and a private one (`club`). Any fetch of a URL fails the test.
+    """
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
@@ -57,6 +61,7 @@ def _comment(post, author, local_only=False) -> PostReply:
 
 
 def _outbox(world, token=True) -> dict:
+    """The first page of the outbox with its `totalItems`, read as the owner or as the public."""
     headers = {'Accept': AS}
     if token:
         headers['Authorization'] = f"Bearer {world['token']}"
@@ -77,7 +82,7 @@ def _items(document) -> dict:
 
 
 def _addressed_to(item, community):
-    """L3: the Create and its object go to the community alone, never to Public."""
+    """The Create and its object go to the community alone, never to Public."""
     obj = item['object']
     assert obj['to'] == [community.public_url()] and obj['cc'] == [], obj
     assert item['to'] == [community.public_url()] and item['cc'] == [], item
@@ -88,7 +93,6 @@ def _addressed_to(item, community):
 
 
 def test_the_owner_lists_their_posts_and_comments_in_a_local_only_community_and_the_public_does_not(world):
-    # behaviour: L1, L3, L4
     post = _post(world['here'], world['me'], local_only=True)
     theirs = _post(world['here'], world['other'], local_only=True)
     reply = _comment(theirs, world['me'], local_only=True)
@@ -101,10 +105,9 @@ def test_the_owner_lists_their_posts_and_comments_in_a_local_only_community_and_
 
 
 def test_every_kind_of_local_only_post_is_listed_each_to_its_community(world, monkeypatch):
-    # behaviour: L1, L3
-    monkeypatch.setattr('app.microblog_feed.shows_community_posts', lambda user: True)   # the public view's setting
-    private_microblog = _post(world['microblogs'], world['me'], local_only=True)   # stamped, in an open community
-    unstamped = _post(world['here'], world['me'])            # an older row in a local-only community, not stamped
+    monkeypatch.setattr('app.microblog_feed.shows_community_posts', lambda user: True)
+    private_microblog = _post(world['microblogs'], world['me'], local_only=True)  # stamped, in an open community
+    unstamped = _post(world['here'], world['me'])  # an older row, not stamped
     under_stamped = _comment(_post(world['cooking'], world['other'], local_only=True), world['me'])
     open_one = _post(world['cooking'], world['me'])
     own = _items(_outbox(world))
@@ -117,7 +120,6 @@ def test_every_kind_of_local_only_post_is_listed_each_to_its_community(world, mo
 
 
 def test_the_outboxs_other_gates_still_hold(world):
-    # behaviour: L2
     deleted = _post(world['here'], world['me'], local_only=True)
     deleted.deleted = True
     reviewing = _post(world['here'], world['me'], local_only=True)
@@ -134,7 +136,6 @@ def test_the_outboxs_other_gates_still_hold(world):
 
 
 def test_followers_only_ones_follow_the_owners_view_and_stay_addressed_as_pushed(world):
-    # behaviour: L2, L3
     mine = _post(world['microblogs'], world['me'], local_only=True)
     mine.visibility = VISIBILITY_FOLLOWERS
     stranger = _post(world['microblogs'], world['other'], local_only=True)
@@ -150,7 +151,6 @@ def test_followers_only_ones_follow_the_owners_view_and_stay_addressed_as_pushed
 
 
 def test_a_private_community_only_while_they_are_a_member_who_is_not_banned(world):
-    # behaviour: L2
     post = _post(world['club'], world['me'], local_only=True)
     reply = _comment(_post(world['club'], world['other'], local_only=True), world['me'], local_only=True)
     assert _items(_outbox(world)) == {}, 'not a member'
@@ -166,7 +166,7 @@ def test_a_private_community_only_while_they_are_a_member_who_is_not_banned(worl
 
 
 def test_what_this_storefront_hides_from_a_signed_in_reader_stays_out(world, monkeypatch):
-    # behaviour: L2: hidden_here, as a signed-in reader, judges posts and comments
+    """A domain may hide content from everyone it serves, so the outbox must ask as for a signed-in reader."""
     hidden_post = _post(world['here'], world['me'], local_only=True)
     shown_post = _post(world['here'], world['me'], local_only=True)
     hidden_reply = _comment(shown_post, world['me'], local_only=True)
@@ -183,8 +183,8 @@ def test_what_this_storefront_hides_from_a_signed_in_reader_stays_out(world, mon
 
 
 def test_every_owner_read_addresses_what_stays_here_to_its_community(world):
-    # behaviour: L3: readers_create serves the inbox and a community's posts too
-    theirs = _post(world['here'], world['other'])            # a local-only community, the post not stamped
+    """The inbox and a community's posts are built by `readers_create` too."""
+    theirs = _post(world['here'], world['other'])  # not stamped
     _addressed_to(readers_create(theirs), world['here'])
     in_club = _post(world['club'], world['other'], local_only=True)
     _addressed_to(readers_create(in_club), world['club'])

@@ -1,5 +1,6 @@
-"""An ETag must be the same in every worker and after every restart: hash() of a datetime is salted per process
-(PYTHONHASHSEED), so a validator built on it never matched a client's If-None-Match from another worker."""
+"""An ETag must be the same in every worker and after every restart. The hash() of a datetime is salted per process
+(PYTHONHASHSEED), so a validator built on it would not match a client's If-None-Match from another worker.
+"""
 import subprocess
 import sys
 from datetime import datetime

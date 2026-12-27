@@ -1,5 +1,4 @@
-"""POST /api/v1/apps: a client app registers itself, as on Mastodon (plan W0.2 step 2; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1)."""
+"""POST /api/v1/apps: a client app registers itself, as on Mastodon."""
 import pytest
 
 from app.models import OAuthApp
@@ -145,8 +144,9 @@ def test_an_unknown_scope_is_named_in_the_refusal(client):
 
 
 def test_pixelfeds_security_scopes_are_taken_and_grant_nothing(client):
-    """Pixelfed's app (2.0.1) asks security:read and security:write, for screens PieFed serves no route of: they are
-    known, so it registers, and cover no scope a route asks (W1.4a)."""
+    """Pixelfed's app asks for security:read and security:write, for screens PieFed serves no route of: they are known,
+    so it registers, and cover no scope a route asks for.
+    """
     scopes = 'read write follow push admin:read admin:write security:read security:write'
     response = client.post('/api/v1/apps', data={'client_name': 'Pixelfed for Android', 'redirect_uris': 'pixelfed://login',
                                                  'scopes': scopes})

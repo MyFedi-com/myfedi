@@ -1,44 +1,9 @@
-"""D1407: the API half of the two link holes the federated path already had.
+"""The API accepts only http(s) links in a post's `url` and an event's three links. Its schema documents a url format
+but does not check it, and templates put these values in an `href`, so a `javascript:` url would run in a reader's
+browser.
 
-Four rounds fixed the peer side of three fields. This is the LOCAL producer of two of
-them, and it was open to any authenticated API client, because the web forms validate and
-the API schema only documents:
-
-* `CreatePostRequest.url` and `EditPostRequest.url` are
-  `fields.String(metadata={"format": "url"})` (`app/api/alpha/schema.py:1386, 1398`).
-  `app/shared/post.py` took the value verbatim for `SRC_API`, and the only check below it
-  is `domain_from_url(url)` for a banned domain -- which answers None for
-  `javascript:alert(1)` and skips the whole block. The web path takes the same column from
-  `CreateLinkForm.link_url` / `CreateVideoForm.video_url`, both `Regexp(r'^https?://')`.
-  Sink: the ten bare `href="{{ post.url }}"` sites of D1404.
-* `CreatePostRequest.event` / `EditPostRequest.event` nest `PostEvent`
-  (`app/api/alpha/schema.py:351-363`), whose `online_link`,
-  `external_participation_url` and `buy_tickets_link` are the same declaration. The
-  event-write block in `app/shared/post.py` wrote all three straight onto the row. The web
-  form supplies only `online_link`, already scheme-checked. Sink:
-  `post/_post_full.html:219`, the D1403 href.
-
-Measured, through `make_post(..., src=SRC_API)`:
-
-    PROBE api post.url                   = 'javascript:alert(document.domain)'
-    PROBE api online_link                = 'javascript:alert(document.domain)'
-    PROBE api external_participation_url = 'javascript:alert(2)'
-    PROBE api buy_tickets_link           = 'javascript:alert(3)'
-
-So fixing the federated path in D1403 and D1404 closed the harder route and left the
-easier one open: a peer needs its own instance, an API client needs an account.
-
-TWO DIFFERENT ANSWERS, ON PURPOSE. The post `url` is REFUSED, with the exception the API
-already uses for bad input and the same treatment D1405 gave `avatar`/`cover`: the caller
-is waiting and can fix the value, and a link post whose url was silently dropped is not
-the post they asked for. The three event links are DROPPED, matching `_as_url`'s use on
-the federated side: None is what those columns hold for an event that named no link, and
-the rest of the event is still what the author asked for.
-
-WHERE THE EVENT RULE GOES. One block in `app/shared/post.py` writes those three columns
-for BOTH the web form and the API, so the check there covers both producers -- the fourth
-and fifth of five, after `new_post`, `update_post_from_activity` and the form's own
-`Regexp`.
+A bad post `url` is refused, because the caller can correct it and a link post without its link is not what they asked
+for. A bad event link is dropped, because the rest of the event is still worth having.
 """
 import pytest
 from flask import g
@@ -67,11 +32,8 @@ NOT_HTTP = [
 
 @pytest.fixture
 def api(db_session, monkeypatch):
-    """`seed_make_context`'s keyed local author, with the outbound work stubbed.
-
-    `with_keys=True` is load-bearing there (`can_create_post` refuses a local user whose
-    `private_key` is None), and `task_selector`/`make_image_sizes` are stubbed because
-    every accepted row would otherwise queue federation and fetch an image.
+    """A local author with keys, who may therefore post, and a community. The federation and image work that an
+    accepted post would queue is stubbed.
     """
     from types import SimpleNamespace
     s = seed_make_context('apiposts')
@@ -86,7 +48,7 @@ def _make(api, type_, **over):
     from app.shared.post import make_post
 
     result = make_post(_api_input(**over), api.community, type_, SRC_API, auth='token')
-    # `make_post` returns `(user.id, post)` for SRC_API and a bare post for the web.
+    # It returns `(user.id, post)` for the API and only the post for the web.
     return result[1] if isinstance(result, tuple) else result
 
 
@@ -95,11 +57,6 @@ def _event_input(**over):
              'timezone': 'UTC', 'online': True}
     event.update(over)
     return {'event': event}
-
-
-# --------------------------------------------------------------------------
-# The post url: refused
-# --------------------------------------------------------------------------
 
 
 class TestThePostUrl:
@@ -111,24 +68,8 @@ class TestThePostUrl:
         assert Post.query.count() == 0
 
     def test_the_refusal_happens_before_any_counter_moves(self, api):
-        """WHY `make_post` NEEDS ITS OWN COPY OF THE GUARD, and the row that proves it.
-
-        `make_post` inserts the Post, increments `community.post_count` and
-        `user.post_count`, writes the author's self-vote, and only then hands off to
-        `edit_post` (`app/shared/post.py:277`, `from_scratch=True`), whose SRC_API branch
-        re-reads the same `input['url']` and applies the same check. So with `make_post`'s
-        copy removed the request is still refused -- by `edit_post` -- and every row
-        asserting a raise, and even `Post.query.count() == 0`, keeps passing. Measured with
-        that copy replaced by `if False:`:
-
-            PROBE raised: Exception('url must be an http:// or https:// url')
-            PROBE posts:  []
-            PROBE votes:  0  post_count: 1
-
-        The insert is undone and the COUNTER IS NOT: a refused API call left the community
-        claiming one more post than it has, which is the only observable difference
-        between checking early and checking late. Two mutation survivors said so before
-        this row existed.
+        """make_post counts the post and then calls edit_post, which refuses the same url but does not undo the count.
+        So only make_post's own early check keeps the counts right.
         """
         before_community = api.community.post_count
         before_user = api.author.post_count
@@ -141,8 +82,6 @@ class TestThePostUrl:
 
     @pytest.mark.parametrize('url', NOT_HTTP)
     def test_an_edit_cannot_set_one_either(self, api, url):
-        """The second boundary. A post created with a good url must not be editable into a
-        bad one -- the same asymmetry D1403's Update rows cover on the federated side."""
         from app.shared.post import edit_post
 
         post = _make(api, POST_TYPE_LINK, url='https://ok.example/x')
@@ -155,35 +94,22 @@ class TestThePostUrl:
         assert db.session.get(Post, post.id).url == 'https://ok.example/x'
 
     def test_a_real_url_is_accepted(self, api):
-        """The control. A guard that refused everything would pass every row above and
-        break posting links through the API entirely."""
         post = _make(api, POST_TYPE_LINK, url='https://ok.example/article')
 
         assert post.url == 'https://ok.example/article'
 
     def test_a_post_with_no_url_is_untouched(self, api):
-        """`if url and ...` -- an article has no url, and the guard must not turn that
-        into a refusal."""
         post = _make(api, POST_TYPE_ARTICLE, url=None)
 
         assert post is not None
         assert post.url is None
 
     def test_a_hostless_http_url_still_reaches_the_domain_check(self, api):
-        """The guard is about the SCHEME and nothing else. `https:///x` parses, has no
-        hostname, and is exactly the shape two rows in tests/test_shared_post_make.py and
-        tests/test_shared_post_edit.py use to reach `domain_from_url`'s None arm -- both
-        had to move off `file:` and `not-a-url` when this guard landed, and this row says
-        why that shape still works."""
+        """The check is for the scheme only. Other tests use this shape to reach domain_from_url with no host."""
         post = _make(api, POST_TYPE_LINK, url='https:///x')
 
         assert post is not None
         assert post.url is not None
-
-
-# --------------------------------------------------------------------------
-# The three event links: dropped
-# --------------------------------------------------------------------------
 
 
 class TestTheEventLinks:
@@ -212,8 +138,6 @@ class TestTheEventLinks:
         assert event.buy_tickets_link == 'http://shop.example/1'
 
     def test_the_rest_of_the_event_still_arrives(self, api):
-        """Dropped, not refused: the event is still worth creating, and the author gets
-        the event they asked for minus a link a browser would not have fetched."""
         post = _make(api, POST_TYPE_EVENT,
                      **_event_input(online_link=HOSTILE, timezone='Europe/London'))
         db.session.commit()
@@ -225,9 +149,6 @@ class TestTheEventLinks:
         assert db.session.get(Post, post.id).type == POST_TYPE_EVENT
 
     def test_an_edit_cannot_set_one_either(self, api):
-        """The same block serves `edit_post`, so this is the same line -- asserted because
-        an event whose good link can be replaced by a bad one is the failure that matters,
-        not the creation path alone."""
         from app.shared.post import edit_post
 
         post = _make(api, POST_TYPE_EVENT,
@@ -255,16 +176,10 @@ class TestTheEventLinks:
             'https://meet.example/other'
 
 
-# --------------------------------------------------------------------------
-# The schema, which is where the reader will look first
-# --------------------------------------------------------------------------
-
-
 def test_the_schema_still_only_documents_the_format():
-    """Fact 904, pinned where it applies. `metadata` is OpenAPI documentation and
-    marshmallow does not validate it, so these declarations do not constrain the value --
-    and if someone later adds a real `validate=`, this row fails and the handler checks
-    can be reconsidered rather than silently duplicated."""
+    """Marshmallow does not validate `metadata`, so the handlers must check. If a real `validate=` is ever added, this
+    fails and those checks can be reconsidered.
+    """
     from app.api.alpha.schema import CreatePostRequest, EditPostRequest, PostEvent
 
     for schema, field in [(CreatePostRequest, 'url'), (EditPostRequest, 'url'),
@@ -277,8 +192,6 @@ def test_the_schema_still_only_documents_the_format():
 
 
 def test_the_web_form_requires_what_the_api_now_requires():
-    """The twin that already agreed, for the fields it offers. `CreateLinkForm.link_url`
-    and `CreateVideoForm.video_url` carry the same rule the API handler now applies."""
     from app.community.forms import CreateLinkForm, CreateVideoForm
 
     for field in [CreateLinkForm.link_url, CreateVideoForm.video_url]:

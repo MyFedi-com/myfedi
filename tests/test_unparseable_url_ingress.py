@@ -1,56 +1,13 @@
-"""Reject a URL urlparse cannot read at INGRESS, so it is never stored.
+"""A url that urlparse cannot read is refused where it enters, so it is never stored: by the link and video forms, and
+by the federated Create and Update paths. tests/test_urlparse_valueerror_guards.py covers the pages that must survive
+rows already stored.
 
-The second half of a two-layer defence. The first half (commit 43138ac7)
-guarded the RENDER path, because production databases may already hold such
-rows and no amount of new ingress validation cleans them retroactively. This
-half stops new ones arriving.
+The forms ask `url_is_parseable`; the federated paths ask `url_is_storable`, which includes it. The check has to come
+before the domain lookup, because `domain_from_url(create=False)` answers None both for an unparseable url and for one
+with no Domain row yet.
 
-Why the ingress hole exists at all, and why it is this branch's own doing:
-commits 180d9435 and 2e5265b5 guarded eleven functions so urlparse's
-ValueError no longer escapes -- each returns a safe value instead of raising.
-That fixed real 500s. It also opened this hole, in
-`CreateLinkForm.validate_link_url`:
-
-    domain = domain_from_url(field.data, create=False)
-    if domain and domain.banned:
-        ...
-        return False
-    return True
-
-Before the guard, `domain_from_url` RAISED on a malformed URL -- an ugly 500 at
-submission, but the URL never persisted. After the guard it returns None, so
-`if domain and domain.banned` is False and the validator returns True. The URL
-is accepted and stored. `domain_from_url(create=False)` returns None for two
-different reasons -- "unparseable" and "parseable but no Domain row yet" -- so
-the validator could not tell them apart without an explicit parseability check
-ahead of the domain lookup. `app.utils.url_is_parseable` is that check.
-
-**The attack URL is 'https://youtube.com[abc', and the choice matters.**
-The obvious 'http://[abc/youtube.com' is WRONG for this: it types as
-POST_TYPE_LINK, so it never reaches the video render path, and an end-to-end
-test built on it passes against unfixed code. 'https://youtube.com[abc' clears
-every gate instead -- `'youtube.com' in url` is True, urlparse raises
-ValueError('Invalid IPv6 URL'), and `is_video_hosting_site` matches it on
-startswith('https://youtube.com'), so app/models.py:1982 and
-app/shared/post.py:654 type it POST_TYPE_VIDEO of their own accord.
-TestTheCraftedUrlReallyDoesClearEveryGate asserts all of that rather than
-taking it on trust, so no test here is arranging its own outcome.
-
-**The over-correction guard is the class that matters most.** A parseability
-check that is too strict would reject legitimate URLs and still pass every
-rejection test in this file. TestOrdinaryUrlsAreStillAccepted pins ports,
-userinfo, IDN, punycode, percent-encoding and a well-formed IPv6 literal for
-exactly that reason.
-
-**Federation stores None, it does not reject the activity.** Dropping a peer's
-whole post because its url will not parse would hand peers a way to make us
-drop content. None rather than '' because None is what `Post.url` holds for
-every post that has no url, and because `post_to_page`
-(app/activitypub/util.py:170) is the one consumer that distinguishes them:
-`post.url is not None` gates the outbound attachment, so '' would federate
-`{"href": "", "type": "Link"}` out again while None federates nothing. Every
-other consumer in app/ reads post.url for truth ('if post.url:'), which treats
-the two alike.
+A form refuses the submission. Federation stores the post without its url instead, so that a peer cannot make us drop
+its content; the stored value is None, not '', because `post_to_page` would federate '' as an empty Link.
 """
 
 import re
@@ -77,9 +34,7 @@ CRAFTED = 'https://youtube.com[abc'
 
 PARSE_ERROR = 'could not be understood'
 
-# Shapes that MUST keep passing. Each one is a real URL a person can legitimately
-# submit, and each exercises a different part of the authority or the path that a
-# too-strict check would trip over.
+# Real urls that a too-strict check would trip over, each in a different part.
 LEGITIMATE_URLS = [
     'https://example.com/article',                       # the ordinary case
     'https://example.com:8443/article',                  # explicit port
@@ -95,14 +50,9 @@ LEGITIMATE_URLS = [
 
 
 def link_form():
-    """A validated CreateLinkForm, reading link_url from the enclosing
-    test_request_context's form data.
-
-    Only link_url's own errors are ever asserted on: the other fields are left
-    empty on purpose, so this exercises the validator under test rather than a
-    fully-populated submission. g.site is set by hand because before_request,
-    which normally populates it for CreatePostForm.validate_nsfw, does not run
-    for a bare test_request_context.
+    """A validated CreateLinkForm that reads link_url from the enclosing request's form data. Only link_url's errors
+    count: the other fields are empty. g.site is set by hand because before_request does not run for a bare
+    test_request_context.
     """
     g.site = db.session.get(Site, 1)
     form = CreateLinkForm()
@@ -112,10 +62,8 @@ def link_form():
     return form
 
 
-# The CreatePostForm fields a submission must carry for super().validate() to
-# pass. No database rows are needed for them: SelectField.pre_validate only
-# compares the submitted value against `choices`, and CreateVideoForm never
-# looks the community or the language up.
+# What a submission must carry to pass CreatePostForm.validate(). It needs no database rows, because a SelectField only
+# compares the value with its `choices`.
 BASE_SUBMISSION = {
     'communities': '1',
     'title': 'An entirely ordinary post title',
@@ -127,21 +75,9 @@ BASE_SUBMISSION = {
 
 
 def video_form():
-    """As link_form, for CreateVideoForm's video_url -- but built on a
-    COMPLETE submission, which link_form does not have to be.
-
-    The difference is where the two checks live. link_url's is an inline
-    `validate_link_url` hook, so WTForms runs it as part of every field's
-    validator chain whether or not other fields failed. video_url's lives in
-    `CreateVideoForm.validate`, AFTER `if not super().validate(...): return
-    False` -- so on a half-empty submission the guard returns first and
-    video_url is never examined. Before that guard existed the override
-    discarded super()'s verdict and reached the check regardless, which is why
-    this helper used to get away with sending video_url alone.
-
-    `request.form` is immutable and was fixed when the caller opened its
-    request context, so the base fields are merged in as explicit formdata
-    instead; `request.files` is untouched.
+    """As link_form, for CreateVideoForm's video_url, but on a complete submission: `CreateVideoForm.validate` looks at
+    video_url only after the other fields have passed. `request.form` is immutable, so the base fields are merged in as
+    explicit formdata.
     """
     g.site = db.session.get(Site, 1)
     form = CreateVideoForm(formdata=MultiDict({**BASE_SUBMISSION, **request.form.to_dict()}))
@@ -156,8 +92,9 @@ def errors_on(field):
 
 
 class TestTheCraftedUrlReallyDoesClearEveryGate:
-    """Asserted, not assumed. If any of these stops holding, every rejection
-    test below is testing something weaker than it claims to.
+    """The premise of the refusal tests: urlparse refuses CRAFTED, but every other gate passes it and types it as a
+    video, so it would reach the video render path. A bracket in the path instead, 'http://[abc/youtube.com', would be
+    typed as a link and prove less.
     """
 
     def test_urlparse_refuses_it(self):
@@ -165,17 +102,14 @@ class TestTheCraftedUrlReallyDoesClearEveryGate:
             urlparse(CRAFTED)
 
     def test_the_substring_gate_that_guards_the_render_path_passes_it(self):
-        """`'youtube.com' in url` is the test Post.youtube_can_embed used to
-        rely on. It says nothing about the authority."""
+        """The render path asks only whether the text appears anywhere in the url."""
         assert 'youtube.com' in CRAFTED
 
     def test_the_regexp_validator_on_the_form_field_passes_it(self):
-        """r'^https?://' is all link_url and video_url had."""
+        """The same pattern as the Regexp validator on link_url and video_url."""
         assert re.match(r'^https?://', CRAFTED)
 
     def test_it_types_as_a_video_on_its_own(self):
-        """So app/models.py:1982 and app/shared/post.py:654 route it to the
-        video render path without any test setting post.type by hand."""
         assert is_video_hosting_site(CRAFTED) is True
 
     def test_url_is_parseable_says_no(self):
@@ -183,9 +117,7 @@ class TestTheCraftedUrlReallyDoesClearEveryGate:
 
 
 class TestTheFormRefusesAnUnparseableUrl:
-    """Test 1. Pre-fix the form ACCEPTS this, so pre-fix these fail by finding
-    no error at all.
-    """
+    """The link form's own message, and nothing left behind."""
 
     def test_a_crafted_link_url_is_rejected(self, app, db_session):
         with app.test_request_context('/', method='POST', data={'link_url': CRAFTED}):
@@ -197,37 +129,22 @@ class TestTheFormRefusesAnUnparseableUrl:
         with app.test_request_context('/', method='POST', data={'link_url': CRAFTED}):
             form = link_form()
         joined = ' '.join(errors_on(form.link_url))
-        # Assert the rejection happened first: without this the test would pass
-        # vacuously against unfixed code, which produces no message at all.
+        # The refusal first, or the next line would pass on a form that gave no message at all.
         assert PARSE_ERROR in joined
         assert 'ValueError' not in joined and 'IPv6' not in joined and 'urlparse' not in joined
 
     def test_no_domain_row_is_created_for_it(self, app, db_session):
-        """The validator uses create=False, and the refusal must not change
-        that: a rejected URL leaves no Domain row behind to be banned later."""
         with app.test_request_context('/', method='POST', data={'link_url': CRAFTED}):
             link_form()
         assert db.session.query(Domain).count() == 0
 
 
-# There is deliberately NO end-to-end test of POST /community/<name>/submit/link
-# here. One was written and then removed, because it did not discriminate: under
-# this harness the route stores no Post for ANY url -- an ordinary one included
-# -- so `Post.query.count() == 0` passes whether the validator rejects the
-# crafted url or not. Reaching a stored post through that route needs a Language
-# row, a non-'/'-less timezone, an open registration_mode, a keyed local user
-# (can_create_post refuses a local user with private_key None) and then survives
-# only as far as make_post's own unrelated "expected string or bytes-like
-# object, got 'NoneType'". All of that is fixture work for a test whose
-# assertion would still be carried by the form-level tests above: add_post gates
-# post creation on form.validate_on_submit(), so a form that reports invalid
-# cannot reach make_post. Recorded rather than left for someone to rediscover.
+# There is no test of the submit route here: the route creates a post only when the form validates, so the form tests
+# carry the case.
 
 
 class TestOrdinaryUrlsAreStillAccepted:
-    """Test 2, the over-correction guard, and the one that matters most: a
-    check that rejected everything would pass every other test in this file.
-    """
+    """A check that refused everything would pass every refusal test in this file."""
 
     @pytest.mark.parametrize('url', LEGITIMATE_URLS)
     def test_a_legitimate_link_url_raises_no_parse_error(self, url, app, db_session):
@@ -248,17 +165,14 @@ class TestOrdinaryUrlsAreStillAccepted:
         assert url_is_parseable(url) is True
 
     def test_an_empty_field_is_not_reported_unparseable(self, app, db_session):
-        """DataRequired/Regexp own the empty case; this check must not add a
-        second, confusing error to a blank field."""
+        """DataRequired and Regexp answer for a blank field; a second error would only confuse."""
         with app.test_request_context('/', method='POST', data={'link_url': ''}):
             form = link_form()
         assert not any(PARSE_ERROR in e for e in errors_on(form.link_url))
 
 
 class TestVideoUrlIsCheckedToo:
-    """video_url had no validate_video_url hook; its domain-ban check lived
-    inline in CreateVideoForm.validate. It is now the same check as link_url's.
-    """
+    """The video form's check, which lives in `CreateVideoForm.validate`."""
 
     def test_a_crafted_video_url_is_rejected(self, app, db_session):
         with app.test_request_context('/', method='POST', data={'video_url': CRAFTED}):
@@ -277,9 +191,7 @@ class TestVideoUrlIsCheckedToo:
 
 
 class TestABannedDomainIsStillRejected:
-    """Test 4. The validator's existing job has to survive the change -- an
-    over-eager rewrite that returned early on the parse check would break it.
-    """
+    """The ban check comes after the parse check and must still run."""
 
     def test_a_banned_domain_link_is_still_refused(self, app, db_session):
         domain = make_domain('bannedingress.example')
@@ -311,8 +223,7 @@ class TestABannedDomainIsStillRejected:
             f'expected a banned-domain error, got {errors_on(form.video_url)}'
 
     def test_an_unbanned_domain_link_is_still_accepted(self, app, db_session):
-        """The other direction: a Domain row that exists and is NOT banned must
-        still pass, or the ban check would just be 'reject everything known'."""
+        """A Domain row that exists and is not banned must pass."""
         make_domain('okingress.example')
         url = 'https://okingress.example/article'
         with app.test_request_context('/', method='POST', data={'link_url': url}):
@@ -332,13 +243,7 @@ def federated_post(db_session):
 
 
 class TestFederationStoresNoUrlRatherThanRaising:
-    """Test 3. A peer sends an Update whose attachment url will not parse.
-
-    Pre-fix this RAISES: since the urlparse guard landed, domain_from_url
-    returns None for these instead of raising, and the very next line does
-    `new_domain.banned` -- AttributeError: 'NoneType' object has no attribute
-    'banned'. The activity dies and the peer's post is lost.
-    """
+    """A peer's Update whose attachment url will not parse: the url is dropped and the rest of the Update is kept."""
 
     def test_an_unparseable_attachment_url_does_not_raise_and_stores_no_url(
             self, app, db_session, federated_post):
@@ -358,7 +263,6 @@ class TestFederationStoresNoUrlRatherThanRaising:
 
     def test_the_post_itself_survives_the_update(
             self, app, db_session, federated_post):
-        """'rather than dropping the post' -- the body still updates."""
         update_post_from_activity(federated_post, {
             'id': 'https://ingress.example/activities/update/2',
             'object': {
@@ -376,12 +280,9 @@ class TestFederationStoresNoUrlRatherThanRaising:
 
     def test_an_ordinary_attachment_url_is_still_stored(
             self, app, db_session, http_mock, federated_post):
-        """The federation-side over-correction guard.
-
-        A url with an explicit port -- the shape a naive "authority must be a
-        bare hostname" check would reject. The HEAD is is_image_url's; the
-        path is unique to this test so mime_type_using_head's @cache.memoize
-        key cannot collide with another test's and mask a reverted guard.
+        """An explicit port is the shape that a naive check of the host would refuse. The HEAD is is_image_url's. The
+        path is unique to this test because mime_type_using_head is memoized and would otherwise answer from another
+        test's request.
         """
         url = 'https://example.com:8443/ingress-attachment'
         http_mock.head(url).respond(200, headers={'Content-Type': 'text/html'})
@@ -401,38 +302,11 @@ class TestFederationStoresNoUrlRatherThanRaising:
 
 
 class TestFederationDoesNotStoreAnUnparseableMicroblogLink:
-    """The other peer-supplied write, `post.url = link` (the microblog branch
-    of update_post_from_activity).
+    """The other write of a peer's url in update_post_from_activity, `post.url = link` in the microblog branch, where
+    `link` is the href of an anchor in the post's content.
 
-    `link` is the href of an anchor in the peer's own content. The object type
-    is 'Video' here for a reason and it is not decoration: the Links section
-    further down overwrites post.url for every object type that reaches it, so
-    the only way this write survives the function at all is one of the two
-    early returns above it.
-
-    **That "separate finding" was chased down and is closed: the write is NOT
-    dead, and must not be removed.** Two things keep it:
-
-    - Two object types reach it and keep the value outright, by returning
-      before the Links section -- 'Video' (`app/activitypub/util.py`, the
-      PeerTube early return, which commits first) and 'Question' (the Poll
-      early returns, four of them). 'Video' is the one these two tests drive.
-    - For every other type the value is READ before it is overwritten:
-      `old_url = post.url` at the top of the Links section is this write's
-      output. It decides whether the `old_url != new_url` arm runs at all --
-      and that arm deletes the post's image, retypes the post, recalculates
-      cross posts and drives the banned-domain notification. Store a different
-      value here and a plain Note takes a different branch there. A write whose
-      result is consumed six lines later is an intermediate value, not dead
-      code.
-
-    Concretely, for a nameless Note (the only shape that reaches the microblog
-    branch) whose anchor href will not parse, sent to a post that already has a
-    url and an image: this write stores None, so `old_url` is None, `new_url` is
-    None, and the arm is SKIPPED -- the post keeps its type and its image.
-    Delete the write and `old_url` is the post's previous url instead, the arm
-    fires, and the post is retyped to POST_TYPE_ARTICLE with its image dropped.
-    Same activity, opposite outcome.
+    The object type is 'Video' on purpose: it returns before the Links section, which overwrites post.url for a Note.
+    For a Note the write still matters, because the Links section reads the value first; the last test covers that.
     """
 
     def test_a_microblog_link_that_will_not_parse_is_not_stored(
@@ -451,7 +325,6 @@ class TestFederationDoesNotStoreAnUnparseableMicroblogLink:
 
     def test_an_ordinary_microblog_link_is_still_stored(
             self, app, db_session, federated_post):
-        """The over-correction guard for the same write."""
         update_post_from_activity(federated_post, {
             'id': 'https://ingress.example/activities/update/5',
             'object': {
@@ -466,20 +339,10 @@ class TestFederationDoesNotStoreAnUnparseableMicroblogLink:
 
     def test_the_write_is_read_by_the_links_section_before_it_is_overwritten(
             self, app, db_session, federated_post):
-        """The write is not dead for the types that DON'T return early either.
-
-        A nameless Note (the only shape that reaches the microblog branch) whose
-        anchor href will not parse, sent to a post that already has a url and an
-        image. This write stores None, so `old_url` is None, `new_url` is None
-        (no attachment), the `old_url != new_url` arm is skipped, and the post
-        keeps its type and its image.
-
-        Neutralize the write and `old_url` is the post's previous url instead:
-        the arm fires, the post is retyped to POST_TYPE_ARTICLE, image_id is
-        cleared and the File row is deleted at the end of the function. Verified
-        both ways by neutralizing the line, which is why this asserts type and
-        image alongside url -- `url is None` alone holds in both directions and
-        would not discriminate.
+        """A nameless Note with an unparseable link, sent to a post that already has a url and an image. The microblog
+        write stores None, so the Links section sees no change of url and keeps the post's type and image. Without the
+        write it would see the previous url change to None, retype the post as an article and delete its image. Type and
+        image are asserted because the url ends as None either way.
         """
         image = File(source_url='https://ingress.example/pic.png', file_name='pic.png')
         db.session.add(image)
@@ -505,13 +368,9 @@ class TestFederationDoesNotStoreAnUnparseableMicroblogLink:
         assert db.session.query(File).filter_by(id=image.id).count() == 1
 
 
-# ---------------------------------------------------------------------------
-# Round 2: the twin ingress path, the None-dereference sweep, and events.
-# ---------------------------------------------------------------------------
-
 HOSTLESS = 'https:///x'
 
-# The keys new_post()'s Event branch (app/models.py) reads unconditionally.
+# The keys that new_post()'s Event branch reads unconditionally.
 EVENT_KEYS = {
     'startTime': '2030-01-01T10:00:00',
     'endTime': '2030-01-01T12:00:00',
@@ -532,10 +391,8 @@ EVENT_KEYS = {
 
 @pytest.fixture
 def federated_create(db_session):
-    """An author and a community for a federated Create.
-
-    The Site row comes from this module's `site` usefixtures mark;
-    new_post() -> blocked_phrases() needs it.
+    """An author and a community for a federated Create. The Site row comes from the module's `site` mark; new_post()
+    needs it for blocked_phrases().
     """
     author = make_user(make_instance('create.example'), 'createauthor')
     community = make_community('createcomm')
@@ -543,10 +400,7 @@ def federated_create(db_session):
 
 
 def create_activity(obj_extra, seq=1):
-    """A Create wrapping a public, titled Note. Titled on purpose: the
-    microblog branch is covered separately, and a title keeps these tests on
-    the attachment path.
-    """
+    """A Create wrapping a public Note. It has a title, which keeps it off the microblog branch."""
     return {
         'id': f'https://create.example/users/a/statuses/{seq}/activity',
         'type': 'Create',
@@ -564,16 +418,8 @@ def create_activity(obj_extra, seq=1):
 
 
 class TestTheFederatedCreatePathRefusesAnUnparseableUrl:
-    """`new_post()` is the Create twin of `update_post_from_activity`, and it
-    was left unguarded when the Update path was fixed.
-
-    It writes a peer-supplied url from seven places (`app/models.py:1907,
-    :1931, :1933, :1937, :1943, :1952, :1959`) and then does
-    `domain = domain_from_url(post.url)` followed immediately by
-    `domain.notify_mods`. Since the urlparse guard landed, `domain_from_url`
-    returns None for an unparseable url rather than raising, so pre-fix this
-    is `AttributeError: 'NoneType' object has no attribute 'notify_mods'` on
-    peer-controlled input -- and the peer's whole post is lost.
+    """`new_post()`, the Create twin of update_post_from_activity. `domain_from_url` answers None for such a url, so a
+    missing check would lose the peer's whole post to an AttributeError.
     """
 
     def test_an_unparseable_attachment_href_does_not_raise(self, app, db_session, federated_create):
@@ -596,10 +442,7 @@ class TestTheFederatedCreatePathRefusesAnUnparseableUrl:
 
     def test_an_ordinary_attachment_href_is_still_stored(self, app, db_session, http_mock,
                                                          federated_create):
-        """The Create-side over-correction guard. The HEAD is is_image_url's;
-        the path is unique to this test so mime_type_using_head's
-        @cache.memoize key cannot collide with another test's.
-        """
+        """The HEAD is is_image_url's. The path is unique to this test because mime_type_using_head is memoized."""
         author, community = federated_create
         url = 'https://example.com:8443/create-attachment'
         http_mock.head(url).respond(200, headers={'Content-Type': 'text/html'})
@@ -612,22 +455,13 @@ class TestTheFederatedCreatePathRefusesAnUnparseableUrl:
 
 
 class TestADomainThatCannotBeResolvedIsNotDereferenced:
-    """The second half of the same shape, found by sweeping every
-    `domain_from_url(...)` call site rather than patching the two that were
-    reported.
-
-    `domain_from_url` returns None for a url that PARSES but has no hostname
-    ('https:///x' -- `urlparse` accepts it, `.hostname` is None), so a
-    parseability check alone does not stop the dereference. Three sites in
-    `app/shared/post.py` (`:192`, `:443`, `:566`) already guard with
-    `if domain:`; these two did not.
+    """'https:///x' parses but has no host, so url_is_parseable accepts it and `domain_from_url` still answers None. The
+    code after the lookup must not assume a Domain.
     """
 
     def test_a_hostless_attachment_href_does_not_crash_the_create_path(
             self, app, db_session, http_mock, federated_create):
-        """`url_is_storable` refuses a hostless http(s) url, so it never reaches
-        the domain lookup, no HEAD is issued for it, and the post arrives with no
-        url rather than crashing.
+        """`url_is_storable` refuses a hostless http(s) url, so no HEAD is sent for it and the post arrives with no url.
         """
         author, community = federated_create
         post = create_post(False, community,
@@ -657,15 +491,7 @@ class TestADomainThatCannotBeResolvedIsNotDereferenced:
 
 
 class TestFederatedEventUrlsAreCheckedToo:
-    """`new_post()`'s Event branch (`app/models.py:2182`) assigns
-    `post.url = attachment_item['href']` AFTER the domain block above it, so
-    nothing validated it at all.
-
-    That is the interaction the two layers were supposed to close: a url
-    `CreateEventForm` refuses on submission still reached a template through
-    its federated copy, and only the render guards from 43138ac7 kept that
-    from being a 500.
-    """
+    """An Event's link is taken in a branch of its own in `new_post()`, so it needs its own check."""
 
     def test_an_unparseable_event_link_is_not_stored(self, app, db_session, federated_create):
         author, community = federated_create
@@ -676,10 +502,8 @@ class TestFederatedEventUrlsAreCheckedToo:
                     author)
         stored = db.session.query(Post).filter_by(
             ap_id='https://create.example/users/a/statuses/5').one()
-        # None, not '': the Event branch's "no url" value was aligned to the
-        # column's own, because post_to_page gates the outbound attachment on
-        # `post.url is not None` and '' federated `{"href": ""}` to peers.
-        # tests/test_federated_event_url_sentinel.py carries that reasoning.
+        # None and not '': post_to_page would federate '' as an empty link. See
+        # tests/test_federated_event_url_sentinel.py.
         assert stored.url is None
 
     def test_an_ordinary_event_link_is_still_stored(self, app, db_session, http_mock,
@@ -698,17 +522,11 @@ class TestFederatedEventUrlsAreCheckedToo:
 
 
 class TestUrlIsParseableChecksTheLoweredFormToo:
-    """`domain_from_url` parses `url.lower()`, not the raw string. A string
-    that parsed raw but failed lowered would be accepted here and then get no
-    ban check at all, because `domain_from_url` would return None for it --
-    a silently skipped policy check rather than a crash.
+    """`domain_from_url` parses `url.lower()`. A url that parsed raw but not lowered would be stored and skip the
+    banned-domain check, so `url_is_parseable` tries both.
 
-    `url_is_parseable` now checks both. The sweep below is what says that
-    costs nothing: over every case-changing codepoint in Python's Unicode
-    tables, in three netloc positions, the raw and lowered verdicts agree --
-    so the extra check rejects nothing the raw check accepted. If a future
-    CPython changes that, this fails and names the codepoint instead of
-    letting an over-correction ship silently.
+    The sweep shows that the second check costs nothing: raw and lowered verdicts agree for every case-changing
+    codepoint in three positions of the host. A new CPython that changed this would fail here and name the codepoint.
     """
 
     @pytest.mark.parametrize('url', LEGITIMATE_URLS)

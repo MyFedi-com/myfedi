@@ -1,7 +1,9 @@
-"""`flask populate_community_search` (app/cli.py), run by entrypoint.sh at each start: it turns lemmyverse's
-community list into the two lists the add-communities screens offer (every community, and the SFW ones) and saves
-the disposable-email domain list. The entries below follow the fields of data.lemmyverse.net's community.full.json
-that the command reads (baseurl, url, name, nsfw, counts.posts, counts.users_active_week); nothing is fetched.
+"""`flask populate_community_search` (app/cli.py), run by entrypoint.sh at each start: it turns lemmyverse's community
+list into the two lists the add-communities screens offer (the communities with enough posts and active users that no
+filter refuses, and the SFW ones among them) and saves the disposable-email domain list.
+
+The lists are written under `app/static/tmp` of the working directory, which the `search` fixture moves to a
+scratch one.
 """
 import json
 from unittest.mock import Mock
@@ -13,13 +15,15 @@ from app.models import BannedInstances
 
 
 def entry(name, host, *, posts=500, active=40, nsfw=False):
+    """One community, with the fields the command reads from data.lemmyverse.net's community.full.json."""
     return {'baseurl': host, 'url': f'https://{host}/c/{name}', 'name': name, 'nsfw': nsfw,
             'counts': {'posts': posts, 'users_active_week': active}}
 
 
 @pytest.fixture
 def search(app, db_session, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)   # the lists are written under app/static/tmp of the working directory
+    """(serve, out): `serve` sets the two answers the command will fetch, and `out` is the directory it writes to."""
+    monkeypatch.chdir(tmp_path)  # the command writes under the working directory
     fetched = []
 
     def serve(communities, domains=Mock(status_code=200, content=b'mailinator.example\ntrash.example\n')):
@@ -46,9 +50,9 @@ def test_active_communities_are_listed_and_sfw_ones_listed_twice(app, search):
     serve([
         entry('technology', 'lemmy.example'),
         entry('art', 'nsfw.example', nsfw=True),
-        entry('quiet', 'lemmy.example', posts=49),           # under 50 posts
-        entry('sleepy', 'lemmy.example', active=9),          # under 10 active users this week
-        entry('banned', 'banned.example'),                   # a banned instance
+        entry('quiet', 'lemmy.example', posts=49),  # under 50 posts
+        entry('sleepy', 'lemmy.example', active=9),  # under 10 active users this week
+        entry('banned', 'banned.example'),
         entry('edge', 'lemmy.example', posts=50, active=10),  # exactly at both limits: kept
     ])
 

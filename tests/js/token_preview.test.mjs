@@ -16,6 +16,10 @@ function element({ tag = 'DIV', roles = null, classes = [], text = '', aria = nu
     };
 }
 
+/**
+ * A previewed page; `created` records what the script makes and where it puts it, and `all` is what querySelectorAll
+ * finds.
+ */
 function documentWith({ link = true, live = null, all = [] } = {}) {
     const created = [];
     const listeners = {};
@@ -138,6 +142,7 @@ test('axe is loaded once, then run', async () => {
     await assert.rejects(refused, /axe-core did not load/);
 });
 
+/** A preview framed by the customizer: `sent` is what it posts to its parent, and from() posts a message to it. */
 function framed({ all = [], axe = null } = {}) {
     const sent = [];
     const listeners = {};

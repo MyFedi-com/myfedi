@@ -1,11 +1,8 @@
-"""`find_user` (app/auth/util.py): the account a typed login identifier names, in the same three queries whatever matches.
+"""`find_user` (app/auth/util.py): the account a typed login identifier names, by user name, then email, then profile
+URL.
 
-It used to try the user name, then the email, then the profile URL, stopping at the first hit, so an unknown name ran
-three queries and a known user name one: a small timing difference that says which names have accounts (gaps G1
-review, Minor 2). A single OR of the three fixed that but could not use any of their indexes, so it scans "user" on
-every login and mention. Now all three indexed lookups always run, and the winner is the user name, then the email,
-then the profile URL; each uses its own lower() expression index. The matching is unchanged:
-
+All three lookups run whatever matches, as a query count that varied would tell which names have accounts. Each uses its
+own lower() expression index. The matching:
 * user name: case-insensitive, local and not deleted;
 * email: case-insensitive, local and not deleted;
 * profile URL: `<SERVER_URL>/u/<typed>` lowered and compared for equality (a typed '%' or '_' is no wildcard), not
@@ -21,12 +18,14 @@ from tests.factories import make_instance, make_user
 
 @pytest.fixture
 def people(app, db_session):
+    """Accounts that differ in what may be matched. dave's email is carol's user name, so precedence shows; one is
+    deleted and one is remote.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     remote = make_instance('remote.example', software='piefed')
     make_user(local, 'founder', local=True)
     carol = make_user(local, 'Carol', local=True)
     carol.email = 'Carol@Example.com'
-    # dave's email is carol's user name: the user name wins
     dave = make_user(local, 'dave', local=True)
     dave.email = 'carol'
     gone = make_user(local, 'gone', local=True)
@@ -39,11 +38,12 @@ def people(app, db_session):
 
 
 def queries(app, typed):
+    """The account `typed` finds, and the number of statements that took."""
     db.session.expire_all()
     seen = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
-        # cached, whoever is typed
+        # these are cached, whoever is typed
         if 'FROM site_domain' not in statement and 'FROM domain_config' not in statement:
             seen.append(statement)
 
@@ -80,12 +80,12 @@ def test_the_matching_is_unchanged(app, people, typed, who):
 
 def test_a_user_name_wins_over_an_email_that_is_the_same_text(app, people):
     with app.test_request_context('/'):
-        assert find_user('carol') is people['carol']   # not dave, whose email is 'carol'
+        assert find_user('carol') is people['carol']
 
 
 def test_the_profile_url_is_matched_whole_and_case_insensitively(app, people):
     people['carol'].ap_profile_id = 'https://test.piefed.local/u/carol'
-    people['dave'].email = 'dave@example.com'   # or 'carol' would find dave by email first
+    people['dave'].email = 'dave@example.com'  # or 'carol' would find dave by email first
     db.session.commit()
     with app.test_request_context('/'):
         assert find_user('https://test.piefed.local/u/carol') is None   # typed is appended after /u/
@@ -108,15 +108,12 @@ BULK_USERS = """
 @pytest.mark.parametrize('which, index', [('name', 'idx_user_user_name_lower'), ('email', 'idx_user_email_lower'),
                                           ('profile-url', 'idx_user_ap_profile_id_lower')])
 def test_each_lookup_uses_its_index_and_does_not_scan_the_table(app, people, which, index):
-    """Postgres can use an expression index only for the same expression: lower(user_name), lower(email) and
-    lower(ap_profile_id) each have one.
+    """Postgres can use an expression index only for the same expression.
 
-    The plan must not depend on what earlier tests left in "user". A table of five rows is scanned anyway, and with
-    sequential scans off every index on it is a full-index-scan substitute of almost the same cost, so which one the
-    planner took (once ix_user_cover_id, after an autovacuum had reset the table's statistics) was a coin toss. So the
-    transaction gives the table a few thousand rows and ANALYZEs it: an equality probe on the right expression index
-    is then far cheaper than reading any other index end to end, whatever state the table was left in. All of it is
-    rolled back."""
+    The table is given a few thousand rows and analysed, and rolled back afterwards. On a table of five rows, reading
+    any other index end to end costs almost the same, so the planner's choice would depend on what earlier tests left
+    behind.
+    """
     position = {'name': 0, 'email': 1, 'profile-url': 2}[which]
     with app.test_request_context('/'):
         statement = find_user_lookups('carol')[position].statement

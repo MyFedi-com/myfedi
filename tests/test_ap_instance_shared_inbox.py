@@ -1,13 +1,9 @@
-"""Where deliveries to an instance go: the shared inbox its actors name, not a guess (P1, Pixelfed spike 2026-10-28).
+"""Where deliveries to an instance go: the shared inbox one of its actors names, not a guess.
 
-find_instance_id made every new instance with `inbox = https://<host>/inbox`, and new_instance_profile_task kept
-that guess unless the site root answered as an Application actor. Every follower fan-out posts to `instance.inbox`
-(app/shared/tasks/pages.py), so a peer whose shared inbox lives elsewhere got nothing. Pixelfed's is `/f/inbox`, its
-root is an HTML page, and its instance actor is `/i/actor`: every Create, Update and Delete to a Pixelfed follower
-was a 405, while the follower's own row held the right address all along (`endpoints.sharedInbox`).
-
-An instance now takes the sharedInbox one of its actors names, once that is trusted for the actor's own host
-(shared_inbox_of on creation, delivery_inbox_of on refresh), and the instance-profile lookup keeps it.
+Follower deliveries are posted to `instance.inbox`, which starts as `https://<host>/inbox`. Not every server
+has its shared inbox there: Pixelfed's is `/f/inbox`, and its root is an HTML page. So an instance takes the
+sharedInbox of its actors, once that is trusted for the actor's own host, on creation and on refresh, and the
+instance-profile lookup keeps it.
 """
 import httpx
 import pytest
@@ -28,7 +24,7 @@ ELSEWHERE = 'https://elsewhere.example/inbox'
 
 
 def _guessed_instance():
-    """The row find_instance_id leaves for a peer it has just met: the /inbox guess, no shared inbox learned."""
+    """The row `find_instance_id` leaves for a new peer: the /inbox guess, no shared inbox learned."""
     instance = db.session.query(Instance).filter_by(domain=PEER).first() or make_instance(PEER)
     instance.inbox = GUESS
     instance.shared_inbox = None
@@ -40,8 +36,6 @@ def _instance():
     db.session.expire_all()
     return db.session.query(Instance).filter_by(domain=PEER).one()
 
-
-# --- creation ---
 
 def test_a_new_instance_starts_with_the_shared_inbox_its_first_actor_names(app, db_session, monkeypatch):
     spawned = []
@@ -113,8 +107,6 @@ def test_a_person_naming_no_usable_shared_inbox_leaves_the_instance_alone(app, d
     assert (_instance().inbox, _instance().shared_inbox) == (GUESS, None)
 
 
-# --- refresh ---
-
 def test_a_user_refresh_teaches_the_instance_its_shared_inbox(app, db_session):
     user = _remote_user()
     _guessed_instance()
@@ -161,8 +153,6 @@ def test_a_feed_refresh_teaches_the_instance_its_shared_inbox(app, db_session):
 
     assert (_instance().inbox, _instance().shared_inbox) == (SHARED, SHARED)
 
-
-# --- the instance-profile lookup keeps what was learned ---
 
 def _learned(env):
     env.instance.inbox = env.instance.shared_inbox = LEARNED

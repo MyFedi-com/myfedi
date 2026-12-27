@@ -1,4 +1,6 @@
-"""Relayed posts nobody here engaged with expire (spec: Expiry)."""
+"""Relayed posts nobody here engaged with expire: what is deleted, what is kept, the retention setting, the time budget,
+and the daily commands that start it.
+"""
 import itertools
 from datetime import timedelta
 
@@ -32,6 +34,7 @@ def world():
 
 
 def old_relayed(world, days=8, community=None, relayed=True, **kw):
+    """Store a relayed microblog post that arrived `days` ago and return its id."""
     n = next(_serial)
     post = make_post(community or world['community'], world['author'], f'https://remote.example/notes/{n}',
                      microblog=True)
@@ -49,6 +52,7 @@ def present(post_id):
 
 
 class TestDeletion:
+    """Engagement that does not count: by remote users, or with something other than the post."""
 
     def test_an_old_unengaged_relayed_post_is_purged(self, app, world):
         post_id = old_relayed(world)
@@ -85,6 +89,7 @@ class TestDeletion:
 
 
 class TestKept:
+    """Each kind of local engagement, or moderation interest, that keeps a post."""
 
     def test_a_local_users_vote_keeps_it(self, app, world):
         post_id = old_relayed(world)
@@ -140,6 +145,7 @@ class TestKept:
 
 
 class TestNotSelected:
+    """Posts the expiry never considers, so they count as neither deleted nor kept."""
 
     def test_a_post_younger_than_the_retention_period_is_left(self, app, world):
         post_id = old_relayed(world, days=6)
@@ -161,6 +167,7 @@ class TestNotSelected:
 
 
 class TestSettingAndCap:
+    """The retention setting, batching, the time budget and the single CDN flush."""
 
     def test_the_retention_default_is_seven_days(self, app, world):
         assert expiry.relay_retention_days() == 7
@@ -233,6 +240,7 @@ class TestSettingAndCap:
 
 
 class TestFailure:
+    """One post's failure is counted and skipped; a failure of the run itself is raised."""
 
     def test_one_failing_post_does_not_stop_the_others(self, app, world, monkeypatch):
         ids = [old_relayed(world) for _ in range(3)]
@@ -275,11 +283,11 @@ class TestFailure:
 
 
 class TestDailyMaintenance:
+    """Both daily commands start the expiry; every other step is stubbed."""
 
     def test_the_daily_command_runs_the_expiry(self, app, monkeypatch):
         calls = []
         monkeypatch.setattr(cli, 'expire_relayed_posts', lambda: calls.append(1))
-        # Every other step is stubbed: this test is about the call, not the maintenance.
         for name in ('cleanup_old_notifications', 'cleanup_old_read_posts', 'cleanup_send_queue',
                      'process_expired_bans', 'remove_old_community_content', 'remove_old_bot_content',
                      'update_hashtag_counts', 'update_community_stats', 'cleanup_old_voting_data', 'pseudonymise_settled',

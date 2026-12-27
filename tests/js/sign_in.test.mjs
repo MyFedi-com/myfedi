@@ -34,6 +34,10 @@ test('the password is shown, and hidden again', () => {
     setupReveal({ querySelector: () => null });
 });
 
+/**
+ * The sign-in page with a passkey button: the name typed, the cookies, the server's two answers, and whether the
+ * person cancels.
+ */
 function page({ typed = ' ana ', cookie = '', options = { challenge: 'c' }, answer = { verified: true, redirectTo: '/home' }, cancel = false } = {}) {
     const button = control({ disabled: false });
     const status = { dataset: { name: 'Name first', failed: 'Did not work' }, textContent: 'old' };

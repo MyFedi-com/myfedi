@@ -1,9 +1,9 @@
 """A video's poster and its JSON-LD thumbnail name only a picture we serve ourselves (File.poster_url).
 
 A search engine indexes a page's <video> only with a thumbnail it can fetch: the <video poster> or a VideoObject's
-thumbnailUrl. A peer's address, which the poster used to fall back to, is often unreachable to it or throttled, and an
-empty poster is no thumbnail at all, so both are left out; a video with a picture of ours carries it everywhere it
-plays and a VideoObject on its post page."""
+thumbnailUrl. A peer's address is often unreachable to it or throttled, and an empty poster is no thumbnail at all, so
+both are left out.
+"""
 import json
 import re
 
@@ -31,6 +31,8 @@ def a_file(**columns) -> File:
 
 
 class TestPosterUrl:
+    """File.poster_url, for each place a picture may be kept."""
+
     def test_our_copy_is_the_poster(self, app, db_session):
         file = a_file(file_path=LOCAL_MEDIUM, source_url=PEER_PICTURE)
         with app.test_request_context():
@@ -55,7 +57,7 @@ class TestPosterUrl:
             assert file.poster_url() == ''
 
     def test_a_peers_picture_is_none(self, app, db_session):
-        """The fallback the poster used to take: the peer's own address."""
+        """thumbnail_url falls back to the peer's own address; the poster must not."""
         file = a_file(source_url=PEER_PICTURE)
         with app.test_request_context():
             assert file.thumbnail_url() == PEER_PICTURE
@@ -84,6 +86,7 @@ class TestPosterUrl:
 
 @pytest.fixture
 def world(app, db_session):
+    """A community and a remote author in it, on an instance that is open to guests."""
     make_site()
     db.session.get(Site, 1).private_instance = False
     db.session.add(Language(code='und', name='Undetermined'))
@@ -128,6 +131,8 @@ def json_ld(html) -> dict:
 
 
 class TestVideoPoster:
+    """Post.video_poster, which templates read."""
+
     def test_none_without_a_picture(self, app, world):
         assert a_video_post(world).video_poster() == ''
 
@@ -139,6 +144,8 @@ class TestVideoPoster:
 
 @pytest.mark.parametrize('ui', ['classic', 'modern'])
 class TestPostPage:
+    """The post page of both UIs, for a guest."""
+
     def test_a_picture_of_ours_is_the_poster_and_the_thumbnail(self, app, world, ui):
         configure(default_ui=ui)
         post = a_video_post(world, a_file(file_path=LOCAL_MEDIUM, source_url=PEER_PICTURE))
@@ -181,7 +188,7 @@ class TestPostPage:
         assert json_ld(html)['video']['contentUrl'] == PEER_VIDEO
 
     def test_an_embed_has_no_video_object(self, app, world, ui):
-        """Only a video file the page plays: an embedded player names its own thumbnail."""
+        """A VideoObject is only for a video file the page plays: an embedded player names its own thumbnail."""
         configure(default_ui=ui)
         post = a_video_post(world, a_file(file_path=LOCAL_MEDIUM), url='https://vimeo.com/123')
 
@@ -205,6 +212,8 @@ class TestPostPage:
 
 @pytest.mark.parametrize('ui', ['classic', 'modern'])
 class TestFeed:
+    """The teaser of a video post in its community's feed."""
+
     def page(self, app, post) -> str:
         response = app.test_client().get(f'/c/{post.community.link()}', follow_redirects=True)
         assert response.status_code == 200, response.status_code

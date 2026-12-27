@@ -1,4 +1,6 @@
-"""site_domain model and the app.storefront lookup (onion storefront spec §3.1)."""
+"""The site_domain table and its lookup in app/storefront.py: which hosts are served, which is primary, the cached list,
+the startup check against SERVER_NAME, and the migration that seeds the first row.
+"""
 import importlib.util
 import logging
 from pathlib import Path
@@ -90,7 +92,7 @@ def test_cache_is_stale_until_the_commit(app, db_session, monkeypatch):
     db.session.add(row)
     db.session.flush()
     assert {r.domain for r in domain_rows()} == {'test.piefed.local'}
-    db.session.commit()   # a commit writing a domain row clears the domain list (app.domain_config)
+    db.session.commit()   # a commit that writes a domain row clears the domain list
     assert {r.domain for r in domain_rows()} == {'abc.onion'}
 
 
@@ -116,13 +118,12 @@ def load_migration(name: str = '*_site_domain.py'):
 
 @pytest.fixture
 def seed_schema(db_session):
-    """site_domain as the seed wrote into it: without the instance link plan C2's migration adds after it."""
+    """site_domain as it was when the seeding migration wrote into it. Puts the current schema back afterwards."""
     per_domain_instance = load_migration('c8f4d2a6b9e1_per_domain_instance.py')
     configs = DomainConfigMigrations()   # the seed wrote site_domain's registration column
     with Operations.context(MigrationContext.configure(db.session.connection())):
         configs.downgrade()
-    # Put back exactly the check the schema has now, not a copy of an older one: one that left out 'paid' broke every
-    # later test making a paying domain on the same worker (2026-11-17)
+    # Put back the check the schema has now, not a copy: an outdated copy would break later tests on the same worker.
     check = db.session.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                                     "WHERE conname = 'ck_site_domain_registration'")).scalar()
     with Operations.context(MigrationContext.configure(db.session.connection())) as ops:
@@ -148,7 +149,7 @@ def seeded_rows():
 
 @pytest.mark.parametrize('mode,registration', [('Open', 'anyone'), ('RequireApplication', 'anyone'), ('Closed', 'admin')])
 def test_migration_seeds_from_env(db_session, seed_schema, mode, registration):
-    # The schema the seed ran on: its mode is still a column of site
+    # the schema the seed ran on, where the mode is still a column of site
     db.session.execute(text("INSERT INTO site (id, name, registration_mode) VALUES (1, 's', :mode)"), {'mode': mode})
     db.session.commit()
     load_migration().seed_default(db.session.connection(), {'SERVER_NAME': 'Test.Piefed.LOCAL', 'HTTP_PROTOCOL': 'mixed'})
@@ -197,9 +198,9 @@ def test_startup_check_survives_missing_table(app, db_session, caplog):
     [{'domain': 'other.example', 'is_primary': True}, {'domain': 'abc.onion', 'scheme': 'http'}],   # a stale seed
 ])
 def test_server_name_is_served_when_no_row_names_it(app, db_session, site, rows):
-    """final review Minor 5: the canonical site, inbox included, must never answer 421 because the table's rows
-    were seeded under another SERVER_NAME. Its host is served as the synthesised default; check_primary_domain
-    still logs the mismatch."""
+    """The canonical site, its inbox included, must never answer 421 because the rows were seeded under another
+    SERVER_NAME.
+    """
     db.session.query(SiteDomain).delete()   # the migration's seed row survives until the first truncate
     for row in rows:
         add_domain(**row)
@@ -213,8 +214,9 @@ def test_server_name_is_served_when_no_row_names_it(app, db_session, site, rows)
 
 
 def test_the_seed_schema_puts_back_the_check_it_found(db_session):
-    """Asked after a test using seed_schema has run on this worker: the schema is head's again, with no registration
-    check left behind (MT6 dropped it) and a domain's members able to pay."""
+    """Means something only after a test using seed_schema has run on this worker: the schema is the newest again, with
+    no registration check left behind and a domain's members able to pay.
+    """
     check = db.session.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                                     "WHERE conname = 'ck_domain_config_registration'")).scalar()
     assert check is None

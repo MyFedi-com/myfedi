@@ -1,4 +1,4 @@
-"""Interop D24 proactive sync: which directory entries the instance keeps synced."""
+"""Which directory entries the instance keeps synced."""
 import pytest
 
 from app import db
@@ -18,6 +18,7 @@ def founder(db_session):
 
 
 def names(desired):
+    """The entry names per host, in rank order."""
     return {host: [e.name for e in entries] for host, entries in desired.items()}
 
 

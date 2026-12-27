@@ -9,6 +9,9 @@ from tests.factories import a_keypair, make_community, make_community_member, ma
 
 @pytest.fixture
 def api_routes_post_env(app, api_baseline, monkeypatch):
+    """The alpha API turned on, over a local community with a post: `author` wrote it, `moderator` moderates there, and
+    `reader` is not a member. All three have keys, without which a local account may not post.
+    """
     from types import SimpleNamespace
 
     g.admin_ids = []

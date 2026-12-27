@@ -1,7 +1,8 @@
-"""Step 6, Task 2: a podcast episode's number, season and explicit flag (spec §3.4, §10 A17.4).
+"""A podcast episode's number, season and explicit flag.
 
 They live in `Post.extensions['podcast']`, beside the Castopod `credits`, and are set on the audio upload form of a
-local podcast community and on the edit form of such an episode. Nobody else's form has them."""
+local podcast community and on the edit form of such an episode. Nobody else's form has them.
+"""
 import re
 
 import pytest

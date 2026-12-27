@@ -1,9 +1,10 @@
-"""A domain's "this server" feeds (Local) list its own communities and people, or every hosted domain's when its Misc
-setting `local_feed_all_domains` says so (app.storefront.local_feed_domains). A sister domain's blank setting is the
-default domain's (MT3). Another local-only domain stays out wherever it is listed: off its own domain it is invisible.
+"""A domain's "this server" (Local) feeds list its own communities and people, or those of every hosted domain when its
+`local_feed_all_domains` setting is on. A domain with a blank setting takes the default domain's. Another local-only
+domain is never included, because it is invisible off its own domain.
 
-The scene is tests/test_per_domain_local_filter.py's (the primary domain's community `clearnet`, the onion's `hidden`, a
-remote one), with a federating sister domain, shop.example, and its community `shopfront` added."""
+The scene is that of tests/test_per_domain_local_filter.py (the primary domain's community, the onion's and a remote
+one) with a second federating domain, shop.example, added.
+"""
 import re
 from types import SimpleNamespace
 
@@ -23,7 +24,7 @@ from tests.test_local_only_invisible import _post, _reply
 from tests import test_per_domain_local_filter as per_domain
 from tests.test_per_domain_local_filter import _api, _visit
 
-scene = per_domain.scene   # its fixture, used here by name
+scene = per_domain.scene  # the fixture, which pytest finds by this name
 
 pytestmark = pytest.mark.usefixtures('site')
 
@@ -33,15 +34,16 @@ TITLES = re.compile(r'(?:CLEAR|ONION|REMOTE|SHOP)POST')
 
 @pytest.fixture
 def shop(app, scene):
-    """`scene` with a federating sister domain: its account `shopper` and community `shopfront`, which holds one post
-    titled SHOPPOST and one reply, all on the sister's own instance row."""
+    """`scene` with a second federating domain, its account `shopper` and its community `shopfront`, which holds a post
+    titled SHOPPOST and one reply.
+    """
     row = SiteDomain(domain=SHOP, scheme='https', federates=True)
     db.session.add(row)
     db.session.commit()
     storefront.clear_domain_cache()
     info = storefront.domain_for_host(SHOP)
     assert info.instance_id not in (1, storefront.domain_by_id(scene.world.onion.id).instance_id)
-    shopper = scene.world.bob   # a primary domain account until now: it becomes the sister's
+    shopper = scene.world.bob  # moved here from the primary domain
     shopper.site_domain_id, shopper.instance_id = row.id, info.instance_id
     shopfront = make_community('shopfront', host=SHOP)
     shopfront.user_id = scene.world.alice.id
@@ -55,17 +57,19 @@ def shop(app, scene):
 
 
 def widen(on: bool, row: SiteDomain | None = None) -> None:
-    """Set `local_feed_all_domains` on the default domain's configuration, or on sister `row`'s own (None: inherit)."""
+    """Set `local_feed_all_domains` on the default domain, or on the domain of `row`."""
     (row.config() if row is not None else default_config()).local_feed_all_domains = on
-    db.session.commit()   # the commit clears each domain's memoised configuration
+    db.session.commit()  # the commit clears each domain's cached configuration
 
 
 def _titles(response) -> set:
+    """Which of the scene's posts a page shows."""
     assert response.status_code == 200, response.status_code
     return set(TITLES.findall(response.get_data(as_text=True)))
 
 
 def _visit_shop(app, path, user=None, **kwargs):
+    """Get `path` from the second domain, signed in as `user` if one is given."""
     client = app.test_client()
     if user is not None:
         with client.session_transaction(base_url=f'https://{SHOP}') as session:
@@ -75,8 +79,9 @@ def _visit_shop(app, path, user=None, **kwargs):
 
 
 class _on:
-    """A request context on storefront `info`, until `pop`. `g` is the test's app context's, which outlives the request
-    context, so the storefront is taken off it again."""
+    """A request on storefront `info`, until `pop`. `g` belongs to the test's app context and outlives the request, so
+    `pop` takes the storefront off it again.
+    """
 
     def __init__(self, info):
         self.context = current_app.test_request_context('/')
@@ -87,8 +92,6 @@ class _on:
         g.pop('storefront', None)
         self.context.pop()
 
-
-# The setting
 
 def test_the_default_domain_starts_narrow(app, shop):
     assert default_config().local_feed_all_domains is False
@@ -102,7 +105,7 @@ def test_widened_the_primary_domain_takes_in_the_sister_but_never_the_onion(app,
     context = _on(storefront.primary_domain())
     try:
         domains = storefront.local_feed_domains()
-        assert domains[0] == storefront.primary_domain()   # the storefront first
+        assert domains[0] == storefront.primary_domain()
         assert {row.domain for row in domains} == {app.config['SERVER_NAME'], SHOP}
         assert storefront.local_feed_instance_ids() == tuple(sorted((1, shop.info.instance_id)))
     finally:
@@ -116,14 +119,14 @@ def test_a_sister_inherits_the_default_domains_setting_and_may_set_its_own(app, 
         assert [row.domain for row in storefront.local_feed_domains()] == [SHOP, app.config['SERVER_NAME']]
     finally:
         context.pop()
-    widen(False, shop.row)   # its own False is not "inherit"
+    widen(False, shop.row)  # its own False is not "inherit"
     context = _on(shop.info)
     try:
         assert storefront.local_feed_domains() == (shop.info,)
     finally:
         context.pop()
     widen(False)
-    widen(True, shop.row)   # a sister may widen its own while the default domain stays narrow
+    widen(True, shop.row)
     context = _on(shop.info)
     try:
         assert len(storefront.local_feed_domains()) == 2
@@ -156,8 +159,6 @@ def test_another_local_only_domain_stays_out_of_a_local_only_domains_feeds(app, 
         context.pop()
 
 
-# The raw SQL
-
 def test_the_sql_names_each_domain_and_the_primary_domains_unstamped_rows(monkeypatch):
     default = SimpleNamespace(id=7, is_primary=True, instance_id=1)
     sister = SimpleNamespace(id=9, is_primary=False, instance_id=4)
@@ -174,8 +175,6 @@ def test_the_sql_names_each_domain_and_the_primary_domains_unstamped_rows(monkey
     assert storefront.local_feed_sql('x').startswith('(x.site_domain_id')
     assert storefront.local_feed_instances_sql('x') == 'x.instance_id IN (1, 4)'
 
-
-# The web home page and its source
 
 def _local_post_ids(info):
     context = _on(info)
@@ -200,7 +199,7 @@ def test_the_home_local_page_follows_the_setting(app, scene, shop):
     assert _titles(_visit_shop(app, '/home/new/local')) == {'SHOPPOST'}
     widen(True)
     assert _titles(_visit(app, '/home/new/local', user=scene.world.alice)) == {'CLEARPOST', 'SHOPPOST'}
-    assert _titles(_visit(app, '/home/new/local')) == {'CLEARPOST', 'SHOPPOST'}   # anonymous too
+    assert _titles(_visit(app, '/home/new/local')) == {'CLEARPOST', 'SHOPPOST'}
     assert _titles(_visit_shop(app, '/home/new/local')) == {'CLEARPOST', 'SHOPPOST'}
     assert _titles(_visit(app, '/home/new/local', onion=True, user=scene.world.onionite)) == \
         {'CLEARPOST', 'ONIONPOST', 'SHOPPOST'}
@@ -213,20 +212,16 @@ def test_a_widened_feed_still_leaves_a_private_community_to_its_members(app, sce
     assert _titles(_visit(app, '/home/new/local')) == {'CLEARPOST'}
 
 
-# RSS
-
 def test_the_local_rss_feed_and_its_etag_follow_the_setting(app, scene, shop):
     narrow = _visit(app, '/index/feed/local?token=alice-rss-token')
     assert _titles(narrow) == {'CLEARPOST'}
     widen(True)
     wide = _visit(app, '/index/feed/local?token=alice-rss-token', headers={'If-None-Match': narrow.headers['ETag']})
-    assert wide.status_code == 200   # not a 304: the feed changed with no new content
+    assert wide.status_code == 200  # not a 304, though no content is new
     assert _titles(wide) == {'CLEARPOST', 'SHOPPOST'}
     assert _visit(app, '/index/feed/local?token=alice-rss-token',
                   headers={'If-None-Match': wide.headers['ETag']}).status_code == 304
 
-
-# The alpha API (and the Lemmy APIs, which read the same listing)
 
 @pytest.mark.parametrize('path', ['post/list', 'post/list2'])
 def test_the_api_local_post_list_follows_the_setting(app, scene, shop, path):
@@ -247,8 +242,6 @@ def test_the_api_local_comment_list_follows_the_setting(app, scene, shop):
     assert ids() == {scene.replies.clear.id, shop.reply.id}
 
 
-# The Mastodon API's public local timeline
-
 def test_the_mastodon_local_timeline_follows_the_setting(app, scene, shop):
     def titles(info):
         context = _on(info)
@@ -261,8 +254,6 @@ def test_the_mastodon_local_timeline_follows_the_setting(app, scene, shop):
     widen(True)
     assert titles(storefront.primary_domain()) == {'CLEARPOST', 'SHOPPOST'}
 
-
-# Microblog mode's This server
 
 def test_the_microblog_local_timeline_follows_the_setting(app, scene, shop):
     microblogs = make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS, host=app.config['SERVER_NAME'])
@@ -287,9 +278,8 @@ def test_the_microblog_local_timeline_follows_the_setting(app, scene, shop):
     assert listed(default) == {notes['clear'].id, notes['shop'].id}
 
 
-# Tube mode's and the PeerTube API's Local
-
 def _videos(app, scene, shop):
+    """Make the scene's posts videos that Tube mode and the PeerTube API list."""
     for post in (scene.posts.clear, shop.post, scene.posts.remote):
         post.type, post.url = POST_TYPE_VIDEO, f'https://files.example/{post.id}.webm'
     for community in (scene.world.clearnet, shop.community, scene.remote):

@@ -1,8 +1,7 @@
-"""A handle on a domain this site hosts is looked up in the database and never fetched (final fix F2).
+"""A handle on a domain this site hosts is looked up in the database and never fetched, found or not.
 
-`name@<onion>` used to reach WebFinger on the onion itself: the server sent itself a request for a row it holds,
-and on a host without a Tor resolver the onion's name went out to the upstream DNS resolver. The same held for
-`name@<SERVER_NAME>` users. Found or not, a hosted handle makes no request.
+A WebFinger to the onion would be a request to ourselves for a row held here, and on a host without a Tor resolver it
+would give the onion's name to the upstream DNS resolver.
 """
 import pytest
 

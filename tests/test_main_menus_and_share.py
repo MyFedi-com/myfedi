@@ -1,18 +1,5 @@
-"""The menus, the share sheet, the random-community links, the content
-warning, the honeypot and the bot challenge.
-
-Sub-project 86, slice D -- the rest of `app/main/routes.py`. Two defects, both
-measured:
-
-* `/share` read `request.args.get('url')` and called `.strip()` on it. A
-  request without a `url` -- which anything that follows the route without its
-  query string sends -- was `AttributeError: 'NoneType' object has no
-  attribute 'strip'`: a 500, a traceback and a Sentry event for a request that
-  is merely incomplete (D1256);
-* `/anoobis` refused an off-site `next` by RAISING, with the attacker's host
-  in the message, leaving the `abort(403)` below it unreachable. The
-  open-redirect guard was working; what it did on success was file a 500
-  (D1257).
+"""More of app/main/routes.py: the menus, the share page, the bot challenge, the honeypot, the random-community
+links and the content warning.
 """
 import pytest
 from flask import current_app, g
@@ -51,6 +38,9 @@ def login(client, user):
 
 
 class TestTheMenus:
+    """The menus and directory pages, which name local and remote communities apart only for a reader who turned on
+    instance details.
+    """
     @pytest.mark.parametrize('path', ['/communities_menu', '/explore_menu',
                                       '/topics_menu', '/feeds_menu'])
     def test_a_menu_without_an_account(self, env, path):
@@ -74,9 +64,7 @@ class TestTheMenus:
 
     @pytest.mark.parametrize('details', [False, True])
     def test_the_communities_menu_with_and_without_instance_details(self, env, details):
-        """Without instance details the menu drops "Local communities" and offers "Add community" rather than
-        "Add remote community"; with them it shows both as before."""
-        # env.author has joined probeland, so the full menu renders
+        # With a joined community the full menu renders.
         env.author.show_instance_details = details
         db.session.commit()
         login(env.client, env.author)
@@ -87,15 +75,13 @@ class TestTheMenus:
         assert '/community/add_remote' in page
 
     def test_the_short_communities_menu_hides_local_communities_without_instance_details(self, env):
-        """The signed-out menu: anonymous readers never see instance details."""
+        """Anonymous readers never see instance details."""
         page = env.client.get('/communities_menu').get_data(as_text=True)
         assert 'Local communities' not in page
         assert 'All communities' in page
 
     @pytest.mark.parametrize('details', [False, True])
     def test_the_communities_page_with_and_without_instance_details(self, env, details):
-        """Without instance details the communities page drops the local/remote "Community Location" filter and its
-        add button reads "Add community"; with them it shows the filter and "Add remote community"."""
         env.author.show_instance_details = details
         db.session.commit()
         login(env.client, env.author)
@@ -135,25 +121,22 @@ class TestTheMenus:
 
 
 class TestTheShareSheet:
+    """`/share`; tests/test_main_share.py covers it in full."""
     def test_sharing_a_link(self, env):
         response = env.client.get(
             '/share?url=https://example.test/an-article&title=a+title')
         assert response.status_code == 200
 
     def test_sharing_a_link_that_is_already_posted(self, env):
-        """The sheet lists the communities the link is already in."""
         response = env.client.get(
             '/share?url=https://example.test/an-article')
         assert response.status_code == 200
         assert 'probeland' in response.get_data(as_text=True)
 
     def test_naming_no_link_at_all(self, env):
-        """D1256. This was `AttributeError: 'NoneType' object has no attribute
-        'strip'` -- a 500 for a request that is merely incomplete."""
         assert env.client.get('/share').status_code == 400
 
     def test_naming_an_empty_link(self, env):
-        """D1256."""
         assert env.client.get('/share?url=').status_code == 400
 
     def test_the_community_last_used_is_remembered(self, env):
@@ -165,6 +148,7 @@ class TestTheShareSheet:
 
 
 class TestTheBotChallenge:
+    """`/anoobis`; tests/test_main_anoobis.py covers it in full."""
     def test_it_answers_without_a_next(self, env):
         response = env.client.get('/anoobis')
         assert response.status_code == 200
@@ -175,9 +159,6 @@ class TestTheBotChallenge:
         assert response.status_code == 200
 
     def test_a_next_somewhere_else_is_refused(self, env):
-        """D1257. The guard was right; what it did was raise, which made a
-        refused open redirect into a 500 with the attacker's host in the
-        message."""
         response = env.client.get('/anoobis?next=https://evil.test/x')
         assert response.status_code == 403
 
@@ -191,6 +172,7 @@ class TestTheBotChallenge:
 
 
 class TestTheHoneyPot:
+    """`/honey`, a hidden link that only a scraper follows."""
     def test_it_answers_something(self, env):
         response = env.client.get('/honey')
         assert response.status_code == 200
@@ -218,10 +200,10 @@ class TestTheHoneyPot:
 
 
 class TestRandomCommunities:
+    """The links to a random community, which must not land on one the reader blocked."""
     @pytest.mark.parametrize('path', ['/random', '/r/random'])
     def test_a_random_community(self, env, path):
-        # Which one is random -- api_baseline's communities qualify too -- so
-        # what is pinned is that it lands on a community page at all.
+        # api_baseline's communities can be picked too, so only the kind of page is checked.
         response = env.client.get(path)
         assert response.status_code == 302
         assert response.headers['Location'].startswith('/c/')
@@ -251,6 +233,7 @@ class TestRandomCommunities:
 
 
 class TestTheContentWarning:
+    """The page shown before adult content, which must not be cached for everyone."""
     def test_it_answers(self, env):
         response = env.client.get('/content_warning')
         assert response.status_code == 200

@@ -1,7 +1,5 @@
-"""Local-only posts and comments carry a "Local" badge beside the author (plan B task 11).
-
-The badge follows the `post.local_only` / `post_reply.local_only` columns, not upstream's `Community.local_only`.
-It shows in the teaser (main and dillo themes), the full post (title line, byline and event byline) and the comment.
+"""Local-only posts and comments carry a "Local" badge beside the author, in the teaser (main and dillo themes), the
+full post and the comment. It follows `Post.local_only` and `PostReply.local_only`, not `Community.local_only`.
 """
 import pytest
 

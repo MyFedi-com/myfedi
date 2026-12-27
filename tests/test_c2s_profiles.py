@@ -1,6 +1,6 @@
-"""The C2S person reads and the owner's own profile, stage 19 (spec docs/superpowers/specs/2026-12-23-c2s-profiles-design.md
-§5): the owner reads a person as this server knows them, with their posts and comments, and edits their own display
-name and about text through the outbox (P1-P6)."""
+"""Profiles through the C2S API: the owner reads a person as this server knows them, with their posts and comments, and
+edits their own display name and about text through the outbox.
+"""
 import json
 from itertools import count
 from urllib.parse import quote
@@ -25,7 +25,10 @@ BASE = 'https://test.piefed.local'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
-    def no_fetch(*args, **kwargs):   # a person is never fetched (P2: as this server knows them)
+    """Two local people, a community, and tokens for `me` with one scope each. `federated` records whose profile change
+    would be sent to other servers. Fetching an actor fails the test.
+    """
+    def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched an actor')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     federated = []
@@ -35,7 +38,7 @@ def world(app, api_baseline, monkeypatch):
     other = make_user(None, 'profother', local=True, with_keys=True)
     for person in (me, other):
         person.ap_profile_id = f'{BASE}/u/{person.user_name}'
-    other.profile_community_posts = other.profile_comments = True   # their profile shows both (off by default)
+    other.profile_community_posts = other.profile_comments = True  # off by default
     db.session.commit()
     statuses, _refresh = tokens.issue_token(registered, me, 'read:statuses')
     accounts, _refresh = tokens.issue_token(registered, me, 'write:accounts')
@@ -57,6 +60,7 @@ def _id(person) -> str:
 
 
 def _path(world, suffix, person, query='') -> str:
+    """The address of an owner's read about `person`."""
     return f"/u/{world['me'].user_name}/{suffix}?id={_id(person)}{query}"
 
 
@@ -65,6 +69,7 @@ def _read(world, person, token=None):
 
 
 def _all(world, suffix, person) -> list[dict]:
+    """Every item of a person's list, following `next` from page to page."""
     seen, query = [], '&page=true'
     while True:
         response = _get(world, _path(world, suffix, person, query), world['statuses'])
@@ -100,11 +105,13 @@ def _send(world, body, token=None):
 
 
 def _profile(world, token=None, **fields):
+    """Update the owner's profile with `fields`."""
     return _send(world, {'type': 'Update', 'object': {'type': 'Person', 'id': world['me'].public_url(), **fields}},
                  token)
 
 
 def _fresh(user) -> User:
+    """The user as the database now has them."""
     db.session.expire_all()
     return db.session.get(User, user.id)
 
@@ -118,9 +125,6 @@ def _image(path) -> File:
     db.session.add(file)
     db.session.commit()
     return file
-
-
-# ------------------------------------------------------------------------------------------------------------- P1
 
 
 def test_the_actor_names_the_person_read_and_defines_its_terms(world):
@@ -138,9 +142,6 @@ def test_secure_modes_minimal_document_keeps_the_person_read(world):
     db.session.commit()
     document = _get(world, f"/u/{world['me'].user_name}").get_json()
     assert document['person'] == f"{document['id']}/person"
-
-
-# ------------------------------------------------------------------------------------------------------------- P2
 
 
 def test_a_person_with_their_names_about_text_page_and_lists(world):
@@ -177,7 +178,7 @@ def test_pictures_are_this_servers_copies_else_left_out(world):
     document = _read(world, other).get_json()
     assert document['icon'] == {'type': 'Image', 'url': f'{BASE}/static/media/users/prof-avatar.png'}
     assert document['image'] == {'type': 'Image', 'url': f'{BASE}/static/media/users/prof-cover.png'}
-    db.session.get(File, other.cover_id).file_path = None   # no copy here: left out (M2)
+    db.session.get(File, other.cover_id).file_path = None  # no copy here
     db.session.get(File, other.cover_id).source_url = 'https://elsewhere.example/cover.png'
     db.session.commit()
     assert 'image' not in _read(world, other).get_json()
@@ -229,15 +230,12 @@ def test_a_person_hidden_here_is_404(world, monkeypatch):
     assert _read(world, world['me']).status_code == 200
 
 
-# ------------------------------------------------------------------------------------------------------- P3, P4
-
-
 def test_their_posts_newest_first_in_pages_rendered_as_the_other_reads(world, monkeypatch):
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 2)
     other = world['other']
     posts = [_post(world, other) for _ in range(3)]
     _post(world, other, deleted=True)
-    _post(world, world['me'])   # someone else's
+    _post(world, world['me'])  # someone else's
     collection = _get(world, _path(world, 'person/posts', other), world['statuses']).get_json()
     address = f"{world['me'].public_url()}/person/posts?id={_id(other)}"
     assert collection['type'] == 'OrderedCollection' and collection['id'] == address
@@ -249,7 +247,7 @@ def test_their_posts_newest_first_in_pages_rendered_as_the_other_reads(world, mo
     expected = create_activity_of(posts[2])
     expected['object']['comments'] = f"{world['me'].public_url()}/posts/{posts[2].id}/comments"
     expected['object']['attributedTo'] = reader_media.person_inline(other, BASE)
-    expected['object'].update(c2s.reader_state(posts[2], world['me']))   # stage 22's V1, B3, S1
+    expected['object'].update(c2s.reader_state(posts[2], world['me']))  # the owner's votes, boosts and saves
     assert items[0] == expected
 
 
@@ -270,7 +268,7 @@ def test_their_profile_privacy_binds_the_owner_but_not_for_their_own(world):
     other, me = world['other'], world['me']
     post = _post(world, other)
     _comment(post, other)
-    other.profile_community_posts = False   # the default: a profile shows neither to others
+    other.profile_community_posts = False  # the default: a profile shows neither to others
     other.profile_comments = False
     db.session.commit()
     assert not me.profile_community_posts and not me.profile_comments
@@ -287,9 +285,6 @@ def test_a_post_the_owner_may_not_read_is_left_out(world):
     post = make_post(secret, other, ap_id=f'{BASE}/post/prof-secret')
     db.session.commit()
     assert post.ap_id not in [item['object']['id'] for item in _all(world, 'person/posts', other)]
-
-
-# ------------------------------------------------------------------------------------------------------------- P5
 
 
 @pytest.mark.parametrize('suffix', ['person', 'person/posts', 'person/comments'])
@@ -324,9 +319,6 @@ def test_secure_mode_lets_the_owner_read_and_refuses_anyone_else_as_unsigned(wor
         assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
 
 
-# ------------------------------------------------------------------------------------------------------------- P6
-
-
 def test_an_update_sets_the_name_and_about_text_federates_and_answers_the_person(world):
     response = _profile(world, name='  Pie Maker  ', source={'content': ' I bake *pies*. ', 'mediaType': 'text/markdown'})
     assert response.status_code == 201, response.get_data(as_text=True)
@@ -339,7 +331,7 @@ def test_an_update_sets_the_name_and_about_text_federates_and_answers_the_person
     assert answer['object']['name'] == 'Pie Maker'
     assert answer['object']['source'] == {'content': 'I bake *pies*.', 'mediaType': 'text/markdown'}
     assert response.headers['Location'] == answer['id']
-    assert _get(world, answer['id'].replace(BASE, '')).status_code == 200   # served from the activity log
+    assert _get(world, answer['id'].replace(BASE, '')).status_code == 200  # served from the activity log
 
 
 def test_a_partial_update_changes_only_what_it_names(world):
@@ -352,7 +344,6 @@ def test_a_partial_update_changes_only_what_it_names(world):
     assert (_fresh(me).title, _fresh(me).about) == ('New name', 'New about')
     assert _profile(world, image={'type': 'Image', 'url': 'https://elsewhere.example/a.png'}).status_code == 201
     assert (_fresh(me).title, _fresh(me).about, _fresh(me).cover_id) == ('New name', 'New about', None)
-    # the picture: since stage 20 an upload of the owner's (spec 2026-12-23-c2s-media-upload-design U9)
 
 
 def test_a_blank_name_or_about_clears_it(world):
@@ -420,11 +411,11 @@ def test_a_post_update_still_needs_write_statuses(world):
 
 
 def test_a_silenced_owners_update_publishes_neither_their_about_text_nor_its_markdown(world):
-    """The logged Update is served to anyone (it is public): it shows what the actor document shows, no more."""
+    """The logged Update is public, so it may show no more than the actor document does."""
     world['me'].ban_posts = True
     db.session.commit()
     answer = _profile(world, source={'content': 'Buy my *pills*', 'mediaType': 'text/markdown'}).get_json()
     assert 'source' not in answer['object'] and 'summary' not in answer['object']
     served = _get(world, answer['id'].replace(BASE, '')).get_data(as_text=True)
     assert 'pills' not in served
-    assert _read(world, world['me']).get_json()['source']['content'] == 'Buy my *pills*'   # their own read keeps it
+    assert _read(world, world['me']).get_json()['source']['content'] == 'Buy my *pills*'  # their own read keeps it

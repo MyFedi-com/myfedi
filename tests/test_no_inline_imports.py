@@ -1,21 +1,18 @@
 """Function-level imports in app/ are a ratchet: none without a reason, and fewer over time.
 
-Owner ruling 2026-10-01: every import that can sit at the top of its module does.
-What stays inside a function says why, on its own line or the comment line just
-above it:
+Every import that can sit at the top of its module does. What stays inside a function says why, on its own line or the
+comment line just above it:
 
-* ``# cycle: <reason>`` -- at the top it would close an import cycle (the module it
-  names imports from this one, or reaches it, while this one is mid-import);
-* ``# lazy: <reason>`` -- deferred for a reason that is not a cycle (an optional or
-  slow library used on one path, a plugin that registers itself on import).
+- ``# cycle: <reason>``: at the top it would close an import cycle (the module it names imports from this one, or
+  reaches it, while this one is mid-import);
+- ``# lazy: <reason>``: deferred for a reason that is not a cycle (an optional or slow library used on one path, a
+  plugin that registers itself on import).
 
-A name that would cycle as a from-import can often still be hoisted as a module
-import (``import app.x.y as y_mod``, the name looked up when called); try that
-before adding a ``# cycle:``. ``redis_client`` is read as ``app_pkg.redis_client``
+A name that would cycle as a from-import can often still be hoisted as a module import (``import app.x.y as y_mod``, the
+name looked up when called); try that before adding a ``# cycle:``. ``redis_client`` is read as ``app_pkg.redis_client``
 for a different reason: create_app rebinds it, so it must be read at call time.
 
-KEPT is the number left when the ruling was carried out. Lower it when you remove
-one; it must never go up.
+KEPT is the number allowed. Lower it when you remove one; it must never go up.
 """
 import ast
 import pathlib

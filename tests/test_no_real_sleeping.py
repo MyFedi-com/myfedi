@@ -1,14 +1,9 @@
-"""No test waits out a retry delay in app code.
+"""No test waits out a retry delay in app code: `get_request` and the ActivityPub fetch helpers sleep for seconds
+between tries.
 
-`get_request` retries a failed fetch after `sleep(random.randint(3, 10))`, and the
-ActivityPub fetch helpers after `time.sleep(3)`. Before the conftest fixture became
-autouse, only the files that opted in were spared: a profile of the coverage run put
-"a server that never answers" tests at 7 to 17 seconds each, waiting real seconds.
-
-The fixture neutralises sleeping in app code only -- every `from time import sleep`
-binding and every `import time` module under app/ -- and leaves the real `time`
-module alone, so a library's own polling is untouched, and a test that patches the
-real module (`time.time`, `time.monotonic`) still reaches app code.
+conftest's autouse fixture neutralises sleeping in app code only (every `from time import sleep` binding and every
+`import time` module under app/). It leaves the real `time` module alone, so a library's own polling is untouched, and a
+test that patches the real module (`time.time`, `time.monotonic`) still reaches app code.
 """
 import time
 
@@ -16,12 +11,12 @@ import app.activitypub.util
 import app.community.util
 import app.utils
 
-# Long enough that a real sleep would be unmistakable, short enough that the RED run
-# finishes inside the per-test timeout.
+# Long enough that a real sleep is unmistakable, short enough to stay inside the per-test timeout.
 DELAY = 5
 
 
 def _elapsed(sleep):
+    """The seconds that `sleep(DELAY)` really takes."""
     started = time.monotonic()
     sleep(DELAY)
     return time.monotonic() - started

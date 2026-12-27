@@ -1,3 +1,4 @@
+"""Turning a comment's notifications on and off through the API's `put_reply_subscribe`, on the api_baseline rows."""
 import pytest
 from flask import g
 from sqlalchemy import text
@@ -9,8 +10,7 @@ from app.models import Post, PostReply, User
 def test_api_reply_subscriptions(app, api_baseline):
     from app.api.alpha.utils.reply import put_reply_subscribe
 
-    # reply_view (called by put_reply_subscribe) unconditionally reads g.admin_ids.
-    # See test_api_post_bookmarks.py for why this must be set explicitly here.
+    # A real request gets g.admin_ids from a before_request hook, and reply_view reads it.
     g.admin_ids = []
 
     user_id = api_baseline.user1.id
@@ -20,7 +20,6 @@ def test_api_reply_subscriptions(app, api_baseline):
     assert jwt is not None
     auth = f'Bearer {jwt}'
 
-    # normal add / remove subscription
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
         {"user_id": user_id}).scalars()
@@ -34,13 +33,11 @@ def test_api_reply_subscriptions(app, api_baseline):
     result = put_reply_subscribe(auth, data)
     assert result is not None and result['comment_view']['activity_alert'] == False
 
-    # remove from non-existing
     data = {"comment_id": reply.id, "subscribe": False}
     with pytest.raises(Exception) as ex:
         put_reply_subscribe(auth, data)
     assert str(ex.value) == 'A subscription for this comment did not exist.'
 
-    # add to existing
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
         {"user_id": user_id}).scalars()
@@ -51,7 +48,6 @@ def test_api_reply_subscriptions(app, api_baseline):
             put_reply_subscribe(auth, data)
         assert str(ex.value) == 'A subscription for this comment already existed.'
 
-    # add to deleted (reply or post)
     reply = PostReply.query.filter(PostReply.deleted == True).first()
     if reply:
         data = {"comment_id": reply.id, "subscribe": True}
@@ -64,7 +60,6 @@ def test_api_reply_subscriptions(app, api_baseline):
         with pytest.raises(Exception):
             result = put_reply_subscribe(auth, data)
 
-    # remove from deleted (reply or post)
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
         {"user_id": user_id}).scalars()

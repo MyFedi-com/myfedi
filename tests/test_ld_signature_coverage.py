@@ -1,8 +1,9 @@
-"""Ruling R-LDHARDEN: an LD signature is honoured only for documents whose JSON it actually covers.
+"""An LD signature is honoured only for a document whose JSON it covers. RsaSignature2017 signs the URDNA2015 graph
+while the app reads the JSON keys, so a document can be changed without breaking its signature.
 
-RsaSignature2017 signs the URDNA2015 graph, pyfedi reads the JSON keys. Every tamper below keeps a genuine
-signature (production's own `LDSignature.create_signature`) and is refused by `LDSignature.verify_signature`,
-at the unit level and at each inbox path that accepts a document on an LD signature.
+The tampers below keep a genuine signature and must be refused, both by `LDSignature.verify_signature` and at each
+inbox path that accepts a document on an LD signature. The later tests cover what even a covering signature cannot
+vouch for: content, addressing and deletions are taken from the origin.
 """
 import copy
 import json
@@ -44,6 +45,7 @@ MASTODON_INLINE = {'ostatus': 'http://ostatus.org#', 'atomUri': 'ostatus:atomUri
 
 
 def mastodon_create():
+    """A Create with everything Mastodon usually puts in one."""
     public = 'https://www.w3.org/ns/activitystreams#Public'
     return {
         '@context': [AS, copy.deepcopy(MASTODON_INLINE), SEC],
@@ -70,7 +72,7 @@ def mastodon_create():
 
 
 def plain_create():
-    """No extension map: 'sensitive' and 'stickied' are terms no context defines."""
+    """The Create without its inline term map, so that `sensitive` and `stickied` are terms no context defines."""
     document = mastodon_create()
     document['@context'] = [AS, SEC]
     del document['object']['sensitive'], document['object']['atomUri'], document['object']['inReplyToAtomUri']
@@ -79,6 +81,7 @@ def plain_create():
 
 
 def signed(document, private_key):
+    """Sign `document` in place as alice and return it."""
     document['signature'] = LDSignature.create_signature(document, private_key, f'{ACTOR}#main-key')
     return document
 
@@ -86,8 +89,6 @@ def signed(document, private_key):
 def graph_hash(document):
     return LDSignature.normalized_hash({k: v for k, v in document.items() if k != 'signature'})
 
-
-# --- the three tamper classes -------------------------------------------------------------------------------
 
 def tamper_unmapped_sensitive(document):
     document['object']['sensitive'] = True
@@ -98,6 +99,7 @@ def tamper_unmapped_stickied(document):
 
 
 def tamper_inline_content_remap(document):
+    """Move the signed text to an alias and put a forged text under the name the app reads."""
     note = document['object']
     note['@context'] = {'content': '_:ignored', 'realcontent': 'as:content'}
     note['realcontent'], note['content'] = note['content'], '<p>forged</p>'
@@ -122,7 +124,7 @@ def tamper_actor_remap(document):
 
 
 def tamper_alias_without_redefinition(document):
-    """No canonical term is redefined: 'content' moves under a new alias of as:content, so pyfedi reads none."""
+    """No known term is redefined: the text moves to a new alias of as:content, so the app reads none."""
     note = document['object']
     note['@context'] = {'realcontent': 'as:content'}
     note['realcontent'] = note.pop('content')
@@ -190,8 +192,6 @@ def test_pyfedis_full_context_verifies_and_is_sent_as_a_copy(app, monkeypatch, n
     assert PYFEDI_CONTEXT_TERMS['moderators']['@id'] == 'lemmy:moderators'
 
 
-# --- the gate, rule by rule -------------------------------------------------------------------------------
-
 def note(**fields):
     return {'@context': [AS, SEC], 'id': NOTE, 'type': 'Note', **fields}
 
@@ -234,8 +234,7 @@ def note(**fields):
     (note(type='as:Note'), 'spells a defined type another way'),
     (note(type='https://www.w3.org/ns/activitystreams#Note'), 'spells a defined type another way'),
     (note(**{'@context': [AS, SEC, {'xid': '@id'}]}), "maps 'xid' outside the known namespaces"),
-    # A value shaped like a keyword that is none: pyld warns and defines nothing, and the gate raised KeyError
-    # looking the term up. Found by the ld_contexts fuzz target.
+    # Shaped like a keyword but none: pyld warns and defines nothing, so looking the term up could raise KeyError.
     (note(**{'@context': [AS, {'realid': '@ad'}]}), "'realid' is ignored by JSON-LD"),
     (note(**{'@context': [AS, {'realid': {'@id': '@ad'}}]}), "'realid' is ignored by JSON-LD"),
 ])
@@ -263,8 +262,7 @@ def test_the_gate_accepts(app, document):
     json.loads('{"content": "x", "object": ' * 5000 + '1' + '}' * 5000),
 ])
 def test_the_gate_refuses_a_document_nested_past_the_recursion_limit(app, nested):
-    """json.loads reads any depth, and the gate recursed once per level: RecursionError escaped it, and with it
-    LDSignature.verify_signature. Found by the ld_contexts fuzz target."""
+    """json.loads reads any depth and the check recurses once per level, so RecursionError must not escape it."""
     with pytest.raises(LDCoverageError, match='nested too deeply'):
         check_ld_coverage(note(object=nested))
 
@@ -273,8 +271,6 @@ def test_the_loader_still_refuses_an_unbundled_context_should_anything_reach_it(
     with pytest.raises(jsonld.JsonLdError, match='is not bundled'):
         ld_document_loader('https://evil.example/ctx')
 
-
-# --- malformed signature sections and keys ---------------------------------------------------------------
 
 GOOD_SIGNATURE = {'type': 'RsaSignature2017', 'creator': f'{ACTOR}#main-key', 'created': '2026-10-10T00:00:00Z',
                   'signatureValue': 'YWJj'}
@@ -316,8 +312,6 @@ def test_an_unusable_public_key_is_a_verification_error(app, no_network_ld_signi
         LDSignature.verify_signature(document, public_key)
 
 
-# --- each inbox path that accepts a document on an LD signature -------------------------------------------
-
 def _peer_create(peer):
     note_id = f'{peer.ap_profile_id}/notes/1'
     return inbox_activity(peer, activity_type='Create', object={
@@ -345,6 +339,7 @@ PEER_TAMPERS = [_peer_tamper_inline_remap, _peer_tamper_unmapped, _peer_tamper_i
 
 
 def _ld_signed_tampered(peer, tamper):
+    """A Create signed by `peer` with an LD signature, then changed by `tamper` if one is given."""
     activity = _peer_create(peer)
     activity['@context'] = default_context()
     activity['signature'] = LDSignature.create_signature(activity, peer.private_key, f'{peer.ap_profile_id}#main-key')
@@ -355,6 +350,7 @@ def _ld_signed_tampered(peer, tamper):
 
 @pytest.fixture
 def dispatched(app, monkeypatch):
+    """Collects the calls that would hand an accepted activity to the worker."""
     monkeypatch.setitem(app.config, 'DEBUG', True)
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     calls = []
@@ -366,7 +362,7 @@ def dispatched(app, monkeypatch):
 @pytest.mark.parametrize('tamper', PEER_TAMPERS)
 def test_the_bounced_inbox_path_refuses_a_tampered_ld_signed_body(app, signing_peer, dispatched,
                                                                   no_network_ld_signing, tamper):
-    """routes.py: no HTTP signature, so the LD signature is the only check."""
+    """There is no HTTP signature, so the LD signature is the only check."""
     body = json.dumps(_ld_signed_tampered(signing_peer, tamper)).encode('utf8')
     with app.test_client() as client:
         response = client.post('/inbox', data=body, headers=unsigned_but_precheck_clean_headers(body),
@@ -385,10 +381,11 @@ def test_the_bounced_inbox_path_accepts_the_untampered_body(app, signing_peer, d
                                content_type='application/activity+json')
 
     assert response.status_code == 200 and len(dispatched) == 1
-    assert dispatched[0][1] == {'ld_signed': True}     # R-LDDOWNGRADE: the worker takes content from the origin
+    assert dispatched[0][1] == {'ld_signed': True}  # the worker takes content from the origin
 
 
 def _post_with_foreign_key_id(app, activity, private_key):
+    """Deliver `activity` with a good HTTP signature whose keyId is on another host than the actor."""
     _uri, headers, body = HttpSignature.signed_request(f"https://{app.config['SERVER_NAME']}/inbox", activity,
                                                        private_key, 'https://other.example/actor#main-key',
                                                        send_via_async=True)
@@ -400,7 +397,7 @@ def _post_with_foreign_key_id(app, activity, private_key):
 @pytest.mark.parametrize('tamper', PEER_TAMPERS)
 def test_a_foreign_key_id_is_not_excused_by_a_tampered_ld_signature(app, signing_peer, dispatched,
                                                                     no_network_ld_signing, tamper):
-    """routes.py `_ld_signature_verifies`: a keyId on another host passes only with the actor's LD signature."""
+    """A keyId on another host than the actor's passes only with the actor's own LD signature."""
     response = _post_with_foreign_key_id(app, _ld_signed_tampered(signing_peer, tamper), signing_peer.private_key)
 
     assert response.status_code == 400 and dispatched == []
@@ -425,14 +422,12 @@ def test_an_http_signature_from_the_actors_own_host_is_not_marked_ld_signed(app,
     with app.test_client() as client:
         response = client.post('/inbox', data=body, headers=headers, content_type='application/activity+json')
 
-    # signed_time travels with an HTTP-signed delivery (R-UNDORELEASE); nothing marks it LD-signed
+    # A signed_time goes with every HTTP-signed delivery; nothing here marks it as LD-signed.
     assert response.status_code == 200 and set(dispatched[0][1]) == {'signed_time'}
 
 
-# --- R-LDDOWNGRADE: what an LD signature still cannot vouch for ---------------------------------------------
-
 def test_null_and_empty_values_are_stripped_after_verification(app, monkeypatch, no_network_ld_signing):
-    """An injected null or empty list produces no triple, so the signature still verifies: it must not be read."""
+    """An added null or empty list makes no triple, so the signature still verifies: such values must not be read."""
     monkeypatch.setitem(app.config, 'FULL_AP_CONTEXT', True)
     private_key, public_key = a_keypair()
     original = plain_create()
@@ -462,6 +457,7 @@ CAROL_NOTE = 'https://other.example/objects/1'
 
 
 def _carol_and_community():
+    """A remote person with keys, and a community on their host."""
     _instance, community = _seed_announcing_community(host='other.example')
     carol = make_user(_instance, 'carol', with_keys=True)
     carol.ap_fetched_at = utcnow()
@@ -470,6 +466,7 @@ def _carol_and_community():
 
 
 def _ld_create(carol, community, content='<p>forged in transit</p>'):
+    """A Create of carol's note whose LD signature verifies, though its text is not what the origin serves."""
     addressing = {'to': [AS_PUBLIC_URI], 'audience': community.ap_profile_id}
     activity = {'@context': default_context(), 'id': f'{CAROL}/activities/{uuid.uuid4().hex}', 'type': 'Create',
                 'actor': CAROL, **addressing,
@@ -496,7 +493,7 @@ def test_an_ld_signed_create_stores_the_origins_content(app, db_session, monkeyp
 
     assert 'what the origin says' in Post.query.filter_by(ap_id=CAROL_NOTE).one().body_html
     messages = _ld_messages(activity['id'])
-    assert messages and all(message.startswith('LD-signed') for message in messages)   # never replayed
+    assert messages and all(message.startswith('LD-signed') for message in messages)  # never replayed
 
 
 def test_an_ld_signed_create_whose_origin_names_another_author_is_dropped(app, db_session, monkeypatch, http_mock,
@@ -515,6 +512,7 @@ def test_an_ld_signed_create_whose_origin_names_another_author_is_dropped(app, d
 
 
 def _ld_delete(actor, object_id):
+    """A Delete by `actor` whose LD signature verifies."""
     activity = {'@context': default_context(), 'id': f'{actor.ap_profile_id}#delete-{uuid.uuid4().hex}',
                 'type': 'Delete', 'actor': actor.ap_profile_id, 'object': object_id,
                 'to': [AS_PUBLIC_URI]}
@@ -568,12 +566,10 @@ def test_the_mastodon_shaped_create_still_verifies_after_the_downgrade_rules(app
     assert 'summary' not in document['object'] and document['object']['contentMap'] == {'en': '<p>what alice wrote</p>'}
 
 
-# --- round 2: replay, Announce, addressing --------------------------------------------------------------------
-
 @pytest.mark.usefixtures('redis_double')
 def test_a_duplicate_of_an_ld_accepted_delivery_is_logged_as_ld_signed(app, signing_peer, dispatched, monkeypatch,
                                                                        no_network_ld_signing):
-    """The claim after verification loses a race with a concurrent delivery of the same id."""
+    """Another delivery of the same id claims it while this one is being verified."""
     monkeypatch.setattr('app.activitypub.routes.claim_activity', lambda *a: False)
     body = json.dumps(_ld_signed_tampered(signing_peer, None)).encode('utf8')
     with app.test_client() as client:
@@ -607,6 +603,7 @@ def test_rows_outside_an_ld_accepted_delivery_are_not_marked(app, db_session, mo
 
 
 def _announce_of(inner, community):
+    """An Announce by the community of the activity `inner`, unsigned: callers pass `ld_signed=True` themselves."""
     group = community.ap_profile_id
     announce = {'@context': default_context(), 'id': f'{group}/activities/announce/{uuid.uuid4().hex}',
                 'type': 'Announce', 'actor': group, 'object': inner, 'to': [AS_PUBLIC_URI]}
@@ -614,6 +611,7 @@ def _announce_of(inner, community):
 
 
 def _inner_create(community, content='<p>forged in transit</p>'):
+    """A Create by carol, on the community's own host, with text the origin does not serve."""
     addressing = {'to': [AS_PUBLIC_URI], 'audience': community.ap_profile_id}
     return {'id': f'{CAROL}/activities/{uuid.uuid4().hex}', 'type': 'Create', 'actor': CAROL, **addressing,
             'object': note_document(attributed_to=CAROL, uri=CAROL_NOTE, fields={'content': content, **addressing})}
@@ -628,7 +626,9 @@ def _serve_origin_note(http_mock, community, fields=None):
 @pytest.mark.parametrize('as_list', [False, True])
 def test_an_ld_signed_announce_of_a_same_host_create_stores_the_origins_content(app, db_session, monkeypatch,
                                                                                http_mock, as_list):
-    """R-LDANNOUNCE: the Group's own host would otherwise be trusted on the (LD) signature alone."""
+    """An inner activity on the community's own host is otherwise trusted on the Announce alone, which an LD signature
+    is not enough for.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     _carol, community = _carol_and_community()
     community.ap_fetched_at = utcnow()
@@ -680,7 +680,9 @@ def test_an_ld_signed_announce_whose_inner_content_is_refused_stays_refused(app,
 
 def test_an_ld_signed_create_takes_its_addressing_from_the_origin_object(app, db_session, monkeypatch, http_mock,
                                                                         no_network_ld_signing):
-    """The wrapper's to/audience are LD JSON too: find_community and the private flag must follow the origin."""
+    """The wrapper's to and audience are as open to tampering as its text, so the community and the private flag must
+    follow the origin's object.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     carol, community = _carol_and_community()
     decoy = make_community('decoy', host='other.example')

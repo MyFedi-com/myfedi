@@ -1,10 +1,13 @@
-"""G2: replies honour mediaType text/markdown (PeerTube comments)."""
+"""A reply whose mediaType is text/markdown is rendered as Markdown, as PeerTube's comments need: they carry no
+`source`. A reply with neither a mediaType nor a `source` is taken as HTML.
+"""
 from tests.factories import make_community, make_instance, make_post, make_site, make_user
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def _reply_activity(parent, **fields):
+    """A remote Create of a Note that answers `parent`, with `fields` added to the Note."""
     obj = {'id': 'https://m.example/c/1', 'type': 'Note', 'attributedTo': 'https://m.example/users/alice',
            'inReplyTo': parent.ap_id, 'to': [PUBLIC], 'cc': []}
     obj.update(fields)
@@ -20,7 +23,7 @@ def _setup():
 
 
 def test_a_markdown_reply_is_rendered(db_session):
-    """PeerTube comments: mediaType text/markdown with no `source`"""
+    """PeerTube sends no `source`, so mediaType is the only sign."""
     from app.activitypub.util import create_post_reply
     community, parent, author = _setup()
     activity = _reply_activity(parent, content='**thanks**', mediaType='text/markdown')

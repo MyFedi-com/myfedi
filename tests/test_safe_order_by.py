@@ -1,26 +1,7 @@
-"""`safe_order_by` -- the guard between a query string and an ORDER BY.
+"""`safe_order_by`, the guard between a query string and an ORDER BY: it refuses any column the caller did not name.
 
-Five pages let the visitor choose the sort: the community directory
-(`/communities`), the community list behind it, and three admin tables. All
-of them pass `request.args.get('sort_by', ...)` through this one function,
-whose job is to refuse anything that is not a column the caller named.
-
-Two defects, found when a test that had passed for days failed on a run where
-nothing had changed:
-
-* the fallback for an invalid sort was `desc(getattr(model,
-  next(iter(allowed_fields))))`. `allowed_fields` is a SET, so `next(iter(...))`
-  picks an arbitrary element -- and because Python randomizes string hashing
-  per process, a different one in every worker. Two Gunicorn workers sorted
-  the same page differently, and any worker whose arbitrary pick was a name
-  the model does not have answered 500 (D1266);
-* the community directory's set named `average_rating`, which `Community`
-  does not have, so that 500 was reachable: `AttributeError: type object
-  'Community' has no attribute 'average_rating'` (D1267).
-
-`sort_param` was also indexed as `parts[0]` straight after `.split()`, so
-`/communities?sort_by=` -- an empty value anybody can type -- was
-`IndexError`.
+A refused or missing sort falls back to one fixed column. `allowed_fields` is a set, whose order differs between
+processes, so an arbitrary element would sort the same page differently in each worker.
 """
 import pytest
 from sqlalchemy import asc, desc
@@ -34,10 +15,13 @@ DIRECTORY_FIELDS = {'title', 'subscriptions_count', 'post_count',
 
 
 def clause(*args, **kwargs):
+    """The ORDER BY that `safe_order_by` returns, as SQL text."""
     return str(safe_order_by(*args, **kwargs))
 
 
 class TestASortTheCallerAllowed:
+    """One allowed column and one direction, ascending unless `desc` is asked for."""
+
     def test_ascending_is_the_default_direction(self, app):
         assert clause('title', Community, DIRECTORY_FIELDS) == \
             str(asc(Community.title))
@@ -59,20 +43,16 @@ class TestASortTheCallerAllowed:
             str(asc(Community.title))
 
     def test_a_second_sort_column_is_not_supported(self, app):
-        """`'title desc, id desc'` splits to `['title', 'desc,', ...]`, so
-        the direction is `desc,` -- not `desc` -- and the extra column is
-        dropped. One column, one direction, nothing else."""
+        """The direction reads `desc,`, which is not `desc`, and the extra column is dropped."""
         assert clause('title desc, id desc', Community, DIRECTORY_FIELDS) == \
             str(asc(Community.title))
 
 
 class TestASortTheCallerDidNotAllow:
-    """Everything here must land on the default, and the default must be the
-    same one every time."""
+    """Everything here must land on the default."""
 
     def test_a_column_the_model_has_but_the_caller_did_not_offer(self, app):
-        """`password_hash` is a real column on `User`. That is exactly why
-        the allowed set exists."""
+        """`password_hash` is a real column on `User`, which is why the allowed set exists."""
         allowed = {'user_name', 'banned', 'created', 'last_seen'}
         assert clause('password_hash desc', User, allowed) == \
             str(desc(User.banned))
@@ -86,8 +66,7 @@ class TestASortTheCallerDidNotAllow:
                       DIRECTORY_FIELDS) == str(desc(Community.active_weekly))
 
     def test_an_empty_sort(self, app):
-        """`/communities?sort_by=` was `IndexError: list index out of
-        range`."""
+        """`/communities?sort_by=` sends one."""
         assert clause('', Community, DIRECTORY_FIELDS) == \
             str(desc(Community.active_weekly))
 
@@ -101,9 +80,7 @@ class TestASortTheCallerDidNotAllow:
 
 
 class TestTheDefaultIsTheSameEveryTime:
-    """D1266. A set has no order, and Python randomizes string hashing per
-    process, so `next(iter(allowed_fields))` was a different column in every
-    worker."""
+    """The first allowed column in name order, whatever order the set has."""
 
     def test_it_does_not_depend_on_how_the_set_was_built(self, app):
         one = clause('nonsense', Community, {'title', 'post_count',
@@ -127,8 +104,7 @@ class TestTheDefaultIsTheSameEveryTime:
 
 
 class TestAnAllowedFieldTheModelDoesNotHave:
-    """D1267. The community directory offered `average_rating`, which
-    `Community` has never had."""
+    """A name in the allowed set that the model lacks must not raise."""
 
     def test_it_is_skipped_rather_than_raised_on(self, app):
         allowed = {'average_rating', 'title'}
@@ -149,8 +125,7 @@ class TestAnAllowedFieldTheModelDoesNotHave:
 
 
 class TestTheDirectoryAsItIsConfigured:
-    """The set the community directory actually passes, checked against the
-    model rather than against itself."""
+    """The columns the community directory offers, checked against the model."""
 
     def test_every_field_it_offers_exists(self, app):
         missing = sorted(field for field in DIRECTORY_FIELDS

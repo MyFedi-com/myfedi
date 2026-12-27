@@ -1,9 +1,9 @@
-"""Stored links are saved canonical and shown on the visitor's storefront (onion storefront spec §3.5).
+"""Stored links are saved canonical and shown on the visitor's storefront (app/storefront_links.py).
 
-On save, `allowlist_html` (which `markdown_to_html` and federated HTML both pass through) ends with
-`canonicalise_links`: a link to any registered host is stored on the canonical SERVER_URL. On render, a response on
-a storefront other than the default has its registered-host links moved onto that storefront, once, by an
-`after_request` hook, and RSS item bodies get the same rewrite. Attributes only, never text; foreign hosts never.
+On save, `allowlist_html` ends with `canonicalise_links`: a link to a host of ours that does not federate (the onion) is
+stored on the canonical SERVER_URL. On render, an `after_request` hook moves links and redirects to our other hosts onto
+a storefront other than the primary, and RSS item bodies get the same rewrite. In HTML only attributes change, never
+text, and a link's foreign host never does.
 """
 import gzip
 import re
@@ -27,7 +27,7 @@ from tests.test_storefront_presentation import CANONICAL, ONION, on_onion, post_
 
 pytestmark = pytest.mark.usefixtures('site')
 
-SCRIPTS = re.compile(r'<script\b[^>]*>(.*?)</script>', re.S)   # an inline script's text
+SCRIPTS = re.compile(r'<script\b[^>]*>(.*?)</script>', re.S)
 
 
 def script_attrs(html):
@@ -35,13 +35,12 @@ def script_attrs(html):
 
 
 def in_onion_request(app):
+    """Push a request context on the onion, with its storefront resolved. The caller pops it."""
     context = app.test_request_context(base_url=f'http://{ONION}')
     context.push()
     app.preprocess_request()
     return context
 
-
-# --- canonical on save --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('stored, saved', [
     ('<a href="http://abc.onion/post/1">x</a>', f'<a href="https://{CANONICAL}/post/1">x</a>'),
@@ -62,12 +61,12 @@ def test_canonicalise_variants(app, storefront_presentation_onion, stored, saved
 
 
 @pytest.mark.parametrize('html', [
-    '<a href="https://example.com/x">abc.onion</a>',          # a foreign host, and the host in visible text
-    '<p>see http://abc.onion/post/1</p>',                     # text, never rewritten
+    '<a href="https://example.com/x">abc.onion</a>',          # a foreign host, and our host in visible text
+    '<p>see http://abc.onion/post/1</p>',
     '<a href="https:\\\\abc.onion/x">x</a>',                    # a backslash URL names no host we can trust
-    '<a href="ftp://abc.onion/x">x</a>',                      # not a web link
+    '<a href="ftp://abc.onion/x">x</a>',
     '<a href="mailto:me@abc.onion">x</a>',
-    '<a title="http://abc.onion/x" href="/post/1">x</a>',     # not a link attribute
+    '<a title="http://abc.onion/x" href="/post/1">x</a>',
     '<a href="https://notabc.onion/x">x</a>',
     '<a href="https://abc.o\tnion/x">abc.onion</a>',         # urlsplit drops the tab: the host is not as written
 ])
@@ -93,12 +92,10 @@ def test_markdown_is_saved_canonical(app, storefront_presentation_onion):
 
 
 def test_allowlist_test_env_reads_no_domains():
-    # test_env runs without an app: like the fediverse domains, the registered domains are not read
+    # test_env runs without an app, so the registered domains cannot be read
     html = '<a href="http://abc.onion/post/1">x</a>'
     assert 'http://abc.onion/post/1' in allowlist_html(html, test_env={'fn_string': 'fn-test'})
 
-
-# --- the storefront on render -------------------------------------------------------------------------------------
 
 def test_rewrite_links_attributes(app, storefront_presentation_onion):
     body = (f'<html><head><meta property="og:url" content="https://{CANONICAL}/post/1"/>'
@@ -116,7 +113,7 @@ def test_rewrite_links_attributes(app, storefront_presentation_onion):
     out = rewrite_links(body, domain_for_host(ONION))
     assert f'<meta property="og:url" content="http://{ONION}/post/1"/>' in out
     assert f'content="http://{ONION}/static/a.jpg"' in out
-    assert f'content="all about {CANONICAL}"' in out                  # meta text that is no URL
+    assert f'content="all about {CANONICAL}"' in out
     assert f'<link rel="canonical" href="http://{ONION}/post/1"/>' in out
     assert f'<a href="http://{ONION}">home</a>' in out
     assert f'<a href="http://{ONION}/">home/</a>' in out
@@ -126,10 +123,10 @@ def test_rewrite_links_attributes(app, storefront_presentation_onion):
     assert f'src="http://{ONION}/i.png"' in out
     assert f'srcset="http://{ONION}/i.png 1x, http://{ONION}/j.png 2x"' in out
     assert f'data-sse-url="http://{ONION}/live/stream?feed=x"' in out
-    assert f'data-label="https://{CANONICAL} rocks"' in out           # data that is no URL
+    assert f'data-label="https://{CANONICAL} rocks"' in out
     assert f'href="https:\\\\{CANONICAL}/x"' in out
-    assert f'<p>visit https://{CANONICAL}/post/1</p>' in out           # text, never rewritten
-    assert f'<span content="https://{CANONICAL}/x"></span>' in out    # content is a link only on <meta>
+    assert f'<p>visit https://{CANONICAL}/post/1</p>' in out
+    assert f'<span content="https://{CANONICAL}/x"></span>' in out
 
 
 @pytest.mark.parametrize('canonical', [
@@ -138,9 +135,9 @@ def test_rewrite_links_attributes(app, storefront_presentation_onion):
     f'<meta content="https://{CANONICAL}/about" property="OG:URL"/>',
 ])
 def test_a_clearnet_sister_keeps_the_page_s_canonical_url(app, storefront_presentation_onion, canonical):
-    """A canonical names the domain whose copy search engines should index (site_page_base, or the domain that owns
-    a post): moved onto the sister serving the page, it made every domain's copy name itself (owner ruling
-    2026-12-20). Every other link still moves."""
+    """A canonical URL names the domain whose copy search engines should index. Moved onto the domain serving the page,
+    every copy would name itself.
+    """
     db.session.add(SiteDomain(domain='sister.test', scheme='https', federates=True))
     db.session.commit()
     storefront.clear_domain_cache()
@@ -189,7 +186,7 @@ def test_onion_page_has_no_canonical_links(app, storefront_presentation_world):
 
 
 def test_rewritten_page_keeps_doctype_and_scripts(app, storefront_presentation_world):
-    """html.parser re-serialises the page: a DOCTYPE, inline scripts and the page itself must survive it."""
+    """html.parser re-serialises the whole page, so what must survive is checked."""
     founder, author, community, post, image = storefront_presentation_world
     post.body_html = f'<p><a href="https://{CANONICAL}/c/general">there</a></p>'
     db.session.commit()
@@ -253,7 +250,7 @@ def test_hx_redirect_header_rewrite(app, storefront_presentation_onion):
 def test_location_rewritten(app, storefront_presentation_world):
     founder, author, community, post, image = storefront_presentation_world
     target = quote(f'https://{CANONICAL}/c/general?x=1#top', safe='')
-    # the view redirects to its ?redirect= target as given: an absolute URL on the canonical host
+    # the view redirects to its ?redirect= target as given
     response = post_on_onion(app, founder, f'/u/author@{CANONICAL}/block_instance?redirect={target}')
     assert response.status_code == 302
     assert response.headers['Location'] == f'http://{ONION}/c/general@{CANONICAL}?x=1#top'
@@ -283,8 +280,7 @@ def test_rewrite_ignores_other_content_types(app, storefront_presentation_onion)
 
 
 def test_rewrite_never_reads_an_encoded_body(app, storefront_presentation_onion):
-    """An encoded body (gzip from an upstream or a view) is bytes, not markup: it is passed on as it is, never
-    decoded or rewritten. Its redirect header is still moved."""
+    """A compressed body is bytes, not markup, so it is passed on as it is. Its redirect header is still moved."""
     body = gzip.compress(f'<a href="https://{CANONICAL}/x">x</a>'.encode())
     context = in_onion_request(app)
     try:
@@ -313,6 +309,7 @@ def test_clearnet_response_untouched(app, storefront_presentation_world):
 
 
 def test_sse_not_buffered(app, storefront_presentation_onion):
+    """A streamed or passed-through response is not read, or an event stream would never reach the browser."""
     pulled = []
 
     def stream():
@@ -332,9 +329,8 @@ def test_sse_not_buffered(app, storefront_presentation_onion):
     assert pulled == []
 
 
-# --- RSS item bodies ----------------------------------------------------------------------------------------------
-
 class _Post:
+    """The two post attributes `feed_entry_body` reads."""
     content_warning = None
     body_html = f'<p><a href="https://{CANONICAL}/c/general">there</a></p>'
 
@@ -359,7 +355,7 @@ def test_storefront_html_passes_none(app, storefront_presentation_onion):
         context.pop()
 
 
-# A bare name on the onion is the onion's own (plan C1): the primary domain's rows are named by their handle there
+# On the onion a bare name is the onion's own, so the primary domain's rows are named by their full handle.
 @pytest.mark.parametrize('path', ['/index/feed', '/d/{domain}/feed', '/tag/pics/feed', f'/u/author@{CANONICAL}/feed',
                                   f'/community/general@{CANONICAL}/feed'])
 def test_feed_item_bodies_on_storefront(app, storefront_presentation_world, path):
@@ -367,7 +363,7 @@ def test_feed_item_bodies_on_storefront(app, storefront_presentation_world, path
     domain = make_domain('pics.example')
     tag = Tag(name='pics', display_as='Pics')
     db.session.add(tag)
-    if path == '/index/feed':   # Local lists the visited domain's own communities, so the onion's holds this one
+    if path == '/index/feed':   # Local lists the visited domain's own communities
         onion = SiteDomain.query.filter_by(domain=ONION).one()
         community.site_domain_id, community.instance_id = onion.id, domain_for_host(ONION).instance_id
     post.domain_id = domain.id

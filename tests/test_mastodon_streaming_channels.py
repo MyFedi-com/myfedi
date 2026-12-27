@@ -1,4 +1,4 @@
-"""Mastodon's stream names, parameters and WebSocket messages (spec 2026-11-07-mastodon-client-api-design §9.3)."""
+"""Mastodon's stream names, their parameters and the WebSocket messages an app sends."""
 import pytest
 
 from app.mastodon.streaming.channels import SSE_PATHS, STREAMS, Refused, Subscription, parse_message, \

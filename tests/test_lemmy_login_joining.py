@@ -1,7 +1,7 @@
-"""A password login for an account that has not finished joining (spec 2026-11-30-lemmy-v4-design §6, §10): one whose
-application waits for an admin, or whose address is not checked yet, gets no token from Lemmy's or alpha's login, as
-the web's login sends each to its own page instead of logging it in. The finding: both logins handed out a token, and
-the one for an account whose application waits acted for it. It predates the v4 branch."""
+"""A password login for an account that has not finished joining: its application waits for an admin, or its address is
+not checked yet. Neither Lemmy's login nor the alpha API's may give it a token, because the web's login does not let it
+in either.
+"""
 import pytest
 
 from app import cache, db
@@ -13,6 +13,7 @@ PASSWORD = 'a-good-password'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A local account with a password, ready to log in."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person = make_user(None, 'joining', local=True)

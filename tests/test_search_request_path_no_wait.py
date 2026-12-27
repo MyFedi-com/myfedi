@@ -1,17 +1,9 @@
-"""C1 residual R1 item 1 (D738/D775): a resolver reached from a request path never sleeps and never retries.
+"""A resolver reached from a web request never sleeps and never retries, because a remote server that does not answer
+would hold the request thread for the length of the sleep and the second attempt.
 
-search_for_user, search_for_community, search_for_feed and create_actor_from_remote run on web requests (the
-search box, the API's resolve_object, a subscribe or follow route). A remote that does not answer used to hold
-the request thread for get_request's own sleep-and-retry (3-10 s, then a second attempt with a doubled timeout),
-and search_for_user and search_for_community wrapped another sleep and retry around that. remote_object_to_json
-slept 3 s before its retry, and the API's resolve_object and resolve_remote_post_from_search reach it from a
-request.
-
-Owner's ruling: a request path makes one capped attempt; a Celery caller keeps its retry. So every resolver
-defaults to retry=False and passes it to get_request (get_request(retry=False): one attempt, no sleep), and the
-Celery callers -- bulk_follow, process_topic_communities, add_remote_community_from_post, mentioned_users (send_post
-and send_reply) and the feed refresh -- ask for retry=True. remote_object_to_json keeps its 3-second retry for its
-Celery callers; the request paths pass retry_delay=0.
+search_for_user, search_for_community, search_for_feed and create_actor_from_remote therefore default to retry=False,
+and the Celery tasks that call them ask for retry=True. remote_object_to_json retries after 3 seconds by default, for
+its Celery callers; the request paths pass retry_delay=0.
 """
 from unittest.mock import Mock, patch
 
@@ -53,8 +45,9 @@ def sleeps(monkeypatch):
 
 @pytest.fixture
 def env(app, db_session, site):
+    """A site whose key signs as the instance actor, which the signed retry needs."""
     g.admin_ids = []
-    g.site = give_site_a_key()   # the signed retry signs as the instance actor
+    g.site = give_site_a_key()
 
 
 def self_link():
@@ -63,9 +56,6 @@ def self_link():
 
 def refused():
     return httpx.ConnectError('no route')
-
-
-# --- get_request -----------------------------------------------------------
 
 
 @pytest.mark.parametrize('error', [httpx.ConnectError('no route'), httpx.ReadError('reset'),
@@ -86,9 +76,6 @@ def test_get_request_retries_when_a_housekeeping_task_asks(app, http_mock, sleep
     assert get_request(OBJECT, retry=True).status_code == 200
     assert route.call_count == 2
     sleeps.assert_called_once()
-
-
-# --- the resolvers on a request path ----------------------------------------
 
 
 def test_search_for_user_fetches_the_actor_once(env, http_mock, sleeps):
@@ -209,16 +196,12 @@ def test_create_actor_from_remote_asks_each_webfinger_url_once(env, http_mock, s
 
 
 def test_create_actor_from_remote_retries_when_asked(env, http_mock, sleeps):
-    """The housekeeping tasks' path, unchanged: get_request's own retry. Its second failure is a plain HTTPError,
-    which the fetch loop does not retry again."""
+    """get_request's own retry. Its second failure is a plain HTTPError, which the fetch loop does not retry again."""
     actor = http_mock.get(ACTOR).mock(side_effect=refused())
 
     assert create_actor_from_remote(ACTOR, retry=True) is None
     assert actor.call_count == 2
     sleeps.assert_called_once()
-
-
-# --- remote_object_to_json on a request path --------------------------------
 
 
 def test_the_api_resolve_fetches_an_object_once(env, api_baseline, http_mock, sleeps):
@@ -246,9 +229,6 @@ def test_remote_object_to_json_keeps_its_retry_for_celery_callers(env, http_mock
     sleeps.assert_called_once_with(3)
 
 
-# --- the Celery callers keep their retry -------------------------------------
-
-
 def test_bulk_follow_asks_for_the_retry(env, api_baseline):
     with patch('app.instance.util.search_for_user', return_value=None) as search:
         bulk_follow(api_baseline.user2.id, [f'someone@{SERVER}'])
@@ -274,14 +254,11 @@ def test_mentioned_users_asks_for_the_retry(env):
     search.assert_called_once_with(f'someone@{SERVER}', allow_fetch=True, retry=True, home=None)
 
 
-# --- fix round 2: a GET retries only when a housekeeping task asks --------------
-
-
 FEED_OWNERS = f'{ACTOR}/owners'
 
 
 def test_a_feed_search_asks_for_its_owners_once(env, http_mock, sleeps):
-    """actor_json_to_model's Feed branch fetches the owners collection on the search request (review I1)."""
+    """actor_json_to_model fetches a feed's owners collection on the search request."""
     http_mock.get(WEBFINGER).respond(200, json=self_link())
     http_mock.get(ACTOR).respond(200, json={'id': ACTOR, 'type': 'Feed', 'preferredUsername': 'news',
                                             'attributedTo': FEED_OWNERS, 'following': f'{ACTOR}/following'})

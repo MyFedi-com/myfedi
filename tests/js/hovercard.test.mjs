@@ -1,4 +1,4 @@
-// Tests of app/static/js/hovercard.js. Run: npm run test:js.
+// Tests of app/static/js/hovercard.js: hiding and restoring the cards shown beside names. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dismissAll, restore, setupHovercards } from '../../app/static/js/hovercard.js';
@@ -30,10 +30,10 @@ test('coming back onto a name shows its card again', () => {
 
 test('anything else is left alone', () => {
     assert.equal(restore(null), false);
-    assert.equal(restore({}), false);                       // a text node: no closest()
-    assert.equal(restore(target(null)), false);             // not inside a name
-    assert.equal(restore(target(name(null))), false);       // a name without a card (a deleted account)
-    assert.equal(restore(target(name(card()))), false);     // a card not dismissed
+    assert.equal(restore({}), false); // a text node has no closest()
+    assert.equal(restore(target(null)), false);
+    assert.equal(restore(target(name(null))), false); // a deleted account has no card
+    assert.equal(restore(target(name(card()))), false);
 });
 
 test('the listeners: Escape dismisses, other keys do not, the pointer restores', () => {

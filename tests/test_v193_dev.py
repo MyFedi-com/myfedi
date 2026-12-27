@@ -11,6 +11,7 @@ ACTIVITY = '{"type": "Follow", "id": "https://test.piefed.local/activities/follo
 
 
 def send(app, client, **data):
+    """Post the form with the page, the sending and the flash replaced. Returns the response and the three doubles."""
     with patch('app.dev.routes.render_template', return_value='rendered') as render, \
             patch('app.dev.routes.send_post_request') as sent, \
             patch('app.dev.routes.flash') as flashed:
@@ -56,7 +57,7 @@ def test_an_incomplete_form_sends_nothing(app, db_session, data):
 
 
 def test_an_activity_that_is_not_json_is_refused_not_a_500(app, db_session):
-    """As the replay form beside it answers: a message, and nothing sent."""
+    """It answers as the replay form beside it does: a message, and nothing sent."""
     instance, alice = _seed()
     client = app.test_client()
     login(client, alice)

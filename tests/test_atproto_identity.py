@@ -1,7 +1,9 @@
-"""ATProto P4: a member's Bluesky identity at work (spec 2026-11-23-atproto-federation-design.md §6, §8; A8).
+"""A member's Bluesky identity at work: their votes, boosts, replies, follows and blocks written to their account, and
+what answers them coming back.
 
 tests/atproto_fake.py plays the PDS: the author's identity is an account hosted there, and bob an account they meet.
-Each action is taken through PieFed's own paths (the API arms of app.shared), and what reaches the PDS is read back.
+Each action is taken through PieFed's own functions (app.shared, as the API calls them), and what reached the PDS is
+read back.
 """
 import uuid
 from datetime import timedelta
@@ -29,18 +31,22 @@ from tests.atproto_fake import CREATED_CID, GOT_CID, cid, plc
 from tests.factories import bearer, make_community_member
 from tests.shared_fixtures.atproto import a_hosted, a_member, a_microblog
 
-THEIR_CID, THEIR_REPLY_CID = cid('their post'), cid('their reply')   # bob's records, as his PDS names them
+THEIR_CID, THEIR_REPLY_CID = cid('their post'), cid('their reply')  # bob's records, as his PDS names them
 
 POST, LIKE, REPOST = 'app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost'
 FOLLOW, BLOCK = 'app.bsky.graph.follow', 'app.bsky.graph.block'
 
 
 def note(text='hello from bluesky', **fields):
+    """A Bluesky post record."""
     return {'$type': POST, 'text': text, 'createdAt': '2026-11-20T10:00:00.000Z', **fields}
 
 
 @pytest.fixture
 def world(inbound, monkeypatch):
+    """The `inbound` world, with a hosted account as the author's identity. The lock's name is the test's own, as the
+    workers share Redis.
+    """
     monkeypatch.setattr(identity, 'LOCK', f'test:{uuid.uuid4().hex}:identity:')
     inbound.identity = a_hosted(inbound, inbound.author, is_identity=True)
     inbound.me = inbound.identity.remote_id
@@ -49,24 +55,22 @@ def world(inbound, monkeypatch):
 
 
 def bob_post(world, rkey='3kp', text='a post by bob', **fields):
+    """A post by bob, on his PDS and ingested here."""
     uri = world.pds.put(world.bob, POST, rkey, note(text, **fields))
     return ingest.post(world.bob, rkey, world.pds.records[uri], cid=THEIR_CID)
 
 
 def mine(world, collection) -> dict:
-    """The records in the identity's repo of one collection, by URI."""
+    """The records of one collection in the identity's repo, by URI."""
     prefix = f'at://{world.me}/{collection}/'
     return {uri: record for uri, record in world.pds.records.items() if uri.startswith(prefix)}
 
 
 def reply(world, post, body='hi bob', parent_id=None):
+    """The author's reply to `post`, made through the API's path."""
     return make_reply({'body': body, 'notify_author': False, 'language_id': None}, post, parent_id, SRC_API,
                       world.auth)[1]
 
-
-# --------------------------------------------------------------------------
-# whose identity, and what a thing is on ATProto
-# --------------------------------------------------------------------------
 
 def test_the_identity_that_may_write(world):
     assert identity.identity_of(world.author.id).id == world.identity.id
@@ -88,7 +92,7 @@ def test_only_a_hosted_account_spends_the_budget(world, monkeypatch):
     spent = []
     monkeypatch.setattr(hosted, 'spend', spent.append)
     identity._spend({'kind': 'hosted'}, 'like')
-    identity._spend({'did': plc('o')}, 'like')   # an own account: its own server's limits
+    identity._spend({'did': plc('o')}, 'like')  # an own account: its own server's limits
     assert spent == ['like']
 
 
@@ -110,7 +114,7 @@ def test_what_a_post_or_reply_is_on_atproto(world):
     assert identity.record_of(ours) == (row.uri, CREATED_CID)
     row.cid = None
     db.session.commit()
-    assert identity.record_of(ours) is None   # being made: not a record anyone can answer yet
+    assert identity.record_of(ours) is None  # being made: not a record anyone can answer yet
     own = a_microblog(world)
     assert identity.record_of(own) is None
     db.session.add(SocialCrosspost(post_id=own.id, connection_id=world.identity.id, service='bluesky', state='sent',
@@ -142,10 +146,6 @@ def test_a_replys_text(world):
     assert identity.reply_text(warned) == f'CW: the ending\n{warned.ap_id}'
 
 
-# --------------------------------------------------------------------------
-# each action, through PieFed's own paths
-# --------------------------------------------------------------------------
-
 def test_an_upvote_is_a_like_and_unvoting_deletes_it(world):
     post = bob_post(world)
     vote_for_post(post.id, 'upvote', True, None, SRC_API, auth=world.auth)
@@ -153,8 +153,8 @@ def test_an_upvote_is_a_like_and_unvoting_deletes_it(world):
     assert record['subject'] == {'uri': f'at://{world.bob}/{POST}/3kp', 'cid': THEIR_CID}
     row = AtprotoRecord.query.filter_by(uri=uri).one()
     assert (row.direction, row.cid, row.post_id, row.connection_id) == ('out', CREATED_CID, post.id, world.identity.id)
-    assert ingest.like(world.me, uri.rsplit('/', 1)[-1], record) is None   # its echo from Jetstream: ours
-    vote_for_post(post.id, 'upvote', True, None, SRC_API, auth=world.auth)   # the same vote again takes it back
+    assert ingest.like(world.me, uri.rsplit('/', 1)[-1], record) is None  # its echo from Jetstream: ours
+    vote_for_post(post.id, 'upvote', True, None, SRC_API, auth=world.auth)  # the same vote again takes it back
     assert mine(world, LIKE) == {} and AtprotoRecord.query.filter_by(direction='out').count() == 0
 
 
@@ -164,7 +164,7 @@ def test_a_downvote_or_a_private_vote_sends_nothing(world):
     db.session.commit()
     assert identity.sync(world.author.id, 'like_post', post.id) is None and mine(world, LIKE) == {}
     other = bob_post(world, '3kq')
-    vote_for_post(other.id, 'upvote', False, None, SRC_API, auth=world.auth)   # voted privately
+    vote_for_post(other.id, 'upvote', False, None, SRC_API, auth=world.auth)
     assert mine(world, LIKE) == {}
 
 
@@ -172,7 +172,7 @@ def test_a_like_taken_back_privately_goes_too(world):
     post = bob_post(world)
     vote_for_post(post.id, 'upvote', True, None, SRC_API, auth=world.auth)
     assert len(mine(world, LIKE)) == 1
-    vote_for_post(post.id, 'upvote', False, None, SRC_API, auth=world.auth)   # the same vote again, privately
+    vote_for_post(post.id, 'upvote', False, None, SRC_API, auth=world.auth)  # the same vote again, privately
     assert mine(world, LIKE) == {}
 
 
@@ -206,7 +206,7 @@ def test_an_upvote_of_a_reply(world):
     assert AtprotoRecord.query.filter_by(direction='out').one().post_reply_id == theirs.id
     vote_for_reply(theirs.id, 'upvote', True, None, SRC_API, auth=world.auth)
     assert mine(world, LIKE) == {}
-    vote_for_reply(theirs.id, 'upvote', False, None, SRC_API, auth=world.auth)   # voted privately
+    vote_for_reply(theirs.id, 'upvote', False, None, SRC_API, auth=world.auth)
     assert mine(world, LIKE) == {}
 
 
@@ -227,9 +227,9 @@ def test_a_reply_in_a_bluesky_thread_is_a_post_of_the_identity(world):
     assert record['text'] == 'hi bob' and record['reply'] == {'root': parent, 'parent': parent}
     row = AtprotoRecord.query.filter_by(uri=uri).one()
     assert row.post_reply_id == first.id and row.cid == CREATED_CID
-    assert ingest.post(world.me, uri.rsplit('/', 1)[-1], record) is None   # its echo
+    assert ingest.post(world.me, uri.rsplit('/', 1)[-1], record) is None  # its echo
     second = reply(world, post, 'and see https://docs.example #tag', parent_id=first.id)
-    identity.sync(world.author.id, 'reply', second.id)   # nothing left to do: made already
+    identity.sync(world.author.id, 'reply', second.id)  # nothing left to do: made already
     nested = [r for r in mine(world, POST).values() if r['text'].startswith('and see')][0]
     assert nested['reply']['parent'] == {'uri': uri, 'cid': CREATED_CID} and nested['reply']['root'] == parent
     assert {feature['$type'] for facet in nested['facets'] for feature in facet['features']} == {
@@ -237,7 +237,7 @@ def test_a_reply_in_a_bluesky_thread_is_a_post_of_the_identity(world):
     delete_reply(first.id, SRC_API, world.auth)
     assert uri not in world.pds.records
     restore_reply(first.id, SRC_API, world.auth)
-    assert len(mine(world, POST)) == 2   # made again
+    assert len(mine(world, POST)) == 2  # made again
 
 
 def test_a_reply_with_a_language_goes_with_it(world):
@@ -268,7 +268,7 @@ def test_a_reply_under_a_members_copy_answering_bob(world):
                                    remote_id=copy))
     db.session.commit()
     theirs = ingest.post(world.bob, '3kr', note('nice', reply={'parent': {'uri': copy}}), cid=THEIR_REPLY_CID)
-    assert theirs.post_id == own.id   # bob's reply to the copy landed under the post
+    assert theirs.post_id == own.id  # bob's reply to the copy landed under the post
     answer = reply(world, own, 'thanks', parent_id=theirs.id)
     record = [r for r in mine(world, POST).values() if r['text'] == 'thanks'][0]
     assert record['reply'] == {'root': {'uri': copy, 'cid': GOT_CID},
@@ -281,7 +281,7 @@ def test_replies_that_stay_here(world, monkeypatch):
     assert reply(world, own, 'a thread nobody on Bluesky is in') is not None
     post = bob_post(world)
     kept = reply(world, post, 'mine')
-    for stays in ('user_local_only', 'community_local_only'):   # a member, or a community, whose domain keeps it
+    for stays in ('user_local_only', 'community_local_only'):  # a member, or a community, whose domain keeps it
         monkeypatch.setattr(identity, stays, lambda owner: True)
         assert identity.wanted(world.author.id, 'reply', kept.id) is None
         monkeypatch.setattr(identity, stays, lambda owner: False)
@@ -292,7 +292,7 @@ def test_replies_that_stay_here(world, monkeypatch):
     assert identity.wanted(world.author.id, 'reply', kept.id) is None
     assert identity.wanted(world.author.id, 'reply', 999999) is None
     other = a_member('other')
-    assert identity.wanted(other.id, 'reply', kept.id) is None   # not theirs
+    assert identity.wanted(other.id, 'reply', kept.id) is None  # not theirs
 
 
 def test_a_member_whose_domain_does_not_federate_tells_bluesky_nothing(world, monkeypatch):
@@ -350,9 +350,9 @@ def test_a_member_with_no_identity_sends_nothing_and_catches_up_later(world):
     vote_for_reply(theirs.id, 'upvote', True, None, SRC_API, auth=world.auth)
     old = bob_post(world, '3kold')
     db.session.add(PostVote(user_id=world.author.id, author_id=old.user_id, post_id=old.id, effect=1,
-                            atproto_like=True, created_at=utcnow() - timedelta(days=30)))   # too long ago
+                            atproto_like=True, created_at=utcnow() - timedelta(days=30)))  # too long ago
     private = bob_post(world, '3kpriv')
-    vote_for_post(private.id, 'upvote', False, None, SRC_API, auth=world.auth)   # voted privately: never sent
+    vote_for_post(private.id, 'upvote', False, None, SRC_API, auth=world.auth)  # voted privately: never sent
     db.session.commit()
     assert world.pds.records.keys() == {uri for uri in world.pds.records if f'/{world.bob}/' in uri}
     connection = a_hosted(world, world.author, is_identity=True)
@@ -384,10 +384,6 @@ def test_what_was_undone_while_it_could_not_write_is_caught_up(world):
     assert identity.caught_up(world.author.id) == 1 and mine(world, LIKE) == {}
 
 
-# --------------------------------------------------------------------------
-# reconciling: retries, races, failures
-# --------------------------------------------------------------------------
-
 def test_a_write_whose_answer_was_lost_is_found_not_made_twice(world):
     post = bob_post(world)
     db.session.add(PostVote(user_id=world.author.id, author_id=post.user_id, post_id=post.id, effect=1,
@@ -398,9 +394,9 @@ def test_a_write_whose_answer_was_lost_is_found_not_made_twice(world):
         identity.sync(world.author.id, 'like_post', post.id)
     row = AtprotoRecord.query.filter_by(direction='out').one()
     assert row.cid is None and mine(world, LIKE) == {}
-    identity.sync(world.author.id, 'like_post', post.id)   # not there: made under the same key
+    identity.sync(world.author.id, 'like_post', post.id)  # not there: made under the same key
     assert list(mine(world, LIKE)) == [row.uri] and row.cid == CREATED_CID
-    row.cid = None   # as if the answer of a write that worked was lost
+    row.cid = None  # as if the answer of a write that worked was lost
     db.session.commit()
     assert identity.sync(world.author.id, 'like_post', post.id) == 'made'
     assert row.cid == GOT_CID and len(mine(world, LIKE)) == 1
@@ -456,9 +452,9 @@ def test_the_task_waits_for_a_busy_lock_the_budget_and_a_failure(world, monkeypa
         identity.sync_task.apply(args=args)
     assert retry.value.when == identity.BACKOFF[0]
     world.pds.fail['com.atproto.repo.createRecord'] = httpx.Response(503)
-    identity.sync_task.apply(args=args, retries=len(identity.BACKOFF))   # given up: logged
+    identity.sync_task.apply(args=args, retries=len(identity.BACKOFF))  # given up: logged
     world.pds.fail['com.atproto.repo.createRecord'] = httpx.Response(400, json={'error': 'InvalidRequest'})
-    identity.sync_task.apply(args=args)   # refused: logged, not retried
+    identity.sync_task.apply(args=args)  # refused: logged, not retried
     assert mine(world, LIKE) == {}
     identity.sync_task.apply(args=args)
     assert len(mine(world, LIKE)) == 1
@@ -500,13 +496,13 @@ def test_the_sweep_takes_up_what_a_lost_task_left(world, monkeypatch):
     other = a_hosted(world, a_member('other'), state=hosted.DEACTIVATED, is_identity=True)
     db.session.add(AtprotoRecord(uri=f'at://{other.remote_id}/x/3kf', did=other.remote_id, rkey='3kf',
                                  direction='out', connection_id=other.id, collection=LIKE, post_id=post.id,
-                                 created_at=old))   # an account turned off: caught up when it is on again
+                                 created_at=old))  # an account turned off: caught up when it is on again
     db.session.commit()
     queued = []
     monkeypatch.setattr(identity, 'later', lambda *args: queued.append(args))
     assert identity.sweep() == 2
     assert sorted(queued) == [(world.author.id, 'follow', bob.id), (world.author.id, 'like_post', post.id)]
-    assert identity.sweep() == 0   # taken up: not again for an hour
+    assert identity.sweep() == 0  # taken up: not again for an hour
 
 
 def test_the_kind_of_a_row():
@@ -516,13 +512,9 @@ def test_the_kind_of_a_row():
     assert identity.kind_of(AtprotoRecord(collection=LIKE)) is None
 
 
-# --------------------------------------------------------------------------
-# the in-place offer (§8)
-# --------------------------------------------------------------------------
-
 def test_the_offer_on_a_bluesky_post(world, monkeypatch):
     post = bob_post(world)
-    assert identity.offer(world.author, post) is None   # an identity already
+    assert identity.offer(world.author, post) is None  # an identity already
     db.session.delete(world.identity)
     db.session.commit()
     with world.app.test_request_context(base_url=f'https://{world.home}'):
@@ -537,15 +529,15 @@ def test_the_offer_on_a_bluesky_post(world, monkeypatch):
     with world.app.test_request_context(base_url=f'https://{world.home}'):
         assert identity.offer(world.author, post)['create']['label'] == 'author-2'
     monkeypatch.setattr(hosted, 'own_label', lambda user: (_ for _ in ()).throw(hosted.HandleRefused('none', None)))
-    assert identity.offer(world.author, post) is None   # no label of theirs left, and no Connect here
+    assert identity.offer(world.author, post) is None  # no label of theirs left, and no Connect here
     monkeypatch.setattr(hosted, 'hosting_on', lambda domain_id: False)
-    assert identity.offer(world.author, post) is None   # neither a Create nor a Connect is possible
+    assert identity.offer(world.author, post) is None  # neither a Create nor a Connect is possible
     monkeypatch.setattr(identity, 'client_key', lambda: object())
     with world.app.test_request_context(base_url=f'https://{world.home}'):
         offer = identity.offer(world.author, post)
     assert offer['create'] is None and offer['connect'] is True
     waiting = a_hosted(world, world.author, state=hosted.WAITING)
-    assert identity.offer(world.author, post) is None and waiting.id   # one on the way
+    assert identity.offer(world.author, post) is None and waiting.id  # one on the way
 
 
 def test_a_bluesky_post_offers_an_account_in_place(world, monkeypatch):
@@ -553,11 +545,11 @@ def test_a_bluesky_post_offers_an_account_in_place(world, monkeypatch):
     post = bob_post(world)
     db.session.delete(world.identity)
     db.session.commit()
-    del world.pds.accounts[world.me]   # its handle is free again
+    del world.pds.accounts[world.me]  # its handle is free again
     page = world.client.get(f'/post/{post.id}').data.decode()
     assert 'This post is from Bluesky' in page and f'Create @author.{world.home}' in page
     assert f'name="next" value="/post/{post.id}"' in page
-    assert 'bluesky_badge' in page and '@bob.bsky.example' in page   # an ATProto author: @handle and the badge
+    assert 'bluesky_badge' in page and '@bob.bsky.example' in page  # an ATProto author: @handle and the badge
     response = world.client.post('/user/settings/connections/bluesky/create', data={
         'csrf_token': world.token, 'label': 'author', 'next': f'/post/{post.id}'})
     assert response.status_code == 302 and response.location.endswith(f'/post/{post.id}')
@@ -606,19 +598,16 @@ def test_connecting_an_own_account_as_the_identity_from_a_post(world, monkeypatc
     assert seen[-1] == {'identity': True} and response.location.endswith('/post/7')
     first = SocialConnection.query.filter_by(remote_id='did:plc:' + 'a' * 24).one()
     assert first.is_identity and caught == [world.author.id]
-    response = connect('b', identity='1', next='//elsewhere.example/x')   # an identity already; never another site
+    response = connect('b', identity='1', next='//elsewhere.example/x')  # an identity already; never another site
     assert response.location.endswith('/user/settings/connections')
     assert not SocialConnection.query.filter_by(remote_id='did:plc:' + 'b' * 24).one().is_identity
     assert caught == [world.author.id]
-    connect('a')   # the identity, signed in again (it needed reconnecting): what it missed is caught up
-    assert seen[-1] == {} and caught == [world.author.id] * 2   # a plain sign-in asks for no more than copies
+    connect('a')  # the identity, signed in again: what it missed is caught up
+    assert seen[-1] == {} and caught == [world.author.id] * 2  # a plain sign-in asks for no more than copies
 
-
-# --------------------------------------------------------------------------
-# what answers our records comes back (§7)
-# --------------------------------------------------------------------------
 
 def a_copy(world, rkey='3kcopy'):
+    """A post of the author's with a copy on Bluesky: the post and the copy's URI."""
     own = a_microblog(world)
     uri = world.pds.put(world.me, POST, rkey, note('my post'))
     db.session.add(SocialCrosspost(post_id=own.id, connection_id=world.identity.id, service='bluesky', state='sent',
@@ -634,7 +623,7 @@ def test_a_like_of_a_copy_or_a_sent_reply_is_an_upvote(world):
     assert liked.id == own.id and PostVote.query.filter_by(user_id=bob.id, post_id=own.id).one().effect > 0
     row = AtprotoRecord.query.filter_by(uri=f'at://{world.bob}/{LIKE}/3kl').one()
     assert (row.direction, row.post_id, row.vote_kind) == ('in', own.id, 'like')
-    assert ingest.like(world.bob, '3kl', {'subject': {'uri': uri}}) is None   # delivered twice: once
+    assert ingest.like(world.bob, '3kl', {'subject': {'uri': uri}}) is None  # delivered twice: once
     assert ingest.delete(world.bob, LIKE, '3kl') and PostVote.query.filter_by(user_id=bob.id).count() == 0
     post = bob_post(world)
     answer = reply(world, post, 'sent')
@@ -648,8 +637,8 @@ def test_likes_that_are_dropped(world):
     post = bob_post(world)
     for record in ({'subject': {'uri': f'at://{world.bob}/{POST}/3kp'}}, {'subject': 'x'}, None,
                    {'subject': {'uri': f'at://{world.me}/{POST}/unknown'}}):
-        assert ingest.like(world.bob, '3kx', record) is None   # not ours, or not a like of anything
-    assert ingest.like(world.me, '3ky', {'subject': {'uri': uri}}) is None   # the member's own account
+        assert ingest.like(world.bob, '3kx', record) is None  # not ours, or not a like of anything
+    assert ingest.like(world.me, '3ky', {'subject': {'uri': uri}}) is None  # the member's own account
     bob = actors.actor_for(world.bob)
     block_another_user(bob.id, SRC_API, world.auth)
     assert ingest.like(world.bob, '3kz', {'subject': {'uri': uri}}) is None
@@ -677,8 +666,8 @@ def test_a_follow_of_an_identity_makes_a_follower(world):
     assert member.id == world.author.id
     row = UserFollower.query.filter_by(local_user_id=world.author.id, remote_user_id=bob.id, is_inward=True).one()
     assert row.is_accepted is True and world.author.unread_notifications == 1
-    assert ingest.follow(world.bob, '3kf', {'subject': world.me}) is None   # once
-    assert ingest.follow(world.bob, '3kg', {'subject': world.me}).id == world.author.id   # again: no second row
+    assert ingest.follow(world.bob, '3kf', {'subject': world.me}) is None
+    assert ingest.follow(world.bob, '3kg', {'subject': world.me}).id == world.author.id  # again: no second row
     assert UserFollower.query.filter_by(is_inward=True).count() == 1
     assert ingest.delete(world.bob, FOLLOW, '3kf') and UserFollower.query.filter_by(is_inward=True).count() == 0
 
@@ -694,7 +683,7 @@ def test_a_member_who_approves_followers_is_asked(world, monkeypatch):
     assert row.is_accepted is None and notification.url == '/user/follow_requests'
     monkeypatch.setattr('app.shared.user.ap_signature.send_post_request',
                         lambda *args, **kwargs: pytest.fail('answered over ActivityPub'))
-    assert answer_follow_request(world.author, bob.id, True) and row.is_accepted is True   # Bluesky asks no answer
+    assert answer_follow_request(world.author, bob.id, True) and row.is_accepted is True  # Bluesky asks no answer
 
 
 @pytest.mark.parametrize('refusal', ['instance_banned', 'refuses_remote_contact'])
@@ -723,7 +712,7 @@ def test_replies_and_reposts_of_our_records_land_on_them(world):
     assert answer.post_id == own.id
     boosted = ingest.repost(world.bob, '3kb', {'subject': {'uri': uri}})
     assert boosted.id == own.id
-    assert ingest.repost(world.me, '3kc', {'subject': {'uri': uri}}) is None   # the member's own account
+    assert ingest.repost(world.me, '3kc', {'subject': {'uri': uri}}) is None  # the member's own account
 
 
 def test_likes_and_follows_by_event(world):
@@ -740,7 +729,7 @@ def test_a_quote_post_names_what_it_quotes(world):
     own, uri = a_copy(world)
     record = note('look at this', embed={'$type': 'app.bsky.embed.record', 'record': {'uri': uri, 'cid': 'x'}})
     quoting = ingest.post(world.bob, '3kq', record)
-    assert quoting.quote_ap_id == own.ap_id   # the member's post, shown as a card
+    assert quoting.quote_ap_id == own.ap_id  # the member's post, shown as a card
     other = world.pds.put(world.bob, POST, '3ko', note('elsewhere'))
     record = note('and this', embed={'$type': 'app.bsky.embed.recordWithMedia',
                                      'record': {'record': {'uri': other}}, 'media': {'$type': 'app.bsky.embed.images',
@@ -767,4 +756,4 @@ def test_a_mention_of_a_member_is_a_mention_here(world):
     assert {'type': 'Mention', 'href': world.author.profile_id(), 'name': '@author'} in activity['object']['tag']
     assert ingest.mentioned(None) == {} and ingest.mentioned([{'features': [{'$type': 'x'}]}]) == {}
     made = ingest.post(world.bob, '3km', note(text, facets=facets))
-    assert made is not None and made.url is None   # a mention is no link of the post's
+    assert made is not None and made.url is None  # a mention is no link of the post's

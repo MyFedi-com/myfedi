@@ -1,4 +1,4 @@
-"""Custom themes phase 6: the permission, storage and limits (theme code plan, Task 1; spec §3.1-3.2)."""
+"""Code in custom themes: the permission, how the script and templates are stored, the limits and the migration."""
 import importlib.util
 from pathlib import Path
 

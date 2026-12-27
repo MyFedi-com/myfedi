@@ -1,6 +1,6 @@
-"""An admin's states short of a ban, and warnings (app.shared.account_state; owner instruction 2026-11-30): Mastodon's
-admin `disable`, `silence`, `sensitive`, their reverses and warnings, the admin's edit page, and each state's effect
-wherever PieFed signs someone in or takes a post."""
+"""An admin's states short of a ban, and warnings (app.shared.account_state): Mastodon's admin `disable`, `silence`,
+`sensitive`, their reverses and warnings, the admin's edit page, and each state's effect wherever PieFed signs someone
+in or takes a post."""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -36,6 +36,8 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer with an admin app's token, a local member with a password, and a remote account; `token(person)` issues
+    more tokens of that app."""
     staff = _role('Staff', 'administer all users', 'ban users')
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -66,12 +68,10 @@ def _fresh(person):
     return db.session.get(User, person.id)
 
 
-# The shared rules ----------------------------------------------------------------------------------------------------
-
 def test_each_state_is_set_lifted_and_logged_once(world):
     member = world.member
     account_state.set_login_disabled(world.staffer, member, True)
-    account_state.set_login_disabled(world.staffer, member, True)   # twice is once
+    account_state.set_login_disabled(world.staffer, member, True)
     account_state.set_silenced(world.staffer, member, True)
     account_state.set_sensitized(world.staffer, member, True)
     member = _fresh(member)
@@ -110,7 +110,7 @@ def test_nobody_changes_their_own_state_or_the_first_accounts(world, change):
 def test_only_a_local_login_is_disabled(world):
     with pytest.raises(account_state.StateRefused):
         account_state.set_login_disabled(world.staffer, world.remote, True)
-    account_state.set_sensitized(world.staffer, world.remote, True)   # what arrives from it is marked
+    account_state.set_sensitized(world.staffer, world.remote, True)
     assert _fresh(world.remote).sensitized
 
 
@@ -137,8 +137,6 @@ def test_an_actions_record_on_a_remote_account_tells_nobody(world):
     assert AccountWarning.query.count() == 1 and Notification.query.count() == 0
     assert ModLog.query.filter_by(action='warn_user').count() == 0
 
-
-# A disabled login signs in nowhere -----------------------------------------------------------------------------------
 
 def _disable(world):
     account_state.set_login_disabled(world.staffer, world.member, True)
@@ -203,8 +201,6 @@ def test_a_connected_account_login_refuses_a_disabled_account(world):
     login_.assert_not_called()
 
 
-# A sensitized account's posts are marked -----------------------------------------------------------------------------
-
 def test_a_sensitized_accounts_new_post_is_marked(world):
     make_community('microblogs').kind = COMMUNITY_KIND_MICROBLOGS
     poster = make_user(None, 'stateposter', local=True, with_keys=True)
@@ -241,8 +237,6 @@ def test_what_arrives_from_a_sensitized_account_is_marked(world):
     update_post_from_activity(post, {'object': {**document, 'content': '<p>again</p>', 'sensitive': False}})
     assert post.nsfw is False
 
-
-# Mastodon's admin API ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('kind, column', [('disable', 'login_disabled'), ('sensitive', 'sensitized'),
                                           ('silence', 'ban_comments')])
@@ -292,7 +286,7 @@ def test_a_warning_alone_is_a_warning(world):
     assert (warning.action, warning.text, warning.report_id) == ('none', 'stop it', report.id)
     assert db.session.get(Report, report.id).status == REPORT_STATE_RESOLVED
     assert _post(world, f'/api/v1/admin/accounts/{world.member.id}/action', {'type': 'none'}).status_code == 200
-    assert AccountWarning.query.count() == 1   # nothing done, nothing said: nothing kept
+    assert AccountWarning.query.count() == 1
 
 
 def test_mastodon_refusals(world):
@@ -323,13 +317,11 @@ def test_a_role_without_the_users_page_changes_no_state(world):
     assert _post(world, f'/api/v1/admin/accounts/{world.member.id}/enable', None, token).status_code == 403
 
 
-# The web ------------------------------------------------------------------------------------------------------------
-
 def _logged_in(app, user):
     """A client signed in as `user`, holding a CSRF token its forms send (`client.csrf`)."""
     client = app.test_client()
     with app.test_request_context():
-        g.pop('csrf_token', None)   # the fixture's app context keeps an earlier client's
+        g.pop('csrf_token', None)   # or the fixture's app context would hand back an earlier client's
         client.csrf = generate_csrf()
         raw = session['csrf_token']
     with client.session_transaction() as sess:
@@ -396,14 +388,12 @@ def test_the_account_sees_its_own_warnings(world):
     account_state.warn(world.staffer, world.member, 'silence', '')
     page = _logged_in(world.flask, world.member).get('/user/warnings')
     assert page.status_code == 200 and b'a quiet word' in page.data and b'Posting limited' in page.data
-    g.pop('_login_user', None)   # the fixture's app context would keep the first request's person
+    g.pop('_login_user', None)   # or the fixture's app context would keep the first request's person
     other = _logged_in(world.flask, world.staffer).get('/user/warnings')
     assert b'a quiet word' not in other.data and b'No moderator has acted' in other.data
     g.pop('_login_user', None)
     assert world.client.get('/user/warnings').status_code == 302
 
-
-# The migration -------------------------------------------------------------------------------------------------------
 
 def test_the_migration_adds_and_removes_the_columns_and_the_table(world):
     migration = load_revision('402d1d231e40_*.py')
@@ -423,6 +413,6 @@ def test_the_migration_adds_and_removes_the_columns_and_the_table(world):
     assert person.login_disabled is False and person.sensitized is False
     account_state.warn(world.staffer, person, 'none', 'kept')
     Notification.query.filter_by(user_id=person.id).delete()
-    db.session.delete(db.session.get(User, person.id))   # the account's warnings go with it
+    db.session.delete(db.session.get(User, person.id))
     db.session.commit()
     assert AccountWarning.query.count() == 0

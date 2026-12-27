@@ -1,7 +1,5 @@
-"""config.py's reading of MAIL_USE_TLS.
-
-It used to be "is the variable set at all", so MAIL_USE_TLS=False meant STARTTLS. A value that reads as false now
-means implicit TLS (SMTP_SSL), the same as leaving the variable out.
+"""config.py's reading of MAIL_USE_TLS: a true value means STARTTLS, and a false one means implicit TLS (SMTP_SSL), the
+same as leaving the variable out.
 """
 import importlib
 
@@ -13,6 +11,9 @@ import config
 @pytest.fixture
 def reload_config(monkeypatch):
     def load(value):
+        """A function that reloads config with MAIL_USE_TLS set to a value, or unset for None, and returns what it
+        read. The module is reloaded again afterwards, so the value does not leak into other tests.
+        """
         if value is None:
             monkeypatch.delenv('MAIL_USE_TLS', raising=False)
         else:

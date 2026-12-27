@@ -1,22 +1,5 @@
-"""The post API's last two functions: `get_post`, and `get_post_replies`,
-which serves a post's comment tree.
-
-Sub-project 84, slice O -- the slice that closes
-`app/api/alpha/utils/post.py`. Four defects, all measured first:
-
-* `if max_depth:` where `if max_depth is not None:` was meant. A `max_depth`
-  of 0 means "the top level and nothing under it" -- and 0 is falsy, so the
-  one depth a caller is most likely to ask for was the one silently ignored:
-  the whole tree came back (D1237);
-* asked for the replies to no post at all, the endpoint left `post_id` None,
-  handed it to `db.session.get(Post, None)` and died inside `post_replies`
-  with `'NoneType' object has no attribute 'archived'`. A post id nobody
-  holds took the same path, and a `parent_id` nobody holds died one line
-  earlier on `parent.post_id` (D1238);
-* `get_post` answered a bare `NoResultFound: ()` for an id nobody holds --
-  `post_view` looks the row up with `.one()` (D1239);
-* and `invalid literal for int() with base 10: 'abc'` for an id that is not a
-  number (D1240).
+"""`get_post`, and `get_post_replies`, which serves a post's comment tree: its depth limit, its branches, its cursor
+paging, and what each comment says of the reader.
 """
 import pytest
 from flask import current_app, g
@@ -46,11 +29,8 @@ def flatten(tree):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """One post with a three-deep thread in it: top -> child -> grand.
-
-    The factory does not set `path`, `depth` or `root_id` -- `new_reply`
-    does, and nothing else does (fact 561) -- so this fixture sets them, which
-    is what the tree walk reads.
+    """One post with a three-deep thread in it: top -> child -> grand. The factory does not set `path`, `depth` or
+    `root_id`, which the tree walk reads, so they are set here.
     """
     from types import SimpleNamespace
 
@@ -80,6 +60,7 @@ def env(app, api_baseline):
 
 
 class TestOnePost:
+    """`get_post`, and how it refuses a bad id."""
     def test_naming_no_post_is_refused(self, env):
         with pytest.raises(Exception, match='missing parameters for post'):
             get_post(None, {})
@@ -89,13 +70,11 @@ class TestOnePost:
             get_post(None, None)
 
     def test_an_id_that_is_not_a_number_is_refused_by_name(self, env):
-        """D1240."""
         with pytest.raises(Exception, match='id must be a number'):
             get_post(None, {'id': 'abc'})
 
     def test_a_post_nobody_holds_is_refused_by_name(self, env):
-        """D1239. `post_view` looks the row up with `.one()`, so this was a
-        bare `NoResultFound: ()`."""
+        """By name, not with the bare `NoResultFound` of the view's own lookup."""
         with pytest.raises(Exception, match='post not found'):
             get_post(None, {'id': MISSING})
 
@@ -109,32 +88,28 @@ class TestOnePost:
 
 
 class TestWhatIsRefused:
+    """`get_post_replies` names what is missing or unknown."""
     def test_naming_neither_a_post_nor_a_parent(self, env):
-        """D1238. `db.session.get(Post, None)` answers None after warning that
-        a fully NULL primary key identity cannot load any object, and the None
-        reached `post_replies`."""
         with pytest.raises(Exception, match='post_id or parent_id required'):
             get_post_replies(None, {})
 
     def test_a_post_nobody_holds(self, env):
-        """D1238."""
         with pytest.raises(Exception, match='post not found'):
             get_post_replies(None, {'post_id': MISSING})
 
     def test_a_comment_nobody_holds(self, env):
-        """D1238."""
         with pytest.raises(Exception, match='comment not found'):
             get_post_replies(None, {'parent_id': MISSING})
 
 
 class TestDepth:
+    """`max_depth`, counted from the top of the thread."""
     def test_the_whole_thread(self, env):
         res = get_post_replies(None, {'post_id': env.post.id})
         assert flatten(res['comments']) == ['top', 'child', 'grand']
 
     def test_the_top_level_only(self, env):
-        """D1237. `max_depth=0` is falsy, so `if max_depth:` skipped the
-        filter and answered with the whole thread."""
+        """A `max_depth` of 0 is a real limit, not an unset one."""
         res = get_post_replies(None, {'post_id': env.post.id, 'max_depth': 0})
         assert flatten(res['comments']) == ['top']
 
@@ -152,6 +127,7 @@ class TestDepth:
 
 
 class TestBranches:
+    """A branch asked for by `parent_id`. Its depth is counted from that comment."""
     def test_a_branch_from_one_comment(self, env):
         res = get_post_replies(None, {'parent_id': env.child.id})
         assert flatten(res['comments']) == ['child', 'grand']
@@ -162,16 +138,14 @@ class TestBranches:
         assert flatten(res['comments']) == ['child', 'grand']
 
     def test_a_branch_cut_at_its_own_root(self, env):
-        """D1237, on the branch side: inside a branch the depth is counted
-        from the parent, not from the post."""
         res = get_post_replies(None, {'parent_id': env.top.id,
                                       'max_depth': 0})
         assert flatten(res['comments']) == ['top']
 
     def test_a_branch_counts_depth_from_its_own_root(self, env):
-        """Inside a branch the filter counts from the parent, not from the
-        post: `child` sits at `comment.depth` 1, and a branch rooted there
-        with max_depth 0 must still answer with `child` itself."""
+        """`child` is at depth 1 in the post, and must still be answered when the branch starts at it with a `max_depth`
+        of 0.
+        """
         res = get_post_replies(None, {'parent_id': env.child.id,
                                       'max_depth': 0})
         assert flatten(res['comments']) == ['child']
@@ -183,8 +157,10 @@ class TestBranches:
 
 
 class TestPaging:
+    """The cursor, which moves by whole top-level branches."""
     @pytest.fixture
     def two_threads(self, env):
+        """A second top-level comment beside the three-deep thread."""
         second = make_post_reply(env.post, env.author, body='second top')
         second.path = [0, second.id]
         second.depth = 0
@@ -193,11 +169,8 @@ class TestPaging:
         return env
 
     def test_a_branch_is_never_split_across_pages(self, two_threads):
-        """The limit counts whole branches: the first thread is three
-        comments and the limit is one, and it comes back whole."""
-        # sort='Old': the default is 'New', which puts the second thread
-        # first, and these tests are about which BRANCH a page carries rather
-        # than which order the branches come in.
+        """The limit counts comments, but the first branch always comes back whole."""
+        # 'Old', because the default 'New' puts the second thread first.
         res = get_post_replies(None, {'post_id': two_threads.post.id,
                                       'limit': 1, 'sort': 'Old'})
         assert flatten(res['comments']) == ['top', 'child', 'grand']
@@ -237,7 +210,6 @@ class TestPaging:
         monkeypatch.setitem(current_app.config, 'PAGE_LENGTH', 1)
         res = get_post_replies(None, {'post_id': two_threads.post.id,
                                       'limit': 500, 'sort': 'Old'})
-        # one branch, whole, and a cursor to the next
         assert flatten(res['comments']) == ['top', 'child', 'grand']
         assert res['next_page'] == str(two_threads.second.id)
 
@@ -251,6 +223,7 @@ class TestPaging:
 
 
 class TestTheReadersOwnState:
+    """What each comment says of the reader and of its author's standing."""
     def test_an_anonymous_reader_is_told_nothing_personal(self, env):
         res = get_post_replies(None, {'post_id': env.post.id})
         top = res['comments'][0]
@@ -310,6 +283,7 @@ class TestTheReadersOwnState:
 
 
 class TestSorts:
+    """The order of the top-level comments."""
     @pytest.mark.parametrize('sort', ['New', 'Old', 'Top', 'Hot', 'Nonsense'])
     def test_every_sort_answers(self, env, sort):
         res = get_post_replies(None, {'post_id': env.post.id, 'sort': sort})

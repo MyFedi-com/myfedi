@@ -1,5 +1,6 @@
-"""Modern UI P2: Microblog mode's pages, through their routes. Modes and the pill (task 1), boosts and likes (tasks 3
-and 5), the timelines (task 4) and the composer (task 6)."""
+"""Microblog mode's pages, through their routes: modes and the mode pill, the timelines and their entries, the composer,
+boosts, likes, conversations, profiles, filters and translation.
+"""
 from datetime import timedelta
 
 import pytest
@@ -23,6 +24,9 @@ MODERN = {'HX-Request': 'true', 'X-PF-UI': 'modern'}
 
 @pytest.fixture
 def world(app, db_session):
+    """`build_world` with the microblogs community, a remote friend the member follows, and `note(author, minutes_ago,
+    **columns)` to post one.
+    """
     world = build_world()
     world['member'].microblogs_private = False
     microblogs = find_microblogging_community()
@@ -48,6 +52,7 @@ def world(app, db_session):
 
 
 def signed_in(app, user):
+    """A client for `user` and its CSRF token."""
     forget_login()
     client = app.test_client()
     login(client, user)
@@ -60,6 +65,7 @@ def soup_of(response):
 
 
 class TestModes:
+    """Which mode a page is in, and how the last one is remembered."""
     @pytest.mark.parametrize('path, mode', [('/timeline', 'microblog'), ('/timeline/local', 'microblog'),
                                             ('/c/microblogs', 'microblog'), ('/c/microblogs@remote.example', 'microblog'),
                                             ('/c/microblogs/x', 'microblog'), ('/c/woodworking', 'community'),
@@ -85,7 +91,7 @@ class TestModes:
         with app.test_request_context('/post/1'):
             ui.claim_mode('nonsense')
             assert ui.current_mode() == 'community'
-        assert ui.claim_mode('microblog') == '' and ui.current_mode() == 'community'   # outside a request
+        assert ui.claim_mode('microblog') == '' and ui.current_mode() == 'community'
 
     def test_a_surface_remembers_its_mode_once(self, app, world):
         client, _token = signed_in(app, world['member'])
@@ -110,7 +116,6 @@ class TestModes:
         rail = soup.find('nav', class_='m-rail')
         assert rail.find('a', class_='m-nav-write')['href'] == '/timeline/write'
         assert rail.find('a', class_='m-nav')['href'] == '/timeline'
-        # the app is marked with its mode, and the timeline as a page that widens on a wide window
         assert soup.find(class_='m-app')['data-mode'] == 'microblog'
         assert 'm-page-timeline' in soup.find(id='m-timeline').find_parent(class_='m-page')['class']
         _response, soup = fetch(app, '/', world['member'])
@@ -120,6 +125,7 @@ class TestModes:
 
 
 class TestTimelines:
+    """The three tabs (Following, This server, Federated): order, paging, the divider and the side lists."""
     def test_a_visitor_asking_for_following_gets_this_server(self, app, world):
         forget_login()
         response = app.test_client().get('/timeline')
@@ -138,7 +144,6 @@ class TestTimelines:
                                                ('/timeline/servers', '/timeline')])
     @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'}])
     def test_a_script_not_on_a_modern_page_goes_to_the_classic_page(self, app, world, path, classic, headers):
-        # these pages have no classic templates: a modern viewer's script that is not a modern page's got a 500
         client, _token = signed_in(app, world['member'])
         response = client.get(path, headers=headers)
         assert response.status_code == 302 and response.headers['Location'].endswith(classic)
@@ -159,12 +164,12 @@ class TestTimelines:
         assert soup.find(class_='m-timeline-end')
         box = soup.find('details', id='m-composer-box')   # folds away; open on a plain timeline
         assert box.has_attr('open')
-        # the toggle names what a click does in each state, not the same words open and closed (CSS shows one)
+        # the toggle names what a click does in each state (CSS shows one of the two)
         summary = box.find('summary')
         assert summary.find('span', class_='m-when-closed').get_text() == 'Show the post box'
         assert summary.find('span', class_='m-when-open').get_text() == 'Hide the post box'
         assert box.find('form', id='m-composer')
-        assert soup.find('script', src=lambda v: v and 'composer_box.js' in v)   # remembers a show or hide
+        assert soup.find('script', src=lambda v: v and 'composer_box.js' in v)
 
     @pytest.mark.parametrize('path', ['/timeline', '/timeline/local', '/timeline/federated'])
     def test_a_hidden_post_box_stays_hidden_on_every_tab(self, app, world, path):
@@ -190,8 +195,9 @@ class TestTimelines:
         assert 'm-caught-up' in items[1]['class'] and "You're caught up" in items[1].get_text()
 
     def test_caught_up_says_since_the_last_visit_not_this_one(self, app, world):
-        """Calm reading §3: the divider read timeline_seen_at after setting it to now, so it said "everything since"
-        the moment the page was made."""
+        """The divider must be read before `timeline_seen_at` is set to now, or it marks everything as seen the moment
+        the page is made.
+        """
         world['note'](world['friend'], 30)
         client, _token = signed_in(app, world['member'])
         client.get('/timeline')
@@ -241,6 +247,7 @@ class TestTimelines:
 
 
 class TestEntries:
+    """What one entry of a timeline is made of."""
     def test_a_boosted_discussion_and_a_folded_conversation(self, app, world):
         group_post = make_post(world['community'], world['member'], f'https://{HOST}/p/9', title='A DISCUSSION')
         db.session.add(PostBoost(user_id=world['friend'].id, post_id=group_post.id))
@@ -270,7 +277,9 @@ class TestEntries:
 
 
 class TestComposer:
+    """`/timeline/post`: what it stores, what it refuses, and its answers with and without scripts."""
     def post(self, app, world, data, headers=None):
+        """Post to the composer as the member."""
         client, token = signed_in(app, world['member'])
         return client.post('/timeline/post', data=dict(data, csrf_token=token), headers=headers or {})
 
@@ -301,7 +310,7 @@ class TestComposer:
     @pytest.mark.parametrize('body', ['from a script', ''])
     @pytest.mark.parametrize('headers', [{'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'}])
     def test_a_script_not_on_a_modern_page_is_refused_and_posts_nothing(self, app, world, body, headers):
-        # the answers are modern templates only: such a script made the note, then got a 500 for timeline/_posted.html
+        # the answers are modern templates only, so such a script is refused before the note is made
         response = self.post(app, world, {'body': body, 'visibility': 'public'}, headers)
         assert response.status_code == 400
         assert not Post.query.filter_by(user_id=world['member'].id, community_id=world['microblogs'].id).count()
@@ -327,7 +336,6 @@ class TestComposer:
         assert soup.find('input', attrs={'name': 'private_microblog', 'value': 'private'}).has_attr('checked')
 
     def test_the_quick_post_box_says_quick_post_once(self, app, world):
-        # the chooser's box is headed Quick post; its field's label said Quick post again under it
         response, soup = fetch(app, '/add_post', world['member'])
         box = soup.find('section', id='quick_post')
         assert response.status_code == 200 and box.find('h2').get_text() == 'Quick post'
@@ -349,6 +357,7 @@ class TestComposer:
 
 
 class TestBoosts:
+    """`/post/<id>/boost` and `/unboost`: the answers with and without scripts, and which posts are refused."""
     def test_boost_and_take_it_back(self, app, world):
         post = world['note'](world['friend'])
         client, token = signed_in(app, world['member'])
@@ -389,6 +398,7 @@ class TestBoosts:
 
 
 class TestLikes:
+    """The like button, which casts the vote the arrows do."""
     def test_a_like_answers_with_the_like_control(self, app, world):
         post = world['note'](world['friend'])
         client, token = signed_in(app, world['member'])
@@ -396,7 +406,7 @@ class TestLikes:
                                    headers=MODERN))
         assert soup.find('div', class_='m-like').find('button')['aria-pressed'] == 'true'
         soup = soup_of(client.post(f'/post/{post.id}/upvote/default', data={'csrf_token': token}, headers=MODERN))
-        assert soup.find('div', class_='m-vote')   # without `style`, the arrows as before
+        assert soup.find('div', class_='m-vote')
 
     def test_a_comment_like(self, app, world):
         from tests.factories import make_post_reply
@@ -408,6 +418,7 @@ class TestLikes:
 
 
 class TestConversations:
+    """A microblog post's page reads as a conversation."""
     def test_a_microblog_post_opens_as_a_conversation_in_microblog_mode(self, app, world):
         post = world['note'](world['friend'])
         response, soup = fetch(app, f'/post/{post.id}', world['member'])
@@ -442,6 +453,7 @@ class TestConversations:
 
 
 class TestNoteMenu:
+    """A note's More menu leaves out what would empty Microblog mode."""
     def test_a_note_card_does_not_offer_to_block_the_microblogs_community(self, app, world):
         """Blocking it would empty Microblog mode of every note; a teaser elsewhere still offers it."""
         note = world['note'](world['friend'])
@@ -455,6 +467,7 @@ class TestNoteMenu:
 
 
 class TestMicroblogsCommunity:
+    """The microblogs community's page is a timeline of notes, and a server view of it lists that server's notes."""
     def test_it_is_a_timeline_of_notes_with_a_way_to_write(self, app, world):
         post = world['note'](world['friend'])
         response, soup = fetch(app, '/c/microblogs', world['member'])
@@ -476,17 +489,18 @@ class TestMicroblogsCommunity:
 
 
 class TestProfiles:
+    """Profiles in each mode."""
     def test_in_microblog_mode_a_profile_leads_with_notes(self, app, world):
         note = world['note'](world['member'])
         client, _token = signed_in(app, world['member'])
-        client.get('/timeline/local')   # Microblog mode remembered
+        client.get('/timeline/local')   # Microblog mode is remembered
         soup = soup_of(client.get(f"/u/{world['member'].link()}"))
         tabs = [a.get_text() for a in soup.find('nav', class_='m-tabs', attrs={'aria-label': 'On this profile'}).find_all('a')]
         assert tabs[:2] == ['Posts', 'Replies'] and 'Discussions' in tabs and 'Overview' not in tabs
         assert soup.find('section', id='posts').find('article', id=f'note-p{note.id}')
         assert 'm-panel-first' in soup.find('section', id='posts')['class']
         discussions = soup.find('section', id='discussions')
-        assert discussions.find('article', id=f"post_{world['post'].id}")   # the Group post, as a card
+        assert discussions.find('article', id=f"post_{world['post'].id}")
 
     def test_in_community_mode_it_is_the_p1_profile(self, app, world):
         world['note'](world['member'])
@@ -497,9 +511,10 @@ class TestProfiles:
 
 
 class TestFilters:
-    """Security review, 2026-11-30: notes apply the viewer's filters as the P1 teaser does."""
+    """Notes apply the viewer's filters as the Community cards do."""
 
     def filter(self, world, hide_type):
+        """A home filter of the member's on the word 'finale'."""
         from app.models import Filter
         db.session.add(Filter(title='spoilers', user_id=world['member'].id, filter_home=True, hide_type=hide_type,
                               keywords='finale'))
@@ -540,6 +555,7 @@ class TestFilters:
 
 
 class TestConversationReplies:
+    """Comment cards under a conversation."""
     def test_replies_in_a_conversation_are_liked_not_voted(self, app, world):
         from tests.factories import make_post_reply
         post = world['note'](world['friend'])
@@ -558,14 +574,14 @@ class TestConversationReplies:
 
 
 class TestSecurityReview:
-    """The P2 security review's findings 1, 2, 3 and 7 (2026-11-30)."""
+    """What a timeline or conversation must not give away or allow."""
 
     def test_a_deleted_note_names_nobody_but_to_staff(self, app, world):
         post = world['note'](world['friend'], deleted=True, deleted_by=world['friend'].id)
         world['friend'].about_html = '<p>my bio</p>'
         db.session.commit()
         response, soup = fetch(app, f'/post/{post.id}', world['member'])
-        assert response.status_code == 200   # D1085: the page stays, with a placeholder
+        assert response.status_code == 200   # the page stays, with a placeholder
         card = soup.find('article', id=f'note-p{post.id}')
         assert card.find(string='[deleted]') and not card.find('a', class_='m-name-link')
         assert not soup.find('section', id='about_author') and 'my bio' not in soup.get_text()
@@ -608,10 +624,12 @@ class TestSecurityReview:
 
 class TestTranslateOnTheCard:
     """A note in another language than the viewer's carries its own Translate, which puts the translation into the
-    note's body (the More menu's targeted a Community card's title, which a note has not got, so it did nothing)."""
+    note's body. The More menu's own would target a Community card's title, which a note does not have.
+    """
 
     @pytest.fixture
     def foreign(self, app, world, monkeypatch):
+        """A translation service is configured, the member reads English and the friend's note is in French."""
         from app.models import Language
         monkeypatch.setitem(app.config, 'TRANSLATE_ENDPOINT', 'http://lt.test')
         english = Language.query.filter_by(code='en').first() or Language(code='en', name='English')
@@ -625,6 +643,7 @@ class TestTranslateOnTheCard:
 
     @staticmethod
     def card(app, world, path='/timeline'):
+        """The French note's card on the page at `path`."""
         _response, soup = fetch(app, path, world['member'])
         return soup.find('article', id=f"note-p{world['foreign_post'].id}")
 
@@ -679,7 +698,7 @@ class TestTranslateOnTheCard:
         assert len(soup.find_all('button', class_='m-note-translate')) == 1
         assert button['hx-post'] == f'/post_reply/{reply.id}/translate'
         assert button['hx-target'] == f'#m-comment-body-{reply.id}'
-        assert button.find_parent(id=f'm-comment-body-{reply.id}')   # inside what it replaces
+        assert button.find_parent(id=f'm-comment-body-{reply.id}')
 
     def test_a_compact_note_has_no_button(self, app, foreign):
         """The root above a folded conversation is compact: no actions, and no Translate."""
@@ -773,11 +792,13 @@ class TestTranslateOnTheCard:
 
 
 class TestComposerConnectedAccounts:
-    """The composer offers the author's connected accounts and sends to those ticked: it sent none, so a note never
-    reached Bluesky. Ticked as the full compose form ticks them, and the quick post box sends them."""
+    """The composer offers the author's connected accounts, ticked as the full compose form ticks them, and sends the
+    note to those ticked.
+    """
 
     @staticmethod
     def connect(member, default_on, name='@me@fake'):
+        """A connection of the member's to the fake service."""
         from app.connections.tokens import seal_tokens
         from app.tables.connections import SocialConnection
         connection = SocialConnection(user_id=member.id, service='fake', remote_id=name, remote_name=name,
@@ -789,12 +810,14 @@ class TestComposerConnectedAccounts:
 
     @staticmethod
     def copies(member):
+        """The ids of the connections the member's newest post was sent to."""
         from app.tables.connections import SocialCrosspost
         post = Post.query.filter_by(user_id=member.id).order_by(Post.id.desc()).first()
         return sorted(row.connection_id for row in SocialCrosspost.query.filter_by(post_id=post.id))
 
     @staticmethod
     def post(app, world, **data):
+        """Post a public note as the member, with `data` added to the form."""
         client, token = signed_in(app, world['member'])
         return client.post('/timeline/post', data={'body': 'hello', 'visibility': 'public', 'csrf_token': token, **data})
 
@@ -808,7 +831,7 @@ class TestComposerConnectedAccounts:
         assert soup.find('fieldset', id='crosspost_to').find('legend').get_text() == 'Also post to'
 
     def test_a_microblog_service_is_always_ticked(self, app, world, fake_service, monkeypatch):
-        """As Bluesky: ticked on every local microblog post whatever the connection's default (ATProto spec A5)."""
+        """As Bluesky: ticked on every local microblog post whatever the connection's default."""
         monkeypatch.setattr(fake_service, 'ticks_microblog', True, raising=False)
         connection = self.connect(world['member'], default_on=False)
         _response, soup = fetch(app, '/timeline/write', world['member'])

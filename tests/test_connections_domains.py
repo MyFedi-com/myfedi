@@ -1,8 +1,8 @@
-"""Connected accounts: per-domain apps (spec 2026-11-13-connected-accounts-design.md §18, rulings C8-C12).
+"""Connected accounts: a second domain's own apps.
 
-A second domain, shop.example, may have its own Meta app, Instagram app, Google client and Bluesky key; its members
-use them, else the instance's, and sign in on their own domain. Its admins hold `manage domain connected accounts`
-on it alone."""
+shop.example may have its own Meta app, Instagram app, Google client and Bluesky key. Its members use them, or else the
+instance's, and sign in on their own domain. Its admins hold `manage domain connected accounts` on it alone.
+"""
 import hashlib
 import hmac
 from types import SimpleNamespace
@@ -51,10 +51,6 @@ def meta_env(app, monkeypatch):
     monkeypatch.setitem(app.config, 'FACEBOOK_APP_SECRET', 'instance-secret')
 
 
-# --------------------------------------------------------------------------
-# which app (C8)
-# --------------------------------------------------------------------------
-
 def test_the_instance_apps_come_from_the_environment(app, monkeypatch, meta_env):
     assert instance_app('facebook') == App('facebook', 'instance-meta', {'client_secret': 'instance-secret'}, None)
     assert instance_app('youtube') is None and instance_app('unknown') is None
@@ -87,10 +83,6 @@ def test_calls_run_as_one_domain(app, shop, meta_env):
         assert current('facebook').client_id == 'shop-meta'
 
 
-# --------------------------------------------------------------------------
-# switches (C12)
-# --------------------------------------------------------------------------
-
 def test_a_domain_follows_the_instances_switch_unless_it_has_its_own(app, shop, fake_service):
     assert enabled(fake_service, shop.id)
     set_domain_switch('fake', shop.id, 'off')
@@ -99,7 +91,7 @@ def test_a_domain_follows_the_instances_switch_unless_it_has_its_own(app, shop, 
     set_setting(setting_name('fake'), False)
     set_domain_switch('fake', shop.id, 'on')
     assert enabled(fake_service, shop.id) and not enabled(fake_service, None)
-    fake_service.has_credentials = False   # on, but no app: off (C12)
+    fake_service.has_credentials = False   # on, but no app: off
     assert not enabled(fake_service, shop.id)
     set_domain_switch('fake', shop.id, 'sideways')
     assert domain_switch('fake', shop.id) is None and domain_switch('fake', None) is None
@@ -114,10 +106,6 @@ def test_the_menu_offers_what_the_members_domain_has(app, shop, fake_service):
     assert not connections_offered(member)
     assert not connections_offered(SimpleNamespace(is_authenticated=False))
 
-
-# --------------------------------------------------------------------------
-# the services read the domain's app
-# --------------------------------------------------------------------------
 
 def test_facebook_signs_in_and_proves_with_the_domains_app(app, shop, meta_env, monkeypatch):
     save_domain_app(shop.id, 'facebook', 'shop-meta', {'client_secret': 'shop-secret'})
@@ -169,11 +157,9 @@ def test_each_domain_is_its_own_bluesky_client(app, shop, monkeypatch):
     assert metadata.json['client_id'] == f'https://{SHOP}/connections/bluesky/client-metadata.json'
 
 
-# --------------------------------------------------------------------------
-# a different app ends its connections (C11)
-# --------------------------------------------------------------------------
-
 def _youtube_like(monkeypatch, app):
+    """Make the fake service one of Google's, so its connections belong to a Google client, and give the instance one.
+    """
     monkeypatch.setattr(FakeService, 'kind_of', lambda self, variant: 'youtube')
     monkeypatch.setitem(app.config, 'YOUTUBE_OAUTH_CLIENT_ID', 'instance-google')
     monkeypatch.setitem(app.config, 'YOUTUBE_OAUTH_SECRET', 's')
@@ -218,10 +204,6 @@ def test_a_new_domain_app_ends_the_connections_made_with_another(connections_wor
     assert reconnect_domain(shop.id, 'youtube', None) == 1    # no app left at all
 
 
-# --------------------------------------------------------------------------
-# the member's own domain (C9, C10)
-# --------------------------------------------------------------------------
-
 def test_connect_runs_on_the_members_home_domain(connections_world, shop, http_mock, monkeypatch):
     connections_world.author.site_domain_id = shop.id
     db.session.commit()
@@ -251,11 +233,8 @@ def test_a_connection_records_the_app_that_issued_it(connections_world, shop, ht
     assert (stored.app_domain_id, stored.app_client_id) == (shop.id, 'shop-google')
 
 
-# --------------------------------------------------------------------------
-# the admin pages
-# --------------------------------------------------------------------------
-
 def _admin_of(connections_world, shop, scoped=True):
+    """Sign in an account that may manage connected accounts, on the shop alone unless `scoped` is False."""
     keeper = make_user(make_instance(SHOP, software='piefed'), 'keeper', local=True)
     role = grant_permission(keeper, 'manage domain connected accounts')
     if scoped:

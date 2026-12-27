@@ -1,8 +1,9 @@
-"""The interop stack and the unit-test stack are separate podman-compose projects.
+"""The compose files and scripts of the interop tests, read as text.
 
-podman-compose names a project after the directory unless the compose file names it. Both compose files sit in the
-repository root, so both stacks were the project `pyfedi`, in one pod: `run_tests.sh`'s teardown removed a running
-interop stack's containers, and the reverse. compose.interop.yaml names its own project."""
+podman-compose names a project after its directory unless the file names it. The interop and unit test files both sit
+in the repository root, so without a name of its own the interop stack would share the unit tests' project, and stopping
+one would remove the other's containers.
+"""
 import pathlib
 import re
 
@@ -42,31 +43,30 @@ def test_conformance_run_script_fails_without_a_webfinger_transcript():
 
 
 def test_conformance_run_script_runs_from_its_own_directory():
-    """The script's paths are relative to interop/conformance, so it moves there itself instead of assuming the caller
-    stands in the repository root."""
+    """Its paths are relative to interop/conformance, wherever it is started from."""
     script = (ROOT / 'interop/conformance/run.sh').read_text()
     assert 'cd "$(dirname "$0")"' in script
     assert 'cd interop/conformance' not in script
 
 
 def test_the_client_app_harness_is_its_own_profile():
-    """interop/run.sh apps starts these; `up` and `test` never do (podman-compose leaves a profiled service out)."""
+    """Only `interop/run.sh apps` starts these. podman-compose leaves a service with a profile out of `up`."""
     services = yaml.safe_load((ROOT / 'compose.interop.yaml').read_text())['services']
     apps = {name for name, service in services.items() if service.get('profiles') == ['apps']}
     assert apps == {'android-emulator', 'voyager-web', 'blorp-web', 'photon-web', 'phanpy-web', 'elk-web', 'apps-runner'}
     assert services['android-emulator']['devices'] == ['/dev/kvm']
     run_sh = (ROOT / 'interop/run.sh').read_text()
-    # the web apps first, then the emulator on its own (run.sh, 2026-11-15): together, every app service
+    # run.sh starts the web apps first and the emulator on its own; together they are every app service
     web = re.search(r'^WEB_SERVICES="([^"]*)"', run_sh, re.M).group(1).split()
     assert 'up -d --force-recreate --no-deps android-emulator' in run_sh
     assert set(web) | {'android-emulator'} == apps - {'apps-runner'}
 
 
 def test_the_emulator_reaches_the_harness_and_nothing_else():
-    """The apps open on their default instance's live feed, which reflows under the harness's taps: offline, the
-    emulator sees only the harness names, which Caddy answers there too, and a stand-in for Jerboa's default instance,
-    lemmy.ml, which it must reach before anything else, and connectivity.test, Android's connectivity check
-    (interop/Caddyfile)."""
+    """The apps open on the live feed of their default instance, which moves under the harness's taps, so the emulator
+    is offline. It gets a stand-in for Jerboa's default instance, lemmy.ml, which the app must reach first, and one for
+    Android's own connectivity check.
+    """
     compose = yaml.safe_load((ROOT / 'compose.interop.yaml').read_text())
     services, networks = compose['services'], compose['networks']
     assert services['android-emulator']['networks'] == ['apps-offline']
@@ -80,6 +80,6 @@ def test_the_emulator_reaches_the_harness_and_nothing_else():
 
 
 def test_the_interop_runner_leaves_the_app_harness_alone():
-    """interop/apps needs the apps-runner image (Playwright, uiautomator2); the interop runner has neither."""
+    """The tests in interop/apps need Playwright and uiautomator2, which only the apps-runner image has."""
     ini = (ROOT / 'interop/pytest.ini').read_text()
     assert 'apps' in re.search(r'^norecursedirs = (.*)$', ini, re.M).group(1).split()

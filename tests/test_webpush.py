@@ -1,5 +1,6 @@
-"""Web Push crypto (app/webpush.py): RFC 8291's worked example reproduced to the byte, the VAPID header verifying
-against the key it names, the key made once, and the endpoints a subscription may send to."""
+"""Web Push encryption (app/webpush.py): RFC 8291's worked example reproduced to the byte, a VAPID header that verifies
+against the key it names, the key made once, and the endpoints a subscription may send to.
+"""
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -85,7 +86,6 @@ def test_sending_posts_the_encrypted_body_with_vapid(app, db_session, monkeypatc
     request = route.calls.last.request
     assert request.headers['Content-Encoding'] == 'aes128gcm' and request.headers['TTL'] == str(webpush.TTL_SECONDS)
     assert request.headers['Authorization'].startswith('vapid t=')
-    # the subscriber's own key reads it back
     body = request.content
     shared = _private(UA_PRIVATE).exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(
         ec.SECP256R1(), body[21:86]))

@@ -1,9 +1,10 @@
-"""The default domain is the admin's to choose (spec 2026-12-05-default-domain-design.md).
+"""The default domain is the admin's to choose.
 
-The default domain's configuration is the row with no domain, and every other domain's blank setting is its value
-(MT3). It is the primary domain, the one the site federates as, until the admin makes another domain the default on
-the Domains page: the new default's values become the row with no domain, the old default keeps its values as its own
-row, and every other domain's blank settings are then the new default's (DD3)."""
+The default domain's configuration is the row with no domain, and another domain's blank setting takes its value, except
+the few each domain holds for itself (OWN_COLUMNS). It is the primary domain, the one the site federates as, until the
+admin makes another domain the default on the Domains page: the new default's values become the row with no domain, the
+old default keeps its values as its own row, and every other domain's blank settings are then the new default's.
+"""
 import re
 
 import pytest
@@ -68,9 +69,6 @@ def switch(row: SiteDomain):
     return change
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Until the admin chooses, the default is the primary
-
 def test_the_primary_domain_is_the_default_until_another_is_chosen(world):
     assert chosen_default_id() is None
     assert world['primary'].is_default and not world['shop'].is_default
@@ -89,9 +87,6 @@ def test_without_a_site_row_nothing_is_chosen(app, db_session):
     db.session.commit()
     assert chosen_default_id() is None
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Making another domain the default
 
 def test_the_new_default_keeps_what_it_showed_and_its_values_become_the_row_with_no_domain(world):
     shop_before = effective(domain_by_id(world['shop'].id))
@@ -120,7 +115,7 @@ def test_the_old_default_keeps_its_values_as_its_own(world):
 
 
 def test_a_text_the_old_default_left_blank_shows_the_new_defaults(world):
-    """MT3: a sister's '' is the default's value, so a blank the old default had cannot stay blank."""
+    """Another domain's '' stands for the default's value, so a blank the old default had cannot stay blank."""
     change = default_change(world['shop'])
     assert 'taglines' in change.blanks and 'description' not in change.blanks
     switch(world['shop'])
@@ -216,9 +211,6 @@ def test_get_setting_outside_a_request_is_the_primary_domains(app, world):
         assert get_setting('announcement') == 'Shop news'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Refusals
-
 def test_the_default_cannot_be_made_the_default(world):
     change = default_change(world['primary'])
     assert change.refusal == f'{world["primary"].domain} is already the default domain.'
@@ -231,7 +223,7 @@ def test_an_onion_cannot_be_the_default(world):
 
 
 def test_a_federating_domain_never_comes_to_require_login(world):
-    """MT7: the market requires login; the shop federates and leaves who may read to the default."""
+    """The market requires login; the shop federates and leaves who may read to the default."""
     configure(world['market'], private_instance=True)
     configure(world['shop'], private_instance=None)
     db.session.commit()
@@ -253,9 +245,6 @@ def test_with_no_primary_row_nothing_can_be_the_default(world):
     db.session.commit()
     assert 'no primary domain row' in default_change(world['shop']).refusal
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The Domains page
 
 @pytest.fixture
 def admin(app, world):
@@ -367,9 +356,6 @@ def test_the_default_cannot_be_deleted(admin, world):
     assert db.session.get(SiteDomain, world['shop'].id) is not None
     assert any('default domain cannot be deleted' in message for _kind, message in flashes(client))
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The settings pages follow the default
 
 def test_the_settings_pages_edit_the_new_default_with_no_domain_picked(admin, world):
     switch(world['shop'])

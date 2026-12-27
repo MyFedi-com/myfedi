@@ -1,4 +1,4 @@
-"""Interop C1 item 3 migration e2a7c4f9d1b3: Report.ap_id, its index, and that it reverses cleanly."""
+"""Migration e2a7c4f9d1b3: Report.ap_id and its index, and that it reverses cleanly."""
 import importlib.util
 from pathlib import Path
 

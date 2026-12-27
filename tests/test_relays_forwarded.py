@@ -1,4 +1,6 @@
-"""Mastodon-style relayed deliveries (spec: Recognising a relay delivery; What is kept)."""
+"""Mastodon-style relayed deliveries: an activity by its author, HTTP-signed by the relay that forwards it. Covers how
+the relay is recognised, what is kept of its traffic, and that nothing kept is announced again.
+"""
 import contextlib
 import uuid
 
@@ -23,12 +25,14 @@ KEY_ID = ACTOR + '#main-key'
 
 
 def fake_request(key_id=KEY_ID):
+    """A stand-in request carrying only the Signature header that names `key_id`."""
     headers = {} if key_id is None else {'Signature': f'keyId="{key_id}",algorithm="rsa-sha256",signature="x"'}
     return type('FakeRequest', (), {'headers': headers})()
 
 
 @pytest.fixture
 def verifier(monkeypatch):
+    """HttpSignature.verify_request that accepts only PEM; gives the list of keys tried."""
     tried = []
 
     def fake(request_, public_key, required=frozenset(), *, enforce=False):   # verify_request's signature
@@ -42,6 +46,7 @@ def verifier(monkeypatch):
 
 
 class TestRelayForForwarded:
+    """relay_for_forwarded: which subscribed relay, if any, signed a request."""
 
     def test_an_accepted_relays_verified_signature_names_the_relay(self, app, verifier):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -84,6 +89,7 @@ def bounced_author(app, monkeypatch):
 
 
 def post_through_the_inbox(app, author, relay_key_pair, calls, monkeypatch):
+    """POST a Create by `author` to /inbox signed with the relay's key, recording process_inbox_request in `calls`."""
     private_key, _public = relay_key_pair
     monkeypatch.setattr(routes, 'process_inbox_request', lambda *a, **k: calls.append((a, k)))
     activity = {'id': f'{author.ap_profile_id}/a/{uuid.uuid4().hex}', 'type': 'Create',
@@ -94,6 +100,7 @@ def post_through_the_inbox(app, author, relay_key_pair, calls, monkeypatch):
 
 
 class TestSharedInbox:
+    """The inbox hands the relay's id to process_inbox_request, inline under DEBUG and through celery otherwise."""
 
     def test_a_delivery_signed_by_an_accepted_relay_is_processed_for_that_relay(self, app, bounced_author,
                                                                                   monkeypatch):
@@ -123,8 +130,7 @@ class TestSharedInbox:
         assert len(calls) == 1 and calls[0][1] == {'ld_signed': True}
 
     def test_without_a_relay_the_celery_branch_passes_no_relay_keyword(self, app, bounced_author, monkeypatch):
-        # a worker still running the previous code would reject an unexpected keyword (rolling deploy); ld_signed
-        # is there because this delivery was accepted on its LD signature (R-LDDOWNGRADE)
+        # a worker still running the previous code would reject an unexpected keyword (rolling deploy)
         keys = a_keypair()
         delayed = []
         monkeypatch.setattr(routes.process_inbox_request, 'delay', lambda *a, **k: delayed.append((a, k)))
@@ -160,6 +166,7 @@ class TestSharedInbox:
 
 @pytest.fixture
 def fetch(monkeypatch):
+    """Record the URIs resolving would fetch; nothing is fetched."""
     calls = []
     monkeypatch.setattr(util, 'remote_object_to_json', lambda uri, retry_delay=3: calls.append(uri))
     return calls
@@ -167,6 +174,7 @@ def fetch(monkeypatch):
 
 @pytest.fixture
 def logged(monkeypatch):
+    """Record routes' activity log as (kind, result, message)."""
     calls = []
     monkeypatch.setattr(routes, 'log_incoming_ap',
                         lambda id, kind, result, saved, message=None, session=None: calls.append((kind, result, message)))
@@ -175,6 +183,7 @@ def logged(monkeypatch):
 
 @pytest.fixture
 def lockless_redis(redis_double, monkeypatch):
+    """fakeredis without lupa cannot release a lock (EVALSHA), and storing content takes one."""
     monkeypatch.setattr(app_pkg.redis_client, 'lock', lambda *args, **kwargs: contextlib.nullcontext(),
                         raising=False)
 
@@ -194,6 +203,7 @@ def create(author, obj):
 
 
 class TestProcessInboxRequestForARelay:
+    """What process_inbox_request keeps of a relayed activity, and that the relay is recorded for that activity only."""
 
     def test_a_top_level_create_with_no_community_is_a_microblog_post_recording_the_relay(
             self, app, alice, fetch, logged, lockless_redis):
@@ -269,6 +279,7 @@ class TestProcessInboxRequestForARelay:
 
 
 class TestModerationStillAppliesThroughARelay:
+    """A relay is no way round a ban or a local-only community."""
 
     def test_an_author_on_a_banned_instance_makes_no_post(self, app, alice, fetch, logged, lockless_redis):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -301,6 +312,7 @@ def update(author, obj):
 
 
 class TestOpenThreadRuleOnTheMastodonPath:
+    """A relayed reply is stored only in a thread that is open to replies."""
 
     def test_a_reply_to_a_deleted_post_is_not_stored(self, app, alice, fetch, logged, lockless_redis):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -340,6 +352,7 @@ class TestOpenThreadRuleOnTheMastodonPath:
 
 
 class TestRelayedUpdate:
+    """A relayed Update changes a stored object and never creates one."""
 
     def test_an_update_of_an_unknown_object_creates_nothing(self, app, alice, fetch, logged, lockless_redis):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -372,6 +385,7 @@ class TestRelayedUpdate:
 
 
 class TestTokenBoundBeforeTheTry:
+    """A failure before the activity is handled still leaves no relay in the context."""
 
     def test_an_early_failure_propagates_and_leaves_no_relay_set(self, app, alice, monkeypatch):
         def boom(session):
@@ -384,6 +398,7 @@ class TestTokenBoundBeforeTheTry:
 
 
 class TestMalformedStoredKey:
+    """A stored relay key that is not a PEM fails verification instead of raising."""
 
     def test_the_gate_answers_401_for_a_key_that_is_not_a_pem(self, app, monkeypatch):
         monkeypatch.setitem(app.config, 'DEBUG', True)
@@ -408,12 +423,14 @@ class TestMalformedStoredKey:
 
 @pytest.fixture
 def announced(monkeypatch):
+    """Record each activity announced to a community's followers."""
     calls = []
     monkeypatch.setattr(routes, 'announce_activity_to_followers', lambda *a, **k: calls.append(a))
     return calls
 
 
 class TestNoRebroadcast:
+    """Relayed content is not announced to a community's followers; the same content sent directly is."""
 
     def test_a_relayed_post_is_not_announced_to_the_communitys_followers(
             self, app, alice, fetch, logged, lockless_redis, announced):

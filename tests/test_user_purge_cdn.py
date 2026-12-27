@@ -1,31 +1,9 @@
-"""What a banned user's files leave behind, and what the CDN keeps serving.
+"""What is left of a banned user's files: on disk, in the database and at the CDN.
 
-`User.delete_dependencies` and `User.purge_content` in `app/models.py`, and
-`File.delete_from_disk`'s cache list.
-
-Deleting a file from disk is only half of a takedown on an instance behind a CDN:
-until the edge is purged, the URL still answers. Both defects here are about the
-purge not happening.
-
-D1348. The `user_file` uploads -- every image the user attached through the
-uploader -- were deleted with `purge_cdn=False`, and their File rows left behind.
-`purge_content` had its own `user_file` block that would have purged them with
-`purge_cdn=flush` and deleted the rows, but it could never run: `purge_content`
-calls `delete_dependencies` first, and both callers
-(`app/shared/user.py:ban_user`, `app/user/utils.py`) call it before that as well,
-so every association the block looked for was already gone. Measured, with the
-CDN configured and a user holding an avatar, a cover, one upload and one post
-image:
-
-    after delete_dependencies:  cover, avatar
-    after purge_content:        cover, avatar, post image
-
--- the upload is missing from both, and its File row survived with no association.
-
-D1349. `delete_from_disk` appended to `purge_from_cache` INSIDE
-`if os.path.isfile(...)`, so a file already gone from disk was never purged.
-Measured: the same four files with nothing on disk purged nothing at all. Whether
-the local copy is still there says nothing about whether an edge still holds it.
+A deleted file's URL goes on answering from the CDN until it is purged there, so removing it from disk is only half of a
+takedown. This covers `User.delete_dependencies` and `purge_content`, the images of posts and replies,
+`File.delete_from_disk`, and the size of a Cloudflare purge. `env` configures a CDN and records in `purged` the URLs
+that would be purged.
 """
 import os
 
@@ -54,6 +32,7 @@ def env(app, api_baseline, monkeypatch, tmp_path):
 
 
 def a_file(path, on_disk=True):
+    """A File row for `path`, with a byte on disk unless `on_disk` is false."""
     file = File(file_path=path)
     db.session.add(file)
     db.session.commit()
@@ -71,6 +50,7 @@ def cleanup(*paths):
 
 
 def url_for(env, path):
+    """The public URL of a file under app/."""
     return path.replace('app/', f'{env.server}/')
 
 
@@ -81,7 +61,7 @@ REPLYIMG = 'app/static/media/posts/zz/zz/replyimg_longname.webp'
 
 
 class TestABannedUsersUploads:
-    """The `user_file` rows, which is where D1348 lived."""
+    """The images a user uploaded, tied to the account by `user_file`."""
 
     def an_upload(self, user, path=UPLOAD, on_disk=True):
         file = a_file(path, on_disk=on_disk)
@@ -111,8 +91,7 @@ class TestABannedUsersUploads:
             cleanup(UPLOAD)
 
     def test_the_row_is_not_orphaned(self, env):
-        """It used to be deleted from disk with its File row left behind and no
-        association pointing at it -- a row nothing could ever find again."""
+        """Without its association nothing could find the File row again."""
         user = env.baseline.user2
         file = self.an_upload(user)
         file_id = file.id
@@ -138,9 +117,6 @@ class TestABannedUsersUploads:
             cleanup(UPLOAD)
 
     def test_purge_cdn_false_removes_the_file_without_purging(self, env):
-        """`purge_content(flush=False)` has to reach this, which is the whole
-        point of the new argument: before, the flag could not affect these files
-        at all, because they were gone by the time it was read."""
         user = env.baseline.user2
         self.an_upload(user)
         try:
@@ -152,10 +128,7 @@ class TestABannedUsersUploads:
             cleanup(UPLOAD)
 
     def test_a_file_another_user_also_uploaded_is_kept(self, env):
-        """`DELETE FROM user_file WHERE file_id = :file_id` took out EVERY user's
-        association with that file, not only this user's. Same policy as round
-        152's S3 delete: losing this association is not the same as owning the
-        file."""
+        """Losing this user's association is not the same as nobody owning the file."""
         user, other = env.baseline.user2, env.baseline.user3
         file = self.an_upload(user)
         db.session.execute(user_file.insert().values(user_id=other.id,
@@ -178,9 +151,7 @@ class TestABannedUsersUploads:
 
 
 class TestWhatPurgeContentPurges:
-    """`purge_content(flush=...)` end to end. Its own `user_file` block is gone --
-    it could never run -- so `flush` has to reach those files through
-    `delete_dependencies`."""
+    """`purge_content` from end to end: what reaches the CDN, and what becomes of the posts."""
 
     def a_user_with_everything(self, env):
         user = env.baseline.user2
@@ -206,7 +177,7 @@ class TestWhatPurgeContentPurges:
             cleanup(AVATAR, UPLOAD, POSTIMG)
 
     def test_flush_false_purges_nothing(self, env):
-        """The avatar and the pictures of posts and replies were purged all the same."""
+        """The files still go from disk."""
         user = self.a_user_with_everything(env)
         reply_image = a_file(REPLYIMG)
         reply = PostReply.query.filter_by(user_id=user.id).first()
@@ -250,9 +221,7 @@ class TestWhatPurgeContentPurges:
             cleanup(AVATAR, UPLOAD, POSTIMG)
 
     def test_the_posts_are_soft_deleted_by_default(self, env):
-        """Unrelated to the CDN and asserted because `soft` and `flush` were
-        confused once before: a positional `flush` landed in `soft` and
-        hard-deleted everything."""
+        """`soft` comes before `flush`, so a `flush` passed by position would delete the rows for good."""
         user = self.a_user_with_everything(env)
         post_ids = [post.id for post in Post.query.filter_by(user_id=user.id)]
         try:
@@ -277,10 +246,7 @@ class TestWhatPurgeContentPurges:
 
 
 class TestAFileAlreadyGoneFromDisk:
-    """D1349. The purge list was built inside `if os.path.isfile(...)`, so the one
-    case where purging matters most -- the bytes are gone locally but an edge may
-    still hold them -- was the case that purged nothing.
-    """
+    """Whether the local copy is still there says nothing about whether an edge still holds it."""
 
     def test_a_missing_file_is_still_purged(self, env):
         file = a_file(UPLOAD, on_disk=False)
@@ -300,7 +266,7 @@ class TestAFileAlreadyGoneFromDisk:
 
     def test_a_file_that_is_there_is_purged_and_unlinked(self, env):
         file = a_file(UPLOAD)
-        file.file_name = 'upload_longname.webp'   # our upload's record: only a record that is ours unlinks a path (C3)
+        file.file_name = 'upload_longname.webp'   # our upload's record: only a record that is ours unlinks a path
         db.session.commit()
         try:
             file.delete_from_disk()
@@ -312,8 +278,7 @@ class TestAFileAlreadyGoneFromDisk:
 
     def test_a_file_that_vanishes_between_the_test_and_the_unlink(self, env,
                                                                  monkeypatch):
-        """`os.path.isfile` then `os.unlink` is a race, which is why the unlink
-        has its own FileNotFoundError arm. The purge still has to happen."""
+        """Something else may remove the file between the two calls. The purge must still happen."""
         file = a_file(UPLOAD)
 
         def vanishing_unlink(path):
@@ -347,9 +312,7 @@ class TestAFileAlreadyGoneFromDisk:
         assert env.purged == []
 
     def test_an_s3_url_is_purged_by_its_own_branch(self, env, monkeypatch):
-        """The S3 arm never consulted the local disk, so it was unaffected; it is
-        asserted here so the repair of the local arm is known not to have changed
-        it."""
+        """A file in S3 is purged without looking at the local disk."""
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'cdn.example')
         monkeypatch.setattr('app.models._store_files_in_s3', lambda: True)
         monkeypatch.setattr('app.shared.tasks.s3.delete_from_s3',
@@ -366,23 +329,12 @@ class TestAFileAlreadyGoneFromDisk:
 
 
 class TestAPostsImageAtTheEdge:
-    """D1350. `Post.delete_dependencies` and `PostReply.delete_dependencies`
-    deleted their images with `purge_cdn=False`, which is how every caller avoided
-    one Cloudflare request per file -- and the cost was that no post image was
-    ever purged at all. A moderator deleting a post left it readable at the edge.
-
-    `cache_urls` collects instead, so the callers that delete many posts make one
-    request and there is no reason left to turn the purge off.
+    """Deleting a post or a reply purges its image. A caller that deletes many posts passes `cache_urls`, collects the
+    URLs and makes one request for them all.
     """
 
     def a_post_with_an_image(self, env, path=POSTIMG):
-        """`api_baseline`'s post1, named explicitly.
-
-        This read `Post.query.filter_by(user_id=...).first()`, and an unordered
-        `.first()` is whatever PostgreSQL hands back: run after enough other tests
-        it returned post2, which has no reply, and the test below then did
-        `None.image_id`. A test that needs a SPECIFIC row has to name it.
-        """
+        """The baseline's post1, fetched by id: an unordered `.first()` may return a post that has no reply."""
         post = db.session.get(Post, env.baseline.post1.id)
         post.image_id = a_file(path).id
         db.session.commit()
@@ -398,8 +350,7 @@ class TestAPostsImageAtTheEdge:
             cleanup(POSTIMG)
 
     def test_a_caller_that_collects_gets_the_url_instead(self, env):
-        """The batching arm: nothing is flushed here, so a caller deleting a
-        hundred posts still makes one request."""
+        """Nothing is flushed here, so a caller deleting a hundred posts still makes one request."""
         post = self.a_post_with_an_image(env)
         collected = []
         try:
@@ -451,9 +402,9 @@ class TestAPostsImageAtTheEdge:
     SECOND_IMAGE = 'app/static/media/posts/zz/zz/second_longname.webp'
 
     def two_posts_with_images(self, env):
-        """Two, deliberately. A caller that batches and a caller that lets each
-        post flush for itself both end up purging the same URLs, so only the
-        NUMBER of requests tells them apart -- and one post cannot show it."""
+        """Two, because a caller that collects and one that lets each post flush purge the same URLs. Only the number of
+        requests tells them apart.
+        """
         posts = Post.query.filter_by(user_id=env.baseline.user2.id).order_by(
             Post.id).limit(2).all()
         assert len(posts) == 2
@@ -475,8 +426,6 @@ class TestAPostsImageAtTheEdge:
         return recorded
 
     def test_a_community_flushes_once_for_all_its_posts(self, env, flushes):
-        """`Community.delete_dependencies` walks every post, so one request per
-        file is what `purge_cdn=False` was standing in for. It collects."""
         from app.models import Community
 
         posts = self.two_posts_with_images(env)
@@ -549,14 +498,12 @@ class TestAPostsImageAtTheEdge:
 
 
 class TestTheSizeOfACloudflarePurge:
-    """D1351. The endpoint takes at most 30 files per request and answers 400 for
-    a longer list. `flush_cdn_cache_task` sent whatever it was given in one
-    request and never read the response, so a purge of 31 files failed silently --
-    and the callers that batch are exactly the ones that exceed 30.
+    """Cloudflare takes at most 30 files per purge request and answers 400 to a longer list, so a longer purge is split.
     """
 
     @pytest.fixture
     def cloudflare(self, app, monkeypatch, http_mock):
+        """The purge endpoint of a configured zone, answering 200."""
         monkeypatch.setitem(current_app.config, 'CLOUDFLARE_ZONE_ID', 'zone')
         monkeypatch.setitem(current_app.config, 'CLOUDFLARE_API_TOKEN', 'token')
         route = http_mock.post(
@@ -565,6 +512,7 @@ class TestTheSizeOfACloudflarePurge:
         return route
 
     def sent(self, route):
+        """The bodies of the requests made, in order."""
         import meteorjson as orjson
 
         return [orjson.loads(call.request.content) for call in route.calls]
@@ -611,8 +559,7 @@ class TestTheSizeOfACloudflarePurge:
 
     def test_a_refusal_is_logged_rather_than_swallowed(self, app, monkeypatch,
                                                       http_mock, caplog):
-        """The response was never read at all, so a rejected purge looked exactly
-        like a successful one."""
+        """A rejected purge must not look like a successful one."""
         import logging
 
         monkeypatch.setitem(current_app.config, 'CLOUDFLARE_ZONE_ID', 'zone')

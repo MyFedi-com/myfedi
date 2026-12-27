@@ -1,8 +1,7 @@
 """`flask resend-outage` and app/outage_resend.py: after an outage of outbound federation, find what local members
-posted, commented, voted and followed in the window and queue each again through the task that first sent it.
+posted, commented, voted and followed in the window, and queue each again through the task that first sent it.
 
-Before: nothing retried a refused delivery, so a window of refused activity stayed on this instance only, and
-recovering it took hand-written queries against production.
+A refused delivery is not retried, so without this the window's activity would stay on this instance only.
 """
 import itertools
 from datetime import datetime, timedelta
@@ -30,6 +29,7 @@ _SERIAL = itertools.count(1)
 
 @pytest.fixture
 def world(app, db_session):
+    """Our instance with alice on it, and a Lemmy and a PieFed peer with an account each."""
     local_instance = make_instance(app.config['SERVER_NAME'], software='piefed')
     lemmy = make_instance('lemmy.example', software='lemmy')
     piefed = make_instance('piefed.example', software='piefed')
@@ -39,6 +39,7 @@ def world(app, db_session):
 
 
 def remote_community(name, instance):
+    """A community hosted on `instance`."""
     community = make_community(name, host=instance.domain)
     community.ap_id = f'{name}@{instance.domain}'
     community.instance_id = instance.id
@@ -47,6 +48,7 @@ def remote_community(name, instance):
 
 
 def post_at(community, user, when=DURING, **columns):
+    """A post by `user`, dated `when`, with any other columns set."""
     post = make_post(community, user, ap_id=None if user.is_local() else f'https://x.example/p/{next(_SERIAL)}')
     post.posted_at = when
     for column, value in columns.items():
@@ -56,6 +58,7 @@ def post_at(community, user, when=DURING, **columns):
 
 
 def reply_at(post, user, when=DURING, **columns):
+    """A comment by `user`, dated `when`, with any other columns set."""
     reply = make_post_reply(post, user)
     reply.posted_at = when
     for column, value in columns.items():
@@ -73,10 +76,9 @@ def post_vote(user, post, effect, federated_like, when=DURING):
 
 
 def found(kind='post', **kwargs):
+    """The (task, arguments) pairs that `plan` finds in the window for one kind."""
     return [(r.task, r.args) for r in plan(SINCE, UNTIL, kinds=(kind,), **kwargs)]
 
-
-# --- posts and comments ---
 
 def test_a_post_in_a_remote_lemmy_community_in_the_window_is_resent(world):
     post = post_at(remote_community('tech', world.lemmy), world.member)
@@ -169,6 +171,7 @@ def test_a_community_that_does_not_federate_is_skipped(world, columns):
 
 
 def follow_from(community, user):
+    """Make `user` a member of `community`."""
     db.session.add(CommunityMember(user_id=user.id, community_id=community.id, is_banned=False))
     db.session.commit()
 
@@ -212,8 +215,6 @@ def test_a_followers_only_comment_is_not_resent(world):
     assert found('reply') == []
 
 
-# --- votes ---
-
 @pytest.mark.parametrize('effect, federated_like, direction', [(1.0, True, 'upvote'), (-1.0, False, 'downvote')])
 def test_a_federated_vote_is_resent_in_its_direction(world, effect, federated_like, direction):
     post = post_at(remote_community('tech', world.lemmy), world.lemmy_user)
@@ -228,7 +229,7 @@ def test_a_federated_vote_is_resent_in_its_direction(world, effect, federated_li
 
 @pytest.mark.parametrize('effect, federated_like', [(1.0, None), (1.0, False), (-1.0, True), (0.0, True), (None, True)])
 def test_a_private_or_unreadable_vote_is_not_resent(world, effect, federated_like):
-    """federated_like None: never sent (a private vote). The others do not say which way peers were told."""
+    """None was never sent (a private vote). The others do not say which way peers were told."""
     post = post_at(remote_community('tech', world.lemmy), world.lemmy_user)
     post_vote(world.member, post, effect, federated_like)
 
@@ -275,9 +276,8 @@ def test_a_comment_vote_is_resent_with_its_emoji(world):
     assert resends[0].label == f'upvote by alice on comment {reply.id}'
 
 
-# --- follows ---
-
 def joined(user, community, when=DURING, banned=False):
+    """Record that `user` joined `community` at `when`."""
     db.session.add(CommunityMember(user_id=user.id, community_id=community.id, is_banned=banned, created_at=when))
     db.session.commit()
 
@@ -332,8 +332,6 @@ def test_follows_that_need_no_resend_are_skipped(world):
 
     assert found('follow', software='lemmy') == []
 
-
-# --- plan, apply and the command ---
 
 def test_plan_lists_posts_then_comments_then_votes_then_follows(world):
     community = remote_community('tech', world.lemmy)

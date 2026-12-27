@@ -1,5 +1,6 @@
-"""The modern UI's theme choice (custom theme tokens spec §3.3, CM1, CM4): radio cards with swatches in the settings
-and on a community's Appearance page; no classic theme picker anywhere the modern UI renders."""
+"""The modern UI's theme choice: radio cards with swatches in the settings and on a community's Appearance page, and no
+classic theme picker in the settings or in the community forms.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -47,6 +48,8 @@ def cards(soup):
 
 
 class TestTheSettings:
+    """The theme choice in a member's own settings."""
+
     def test_radio_cards_with_swatches_and_no_classic_picker(self, app, world):
         member = world['member']
         member.theme = 'forest'
@@ -76,6 +79,8 @@ class TestTheSettings:
 
 
 class TestTheAppearancePage:
+    """The theme choice on a community's Appearance page."""
+
     def url(self, world):
         return f"/community/{world['community'].id}/appearance"
 
@@ -102,10 +107,10 @@ class TestTheAppearancePage:
         assert community.theme == 'forest'
         task.assert_called_once_with('edit_community', user_id=world['mod'].id, community_id=community.id)
         _response, task = self.post(client, token, world, theme='forest')
-        task.assert_not_called()   # unchanged: nothing to federate
+        task.assert_not_called()  # unchanged: nothing to federate
 
     def test_none_picked_keeps_it(self, app, world):
-        world['community'].theme = 'retired-long-ago'   # not offered now, kept while nobody picks another
+        world['community'].theme = 'retired-long-ago'  # not offered now, kept while nobody picks another
         db.session.commit()
         client, token = signed_in(app, world['mod'])
         for values in ({}, {'theme': ''}, {'theme': 'retired-long-ago'}):
@@ -141,6 +146,8 @@ class TestTheAppearancePage:
 
 
 class TestTheCompatibilityShell:
+    """Classic community forms: inside the modern UI they offer no theme and leave the stored one alone."""
+
     def test_the_edit_form_has_no_theme_and_keeps_it(self, app, edited):
         (community, _owner, _ordinary, english), (client, token) = edited
         community.theme = 'forest'
@@ -166,4 +173,4 @@ class TestTheCompatibilityShell:
         client, token, _founder = maker
         response, _render = _add(app, client, token, theme='pyroclast')
         assert response.status_code == 302
-        assert db.session.query(Community).filter_by(name='brandnew').one().theme == ''   # the column's default
+        assert db.session.query(Community).filter_by(name='brandnew').one().theme == ''  # the column's default

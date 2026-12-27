@@ -1,6 +1,6 @@
-"""C2S stage 24 (spec docs/superpowers/specs/2026-12-24-c2s-notification-kinds-design.md §5): every kind the website's
-notifications page lists, in the owner's notifications collection (W1-W3) and in Web Push for a subscription that asks
-for them (W4); Mastodon's apps see no change (W5)."""
+"""Every kind of notification the website lists, in the owner's C2S notifications collection and in Web Push for a
+subscription that asks for them with `piefed`. A Mastodon app's subscription sees no change.
+"""
 import json
 from unittest.mock import patch
 
@@ -33,7 +33,9 @@ WITHOUT_ACTIVITY = {NOTIF_MESSAGE: 'message', NOTIF_BAN: 'ban', NOTIF_UNBAN: 'un
 
 @pytest.fixture
 def world(app, api_baseline):
-    """tests.test_c2s_notifications' world: the owner, another person, a community and a read:notifications token."""
+    """The world of tests.test_c2s_notifications, whose helpers these tests share: the owner, another person, a
+    community and a token to read notifications.
+    """
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'notifyme', local=True, with_keys=True)
     other = make_user(None, 'notifyother', local=True, with_keys=True)
@@ -48,10 +50,12 @@ def world(app, api_baseline):
 
 @pytest.fixture(autouse=True)
 def no_task_inside_the_commit(monkeypatch):
+    """Committing a notification would otherwise queue a push."""
     monkeypatch.setattr(delivery.push_task, 'delay', lambda ids: None)
 
 
 def _row(world, kind, *, title='Something happened', url='/n/1', author='other', read=False, **targets):
+    """A notification to the owner."""
     row = Notification(title=title, url=url, user_id=world['me'].id,
                        author_id=world[author].id if author else None, notif_type=kind, targets=targets, read=read)
     db.session.add(row)
@@ -60,10 +64,8 @@ def _row(world, kind, *, title='Something happened', url='/n/1', author='other',
 
 
 def _address(world, row) -> str:
+    """The address the collection gives a notification."""
     return f"{world['me'].public_url()}/notifications#{row.id}"
-
-
-# ------------------------------------------------------------------------------------------------------------- W1
 
 
 def test_the_names_are_the_specs_for_every_kind():
@@ -77,7 +79,7 @@ def test_every_kind_is_listed_newest_first_naming_its_kind(world):
     post = _post(world)
     comment = _comment(world, post)
     rows = [_row(world, NOTIF_REPLY, post_id=post.id, comment_id=comment.id), _row(world, NOTIF_FOLLOW)]
-    rows += [_row(world, kind, post_id=_watched(world, kind).id)   # one post each: one item per post (N4)
+    rows += [_row(world, kind, post_id=_watched(world, kind).id)  # one post each, as a post is listed once
              for kind in (NOTIF_USER, NOTIF_COMMUNITY, NOTIF_TOPIC, NOTIF_FEED)]
     rows += [_row(world, kind) for kind in WITHOUT_ACTIVITY if kind != NOTIF_MESSAGE] + [_message(world)]
     items = _all(world)
@@ -96,10 +98,8 @@ def test_the_actor_defines_the_kind_term(world):
     assert terms[0]['notificationKind'] == {'@id': 'c2s:notificationKind'}
 
 
-# ------------------------------------------------------------------------------------------------------------- W2
-
-
 def _watched(world, kind):
+    """A post by the other person that the owner's bell of this kind would announce."""
     post = make_post(world['community'], world['other'], ap_id=f'https://test.piefed.local/post/nk{kind}')
     db.session.commit()
     return post
@@ -115,6 +115,7 @@ def test_a_watched_new_post_is_its_create(world, kind):
 
 
 def _message(world, **columns):
+    """A notification of a real direct message from the other person."""
     conversation = make_conversation(world['other'], world['me'])
     message = make_chat_message(world['other'], world['me'], f'https://test.piefed.local/chat/nk{conversation.id}')
     message.conversation_id = conversation.id
@@ -171,9 +172,6 @@ def test_a_watched_post_the_owner_may_no_longer_read_is_left_out(world):
     assert _all(world) == []
 
 
-# ------------------------------------------------------------------------------------------------------------- W3
-
-
 def test_the_unread_count_counts_every_kind_listed(world):
     _row(world, NOTIF_BAN)
     _row(world, NOTIF_REMINDER, author=None)
@@ -182,11 +180,9 @@ def test_the_unread_count_counts_every_kind_listed(world):
     assert unread_notifications_count(world['me']) == 2
 
 
-# ------------------------------------------------------------------------------------------------------------- W4
-
-
 @pytest.fixture
 def subscribed(world):
+    """A push subscription of the owner's that asks for every kind, with its Mastodon alerts off."""
     registered, _secret = tokens.register_app('PushClient', ['https://app.example/cb'], 'read push', None)
     access, _refresh = tokens.issue_token(registered, world['me'], 'read push')
     subscription = PushSubscription(token_id=tokens.token_for(access).id, user_id=world['me'].id,
@@ -198,6 +194,7 @@ def subscribed(world):
 
 
 def _payloads(*rows) -> list[dict]:
+    """What is pushed for `rows`."""
     with patch.object(delivery.webpush, 'send', return_value=201) as send:
         delivery.deliver([row.id for row in rows])
     return [json.loads(call.args[3]) for call in send.call_args_list]
@@ -205,7 +202,7 @@ def _payloads(*rows) -> list[dict]:
 
 def test_a_piefed_subscription_is_sent_every_kind_named_by_its_kind(world, subscribed):
     ban, reminder = _row(world, NOTIF_BAN), _row(world, NOTIF_REMINDER, author=None)
-    follow = _row(world, NOTIF_FOLLOW)   # its Mastodon alert is off, but `piefed` asks for every kind
+    follow = _row(world, NOTIF_FOLLOW)  # its Mastodon alert is off, but `piefed` asks for every kind
     sent = _payloads(ban, reminder, follow)
     assert [(body['notification_id'], body['notification_type'], body['piefed_kind']) for body in sent] == [
         (str(ban.id), 'ban', 'ban'), (str(reminder.id), 'reminder', 'reminder'),
@@ -214,7 +211,7 @@ def test_a_piefed_subscription_is_sent_every_kind_named_by_its_kind(world, subsc
 
 
 def test_a_kind_with_no_mastodon_form_is_pushed_naming_nobody(world, subscribed):
-    """As the collection's Object for it does: a ban does not name the moderator, a report not who reported."""
+    """As in the collection: a ban does not name the moderator, nor a report who reported."""
     sent = _payloads(_row(world, NOTIF_BAN), _row(world, NOTIF_REPORT), _row(world, NOTIF_FOLLOW))
     assert [(body['piefed_kind'], body['title'], body['icon']) for body in sent[:2]] == [('ban', '', ''), ('report', '', '')]
     assert sent[2]['title'] == world['other'].display_name(), 'a follow still names who followed'
@@ -252,7 +249,8 @@ def _subscribe(world, alerts, method='post'):
 
 @pytest.fixture
 def pusher(world, monkeypatch):
-    monkeypatch.setattr(delivery.webpush, 'is_invalid_get_request_uri', lambda uri: False)   # no DNS in a test
+    """The world with a token that may subscribe to pushes."""
+    monkeypatch.setattr(delivery.webpush, 'is_invalid_get_request_uri', lambda uri: False)  # no DNS in a test
     registered, _secret = tokens.register_app('PushClient', ['https://app.example/cb'], 'read push', None)
     world['push'], _refresh = tokens.issue_token(registered, world['me'], 'read push')
     return world

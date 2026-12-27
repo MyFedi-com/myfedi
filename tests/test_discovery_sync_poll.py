@@ -1,4 +1,4 @@
-"""Interop D24 proactive sync: the daily poll of one synced community."""
+"""The daily poll of one synced community."""
 import pytest
 
 from app import db
@@ -13,11 +13,13 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture
 def row(db_session):
+    """A sync row whose last poll failed, so a test can see the error cleared."""
     community = make_community('zqchan', host='tube.example')
     row = DiscoverySync(community_id=community.id, follow_target=community.ap_profile_id, last_error='old')
     db.session.add(row)
@@ -26,6 +28,7 @@ def row(db_session):
 
 
 def stub(monkeypatch, outcome=None, raises=None):
+    """Replace run_backfill with one that gives `outcome` or raises; returns its calls."""
     calls = []
 
     def run(community_id, stop_at_known=False):

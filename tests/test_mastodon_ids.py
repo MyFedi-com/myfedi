@@ -1,7 +1,8 @@
-"""Status ids (plan W1.2): a post and a comment are both statuses, from two tables with their own id sequences, so a
-status id is a snowflake: the second it was posted, above one bit for the table and the whole row id. Ids grow with
-time, as Tusky assumes (it orders its home timeline by id), and decode to exactly one row, whatever time a remote
-server claims for its posts."""
+"""Status ids. A post and a comment are both statuses, from two tables with their own id sequences, so a status id is a
+snowflake: the second it was posted, above one bit for the table and the whole row id. Ids grow with time, as Tusky
+assumes (it orders its home timeline by id), and decode to exactly one row, whatever time a remote server claims for its
+posts.
+"""
 from datetime import datetime, timedelta
 from itertools import count
 
@@ -85,7 +86,7 @@ def test_a_deleted_row_is_still_found_for_the_caller_to_judge(world):
 
 
 def test_a_bound_for_paging_is_the_second_an_id_names(world):
-    """max_id and since_id need not name a row we have: an app may hold one from a page since deleted."""
+    """max_id and since_id need not name a row we have: an app may hold one from a post since deleted."""
     status = ids.status_id(_post(world, datetime(2026, 11, 8, 12, 0, 0, 5000)))
     assert ids.moment(status) == datetime(2026, 11, 8, 12, 0, 0)
     assert ids.moment('abc') is None

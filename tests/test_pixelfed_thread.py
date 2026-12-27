@@ -1,6 +1,6 @@
-"""Pixelfed's older chat API, /api/v1.1/direct/thread* and the same under /api/pixelfed/v1 (spec
-2026-11-30-peertube-pixelfed-completion §4.1): a thread is the conversation with one person, every operation the
-conversations API's, in DirectMessageController's shapes."""
+"""Pixelfed's older chat API, /api/v1.1/direct/thread* and the same under /api/pixelfed/v1. A thread is the
+conversation with one person; every operation is the conversations API's, in Pixelfed's older shapes.
+"""
 import io
 from unittest.mock import patch
 
@@ -17,6 +17,9 @@ PREFIXES = ['/api/v1.1/direct', '/api/pixelfed/v1/direct']
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Three people with tokens: me and friend, who follow each other, and a stranger. The accounts are old enough and
+    verified, so they may send messages.
+    """
     registered, _secret = tokens.register_app('Pixelfed', ['https://app.example/cb'], 'read write', None)
     me, friend, stranger = (make_user(None, name, local=True) for name in ('thme', 'thfriend', 'thstranger'))
     for person in (me, friend, stranger):

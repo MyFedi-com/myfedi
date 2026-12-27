@@ -1,4 +1,4 @@
-// Tests of app/static/js/copy_text.js. Run: npm run test:js.
+// Tests of app/static/js/copy_text.js: the copy buttons beside a text box. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupCopy } from '../../app/static/js/copy_text.js';

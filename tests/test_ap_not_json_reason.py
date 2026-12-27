@@ -1,5 +1,6 @@
-"""When the origin of an object answers 200 with something that is not JSON, the reason in the incoming-activity log
-says which address was asked and what came back, so an operator can tell a bot check from a post that is gone."""
+"""The reason logged when an object's origin answers 200 with something that is not JSON. It names the address asked
+and what came back, so an operator can tell a bot check from a post that is gone.
+"""
 import pytest
 
 from app.activitypub.util import APLOG_ANNOUNCE, APLOG_FAILURE, log_incoming_ap

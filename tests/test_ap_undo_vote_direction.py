@@ -1,13 +1,10 @@
-"""From a PeerTube server an Undo of a Like takes back only a like, and an Undo of a Dislike only a dislike
-(federation contracts §6.2).
+"""From a PeerTube server an Undo of a Like takes back only a like, and an Undo of a Dislike only a dislike.
 
-PeerTube changes a rating by sending the new one first and then the Undo of the old one: a like turned dislike
-arrives as Dislike, then Undo Like. The Undo took back the vote whatever its direction, so the dislike just cast was
-lost (found replaying PeerTube's activities from the interop harness). A vote the other way is the one the person
-holds now: the late Undo leaves it and is logged as ignored.
+PeerTube changes a rating by sending the new one first and then the Undo of the old one: a like turned dislike arrives
+as Dislike, then Undo Like. The late Undo must leave the vote the person holds now, and is logged as ignored.
 
-Lemmy names every vote it undoes a Like, a dislike too (its sample `undo_dislike_page.json`, which
-tests/test_ap_contract_lemmy_received.py replays): from any other server an Undo takes back the vote held.
+Lemmy names every vote it undoes a Like, a dislike too (tests/test_ap_contract_lemmy_received.py), so from any other
+server an Undo takes back the vote held.
 """
 import pytest
 

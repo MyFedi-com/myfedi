@@ -1,4 +1,9 @@
-"""tests/test_ap_content_objects.py"""
+"""The endpoints that serve content to peers: a post, its replies and context, a comment, and a logged activity
+with its result.
+
+Covers what a peer gets (JSON, a redirect to the origin, a refusal or a Tombstone), what a browser gets, and
+the caching headers. The serialisers and HTML views the routes call are doubled by `_double_the_delegates`.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -17,14 +22,10 @@ AP_ACCEPT = 'application/activity+json'
 
 
 def ap_get(app, path, user_agent=None):
-    """GET an endpoint as a remote ActivityPub client.
+    """GET an endpoint as an unsigned ActivityPub client.
 
-    `is_activitypub_request()` (app/activitypub/util.py) is a substring test on
-    the Accept header, so a real header is sent rather than the function being
-    doubled -- the parse is part of what is under test.
-
-    `user_agent` is the agent string a peer volunteers; `requestor_domain()` (app/utils.py) reads a domain from it
-    only when it contains a '+'. These requests are unsigned; see `signed_ap_get` for a signed one.
+    `user_agent` is the agent string a peer volunteers; requestor_domain() reads a domain from it only when
+    it contains a '+'. See `signed_ap_get` for a signed request.
     """
     headers = {'Accept': AP_ACCEPT}
     if user_agent is not None:
@@ -34,22 +35,14 @@ def ap_get(app, path, user_agent=None):
 
 
 def browser_get(app, path):
-    """GET with no Accept header at all -- the non-ActivityPub branch.
-
-    Four of these endpoints answer it, in three different ways: `comment_ap`
-    delegates to `continue_discussion`, `post_ap` to `show_post`, and
-    `post_ap_context` and `post_replies_ap` both abort 400.
-    """
+    """GET with no Accept header: a post or comment answers with its HTML page, the collections with a 400."""
     with app.test_client() as client:
         return client.get(path)
 
 
 def seed_local_post(community=None, user=None, title='a post'):
-    """A LOCAL post (`ap_id=None`) in a local community, with a local author.
-
-    `ap_id=None` is what makes `Post.is_local()` true (app/models.py), which is
-    the branch `post_ap` serves rather than 301-redirecting. `make_post` takes
-    `ap_id` as a REQUIRED POSITIONAL, so it cannot be omitted.
+    """A local post in a local community, by a local author. Returns (community, user, post). `ap_id=None` makes
+    it local, so the routes serve it instead of redirecting.
     """
     site, instance = seed_actors()
     community = community or make_community(name='books', host='test.piefed.local')
@@ -60,15 +53,10 @@ def seed_local_post(community=None, user=None, title='a post'):
 
 
 def _double_the_delegates(monkeypatch):
-    """Stop the six delegates from running, and record what they were passed.
+    """Replace the functions the routes call with doubles, and return a dict of what each was passed.
 
-    Four are imported INTO `app.activitypub.routes` -- `post_to_page`,
-    `comment_model_to_json` and `post_replies_for_ap` from
-    `app.activitypub.util`, and `block_honey_pot` from `app.utils` -- so they
-    are patched on that module, following this campaign's binding-site
-    convention. `continue_discussion` and `show_post` are looked up on
-    `app.post.routes` at call time, so they are patched there.
-    `show_post` and `continue_discussion` render templates and must not run.
+    Each is patched on the module that looks it up: `activitypub_routes`, or `post_routes` for the HTML
+    views.
     """
     calls = {}
     for name, result in (('post_to_page', {'type': 'Page', 'id': 'https://test.piefed.local/post/1'}),
@@ -79,8 +67,6 @@ def _double_the_delegates(monkeypatch):
                             lambda obj, _n=name, _r=result: calls[_n].append(obj) or dict(_r) if isinstance(_r, dict) else calls[_n].append(obj) or list(_r))
     for name in ('continue_discussion', 'show_post'):
         calls[name] = []
-        # Reached through the module since the import cycle fix (post.routes),
-        # so they are doubled there.
         monkeypatch.setattr(activitypub_routes.post_routes, name,
                             lambda *a, _n=name, **kw: calls[_n].append((a, kw)) or f'HTML:{_n}')
     calls['block_honey_pot'] = []
@@ -90,12 +76,6 @@ def _double_the_delegates(monkeypatch):
 
 
 def test_a_comment_is_served_as_activitypub_json(app, db_session, monkeypatch):
-    """`comment_ap`'s ordinary path, for a local reply. A remote reply is
-    redirected to its origin instead (D191), as `post_ap` does for a post.
-
-    `Cache-Control` is 120, matching `post_ap` and differing from
-    `post_replies_ap` and `post_ap_context`, which both use 15.
-    """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     reply = make_post_reply(post, author)
@@ -110,13 +90,7 @@ def test_a_comment_is_served_as_activitypub_json(app, db_session, monkeypatch):
 
 
 def test_a_comment_response_sets_its_link_and_vary_headers(app, db_session, monkeypatch):
-    """`Link` points at the HTML alternate; `Vary` is `Accept`.
-
-    `Vary` is asserted as `'Accept, Accept-Encoding'`, NOT `'Accept'`:
-    Flask-Compress appends `Accept-Encoding` to every response, so the header
-    is never bare (harness fact 38). An author who blocks instances gets the
-    same header: `test_a_comment_is_served_to_an_instance_the_author_has_blocked`.
-    """
+    """Flask-Compress adds Accept-Encoding to the route's Vary."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     reply = make_post_reply(post, author)
@@ -130,11 +104,6 @@ def test_a_comment_response_sets_its_link_and_vary_headers(app, db_session, monk
 
 
 def test_an_unknown_comment_is_404(app, db_session, monkeypatch):
-    """`PostReply.query.get_or_404` fires before any branch, so this is a 404
-    for an ActivityPub request and a browser request alike -- unlike
-    `post_replies_ap`, whose lookup sits INSIDE its `is_activitypub_request()`
-    branch and is therefore never reached by a browser.
-    """
     _double_the_delegates(monkeypatch)
     seed_actors()
 
@@ -144,11 +113,7 @@ def test_an_unknown_comment_is_404(app, db_session, monkeypatch):
 
 
 def test_a_comment_in_a_local_only_community_is_403(app, db_session, monkeypatch):
-    """First disjunct of `if reply.community.local_only or reply.community.private`.
-
-    `private` is set to False explicitly, not left at its column default, so
-    dropping the `local_only` disjunct fails THIS test and not its twin.
-    """
+    """`private` is set to False, so only `local_only` can cause the refusal."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = True
@@ -162,9 +127,7 @@ def test_a_comment_in_a_local_only_community_is_403(app, db_session, monkeypatch
 
 
 def test_a_comment_in_a_private_community_is_403(app, db_session, monkeypatch):
-    """Second disjunct. `local_only` is set to False explicitly for the same
-    reason its twin sets `private` explicitly.
-    """
+    """`local_only` is set to False, so only `private` can cause the refusal."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = False
@@ -178,10 +141,7 @@ def test_a_comment_in_a_private_community_is_403(app, db_session, monkeypatch):
 
 
 def test_a_remote_comment_redirects_to_its_origin(app, db_session, monkeypatch):
-    """D191, fixed. Mirrors `post_ap`: a reply whose `ap_id` is on another host
-    is 301-redirected there, so the origin stays authoritative for it, where
-    before its JSON was re-served from here.
-    """
+    """The origin stays authoritative for its own comment."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     reply = make_post_reply(post, author)
@@ -196,10 +156,6 @@ def test_a_remote_comment_redirects_to_its_origin(app, db_session, monkeypatch):
 
 
 def test_a_deleted_comment_is_410_with_a_tombstone(app, db_session, monkeypatch):
-    """D191, fixed. A soft-deleted local reply answers 410 with a `Tombstone`,
-    as a deleted post does, where before it was served in full. `deleted` is
-    set explicitly; `make_post_reply` sets it False.
-    """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     reply = make_post_reply(post, author)
@@ -211,7 +167,6 @@ def test_a_deleted_comment_is_410_with_a_tombstone(app, db_session, monkeypatch)
 
     assert response.status_code == 410
     assert response.content_type == 'application/activity+json'
-    # D195, fixed (owner ruling): a miss, 404 or 410, is never cached
     assert response.headers['Cache-Control'] == 'no-store'
     assert response.json['type'] == 'Tombstone'
     assert response.json['formerType'] == 'Note'
@@ -220,9 +175,7 @@ def test_a_deleted_comment_is_410_with_a_tombstone(app, db_session, monkeypatch)
 
 
 def test_a_deleted_comment_in_a_private_community_is_403_not_410(app, db_session, monkeypatch):
-    """D191, fixed. The visibility gate runs before the deleted gate, so a
-    Tombstone never confirms that a reply existed where the caller may not see.
-    """
+    """A Tombstone must not confirm that a comment existed where the caller may not see."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.private = True
@@ -237,9 +190,9 @@ def test_a_deleted_comment_in_a_private_community_is_403_not_410(app, db_session
 
 
 def test_a_comment_is_served_to_an_instance_the_author_has_blocked(app, db_session, monkeypatch):
-    """A comment is public: an author's instance block no longer refuses its fetch with a 401, as v1.8.10 dropped
-    it (449ffac0d). Any requester could get round it -- unsigned, another User-Agent, a third party -- and the
-    `Vary: User-Agent, Signature` it needed kept every blocking author's objects out of shared caches."""
+    """A comment is public, and an unsigned request or another User-Agent would get round a refusal. Varying on
+    the requester would also keep it out of shared caches.
+    """
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     make_instance_block(author, make_instance('blocked.example'))
@@ -252,15 +205,8 @@ def test_a_comment_is_served_to_an_instance_the_author_has_blocked(app, db_sessi
 
 
 def test_a_browser_request_for_a_comment_delegates_to_the_discussion_view(app, db_session, monkeypatch):
-    """`comment_ap`'s else branch calls `continue_discussion(reply.post.id,
-    comment_id)`. It is asserted to receive the POST's id and the COMMENT's id,
-    in that order -- the two are different rows and swapping them is a real
-    regression this assertion catches.
-
-    `post_replies_ap` answers a browser with a bare 400 instead of delegating
-    to any HTML view, because a replies collection has no HTML view to
-    delegate to; that is covered by
-    `test_a_browser_request_for_post_replies_is_400`.
+    """continue_discussion takes the post's id and then the comment's; swapping them would show another
+    discussion.
     """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
@@ -273,10 +219,7 @@ def test_a_browser_request_for_a_comment_delegates_to_the_discussion_view(app, d
 
 
 def test_a_local_post_is_served_as_activitypub_json(app, db_session, monkeypatch):
-    """`post_ap`'s ordinary path: a GET with an ActivityPub Accept header for a
-    LOCAL post. `post_to_page` is doubled and the route adds `@context` to what
-    it returns, so the assertion covers both the delegation and the wrapping.
-    """
+    """The route adds `@context` to what `post_to_page` returns."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -291,10 +234,6 @@ def test_a_local_post_is_served_as_activitypub_json(app, db_session, monkeypatch
 
 
 def test_a_post_without_a_slug_links_to_its_numeric_url(app, db_session, monkeypatch):
-    """The `else` half of `if post.slug:`. `make_post` never sets `slug`, so
-    this is the factory's state -- and it is asserted rather than assumed
-    because its twin below sets one explicitly and gets a different URL.
-    """
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -306,10 +245,7 @@ def test_a_post_without_a_slug_links_to_its_numeric_url(app, db_session, monkeyp
 
 
 def test_a_post_with_a_slug_links_to_its_slug_url(app, db_session, monkeypatch):
-    """The truthy half. The route interpolates the slug DIRECTLY after the host
-    with no separator, so a slug must begin with '/' to produce a valid URL --
-    which is itself worth knowing and is asserted here rather than papered over.
-    """
+    """The route puts the slug straight after the host, so a slug must begin with '/'."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.slug = '/c/books/p/1/a-post'
@@ -323,7 +259,6 @@ def test_a_post_with_a_slug_links_to_its_slug_url(app, db_session, monkeypatch):
 
 
 def test_a_post_from_a_non_blocking_author_varies_on_accept_only(app, db_session, monkeypatch):
-    """`Vary` is `Accept` plus Flask-Compress's `Accept-Encoding`."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -334,10 +269,6 @@ def test_a_post_from_a_non_blocking_author_varies_on_accept_only(app, db_session
 
 
 def test_an_unknown_post_is_404_for_an_activitypub_request(app, db_session, monkeypatch):
-    """`Post.query.get_or_404` sits INSIDE the `is_activitypub_request()`
-    branch, so this 404 is reached only for an ActivityPub request. A browser
-    request for the same id goes to `show_post` instead, which is doubled.
-    """
     _double_the_delegates(monkeypatch)
     seed_actors()
 
@@ -347,10 +278,7 @@ def test_an_unknown_post_is_404_for_an_activitypub_request(app, db_session, monk
 
 
 def test_a_post_in_a_local_only_community_is_403(app, db_session, monkeypatch):
-    """First disjunct of three. `private` and `status` are both set explicitly
-    to their non-triggering values, so dropping `local_only` fails THIS test
-    alone.
-    """
+    """`private` and `status` are set so that only `local_only` can cause the refusal."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = True
@@ -364,7 +292,7 @@ def test_a_post_in_a_local_only_community_is_403(app, db_session, monkeypatch):
 
 
 def test_a_post_in_a_private_community_is_403(app, db_session, monkeypatch):
-    """Second disjunct."""
+    """`local_only` and `status` are set so that only `private` can cause the refusal."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = False
@@ -378,17 +306,7 @@ def test_a_post_in_a_private_community_is_403(app, db_session, monkeypatch):
 
 
 def test_an_unpublished_post_is_403(app, db_session, monkeypatch):
-    """Third disjunct: `post.status < POST_STATUS_PUBLISHED`.
-
-    `POST_STATUS_REVIEWING` is 0 and `POST_STATUS_PUBLISHED` is 1
-    (app/constants.py), and `make_post` leaves `status` at the column default,
-    which IS `POST_STATUS_PUBLISHED` -- so this test must set it, and both
-    community flags are set to False so the other two disjuncts cannot be what
-    produced the 403.
-
-    Note `post_replies_ap` and `post_ap_context` apply NO status guard, so the
-    same under-review post's replies remain enumerable. Registered, not fixed.
-    """
+    """Both community flags are set to False, so only the status can cause the refusal."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = False
@@ -402,14 +320,7 @@ def test_an_unpublished_post_is_403(app, db_session, monkeypatch):
 
 
 def test_a_deleted_post_is_410_with_a_tombstone(app, db_session, monkeypatch):
-    """D199, fixed. A soft-deleted local post answers 410 Gone with an
-    ActivityPub `Tombstone` (ActivityPub 6.11) instead of its full `Page`, so a
-    peer that refetches learns the post is gone and can drop its copy.
-
-    `deleted` is set explicitly; `make_post` sets `deleted=False`, so resting
-    on the default would assert nothing. `ap_id` is set because a local post
-    in production always has one, and the Tombstone's `id` is that value.
-    """
+    """ActivityPub 6.11: a peer that fetches again learns the post is gone and can drop its copy."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = f'https://test.piefed.local/post/{post.id}'
@@ -423,14 +334,13 @@ def test_a_deleted_post_is_410_with_a_tombstone(app, db_session, monkeypatch):
     assert response.json['type'] == 'Tombstone'
     assert response.json['formerType'] == 'Page'
     assert response.json['id'] == post.ap_id
-    # post_to_page is consulted only for the type (S3.3); its Page is not served.
+    # post_to_page is called only for the type; its Page is not served.
     assert calls['post_to_page'] == [post]
     assert 'content' not in response.json
 
 
 def test_a_deleted_post_in_a_private_community_is_403_not_410(app, db_session, monkeypatch):
-    """The visibility gate runs before the deleted gate, so a Tombstone never
-    confirms that a post existed in a community the caller may not see."""
+    """A Tombstone must not confirm that a post existed where the caller may not see."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.private = True
@@ -444,7 +354,7 @@ def test_a_deleted_post_in_a_private_community_is_403_not_410(app, db_session, m
 
 @pytest.mark.parametrize('path', ['/post/{post}', '/post/{post}/replies', '/post/{post}/context'])
 def test_a_post_is_served_to_an_instance_the_author_has_blocked(app, db_session, monkeypatch, path):
-    """As a comment is (above): the post, its replies and its context, varying on Accept alone."""
+    """As a comment is."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     make_instance_block(author, make_instance('blocked.example'))
@@ -456,11 +366,8 @@ def test_a_post_is_served_to_an_instance_the_author_has_blocked(app, db_session,
 
 
 def signed_ap_get(app, path, signer, user_agent, key_id=None):
-    """GET `path` with an HTTP signature made by `signer`'s real private key, as
-    a peer with authorized fetch would. `signed_request(..., send_via_async=True)`
-    returns the headers it would have sent rather than sending them, so the
-    signature is produced by the same code that signs this instance's own GETs.
-    Its outbound-URI guard refuses '.local' hosts, so it is doubled here.
+    """GET `path` signed with `signer`'s private key, as a peer with authorized fetch would. The signature comes
+    from the code that signs this instance's own GETs, whose guard against '.local' hosts is doubled.
     """
     with patch('app.activitypub.signature.is_invalid_get_request_uri', return_value=False):
         uri, headers, body = HttpSignature.signed_request(
@@ -472,14 +379,6 @@ def signed_ap_get(app, path, signer, user_agent, key_id=None):
 
 
 def test_a_remote_post_redirects_to_its_origin(app, db_session, monkeypatch):
-    """`post_ap`'s `else` on `if post.is_local():` -- a 301 to the post's own
-    `ap_id`. `Post.is_local()` is `ap_id is None or
-    ap_id.startswith(SERVER_URL)` (app/models.py), so a remote `ap_id` on a
-    DIFFERENT host is what makes it false.
-
-    `comment_ap` does the same for a remote reply since D191; see
-    `test_a_remote_comment_redirects_to_its_origin`.
-    """
     _double_the_delegates(monkeypatch)
     site, instance = seed_actors()
     community = make_community(name='books', host='test.piefed.local')
@@ -494,16 +393,7 @@ def test_a_remote_post_redirects_to_its_origin(app, db_session, monkeypatch):
 
 
 def test_a_browser_request_for_a_post_delegates_to_show_post(app, db_session, monkeypatch):
-    """`post_ap`'s outer else: `block_honey_pot()` then `show_post(...)`.
-
-    Both are asserted. `block_honey_pot` running is not incidental -- it is a
-    side effect on the non-ActivityPub path that the ActivityPub path does not
-    have, and no other endpoint in this slice calls it.
-
-    `sort` comes from `current_user.default_comment_sort or 'hot'` for a logged
-    -in user and 'hot' for an anonymous one; the test client is anonymous, so
-    'hot' is the value asserted.
-    """
+    """Only the browser path runs `block_honey_pot`. The client is anonymous, so the sort is 'hot'."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -519,13 +409,7 @@ def test_a_browser_request_for_a_post_delegates_to_show_post(app, db_session, mo
 
 
 def test_a_post_request_to_a_post_url_never_takes_the_activitypub_path(app, db_session, monkeypatch):
-    """`post_ap`'s route accepts POST -- `methods=['GET', 'HEAD', 'POST']` --
-    but its ActivityPub branch requires GET or HEAD, so a POST with an
-    ActivityPub Accept header falls to `show_post` regardless of the header.
-
-    `post_ap` is the ONLY one of the four content-object endpoints whose route
-    accepts POST; the other three are GET-only (`comment_ap` also allows HEAD).
-    """
+    """The route accepts POST, but only GET and HEAD are served as ActivityPub."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -538,14 +422,7 @@ def test_a_post_request_to_a_post_url_never_takes_the_activitypub_path(app, db_s
 
 
 def test_a_head_request_for_a_post_returns_an_empty_activitypub_body(app, db_session, monkeypatch):
-    """`post_ap`'s `else: post_data = []` for HEAD -- an empty LIST, jsonified,
-    not an empty body. `post_to_page` is NOT called, which is the observable
-    difference and is asserted rather than inferred from the body.
-
-    This branch is REACHABLE here because `post_ap`'s route lists HEAD.
-    `post_replies_ap` and `post_ap_context` contain the same branch on
-    GET-only routes, where it is dead code -- registered, not fixed.
-    """
+    """`post_to_page` must not run for a HEAD."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -558,17 +435,7 @@ def test_a_head_request_for_a_post_returns_an_empty_activitypub_body(app, db_ses
 
 
 def test_a_browser_request_for_post_replies_is_400(app, db_session, monkeypatch):
-    """`post_replies_ap`'s `else: abort(400)`, added because the function
-    previously had no `else` at all: a browser request fell off the end, the
-    view returned None, and Flask raised
-    `TypeError: The view function ... did not return a valid response`.
-
-    400 rather than 404 matches `post_ap_context`, the sibling below it in the
-    same file, which had the correct shape all along. `comment_ap` and `post_ap`
-    answer a browser with HTML instead, which is a richer answer this fix
-    deliberately did not adopt -- there is no HTML view for a replies
-    collection.
-    """
+    """A replies collection has no HTML view to send a browser to."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -578,13 +445,6 @@ def test_a_browser_request_for_post_replies_is_400(app, db_session, monkeypatch)
 
 
 def test_post_replies_are_served_as_an_ordered_collection(app, db_session, monkeypatch):
-    """`post_replies_ap`'s only working path. `totalItems` is `len(replies)`
-    from the doubled `post_replies_for_ap`.
-
-    D195, fixed (owner ruling): `Cache-Control` was 15 against `post_ap`'s and
-    `comment_ap`'s 120 for the same content; it is now the content max-age, 120,
-    from the AP Cache-Control policy table in app/activitypub/routes.py.
-    """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -601,10 +461,6 @@ def test_post_replies_are_served_as_an_ordered_collection(app, db_session, monke
 
 
 def test_post_replies_are_403_for_a_local_only_community(app, db_session, monkeypatch):
-    """D189, fixed. `post_replies_ap` applies the same gates as `post_ap`, so
-    a `local_only` community's replies are not enumerated to peers.
-    `local_only` is set explicitly; it defaults to False.
-    """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.local_only = True
@@ -618,7 +474,6 @@ def test_post_replies_are_403_for_a_local_only_community(app, db_session, monkey
 
 
 def test_post_replies_are_403_for_a_private_community(app, db_session, monkeypatch):
-    """D189, fixed: the `private` arm of the shared gate."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.private = True
@@ -631,9 +486,6 @@ def test_post_replies_are_403_for_a_private_community(app, db_session, monkeypat
 
 
 def test_post_replies_are_403_for_an_unpublished_post(app, db_session, monkeypatch):
-    """D189, fixed. Status is set explicitly -- the column default is
-    POST_STATUS_PUBLISHED, so leaving it implicit would assert nothing.
-    """
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.status = POST_STATUS_REVIEWING
@@ -647,11 +499,7 @@ def test_post_replies_are_403_for_an_unpublished_post(app, db_session, monkeypat
 
 @pytest.mark.parametrize('suffix', ['replies', 'context'])
 def test_a_head_request_for_post_replies_or_context_is_answered_by_flask(app, db_session, monkeypatch, suffix):
-    """D192, fixed (owner ruling): both routes are GET-only, so the
-    `request.method == 'HEAD'` arms in them could never run and were deleted.
-    Flask answers a HEAD itself, by running the GET view and dropping the
-    body.
-    """
+    """Both routes are GET-only. Flask answers a HEAD by running the view and dropping the body."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -664,9 +512,7 @@ def test_a_head_request_for_post_replies_or_context_is_answered_by_flask(app, db
 
 
 def test_post_replies_are_410_for_a_deleted_post(app, db_session, monkeypatch):
-    """D189, fixed. Same answer as `post_ap` for the same row: 410 and a
-    Tombstone for the post.
-    """
+    """The same answer as for the post itself."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = f'https://test.piefed.local/post/{post.id}'
@@ -681,11 +527,6 @@ def test_post_replies_are_410_for_a_deleted_post(app, db_session, monkeypatch):
 
 
 def test_an_unknown_post_replies_collection_is_404(app, db_session, monkeypatch):
-    """`Post.query.get_or_404` inside the ActivityPub branch. Reached only with
-    an ActivityPub Accept header -- a browser request for the same URL is
-    turned away with a 400 before the lookup ever runs, which is what
-    `test_a_browser_request_for_post_replies_is_400` covers.
-    """
     _double_the_delegates(monkeypatch)
     seed_actors()
 
@@ -695,19 +536,8 @@ def test_an_unknown_post_replies_collection_is_404(app, db_session, monkeypatch)
 
 
 def test_a_post_context_lists_the_post_and_its_replies(app, db_session, monkeypatch):
-    """`post_ap_context` builds its own collection from a real query rather
-    than a delegate. `orderedItems` is `[post.ap_id] + [reply.ap_id ...]`, so
-    the post's own URI comes FIRST and `totalItems` counts it.
-
-    Both `ap_id`s are set explicitly. `make_post(..., None)` and
-    `make_post_reply` both leave `ap_id` None for a local object, and asserting
-    a list of Nones would be vacuous (harness fact 50) -- it would pass equally
-    against a route that rendered `public_url()` or nothing at all.
-
-    `Vary` is asserted here because this was the file's one success path
-    without such an assertion; as everywhere else, the observable value is
-    `'Accept, Accept-Encoding'` and never bare `'Accept'` -- Flask-Compress
-    appends `Accept-Encoding` unconditionally (harness fact 38).
+    """The post's own URI comes first. Both `ap_id`s are set because the factories leave them None, and a list
+    of Nones would prove nothing.
     """
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
@@ -720,7 +550,6 @@ def test_a_post_context_lists_the_post_and_its_replies(app, db_session, monkeypa
 
     assert response.status_code == 200
     assert response.content_type == 'application/activity+json'
-    # D195, fixed (owner ruling): 15 before; the content max-age now
     assert response.headers['Cache-Control'] == 'public, max-age=120'
     assert response.headers['Vary'] == 'Accept, Accept-Encoding'
     assert response.json['type'] == 'OrderedCollection'
@@ -731,12 +560,7 @@ def test_a_post_context_lists_the_post_and_its_replies(app, db_session, monkeypa
 
 
 def test_a_post_context_attributes_itself_to_the_community(app, db_session, monkeypatch):
-    """`attributedTo` and `audience` are BOTH `post.community.profile_id()`,
-    and `id` is `post.public_url() + '/context'`. Asserted together because
-    all three come from the post's relationships rather than from the request,
-    and a regression swapping community for author would be invisible in the
-    happy-path test above.
-    """
+    """The context belongs to the community, not to the post's author."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = 'https://test.piefed.local/post/1'
@@ -752,11 +576,7 @@ def test_a_post_context_attributes_itself_to_the_community(app, db_session, monk
 
 
 def test_a_deleted_post_context_is_410_with_a_tombstone(app, db_session, monkeypatch):
-    """D190, fixed. `post_ap_context` answers through `post_ap_refusal`, so a
-    deleted post gets the same 410 and Tombstone as `post_ap` and
-    `post_replies_ap` rather than the 404 it alone used to give.
-    `deleted` is set explicitly; `make_post` sets `deleted=False`.
-    """
+    """The same answer as for the post itself."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = f'https://test.piefed.local/post/{post.id}'
@@ -770,10 +590,7 @@ def test_a_deleted_post_context_is_410_with_a_tombstone(app, db_session, monkeyp
 
 
 def test_a_post_context_is_403_for_a_local_only_community(app, db_session, monkeypatch):
-    """D190, fixed. Before, `deleted` was the context's only guard, so a
-    `local_only` community's post title and reply URIs were served to peers.
-    `local_only` is set explicitly; it defaults to False.
-    """
+    """The refusal must not carry the post's title."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post(title='secret title')
     community.local_only = True
@@ -786,7 +603,6 @@ def test_a_post_context_is_403_for_a_local_only_community(app, db_session, monke
 
 
 def test_a_post_context_is_403_for_a_private_community(app, db_session, monkeypatch):
-    """D190, fixed: the `private` arm of the shared gate."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     community.private = True
@@ -798,9 +614,6 @@ def test_a_post_context_is_403_for_a_private_community(app, db_session, monkeypa
 
 
 def test_a_post_context_is_403_for_an_unpublished_post(app, db_session, monkeypatch):
-    """D190, fixed. Status is set explicitly -- the column default is
-    POST_STATUS_PUBLISHED, so leaving it implicit would assert nothing.
-    """
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.status = POST_STATUS_REVIEWING
@@ -812,11 +625,6 @@ def test_a_post_context_is_403_for_an_unpublished_post(app, db_session, monkeypa
 
 
 def test_a_post_context_omits_deleted_replies(app, db_session, monkeypatch):
-    """The query's `deleted=False` filter. Two replies are seeded and one is
-    deleted, so `totalItems` of 2 (the post plus one surviving reply) rather
-    than 3 is what proves the filter ran -- a single-reply fixture could not
-    tell a working filter from a missing one.
-    """
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = 'https://test.piefed.local/post/1'
@@ -835,15 +643,7 @@ def test_a_post_context_omits_deleted_replies(app, db_session, monkeypatch):
 
 
 def test_a_post_context_omits_another_posts_replies(app, db_session, monkeypatch):
-    """The query's `post_id=post_id` filter, which NO other test in this file
-    can kill: every other fixture seeds replies under a single post, so
-    filtering on `deleted=False` alone returns the identical set and dropping
-    `post_id` changes nothing observable.
-
-    Two posts, one reply each. `totalItems` of 2 -- this post plus its own one
-    reply -- is what proves the filter ran; without it the collection would
-    carry 3 entries and name a reply belonging to a post nobody asked about.
-    """
+    """Every other test here seeds one post, so only this one exercises the `post_id` filter."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     post.ap_id = 'https://test.piefed.local/post/1'
@@ -866,15 +666,7 @@ def test_a_post_context_omits_another_posts_replies(app, db_session, monkeypatch
 
 
 def test_a_browser_request_for_a_post_context_is_400(app, db_session, monkeypatch):
-    """`post_ap_context`'s `else: abort(400)`.
-
-    400 rather than 404 is the right distinction and worth stating: the
-    resource exists and is resolvable, the request is simply not an
-    ActivityPub one. A 404 would tell a caller the post does not exist.
-
-    `post_replies_ap` now returns the same 400 from the same shape; this
-    function is the sibling its fix was copied from.
-    """
+    """A 400, not a 404: the post exists, but a context has no HTML view."""
     _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
 
@@ -884,7 +676,6 @@ def test_a_browser_request_for_a_post_context_is_400(app, db_session, monkeypatc
 
 
 def test_an_unknown_post_context_is_404(app, db_session, monkeypatch):
-    """`Post.query.get_or_404`, reached before the `deleted` check."""
     _double_the_delegates(monkeypatch)
     seed_actors()
 
@@ -896,11 +687,7 @@ def test_an_unknown_post_context_is_404(app, db_session, monkeypatch):
 @pytest.mark.parametrize('path', ['/post/{post}', '/post/{post}/replies', '/post/{post}/context',
                                   '/comment/{reply}'])
 def test_a_get_from_an_unknown_instance_creates_no_instance_row(app, db_session, monkeypatch, path):
-    """D193, fixed. The author-block check on these GETs looks the requesting
-    instance up without creating it: an unknown instance cannot have been
-    blocked. Before, `find_instance_id` committed an `Instance` row and
-    spawned a profile fetch for whatever domain the User-Agent named.
-    """
+    """The User-Agent is the requester's claim, so it must not create an Instance row or start a profile fetch."""
     _double_the_delegates(monkeypatch)
     spawned = []
     monkeypatch.setattr(activitypub_util, 'new_instance_profile', lambda instance_id: spawned.append(instance_id))
@@ -916,14 +703,7 @@ def test_a_get_from_an_unknown_instance_creates_no_instance_row(app, db_session,
 
 
 def test_a_logged_activity_is_served_as_its_stored_json(app, db_session):
-    """`activities_json` matches `ActivityPubLog.activity_id` against the FULL
-    URI it builds from SERVER_URL and the two path segments, not against a bare
-    id -- so the seeded row carries the whole URI.
-
-    `activity_json` is stored as a TEXT column holding a JSON string and the
-    route calls `json.loads` on it, so the factory is given a string and the
-    assertion reads back a dict.
-    """
+    """`activity_id` is matched as a full URI, so the row carries the whole of it."""
     seed_actors()
     make_activitypub_log('https://test.piefed.local/activities/announce/abc123',
                          activity_type='Announce',
@@ -934,13 +714,12 @@ def test_a_logged_activity_is_served_as_its_stored_json(app, db_session):
 
     assert response.status_code == 200
     assert response.content_type == 'application/activity+json'
-    # D195, fixed (owner ruling): 2400 before; the content max-age now.
     assert response.headers['Cache-Control'] == 'public, max-age=120'
     assert response.json['type'] == 'Announce'
 
 
 def test_a_logged_activity_with_no_json_is_refused(app, db_session):
-    """S0.2: a row with no document has no addressing, so nobody is entitled to it."""
+    """A row with no document has no addressing, so nobody is entitled to it."""
     seed_actors()
     make_activitypub_log('https://test.piefed.local/activities/announce/nojson',
                          activity_json=None)
@@ -953,11 +732,7 @@ def test_a_logged_activity_with_no_json_is_refused(app, db_session):
 
 
 def test_an_unlogged_activity_is_404_and_not_cached(app, db_session):
-    """D196, fixed (owner ruling 2026-09-30). The 404 used to carry the found
-    arm's `public, max-age=2400`, so a peer polling fractionally before the row
-    was written had the miss held for forty minutes. A miss is now `no-store`;
-    only a logged activity, which is immutable, is cached.
-    """
+    """A peer may ask just before the row is written, so a miss must not be cached."""
     seed_actors()
 
     with app.test_client() as client:
@@ -968,14 +743,7 @@ def test_an_unlogged_activity_is_404_and_not_cached(app, db_session):
 
 
 def test_a_successful_activity_result_is_ok(app, db_session):
-    """`activity_result` matches `f'https://{id}'` where `id` is a <path:id>
-    parameter, so the multi-segment path in the URL becomes the host and path
-    of the stored `activity_id`.
-
-    `result='success'` is passed explicitly even though it is the factory's
-    default, because the assertion is ABOUT that value -- its twin below sets
-    'failure' and gets a different document.
-    """
+    """The path after /activity_result/ is the stored `activity_id` without its scheme."""
     seed_actors()
     make_activitypub_log('https://peer.example/activities/announce/abc',
                          result='success')
@@ -988,15 +756,9 @@ def test_a_successful_activity_result_is_ok(app, db_session):
 
 
 def test_a_failed_activity_result_reports_the_result_but_not_the_exception(app, db_session):
-    """D187, fixed. On a non-'success' result the endpoint returns only
-    `{'error': activity.result}`.
-
-    `ActivityPubLog.exception_message` is populated from caught exceptions, and
-    this route has no authentication -- the activity id is one the REMOTE
-    instance chose, so the peer that triggered a failure could read back this
-    instance's internal error text. The message seeded here is shaped like a
-    real internal error, file path and constraint name included, so a
-    regression that serves it again fails on both substrings.
+    """This route has no authentication and the activity id is the peer's choice, so the exception text would
+    hand internal details to whoever caused the failure. The seeded message looks like a real one, path and
+    constraint name included.
     """
     seed_actors()
     make_activitypub_log('https://peer.example/activities/announce/boom',
@@ -1013,10 +775,6 @@ def test_a_failed_activity_result_reports_the_result_but_not_the_exception(app, 
 
 
 def test_an_unknown_activity_result_is_404(app, db_session):
-    """`else: abort(404)`. 404 rather than the 400 that `post_ap_context` and
-    `post_replies_ap` return for their own else branches: here the else means
-    no such activity was found, not that the request was the wrong shape.
-    """
     seed_actors()
 
     with app.test_client() as client:

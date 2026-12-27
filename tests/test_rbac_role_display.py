@@ -1,9 +1,6 @@
-"""RBAC build step 6: a profile names the roles its owner holds publicly, not Staff by name.
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md, Public display of roles: the profile badge and the user
-preview show Admin plus every role with `listed_publicly`, by the role's own name. The seeded Staff role is listed,
-so nothing visible changes until an admin edits it. /about and the API's site admins name the holders of the roles
-marked `listed_on_about` instead (amended 2026-12-19; tests/test_about_moderators.py).
+"""Which roles are shown to the public. A profile and the user preview name Admin and every role with `listed_publicly`,
+by the role's own name. /about and the API's site admins name the holders of the roles with `listed_on_about`. No role
+is special by its name, Staff included.
 """
 from datetime import timedelta
 
@@ -18,6 +15,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def people(app, db_session):
+    """A client, the founder, and an account to grant roles to."""
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
@@ -66,7 +64,6 @@ def test_a_role_listed_publicly_is_shown_by_its_own_name_and_one_unlisted_is_not
 
 
 def test_staff_renamed_and_unlisted_shows_nothing(people):
-    """Staff is an ordinary role: what an admin makes of it is what the profile shows."""
     client, founder, holder = people
     staff = staff_role()
     staff.name, staff.listed_publicly = 'Backroom', False
@@ -93,11 +90,8 @@ def test_listed_role_names_are_in_name_order(people):
     assert holder.listed_role_names() == ['Archivists', 'Zebra keepers']
 
 
-# --------------------------------------------------------------------------
-# /about and the API's site admins name the holders of the roles listed on /about, not Staff by name
-# --------------------------------------------------------------------------
-
 def about_names(client):
+    """The line of /about that names the moderators."""
     page = client.get('/about').get_data(as_text=True)
     line = next((line for line in page.splitlines() if 'It is moderated by' in line), '')
     return line
@@ -139,7 +133,7 @@ def test_listed_role_holders_are_each_listed_once_and_skip_the_banned(people):
 
 
 def test_the_settings_that_named_staff_name_what_they_mean(app, people):
-    """Spec, Settings that named Staff: the stored values stay 'staff'; their labels name the permission."""
+    """The stored value is still 'staff', but the label names the permission."""
     from app.admin.forms import SiteDomainForm, SiteMiscForm
     with app.test_request_context():
         referral = {choice.value: choice.label for choice in SiteMiscForm().referral_generators.choices}

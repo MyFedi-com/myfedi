@@ -1,7 +1,8 @@
-"""A profile refresh of a peer that serves actors only to a signed fetch (Mastodon 5's default, `authorized_fetch`
-unset: app/helpers/authorized_fetch_helper.rb:4-21; any server in authorized-fetch mode) asks again signed by our
-instance actor when the plain fetch is answered 401, as the first fetch of an actor already does
-(app/activitypub/actor.py). Before, a 401 answer was not an error to the refresh, so nothing was ever refreshed."""
+"""A profile refresh of a peer that serves actors only to a signed fetch, such as Mastodon in authorized-fetch mode.
+
+When the plain fetch is answered 401 the refresh asks again, signed by our instance actor, as the first fetch of an
+actor does.
+"""
 import httpx
 import pytest
 
@@ -67,8 +68,8 @@ def test_a_feed_on_a_server_that_requires_signed_fetches_is_refreshed(app, db_se
 
 @pytest.mark.parametrize('status', [403, 404, 410])
 def test_only_a_401_is_asked_again_signed(app, db_session, http_mock, status):
-    """Another refusal is the answer: signing would not change a 404, and a 403 refuses us, not an anonymous
-    reader."""
+    """Another refusal is the answer: signing would not change a 404, and a 403 refuses us, not an anonymous reader.
+    """
     seed_signing_site()
     user = _remote_user()
     user.title = 'Before'

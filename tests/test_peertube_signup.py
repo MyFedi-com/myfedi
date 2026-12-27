@@ -1,6 +1,6 @@
-"""Signing up, the emailed check and a password reset from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion
-§3.1, O1): the web form's rules, no token at sign-up, the config saying what the registration mode says, and answers
-that tell nobody which addresses have accounts."""
+"""Signing up, the emailed check and a password reset from PeerTube's app: the web form's rules, no token at sign-up,
+the config saying what the registration mode says, and answers that tell nobody which addresses have accounts.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -28,6 +28,7 @@ def _post(world, path, **kwargs):
 
 
 def _sign_up(world, name, path='/api/v1/users/register', **extra):
+    """Register from the app, without the key generation, mail and other side effects of a new account."""
     fields = {'username': name, 'email': f'{name}@example.com', 'password': PASSWORD, **extra}
     with patch('app.auth.util.finalize_user_setup'), patch('app.auth.util.sync_user_with_ldap'), \
             patch('app.auth.util.handle_abandoned_open_instance'), patch('app.auth.util.send_email_verification'):
@@ -103,7 +104,7 @@ def test_an_application_is_refused_where_none_is_needed(world):
 def test_sign_up_follows_the_web_forms_rules(world):
     short = _sign_up(world, 'ptshort', password='x')
     assert short.status_code == 400 and short.get_json()['code'] == 'invalid_request'
-    assert _sign_up(world, 7).status_code == 400   # not text: no name at all
+    assert _sign_up(world, 7).status_code == 400   # not text, so no name at all
     world['site'].registration_mode = 'Closed'
     db.session.commit()
     closed = _sign_up(world, 'ptclosed')
@@ -156,7 +157,7 @@ def test_the_emailed_check_verifies_the_account_it_names(world):
         assert db.session.get(User, person.id).verified is False
         assert _post(world, path, json={'verificationString': 'secrettoken1234'}).status_code == 204
         assert db.session.get(User, person.id).verified is True
-        # the check is used up: confirm_email made a new token
+        # confirm_email made a new token, so the check cannot be used twice
         assert _post(world, path, json={'verificationString': 'secrettoken1234'}).status_code == 403
 
 

@@ -1,33 +1,10 @@
-"""app/feed/routes.py's feed_copy, feed_add_remote and lookup.
+"""app/feed/routes.py: copying a feed, adding a remote feed by its address, and the feed lookup.
 
-MEASUREMENT BASIS. Before this file existed the three carried 109 missing
-statements and 61 missing arcs on the full-suite --cov=app run at 49c65baa.
+feed_copy builds its Feed itself instead of through make_feed, so rules that feed_new and make_feed enforce are tested
+here again: who may make an instance feed, the site's NSFW switches, and a name that is taken.
 
-WHAT THIS FILE IS ABOUT, BEYOND COVERAGE. feed_copy is the FOURTH
-implementation of "create a feed" in this codebase -- make_feed, edit_feed,
-feed_new's route work, and this one -- and it is the one no round has repaired.
-Three of the four defects this file pins are defects the campaign already
-closed elsewhere: is_instance_feed taken from the caller (D675, repaired in
-make_feed), NSFW/NSFL taken past the site's switches (D702, repaired in
-feed_new), and the NSFL pre-fill reading the NSFW column (D701, repaired in
-feed_edit -- here it is verbatim).
-
-HARNESS FACTS (fact 292-294 apply, plus one of this round's own):
-
-- The copy POST must be MULTIPART. :268 and :273 read request.files['icon_file']
-  and ['banner_file'] directly, so a urlencoded POST is a bare 400 before any
-  form logic runs. Both parts are sent as empty files.
-- render_template must be patched for every GET and for any POST that falls
-  through to a re-render.
-- search_for_feed is patched on app.feed.routes, where it is imported.
-
-THE ROUND'S ONE RESIDUAL. feed_copy's '/f/' prefix strip -- the statement at
-:239 and its arc [238, 239] -- is DEAD CODE, for the same reason D705 recorded
-about feed_new's identical lines: this route uses the same AddCopyFeedForm,
-whose validate() calls apply_feed_url_rules (app/utils.py:4750-4762), and that
-rejects any url containing a slash on both the public and the private arm
-before validate_on_submit returns. Fact 75 CAUSE 5, unreachable data, and the
-second copy of it in this file -- which is itself the round's theme.
+The copy form is posted as multipart, as a browser sends it, with two file parts that may be empty. render_template is
+patched where a page or a form would be shown.
 """
 import io
 import pytest
@@ -46,12 +23,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def login(client, user):
+    """Sign `client` in as `user`."""
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)
         sess['_fresh'] = True
 
 
 def csrf(app, client):
+    """A CSRF token that `client`'s session accepts."""
     with app.test_request_context():
         token = generate_csrf()
         raw = session['csrf_token']
@@ -61,6 +40,7 @@ def csrf(app, client):
 
 
 def _seed():
+    """The local instance with its first user, and an ordinary member to own the feeds."""
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
     assert burn.id == 1
@@ -69,6 +49,7 @@ def _seed():
 
 
 def _make_admin(user):
+    """Give `user` the built-in Admin role."""
     role = Role(name='Admin', built_in=True)
     db.session.add(role)
     db.session.commit()
@@ -77,6 +58,7 @@ def _make_admin(user):
 
 
 def _feed(user, name='sourcefeed', **kwargs):
+    """A local feed of the user's."""
     kwargs.setdefault('public', True)
     feed = Feed(user_id=user.id, title=name, name=name, machine_name=name,
                 ap_profile_id=f'https://test.piefed.local/f/{name}',
@@ -88,11 +70,7 @@ def _feed(user, name='sourcefeed', **kwargs):
 
 
 def _copy_payload(app, client, **overrides):
-    """The copy form's fields, as a MULTIPART body.
-
-    The two file parts are not decoration: without them the route 400s at
-    request.files['icon_file'] before the form is looked at.
-    """
+    """The copy form's fields as a multipart body. `overrides` replace them, and None leaves one out."""
     data = {'csrf_token': csrf(app, client), 'title': 'Copied', 'url': 'copiedfeed',
             'description': '', 'communities': 'somecommunity@remote.example',
             'public': 'y'}
@@ -104,6 +82,7 @@ def _copy_payload(app, client, **overrides):
 
 
 def _capture_form():
+    """A stand-in for render_template, and the dict it fills with the template's name and context."""
     captured = {}
 
     def fake_render(template, **kwargs):
@@ -114,24 +93,10 @@ def _capture_form():
     return captured, fake_render
 
 
-# --------------------------------------------------------------------------
-# Task 1: the four repairs, three of which repeat entries closed elsewhere.
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('is_admin', [False, True])
 def test_copying_a_feed_lets_only_an_admin_mint_an_instance_feed(app, db_session, is_admin):
-    """Was a PIN; INVERTED once the copy route gained the admin check.
-
-    ORIGINAL PINNED CLAIM, now false: ":254 takes is_instance_feed straight from
-    the form, with only the widget disabled at :234-235."
-
-    THIS WAS D675 AGAIN. Sub-project 50 repaired it in make_feed; feed_copy
-    builds its Feed(...) inline and never reaches that code, so the defect
-    survived the repair by nine commits and two rounds.
-
-    The admin row is the control: without it, a fix that cleared the flag for
-    everybody would pass.
+    """The browser's box is only disabled, so the server has to clear the flag. The admin is the control: a fix that
+    cleared it for everybody would fail.
     """
     instance, owner = _seed()
     source = _feed(owner)
@@ -156,16 +121,7 @@ def test_copying_a_feed_lets_only_an_admin_mint_an_instance_feed(app, db_session
 ])
 def test_copying_a_feed_honours_the_sites_nsfw_switches(app, db_session,
                                                         site_nsfw, site_nsfl):
-    """Was a PIN; INVERTED once the copy route gained the site check.
-
-    ORIGINAL PINNED CLAIM, now false: ":251 takes both flags from the form with
-    no check." THIS WAS D702 AGAIN -- repaired in feed_new one round earlier,
-    and this route does not even disable the widgets on the way in; it disables
-    them only on the GET re-render.
-
-    Three rows for the reason sub-project 52 gave: a repair that cleared both
-    flags whenever either switch was off passes a two-row test.
-    """
+    """The two switches are independent: with one off, only that flag is cleared."""
     instance, owner = _seed()
     source = _feed(owner)
     site = db.session.get(Site, 1)
@@ -188,16 +144,8 @@ def test_copying_a_feed_honours_the_sites_nsfw_switches(app, db_session,
 @pytest.mark.parametrize('site_nsfl, expected_nsfl', [(True, True), (False, False)])
 def test_the_copy_form_prefills_nsfl_from_the_nsfl_column(app, db_session, site_nsfl,
                                                           expected_nsfl):
-    """Was a PIN; INVERTED once the pre-fill read the right column.
-
-    ORIGINAL PINNED CLAIM, now false: ":325 assigns copy_feed_form.nsfw.data =
-    feed_to_copy.nsfw inside the NSFL branch." THIS WAS D701 AGAIN, VERBATIM --
-    the same two-word slip, in a function neither round opened.
-
-    Both site arms are rows, for the reason sub-project 52's version of this
-    test had to learn the hard way: with the switch off the route takes the
-    render_kw arm, the field keeps BooleanField's unbound default False, and a
-    test run only in that state proves nothing.
+    """The feed's two flags differ, so a mixed-up column shows. With the switch off the field keeps its default, so only
+    the case with it on proves where the value came from.
     """
     instance, owner = _seed()
     source = _feed(owner, nsfw=False, nsfl=True)
@@ -219,20 +167,7 @@ def test_the_copy_form_prefills_nsfl_from_the_nsfl_column(app, db_session, site_
 
 
 def test_a_copied_feed_carries_the_same_five_urls_as_a_new_one(app, db_session):
-    """Was a PIN; INVERTED once the copy route built the outbox url.
-
-    ORIGINAL PINNED CLAIM, now false: ":255-262 builds ap_profile_id,
-    ap_public_url, ap_followers_url and ap_following_url -- and stops", so a
-    copied feed published an outbox document whose id was null
-    (app/activitypub/routes.py:2770 serves that value).
-
-    All five are asserted as exact strings rather than as non-None: the whole
-    defect was one url missing from a block that built four correctly.
-
-    D722, fixed: ap_profile_id alone was lowercased. All five now come from one
-    base, as make_feed builds them. The split was latent -- the route lowercases
-    the url first -- so this row held before the fix too and pins the shape.
-    """
+    """Exact strings, because the url is built part by part and one missing part is easy to overlook."""
     instance, owner = _seed()
     source = _feed(owner)
     server = app.config['SERVER_NAME']
@@ -251,14 +186,7 @@ def test_a_copied_feed_carries_the_same_five_urls_as_a_new_one(app, db_session):
     assert made.ap_domain == server
 
 
-# --------------------------------------------------------------------------
-# Task 2: the rest of feed_copy.
-# --------------------------------------------------------------------------
-
-
 def test_a_banned_user_cannot_copy_a_feed(app, db_session):
-    """:227-228, and it runs before the feed is loaded, so a banned user copying
-    a feed that does not exist gets the ban message rather than a 404."""
     instance, owner = _seed()
     source = _feed(owner)
     owner.banned = True
@@ -274,7 +202,6 @@ def test_a_banned_user_cannot_copy_a_feed(app, db_session):
 
 
 def test_copying_a_feed_that_is_not_there_is_a_404(app, db_session):
-    """:230's get_or_404."""
     instance, owner = _seed()
     with app.test_client() as client:
         login(client, owner)
@@ -285,9 +212,7 @@ def test_copying_a_feed_that_is_not_there_is_a_404(app, db_session):
 @pytest.mark.parametrize('is_admin, expect_disabled', [(False, True), (True, False)])
 def test_the_copy_form_disables_the_instance_feed_box_for_non_admins(
         app, db_session, is_admin, expect_disabled):
-    """:234-235's widget arm, which D675 established constrains nothing on the
-    server -- the check this round added at :237 is what does. Covered so the
-    two are visibly separate things."""
+    """This only helps the user: the check on the POST is what decides."""
     instance, owner = _seed()
     source = _feed(owner)
     if is_admin:
@@ -310,26 +235,8 @@ def test_the_copy_form_disables_the_instance_feed_box_for_non_admins(
 ])
 def test_copying_a_feed_privately_appends_the_owner_exactly_once(app, db_session, public,
                                                                  expected_name):
-    """Was a PIN; INVERTED once the route split the url before re-appending.
-
-    ORIGINAL PINNED CLAIM, now false: a privately copied feed got the owner
-    suffix TWICE --
-
-    apply_feed_url_rules (app/utils.py:4744-4745) already rewrites a private
-    feed's url to '<slug>/<owner>' during form validation. :242-244 then
-    slugifies that whole string -- turning the '/' into '_' -- and appends the
-    owner again, so 'privatecopy' becomes 'privatecopy_feedowner/feedowner'.
-
-    feed_new does not do this: its private arm slugifies
-    `form.url.data.strip().split('/')[0]` first (:57), which drops the suffix
-    the validator added before re-appending it. feed_copy skips the split.
-
-    The name is the feed's ActivityPub identity as well as its url, so the
-    owner got an actor at /f/privatecopy_feedowner/feedowner.
-
-    The public row is the control: the split must not disturb a public feed's
-    url, and the owner's name is not a substring of the slug, so the composite
-    is distinguishable from either half.
+    """Form validation has already rewritten a private feed's url to '<slug>/<owner>', and the route adds the owner
+    after slugifying. The name is also the feed's ActivityPub identity. The public feed is the control.
     """
     instance, owner = _seed()
     source = _feed(owner)
@@ -348,12 +255,7 @@ def test_copying_a_feed_privately_appends_the_owner_exactly_once(app, db_session
 
 @pytest.mark.parametrize('with_parent', [True, False, 'zero'])
 def test_copying_a_feed_sets_its_parent_only_when_one_is_given(app, db_session, with_parent):
-    """:264-267, whose else arm assigns None explicitly.
-
-    The 'zero' row makes that explicit assignment observable: 0 is falsy, so it
-    takes the else arm, and an implementation that stored the given value there
-    would write 0 rather than None.
-    """
+    """A parent of 0 is the form's "none", and must be stored as None."""
     instance, owner = _seed()
     source = _feed(owner)
     parent = _feed(owner, name='parentfeed')
@@ -378,15 +280,7 @@ def test_copying_a_feed_sets_its_parent_only_when_one_is_given(app, db_session, 
 
 @pytest.mark.parametrize('saved', [True, False])
 def test_copying_a_feed_attaches_an_uploaded_icon_only_when_it_saves(app, db_session, saved):
-    """:268-277. Two guards per file: a filename must be present, and
-    save_icon_file must return something.
-
-    The False row is the one a single-state test drops, and it is not
-    hypothetical -- save_icon_file returns None for a file it will not accept.
-    The banner arm is asserted in the same test because the two blocks are
-    copies of each other and a divergence between them is what this campaign
-    keeps finding.
-    """
+    """save_icon_file and save_banner_file return None for a file they do not accept."""
     from app.models import File
     instance, owner = _seed()
     source = _feed(owner)
@@ -416,24 +310,7 @@ def test_copying_a_feed_attaches_an_uploaded_icon_only_when_it_saves(app, db_ses
 
 
 def test_copying_a_feed_with_empty_file_parts_saves_nothing(app, db_session):
-    """:290 and :295's empty-filename case -- the ORDINARY one, since a browser
-    posts both parts whether or not the user picked anything.
-
-    AND THE FILENAME OPERAND IS PROVABLY REDUNDANT, which the mutation pass
-    found and this docstring records rather than pretending a test could kill
-    it: `werkzeug.datastructures.FileStorage.__bool__` returns
-    `bool(self.filename)`, verified in the container --
-
-        def __bool__(self) -> bool:
-            return bool(self.filename)
-
-        FileStorage(filename='')      -> False
-        FileStorage(filename='x.png') -> True
-
-    -- so `icon_file and icon_file.filename != ''` has a second operand that
-    can never change the answer. Dropping it is an equivalent mutant, fact 75
-    cause 6, at both file blocks.
-    """
+    """A browser sends both parts whether or not the user picked a file."""
     instance, owner = _seed()
     source = _feed(owner)
 
@@ -451,10 +328,7 @@ def test_copying_a_feed_with_empty_file_parts_saves_nothing(app, db_session):
 
 
 def test_copying_a_feed_brings_its_communities_and_counts_them(app, db_session):
-    """:283-287 and :301. The bystander feed's item must NOT come across, which
-    is what keeps the query's feed_to_copy.id load-bearing, and
-    num_communities is asserted against the number copied rather than against
-    a constant."""
+    """Another feed holds a community too, which must not come across."""
     instance, owner = _seed()
     source = _feed(owner)
     bystander = _feed(owner, name='bystanderfeed')
@@ -487,25 +361,15 @@ def test_copying_a_feed_brings_its_communities_and_counts_them(app, db_session):
 ])
 def test_copying_a_feed_subscribes_to_communities_the_user_is_not_in(
         app, db_session, auto_follow, already_member, expect_subscribe):
-    """:290-299, both operands of `item.community_id not in member_of_ids and
-    current_user.feed_auto_follow` isolated.
-
-    do_subscribe is patched at app.community.routes, where :296's deferred
-    import resolves it, and the actor is asserted: :298 chooses between ap_id
-    and name, and the community here has an ap_id that differs from its name.
-
-    D719, fixed: this call was synchronous, so copying a feed ran every
-    subscribe inside the request. Like join_feed it now dispatches, and runs
-    inline only under current_app.debug (False here).
+    """do_subscribe is dispatched to a worker, not run in the request. The community's ap_id differs from its name, to
+    show which one is sent.
     """
     instance, owner = _seed()
     source = _feed(owner)
     community = make_community(name='alpha', host='remote.example')
     community.ap_id = 'alpha@remote.example'
     db.session.add(FeedItem(feed_id=source.id, community_id=community.id))
-    # ANOTHER user's membership of the same community. :312's probe filters by
-    # user_id; without this row that filter is free, and a mutant dropping it
-    # concludes the copier is already a member and skips the subscribe.
+    # Another user's membership of the same community, which must not count as the copier's.
     bystander = make_user(instance, 'someoneelse', local=True)
     db.session.add(CommunityMember(user_id=bystander.id, community_id=community.id))
     if already_member:
@@ -529,7 +393,7 @@ def test_copying_a_feed_subscribes_to_communities_the_user_is_not_in(
 
 
 def test_under_debug_copying_a_feed_joins_its_communities_at_once(app, db_session, monkeypatch):
-    """The other arm of D719's dispatch: a development instance, which runs no worker, joins inline."""
+    """A development instance runs no worker, so it joins inline."""
     instance, owner = _seed()
     source = _feed(owner)
     community = make_community(name='alpha', host='remote.example')
@@ -550,10 +414,9 @@ def test_under_debug_copying_a_feed_joins_its_communities_at_once(app, db_sessio
 
 
 def test_copying_a_feed_makes_the_copier_its_owner_and_redirects(app, db_session):
-    """:305-310. is_owner is asserted explicitly -- it is what feed_unsubscribe
-    reads to refuse the owner -- and the redirect is asserted in full, because
-    D721, fixed (owner ruling): it goes to the owner's feed list, as feed_new's
-    does; it went to the index."""
+    """is_owner is what stops an owner from unsubscribing. The redirect goes to the owner's list of feeds, as after
+    making one.
+    """
     instance, owner = _seed()
     source = _feed(owner)
 
@@ -564,8 +427,7 @@ def test_copying_a_feed_makes_the_copier_its_owner_and_redirects(app, db_session
             response = client.post(f'/feed/{source.id}/copy', data=_copy_payload(app, client))
 
     made = Feed.query.filter_by(name='copiedfeed').one()
-    # The title comes from the form's title field, not its url -- they carry
-    # different values here for exactly that reason.
+    # The title and the url differ here, to show which one the title comes from.
     assert made.title == 'Copied' != made.name
     membership = FeedMember.query.filter_by(feed_id=made.id, user_id=owner.id).one()
     assert membership.is_owner is True
@@ -576,9 +438,7 @@ def test_copying_a_feed_makes_the_copier_its_owner_and_redirects(app, db_session
 
 
 def test_the_copy_form_prefills_every_field_from_the_source_feed(app, db_session):
-    """:313-327, the GET pre-fill -- the block P3's slip lives in. Every field
-    gets a distinctive value so a mis-wired assignment cannot pass by
-    coincidence."""
+    """Every field has a value of its own, so an assignment from the wrong column shows."""
     instance, owner = _seed()
     source = _feed(owner, nsfw=True, nsfl=False, public=False)
     source.title = 'A distinctive title'
@@ -611,7 +471,6 @@ def test_the_copy_form_prefills_every_field_from_the_source_feed(app, db_session
 
 @pytest.mark.parametrize('site_nsfw', [True, False])
 def test_the_copy_form_disables_the_nsfw_box_the_site_forbids(app, db_session, site_nsfw):
-    """:318-321's widget arm, the twin of :322-325's NSFL one."""
     instance, owner = _seed()
     source = _feed(owner)
     site = db.session.get(Site, 1)
@@ -627,12 +486,8 @@ def test_the_copy_form_disables_the_nsfw_box_the_site_forbids(app, db_session, s
     assert (captured['form'].nsfw.render_kw == {'disabled': True}) is not site_nsfw
 
 
-# --------------------------------------------------------------------------
-# Task 3: feed_add_remote.
-# --------------------------------------------------------------------------
-
-
 def _remote_feed(name='remotefeed', domain='remote.example', banned=False):
+    """A feed of another server, with its instance."""
     remote_instance = make_instance(domain, software='piefed')
     feed = Feed(title=name, name=name, machine_name=name, instance_id=remote_instance.id,
                 public=True, banned=banned, ap_id=f'{name}@{domain}',
@@ -647,21 +502,13 @@ def _remote_feed(name='remotefeed', domain='remote.example', banned=False):
     ('~remotefeed@remote.example', '~remotefeed@remote.example'),
     ('remotefeed@remote.example', '~remotefeed@remote.example'),
     ('https://remote.example/f/remotefeed', '~remotefeed@remote.example'),
-    # MIXED CASE, which is what makes :103's .lower() load-bearing: without it
-    # the lookup string keeps the capitals and finds nothing.
+    # Mixed case: the lookup is made in lower case.
     ('~RemoteFeed@Remote.Example', '~remotefeed@remote.example'),
 ])
 def test_searching_for_a_remote_feed_normalises_every_address_shape(app, db_session,
                                                                     address,
                                                                     expected_lookup):
-    """:105-118's four-way fork, three of whose arms reach search_for_feed.
-
-    The assertion is what search_for_feed was HANDED, because that is the only
-    observable difference between the arms: all three end at the same lookup
-    string by different routes -- the '~' form passes it through, the bare
-    'name@host' form prefixes it, and the url form goes through
-    extract_domain_and_actor first.
-    """
+    """The shapes differ only in what search_for_feed is handed."""
     instance, owner = _seed()
     found = _remote_feed()
 
@@ -679,9 +526,7 @@ def test_searching_for_a_remote_feed_normalises_every_address_shape(app, db_sess
 
 
 def test_a_tilde_address_without_a_host_is_not_a_search(app, db_session):
-    """:105's second operand. '~name' with no '@' is not an address: the arm
-    requires BOTH, and without this row dropping the '@' test changes nothing,
-    because every other address in this file carries one."""
+    """Without an '@' it names no server."""
     instance, owner = _seed()
 
     with app.test_client() as client:
@@ -697,10 +542,7 @@ def test_a_tilde_address_without_a_host_is_not_a_search(app, db_session):
 
 
 def test_searching_for_a_person_does_nothing_yet(app, db_session):
-    """:111-113, the `...` branch: an @person@host address is recognised and
-    then deliberately ignored, so no search happens and the not-found flash
-    fires. Covered because a statement that does nothing is still a statement,
-    and because a later round adding person search will want the pin."""
+    """An @person@host address is recognised and ignored: there is no search for people here."""
     instance, owner = _seed()
 
     captured, fake_render = _capture_form()
@@ -718,8 +560,7 @@ def test_searching_for_a_person_does_nothing_yet(app, db_session):
 
 
 def test_an_unrecognised_address_gets_the_format_help(app, db_session):
-    """:119-122's else arm, and then :123's not-found flash on top of it -- two
-    flashes, which is what distinguishes this arm from the ones that search."""
+    """Two messages: the format help, and that nothing was found."""
     instance, owner = _seed()
 
     with app.test_client() as client:
@@ -739,10 +580,9 @@ def test_an_unrecognised_address_gets_the_format_help(app, db_session):
     ('the remote server exploded', "Couldn't reach that server, try again later."),
 ])
 def test_a_failed_search_flashes_one_message_saying_why(app, db_session, message, expected):
-    """:106-110's except arm. D720, fixed (owner ruling): a transport or parse
-    failure says the server could not be reached, and is logged; a blocked
-    instance gets only the blocked message. Neither adds 'Feed not found.' --
-    the failure used to be dropped and the user told the feed did not exist."""
+    """A blocked server and one that could not be reached each get their own message, and neither also says that the
+    feed was not found.
+    """
     instance, owner = _seed()
 
     with app.test_client() as client:
@@ -761,9 +601,7 @@ def test_a_failed_search_flashes_one_message_saying_why(app, db_session, message
 @pytest.mark.parametrize('enable_nsfw', [True, False])
 def test_the_not_found_message_mentions_nsfw_only_when_the_site_blocks_it(app, db_session,
                                                                           enable_nsfw):
-    """:123-128. The two messages differ, and which one fires depends on the
-    site's NSFW switch -- a feed that exists remotely but is NSFW is invisible
-    to a site with NSFW off, so the second message explains that."""
+    """An NSFW feed is not shown to a site with NSFW off, so there the message says so."""
     instance, owner = _seed()
     site = db.session.get(Site, 1)
     site.enable_nsfw = enable_nsfw
@@ -782,11 +620,7 @@ def test_the_not_found_message_mentions_nsfw_only_when_the_site_blocks_it(app, d
 
 
 def test_finding_a_feed_busts_its_membership_cache_and_reports_subscription(app, db_session):
-    """:129-130 and the render's `subscribed` argument at :134.
-
-    The member row is what makes `subscribed` True rather than the default, and
-    the bust is asserted as a CALL because CACHE_TYPE is NullCache (D602).
-    """
+    """The cache is checked by the call, because tests run with a cache that keeps nothing."""
     from app.utils import feed_membership as feed_membership_fn
     instance, owner = _seed()
     found = _remote_feed()
@@ -802,17 +636,13 @@ def test_finding_a_feed_busts_its_membership_cache_and_reports_subscription(app,
             client.post('/feed/add_remote', data={
                 'csrf_token': csrf(app, client), 'address': '~remotefeed@remote.example'})
 
-    # By membership, not by an exact list: something else in the request also
-    # busts get_setting, so a list comparison measures that instead.
+    # Not an exact list: something else in the request clears another entry.
     assert feed_membership_fn in [call.args[0] for call in bust.call_args_list]
     assert captured['subscribed'] is True
 
 
 def test_the_add_remote_page_renders_for_a_get_with_nothing_found(app, db_session):
-    """The GET arm, and the reason it does not raise: feed_membership(user,
-    None) returns False (app/utils.py:1677-1678), and `False >=
-    SUBSCRIPTION_MEMBER` is a legal comparison that answers False. Asserted
-    here rather than discovered by a later reader."""
+    """feed_membership answers False for no feed, and the page compares that with a number."""
     from app.utils import feed_membership as feed_membership_fn
     instance, owner = _seed()
     assert feed_membership_fn(owner, None) is False
@@ -830,7 +660,6 @@ def test_the_add_remote_page_renders_for_a_get_with_nothing_found(app, db_sessio
 
 
 def test_a_banned_user_cannot_search_for_remote_feeds(app, db_session):
-    """:98-99."""
     instance, owner = _seed()
     owner.banned = True
     db.session.commit()
@@ -844,14 +673,7 @@ def test_a_banned_user_cannot_search_for_remote_feeds(app, db_session):
     assert ban.call_count == 1
 
 
-# --------------------------------------------------------------------------
-# Task 4: lookup.
-# --------------------------------------------------------------------------
-
-
 def test_looking_up_a_local_feed_redirects_to_it(app, db_session):
-    """:689-690. The local shortcut, taken before any lookup: the domain in the
-    url is this server's, so there is nothing remote to search for."""
     instance, owner = _seed()
     server = app.config['SERVER_NAME']
 
@@ -863,9 +685,7 @@ def test_looking_up_a_local_feed_redirects_to_it(app, db_session):
 
 
 def test_looking_up_a_known_remote_feed_redirects_to_it(app, db_session):
-    """:692-697. The ap_id lookup, and the lower-casing that precedes it: the
-    request uses MIXED case, and without :692-693 the filter_by would miss the
-    row and fall through to a remote search."""
+    """The request is in mixed case and the row in lower case. A miss would send a search."""
     instance, owner = _seed()
     _remote_feed()
 
@@ -879,9 +699,7 @@ def test_looking_up_a_known_remote_feed_redirects_to_it(app, db_session):
 
 
 def test_looking_up_an_unknown_feed_anonymously_asks_for_a_login(app, db_session):
-    """:721-724. The anonymous arm: a flash and back('/'), with no search at
-    all -- searching is what costs an outbound request, which is why it is
-    behind a login."""
+    """A search costs a request to another server, so it is only for members."""
     _seed()
 
     with app.test_client() as client:
@@ -897,8 +715,6 @@ def test_looking_up_an_unknown_feed_anonymously_asks_for_a_login(app, db_session
 @pytest.mark.parametrize('enable_nsfw', [True, False])
 def test_looking_up_an_unknown_feed_while_logged_in_searches_for_it(app, db_session,
                                                                     enable_nsfw):
-    """:698-713. The authenticated arm, its search, and the two not-found
-    messages -- the same pair feed_add_remote carries, in a second copy."""
     instance, owner = _seed()
     site = db.session.get(Site, 1)
     site.enable_nsfw = enable_nsfw
@@ -922,13 +738,9 @@ def test_looking_up_an_unknown_feed_while_logged_in_searches_for_it(app, db_sess
 
 @pytest.mark.parametrize('banned', [True, False])
 def test_looking_up_a_feed_warns_when_it_is_banned_here(app, db_session, banned):
-    """:714-716. A found feed that this instance has banned still renders, with
-    a warning -- the row is the difference between 'here is the feed' and 'here
-    is the feed, and you cannot have it'."""
+    """The page is still shown, with a warning."""
     instance, owner = _seed()
-    # One remote feed, minted once: _remote_feed also mints its instance, and
-    # Instance.domain is unique, so a second call for the same domain is an
-    # IntegrityError rather than a second fixture.
+    # _remote_feed also makes its instance, whose domain is unique, so it can be called only once for a domain.
     fresh = _remote_feed(name='newlyfound', banned=banned)
 
     captured, fake_render = _capture_form()
@@ -944,8 +756,7 @@ def test_looking_up_a_feed_warns_when_it_is_banned_here(app, db_session, banned)
 
 
 def test_looking_up_a_blocked_instance_says_so(app, db_session):
-    """:705-707, lookup's copy of feed_add_remote's except arm. D720, fixed
-    (owner ruling): only the blocked message, not also 'Feed not found.'."""
+    """The same single message as when adding a remote feed."""
     instance, owner = _seed()
 
     with app.test_client() as client:
@@ -962,9 +773,7 @@ def test_looking_up_a_blocked_instance_says_so(app, db_session):
 
 
 def test_a_lookup_search_that_fails_for_another_reason_says_the_server_was_unreachable(app, db_session):
-    """lookup's half of D720, fixed (owner ruling), the twin of the add_remote
-    test above: the failure is logged and the user told the server could not
-    be reached, rather than that the feed does not exist."""
+    """The user is told the server could not be reached, not that the feed does not exist, and the failure is logged."""
     instance, owner = _seed()
 
     with app.test_client() as client:
@@ -983,11 +792,9 @@ def test_a_lookup_search_that_fails_for_another_reason_says_the_server_was_unrea
 
 
 def test_copying_a_feed_to_a_url_that_is_taken_is_refused_before_the_insert(app, db_session):
-    """D681's sibling, fixed. feed_copy builds its Feed itself rather than
-    through make_feed, so the form's normalised-name check was its only guard
-    and anything past it was an IntegrityError at the unique index. The route
-    now refuses a taken name before the insert, as make_feed does. The form's
-    check is bypassed here so that the route's own is what answers."""
+    """A feed's name is unique, so without a check in the route a taken one is an IntegrityError at the commit. The
+    form's own check is bypassed here to reach the route's.
+    """
     instance, owner = _seed()
     source = _feed(owner)
     _feed(owner, name='copiedfeed')
@@ -1007,6 +814,7 @@ def test_copying_a_feed_to_a_url_that_is_taken_is_refused_before_the_insert(app,
 
 
 def _a_png():
+    """A small PNG, as a file to upload."""
     from PIL import Image
 
     buffer = io.BytesIO()
@@ -1019,9 +827,9 @@ def _a_png():
 @pytest.mark.parametrize('storage', ['local', 's3'])
 def test_an_icon_stored_before_its_banner_is_refused_is_removed(app, db_session, monkeypatch, request, storage,
                                                                 uploads):
-    """save_icon_file stores the copy's icon, every size, locally or in the bucket; then save_banner_file refuses
-    the banner with its 400 and the feed is never made. The icon was left behind, referred to by nothing. It is
-    deleted again now, and the 400 stands."""
+    """save_banner_file answers a banner it refuses with a 400, after the icon was stored. No feed will ever refer to
+    that icon, so every size of it is deleted again.
+    """
     import glob
 
     import boto3

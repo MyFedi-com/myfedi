@@ -1,9 +1,8 @@
-"""`flask send-queue` (app/cli.py), run every minute by send_queue.sh: under a Redis lock it checks Redis memory,
-sends the queued deliveries that are due, then runs the rest of the minute's work (scheduled posts, sweeps, batched
-activities, reminders, admin messages, RSS).
+"""`flask send-queue` (app/cli.py), run every minute by send_queue.sh. Under a Redis lock it checks Redis memory, sends
+the queued deliveries that are due, then runs the rest of the minute's work: scheduled posts, sweeps, batched
+activities, reminders, admin messages and RSS.
 
-Audit 2026-12-12, M5: the memory guard (which pauses federation both ways for 600 s), dropping deliveries to an
-instance that is gone for ever, and the duplicate-run lock were never exercised.
+A Redis that is too full pauses federation both ways for 600 s.
 """
 import json
 from datetime import timedelta
@@ -17,8 +16,8 @@ from flask import current_app
 from app import cli, db
 from app.models import CronJobLog, SendQueue, utcnow
 
-# The later steps defined at module level, recorded in place (publish_scheduled_posts, send_batched_activities and
-# reminders are closures inside register() and run for real, over empty tables)
+# The later steps that can be patched by name. publish_scheduled_posts, send_batched_activities and reminders are
+# closures inside register(), so they run for real, over empty tables.
 STEPS = ('requeue_stuck_media', 'sweep_crossposts', 'atproto_identity_sweep', 'atproto_poll_due',
          'dispatch_due_messages')
 
@@ -47,6 +46,7 @@ def queue(app, db_session, monkeypatch):
 
 
 def queued(domain, *, due=True, retries=0, max_retries=40):
+    """Queue one delivery to `domain` and return its id."""
     row = SendQueue(destination_domain=domain, destination=f'https://{domain}/inbox', actor='https://piefed.example/u/a',
                     private_key='key', payload=json.dumps({'type': 'Create', 'id': f'https://piefed.example/{domain}'}),
                     retries=retries, max_retries=max_retries,
@@ -63,13 +63,15 @@ def run(app):
 
 
 def left():
+    """The domains still queued, with `:later` on those not yet due."""
     return sorted(row.destination_domain + (':later' if row.send_after > utcnow() else '')
                   for row in SendQueue.query.all())
 
 
 def test_due_deliveries_go_to_live_instances_and_are_dropped_for_gone_ones(app, queue):
-    """Live and due: sent with retries + 1 and removed (send_post_request re-queues a failure itself). Gone for ever:
-    removed unsent. Merely down, or not yet due: kept for a later minute."""
+    """A sent delivery is removed at once, because send_post_request queues a failure again itself. One to an instance
+    that is merely down waits for a later minute.
+    """
     queued('live.example', retries=2)
     queued('gone.example')
     queued('down.example')
@@ -102,8 +104,7 @@ def test_the_minute_runs_every_step_in_order_and_lifts_any_pause(app, queue):
 
 
 def test_a_full_redis_pauses_federation_and_sends_nothing(app, queue, capsys):
-    """Above REDIS_MEMORY_LIMIT: pause_federation is set for 600 s (inbound federation checks it too) and the run
-    stops before sending or any later step; it is not logged as a completed run."""
+    """Inbound federation reads pause_federation too. A stopped run must not be logged as a completed one."""
     queue.redis.memory_stats.return_value = {'total.allocated': 200000001}
     queued('live.example')
 
@@ -137,7 +138,7 @@ def test_a_memory_limit_of_minus_one_turns_the_guard_off(app, queue, monkeypatch
 
 
 def test_memory_stats_that_cannot_be_read_do_not_stop_the_run(app, queue):
-    """Recent Redis versions break redis-py's memory_stats(); the guard is skipped and the minute goes on."""
+    """Recent Redis versions break redis-py's memory_stats()."""
     queue.redis.memory_stats.side_effect = redis.exceptions.ResponseError('unknown subcommand')
     queued('live.example')
 
@@ -147,7 +148,6 @@ def test_memory_stats_that_cannot_be_read_do_not_stop_the_run(app, queue):
 
 
 def test_a_run_already_holding_the_lock_makes_this_one_stop(app, queue):
-    """The lock is taken with a 1 s blocking timeout; a minute still running makes the next one return at once."""
     queue.redis.lock.return_value.__enter__.side_effect = redis.exceptions.LockError('Unable to acquire lock')
     queued('live.example')
 
@@ -161,7 +161,7 @@ def test_a_run_already_holding_the_lock_makes_this_one_stop(app, queue):
 
 
 def test_an_error_in_a_step_fails_the_run_and_is_rolled_back(app, queue, monkeypatch):
-    """Anything else is re-raised so cron sees the failure; the session is rolled back and the run is not logged."""
+    """The error is raised again so that cron sees the failure."""
     def broken():
         raise RuntimeError('batch table missing')
     monkeypatch.setattr('app.cli.dispatch_due_messages', broken)

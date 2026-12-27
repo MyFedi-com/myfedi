@@ -1,20 +1,6 @@
-"""`app.utils.back` and the ten routes that had its body copied into them.
-
-`back(default)` sends a user to the page they came from, falling back to
-`default` when there is no Referer, when the Referer is the URL being requested
-(which would be a redirect loop), or when the Referer does not point at this
-site (`is_safe_redirect_target` -- see tests/test_safe_redirect_target.py).
-
-Two feed routes carried a verbatim copy of that logic -- comments included. The
-TestFeedDeleteRedirect / TestFeedAddCommunityRedirect tests are the pins from
-that refactor: they assert the redirect those routes produced BEFORE the copies
-were replaced.
-
-The eight BackSiteContract subclasses at the bottom are the remaining sites,
-unified afterwards. Those are NOT no-behaviour-change pins: every one of them
-gained the self-URL guard and the empty-Referer fallback, six of them gained an
-origin check they never had, and two had a bypassable substring check replaced
-with a real one. The per-class docstrings say which.
+"""`app.utils.back` and the routes that end with it. `back(default)` sends a user to the page they came from. It answers
+`default` when there is no Referer, when the Referer is the URL being requested (a redirect loop), and when
+`is_safe_redirect_target` refuses it (tests/test_safe_redirect_target.py).
 """
 
 import pytest
@@ -36,11 +22,8 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """A CSRF token/session pair the app will accept.
-
-    app.utils.login_required calls flask_wtf's validate_csrf directly on every
-    POST, which ignores WTF_CSRF_ENABLED -- so a POST route test needs a real
-    token even though the test config disables CSRF for forms.
+    """Put a CSRF token in the client's session and return it. app.utils.login_required calls flask_wtf's validate_csrf
+    itself on every POST, whatever WTF_CSRF_ENABLED says.
     """
     with app.test_request_context():
         token = generate_csrf()
@@ -66,6 +49,7 @@ def make_feed(user, name='a-feed'):
 
 
 class TestBack:
+    """The function itself."""
     def test_the_referrer_is_where_the_user_goes(self, app):
         with app.test_request_context('/here'):
             response = back('/fallback')
@@ -78,8 +62,6 @@ class TestBack:
         assert response.headers['Location'] == '/there'
 
     def test_a_referrer_equal_to_the_current_url_falls_back(self, app):
-        """Without this guard the redirect points at the URL being requested,
-        which is a loop."""
         with app.test_request_context('/here') as ctx:
             with app.test_request_context('/here', headers={'Referer': ctx.request.url}):
                 response = back('/fallback')
@@ -91,8 +73,7 @@ class TestBack:
         assert response.headers['Location'] == '/fallback'
 
     def test_an_off_site_referrer_falls_back(self, app):
-        """back() used to follow any Referer at all, which made every caller an
-        open redirect. It now runs the same origin check referrer() does."""
+        """Following any Referer would make every caller an open redirect."""
         with app.test_request_context('/here', headers={'Referer': 'https://evil.example/x'}):
             response = back('/fallback')
         assert response.headers['Location'] == '/fallback'
@@ -116,8 +97,9 @@ class TestBack:
 
 
 class TestFeedDeleteRedirect:
-    """app/feed/routes.py feed_delete. A non-public feed with no communities
-    federates nothing, so this exercises the redirect and nothing else."""
+    """feed_delete. The feed is private and has no communities, so nothing is federated and only the redirect is left to
+    test.
+    """
 
     def _delete(self, app, client, feed, headers=None):
         token = csrf(app, client)
@@ -158,7 +140,7 @@ class TestFeedDeleteRedirect:
 
 
 class TestFeedAddCommunityRedirect:
-    """app/feed/routes.py feed_add_community."""
+    """feed_add_community, which changes state, so it takes a POST with a CSRF token only."""
 
     def _setup(self):
         instance = make_instance('test.piefed.local', software='piefed')
@@ -177,9 +159,7 @@ class TestFeedAddCommunityRedirect:
                            headers=headers or {})
 
     def test_a_get_is_refused(self, app, db_session):
-        """D664, fixed. The route was a state-changing GET with no CSRF token,
-        so any page could make a signed-in user add a community to their own
-        feed. It is now POST-only."""
+        """A GET would let any page make a signed-in user add a community to their own feed."""
         user, feed, community = self._setup()
         with app.test_client() as client:
             login(client, user)
@@ -189,7 +169,6 @@ class TestFeedAddCommunityRedirect:
         assert db.session.get(Feed, feed.id).num_communities == 0
 
     def test_a_post_without_a_csrf_token_is_refused(self, app, db_session):
-        """D664, fixed. The POST has to carry the token."""
         user, feed, community = self._setup()
         with app.test_client() as client:
             login(client, user)
@@ -225,24 +204,11 @@ class TestFeedAddCommunityRedirect:
         assert response.headers['Location'] == '/home'
 
 
-# ---------------------------------------------------------------------------
-# The eight sites that had `Referer`-handling copied into them and are now
-# routed through back(). Each subclass supplies the request; the contract below
-# is the same for all of them, because that is the point of unifying them.
-#
-# Two of these sites (community subscribe/unsubscribe) previously carried
-# `current_app.config['SERVER_NAME'] in referrer` -- a substring test. The other
-# six carried NO origin check at all and would follow any Referer anywhere, so
-# for those the "off-site referrer" and "lookalike" cases below are the tests of
-# a closed open-redirect, not of preserved behaviour. All eight previously
-# lacked the self-URL guard and accepted an empty `Referer:` header.
-# ---------------------------------------------------------------------------
-
 SELF = object()
 
 
 class BackSiteContract:
-    """The behaviour every route routed through back() now has."""
+    """What every route that ends with back() does with a Referer. A subclass supplies the request."""
 
     #: set by prepare()
     expected_default = None
@@ -250,11 +216,11 @@ class BackSiteContract:
     method = 'get'
 
     def prepare(self):
-        """Create the DB rows. Return (path, user_or_None) and set
-        self.expected_default."""
+        """Create the rows, set `self.expected_default`, and return (path, user or None)."""
         raise NotImplementedError
 
     def _run(self, app, referer):
+        """Send the request with `referer`: a URL, None for no header, or SELF for the URL of the request."""
         path, user = self.prepare()
         headers = {}
         if referer is SELF:
@@ -294,26 +260,25 @@ class BackSiteContract:
         assert response.headers['Location'] == self.expected_default
 
     def test_an_empty_referer_header_goes_to_the_default(self, app, db_session, site):
-        """Previously `referrer is not None` was true for '', so these routes
-        emitted `redirect('')`."""
+        """An empty string is not None, and following it would be `redirect('')`."""
         response = self._run(app, '')
         assert response.headers['Location'] == self.expected_default
 
     def test_a_referrer_equal_to_the_request_url_goes_to_the_default(self, app, db_session, site):
-        """Previously these routes redirected to the page being requested."""
         response = self._run(app, SELF)
         assert response.headers['Location'] == self.expected_default
 
 
 def open_registration():
-    """approval_required redirects a key-less local user while the site is
-    'Closed' (the Site default), which would short-circuit the routes below."""
+    """approval_required redirects a user without keys while the site is 'Closed', its default, before the routes below
+    get to answer.
+    """
     db.session.get(Site, 1).registration_mode = 'Open'
     db.session.commit()
 
 
 class TestCommunitySubscribe(BackSiteContract):
-    """app/community/routes.py subscribe -- had the SERVER_NAME substring guard."""
+    """The subscribe route of app/community/routes.py."""
 
     def prepare(self):
         instance = make_instance('test.piefed.local', software='piefed')
@@ -323,12 +288,11 @@ class TestCommunitySubscribe(BackSiteContract):
         self.expected_default = '/c/joinable'
         return f'/community/{community.name}/subscribe', user
 
-    method = 'post'  # POST-only since D994's sibling fix
+    method = 'post'
 
 
 class TestCommunityUnsubscribe(BackSiteContract):
-    """app/community/routes.py unsubscribe -- had the SERVER_NAME substring guard.
-    POST-only since D994; the no-JS form POST is the one that goes back."""
+    """The unsubscribe route of app/community/routes.py, as its form posts to it without JavaScript."""
 
     method = 'post'
 
@@ -341,8 +305,7 @@ class TestCommunityUnsubscribe(BackSiteContract):
 
 
 class TestCommunityLookupRemote(BackSiteContract):
-    """app/community/routes.py lookup, the anonymous branch -- no origin check
-    at all before this change."""
+    """The lookup route of app/community/routes.py, for a logged-out visitor."""
 
     def prepare(self):
         self.expected_default = '/'
@@ -350,8 +313,7 @@ class TestCommunityLookupRemote(BackSiteContract):
 
 
 class TestFeedSubscribe(BackSiteContract):
-    """app/feed/routes.py subscribe -- no origin check at all before this change.
-    POST-only now, like feed_unsubscribe."""
+    """The subscribe route of app/feed/routes.py."""
 
     method = 'post'
 
@@ -367,8 +329,7 @@ class TestFeedSubscribe(BackSiteContract):
 
 
 class TestFeedUnsubscribe(BackSiteContract):
-    """app/feed/routes.py feed_unsubscribe -- no origin check at all before.
-    POST-only now, like community unsubscribe."""
+    """The feed_unsubscribe route of app/feed/routes.py."""
 
     method = 'post'
 
@@ -381,7 +342,7 @@ class TestFeedUnsubscribe(BackSiteContract):
 
 
 class TestFeedLookupRemote(BackSiteContract):
-    """app/feed/routes.py lookup, the anonymous branch -- no origin check before."""
+    """The lookup route of app/feed/routes.py, for a logged-out visitor."""
 
     def prepare(self):
         self.expected_default = '/'
@@ -389,9 +350,7 @@ class TestFeedLookupRemote(BackSiteContract):
 
 
 class TestUserLookupNotRetrieved(BackSiteContract):
-    """app/user/routes.py lookup, the authenticated "could not be retrieved"
-    branch -- no origin check before. search_for_user fails because outbound
-    HTTP is blocked in the harness, which is exactly the branch under test."""
+    """The lookup route of app/user/routes.py, when the person can't be fetched: the tests block outbound HTTP."""
 
     def prepare(self):
         instance = make_instance('test.piefed.local', software='piefed')
@@ -401,7 +360,7 @@ class TestUserLookupNotRetrieved(BackSiteContract):
 
 
 class TestUserLookupAnonymous(BackSiteContract):
-    """app/user/routes.py lookup, the anonymous branch -- no origin check before."""
+    """The lookup route of app/user/routes.py, for a logged-out visitor."""
 
     def prepare(self):
         self.expected_default = '/'
@@ -409,18 +368,9 @@ class TestUserLookupAnonymous(BackSiteContract):
 
 
 class TestReferrerDefaultIsNotAnEscapeHatch:
-    """Two routes passed the POSTed `referrer` field to referrer() as its
-    DEFAULT as well: `redirect(referrer(form.referrer.data))`.
-
-    The field is a HiddenField named `referrer`, so it is already referrer()'s
-    source #2 and is now checked. Passing it a second time as the default
-    re-injected the same user-controlled string on the unchecked path, undoing
-    the guard. The sibling route two functions above (post_reminder) already
-    called `referrer()` with no argument, so dropping it is the consistent form
-    as well as the safe one.
-
-    Sites: app/instance/routes.py instance_add_people,
-           app/post/routes.py post_reply_reminder.
+    """`referrer()` reads the posted `referrer` field itself, and checks it. A route that also passes that field as the
+    default would bring the same value back unchecked. Tested on instance_add_people; post_reply_reminder is written the
+    same way.
     """
 
     def _post(self, app, client, referrer_field):

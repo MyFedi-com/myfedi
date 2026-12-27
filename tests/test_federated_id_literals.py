@@ -1,26 +1,23 @@
-"""No federated id is built from SERVER_URL or SERVER_NAME (plan C3, task 3).
+"""No federated id is built from SERVER_URL or SERVER_NAME.
 
 Each federating domain is a separate ActivityPub server, and what a row federates is named on its owner's domain
 (`app.federation_urls`): a post or comment on its author's, an activity on its actor's, an account or community on its
-own. SERVER_URL and SERVER_NAME name the primary domain only, so a string built from them names the primary domain whatever
-the row's owner is, and a sister domain's activity would carry the primary domain's name (owner ruling: nothing a sister
-domain federates names the primary domain). For the primary domain the helpers return exactly the string SERVER_URL made.
+own. SERVER_URL and SERVER_NAME name the primary domain only, so an id built from them would put its name on a sister
+domain's activity. For the primary domain the helpers return exactly the string SERVER_URL makes.
 
 This sweep finds, in app/ Python (by AST), a URL built on SERVER_URL or SERVER_NAME (an f-string, a `+` or a
-`.replace()` whose origin is one of them, first or after `://`, directly or through a local alias such as
-`server = current_app.config['SERVER_NAME']`; a handle `name@SERVER_NAME` is no URL) that is:
-- assigned to a name, attribute or subscript named like an id or URL (`ap_*`, `id`, `url`, `href`, `*_id`, `*_url`)
-  or `User-Agent` or `Link`;
+`.replace()` whose origin is one of them, first or after `://`, directly or through a local alias such as `server =
+current_app.config['SERVER_NAME']`; a handle `name@SERVER_NAME` is no URL) that is:
+
+- assigned to a name, attribute or subscript named like an id or URL (`ap_*`, `id`, `url`, `href`, `*_id`, `*_url`) or
+  `User-Agent` or `Link`;
 - the value of a dict entry with such a key;
 - a keyword argument with such a name (not of a query's `filter`/`filter_by`: that looks a row up, it names nothing);
 - an argument of a signing or sending call (`send_post_request`, `signed_get_request` and the rest);
 - the value of a `Link` header set with `headers.add`/`headers.set` (an ActivityPub alternate names an id).
 
-A site that is meant to stay is in ALLOWED with the count of its findings under each of REASONS that applies. The entries of the
-later tasks are gone: Task 4's (WebFinger, NodeInfo and the site documents), Task 5's (the instance-level keyId and the
-User-Agent, which name the acting domain through `instance_actor_signing` and `utils.user_agent`) and Task 6's (a new
-upload's stored URL and a local file's federated URL, on the owner's domain). Never add a federated id to make the
-sweep pass; build it with `activity_id`, `owner_base` or `object_base`.
+A site that is meant to stay is in ALLOWED with the count of its findings under each of REASONS that applies. Never add
+a federated id to make the sweep pass; build it with `activity_id`, `owner_base` or `object_base`.
 """
 import ast
 import functools
@@ -49,7 +46,7 @@ ALLOWED = {
     ('app/shared/reply.py', 'report_reply'): {RENDERED: 1},
     ('app/shared/tasks/notes.py', 'send_reply'): {RENDERED: 1},
     ('app/shared/tasks/pages.py', 'send_post'): {RENDERED: 1},
-    # relays are subscribed by the primary domain only (spec), so their activities are its instance actor's
+    # relays are subscribed by the primary domain only, so their activities are its instance actor's
     ('app/relays/subscribe.py', 'remove_relay'): {RELAYS: 1},
     ('app/relays/subscribe.py', 'send_follow_accept'): {RELAYS: 1},
 }
@@ -177,8 +174,9 @@ def _findings(node, aliases) -> int:
 
 @functools.cache
 def server_built_ids() -> tuple[tuple[str, str, int], ...]:
-    """(path, enclosing function, line) for every federated id built from SERVER_URL or SERVER_NAME under app/. The
-    sweep is the same for every test here, so it runs once (it was three times, about 3 s each)."""
+    """(path, enclosing function, line) for every federated id built from SERVER_URL or SERVER_NAME under app/. Cached,
+    because the sweep is slow and the same for every test here.
+    """
     found = []
     for path, source, tree in app_trees():
         relative = str(path.relative_to(APP.parent))
@@ -225,8 +223,8 @@ def test_no_federated_id_is_built_from_server_url_or_server_name():
 
 
 def test_every_allowed_site_is_still_there():
-    """An entry outlives its site only by mistake: a site moved onto the owner's domain takes its entry out (Tasks 4
-    to 6 remove theirs), and a count above the findings left would let a new one in."""
+    """A site moved onto the owner's domain takes its entry out: a count above the findings left would let a new one in.
+    """
     counts = _counts()
     assert sorted(site for site in ALLOWED if counts.get(site, 0) != _allowed(*site)) == []
 

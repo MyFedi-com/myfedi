@@ -1,8 +1,10 @@
-"""Pixelfed's stories for its official app (plan W1.4c; spec 2026-11-10-pixelfed-app-design §7, ruling X3 and rulings
-S1-S4 of 2026-11-11): a story is a microblog post with a picture from the last 24 hours, by the viewer or someone they
-follow. Seen is recorded but nobody is shown who looked; expiring one's own story drops it from the carousel and
-keeps the post; a comment is a chat to the author. PixelDroid (W1.4d, ruling S5) reads Pixelfed's self-carousel and
-publishes a story, which posts its photo to the author's microblog."""
+"""Pixelfed's stories, for its official app and for PixelDroid.
+
+A story is a microblog post with a picture from the last 24 hours, by the viewer or someone they follow. Seen is
+recorded, but nobody is shown who looked. Expiring one's own story drops it from the carousel and keeps the post, and
+a comment is a chat to the author. Publishing a story posts its photo to the author's microblog. PixelDroid reads a
+carousel of its own shape.
+"""
 import io
 import uuid
 from datetime import timedelta
@@ -26,6 +28,9 @@ SELF_CAROUSEL, ADD, PUBLISH = '/api/pixelfed/v1/stories/self-carousel', '/api/v1
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Three people with tokens, me following friend and nobody following the stranger; a microblogs community and an
+    ordinary one.
+    """
     registered, _secret = tokens.register_app('Pixelfed', ['https://app.example/cb'], 'read write', None)
     me, friend, stranger = (make_user(None, name, local=True, with_keys=True)
                             for name in ('stme', 'stfriend', 'ststranger'))
@@ -52,6 +57,7 @@ def _post(world, path, who='me', **body):
 
 
 def _story(world, who='friend', hours=1, kind=POST_TYPE_IMAGE, community='microblogs', microblog=True):
+    """A picture post by `who`, `hours` old. The defaults make a story; tests change one thing to make it none."""
     picture = make_file(file_path=f'app/static/media/posts/st/{uuid.uuid4().hex[:8]}.webp')
     post = make_post(world[community], world[who], ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex}',
                      microblog=microblog)
@@ -66,6 +72,7 @@ def _story(world, who='friend', hours=1, kind=POST_TYPE_IMAGE, community='microb
 
 
 def _nodes(world, who='me'):
+    """The carousel's authors, as `who` sees it."""
     response = _get(world, CAROUSEL, who)
     assert response.status_code == 200, response.get_json()
     return response.get_json()['nodes']
@@ -157,6 +164,7 @@ def test_seen_prunes_the_viewers_rows_older_than_two_days(world):
 
 
 def test_viewers_names_nobody_and_counts_nothing(world):
+    """The view is recorded, and still the author is told nothing of it."""
     mine = _story(world, who='me')
     make_follow(world['friend'], world['me'])
     _post(world, SEEN, 'friend', id=mine.id)
@@ -256,9 +264,9 @@ def _publish_next(world, data):
 
 @pytest.mark.usefixtures('private_static_tree')
 def test_the_official_apps_story_is_published_as_pixeldroids(world, http_mock):
-    """pixelfed-rn 2.0.1 publishes a story in one request (`image`, Pixelfed's publishNext): S4's condition, an app
-    that uses it, is met, so it is S5's upload and publish in one (the upload Mastodon's media takes, then a post of the
-    photo to the author's microblog with no words)."""
+    """The official app sends a story in one request; PixelDroid uploads and then publishes. Both end as a photo post,
+    with no words, in the author's microblog.
+    """
     _our_picture_is_an_image(http_mock)
     response = _publish_next(world, {'image': (_png(), 'story.png')})
     assert response.status_code == 200, response.get_json()
@@ -270,8 +278,9 @@ def test_the_official_apps_story_is_published_as_pixeldroids(world, http_mock):
 @pytest.mark.usefixtures('private_static_tree')
 @pytest.mark.parametrize('case', ['no image', 'not an image', 'overlays'])
 def test_a_story_piefed_cannot_publish_whole_is_refused(world, case):
-    """No image, or one that is none, as Pixelfed refuses it; and text drawn over it (overlays), which PieFed cannot
-    draw: refused rather than posted without the words the person put on it."""
+    """PieFed cannot draw text laid over the picture (overlays), so it refuses the story rather than post it without
+    the person's words.
+    """
     data = {'no image': {}, 'not an image': {'image': (io.BytesIO(b'not an image'), 'clip.mp4')},
             'overlays': {'image': (_png(), 'story.png'), 'overlays[0][type]': 'text',
                          'overlays[0][content]': 'hello'}}[case]
@@ -287,8 +296,9 @@ def _self_carousel(world, who='me'):
 
 
 def test_pixeldroids_carousel_has_ones_own_stories_apart(world):
-    """PixelDroid's carousel (ruling S5): Pixelfed's self-carousel, one's own stories under `self` and each followed
-    author's under `nodes`, durations in seconds."""
+    """PixelDroid reads Pixelfed's self-carousel: one's own stories under `self`, each followed author's under
+    `nodes`, and durations in seconds, not milliseconds.
+    """
     theirs, mine = _story(world), _story(world, who='me', hours=2)
     body = _self_carousel(world)
     me, friend = world['me'], world['friend']
@@ -346,18 +356,19 @@ def _png() -> io.BytesIO:
 
 
 def _mine(world) -> list[Post]:
+    """Every post by me."""
     return Post.query.filter(Post.user_id == world['me'].id).all()
 
 
 def _our_picture_is_an_image(http_mock):
+    """Answer the HEAD request that posting makes for the stored picture's own URL."""
     http_mock.head(url__startswith='https://test.piefed.local/static/media/').respond(
         200, headers={'Content-Type': 'image/png'})
 
 
 @pytest.mark.usefixtures('private_static_tree')
 def test_publishing_a_story_posts_its_photo_to_ones_microblog(world, http_mock):
-    """Ruling S5: PixelDroid's Story uploads the photo (stories/add, the upload Mastodon's media takes) and publishes
-    it, which posts it to the author's microblog with no words: a story for a day, as any photo posted there."""
+    """PixelDroid's way: upload the photo, then publish it. Nothing is posted until the second step."""
     _our_picture_is_an_image(http_mock)
     added = _add(world)
     assert added.status_code == 200, added.get_json()

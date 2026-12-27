@@ -13,12 +13,13 @@ def load_revision(pattern: str):
 
 
 class DomainConfigMigrations:
-    """Migrations b9e4d2a7c1f6, c3f7a1e9d5b8 and f5b1d8e3a7c9 as one step (spec 2026-11-20-multitenant-domain-config):
-    what they moved into domain_config goes back to site, site_domain, domain_branding and settings, and returns. An older
-    migration's test undoes it first and redoes it last; call both inside an alembic Operations context. Every later
-    migration that adds a domain_config column is in the step too (`self.later`, in revision order), or the redo
-    leaves the table without it for the rest of the suite. Migrations e4b8c2d6a1f3 and b2d6f8a4c1e7 (`PrimaryAndDefault`)
-    are undone first and redone last, as these migrations name site_domain's is_default and the index they make."""
+    """Undoes and redoes, as one step, the migrations that moved settings into domain_config, so that an older
+    migration's test finds the tables it was written for. Call `downgrade` first and `upgrade` last, both inside an
+    alembic Operations context.
+
+    Every later migration that adds a domain_config column must be in `self.later`, in revision order, or the redo
+    leaves the table without it for the rest of the suite. `PrimaryAndDefault` is undone first and redone last, as these
+    migrations name site_domain's is_default and the index they make."""
 
     def __init__(self):
         self.table = load_revision('b9e4d2a7c1f6_domain_config.py')
@@ -50,11 +51,10 @@ class DomainConfigMigrations:
 
 
 class PrimaryAndDefault:
-    """Migrations e4b8c2d6a1f3 (site_domain.is_default renamed is_primary) and b2d6f8a4c1e7 (site.default_domain_id, and
-    ix_domain_config_first renamed ix_domain_config_default). A test that runs an older migration naming the column
-    is_default, the index ix_domain_config_first or a site_domain table with nothing naming it, undoes them first
-    (`downgrade`) and redoes them last (`upgrade`), inside an alembic Operations context; between the two, the test's
-    own SQL names the column is_default too."""
+    """Undoes and redoes the migrations that renamed site_domain.is_default to is_primary, added site.default_domain_id
+    and renamed ix_domain_config_first. For a test that runs an older migration naming any of those, or that needs a
+    site_domain table no other table refers to. Call both methods inside an alembic Operations context; between the two,
+    the test's own SQL names the column is_default too."""
 
     def __init__(self):
         self.migrations = [load_revision('e4b8c2d6a1f3_site_domain_is_primary.py'),
@@ -70,8 +70,8 @@ class PrimaryAndDefault:
 
 
 def on_todays_schema(module):
-    """`module`, an older migration loaded for a test that runs its SQL on today's schema (not stepped back past
-    e4b8c2d6a1f3): each of its SQL strings that names site_domain.is_default names is_primary instead."""
+    """`module`, an older migration loaded for a test that runs its SQL on today's schema: each of its SQL strings that
+    names site_domain.is_default names is_primary instead."""
     for name, value in list(vars(module).items()):
         if isinstance(value, str) and 'is_default' in value:
             setattr(module, name, value.replace('is_default', 'is_primary'))

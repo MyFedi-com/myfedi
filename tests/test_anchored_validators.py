@@ -1,61 +1,10 @@
-"""D1402: `$` matches before a trailing newline, so three validators were one character wide.
+"""Validators of a whole value must use `fullmatch`: in Python `$` also matches just before one trailing newline, so
+`match` with an anchored pattern lets such a value through.
 
-`re.match(r'^...$', value)` and `re.fullmatch(r'^...$', value)` differ for exactly one
-input shape: a value ending in a single newline. `$` in Python's `re` matches at the end
-of the string **and** immediately before a trailing newline, so `match` accepts
-`'0101\\n'` where `fullmatch` does not.
-
-    PROBE  BINARY_RE.match('0101\\n')      True
-           BINARY_RE.fullmatch('0101\\n')  False
-           BINARY_RE.match('0101\\n\\n')    False   (only ONE trailing newline)
-           BINARY_RE.match('0101x')       False
-
-Three validators in `app/` were written with `match` and an anchored pattern, and all
-three are boundaries whose whole job is to be exact.
-
-**THE ONE THAT WAS REACHABLE AND MEASURED.** `hash_matches_blocked_image` interpolates
-its argument straight into SQL, and says so:
-
-    # only accept a string with 0 and 1 in it. This makes it safe to use sql
-    # injection-prone code below, which greatly simplifies the conversion of
-    # binary strings
-    if not BINARY_RE.match(hash):
-    ...
-    sql = f\"\"\"SELECT id FROM blocked_image WHERE length(replace((hash # B'{hash}')::text, '0', '')) < 15;\"\"\"
-
-A trailing newline passes the guard and reaches Postgres inside the bit-string literal:
-
-    PROBE  hash_matches_blocked_image('0'*256)        False
-           hash_matches_blocked_image('0'*256 + '\\n') DataError:
-               (psycopg2.errors.InvalidTextRepresentation)
-
-Not an injection -- the newline stays inside the quotes -- but a `DataError` that
-poisons the transaction. `new_post` (app/models.py:2685) calls this, so a federated post
-was lost and the aborted transaction took the rest of the inbox request with it;
-`app/shared/post.py:570` calls it on a local upload, where it is a 500. Reachable
-because `retrieve_image_hash` returned the hashing endpoint's `pdq_hash_binary`
-verbatim with only an `isinstance(str)` check, and an HTTP service emitting a trailing
-newline is entirely ordinary.
-
-**THE ONE THAT REACHED THE DATABASE.** `validate_user_name_charset` is the shared
-charset rule for self-registration and admin user creation. `'alice\\n'` satisfied it,
-and `app/admin/routes.py:2125` stores `form.user_name.data` **unstripped** -- so the
-newline reached the `user_name` column and every actor url built from it. Self-
-registration strips before calling the helper; the admin path did not, which is the
-producer/consumer divergence this campaign keeps finding, and is why the boundary
-itself has to be exact rather than relying on its callers.
-
-**THE ONE THAT WAS HARMLESS AND IS STILL WRONG.** `AddCommunityForm`'s url check
-accepted `'books\\n'`, and the normalisation a few lines below slugifies it away before
-storage -- so nothing was stored wrong. The guard still did not mean what its message
-says, and a later edit moving the normalisation would have made it matter.
-
-THE SWEEP. Every `.match(...)` in `app/` whose pattern ends in `$`, found by reading the
-compiled patterns out of the AST: exactly these three. Five other anchored checks
-already use `fullmatch` (`app/post/routes.py:2918`, `app/utils.py:5734`, `:6210`), and
-two `match` calls are deliberately prefix tests on unanchored patterns
-(`app/utils.py:465`'s `\\A`-anchored scheme check, `app/nntp/server.py:77`).
-"""
+Three validators are tested. `hash_matches_blocked_image` puts its argument in SQL, where a newline makes Postgres
+raise and abort the transaction. The user name rule guards a column and every actor url built from it. The community
+url rule is the third. A scan of app/ then checks that no `$` pattern is used with `match`, where the pattern is in the
+call or compiled in the same file."""
 import re
 
 import pytest
@@ -72,24 +21,18 @@ pytestmark = pytest.mark.usefixtures('site')
 A_HASH = '0' * 256
 
 
-# --------------------------------------------------------------------------
-# The character itself
-# --------------------------------------------------------------------------
-
-
 class TestWhatTheAnchorAccepts:
+    """Which values the two compiled patterns accept."""
+
     @pytest.mark.parametrize('pattern', [BINARY_RE, USER_NAME_CHARSET_RE,
                                          re.compile(r'^[a-zA-Z0-9_]+$')])
     def test_match_and_fullmatch_differ_only_for_a_trailing_newline(self, pattern):
-        """The premise, stated once for all three patterns. `match` and `fullmatch`
-        agree on everything except a value ending in exactly one newline."""
+        """The premise: the two methods disagree only about a value ending in exactly one newline."""
         body = '0101' if pattern is BINARY_RE else 'alice'
 
         assert bool(pattern.match(body)) is True
         assert bool(pattern.fullmatch(body)) is True
-        # The one disagreement, before the repair:
         assert bool(pattern.match(body + '\n')) != bool(pattern.fullmatch(body + '\n'))
-        # and two newlines is refused by both, which is why this is one character wide
         assert bool(pattern.match(body + '\n\n')) is False
 
     @pytest.mark.parametrize('suffix', ['\n', '\r\n'])
@@ -101,20 +44,14 @@ class TestWhatTheAnchorAccepts:
         assert USER_NAME_CHARSET_RE.fullmatch(value) is None
 
     def test_a_clean_value_is_still_accepted(self, value=None):
-        """The control for every row above."""
         assert BINARY_RE.fullmatch(A_HASH) is not None
         assert USER_NAME_CHARSET_RE.fullmatch('alice_99') is not None
 
 
-# --------------------------------------------------------------------------
-# The SQL one, end to end
-# --------------------------------------------------------------------------
-
-
 class TestTheBlockedImageHash:
+    """hash_matches_blocked_image refuses anything that is not a binary string before it reaches SQL."""
+
     def test_a_clean_hash_is_answered_not_raised(self, app, db_session):
-        """The control: the statement runs and answers False for a hash matching no
-        blocked image."""
         assert hash_matches_blocked_image(A_HASH) is False
 
     @pytest.mark.parametrize('bad', [A_HASH + '\n', A_HASH + '\r\n', '\n' + A_HASH,
@@ -122,30 +59,17 @@ class TestTheBlockedImageHash:
                                      A_HASH + "'; DROP TABLE post; --"])
     def test_anything_that_is_not_binary_is_refused_without_touching_postgres(
             self, app, db_session, bad):
-        """`A_HASH + '\\n'` is the one this round repaired -- it reached Postgres and
-        raised `DataError: InvalidTextRepresentation`, aborting the transaction. The
-        others were already refused; they are here because the guard's job is the whole
-        set, and a repair narrowing it to newlines alone would pass the first row and
-        fail these."""
         assert hash_matches_blocked_image(bad) is False
 
     def test_the_session_is_still_usable_afterwards(self, app, db_session):
-        """What the DataError actually cost. A poisoned transaction takes the rest of
-        the request with it -- for `new_post` that is the federated post being
-        ingested, for an upload it is a 500. Asserted by using the session after."""
+        """A bad value that reached Postgres would abort the transaction and take the rest of the request with it."""
         assert hash_matches_blocked_image(A_HASH + '\n') is False
 
         assert db.session.get(Site, 1) is not None
 
     def test_a_hash_matching_a_blocked_image_answers_true(self, app, db_session):
-        """The control the refusal rows need. Every other row here answers False, and
-        so does a guard that refuses everything -- a blocked image is the only input
-        that tells "the statement ran and found nothing" apart from "the statement
-        never ran".
-
-        The column is `BIT(256)`, so the row is inserted with an explicit cast; the
-        distance the query allows is 15 differing bits, and an identical hash is 0.
-        """
+        """Every other test here expects False, which a guard that refuses everything would also give. The column is
+        BIT(256), hence the cast."""
         from sqlalchemy import text
         from app.models import BlockedImage
 
@@ -159,8 +83,7 @@ class TestTheBlockedImageHash:
 
     def test_a_hash_far_from_every_blocked_image_answers_false(self, app,
                                                                db_session):
-        """The other side of the same comparison: 256 differing bits is well past the
-        15 the query allows, so the statement runs and finds nothing."""
+        """256 differing bits is far past the 15 at which images stop counting as the same."""
         from sqlalchemy import text
 
         db.session.execute(
@@ -171,17 +94,13 @@ class TestTheBlockedImageHash:
         assert hash_matches_blocked_image('1' * 256) is False
 
     def test_a_hash_of_the_wrong_length_is_still_answered(self, app, db_session):
-        """Length is not this guard's business -- only the alphabet is -- and a short
-        binary string is a legitimate question for Postgres to answer."""
+        """The guard checks the characters only, so a short binary string still goes to Postgres."""
         assert hash_matches_blocked_image('0101') is False
 
 
-# --------------------------------------------------------------------------
-# The hash the endpoint hands us
-# --------------------------------------------------------------------------
-
-
 class TestWhatRetrieveImageHashReturns:
+    """retrieve_image_hash trims what the hashing service sends."""
+
     def _fetch(self, app, monkeypatch, payload, quality=90):
         from unittest.mock import MagicMock
         from app import utils
@@ -196,11 +115,8 @@ class TestWhatRetrieveImageHashReturns:
 
     def test_a_hash_with_a_trailing_newline_is_stripped(self, app, db_session,
                                                         monkeypatch):
-        """The other half of the repair. With the guard exact and no strip here, an
-        endpoint appending a newline would make every one of its hashes fail the
-        check -- the blocklist would silently stop matching rather than raising, which
-        is the quieter of the two failures and the harder to notice.
-        """
+        """Without the strip, a service that ends its hashes with a newline would have every one refused by the guard,
+        and the blocklist would silently stop matching."""
         assert self._fetch(app, monkeypatch,
                            {'pdq_hash_binary': A_HASH + '\n'}) == A_HASH
 
@@ -213,14 +129,10 @@ class TestWhatRetrieveImageHashReturns:
 
     def test_a_hash_that_is_not_a_string_is_still_refused(self, app, db_session,
                                                           monkeypatch):
-        """The `isinstance` check the strip had to be folded into rather than
-        replace."""
         assert self._fetch(app, monkeypatch, {'pdq_hash_binary': 1010}) is None
 
     def test_a_stripped_hash_is_then_accepted_by_the_guard(self, app, db_session,
                                                            monkeypatch):
-        """The two halves together, which is the point: what the endpoint returns now
-        reaches Postgres as a valid bit string."""
         hash_value = self._fetch(app, monkeypatch,
                                  {'pdq_hash_binary': A_HASH + '\n'})
 
@@ -228,14 +140,12 @@ class TestWhatRetrieveImageHashReturns:
         assert hash_matches_blocked_image(hash_value) is False
 
 
-# --------------------------------------------------------------------------
-# The user name one
-# --------------------------------------------------------------------------
-
-
 class TestTheUserNameCharset:
+    """The user name rule shared by self-registration and the admin's add-user form."""
+
     def _validated(self, app, form_cls, value):
-        """Run the form's own `validate_user_name` hook and report the outcome."""
+        """Run the form's own `validate_user_name` on `value`; returns whether it passed, and the value left on the
+        field or the refusal."""
         from wtforms import ValidationError
 
         class _Field:
@@ -244,7 +154,7 @@ class TestTheUserNameCharset:
 
         field = _Field(value)
         form = form_cls.__new__(form_cls)
-        form.site_domain = _Field(None)   # AddUserForm checks the name on the domain its picker names (none: default)
+        form.site_domain = _Field(None)  # checked on the domain the form's picker names; none: the default
         try:
             form_cls.validate_user_name(form, field)
             return True, field.data
@@ -270,10 +180,7 @@ class TestTheUserNameCharset:
         assert validate_user_name_charset(_Field()) is None
 
     def test_the_admin_form_strips_before_it_validates(self, app, db_session):
-        """`app/admin/routes.py:2125` stores `form.user_name.data` verbatim, so
-        whatever this hook leaves on the field is what reaches the column. Self-
-        registration has always stripped; the admin path now does too, and the two
-        create the same kind of row."""
+        """The route stores the field's data as it is, so what this hook leaves there is what reaches the column."""
         from app.admin.forms import AddUserForm
 
         accepted, data = self._validated(app, AddUserForm, '  alice  ')
@@ -283,8 +190,7 @@ class TestTheUserNameCharset:
 
     def test_the_admin_form_still_refuses_a_name_with_a_newline_inside_it(
             self, app, db_session):
-        """Stripping handles the edges; the charset rule is what refuses a newline in
-        the middle, and it must still do so."""
+        """Stripping handles the ends only."""
         from app.admin.forms import AddUserForm
 
         accepted, _ = self._validated(app, AddUserForm, 'al\nice')
@@ -292,20 +198,9 @@ class TestTheUserNameCharset:
         assert accepted is False
 
 
-# --------------------------------------------------------------------------
-# The sweep, pinned so a fourth site cannot appear unnoticed
-# --------------------------------------------------------------------------
-
-
 def test_no_anchored_pattern_in_app_is_checked_with_match():
-    """`re.match` against a `$`-anchored pattern is the shape this round repaired, and
-    the rule is easier to hold than the three sites.
-
-    Read out of the AST rather than by grep so a compiled pattern assigned to a name is
-    resolved to its literal. Prefix checks on UNANCHORED patterns are untouched -- they
-    are what `match` is for -- which is why the test keys on the trailing `$` rather
-    than on the method alone.
-    """
+    """Reads the source of app/ as an AST, so that a compiled pattern is found through the name it was given. `match`
+    with an unanchored pattern is a prefix test and is fine."""
     import ast
     import pathlib
 
@@ -339,37 +234,23 @@ def test_no_anchored_pattern_in_app_is_checked_with_match():
     assert offenders == []
 
 
-# --------------------------------------------------------------------------
-# The community url charset, the third site
-# --------------------------------------------------------------------------
-
-
 class TestTheCommunityUrlCharset:
-    """`AddCommunityForm.validate` refuses a url outside `[a-zA-Z0-9_]`, and the
-    normalisation a few lines below slugifies whatever it accepts -- so the newline
-    this round repaired never reached storage. The guard is still what the message
-    claims only with `fullmatch`, and these rows are what stop it being deleted as
-    redundant with the slugify.
-    """
+    """AddCommunityForm refuses a url outside `[a-zA-Z0-9_]`. It slugifies what it accepts a few lines later, but that
+    does not make the check redundant: the user should be told, not given another name."""
 
     def _validated(self, app, url):
-        """`AddCommunityForm.validate` calls `super().validate()` first, so the two
-        SelectFields the route populates -- `theme` from `community_theme_list()` and
-        `languages` from `languages_for_form()` -- have to be given choices here or the
-        form is `TypeError: Choices cannot be None` before the url is looked at."""
+        """Validate the form with `url` and everything else in order. The route fills in the select choices, so they are
+        given here."""
         from werkzeug.datastructures import MultiDict
 
         from app.community.forms import AddCommunityForm
 
-        # Bound as FORMDATA, not by assigning `.data` afterwards. `AddCommunityForm.
-        # validate` opens with `if not super().validate(): return False`, so a form
-        # built with no formdata fails on `community_name`'s DataRequired and the url
-        # checks below never run -- the refusal looks right and carries none of the
-        # messages this class is about.
+        # Bound as form data: validate() starts with the fields' own validators, and without data it would stop there,
+        # before the url checks.
         data = MultiDict({'community_name': 'A Name', 'url': url,
                           'description': '', 'posting_warning': '',
                           'theme': '', 'invitations': '0'})
-        creator = User()   # the name is checked on the creator's domain: none stamped, so the default
+        creator = User()  # the name is checked on the creator's domain: none stamped, so the default
         with app.test_request_context('/', method='POST', data=data):
             login_user(creator)
             form = AddCommunityForm(formdata=data)
@@ -381,25 +262,19 @@ class TestTheCommunityUrlCharset:
     @pytest.mark.parametrize('url', ['books\n', 'books ', 'bo oks', 'books!',
                                      'books@host', 'boo/ks', ''])
     def test_a_url_outside_the_charset_is_refused(self, app, db_session, url):
-        """`books\n` is the one this round repaired; the rest were already refused and
-        are here because the guard's job is the whole set."""
         accepted, messages = self._validated(app, url)
 
         assert accepted is False
         assert messages != []
 
     def test_a_hyphen_gets_its_own_message(self, app, db_session):
-        """Checked before the charset rule, so a submitter is told to use an
-        underscore rather than being given the general complaint."""
         accepted, messages = self._validated(app, 'a-b')
 
         assert accepted is False
         assert any('Use _ instead' in message for message in messages)
 
     def test_an_ordinary_url_passes_the_charset_rule(self, app, db_session):
-        """The control. The form may still refuse for another reason -- uniqueness,
-        a missing field -- so this asserts the charset message is absent rather than
-        that the whole form validated."""
+        """The form may still refuse for another reason, so only the charset message is checked."""
         accepted, messages = self._validated(app, 'books_99')
 
         assert not any('letters, numbers, and underscores' in message

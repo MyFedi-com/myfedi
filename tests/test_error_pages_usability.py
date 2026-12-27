@@ -1,7 +1,5 @@
-"""The 404 and 429 pages tell a person what happened and what to do next.
-
-Before: a mistyped URL got errors/404.html with no layout, no navigation and no way back, and a rate-limited page
-request got the bare text `429 - Too Many Requests`, untranslated, with no idea how long to wait.
+"""The 404 and 429 pages tell a person what happened and what to do next: the site's layout and ways back on a mistyped
+url, and how long to wait on a rate limit.
 """
 import logging
 from unittest.mock import PropertyMock, patch
@@ -18,6 +16,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def _seed():
+    """An open instance with its first user."""
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'burnseat', local=True)
     site = db.session.get(Site, 1)
@@ -26,6 +25,7 @@ def _seed():
 
 
 def _web_429(app, retry_after=None, path='/auth/login'):
+    """Answer a request to `path` with the 429 handler, with or without a Retry-After on the error."""
     error = TooManyRequests()
     if retry_after is not None:
         error.retry_after = retry_after
@@ -33,11 +33,6 @@ def _web_429(app, retry_after=None, path='/auth/login'):
         response, status = rate_limited_429(error)
         response.status_code = status
         return response
-
-
-# --------------------------------------------------------------------------
-# 404
-# --------------------------------------------------------------------------
 
 
 def test_a_mistyped_page_url_gets_the_site_layout_and_ways_back(app, db_session):
@@ -56,7 +51,7 @@ def test_a_mistyped_page_url_gets_the_site_layout_and_ways_back(app, db_session)
 
 @pytest.mark.parametrize('path', ['/static/nosuch.txt', '/nosuch.png', '/admin/nosuch'])
 def test_an_asset_path_keeps_the_bare_page(app, db_session, path):
-    """The fast path renders no layout: a missing asset costs no queries for the navigation."""
+    """A missing asset must cost no queries for the navigation."""
     _seed()
 
     response = app.test_client().get(path)
@@ -66,11 +61,6 @@ def test_an_asset_path_keeps_the_bare_page(app, db_session, path):
     assert 'Oops, something is broken!' in body
     assert 'Page not found' not in body
     assert '<nav' not in body
-
-
-# --------------------------------------------------------------------------
-# 429
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('seconds, words', [
@@ -122,12 +112,8 @@ def test_the_page_uses_the_breached_limit_when_the_error_has_no_header(app):
     assert response.headers['Retry-After'] == '126'
 
 
-# --------------------------------------------------------------------------
-# _retry_after
-# --------------------------------------------------------------------------
-
-
 def _error_with_header(value):
+    """A 429 whose own Retry-After header is `value`."""
     error = TooManyRequests()
     error.get_headers = lambda *a, **k: [('Content-Type', 'text/html'), ('Retry-After', value)]
     return error
@@ -194,7 +180,7 @@ def test_a_404_raised_by_a_view_keeps_the_bare_page(app, db_session):
 
 
 def test_an_unmatched_path_without_a_site_keeps_the_bare_page(app, db_session):
-    """The layout needs g.site; a 404 that arrives without it falls back to the page that does not."""
+    """The layout needs g.site, and a request can fail before it is set."""
     from app.errors.handlers import not_found_error
     _seed()
 

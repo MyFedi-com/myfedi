@@ -1,8 +1,8 @@
-"""The Mastodon contract (tests/fixtures/ap_contracts/mastodon.json, interop/mastodon_rules.py) and its inbox routing
-(tests/mastodon_inbox.py) against Mastodon's own verdicts (spec 2026-12-11-federation-interop-contracts-design.md
-§3.3, §3.6): what Mastodon 5.0.1 sent in the interop harness (tests/fixtures/ap_documents/mastodon-5.0.1.recorded
-.json) is what another Mastodon takes, so each must pass, read as the server it was sent to would be by Mastodon.
-Then each rule read by hand refuses what Mastodon refuses."""
+"""The Mastodon contract (tests/fixtures/ap_contracts/mastodon.json, from interop/mastodon_rules.py) and its inbox
+routing (tests/mastodon_inbox.py), checked against Mastodon's own verdicts. What Mastodon 5.0.1 sent in the interop
+harness (tests/fixtures/ap_documents/mastodon-5.0.1.recorded.json) is what another Mastodon takes, so each document must
+pass, read as the server it was sent to would be. Then each hand-written rule refuses what Mastodon refuses.
+"""
 import json
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from tests.mastodon_inbox import Mastodon, fetched, key_verifies, mastodon_inbox
     webfinger_loops_back
 
 RECORDING = json.loads((Path(__file__).parent / 'fixtures' / 'ap_documents' / 'mastodon-5.0.1.recorded.json').read_text())
-BOB = next(actor['id'] for actor in RECORDING['actors'] if actor['type'] == 'Person')   # bob, as recorded
+BOB = next(actor['id'] for actor in RECORDING['actors'] if actor['type'] == 'Person')
 P = 'https://piefed.test'
 
 
@@ -24,7 +24,7 @@ def test_the_contract_file_is_what_the_rules_write():
 
 
 def harness_kind(url: str) -> str | None:
-    """What the harness's PieFed serves, as a Mastodon there would find it."""
+    """What the harness's PieFed serves at a URL, as a Mastodon there would find it."""
     path = url.removeprefix(P)
     if path.startswith('/u/'):
         return 'Person'
@@ -34,13 +34,14 @@ def harness_kind(url: str) -> str | None:
 
 
 def harness_author(url: str) -> str | None:
+    """Who wrote the status at a URL in the harness: bob on his server, alice on the harness's PieFed."""
     if url.startswith(f'{BOB}/statuses/'):
         return BOB
     return f'{P}/u/alice' if harness_kind(url) == 'Note' else None
 
 
-# the harness's PieFed, as the Mastodon receiving what bob's server sent it: alice follows bob, a status of hers is
-# what bob answered, liked, boosted and reported
+# The harness's PieFed, as the Mastodon receiving what bob's server sent it. Alice follows bob, and a status of hers is
+# what bob answered, liked, boosted and reported.
 HARNESS = Mastodon('piefed.test', harness_kind, frozenset({BOB}), harness_author)
 STEPS = [(name, index) for name, deliveries in RECORDING['steps'].items() for index in range(len(deliveries))]
 
@@ -63,8 +64,6 @@ def test_mastodon_stores_the_actors_it_sent():
         assert mastodon_reads(actor, 'Actor', actor['id']) == [], actor['id']
 
 
-# --- the rules, one by one -------------------------------------------------------------------------------------------
-
 ALICE = 'https://piefed.example/u/alice'
 M = 'https://mastodon.example'
 
@@ -75,6 +74,7 @@ def kinds(url: str) -> str | None:
 
 
 def server(**changes) -> Mastodon:
+    """A Mastodon at mastodon.example where bob lives, alice is followed, and one status of each is held."""
     values = dict(host='mastodon.example', kinds=kinds, followed=frozenset({ALICE}),
                   authors={f'{M}/users/bob/statuses/1': f'{M}/users/bob',
                            'https://piefed.example/post/1': ALICE}.get)
@@ -88,6 +88,7 @@ CONTEXT = ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v
 
 
 def create(**changes) -> dict:
+    """A Create of a Note by alice answering bob. A field given as None is left out."""
     note = {key: value for key, value in dict(NOTE, **changes).items() if value is not None}
     return {'@context': CONTEXT, 'id': 'https://piefed.example/activities/create/1', 'type': 'Create',
             'actor': ALICE, 'object': note}
@@ -100,14 +101,14 @@ def create(**changes) -> dict:
     (create(id='https://elsewhere.example/comment/1'), server(), 'not of the signer\'s host'),
     (create(content=''), server(), 'no text and no media'),
     (create(content='', attachment=[{'type': 'Document', 'url': 'https://piefed.example/a.png'}]), server(), None),
-    (create(attachment=[{'type': 'Link', 'href': 'https://example.com'}]), server(), None),   # a preview card
+    (create(attachment=[{'type': 'Link', 'href': 'https://example.com'}]), server(), None),
     (create(attachment=[{'type': 'Document', 'name': 'a'}]), server(), 'no href and no url: passed over'),
-    (create(inReplyTo=None), server(), None),   # alice is followed here
+    (create(inReplyTo=None), server(), None),
     (create(inReplyTo=None), server(followed=frozenset()), 'nobody here follows, answers or is addressed'),
     (create(inReplyTo=None, to=[f'{M}/users/bob']), server(followed=frozenset()), None),
     (create(inReplyTo=None, to=['https://piefed.example/c/books']), server(followed=frozenset()),
      'a direct status nobody here'),
-    (create(tag=[{'type': 'Mention', 'name': '@bob'}]), server(), None),   # passed over (act/create.rb:255-257)
+    (create(tag=[{'type': 'Mention', 'name': '@bob'}]), server(), None),   # passed over, not refused
 ])
 def test_a_create(document, receiver, problem):
     problems = mastodon_inbox(document, receiver)
@@ -178,8 +179,9 @@ def served(documents: dict):
 
 
 def test_an_announce_is_taken_from_an_actor_followed_here_and_its_object_fetched():
-    """act/announce.rb:5, A:106-123, FRSS: the community's Announce of a post's id fetches the post; of an
-    activity, the activity, which must be a Create or an Announce."""
+    """The community's Announce of a post's id fetches the post. Its Announce of an activity fetches the activity, which
+    must be a Create or an Announce.
+    """
     page = {'@context': CONTEXT, 'id': 'https://piefed.example/post/2', 'type': 'Page', 'attributedTo': ALICE,
             'to': ['https://www.w3.org/ns/activitystreams#Public']}
     announce = dict(activity('Announce', page['id']), actor='https://piefed.example/c/books')

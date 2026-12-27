@@ -1,6 +1,7 @@
-"""Interop D24: Pixelfed people from each host's opt-in landing directory, the hosts taken from pixelfed.org's curated
-server list (source `pixelfed.org`) and from FediDB (source `fedidb`), which leaves out the hosts the curated list
-already covers so no directory is read twice."""
+"""Pixelfed people from each host's opt-in landing directory. The hosts come from pixelfed.org's curated server list
+(source `pixelfed.org`) and from FediDB (source `fedidb`), which leaves out the hosts the curated list already covers so
+no directory is read twice.
+"""
 import json
 from pathlib import Path
 
@@ -21,8 +22,9 @@ pytestmark = pytest.mark.usefixtures('no_real_sleeping')
 
 @pytest.fixture(autouse=True)
 def no_curated_list(monkeypatch):
-    """The FediDB tests below read no curated list (as when pixelfed.org cannot be reached); the curated tests ask
-    for the real one by name."""
+    """The FediDB tests read no curated list, as when pixelfed.org cannot be reached. The curated tests import the real
+    function by name.
+    """
     monkeypatch.setattr(pixelfed, 'curated_servers', lambda: None)
 
 
@@ -32,6 +34,7 @@ def empty_directory(http_mock, *hosts):
 
 
 def fedidb(*domains):
+    """A FediDB answer listing these domains."""
     return {'data': [{'domain': domain} for domain in domains], 'meta': {'next_cursor': None}}
 
 
@@ -110,7 +113,6 @@ def test_calls_are_paced_across_pages_and_hosts(app, http_mock, monkeypatch):
 
     fetch_pixelfed_people(nobody_excluded)
 
-    # FediDB, then four directory calls: a pause before every directory call but the first
     assert len(http_mock.calls) == 5
     assert pauses == [2, 3, 4]
 
@@ -126,8 +128,9 @@ def test_a_malformed_meta_ends_the_host_and_keeps_its_rows(app, http_mock, meta)
 
 
 def test_malformed_profile_rows_are_skipped_and_good_rows_kept(app, http_mock):
-    """Review focus 1: no single malformed row aborts the source. The actor url is built from the host and
-    username, so a bad `url` field cannot leak into it."""
+    """No single malformed row may abort the source. The actor url is built from the host and username, so a bad `url`
+    field cannot leak into it.
+    """
     good = {'username': 'ann', 'name': 'Ann', 'url': 'https://pixelfed.example/ann'}
     rows = [None, 'ann', 7, {'username': 'x', 'url': 42}, {'username': 'x', 'url': 'https://[::1/x'},
             {'username': 'x', 'url': 'http://pixelfed.example/x'}, {'username': 'bad name'}, {'username': None},
@@ -148,8 +151,6 @@ def test_an_unreadable_fedidb_is_a_source_error(app, http_mock):
     with pytest.raises(sources.DiscoverySourceError):
         fetch_pixelfed_people(nobody_excluded)
 
-
-# --- pixelfed.org's curated server list (2026-10-29) ---
 
 def curated_payload():
     return json.loads(CURATED.read_text())

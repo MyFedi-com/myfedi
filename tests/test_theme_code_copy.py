@@ -1,4 +1,4 @@
-"""Theme code goes with a copy, whoever makes it (theme code plan, Task 8; spec §3.6, §3.7)."""
+"""Theme code goes with a copy, whoever makes it."""
 import pytest
 
 from app import db

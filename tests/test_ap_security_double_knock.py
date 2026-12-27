@@ -1,4 +1,6 @@
-"""S5 outbound: signing in RFC 9421, and one retry in the other format on a 401."""
+"""Outbound signing in RFC 9421 or in cavage, one retry in the other format on a 401, and the byte cap and wall clock
+on what a peer answers.
+"""
 import gzip
 import json
 import time
@@ -29,6 +31,7 @@ def _body():
 
 
 class TestSignedRequest:
+    """The headers signed_request makes in each signature format."""
 
     def test_rfc9421_headers_replace_cavage(self, app):
         private_key, public_key = a_keypair()
@@ -57,6 +60,7 @@ class TestSignedRequest:
 
 
 class TestDoubleKnock:
+    """double_knock: which format it tries first, when it tries the other, and what it remembers."""
 
     def _send(self, statuses):
         sent = []
@@ -90,7 +94,7 @@ class TestDoubleKnock:
         assert instance.signature_format == alternate
 
     def test_a_peer_refusing_both_keeps_the_format_after_exactly_two_attempts(self, app, db_session):
-        """Review Focus 5: a 401 that is not about the format (e.g. a domain block)."""
+        """A 401 that is not about the format, a domain block for example."""
         instance = make_instance('peer.example')
         send, sent = self._send([401, 401])
         assert double_knock(INBOX, send).status_code == 401
@@ -107,6 +111,7 @@ class TestDoubleKnock:
 
 
 class TestPostRequest:
+    """Deliveries: the retry, and which answers are logged, queued or mark the inbox gone."""
 
     def test_a_401_then_202_delivers_with_a_real_rfc9421_signature(self, app, db_session, http_mock):
         private_key, public_key = a_keypair()
@@ -121,7 +126,7 @@ class TestPostRequest:
         assert ActivityPubLog.query.one().result == 'success'
 
     def test_a_peer_refusing_both_is_a_logged_failure_and_not_queued(self, app, db_session, http_mock):
-        """Spec S5's 'SendQueue retry' does not match post_request, which never queues a 4xx (see Plan clarification 6)."""
+        """post_request never queues a 4xx."""
         make_instance('peer.example')
         route = http_mock.post(INBOX).mock(return_value=httpx.Response(401, text='blocked'))
         post_request(uri=INBOX, body=_body(), private_key=a_keypair()[0], key_id=KEY_ID)
@@ -132,9 +137,9 @@ class TestPostRequest:
 
 
     def test_an_endless_answer_to_a_delivery_is_a_delivery_not_a_requeue(self, app, db_session, http_mock):
-        """Guards the keep_status wiring and the cap at delivery level: signed_request used to buffer the inbox's
-        whole answer, so an endless one never returned. Now the body is capped and dropped, the status kept -- the
-        activity was delivered, so it is logged a success and not queued to be sent again."""
+        """The body is capped and dropped but the status is kept: the activity was delivered, so it is logged a
+        success and not queued to be sent again.
+        """
         make_instance('peer.example')
         pulled = []
 
@@ -153,9 +158,9 @@ class TestPostRequest:
         assert SendQueue.query.count() == 0
 
     def test_a_gzip_bomb_answer_is_inflated_only_to_the_cap(self, app, db_session, http_mock, monkeypatch):
-        """Guards the bounded decode at delivery level: the answer is inflated by _capped_request's own zlib, in
-        steps, and never past the cap plus one step. The old buffered send inflated all 20 MiB through httpx's
-        decoder, which app.utils.zlib never sees, so `pieces` stayed empty there."""
+        """The answer is inflated in steps by _capped_request's own zlib, never past the cap plus one step. If httpx's
+        decoder inflated it instead, `pieces` would stay empty.
+        """
         recorder = _RecordingZlib()
         monkeypatch.setattr('app.capped_fetch.zlib', recorder)
         make_instance('peer.example')
@@ -171,9 +176,9 @@ class TestPostRequest:
 
     def test_a_delivery_with_no_status_line_by_the_deadline_is_requeued(self, app, db_session, http_mock,
                                                                          monkeypatch):
-        """Guards that a timeout before any status line stays the transport's own timeout (not converted to
-        ResponseTooLarge, as it is for a GET): nothing came back, so nothing is known to be delivered -- a transport
-        failure, queued with backoff."""
+        """A timeout before any status line stays the transport's own timeout, not a ResponseTooLarge as for a GET.
+        Nothing is known to be delivered, so it is a transport failure, queued with backoff.
+        """
         make_instance('peer.example')
         now = [1000.0]
         for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
@@ -203,8 +208,9 @@ class TestPostRequest:
         assert SendQueue.query.count() == 1
 
     def test_a_410_with_an_endless_body_still_marks_the_inbox_gone(self, app, db_session, http_mock):
-        """Guards that only the status is read once the body is dropped: 410 marks the inbox gone and empties its
-        SendQueue, whatever the body (the instance stays live: owner decision 2026-12-12)."""
+        """Only the status is read once the body is dropped. A 410 marks the inbox gone and empties its SendQueue; the
+        instance itself stays live.
+        """
         instance = make_instance('peer.example')
         db.session.add(SendQueue(destination=INBOX, destination_domain='peer.example', actor=KEY_ID,
                                  private_key='k', payload='{}'))
@@ -219,7 +225,7 @@ class TestPostRequest:
         assert SendQueue.query.count() == 0
 
     def test_a_503_with_an_endless_body_is_requeued(self, app, db_session, http_mock):
-        """Guards that a dropped body does not hide a retryable status: a 503 is queued with backoff."""
+        """A dropped body does not hide a retryable status."""
         make_instance('peer.example')
         http_mock.post(INBOX).respond(503, content=(b' ' * 65536 for _ in iter(int, 1)))
 
@@ -231,8 +237,9 @@ class TestPostRequest:
     @pytest.mark.parametrize('error', [httpx.InvalidURL('bad url'), ValueError('bad value'),
                                        httpx.StreamError('stream')])
     def test_an_unsendable_delivery_is_logged_and_never_requeued(self, app, db_session, http_mock, error):
-        """httpx refusing the request itself will refuse it again on every retry, so it is a failure, not a
-        transport failure: logged, and no SendQueue row."""
+        """httpx refusing the request itself will refuse it again on every retry, so this is a failure, not a
+        transport failure.
+        """
         make_instance('peer.example')
         route = http_mock.post(INBOX).mock(side_effect=error)
 
@@ -257,10 +264,12 @@ class TestPostRequest:
 
 
 class TestSignedGet:
+    """signed_get_request, and a GET sent synchronously through signed_request, under the default cap and wall clock."""
 
     def test_a_synchronous_signed_get_refuses_an_oversize_body(self, app, db_session, http_mock):
-        """keep_status is for a request that does something. A GET sent synchronously through signed_request (no
-        caller does so today) gets ResponseTooLarge, not a 200 with an empty body it would parse as a document."""
+        """keep_status is for a request that does something. A GET gets ResponseTooLarge, not a 200 with an empty body
+        that the caller would parse as a document.
+        """
         http_mock.get(ACTOR).respond(200, content=(b' ' * 65536 for _ in iter(int, 1)))
 
         with pytest.raises(ResponseTooLarge, match=f'HTTP Exception for {ACTOR}'):
@@ -286,7 +295,6 @@ class TestSignedGet:
 
 
     def test_the_request_is_signed_and_asks_for_activitypub(self, app, db_session, http_mock):
-        """The signer's headers go out on the capped fetch: its Signature, Date, Host and Accept."""
         route = http_mock.get(ACTOR).respond(200, json={'id': ACTOR})
 
         assert signed_get_request(ACTOR, a_keypair()[0], KEY_ID).json() == {'id': ACTOR}
@@ -297,7 +305,6 @@ class TestSignedGet:
         assert sent['user-agent'].startswith('PieFed/')
 
     def test_a_huge_body_is_refused_unbuffered(self, app, db_session, http_mock):
-        """signed_get_request used to read through HttpSignature.signed_request's own uncapped GET."""
         pulled = []
 
         def endless():

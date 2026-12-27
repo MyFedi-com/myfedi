@@ -18,6 +18,7 @@ PUBLIC = '8.8.8.8'
 
 @pytest.fixture(autouse=True)
 def fresh_readers():
+    """The opened databases are kept in the module, so each test starts and ends with none."""
     geoip.reset()
     yield
     geoip.reset()
@@ -118,7 +119,7 @@ class TestCountryOfIp:
     def test_reset_closes_what_was_opened(self, database, monkeypatch, tmp_path):
         database.reader.get.return_value = None
         country_of_ip(PUBLIC)
-        database.opened.side_effect = OSError('gone')   # a second path that cannot be opened is kept as None
+        database.opened.side_effect = OSError('gone')   # a path that cannot be opened is kept as None
         monkeypatch.setitem(current_app.config, 'GEOIP_COUNTRY_DB', str(tmp_path / 'other.mmdb'))
         country_of_ip(PUBLIC)
         geoip.reset()
@@ -246,6 +247,6 @@ class TestTheRefusal:
                 patch('app.payments.screening.render_template', return_value='page') as render, \
                 app.test_request_context('/donations/checkout'):
             assert sanctions_refusal(self.offer(), user) == ('page', 451)
-            assert request.environ.get(ERROR_PAGE) is True   # a 451: its frame loads no usage beacon
+            assert request.environ.get(ERROR_PAGE) is True   # the error page loads no usage beacon
         refused.assert_called_once_with('btcpay', {'blocked_countries': 'IR'}, 4, 12)
         assert 'cannot be accepted from your location' in render.call_args.kwargs['message']

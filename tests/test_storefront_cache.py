@@ -1,12 +1,10 @@
-"""Cached pages are cached per storefront (onion storefront spec §3.4a, Task 5).
+"""Cached pages are cached per storefront, the domain a request came in on.
 
-A page renders its own storefront's URLs, so a cache entry keyed without the storefront would hand the onion's
-URLs to a clearnet visitor (naming the onion they never asked for) or the clearnet's to an onion visitor (links
-that leave Tor). Every presentation cache key names the storefront. The ActivityPub documents name only the
-canonical origin, so they keep their path keys and are shared by every host.
+A page renders its own storefront's URLs. A cache key without the storefront would name the onion to a clearnet visitor,
+or give an onion visitor links that leave Tor.
 
-The suite runs on NullCache, under which nothing is ever cached and no test of a cache key can fail. Each test here
-swaps in a real SimpleCache for its own duration.
+The suite runs on NullCache, which stores nothing, so `real_cache` swaps in a real SimpleCache for the tests that use
+the `onion` or `world` fixture.
 """
 import re
 from pathlib import Path
@@ -55,6 +53,7 @@ def onion(db_session, real_cache):
 
 @pytest.fixture
 def world(app, onion):
+    """An author with an avatar, their community in a topic, and an indexable post, all on the canonical domain."""
     local = make_instance(CANONICAL, software='piefed')
     author = make_user(local, 'author', local=True)
     author.ap_profile_id = f'https://{CANONICAL}/u/author'
@@ -88,7 +87,7 @@ def get(app, path, host):
     return response.get_data(as_text=True)
 
 
-# The primary domain's rows by their handle, which names them on either host (plan C1: a bare name is the storefront's own)
+# The primary domain's rows by full handle, because a bare name means the storefront's own row.
 PRESENTATION_VIEWS = ['/sitemap.xml', f'/community/general@{CANONICAL}/feed', f'/community/general@{CANONICAL}/feed?limit=5',
                       f'/u/author@{CANONICAL}/feed', '/topic/pictures.rss']
 
@@ -98,8 +97,8 @@ PRESENTATION_VIEWS = ['/sitemap.xml', f'/community/general@{CANONICAL}/feed', f'
 def test_cached_view_per_host(app, world, path, first, second):
     get(app, path, first)
     body = get(app, path, second)
-    # a sitemap lists its own domain's posts (plan C2 task 3), and every onion post is local-only, so the onion's is
-    # empty: that it is not the primary domain's cached entry is the `<loc>` check below
+    # A sitemap lists its own domain's posts and every onion post is local-only, so the onion's is empty. The `<loc>`
+    # check below shows that it is not the primary domain's cached entry.
     if not (path == '/sitemap.xml' and second == ONION):
         assert f'{ORIGINS[second]}/' in body
     if second == CANONICAL:
@@ -111,7 +110,7 @@ def test_cached_view_per_host(app, world, path, first, second):
 
 
 def test_cached_view_is_still_cached(app, world):
-    """The per-host key is a key, not a bypass: a second request on the same host is the first one's body."""
+    """The per-host key is a key, not a bypass: a second request on the same host gets the first one's body."""
     first = get(app, '/topic/pictures.rss', ONION)
     Topic.query.filter_by(machine_name='pictures').one().name = 'Renamed'
     db.session.commit()
@@ -119,7 +118,6 @@ def test_cached_view_is_still_cached(app, world):
 
 
 def test_rss_query_string_still_keys_the_cache(app, world):
-    """show_community_rss reads `limit` and friends from the query string: each query string is its own entry."""
     make_post(world[1], world[0], f'https://{CANONICAL}/post/2', title='a second picture').instance_id = 1
     db.session.commit()
     one = get(app, f'/community/general@{CANONICAL}/feed?limit=1', ONION)
@@ -140,7 +138,7 @@ def test_storefront_query_cache_key(app, onion):
             app.preprocess_request()
             return storefront_query_cache_key(actor='general')
 
-    assert key(ONION, 'a=1&b=2') == key(ONION, 'b=2&a=1')   # argument order does not matter
+    assert key(ONION, 'a=1&b=2') == key(ONION, 'b=2&a=1')
     assert key(ONION, 'a=1').startswith(f'view/{ONION}/c/general/feed?')
     assert key(ONION, 'a=1') != key(ONION, 'a=2')
     assert key(ONION, 'a=1') != key(CANONICAL, 'a=1')
@@ -153,7 +151,6 @@ def test_storefront_memo_name(app, onion):
 
 
 def test_make_cache_key_includes_host(app, onion):
-    """app/utils.py make_cache_key keys on request.url, which carries the host. Pinned so it stays so."""
     user = make_user(make_instance(CANONICAL, software='piefed'), 'keyed', local=True)
     for logged_in in (False, True):
         keys = {}
@@ -174,9 +171,9 @@ AP_CACHED_ROUTES = ['/.well-known/nodeinfo', '/.well-known/host-meta', '/.well-k
 
 @pytest.mark.parametrize('path', AP_CACHED_ROUTES)
 def test_ap_discovery_documents_are_cached_per_host(app, onion, path):
-    """Each federating domain describes itself (plan C3), so these are cached per host. The onion federates with no
-    one and describes no server: a 404, in either order of first request, and the canonical host's copy never
-    answers it."""
+    """Each federating domain describes itself. The onion federates with no one, so it is a 404 whichever host was asked
+    first, and the canonical host's copy never answers it.
+    """
     clearnet = get(app, path, CANONICAL)
     assert fetch(app, path, ONION).status_code == 404
     assert ONION not in clearnet
@@ -186,6 +183,7 @@ def test_ap_discovery_documents_are_cached_per_host(app, onion, path):
 
 
 def call_on(app, host, fn, *args, **kwargs):
+    """`fn` called inside a request to `host`."""
     with app.test_request_context('/', base_url=ORIGINS[host]):
         app.preprocess_request()
         return fn(*args, **kwargs)
@@ -211,8 +209,7 @@ def test_cached_modlists_per_storefront(app, world, first, second):
 
 
 def test_user_view_delete_memoized_clears_every_storefront(app, world):
-    """`cache.delete_memoized(user_view)` (a profile edit) must drop the entry on every host, not only the one the
-    edit was made on."""
+    """A profile edit must drop the entry on every host, not only the one the edit was made on."""
     author = world[0]
     for host in (ONION, CANONICAL):
         call_on(app, host, user_view, author.id, variant=1)
@@ -230,9 +227,9 @@ def demote(author, community):
 
 @pytest.mark.parametrize('cleared_on', [ONION, CANONICAL, None])   # None: a background job, outside any request
 def test_delete_memoized_everywhere_clears_one_argument_on_every_storefront(app, world, cleared_on):
-    """`cache.delete_memoized(f, arg)` on a per-storefront function deletes the key the current storefront makes,
-    so the other storefronts kept serving the stale entry. The helper deletes that argument's entry on every
-    registered storefront and on the default."""
+    """Plain `cache.delete_memoized(f, arg)` deletes only the key the current storefront makes, and the others would
+    keep serving the stale entry.
+    """
     author, community, post = world
     for host in (ONION, CANONICAL):
         assert call_on(app, host, cached_modlist_for_user, author) != []
@@ -246,7 +243,6 @@ def test_delete_memoized_everywhere_clears_one_argument_on_every_storefront(app,
 
 
 def test_delete_memoized_everywhere_keeps_other_arguments(app, world):
-    """Per-argument precision: another argument's entry is not cleared."""
     author, community, post = world
     other = make_user(author.instance, 'other', local=True)
     make_community_member(other, community, is_moderator=True)
@@ -262,7 +258,9 @@ PER_STOREFRONT = r'(?:alpha_views\.)?(?:user_view|cached_modlist_for_community|c
 
 
 def test_no_single_storefront_delete_with_arguments():
-    """Every argument-taking delete of a per-storefront memoized function goes through delete_memoized_everywhere."""
+    """A plain `cache.delete_memoized` with an argument clears one storefront only, so none may be used on these
+    functions.
+    """
     pattern = re.compile(r'cache\.delete_memoized\(\s*' + PER_STOREFRONT + r'\s*,')
     found = [f'{path}:{number}' for path in Path('app').rglob('*.py')
              for number, line in enumerate(path.read_text().splitlines(), 1) if pattern.search(line)]

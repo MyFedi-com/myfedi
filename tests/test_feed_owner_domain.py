@@ -1,4 +1,4 @@
-"""A feed's owner domain, names, links and ids follow its home domain, as a community's do (plan F4, task 2)."""
+"""A feed's owner domain, names, links and ids follow its home domain, as a community's do."""
 from app import db
 from app.federation_urls import activity_id, local_object_for_url, owned_elsewhere, owner_base, owner_domain
 from app.local_names import actor_handle, local_path_name, named_by_actor

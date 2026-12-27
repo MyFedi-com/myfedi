@@ -1,9 +1,10 @@
-// Tests of app/static/js/admin_role_form.js. Run: npm run test:js.
+// Tests of app/static/js/admin_role_form.js: the permission groups, search and domain scopes of the role form.
+// Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { permissionRow, setupRoleForm } from '../../app/static/js/admin_role_form.js';
 
-// A fake element: classes, children, listeners, and the few properties the script reads.
+// A fake element: classes, children, listeners, and the few properties the script reads. fire() calls a listener.
 class El {
     constructor(classes = '', props = {}, children = []) {
         this.classes = new Set(classes.split(' ').filter(Boolean));
@@ -57,6 +58,10 @@ function group(rows, open = false) {
         ...rows]);
 }
 
+/**
+ * A role form with two permission groups: users (one of two granted) and posts (none granted, one without search
+ * text).
+ */
 function page({ withReach = true } = {}) {
     const users = group([row('ban users Ban accounts', { checked: true }), row('masquerade Act as', { scopable: false })]);
     const posts = group([row('edit posts Change posts', { mode: 'selected', chosen: ['2'] }), row(undefined)]);
@@ -101,7 +106,7 @@ test('a permission shows its domains while granted, its toggles only for selecte
     const scope = ban.row.querySelectorAll('.perm-scope')[0];
     const domains = ban.row.querySelectorAll('.perm-domains')[0];
     assert.equal(scope.hidden, false);
-    assert.equal(domains.hidden, true);   // all domains
+    assert.equal(domains.hidden, true);
     ban.select.value = 'selected';
     ban.select.fire('change');
     assert.equal(domains.hidden, false);
@@ -110,7 +115,7 @@ test('a permission shows its domains while granted, its toggles only for selecte
     assert.equal(scope.hidden, true);
     assert.equal(count(users), '0 / 2');
     const [edit] = rows(posts);
-    assert.equal(edit.row.querySelectorAll('.perm-scope')[0].hidden, true);   // not granted yet
+    assert.equal(edit.row.querySelectorAll('.perm-scope')[0].hidden, true); // not granted yet
 });
 
 test('a group is granted all or none at once', () => {
@@ -137,7 +142,7 @@ test('the search narrows the list and opens the groups that still show something
     ids['role-filter'].value = '';
     ids['role-filter'].fire('input');
     assert.equal(posts.hidden, false);
-    assert.equal(posts.open, false);   // an empty search opens nothing
+    assert.equal(posts.open, false);
 });
 
 test('granted only shows what the role grants', () => {
@@ -165,13 +170,13 @@ test('the role-wide domains go to every granted permission that can be limited',
     reachSelect.value = 'selected';
     reachSelect.fire('change');
     assert.equal(reachDomains.hidden, false);
-    reachDomains.querySelectorAll('.perm-domain')[0].checked = true;   // domain 1
+    reachDomains.querySelectorAll('.perm-domain')[0].checked = true;
     apply.fire('click');
     const [ban] = rows(users);
     assert.equal(ban.select.value, 'selected');
     assert.deepEqual(ban.row.querySelectorAll('.perm-domain').map(t => t.checked), [true, false]);
     assert.equal(ban.row.querySelectorAll('.perm-domains')[0].hidden, false);
-    const [edit] = rows(posts);   // not granted: left as it was
+    const [edit] = rows(posts); // not granted: left as it was
     assert.equal(edit.select.value, 'selected');
     assert.deepEqual(edit.row.querySelectorAll('.perm-domain').map(t => t.checked), [false, true]);
 });

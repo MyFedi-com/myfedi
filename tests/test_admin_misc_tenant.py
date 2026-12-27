@@ -1,9 +1,8 @@
-"""The Misc page edits the picked domain (spec 2026-11-20-multitenant-domain-config MT4).
+"""The Misc settings page edits the picked domain.
 
-A sister's settings may each be the default domain's (NULL, so a change there applies here too) or its own. The
-instance-wide ones are shown on a sister's page and changed on the default domain's. Who may join a sister, and who may
-read it, are its own (never inherited) and are on its page too; the default domain's are its registration mode and
-private instance."""
+Each of a sister domain's settings may be the default domain's (NULL, so a change there applies here too) or its own.
+Instance-wide settings are shown on a sister's page but changed only on the default domain's. Whether members pay is
+always the sister's own."""
 import html
 import re
 
@@ -39,16 +38,19 @@ def get(client, path) -> str:
 
 
 def post(admin, domain, **data):
+    """Save the Misc page for `domain` as `admin` (client, token)."""
     client, token = admin
     forget_login()
     return client.post('/admin/misc', data={'domain': str(domain.id), 'csrf_token': token, 'submit': 'Save', **data})
 
 
 def tag(body, field) -> str:
+    """The opening tag of the form control with this id."""
     return re.search(rf'<(input|textarea|select)[^>]*\bid="{field}"[^>]*>', body).group(0)
 
 
 def options(body, field) -> list[tuple[str, str, bool]]:
+    """Each option of the select with this id: its value, label and whether it is selected."""
     select = re.search(rf'<select[^>]*\bid="{field}".*?</select>', body, re.S).group(0)
     return [(re.search(r'value="([^"]*)"', attributes).group(1), html.unescape(label.strip()),
              ' selected' in attributes) for attributes, label in re.findall(r'<option([^>]*)>([^<]*)</option>', select)]
@@ -79,15 +81,13 @@ def test_a_sister_saves_its_own_values_and_the_default_domains(admin_domain_bran
     assert (row.allow_video_file_uploads, row.max_video_upload_bytes, row.nsfw_country_restriction) == \
         ('users', 12 * 1048576, 'gb')
     assert (row.language_id, row.default_filter, row.max_album_images) == (english.id, None, None)
-    # the default domain's, until it changes
     assert effective(shop)['email_verification'] is True
     default_config().email_verification = False
     db.session.commit()
     assert effective(domain_for_host(SHOP))['email_verification'] is False
-    # what the shop's own requests read
     with request_on(admin_domain_branding_admin[0].application, domain_for_host(SHOP)):
         assert get_setting('allow_video_file_uploads') == 'users'
-        assert get_setting('max_album_images') == 4   # the default domain's
+        assert get_setting('max_album_images') == 4
 
 
 def test_a_sisters_page_shows_its_own_values(admin_domain_branding_admin, admin_domain_branding_domains, english):
@@ -107,7 +107,7 @@ def test_instance_wide_settings_are_shown_on_a_sister_and_changed_on_the_default
     body = get(admin_domain_branding_admin[0], f'/admin/misc?domain={shop.id}')
     for field in ('honeypot', 'read_posts_cutoff', 'onion_pow_difficulty', 'log_activitypub_json'):
         assert ' disabled' in tag(body, field), field
-    assert body.count('Applies to every domain.') == 12   # modern UI P5 added remote_community_themes; P6's customizer_url is on the Themes page
+    assert body.count('Applies to every domain.') == 12
     assert "It is changed on the default domain&#39;s page." in body or "It is changed on the default domain's page." in body
     honeypot = db.session.get(Site, 1).honeypot
     post(admin_domain_branding_admin, shop, honeypot='' if honeypot else 'y', read_posts_cutoff='3')
@@ -119,7 +119,7 @@ def test_instance_wide_settings_are_shown_on_a_sister_and_changed_on_the_default
 
 def test_a_sisters_registration_and_login_may_be_the_default_domains_and_its_payment_is_its_own(
         admin_domain_branding_admin, admin_domain_branding_domains, english):
-    """MT6, MT7: who may register and who may read are settings like the rest; whether members pay is its own."""
+    """Who may register and who may read are settings like the rest. Whether members pay is each domain's own."""
     shop = admin_domain_branding_domains['shop']
     default_config().registration_mode = 'RequireApplication'
     db.session.commit()
@@ -160,7 +160,6 @@ def test_manage_domains_alone_changes_who_may_join_and_nothing_else(domain_manag
     db.session.expire_all()
     assert db.session.get(SiteDomain, shop.id).registration_mode == 'Closed'
     assert own_config(shop.id).enable_downvotes is None
-    # the default domain's page is not theirs: a save naming it is refused
     response = post(domain_manager, admin_domain_branding_domains['first'], enable_downvotes='n')
     assert response.status_code == 302 and '/auth/permission_denied' in response.headers['Location']
 

@@ -1,4 +1,4 @@
-"""Admin "Domains" section (spec 2026-10-17 §3.1, §3.2)."""
+"""The admin "Domains" page: listing, adding and deleting the site's domains, and what it refuses."""
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +35,7 @@ def _default_row():
 
 
 def _form(token, **overrides):
+    """The add-domain form's data: a local-only onion unless `overrides` says otherwise."""
     data = {'domain': 'abc.onion', 'scheme': 'https', 'federates': '', 'registration_mode': 'Closed',
             'csrf_token': token, 'submit': 'Add'}
     data.update(overrides)
@@ -66,7 +67,7 @@ def test_add_domain(app):
     row = db.session.query(SiteDomain).filter_by(domain='abc.onion').one()
     assert (row.is_onion, row.is_primary, row.scheme, row.federates, row.registration_mode) == \
            (True, False, 'http', False, 'Closed')
-    assert effective(row)['private_instance'] is False   # readable without login
+    assert effective(row)['private_instance'] is False
     assert domain_for_host('abc.onion') is not None
 
 
@@ -97,8 +98,7 @@ def test_a_posted_http_scheme_is_refused(app):
 
 
 def test_the_form_adds_a_second_federating_domain_with_its_keys_and_instance_row(app):
-    """Ship dark (C3): the form takes federates=True for a non-primary domain. The row gets its own key pair
-    (never the primary's) and its own instance row."""
+    """The new row gets its own key pair and its own instance row, never the primary's."""
     default = _default_row()
     client = app.test_client()
     login(client, _admin())
@@ -183,7 +183,6 @@ def test_the_primary_domain_is_locked(app):
     html = client.get('/admin/domains').get_data(as_text=True)
     assert 'type="radio"' not in html and html.count('>Primary</span>') == 1
     assert 'Changing the primary domain is not supported yet.' in html
-    # forged POST naming another row as default
     client.post('/admin/domains', data=_form(token, domain='def.onion', is_primary='y',
                                              default=str(other.id)))
     db.session.expire_all()
@@ -231,8 +230,6 @@ def test_page_says_later_release_and_dns(app):
     assert 'DNS' in html and 'TLS' in html and 'Tor' in html
 
 
-# --- a deleted domain takes its instance row with it (plan C2 final wave) ---
-
 def _onion_row():
     _default_row()
     row = SiteDomain(domain='abc.onion', scheme='http', federates=False)
@@ -269,9 +266,9 @@ def test_a_domain_whose_instance_row_is_referenced_is_not_deleted(app, reference
     row = _onion_row()
     instance_id = row.instance_id
     make_instance('peer.example', software='piefed')
-    if reference == 'user':   # an account on the row that the domain does not own
+    if reference == 'user':
         make_user(db.session.get(Instance, instance_id), 'stray')
-    else:   # a primary-domain account that blocked the onion's row
+    else:
         blocker = make_user(make_instance('test.piefed.local', software='piefed'), 'blocker', local=True)
         db.session.add(InstanceBlock(user_id=blocker.id, instance_id=instance_id))
     db.session.commit()
@@ -283,8 +280,7 @@ def test_a_domain_whose_instance_row_is_referenced_is_not_deleted(app, reference
 
 
 def test_a_federating_onion_domain_is_refused_by_the_form(app):
-    """An onion host is never published to the fediverse (Task 5 refuses its signatures by `federates`): the form will
-    not add one that federates (final review M1)."""
+    """An onion host is never published to the fediverse."""
     client = app.test_client()
     login(client, _admin())
     response = client.post('/admin/domains', data=_form(csrf(app, client), domain='def.onion', federates='y'))
@@ -300,22 +296,21 @@ def test_a_federating_onion_domain_is_refused_by_the_model(app):
         with pytest.raises(ValueError):
             db.session.flush()
         db.session.rollback()
-    quiet = SiteDomain(domain='quiet.onion', scheme='http')   # no choice made: an onion row does not federate
+    quiet = SiteDomain(domain='quiet.onion', scheme='http')
     db.session.add(quiet)
     db.session.commit()
     assert quiet.federates is False
     with pytest.raises(ValueError):
-        quiet.federates = True   # nor is one switched on later
+        quiet.federates = True
     db.session.rollback()
     onion_install = SimpleNamespace(domain='onlyonion.onion', federates=True, is_primary=True)
-    refuse_a_federating_onion(onion_install)   # a site whose own SERVER_NAME is an onion federates over Tor, as before
+    refuse_a_federating_onion(onion_install)  # A site whose own SERVER_NAME is an onion still federates, over Tor.
     assert onion_install.federates is True
 
 
 def test_the_table_takes_the_whole_width_and_long_names_wrap(app):
-    """The modern UI's compatibility shell holds a classic page to a reading measure; the domains table asked for more,
-    so it scrolled sideways and cut off its last column. Its column opts out of the measure (classic-compat.css), and
-    a domain name (an onion address is 62 characters) wraps rather than widening the table."""
+    """The modern UI's compatibility shell holds a classic page to a reading measure, which made this table scroll
+    sideways. Its column opts out (classic-compat.css), and a long onion name wraps rather than widening the table."""
     client = app.test_client()
     login(client, _admin())
     client.post('/admin/domains', data=_form(csrf(app, client), domain='a' * 56 + '.onion'))

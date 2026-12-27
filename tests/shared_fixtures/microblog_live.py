@@ -17,6 +17,9 @@ def microblog_live_client(app):
 
 @pytest.fixture
 def live(app, db_session):
+    """The microblogs community on a public instance, a viewer and a remote author; `toot(**columns)` adds one of their
+    notes.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()

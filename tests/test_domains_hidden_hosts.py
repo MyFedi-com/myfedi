@@ -1,7 +1,7 @@
-"""A link host that is one of our own local-only domains stays off every other storefront (plan C2 final wave). An
-onion account sharing an onion link files the link under a `Domain` row named for the onion. Off the onion, `/domains`
-leaves it out and `/d/<host>` answers 404, as the onion's instance row is hidden there (owner ruling, task 6). On the
-onion itself it is listed and shown."""
+"""A link host that is one of our own local-only domains stays off every other storefront. An onion account sharing an
+onion link files the link under a `Domain` row named for the onion. Off the onion, `/domains` leaves it out and
+`/d/<host>` answers 404, as the onion's instance row is hidden there. On the onion itself it is listed and shown.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -47,7 +47,6 @@ def test_default_domains_onion_host_page_is_not_found(app, links, signed_in, pat
 
 
 def test_default_domains_banned_domain_list_names_no_onion_host(app, links):
-    """/domains/banned filters as /domains does: a banned onion host stays off the primary domain's list."""
     scene, onion_host, ordinary = links
     onion_host.banned = ordinary.banned = True
     db.session.commit()
@@ -61,16 +60,15 @@ def test_the_onion_lists_and_shows_its_own_host(app, links):
     assert get(app, f'/d/{ONION}', host=ONION, user=scene.onion_bob).status_code == 200
 
 
-# --- every spelling of the onion's host (security review of the item-4 commit) ---
-
 VARIANTS = [f'x.{ONION}', f'{ONION}.', ONION.upper(), f'www.{ONION}', f'deep.sub.{ONION}', f'X.{ONION.upper()}.']
 UNRELATED = ['zyx.onion', f'x{ONION}', 'example.com']   # another onion; a name that only ends in ours
 
 
 @pytest.fixture
 def spellings(instance_visible_here_scene):
-    """A Domain row for each spelling of the onion's host a link can produce (Tor ignores an onion's subdomains, and
-    a host may end in a dot or be written in capitals), and some that are not ours."""
+    """A Domain row for each spelling of the onion's host a link can produce (Tor ignores an onion's subdomains, and a
+    host may end in a dot or be written in capitals), and some that are not ours.
+    """
     rows = {name: Domain(name=name, post_count=1) for name in VARIANTS + UNRELATED}
     db.session.add_all(rows.values())
     db.session.commit()
@@ -78,6 +76,7 @@ def spellings(instance_visible_here_scene):
 
 
 def listed(app, host, user):
+    """The domain names `/domains` shows on this host to this user."""
     with patch('app.domain.routes.render_template', return_value='rendered') as render:
         assert get(app, '/domains', host=host, user=user).status_code == 200
     return {d.name for d in render.call_args.kwargs['domains'].items}

@@ -1,7 +1,6 @@
-"""A local author is told when a moderator or admin acts on their content (spec 2026-11-03-rbac-design.md, follow-up 3,
-owner ruling 2026-11-05): the content, the community, the reason, and "a moderator" or "an admin", never who.
-
-Everything goes through `add_to_modlog`, so the web, the API and an activity from another server are one path.
+"""A local author is told when a moderator or admin acts on their content: the content, the community, the reason, and
+"a moderator" or "an admin", never who. Everything goes through `add_to_modlog`, so the web, the API and an activity
+from another server are one path.
 """
 import pytest
 from flask import session
@@ -23,6 +22,7 @@ from tests.factories import (bearer, make_admin, make_community_flair, make_comm
 
 @pytest.fixture
 def s(db_session):
+    """A post in a community the voter moderates, under a name the notices must not contain."""
     s = seed_post_context(community_name='moderation')
     s.community.title = 'The Moderation Room'
     s.post.title = 'What the author wrote'
@@ -33,6 +33,7 @@ def s(db_session):
 
 
 def notices(user):
+    """The user's moderation notices, oldest first."""
     return Notification.query.filter_by(user_id=user.id, notif_type=NOTIF_MODERATION).order_by(Notification.id).all()
 
 
@@ -189,8 +190,9 @@ def test_the_notifications_page_shows_the_reason_and_not_the_actor(app, s):
 
 
 def test_the_api_lists_it_with_the_reason_and_the_recipient_as_author(app, s):
-    """`author` is required in the API's schema, so a client that decodes strictly has one; it is the content's author,
-    which is the recipient, and never the moderator."""
+    """`author` is required in the API's schema, for clients that decode strictly. It is the content's author, who is
+    the recipient, never the moderator.
+    """
     from flask import g
 
     g.site = s.site
@@ -221,11 +223,8 @@ def test_the_api_names_the_comment_a_notice_is_about(app, s):
     assert item['comment_id'] == reply.id and item['reason'] == 'rude'
 
 
-# --------------------------------------------------------------------------
-# Labels (follow-up 2): a moderator keeps them, and a change is recorded and told
-# --------------------------------------------------------------------------
-
 def label_entries(post):
+    """The modlog entries for changed labels on this post."""
     return ModLog.query.filter_by(action='edit_post_labels', post_id=post.id).all()
 
 
@@ -240,6 +239,7 @@ def csrf(app, client):
 
 
 def htmx_post(app, client, url, data):
+    """A POST as htmx sends it from the page at `url`."""
     return client.post(url, data={**data, 'csrf_token': csrf(app, client)},
                        headers={'HX-Request': 'true', 'HX-Current-Url': f'http://localhost{url}'})
 
@@ -289,7 +289,7 @@ def test_marking_a_post_ai_generated_is_recorded_and_told(app, s):
     db.session.commit()
 
     client = logged_in(app, s.voter)
-    response = client.post(f'/post/{s.post.id}/set_ai', data={'csrf_token': csrf(app, client)})   # login_required (v1.9.3)
+    response = client.post(f'/post/{s.post.id}/set_ai', data={'csrf_token': csrf(app, client)})
 
     assert response.status_code == 200
     assert label_entries(s.post)[0].reason == 'AI on'

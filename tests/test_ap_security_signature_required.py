@@ -1,4 +1,4 @@
-"""S2.1: the headers a signature must cover (spec 2026-10-10 ap-security-track, phase S2).
+"""The headers a signature must cover, with and without enforcement.
 
 Every signature here is made with production's key handling (tests.factories.cavage_signed_headers or
 signed_inbox_post) and checked by the unpatched HttpSignature.verify_request.

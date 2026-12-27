@@ -1,5 +1,6 @@
 """v1.9.3's blocklists in the alpha API: app/api/alpha/utils/blocklist.py behind /blocklist, /blocklist/list,
-/blocklist/follow and /blocklist/delete, driven over HTTP with the API switched on."""
+/blocklist/follow and /blocklist/delete, driven over HTTP with the API switched on.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,9 @@ TOO_BIG = 2 ** 31
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """`mylist`, a list `owner` made through the API that blocks `troll`, and `theirs`, a peer's list. `me` is another
+    member. Nothing is sent or fetched.
+    """
     g.admin_ids = [api_baseline.user1.id]
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -65,7 +69,7 @@ def test_a_blocklist_name_already_taken_is_refused(env):
 def test_a_banned_account_makes_no_blocklist(env, monkeypatch):
     response = call(env, 'post', '/blocklist', env.b.banned_user, json={'name': 'mine', 'title': 'Mine'})
     assert response.status_code == 401   # refused at sign-in
-    # and refused again by post_blocklist itself, should an authorised account be banned
+    # post_blocklist checks again, for an account banned after it signed in.
     monkeypatch.setattr(api_blocklist, 'authorise_api_user', lambda auth, return_type=None: env.b.banned_user)
     with pytest.raises(Exception, match='^incorrect_login$'):
         api_blocklist.post_blocklist('token', {'name': 'mine', 'title': 'Mine'})

@@ -1,8 +1,8 @@
-"""Admin settings pages edit one domain, the one the picker chose (spec 2026-11-20-multitenant-domain-config, MT4).
+"""The Site page edits one domain, the one the picker chose.
 
-The Site page edits the picked domain's profile and look; the default domain's is the default domain's configuration row,
-a sister's is its own row, a blank field there being the default domain's. `edit domain branding` on a sister lets its
-holder change the branding fields; the rest take `change instance settings`."""
+The default domain's profile and look are the default configuration row's; a sister's are its own row's, where a blank
+field takes the default domain's value. `edit domain branding` on a sister lets its holder change the branding fields;
+the rest need `change instance settings`."""
 import io
 import re
 
@@ -47,13 +47,10 @@ def brander(app, admin_domain_branding_domains):
     return client, csrf(app, client)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The picker
-
 def test_the_site_page_offers_each_domain_and_names_the_first(admin_domain_branding_admin, admin_domain_branding_domains):
     first, shop = admin_domain_branding_domains['first'], admin_domain_branding_domains['shop']
-    # the shop and the onion federate with nobody: named only on themselves, or once picked by id (F6), so the default
-    # domain's page has nothing else to offer, even to an admin who manages domains
+    # The shop and the onion federate with nobody, so they are named only on themselves or once picked by id: the
+    # default domain's page has nothing else to offer, even to an admin who manages domains.
     assert 'id="domain-picker"' not in get(admin_domain_branding_admin[0], '/admin/site')
     options = picker(get(admin_domain_branding_admin[0], f'/admin/site?domain={shop.id}'))
     assert options == [(str(first.id), f'{first.domain} (default domain)', False), (str(shop.id), shop.domain, True)]
@@ -66,7 +63,6 @@ def test_the_pick_is_kept_and_shared_with_the_list_pages(admin_domain_branding_a
     with client.session_transaction() as session:
         assert session[SESSION_KEY] == shop.id
     assert 'Site profile: shop.example.org' in get(client, '/admin/site')
-    # a list's "All" is, on a settings page, the default domain
     assert 'Site profile: ' not in get(client, '/admin/site?domain=0')
 
 
@@ -76,11 +72,10 @@ def test_a_domain_the_user_may_not_edit_is_never_picked(brander, admin_domain_br
     for domain in ('onion', 'first'):
         body = get(client, f"/admin/site?domain={admin_domain_branding_domains[domain].id}")
         assert 'Site profile: shop.example.org' in body
-    assert 'id="domain-picker"' in body and 'Domain: shop.example.org' in body   # one choice: named, not offered
+    assert 'id="domain-picker"' in body and 'Domain: shop.example.org' in body
 
 
 def test_a_site_with_no_domain_rows_edits_the_default_domain(app, admin_site_profile_admin_client):
-    """No site_domain row names the default domain: the page edits the default domain's row, with no picker."""
     client, token = admin_site_profile_admin_client
     assert db.session.query(SiteDomain).count() == 0
     body = get(client, '/admin/site')
@@ -91,9 +86,6 @@ def test_a_site_with_no_domain_rows_edits_the_default_domain(app, admin_site_pro
     assert response.status_code == 302
     assert default_config().name == 'Rowless'
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What each user may change
 
 def test_the_navigation_offers_the_site_page_to_a_branding_holder_and_not_misc(brander, admin_domain_branding_domains):
     body = get(brander[0], '/admin/site')
@@ -134,9 +126,6 @@ def test_the_default_domain_needs_a_contact_address(admin_domain_branding_admin,
     assert db.session.get(Site, 1).name == 'The First Site'
     assert flashes(admin_domain_branding_admin) == []
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Inheritance
 
 def test_a_sisters_blank_field_shows_the_default_domains_value(admin_domain_branding_admin, admin_domain_branding_domains):
     shop = admin_domain_branding_domains['shop']
@@ -191,20 +180,16 @@ def test_misc_no_longer_has_the_theme_or_the_css(app):
     with app.test_request_context():
         form = SiteMiscForm(formdata=None, meta={'csrf': False})
     assert not hasattr(form, 'default_theme') and not hasattr(form, 'additional_css')
-    assert hasattr(form, 'additional_js')   # the JS stays with the whole permission (phase 2b)
+    assert hasattr(form, 'additional_js')
 
 
 def test_no_session_value_names_a_row_that_is_gone(admin_domain_branding_admin, admin_domain_branding_domains):
-    """A pick of a domain deleted since falls back to the default domain."""
     client = admin_domain_branding_admin[0]
     with client.session_transaction() as session:
         session[SESSION_KEY] = 999
     assert 'Site profile: ' not in get(client, '/admin/site')
     assert all(row.id != 999 for row in domain_rows())
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# A save writes the domain its form was shown for
 
 def test_the_form_names_the_domain_it_edits(admin_domain_branding_admin, admin_domain_branding_domains):
     shop = admin_domain_branding_domains['shop']
@@ -214,8 +199,7 @@ def test_the_form_names_the_domain_it_edits(admin_domain_branding_admin, admin_d
 
 def test_a_save_writes_the_domain_its_form_names_whatever_was_picked_since(admin_domain_branding_admin,
                                                                            admin_domain_branding_domains):
-    """The shop's page is open; another tab, or a link from anywhere, picks the default domain; the shop's page is saved.
-    It writes the shop, not the default domain."""
+    """Another tab, or any link, can change the pick while a settings page is open."""
     client, token = admin_domain_branding_admin
     shop, first = admin_domain_branding_domains['shop'], admin_domain_branding_domains['first']
     get(client, f'/admin/site?domain={shop.id}')
@@ -240,14 +224,14 @@ def test_a_save_with_no_domain_named_writes_the_default_domain_not_the_picked_on
     assert response.status_code == 302
     assert db.session.get(Site, 1).name == 'The first, again' and own_row(shop) is None
     with client.session_transaction() as session:
-        assert session[SESSION_KEY] == shop.id   # a save never changes the pick
+        assert session[SESSION_KEY] == shop.id
 
 
 def test_a_save_for_a_domain_the_user_may_not_edit_is_refused_not_redirected(brander, admin_domain_branding_domains):
     client, token = brander
     onion = admin_domain_branding_domains['onion']
     forget_login()
-    for data in ({'domain': str(onion.id)}, {}):   # the onion; the default domain
+    for data in ({'domain': str(onion.id)}, {}):
         response = client.post('/admin/site', content_type='multipart/form-data', data={
             **data, 'name': 'Not mine', 'csrf_token': token, 'logo': (io.BytesIO(b''), '')})
         assert response.status_code == 302 and '/auth/permission_denied' in response.headers['Location']

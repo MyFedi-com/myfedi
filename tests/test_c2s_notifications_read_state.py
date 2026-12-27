@@ -1,6 +1,6 @@
-"""C2S stage 8, the owner marks their notifications read (spec
-docs/superpowers/specs/2026-12-20-c2s-notifications-read-state-design.md §5): each notification item names its row,
-and an outbox Read of a row marks the owner's notifications up to it read, kept on this server."""
+"""Marking notifications read through the C2S API: each item names its row, and an outbox Read of a row marks the
+owner's notifications up to it read. The Read is not told to other servers.
+"""
 import json
 from itertools import count
 
@@ -15,11 +15,12 @@ from tests.factories import make_community, make_post, make_post_reply, make_use
 _SERIAL = count()
 AS = 'application/activity+json'
 
-UNNAMED = 998   # a notification type no list names (app.mastodon.kinds.KINDS), so the collection leaves it out
+UNNAMED = 998  # a type app.mastodon.kinds.KINDS lacks, so the collection leaves it out
 
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people and a community, with tokens for `me` with and without `write:statuses`, and one for `other`."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'readstateme', local=True, with_keys=True)
     other = make_user(None, 'readstateother', local=True, with_keys=True)
@@ -48,16 +49,19 @@ def _notify(world, kind, read=False, user=None):
 
 
 def _address(world, notification_id, user=None) -> str:
+    """The address the collection gives a notification."""
     return f"{(user or world['me']).public_url()}/notifications#{notification_id}"
 
 
 def _read(world, obj, token=None, user=None, **extra):
+    """Send a Read of `obj` to the outbox."""
     body = {'type': 'Read', 'object': obj, **extra}
     return world['client'].post(f"/u/{(user or world['me']).user_name}/outbox", data=json.dumps(body),
                                 headers={'Authorization': f"Bearer {token or world['token']}"}, content_type=AS)
 
 
 def _items(world) -> list[dict]:
+    """A page of the owner's notifications."""
     response = world['client'].get(f"/u/{world['me'].user_name}/notifications?page=true",
                                    headers={'Accept': AS, 'Authorization': f"Bearer {world['token']}"})
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -68,21 +72,15 @@ def _read_flags(*rows) -> list[bool]:
     return [db.session.get(Notification, row.id).read for row in rows]
 
 
-# ------------------------------------------------------------------------------------------------------------- R1
-
-
 def test_each_item_names_its_notification_row_and_the_term_is_defined(world):
     follow, reply = _notify(world, NOTIF_FOLLOW), _notify(world, NOTIF_REPLY)
     page = _items(world)
     named = {item['notification']: item for item in page['orderedItems']}
     assert set(named) == {_address(world, follow.id), _address(world, reply.id)}
-    assert named[_address(world, follow.id)]['id'] == _address(world, follow.id)   # a Follow's id is its row's
+    assert named[_address(world, follow.id)]['id'] == _address(world, follow.id)  # a Follow's id is its row's
     assert named[_address(world, reply.id)]['type'] == 'Create'
     terms = page['@context'][-1]
     assert terms['notification'] == {'@id': 'c2s:notification', '@type': '@id'}
-
-
-# ------------------------------------------------------------------------------------------------------------- R2
 
 
 def test_a_read_marks_the_listed_kinds_up_to_its_row_and_sets_the_unread_count(world):
@@ -92,8 +90,8 @@ def test_a_read_marks_the_listed_kinds_up_to_its_row_and_sets_the_unread_count(w
     theirs_id = _notify(world, NOTIF_REPLY, user=world['other']).id
     response = _read(world, {'id': _address(world, marker.id), 'type': 'Link'})
     assert response.status_code == 201, response.get_data(as_text=True)
-    assert _read_flags(older, ban, marker) == [True, True, True]   # a ban is listed since stage 24 (W1)
-    assert _read_flags(unnamed, later) == [False, False]   # a kind no list names, and one after the position
+    assert _read_flags(older, ban, marker) == [True, True, True]  # a ban is listed too
+    assert _read_flags(unnamed, later) == [False, False]  # a kind no list names, and one after the position
     assert db.session.get(Notification, theirs_id).read is False
     assert db.session.get(type(world['me']), world['me'].id).unread_notifications == 2
     assert [item.get('unread') for item in _items(world)['orderedItems']] == [True, None, None, None]
@@ -104,9 +102,6 @@ def test_a_repeated_read_is_answered_the_same_way(world):
     first, second = _read(world, _address(world, marker.id)), _read(world, _address(world, marker.id))
     assert (first.status_code, second.status_code) == (201, 201)
     assert first.headers['Location'] != second.headers['Location']
-
-
-# ------------------------------------------------------------------------------------------------------------- R3
 
 
 @pytest.mark.parametrize('obj', [
@@ -157,9 +152,6 @@ def test_who_may_send_a_read(world):
     assert _read_flags(marker) == [False]
 
 
-# ------------------------------------------------------------------------------------------------------------- R4
-
-
 def test_the_answer_has_no_addressing_and_is_served_to_no_one(world):
     marker = _notify(world, NOTIF_REPLY)
     logged_before = ActivityPubLog.query.filter_by(direction='out').count()
@@ -171,6 +163,6 @@ def test_the_answer_has_no_addressing_and_is_served_to_no_one(world):
     assert {key: value for key, value in activity.items() if key not in ('@context', 'id')} == \
         {'type': 'Read', 'actor': world['me'].public_url(), 'object': _address(world, marker.id)}
     assert '/activities/read/' in activity['id']
-    assert ActivityPubLog.query.filter_by(direction='out').count() == logged_before + 1   # the Read alone
+    assert ActivityPubLog.query.filter_by(direction='out').count() == logged_before + 1  # the Read alone
     served = world['client'].get(activity['id'].replace('https://test.piefed.local', ''), headers={'Accept': AS})
     assert served.status_code == 404

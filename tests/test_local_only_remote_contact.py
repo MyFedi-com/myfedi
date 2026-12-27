@@ -1,8 +1,6 @@
-"""A local-only account cannot follow or message a remote person, and is told so (final fix F6, spec 3.4).
-
-The outbound guard refuses the Follow or the message, so they used to be accepted here and never sent: a pending
-follow that stayed pending, a message that never arrived. They are now refused with a flash (web) or an error (API).
-Joining a remote community stays allowed, with no Follow sent, and a local person may still be followed and messaged.
+"""A local-only account cannot follow or message a remote person, and is told so by a flash (web) or an error (API).
+The outbound guard would never send the Follow or the message, so accepting it would leave the follow pending for ever.
+Local people may still be followed and messaged.
 """
 from datetime import timedelta
 
@@ -26,7 +24,7 @@ REFUSAL = 'Your account is not visible to other servers, so it cannot follow or 
 @pytest.fixture
 def scene(app, local_only_invisible_world):
     for user in (local_only_invisible_world.alice, local_only_invisible_world.onionite):
-        user.created = utcnow() - timedelta(days=365)   # old enough to be trusted and to send messages
+        user.created = utcnow() - timedelta(days=365)  # old enough to be trusted and to send messages
     local_only_invisible_world.remote = make_user(make_instance('remote.test'), 'faraway')
     db.session.commit()
     return local_only_invisible_world
@@ -90,7 +88,7 @@ def test_a_local_only_account_cannot_write_into_a_conversation_with_a_remote_per
     conversation.members.extend([scene.remote, scene.onionite])
     db.session.add(conversation)
     db.session.commit()
-    # on the onion: off it a conversation with the onion's account answers as one nobody holds (follow-up F6)
+    # On the onion, because elsewhere a conversation with the onion's account answers as one nobody holds.
     visitor = Visitor(app, scene.onionite, ONION)
     response = visitor.post(f'/chat/{conversation.id}', data={'message': 'hello'})
     assert response.status_code == 302

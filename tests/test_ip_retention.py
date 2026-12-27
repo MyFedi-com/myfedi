@@ -1,5 +1,7 @@
-"""An account's IP address, and the country it gave, are cleared a year after they were recorded (privacy policy,
-2026-11-16): stamped whenever the address is stored, cleared daily, kept while the account is banned."""
+"""An account's IP address, and the country found from it, are cleared a year after they were recorded, as the privacy
+policy says. The date is set whenever the address is stored, and a daily task clears old ones. A banned account keeps
+its address while it is banned.
+"""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
@@ -32,7 +34,7 @@ class TestStamping:
         assert user.ip_address == '198.51.100.4' and user.ip_address_at >= before
 
     def test_the_onion_sentinel_gets_no_date(self, app, api_baseline):
-        """No stored time ties an onion account to its activity (security review 2026-11-16)."""
+        """A stored time would say when somebody on the onion domain was active."""
         user = make_user(api_baseline.instance_local, 'onion', local=True)
         user.ip_address_at = utcnow()
         apply_audit(user, 'ip_address', ONION_ACCOUNT_IP)

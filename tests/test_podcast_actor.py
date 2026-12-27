@@ -1,4 +1,6 @@
-"""G1: Castopod's `Podcast` actor type is accepted as an author."""
+"""Castopod's `Podcast` actor type is accepted as an author, both as an actor document and when an object names it in
+an embedded `attributedTo`.
+"""
 from tests.factories import make_community, make_site, peer_actor_json, peer_instance
 
 PEER = 'peer.example'
@@ -12,7 +14,7 @@ def _podcast_document():
 
 
 def test_a_podcast_actor_becomes_a_user(db_session):
-    """Castopod's custom `Podcast` actor type is accepted as a person-like author, not a bot"""
+    """A person-like author, not a bot."""
     from app.activitypub.util import actor_json_to_model
     from app.models import User
     peer_instance(PEER)
@@ -26,7 +28,6 @@ def test_a_podcast_actor_becomes_a_user(db_session):
 
 
 def test_a_note_from_a_podcast_actor_ingests(db_session):
-    """A Create{Note} authored by a freshly-resolved Podcast actor is stored"""
     from app.activitypub.util import actor_json_to_model, create_post
     from app.models import Post
     peer_instance(PEER)
@@ -43,11 +44,10 @@ def test_a_note_from_a_podcast_actor_ingests(db_session):
     assert Post.query.count() == 1
 
 
-# An embedded `attributedTo` list naming the Podcast actor as a dict. Each walk
-# takes the first Person-like dict; a Group on another host comes first, so a
-# walk that skipped the Podcast would find no author on the object's host.
-
 def _attributed_to(author_uri):
+    """An `attributedTo` list naming the podcast as a dict. A Group on another host comes first, so a reader that
+    skipped the Podcast would find no author on the object's own host.
+    """
     return [{'type': 'Group', 'id': 'https://elsewhere.example/c/news'},
             {'type': 'Podcast', 'id': author_uri}]
 

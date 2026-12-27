@@ -1,8 +1,6 @@
-"""ATProto P1 groundwork (spec 2026-11-23-atproto-federation-design.md §4, §5, §6, §12 P1).
-
-The protocol layer both Bluesky variants share (app.atproto): the Session interface, a card for a post outside the
-microblogs, deleting a record by its URI; the post form's rule that a microblog post ticks Bluesky (A5); and the
-migration that gives connections their variant and identity, records and the cursor their tables.
+"""The protocol layer both Bluesky variants share (app.atproto): the Session interface, a card for a post outside the
+microblogs, and deleting a record by its URI. Also the post form's rule that a microblog post ticks Bluesky, and the
+migration that adds the variant and identity of a connection and the tables for records and the cursor.
 """
 import base64
 import importlib.util
@@ -42,6 +40,7 @@ ELSEWHERE = SimpleNamespace(kind='community', is_local=lambda: True)
 
 @pytest.fixture
 def bsky(app, db_session, monkeypatch):
+    """The Bluesky service, switched on."""
     for name, value in (('BLUESKY_OAUTH_KEY', bluesky.new_key_jwk()), ('CONNECTIONS_SECRETS_KEY', generate_key())):
         monkeypatch.setitem(app.config, name, value)
     monkeypatch.setattr(bluesky, '_nonces', {})
@@ -50,12 +49,14 @@ def bsky(app, db_session, monkeypatch):
 
 
 def tokens() -> dict:
+    """What an OAuth connection stores."""
     return {'access_token': 'at-1', 'refresh_token': 'rt-1', 'expires_at': time.time() + 3600,
             'dpop_jwk': bluesky.new_key_jwk(), 'pds': PDS, 'issuer': PDS, 'token_endpoint': f'{PDS}/oauth/token',
             'revocation_endpoint': f'{PDS}/oauth/revoke', 'did': DID}
 
 
 def a_post(**changes):
+    """A long post outside the microblogs, with no database behind it."""
     post = SimpleNamespace(title='A long read', body='It is [here](https://x.example/y) now.',
                            ap_id='https://piefed.example/post/7', content_warning=None, nsfw=False, nsfl=False,
                            gallery_count=0, gallery=[], image_id=None, image=None, extensions=None, language=None,
@@ -66,15 +67,12 @@ def a_post(**changes):
 
 
 def _png(tmp_path) -> str:
+    """A small picture, as a path."""
     from PIL import Image
     path = tmp_path / 'p.png'
     Image.new('RGB', (40, 30), 'red').save(path)
     return str(path)
 
-
-# --------------------------------------------------------------------------
-# the Session interface
-# --------------------------------------------------------------------------
 
 def test_a_session_is_an_interface():
     with pytest.raises(NotImplementedError):
@@ -89,10 +87,6 @@ def test_an_oauth_connection_is_a_session(app, bsky, http_mock):
     assert session.xrpc('GET', 'com.atproto.server.getSession').json() == {'did': DID}
     assert route.calls.last.request.headers['Authorization'] == 'DPoP at-1'
 
-
-# --------------------------------------------------------------------------
-# which shape a post takes (A5)
-# --------------------------------------------------------------------------
 
 def test_only_a_local_microblog_post_goes_whole():
     assert goes_whole(a_post(community=MICROBLOGS))
@@ -114,7 +108,7 @@ def test_a_card_has_the_title_and_links_back_with_the_first_picture(app, bsky, h
     post = a_post(gallery_count=2, gallery=files, language=SimpleNamespace(code='en'), nsfw=True)
     with app.test_request_context():
         record = build_card(post, OAuthSession(tokens()))
-    assert upload.call_count == 1   # the thumbnail only
+    assert upload.call_count == 1  # the thumbnail only
     assert record['text'] == 'A long read' and record['createdAt'].endswith('Z')
     assert record['embed'] == {'$type': 'app.bsky.embed.external', 'external': {
         'uri': 'https://piefed.example/post/7', 'title': 'A long read',
@@ -140,7 +134,7 @@ def test_a_card_behind_a_warning_shows_only_the_warning(app, bsky, tmp_path):
     picture = SimpleNamespace(file_path=_png(tmp_path), source_url=None, alt_text='')
     post = a_post(content_warning='Spoilers', image_id=1, image=picture, nsfl=True)
     with app.test_request_context():
-        record = build_card(post, OAuthSession(tokens()))   # no upload: respx refuses one
+        record = build_card(post, OAuthSession(tokens()))  # no upload: respx refuses one
     assert record['text'] == 'CW: Spoilers'
     assert record['embed']['external'] == {'uri': 'https://piefed.example/post/7', 'title': 'A long read',
                                            'description': ''}
@@ -174,10 +168,6 @@ def test_the_services_defaults(app, bsky):
     assert Service.default_on is True and Service.ticks_microblog is False
 
 
-# --------------------------------------------------------------------------
-# ticking on the post form (A5)
-# --------------------------------------------------------------------------
-
 def test_what_is_ticked_for_a_new_post(bsky):
     quiet, keen = SimpleNamespace(default_on=False), SimpleNamespace(default_on=True)
     assert bsky.ticked(quiet, MICROBLOGS) and not bsky.ticked(quiet, ELSEWHERE) and not bsky.ticked(quiet, None)
@@ -187,7 +177,7 @@ def test_what_is_ticked_for_a_new_post(bsky):
 
 
 def test_a_microblog_post_ticks_a_service_that_asks_for_it(connections_world, monkeypatch, http_mock):
-    monkeypatch.setitem(connections_world.app.config, 'WTF_CSRF_ENABLED', True)   # the form renders form.csrf_token
+    monkeypatch.setitem(connections_world.app.config, 'WTF_CSRF_ENABLED', True)  # the form renders form.csrf_token
     connections_world.connection.default_on = False
     db.session.commit()
     monkeypatch.setattr(connections_world.service, 'ticks_microblog', True, raising=False)
@@ -208,7 +198,7 @@ def test_a_microblog_post_ticks_a_service_that_asks_for_it(connections_world, mo
 
 
 def test_a_post_elsewhere_is_not_ticked_unless_asked(connections_world, monkeypatch):
-    monkeypatch.setitem(connections_world.app.config, 'WTF_CSRF_ENABLED', True)   # the form renders form.csrf_token
+    monkeypatch.setitem(connections_world.app.config, 'WTF_CSRF_ENABLED', True)  # the form renders form.csrf_token
     connections_world.connection.default_on = False
     db.session.commit()
     monkeypatch.setattr(connections_world.service, 'ticks_microblog', True, raising=False)
@@ -228,7 +218,7 @@ def test_a_new_connection_takes_its_services_default(connections_world, http_moc
     http_mock.post(f'{BASE}/token').respond(200, json={'accounts': [{'id': 'acct-9', 'name': '@n', 'token': 't'}]})
     connections_world.client.get(f'/user/settings/connections/fake/callback?state={state}&code=c1')
     assert SocialConnection.query.filter_by(remote_id='acct-9').one().default_on is False
-    assert SocialConnection.query.filter_by(remote_id='acct-1').one().default_on is True   # reconnecting keeps it
+    assert SocialConnection.query.filter_by(remote_id='acct-1').one().default_on is True  # reconnecting keeps it
 
 
 def test_the_settings_page_says_what_bluesky_ticks(connections_world, monkeypatch):
@@ -244,10 +234,6 @@ def test_the_settings_page_says_what_bluesky_ticks(connections_world, monkeypatc
     assert b'Tick it on new posts' in page and b'Microblog posts are always ticked' not in page
 
 
-# --------------------------------------------------------------------------
-# the tables and the migration (§5)
-# --------------------------------------------------------------------------
-
 def test_the_new_columns_and_tables(connections_world):
     connection = connections_world.connection
     assert (connection.is_identity, connection.import_own, connection.slot_state) == (False, False, None)
@@ -260,7 +246,7 @@ def test_the_new_columns_and_tables(connections_world):
     assert record.created_at is not None and AtprotoCursor.query.one().seq == 42
     db.session.add(AtprotoRecord(uri=record.uri, did=DID, collection='c', rkey='1', direction='in'))
     with pytest.raises(Exception):
-        db.session.commit()   # one row per URI
+        db.session.commit()  # one row per URI
     db.session.rollback()
 
 
@@ -277,6 +263,7 @@ def test_a_member_has_one_identity(connections_world):
 
 
 def _migration():
+    """The migration, loaded from its file."""
     spec = importlib.util.spec_from_file_location('atproto_groundwork_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -288,7 +275,7 @@ def test_the_revision_chain():
     assert (migration.revision, migration.down_revision) == ('a95a82e17b01', 'f3b7d1a9c5e2')
 
 
-@pytest.mark.serial   # it alters the post table every worker reads (run_tests.sh runs these alone)
+@pytest.mark.serial  # it alters the post table every worker reads, so run_tests.sh runs it alone
 def test_the_migration_reverses_and_reapplies(connections_world):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
@@ -304,7 +291,7 @@ def test_the_migration_reverses_and_reapplies(connections_world):
     db.session.add(SocialCrosspost(post_id=post_id, connection_id=oauth_id, service='bluesky', variant='oauth',
                                    state='sent'))
     db.session.commit()
-    db.session.close()   # no lock of this session's on the tables the migration alters
+    db.session.close()  # no lock of this session's on the tables the migration alters
 
     def columns(connection, table):
         return {found['name'] for found in inspect(connection).get_columns(table)}
@@ -318,7 +305,7 @@ def test_the_migration_reverses_and_reapplies(connections_world):
             assert not inspect(connection).has_table('atproto_record')
             variants = connection.execute(text(
                 "SELECT remote_id, variant FROM social_connection WHERE service = 'bluesky'")).all()
-            assert variants == [('o1', None)]   # a hosted account goes with its columns
+            assert variants == [('o1', None)]  # a hosted account goes with its columns
             assert connection.execute(text("SELECT variant FROM social_crosspost WHERE service = 'bluesky'")) \
                 .scalar() is None
             migration.upgrade()
@@ -337,9 +324,9 @@ def test_the_migration_reverses_and_reapplies(connections_world):
 
 
 def test_the_identifiers_these_tests_use_have_the_real_shapes():
-    """A did:plc is 24 characters of base32 ([a-z2-7]), as app.atproto.names.DID reads it; a record's CID is CIDv1,
-    dag-cbor, a sha2-256 multihash, in multibase base32. A made-up one (`did:plc:alice123`, `bafyc`) would hide a
-    check that a real one has to pass."""
+    """A did:plc is 24 characters of base32, as names.DID reads it. A record's CID is version 1, dag-cbor, a sha2-256
+    multihash in base32. A made-up one would hide a check that a real one has to pass.
+    """
     assert names.DID.fullmatch(DID) and names.DID.fullmatch(plc('x')) and plc('x') != plc('y')
     for made in (cid('x'), CREATED_CID, GOT_CID):
         assert made.startswith('bafyrei')

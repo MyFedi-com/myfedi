@@ -1,9 +1,6 @@
-"""Every confirmation says what is about to happen (usability D20, heuristic H5).
-
-`confirm_first` asked "Are you sure?" before every destructive action alike, so people learned to click through it.
-scripts.js already showed an element's `data-confirm` in its place; now every `confirm_first` element in the templates
-carries one naming the thing ("Delete the emoji :wave:? This cannot be undone."). The generic text stays only as the
-script's fallback.
+"""Every confirmation says what is about to happen. Each `confirm_first` element in the templates carries a
+`data-confirm` naming the thing ("Delete the emoji :wave:? This cannot be undone."), because people click through a
+generic "Are you sure?". The generic text stays only as the script's fallback.
 """
 import re
 from pathlib import Path
@@ -18,6 +15,7 @@ CONFIRM = re.compile(r'''class=["'][^"']*\bconfirm_first\b''')
 
 
 def confirm_tags():
+    """Each `confirm_first` element in the templates, as its file, line and attributes."""
     for path in sorted(TEMPLATES.rglob('*.html')):
         text = path.read_text()
         for match in TAG.finditer(text):
@@ -33,7 +31,7 @@ def test_every_confirmation_names_what_it_does():
 
 
 def test_no_element_has_two_class_attributes():
-    """A second class attribute is dropped by the browser: the Ban link's confirm_first never ran."""
+    """The browser drops a second class attribute, and `confirm_first` with it if it is there."""
     doubled = [f'{path.relative_to(TEMPLATES)}:{line}' for path in sorted(TEMPLATES.rglob('*.html'))
                for match in TAG.finditer(path.read_text())
                if len(re.findall(r'\sclass=', match.group(2))) > 1
@@ -47,7 +45,7 @@ def test_each_template_with_a_message_still_compiles(app):
 
 
 def test_a_message_names_its_thing_and_is_escaped(app, db_session):
-    """The emoji list, as an admin sees it: the message names the emoji, with HTML in a name escaped."""
+    """The delete link of the emoji list names the emoji, with any HTML in the name escaped."""
     from flask import render_template_string
     from types import SimpleNamespace
     source = (TEMPLATES / 'admin' / 'emoji.html').read_text()

@@ -30,12 +30,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def local(app, db_session):
+    """The local instance, open to logged-out readers."""
     db.session.get(Site, 1).private_instance = False
     db.session.commit()
     return make_instance(HOST, software='piefed')
 
 
 def opted_in(instance, name, **columns):
+    """A local member who allows their profile in search; `columns` sets anything else on the account."""
     user = make_user(instance, name, local=True)
     user.profile_in_search = True
     for key, value in columns.items():
@@ -45,6 +47,7 @@ def opted_in(instance, name, **columns):
 
 
 def fetch(app, path, base_url=f'https://{HOST}'):
+    """GET `path` as a logged-out reader, with nothing cached."""
     g.pop('_login_user', None)   # the suite's requests share the fixture's app context, and flask.g with it
     cache.clear()
     return app.test_client().get(path, base_url=base_url)
@@ -55,16 +58,12 @@ def robots(app, base_url=f'https://{HOST}'):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
     return client
-
-
-# --------------------------------------------------------------------------
-# Who is listed
-# --------------------------------------------------------------------------
 
 
 def test_a_new_account_is_not_listed(app, local):
@@ -132,6 +131,7 @@ def test_a_name_robots_txt_would_misread_is_left_out(app, local, name):
 
 @pytest.fixture
 def members_only(local):
+    """The local instance, closed to logged-out readers."""
     db.session.get(Site, 1).private_instance = True
     db.session.commit()
     return local
@@ -160,7 +160,7 @@ def test_a_signed_out_reader_sees_only_what_the_member_shows_everyone(app, membe
     private = make_post(books, alice, f'https://{HOST}/post/902', title='a members only post')
     for post in (shown, private):
         post.instance_id = 1
-    private.local_only = True   # what a private microblog post is stamped (spec 2026-11-22-private-microblogs)
+    private.local_only = True   # what a private microblog post is stamped
     db.session.commit()
     page = fetch(app, '/u/alice').get_data(as_text=True)
     assert 'an open post' in page
@@ -301,13 +301,9 @@ def test_outside_a_loaded_site_no_one_is_listed(app, local):
         assert listed_profile_names() == []
 
 
-# --------------------------------------------------------------------------
-# Each domain lists its own members
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def domains(local):
+    """Three domains with one opted-in member each: the primary, a sister that federates, and an onion that does not."""
     if SiteDomain.query.filter_by(domain=HOST).first() is None:
         db.session.add(SiteDomain(domain=HOST, scheme='https', is_primary=True))
     sister = SiteDomain(domain=SISTER, scheme='https', federates=True)
@@ -355,11 +351,6 @@ def test_the_bot_challenge_reads_each_domains_own_robots_txt(app, domains, monke
     assert set(anoobis._robots) == {HOST, SISTER}
 
 
-# --------------------------------------------------------------------------
-# The sitemap
-# --------------------------------------------------------------------------
-
-
 def test_the_sitemap_lists_opted_in_profiles(app, local):
     opted_in(local, 'alice')
     make_user(local, 'bob', local=True)
@@ -367,11 +358,6 @@ def test_the_sitemap_lists_opted_in_profiles(app, local):
     body = fetch(app, '/sitemap.xml').get_data(as_text=True)
     assert f'<loc>https://{HOST}/u/alice</loc>' in body
     assert '/u/bob' not in body
-
-
-# --------------------------------------------------------------------------
-# The settings page
-# --------------------------------------------------------------------------
 
 
 def test_the_settings_open_on_the_stored_value_and_save(app, local):
@@ -404,11 +390,6 @@ def test_the_settings_page_renders_the_field_and_its_hint(app, local, monkeypatc
     page = as_user(app, user).get('/user/settings').get_data(as_text=True)
     assert 'name="profile_in_search"' in page
     assert 'anyone can open it without signing in' in page
-
-
-# --------------------------------------------------------------------------
-# The migration
-# --------------------------------------------------------------------------
 
 
 def _migration():

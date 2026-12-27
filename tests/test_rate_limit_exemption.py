@@ -1,49 +1,10 @@
-"""D1396: `request.remote_addr in current_app.config['SKIP_RATE_LIMIT_IPS']`.
+"""Who is exempt from the alpha API's rate limits: `SKIP_RATE_LIMIT_IPS`, and `is_trusted_request` that reads it.
 
-`is_trusted_request` (app/api/alpha/routes.py) decides who is exempt from the two
-rate limits the alpha API puts on credentials:
+An environment variable is a string, and `address in 'string'` is a substring test: with '192.168.1.10' configured, the
+public address 92.168.1.1 would be exempt, and could guess passwords without limit. So `config.ip_list` turns a string
+or a list into a list, both where config.py reads the variable and where `is_trusted_request` reads the config.
 
-    /api/alpha/user/login                 20/hour
-    /api/alpha/user/verify_credentials     6/hour
-
-and it decided it with `in` against a config value that is a list only while
-nothing has set it:
-
-    SKIP_RATE_LIMIT_IPS = os.environ.get('SKIP_RATE_LIMIT_IPS') or ['127.0.0.1']
-
-`os.environ.get` returns a **string**, so an operator who sets the variable -- and
-the name invites it; no sample env file mentions it, so there is nothing to copy
-the right shape from -- turns `in` from a membership test into a SUBSTRING test.
-Measured, with `debug` off:
-
-    PROBE  configured                remote          exempt
-           ['127.0.0.1']  (list)     127.0.0.1       True    <- correct
-           ['127.0.0.1']  (list)     27.0.0.1        False   <- correct
-           '10.0.0.5'                10.0.0.5        True
-           '10.0.0.5'                0.0.0.5         True    <- not configured
-           '10.0.0.5'                0.0.5           True    <- not an address
-           '192.168.1.10'            92.168.1.1      True    <- not configured
-           '192.168.1.10'            2.168.1.1       True    <- not configured
-           '10.0.0.5,10.0.0.6'       5,10.0.0.6      True
-           '10.0.0.5'                9.9.9.9         False
-
-`92.168.1.1` and `2.168.1.1` are routable public addresses. What the exemption
-buys their owner is unmetered password guessing against every account on the
-instance, for as long as the operator's own address stays configured.
-
-THE FIX IS AT BOTH ENDS OF ONE FUNCTION. `config.ip_list` accepts the
-comma-separated string an environment variable carries and the list a Python
-config sets, and returns a list either way. `config.py` parses the environment
-through it, and `is_trusted_request` normalises whatever it is handed through the
-same function -- so a config set some other way (a test, a subclass, a deploy
-script writing Python) cannot bring the substring test back. One rule, asserted
-here over both.
-
-WHY `debug` IS NOT PART OF THE DEFECT. `if current_app.debug: return True` exempts
-everything, which is what a development instance wants. It is also why the two
-limits never fire in the suite, and why every row below sets `debug` False
-explicitly: with it left alone, a test asserting "this caller is exempt" passes
-whatever the rest of the function does.
+`debug` exempts everybody, so the tests of the rest turn it off.
 """
 from pathlib import Path
 
@@ -51,9 +12,7 @@ import pytest
 
 from config import Config, ip_list
 
-# What an operator would plausibly put in the variable, and the callers each
-# value wrongly trusted. Every `remote` here is a value the operator did NOT
-# configure.
+# Each `remote` is a substring of the configured value, and is not an address in it.
 SUBSTRING_CASES = [
     ('10.0.0.5', '0.0.0.5'),
     ('10.0.0.5', '0.0.5'),
@@ -68,13 +27,8 @@ SUBSTRING_CASES = [
 
 @pytest.fixture
 def untrusted(app, monkeypatch):
-    """`debug` off, so `is_trusted_request` reaches the line under test.
-
-    Returns a caller that sets the config through `monkeypatch.setitem` rather
-    than writing it: the `app` fixture is SESSION scoped (tests/conftest.py:219),
-    so a plain assignment would leave `SKIP_RATE_LIMIT_IPS` set for every later
-    test on the same worker -- and the value these rows set is a deliberately
-    wrong one.
+    """Ask `is_trusted_request` about a caller, with `debug` off. The config is set through monkeypatch because the
+    `app` fixture is session scoped: a plain assignment would leak into later tests.
     """
     monkeypatch.setattr(app, 'debug', False)
 
@@ -91,22 +45,16 @@ def _asked(app, monkeypatch, configured, remote):
         return is_trusted_request()
 
 
-# --------------------------------------------------------------------------
-# The rule
-# --------------------------------------------------------------------------
-
-
 class TestTheParser:
+    """`config.ip_list`."""
     def test_a_comma_separated_string_becomes_a_list(self):
         assert ip_list('10.0.0.5,10.0.0.6') == ['10.0.0.5', '10.0.0.6']
 
     def test_whitespace_around_an_entry_is_dropped(self):
-        """An operator writes `a, b`, not `a,b`."""
         assert ip_list(' 10.0.0.5 , 10.0.0.6 ') == ['10.0.0.5', '10.0.0.6']
 
     def test_an_empty_entry_is_dropped(self):
-        """A trailing comma is not an entry, and an entry of `''` would be `in`
-        every string -- the substring failure in its purest form."""
+        """A trailing comma is not an entry."""
         assert ip_list('10.0.0.5,,') == ['10.0.0.5']
         assert '' not in ip_list('10.0.0.5,,')
 
@@ -118,8 +66,7 @@ class TestTheParser:
 
     @pytest.mark.parametrize('value', [None, '', [], '   ', ','])
     def test_nothing_configured_and_no_default_is_an_empty_list(self, value):
-        """Empty, never `['']`: an empty list trusts nobody, and a list holding
-        the empty string trusts everybody."""
+        """Empty rather than `['']`, so that nothing is trusted."""
         assert ip_list(value) == []
 
     @pytest.mark.parametrize('value', [None, ''])
@@ -131,14 +78,7 @@ class TestTheParser:
 
 
 def test_the_shipped_configuration_is_a_list_of_one_loopback_address():
-    """What an instance that has not set the variable runs with. A string here
-    would be the defect back at its source.
-
-    Not sufficient on its own: with the variable unset, `ip_list(...)` and the
-    `os.environ.get(...) or ['127.0.0.1']` it replaces produce the SAME list, so
-    this row passes against the defect. `test_setting_the_variable_still_yields
-    _a_list` below is the one that discriminates.
-    """
+    """What an instance runs with when it has not set the variable. The next test covers one that has."""
     assert Config.SKIP_RATE_LIMIT_IPS == ['127.0.0.1']
     assert isinstance(Config.SKIP_RATE_LIMIT_IPS, list)
 
@@ -151,14 +91,8 @@ def test_the_shipped_configuration_is_a_list_of_one_loopback_address():
 ])
 def test_setting_the_variable_still_yields_a_list(monkeypatch, tmp_path, value,
                                                  expected):
-    """The row the defect fails. `config.py` reads the environment once, at
-    import, so no amount of `monkeypatch.setenv` reaches the `Config` this process
-    already holds -- which is exactly why the defect survived: every test saw the
-    unset case, the only one that was ever right.
-
-    So config.py is executed again, under a different module name and with the
-    variable set, and the value its assignment produces is asserted. Loaded by
-    path rather than through `importlib.reload`, which would rebind
+    """config.py reads the environment once, at import, so setting the variable does not reach the `Config` this process
+    holds. The file is therefore run again under another module name; `importlib.reload` would replace
     `sys.modules['config']` under the running app.
     """
     import importlib.util
@@ -175,17 +109,11 @@ def test_setting_the_variable_still_yields_a_list(monkeypatch, tmp_path, value,
     assert isinstance(module.Config.SKIP_RATE_LIMIT_IPS, list)
 
 
-# --------------------------------------------------------------------------
-# The caller
-# --------------------------------------------------------------------------
-
-
 class TestWhoIsTrusted:
+    """`is_trusted_request` for each shape of the setting."""
     @pytest.mark.parametrize('configured,remote', SUBSTRING_CASES)
     def test_an_address_merely_inside_the_configured_string_is_not_trusted(
             self, untrusted, configured, remote):
-        """The defect. Each `remote` is a substring of `configured` and is not an
-        address the operator listed."""
         assert untrusted(configured, remote) is False
 
     @pytest.mark.parametrize('configured', ['10.0.0.5', ['10.0.0.5'],
@@ -194,9 +122,7 @@ class TestWhoIsTrusted:
                                             ' 10.0.0.5 '])
     def test_a_configured_address_is_trusted_however_it_was_written(
             self, untrusted, configured):
-        """The control, and the point of normalising at the caller too: the
-        exemption has to keep working whether the value arrived as the
-        environment's string or as a Python list."""
+        """The control: the exemption has to work for a string and for a Python list."""
         assert untrusted(configured, '10.0.0.5') is True
 
     def test_the_loopback_default_trusts_the_loopback(self, untrusted):
@@ -209,28 +135,19 @@ class TestWhoIsTrusted:
 
     @pytest.mark.parametrize('configured', ['', None, [], ','])
     def test_nothing_configured_trusts_nobody(self, untrusted, configured):
-        """`ip_list` is called without a default at the caller, so an empty
-        configuration exempts no one rather than falling back to a value the
-        operator cleared on purpose."""
+        """The caller passes no default to `ip_list`, so a setting cleared on purpose stays empty."""
         assert untrusted(configured, '127.0.0.1') is False
 
     def test_debug_trusts_everybody(self, app, monkeypatch):
-        """Recorded, not repaired: a development instance wants this, and it is
-        why the two limits never fire in the suite."""
+        """Intended, for a development instance."""
         monkeypatch.setattr(app, 'debug', True)
         assert _asked(app, monkeypatch, ['127.0.0.1'], '9.9.9.9') is True
 
 
-# --------------------------------------------------------------------------
-# What the exemption reaches
-# --------------------------------------------------------------------------
-
-
 def test_every_api_limit_exempts_a_trusted_caller():
-    """Since v1.8.10 (9a802fe1, "Properly bypass api rate limits if set") every `with limiter.limit` in the API routes
-    takes `exempt_when=is_trusted_request`, the two that guard a password check (20/hour and 6/hour) among them --
-    which is why the substring test above was worth a defect number: a caller wrongly trusted gets unmetered
-    guesses. Asserted on the source, so a limit added without the exemption, or one losing it, fails here.
+    """Reads the source, so that a `with limiter.limit(...)` in the alpha routes without the exemption fails here. The
+    two that guard a password check, 20/hour and 6/hour, must be among them. Shared limits (`limiter.shared_limit`) are
+    not checked.
     """
     import ast
     import inspect
@@ -240,8 +157,7 @@ def test_every_api_limit_exempts_a_trusted_caller():
     tree = ast.parse(inspect.getsource(routes))
     exempt, plain = [], []
     for node in ast.walk(tree):
-        # the per-call limits inside the handlers (`with limiter.limit(...)`); the route decorators' limits are
-        # the web form's and not part of this exemption
+        # only the limits inside the handlers: those of the route decorators are the web form's
         if not isinstance(node, ast.With):
             continue
         node = node.items[0].context_expr

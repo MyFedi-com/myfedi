@@ -1,5 +1,5 @@
-"""Upstream v1.9.3's second factor: TOTP setup, confirmation and removal on the Security page, the /auth/login/totp
-step a password login is sent to, and the trusted-device cookie that skips that step.
+"""Upstream v1.9.3's second factor: setting up, confirming and removing TOTP on the Security page, the /auth/login/totp
+step after a password login, and the trusted-device cookie that skips that step.
 """
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
@@ -25,6 +25,7 @@ DOMAIN = 'test.piefed.local'   # SERVER_NAME in .env.test: the test client keeps
 
 @pytest.fixture
 def person(app, db_session):
+    """A verified local member with a password, on an open site. User 1 is taken by another account."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.registration_mode = 'Open'
@@ -48,6 +49,7 @@ def other(person):
 
 
 def add_secret(user, secret=None):
+    """Give `user` a TOTP secret. Returns its row and the secret in the clear."""
     secret = secret or pyotp.random_base32()
     row = UserTotpSecret(user_id=user.id)
     row.set_secret(secret)
@@ -70,14 +72,11 @@ def password_login(client, name='person', password=PASSWORD, next_page=None):
 
 
 def session_user(client):
+    """Who is signed in, and who has passed the password step and still owes a code."""
     with client.session_transaction() as sess:
         user_id = sess.get('_user_id')
         return (None if user_id is None else str(user_id)), sess.get('totp_login_user_id')
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Setup on the Security page
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_setup_page_keeps_one_pending_secret_across_reloads(app, person):
     client = logged_in(app, person)
@@ -141,10 +140,6 @@ def test_the_security_page_lists_secrets_and_trusted_devices(app, person):
     assert response.status_code == 200
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Removing a secret or a trusted device
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_deleting_your_own_secret_removes_it(app, person):
     row, secret = add_secret(person)
     client = logged_in(app, person)
@@ -155,14 +150,14 @@ def test_deleting_your_own_secret_removes_it(app, person):
 
 
 def _not_now(secret) -> str:
+    """A code that is wrong for `secret` now and in the periods around it."""
     totp = pyotp.TOTP(secret)
     return next(code for code in ('123456', '654321', '111111') if not totp.verify(code, valid_window=2))
 
 
 @pytest.mark.parametrize('fields', ['none', 'password only', 'code only', 'wrong password', 'wrong code'])
 def test_removing_two_factor_asks_the_password_and_a_code(app, person, fields):
-    """R2 (O14 fixed): the web's removal asked nothing, so a session left open took the second factor away. It asks
-    the current password and a current code now, as every app's does (app.shared.account.reauthenticate)."""
+    """A session left open on someone else's machine must not be enough to remove the second factor."""
     row, secret = add_secret(person)
     client = logged_in(app, person)
     code = pyotp.TOTP(secret).now()
@@ -179,7 +174,7 @@ def test_the_removal_page_asks_for_the_password_and_a_code(app, person):
     page = logged_in(app, person).get(f'/user/totp/delete/{row.id}')
     assert page.status_code == 200
     body = page.get_data(as_text=True)
-    assert 'name="password"' in body and 'name="code"' in body   # CSRF: test_removal_needs_the_csrf_token
+    assert 'name="password"' in body and 'name="code"' in body  # CSRF: test_removal_needs_the_csrf_token
     listing = logged_in(app, person).get('/user/passkeys').get_data(as_text=True)
     assert f'/user/totp/delete/{row.id}' in listing
 
@@ -231,10 +226,6 @@ def test_removal_needs_the_csrf_token(app, person):
     assert db.session.get(UserTotpSecret, row.id) is not None
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# The password login hands over to the TOTP step
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_a_right_password_with_totp_on_asks_for_the_code_and_does_not_log_in(app, person):
     add_secret(person)
     client = app.test_client()
@@ -282,11 +273,8 @@ def test_a_cookie_that_is_no_valid_trusted_device_still_asks_for_the_code(app, p
     assert UserTrustedDevice.query.filter(UserTrustedDevice.last_used_at.isnot(None)).count() == 0
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /auth/login/totp
-# ----------------------------------------------------------------------------------------------------------------------
-
 def pending(app, user_id):
+    """A client whose password login waits for a code."""
     client = app.test_client()
     with client.session_transaction() as sess:
         sess['totp_login_user_id'] = user_id
@@ -375,8 +363,8 @@ def test_trusting_the_device_stores_it_and_sets_its_cookie(app, person):
     assert len(device.user_agent) == 150 and device.device_type() == 'phone'
     assert device.expires_at > utcnow() + timedelta(days=2999)
 
-    # and that cookie skips the code next time (the app fixture's one app context would otherwise keep flask_login's
-    # cached user from the request above, and the login page would take the new client as already logged in)
+    # The next login must skip the code. The test's single app context would keep flask_login's cached user from the
+    # request above, and the login page would take the new client as already signed in.
     g.pop('_login_user', None)
     fresh = app.test_client()
     fresh.set_cookie('trusted_device', device.token, domain=DOMAIN)

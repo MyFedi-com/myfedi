@@ -1,9 +1,8 @@
-"""draft-cavage-http-signatures-12 conformance of app/activitypub/signature.py, outbound and inbound (audit 2026-12-12,
-findings M1-M4, M6 and the cavage half of M2).
+"""draft-cavage-http-signatures-12 conformance of app/activitypub/signature.py, outbound and inbound.
 
-Every other cavage test signs with HttpSignature.signed_request and verifies with verify_request, so a bug both halves
-share would pass. Here the signing strings are built independently, with `cryptography` directly, and the draft's
-own Appendix C vectors, made by its authors' implementation with its published test key, are verified as published.
+Other cavage tests sign with HttpSignature.signed_request and verify with verify_request, so a bug both halves share
+would pass them. Here the signing strings are built independently, and the draft's own Appendix C vectors are verified
+as published.
 """
 import base64
 from email.utils import parsedate_to_datetime
@@ -27,20 +26,22 @@ NOW = 1_800_000_000
 
 
 def _pkcs1v15(private_key, data):
+    """The signature fediverse servers send in practice."""
     return serialization.load_pem_private_key(private_key.encode('ascii'), password=None).sign(
         data, padding.PKCS1v15(), hashes.SHA256())
 
 
 def _pss_sha512(private_key, data):
+    """The signature draft-cavage-12's registry names for an RSA key under hs2019."""
     return serialization.load_pem_private_key(private_key.encode('ascii'), password=None).sign(
         data, padding.PSS(mgf=padding.MGF1(hashes.SHA512()), salt_length=64), hashes.SHA512())
 
 
 def _signed_context(app, sign, private_key, names, lines, *, algorithm='hs2019', params='', path='/inbox',
                     headers=None, environ=None):
-    """A POST request context carrying a cavage Signature over `lines` (the signing string's lines, built here, not
-    by the module) for `names`, signed by `sign`. `algorithm` None leaves the parameter out, `names` None the headers
-    parameter."""
+    """A POST request context whose Signature covers `lines`, the signing string's lines, which the caller writes
+    itself. `names` is the headers parameter; None for it or for `algorithm` leaves that parameter out.
+    """
     signature = base64.b64encode(sign(private_key, '\n'.join(lines).encode('ascii'))).decode('ascii')
     parts = [f'keyId="{KEY_ID}"']
     if algorithm is not None:
@@ -57,6 +58,7 @@ def _signed_context(app, sign, private_key, names, lines, *, algorithm='hs2019',
 
 
 def _standard_lines(path='/inbox'):
+    """The signing string's lines for STANDARD."""
     return [f'(request-target): post {path}', 'host: test.piefed.local',
             f'digest: {HttpSignature.calculate_digest(BODY)}']
 
@@ -64,16 +66,11 @@ def _standard_lines(path='/inbox'):
 STANDARD = ['(request-target)', 'host', 'digest']
 
 
-# --------------------------------------------------------------------------
-# M3: hs2019 takes its scheme from the key
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('algorithm', ['hs2019', None], ids=['hs2019', 'algorithm absent'])
 def test_an_rsassa_pss_sha512_signature_verifies_under_hs2019(app, algorithm):
-    """draft-cavage-12 section 2.1.3 derives hs2019's scheme from the key's metadata, and its algorithm registry names
-    RSASSA-PSS with SHA-512 for an RSA key. Only PKCS#1 v1.5/SHA-256 was ever tried, so a conformant hs2019 signer was
-    refused. An absent algorithm is the key's own the same way (M4)."""
+    """Section 2.1.3 takes hs2019's scheme from the key, and the registry names RSASSA-PSS with SHA-512 for an RSA key.
+    An absent algorithm is read the same way.
+    """
     private_key, public_key = a_keypair()
     with _signed_context(app, _pss_sha512, private_key, STANDARD, _standard_lines(), algorithm=algorithm):
         assert HttpSignature.verify_request(request, public_key) is True
@@ -81,7 +78,7 @@ def test_an_rsassa_pss_sha512_signature_verifies_under_hs2019(app, algorithm):
 
 @pytest.mark.parametrize('algorithm', ['hs2019', None], ids=['hs2019', 'algorithm absent'])
 def test_a_pkcs1v15_signature_still_verifies_under_hs2019(app, algorithm):
-    """What fediverse servers (Lemmy, GoToSocial among them) actually send under hs2019, so it stays accepted."""
+    """What fediverse servers (Lemmy and GoToSocial among them) actually send under hs2019, so it stays accepted."""
     private_key, public_key = a_keypair()
     with _signed_context(app, _pkcs1v15, private_key, STANDARD, _standard_lines(), algorithm=algorithm):
         assert HttpSignature.verify_request(request, public_key) is True
@@ -112,14 +109,8 @@ def test_an_ed25519_key_verifies_under_hs2019_and_not_under_rsa_sha256(app):
             HttpSignature.verify_request(request, public_key)
 
 
-# --------------------------------------------------------------------------
-# M4: what an absent algorithm or headers means
-# --------------------------------------------------------------------------
-
-
 def test_absent_headers_means_created_alone(app):
-    """draft-cavage-12 section 2.1.6: with no headers parameter a verifier operates as if it named `(created)`
-    alone. It was a KeyError turned 'Missing item from details'."""
+    """Section 2.1.6: with no headers parameter a verifier acts as if it named `(created)` alone."""
     private_key, public_key = a_keypair()
     with _signed_context(app, _pkcs1v15, private_key, None, [f'(created): {NOW}'], params=f'created={NOW}'):
         assert HttpSignature.verify_request(request, public_key, now=NOW) is True
@@ -134,8 +125,9 @@ def test_absent_headers_and_no_created_parameter_is_a_format_error(app):
 
 @pytest.mark.parametrize('pseudo', ['(created)', '(expires)'])
 def test_created_or_expires_signed_with_rsa_sha256_is_an_error(app, pseudo):
-    """draft-cavage-12 section 2.3: (created) or (expires) with an rsa-* algorithm MUST produce an error; only hs2019
-    (or no algorithm) carries them. Checked before the key is used."""
+    """Section 2.3: (created) or (expires) with an rsa-* algorithm MUST be an error; only hs2019 or no algorithm
+    carries them.
+    """
     private_key, public_key = a_keypair()
     names = ['(request-target)', pseudo]
     lines = ['(request-target): post /inbox', f'{pseudo}: {NOW}']
@@ -158,20 +150,15 @@ def test_an_algorithm_named_but_not_supported_is_refused(app, algorithm):
             HttpSignature.verify_request(request, public_key)
 
 
-# --------------------------------------------------------------------------
-# M6: (request-target) is the path as sent
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('environ', [
     {'RAW_URI': '/u/caf%C3%A9/inbox?page=%41'},
     {'RAW_URI': '', 'REQUEST_URI': '/u/caf%C3%A9/inbox?page=%41'},
     {'RAW_URI': 'https://test.piefed.local/u/caf%C3%A9/inbox?page=%41'},
 ], ids=['RAW_URI (gunicorn)', 'REQUEST_URI', 'absolute-form'])
 def test_a_percent_encoded_path_is_verified_as_sent(app, environ):
-    """A peer signs the target as it goes on the wire, `/u/caf%C3%A9/inbox`. The verifier rebuilt it from
-    request.path, which WSGI has percent-decoded (`/u/café/inbox`), so the signature never matched, or its non-ASCII
-    cleartext was a format error. The WSGI server's raw request URI is read instead."""
+    """A peer signs the target as it goes on the wire, but WSGI percent-decodes request.path, which would never match.
+    The server's raw request URI is read instead.
+    """
     private_key, public_key = a_keypair()
     path = '/u/caf%C3%A9/inbox?page=%41'
     with _signed_context(app, _pkcs1v15, private_key, STANDARD, _standard_lines(path), path=path, environ=environ):
@@ -198,14 +185,9 @@ def test_an_absolute_form_raw_uri_with_no_path_is_the_root(app):
 
 
 def test_the_rfc9421_target_uri_keeps_the_path_as_sent(app):
-    """RFC 9421 @target-uri and @path had the same exposure (_target_uri read request.path)."""
+    """RFC 9421's @target-uri and @path need the raw path too."""
     with app.test_request_context('/u/caf%C3%A9/inbox', environ_overrides={'RAW_URI': '/u/caf%C3%A9/inbox'}):
         assert _target_uri(request).endswith('/u/caf%C3%A9/inbox')
-
-
-# --------------------------------------------------------------------------
-# M1: the Host the outbound signer sends and signs
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('uri, host', [
@@ -221,9 +203,9 @@ def test_the_rfc9421_target_uri_keeps_the_path_as_sent(app):
     ('https://user@peer.example:8443/inbox', 'peer.example:8443'),
 ])
 def test_the_host_header_is_the_target_authority(uri, host):
-    """RFC 9110 section 7.2: Host is the target URI's authority, a non-default port included. It was the bare
-    hostname, so a delivery to `https://peer.example:8443/inbox` sent and signed `host: peer.example`, and a peer
-    pinning its own Host (this app included) refused it."""
+    """RFC 9110 section 7.2: Host is the target URI's authority, with a non-default port. A peer that pins its own
+    Host, as this app does, refuses a bare hostname.
+    """
     assert _host_header(urlparse(uri)) == host
 
 
@@ -233,8 +215,7 @@ def test_a_port_that_is_no_number_is_a_value_error():
 
 
 def test_a_delivery_to_a_non_default_port_verifies_at_an_instance_on_that_port(app, monkeypatch):
-    """End to end: what signed_request sends to a peer on :8443 verifies at an instance whose SERVER_NAME carries
-    that port, Host pinning included."""
+    """End to end, Host pinning included: SERVER_NAME makes this app the peer on :8443."""
     monkeypatch.setitem(app.config, 'SERVER_NAME', 'peer.example:8443')
     private_key, public_key = a_keypair()
     with patch('app.activitypub.signature._capped_request'):
@@ -245,12 +226,8 @@ def test_a_delivery_to_a_non_default_port_verifies_at_an_instance_on_that_port(a
         assert HttpSignature.verify_request(request, public_key) is True
 
 
-# --------------------------------------------------------------------------
-# M2: an independent implementation's signatures (draft-cavage-12 Appendix C)
-# --------------------------------------------------------------------------
-
-# draft-cavage-http-signatures-12 Appendix C, copied exactly: the test key (the draft calls it 2048-bit; it is 1024),
-# the request every example uses, and the signatures the draft publishes for it.
+# Appendix C, copied exactly: the test key (the draft calls it 2048-bit; it is 1024), the request every example uses,
+# and the signatures the draft publishes for it.
 APPENDIX_C_PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDCFENGw33yGihy92pDjZQhl0C3
 6rPJj+CvfSC8+q28hxA161QFNUd13wuCTUcq0Qd2qsBe/2hFyc2DCJJg0h1L78+6
@@ -271,14 +248,15 @@ APPENDIX_C_NOW = int(parsedate_to_datetime(APPENDIX_C_DATE).timestamp())
 
 
 def _appendix_c_request(app, signature_header):
+    """The request every Appendix C example signs, with the given Signature header."""
     return app.test_request_context('/foo?param=value&pet=dog', method='POST', data=APPENDIX_C_BODY,
                                     headers={**APPENDIX_C_HEADERS, 'Signature': signature_header})
 
 
 def test_the_appendix_c2_basic_test_verifies_end_to_end(app, monkeypatch):
-    """C.2, the Basic Test: `(request-target) host date` over `POST /foo?param=value&pet=dog`, verified as the
-    draft publishes it, through precheck (its Digest is the module's own SHA-256 of the body, at the draft's Date)
-    and verify_request, this instance playing example.com."""
+    """C.2, the Basic Test, passes precheck (at the draft's own Date) and verify_request as published, with this
+    instance playing example.com.
+    """
     monkeypatch.setitem(app.config, 'SERVER_NAME', 'example.com')
     header = f'keyId="Test",algorithm="rsa-sha256",headers="(request-target) host date",signature="{C2_SIGNATURE}"'
     with _appendix_c_request(app, header):
@@ -303,17 +281,17 @@ def test_the_appendix_c2_signature_does_not_verify_over_another_query(app, monke
                               'content-length: 18'])),
 ], ids=['C.1 default test', 'C.3 all headers test'])
 def test_the_appendix_c_signing_strings_verify_as_printed(signature, cleartext):
-    """C.1 and C.3 verify over the signing strings the draft prints, but not as complete requests, and the draft
-    warns its vectors are old and possibly wrong: C.1 relies on an older default (`date`) where draft-12 makes an
-    absent headers parameter mean `(created)`, and C.3's printed header lists (created) and (expires), which its
-    printed signing string leaves out (and which rsa-sha256 may not sign, section 2.3). So these two are verified at
-    verify_signature, over exactly the strings printed."""
+    """C.1 and C.3 are checked at verify_signature, over the strings the draft prints, because they are not valid as
+    complete requests under draft-12: C.1 relies on an older default (`date`) for an absent headers parameter, and
+    C.3's header lists (created) and (expires), which its signing string leaves out.
+    """
     HttpSignature.verify_signature(base64.b64decode(signature), cleartext, APPENDIX_C_PUBLIC_KEY)
 
 
 def test_the_appendix_c1_header_as_published_is_refused_under_draft_12(app, monkeypatch):
-    """C.1's Signature header has no headers parameter: under draft-12 that is `(created)` alone, which rsa-sha256
-    may not sign, so the published header is an error, never a pass over `date`."""
+    """With no headers parameter it means `(created)` alone, which rsa-sha256 may not sign. It must never pass as a
+    signature over `date`.
+    """
     monkeypatch.setitem(app.config, 'SERVER_NAME', 'example.com')
     with _appendix_c_request(app, f'keyId="Test",algorithm="rsa-sha256",signature="{C1_SIGNATURE}"'):
         with pytest.raises(VerificationFormatError):

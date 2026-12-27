@@ -1,12 +1,6 @@
-"""Filtering Mastodon's /api/v1/directory into a list of handles to follow.
-
-The admin federation page has two community importers (preload from lemmyverse,
-and a remote instance scan). Neither can work against Mastodon: they call Lemmy's
-/api/v3/community/list and equivalents, and Mastodon has no communities. This is
-the user-shaped analogue, reading the opt-in public profile directory.
-
-The filtering is the part worth testing. Following is already handled by
-bulk_follow, which resolves each handle through search_for_user.
+"""Filtering Mastodon's /api/v1/directory into a list of handles to follow, for the admin federation page. Mastodon has
+no communities to import, so its opt-in profile directory is read instead. Also the paging of that directory, and
+reading a server's software from its nodeinfo.
 """
 
 import unittest
@@ -15,10 +9,8 @@ from app.admin.util import directory_candidates
 
 
 def account(acct='someone', statuses=100, followers=50, bot=False):
-    """One entry shaped like Mastodon's /api/v1/directory returns it.
-
-    Note `acct` is a BARE username for accounts local to the queried instance --
-    the domain has to be appended by us.
+    """One entry as Mastodon's /api/v1/directory returns it. `acct` is a bare username for an account local to the
+    queried server.
     """
     return {
         'acct': acct,
@@ -29,16 +21,15 @@ def account(acct='someone', statuses=100, followers=50, bot=False):
 
 
 class TestDirectoryCandidates(unittest.TestCase):
+    """directory_candidates: which entries become handles, and the counts of what was left out."""
 
     def test_bare_acct_gains_the_queried_domain(self):
-        """Mastodon returns a bare username for local accounts; we must qualify it"""
         handles, _ = directory_candidates([account(acct='wakko')], 'mastodon.example',
                                           minimum_statuses=1, minimum_followers=1,
                                           exclude_bots=True, limit=10)
         self.assertEqual(handles, ['wakko@mastodon.example'])
 
     def test_already_qualified_acct_is_left_alone(self):
-        """A directory can return an already-qualified acct; do not double-append"""
         handles, _ = directory_candidates([account(acct='wakko@elsewhere.example')],
                                           'mastodon.example', minimum_statuses=1,
                                           minimum_followers=1, exclude_bots=True, limit=10)
@@ -72,7 +63,6 @@ class TestDirectoryCandidates(unittest.TestCase):
         self.assertEqual(handles, ['botty@mastodon.example'])
 
     def test_limit_caps_the_result(self):
-        """The admin asked for N accounts; return no more than N"""
         accounts = [account(acct=f'user{i}') for i in range(10)]
         handles, stats = directory_candidates(accounts, 'mastodon.example',
                                               minimum_statuses=1, minimum_followers=1,
@@ -81,14 +71,12 @@ class TestDirectoryCandidates(unittest.TestCase):
         self.assertEqual(stats['candidates'], 10, 'stats report everything that passed the filters')
 
     def test_missing_counts_are_treated_as_zero(self):
-        """A directory entry missing a count must not raise"""
         handles, _ = directory_candidates([{'acct': 'sparse'}], 'mastodon.example',
                                           minimum_statuses=1, minimum_followers=1,
                                           exclude_bots=True, limit=10)
         self.assertEqual(handles, [])
 
     def test_entry_without_acct_is_skipped(self):
-        """Malformed entries are skipped rather than producing an unusable handle"""
         handles, _ = directory_candidates([{'statuses_count': 100, 'followers_count': 100}],
                                           'mastodon.example', minimum_statuses=1,
                                           minimum_followers=1, exclude_bots=True, limit=10)
@@ -103,11 +91,12 @@ class TestDirectoryCandidates(unittest.TestCase):
 
 
 class TestFetchDirectory(unittest.TestCase):
-    """Paging /api/v1/directory. The network is stubbed; what matters is that we
-    stop, and that we cannot be made to page forever by a large or hostile host."""
+    """Paging /api/v1/directory over a stubbed network. It must stop, even against a large or hostile host that never
+    runs out of pages.
+    """
 
     def _stub(self, pages):
-        """Return a fake get_request yielding each page in turn."""
+        """A fake get_request that serves each page in turn, and the list of params it was called with."""
         calls = []
 
         class FakeResponse:
@@ -170,13 +159,12 @@ class TestFetchDirectory(unittest.TestCase):
 
 
 class TestRemoteInstanceSoftware(unittest.TestCase):
-    """Reading software.name out of nodeinfo, extracted so it can be tested.
-
-    The existing remote scan inlines this and indexes nodeinfo blindly; a host
-    returning an unexpected shape raises rather than reporting a clear message.
+    """Reading software.name out of a server's nodeinfo. A document of an unexpected shape must give a clear message,
+    not a KeyError.
     """
 
     def _stub(self, payloads):
+        """A fake get_request that serves each payload in turn, and the list of URLs asked for."""
         class FakeResponse:
             def __init__(self, payload):
                 self._payload = payload
@@ -197,7 +185,8 @@ class TestRemoteInstanceSoftware(unittest.TestCase):
         return fake_get, calls
 
     def _run(self, payloads):
-        import app.utils as app_utils   # remote_instance_software lives in app.utils (interop D24)
+        """The software name found and the URLs asked for, given what the server answers."""
+        import app.utils as app_utils   # where remote_instance_software lives
         from app.admin import util as admin_util
         fake_get, calls = self._stub(payloads)
         original = app_utils.get_request
@@ -221,7 +210,7 @@ class TestRemoteInstanceSoftware(unittest.TestCase):
         self.assertEqual(software, 'mastodon')
 
     def test_name_is_lowercased(self):
-        """Software names are compared against a literal, so casing must not matter"""
+        """Callers compare the name with a lower-case literal."""
         nodeinfo = {'links': [{'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0',
                                'href': 'https://mastodon.example/nodeinfo/2.0'}]}
         software, _ = self._run([nodeinfo, {'software': {'name': 'Mastodon'}}])
@@ -237,7 +226,7 @@ class TestRemoteInstanceSoftware(unittest.TestCase):
             self._run([{'nope': True}, ''])
 
     def test_no_nodeinfo_2_falls_back_to_nodeinfo2(self):
-        """Castopod 1.13.5 answers /.well-known/nodeinfo with 404 `""` and serves only NodeInfo2."""
+        """Castopod answers /.well-known/nodeinfo with a 404 and `""`, and serves only NodeInfo2."""
         nodeinfo2 = {'version': '1.0', 'server': {'name': 'Castopod', 'software': 'Castopod', 'version': '1.13.5'}}
         software, calls = self._run(['', nodeinfo2])
         self.assertEqual(software, 'castopod')

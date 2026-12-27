@@ -1,5 +1,8 @@
-"""v1.8.10's scheduled posts in the API: a post given `scheduled_for` is held (POST_STATUS_SCHEDULED) and answered
-as a scheduled post view; /post/scheduled and /post/scheduled/list show only its author their own.
+"""Scheduled posts in the API. A post given `scheduled_for` is held (POST_STATUS_SCHEDULED) and answered as a scheduled
+post view, and only its author may read or list it.
+
+The first tests call the util functions. The ones named `over_http` go through the routes, so each response is also
+loaded through its schema, as in production.
 """
 from datetime import timedelta
 
@@ -16,10 +19,12 @@ from tests.test_api_post_actions import token
 
 
 def later(hours):
+    """A time that many hours from now, as the util functions take it. The routes want `on_the_wire`."""
     return (utcnow() + timedelta(hours=hours)).isoformat(timespec='seconds') + 'Z'
 
 
 def schedule(env, title, hours, community=None, **data):
+    """Schedule a post by `env.author` and return its id."""
     answer = post_post(token(env.author), {'title': title, 'community_id': (community or env.community).id,
                                            'scheduled_for': later(hours), **data})
     return answer['scheduled_post_view']['scheduled_post']['id']
@@ -121,19 +126,16 @@ def test_a_time_already_past_is_refused(api_post_actions_env):
     assert Post.query.filter_by(title='too late').count() == 0
 
 
-# --- the five endpoints over HTTP (audit M8) ----------------------------------------------------------------------
-# The tests above call the utils functions; these go through the routes, so each response is also loaded through its
-# schema (GetScheduledPostResponse, ScheduledPostListResponse) as production does.
-
 @pytest.fixture
 def http(app, api_post_actions_env, monkeypatch):
+    """A client with the API on and nobody signed in."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     forget_login()
     return app.test_client()
 
 
 def on_the_wire(hours):
-    """A time as the schema takes it (validate_datetime_string: microseconds and a Z), unlike `later`."""
+    """A time as the schema takes it: microseconds and a Z, unlike `later`."""
     return (utcnow() + timedelta(hours=hours)).isoformat(timespec='microseconds') + 'Z'
 
 

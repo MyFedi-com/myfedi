@@ -1,16 +1,11 @@
-"""Emails, the PWA manifest and what other servers and clients read name a domain by its own branding (project 4,
-Task 3; spec §3.3).
+"""A domain's branding outside its pages: in mail, in the web app manifest, and in the documents other servers and apps
+read.
 
-- Mail is named by the recipient account's home domain, or the primary domain's for mail to no account, with the
-  pages' fallback: a blank field is Site's. A Celery task or a cron job has no request and no `g.site`, so mail reads
-  `branding_for`, never `g.site`.
-- /manifest.json is per request host, with the pages' fallback.
-- NodeInfo, the Lemmy site document, the ActivityPub Application document and the alpha API's site documents publish
-  a sister domain's own value where it set one, and exactly today's otherwise. The primary domain's do not change by a
-  byte (tests/test_c3_golden_documents.py), and a sister never names the primary domain.
-
-shop.example federates beside the primary domain (`golden_site`, `shop_rows`); Site row 1 is named as the primary
-domain's host (`site_named_first`), so a document that copies the site's name onto the shop shows in its body."""
+Mail is named by the recipient's home domain, or by the primary domain when it goes to no account, and must work without
+a request or `g.site`. The manifest follows the host asked for. The federated documents publish a sister domain's own
+values where it has them; the primary domain's own must not change. The site is named as the primary domain's host, so a
+document that copies the site's name onto the sister (shop.example) is caught.
+"""
 import json
 from datetime import timedelta
 from unittest.mock import patch
@@ -47,6 +42,7 @@ DEFAULT_ICON = '/static/images/piefed_logo_icon_t_75.png'
 
 
 def brand(domain, **values):
+    """Set the domain's branding and clear what is cached."""
     configure(domain, **values)
     db.session.commit()
     clear_domain_cache()
@@ -59,12 +55,9 @@ def get(app, path, host=SHOP, headers=None):
     return response
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Emails
-
 @pytest.fixture
 def mail_site(app, golden_site, shop_rows):
-    """Site row 1 with a logo and a contact address; `g` with no `site`, as a Celery task's is."""
+    """The site with a logo and a contact address, and no `g.site`, as in a Celery task."""
     site = db.session.get(Site, 1)
     site.logo = '/static/media/site_100.png'
     site.contact_email = 'admin@example.org'
@@ -76,6 +69,7 @@ def mail_site(app, golden_site, shop_rows):
 
 
 def celery_style():
+    """Check that a mail is about to be sent as a Celery task would send it: no request and no `g.site`."""
     assert not has_request_context()
     assert 'site' not in g
 
@@ -88,8 +82,7 @@ SINGLE_ACCOUNT_MAILS = [pytest.param(send_password_reset_email, id='password res
 @pytest.mark.usefixtures('mail_site')
 @pytest.mark.parametrize('send_mail', SINGLE_ACCOUNT_MAILS)
 def test_email_sender_names_recipients_home_domain(app, shop_rows, send_mail):
-    """Review Focus 4: the From name and the logo are the recipient's home domain's, in a call with no request
-    context and no g.site; the primary domain's account is named by Site."""
+    """The From name and the logo both follow the recipient."""
     shop, shop_user, _ = shop_rows
     first_user = db.session.query(User).filter_by(site_domain_id=domain_for_host(FIRST).id).one()
     brand(shop, **SHOP_OWN)
@@ -102,13 +95,12 @@ def test_email_sender_names_recipients_home_domain(app, shop_rows, send_mail):
         sent[user.id] = send.call_args.kwargs
     assert sent[shop_user.id]['sender'] == f'Shop Branded <{mail_from}>'
     assert '/static/media/shop_100.png' in sent[shop_user.id]['html_body']
-    assert sent[first_user.id]['sender'] == from_header(FIRST, mail_from)   # a dot is an RFC 5322 special: quoted
+    assert sent[first_user.id]['sender'] == from_header(FIRST, mail_from)  # quoted for its dot, an RFC 5322 special
     assert '/static/media/site_100.png' in sent[first_user.id]['html_body']
 
 
 @pytest.mark.usefixtures('mail_site')
 def test_a_sister_with_no_own_name_sends_as_site(app, shop_rows):
-    """The pages' fallback: a blank field is Site's."""
     shop, shop_user, _ = shop_rows
     brand(shop, **BLANK)
     celery_style()
@@ -132,7 +124,7 @@ def test_an_approval_with_no_from_address_sends_as_the_contact_with_no_g_site(ap
 
 @pytest.mark.usefixtures('mail_site')
 def test_mail_to_no_account_is_the_default_domains(app, shop_rows):
-    """A topic suggestion goes to the admins, not to an account: the primary domain's name and logo."""
+    """A topic suggestion goes to the admins, not to an account."""
     shop, shop_user, community = shop_rows
     brand(shop, **SHOP_OWN)
     assert mail_name() == FIRST
@@ -147,7 +139,6 @@ def test_mail_to_no_account_is_the_default_domains(app, shop_rows):
 
 
 def test_a_topic_suggestion_is_titled_by_the_default_domain(app, shop_rows):
-    """The subject names the primary domain, whichever domain the member suggests it on."""
     shop, shop_user, _ = shop_rows
     brand(shop, **SHOP_OWN)
     shop_user.reputation = 100
@@ -188,13 +179,13 @@ def test_a_newsletter_is_from_each_readers_home_domain(app, shop_rows):
     mail_from = current_app.config['MAIL_FROM']
     assert by_recipient[shop_user.email]['sender'] == f'Shop Branded <{mail_from}>'
     assert '/static/media/shop_100.png' in by_recipient[shop_user.email]['html_body']
-    assert by_recipient[first_user.email]['sender'] == from_header(FIRST, mail_from)   # a dot is an RFC 5322 special: quoted
+    assert by_recipient[first_user.email]['sender'] == from_header(FIRST, mail_from)  # quoted for its dot (RFC 5322)
     assert '/static/media/site_100.png' in by_recipient[first_user.email]['html_body']
 
 
 @pytest.mark.usefixtures('mail_site')
 def test_the_missed_notifications_mail_is_from_each_accounts_home_domain(app, shop_rows):
-    """A cron job: no request, no g.site."""
+    """It runs as a cron job, with no request and no `g.site`."""
     shop, shop_user, _ = shop_rows
     first_user = db.session.query(User).filter_by(site_domain_id=domain_for_host(FIRST).id).one()
     for user in (shop_user, first_user):
@@ -214,7 +205,7 @@ def test_the_missed_notifications_mail_is_from_each_accounts_home_domain(app, sh
     mail_from = current_app.config['MAIL_FROM']
     assert sent[shop_user.email]['sender'] == f'Shop Branded <{mail_from}>'
     assert '/static/media/shop_100.png' in sent[shop_user.email]['html_body']
-    assert sent[first_user.email]['sender'] == from_header(FIRST, mail_from)   # a dot is an RFC 5322 special: quoted
+    assert sent[first_user.email]['sender'] == from_header(FIRST, mail_from)  # quoted for its dot, an RFC 5322 special
 
 
 @pytest.mark.parametrize('logged_in', [True, False])
@@ -222,7 +213,7 @@ def test_the_test_email_is_from_the_callers_home_domain(app, shop_rows, monkeypa
     shop, shop_user, _ = shop_rows
     brand(shop, **SHOP_OWN)
     monkeypatch.setitem(current_app.config, 'DEBUG', True)
-    db.session.get(Site, 1).private_instance = False   # the logged-out half of this needs to reach the page
+    db.session.get(Site, 1).private_instance = False  # lets the logged-out caller reach the page
     db.session.commit()
     client = app.test_client()
     if logged_in:
@@ -235,14 +226,12 @@ def test_the_test_email_is_from_the_callers_home_domain(app, shop_rows, monkeypa
     assert send.call_args.kwargs['sender'] == from_header(name, current_app.config['MAIL_FROM'])
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The PWA manifest
-
 def manifest(app, host):
     return get(app, '/manifest.json', host=host).get_json()
 
 
 def icons(document) -> dict:
+    """The manifest's icons, by size."""
     return {icon['sizes']: icon['src'] for icon in document['icons']}
 
 
@@ -250,7 +239,7 @@ def test_manifest_is_per_host(app, shop_rows):
     shop = shop_rows[0]
     first_before = manifest(app, FIRST)
     shop_before = manifest(app, SHOP)
-    assert (shop_before['name'], shop_before['description']) == (FIRST, 'Fixed for the golden copies')   # as today
+    assert (shop_before['name'], shop_before['description']) == (FIRST, 'Fixed for the golden copies')
     brand(shop, **SHOP_OWN)
     shop_document = manifest(app, SHOP)
     assert shop_document['id'] == SHOP_BASE
@@ -264,8 +253,9 @@ def test_manifest_is_per_host(app, shop_rows):
 
 
 def test_a_sister_with_only_an_svg_logo_has_piefeds_manifest_icons(app, shop_rows):
-    """An SVG upload stores no sized PNGs (app/admin/routes.py), as the site's does: the manifest never names the SVG
-    under its PNG type, and never shows the default domain's icons beside the domain's own logo (Task 5)."""
+    """An SVG upload stores no sized PNGs, and the manifest must not name the SVG as a PNG. The default domain has no
+    icons of its own here, so this does not show that they are kept out.
+    """
     brand(shop_rows[0], logo='/static/media/shop.svg')
     assert icons(manifest(app, SHOP)) == {'192x192': '/static/images/piefed_logo_icon_t_192.png',
                                           '512x512': '/static/images/piefed_logo_icon_t_512.png'}
@@ -278,9 +268,6 @@ def test_a_sister_with_no_own_values_has_todays_manifest(app, shop_rows):
     assert icons(before) == {'192x192': '/static/images/piefed_logo_icon_t_192.png',
                              '512x512': '/static/images/piefed_logo_icon_t_512.png'}
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What other servers and clients read
 
 FEDERATED = ['/api/v1/instance', '/api/v3/site', '/nodeinfo/2.0', '/nodeinfo/2.1']
 ALPHA = ['/api/alpha/site', '/api/alpha/site/instance_chooser']
@@ -299,7 +286,7 @@ def test_sister_with_own_name_publishes_it_in_nodeinfo_actor_api(app, shop_rows)
     brand(shop_rows[0], **SHOP_OWN)
     bodies = documents(app)
     for path, body in bodies.items():
-        assert FIRST.encode() not in body, path   # a sister never names the primary domain
+        assert FIRST.encode() not in body, path  # a sister never names the primary domain
     assert json.loads(bodies['/api/v1/instance'])['title'] == 'Shop Branded'
 
     lemmy = json.loads(bodies['/api/v3/site'])['site_view']['site']
@@ -324,7 +311,7 @@ def test_sister_with_own_name_publishes_it_in_nodeinfo_actor_api(app, shop_rows)
 
 @pytest.mark.usefixtures('alpha_api')
 def test_a_sister_names_itself_by_its_own_name_alone(app, shop_rows):
-    """Each field is its own: a name with nothing else set changes the name only."""
+    """A name with nothing else set changes only the name."""
     site = db.session.get(Site, 1)
     site.sidebar, site.sidebar_html = 'The site sidebar', '<p>The site sidebar</p>'
     db.session.commit()
@@ -342,8 +329,9 @@ def test_a_sister_names_itself_by_its_own_name_alone(app, shop_rows):
 @pytest.mark.usefixtures('alpha_api')
 @pytest.mark.parametrize('row', [None, BLANK, dict.fromkeys(SHOP_OWN)], ids=['no row', 'blank', 'null'])
 def test_sister_without_own_values_publishes_exactly_today(app, shop_rows, row):
-    """Today's documents are the ones tests/test_per_domain_discovery.py pins: the shop's own domain as its name, the
-    site's description and sidebar, PieFed's icon. A row with every field blank or NULL changes no byte of them."""
+    """A row with every field blank or NULL must change nothing. The values themselves are the shop's own domain as its
+    name, the site's description and sidebar, and PieFed's icon.
+    """
     site = db.session.get(Site, 1)
     site.sidebar, site.sidebar_html = 'The site sidebar', '<p>The site sidebar</p>'
     db.session.commit()
@@ -362,13 +350,13 @@ def test_sister_without_own_values_publishes_exactly_today(app, shop_rows, row):
 
 
 FIRST_DOMAIN = [(name, path, AP) for name, path in sorted(GOLDEN_PATHS.items())] + \
-    [(name, path, {}) for name, path in sorted(DISCOVERY_PATHS.items())]   # as tests/test_c3_golden_documents.py asks
+    [(name, path, {}) for name, path in sorted(DISCOVERY_PATHS.items())]
 
 
 @pytest.mark.parametrize('name, path, headers', FIRST_DOMAIN)
 def test_default_domain_documents_unchanged(app, two_domains, shop_rows, name, path, headers):
-    """The primary domain's documents stay their golden copies beside a branded sister."""
-    db.session.get(Site, 1).name = 'Golden Site'   # as the golden copies were captured
+    """They match their golden copies even beside a branded sister."""
+    db.session.get(Site, 1).name = 'Golden Site'  # as when the golden copies were captured
     db.session.commit()
     brand(shop_rows[0], **SHOP_OWN)
     response = app.test_client().get(path, headers=headers, base_url=f'https://{FIRST}')

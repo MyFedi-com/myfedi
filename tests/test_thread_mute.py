@@ -1,9 +1,9 @@
-"""Ruling R4 (2026-11-30): a person mutes one post's thread (Mastodon's conversation mute). Every path that notifies of a
-reply in the thread asks it, and each is tested here: a top-level reply to a post one follows
-(top_level_comment_on_followed_post), a reply to a comment one follows (new_reply_on_followed_comment), a mention in a
-reply that arrives (create_post_reply), in one edited (update_post_reply_from_activity) and in one made here
-(send_reply). Served by Mastodon's statuses/:id/mute and unmute (and Status `muted`), Lemmy v4's post/notifications
-`mute` (and PostActions `notifications`), and the web's toggle beside the replies bell."""
+"""A person mutes one post's thread (Mastodon's conversation mute).
+
+Every path that notifies of a reply in the thread asks the mute, and each is tested here: a reply to a followed post, a
+reply to a followed comment, and a mention in a reply that arrives, is edited or is made here. The mute is set through
+Mastodon's statuses/:id/mute and unmute, Lemmy v4's post/notifications `mute`, and the web's toggle.
+"""
 import importlib
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,8 +34,6 @@ redis_lock_only_double = update_pair.redis_lock_only_double
 def _notified(user_id: int, subtype: str) -> int:
     return Notification.query.filter_by(user_id=user_id, subtype=subtype).count()
 
-
-# the notification paths ------------------------------------------------------------------------------------------------
 
 @pytest.fixture
 def thread(app, api_baseline, redis_lock_only_double):
@@ -119,8 +117,6 @@ def test_muting_twice_and_unmuting_twice_change_nothing(thread):
     assert ThreadMute.query.count() == 0
 
 
-# Mastodon ---------------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def masto(app, api_baseline):
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow', None)
@@ -154,8 +150,6 @@ def test_mastodon_refuses_a_status_nobody_holds_and_a_token_without_the_scope(ma
     assert response.status_code == 403
 
 
-# Lemmy v4 ---------------------------------------------------------------------------------------------------------------
-
 def test_lemmy_v4s_mute_mode_mutes_and_the_other_modes_lift_it(masto, monkeypatch, app):
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     headers = {'Authorization': f'Bearer {masto.me.encode_jwt_token()}'}
@@ -173,7 +167,7 @@ def test_lemmy_v4s_mute_mode_mutes_and_the_other_modes_lift_it(masto, monkeypatc
     assert notifications('replies_and_mentions').status_code == 200
     assert not ThreadMute.muted(masto.me.id, masto.post.id)
     assert notifications('all_comments').status_code == 200
-    assert notifications('all_comments').status_code == 400   # as before: already so, and nothing muted
+    assert notifications('all_comments').status_code == 400   # already so, and nothing muted
     assert notifications('replies_and_mentions').status_code == 200
     assert notifications('mute').status_code == 200
     # unsubscribed already: the subscription refuses, but lifting the mute was the change asked
@@ -182,8 +176,6 @@ def test_lemmy_v4s_mute_mode_mutes_and_the_other_modes_lift_it(masto, monkeypatc
     assert masto.client.put('/api/v4/post/notifications', json={'post_id': 99999999, 'mode': 'mute'},
                             headers=headers).status_code in (400, 404)
 
-
-# the web ---------------------------------------------------------------------------------------------------------------
 
 def test_the_web_toggle_mutes_and_unmutes(app, site, masto, monkeypatch):
     client = logged_in(app, masto.me)
@@ -213,8 +205,6 @@ def test_the_web_toggle_refuses_a_post_one_cannot_see(app, site, masto):
         assert client.post(f'/post/{visible.id}/mute', data={'csrf_token': csrf(app, client)}).status_code == 404
     assert ThreadMute.query.count() == 0
 
-
-# the migration ---------------------------------------------------------------------------------------------------------
 
 def test_the_migration_chains_from_the_head_and_reverses(app, api_baseline):
     migration = load_revision('bdd8ca197bc6_thread_mute.py')

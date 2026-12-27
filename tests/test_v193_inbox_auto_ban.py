@@ -1,9 +1,10 @@
-"""v1.9.3's auto-ban (/admin/user/auto_ban) in the inbox's Block and Undo(Block) arms (app/activitypub/routes.py).
+"""v1.9.3's auto-ban (/admin/users/auto_ban) in the inbox's Block and Undo(Block), app/activitypub/routes.py.
 
-A remote admin's site ban of an account on ANOTHER instance is only monitored, unless the admin's instance is one we
-trust to auto-ban (setting `auto_ban_instances`), optionally only for reasons naming one of
-`auto_ban_instances_keywords`. An accepted auto-ban leaves an InstanceBan marker for the banning instance, so that
-instance's later Undo(Block) can reverse it, and nobody else's can."""
+A remote admin's site ban of an account on ANOTHER instance is only monitored, unless that admin's instance is listed in
+`auto_ban_instances` and the reason names one of `auto_ban_instances_keywords`, when there are any. An auto-ban leaves
+an InstanceBan marker for the banning instance, so that an Undo(Block) from that instance, and from no other, reverses
+it.
+"""
 from datetime import datetime, timezone
 
 import pytest
@@ -18,6 +19,7 @@ from tests.test_inbox_dispatch_preamble import dispatch
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """An admin of `trusted`, and a `victim` on a third instance."""
     from types import SimpleNamespace
     from tests.factories import make_site
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
@@ -35,6 +37,7 @@ def world(app, db_session, monkeypatch):
 
 
 def trust(world, keywords=''):
+    """List the admin's instance for auto-bans, for reasons with these keywords or for any."""
     set_setting('auto_ban_instances', [world.trusted.id])
     set_setting('auto_ban_instances_keywords', keywords)
     db.session.commit()
@@ -92,15 +95,15 @@ def test_an_account_banned_already_gets_no_marker(world):
     assert InstanceBan.query.count() == 0
 
 
-# The marker is the banning instance's. ban_user records the ban for the instance the activity's target names, which
-# a peer may make another one: the marker is then a row of its own, with the ban's expiry.
+# ban_user records the ban for the instance the activity's target names, which a peer may make another one. The marker
+# is then a row of its own.
 
 @pytest.mark.parametrize('fields, until', [
     ({'expires': '2031-01-02T03:04:05Z'}, datetime(2031, 1, 2, 3, 4, 5, tzinfo=timezone.utc)),
     ({'endTime': '2031-01-02T03:04:05Z'}, datetime(2031, 1, 2, 3, 4, 5, tzinfo=timezone.utc)),
     ({}, None),
-    ({'expires': 'not a date at all'}, None),          # unparseable: permanent, as ban_user reads it
-    ({'expires': '2001-01-01T00:00:00Z'}, None),       # already passed: permanent, as ban_user reads it
+    ({'expires': 'not a date at all'}, None),  # unparseable: permanent, as ban_user reads it
+    ({'expires': '2001-01-01T00:00:00Z'}, None),  # already passed: permanent, as ban_user reads it
 ], ids=['expires', 'endTime', 'none', 'unparseable', 'passed'])
 def test_the_marker_carries_the_bans_expiry_as_ban_user_reads_it(world, fields, until):
     trust(world)
@@ -124,9 +127,8 @@ def test_an_existing_marker_is_left_alone(world, monkeypatch):
     assert InstanceBan.query.count() == 1
 
 
-# ----- Undo(Block) -----
-
 def undo(world, actor=None):
+    """An Undo of the victim's ban, by `actor` or by the admin who made it."""
     actor = actor or world.admin
     block = {'type': 'Block', 'actor': actor.ap_profile_id, 'object': world.victim.ap_profile_id,
              'target': f'https://{actor.instance.domain}', 'summary': 'appeal granted'}

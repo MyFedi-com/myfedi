@@ -1,6 +1,7 @@
-"""Finding and following hashtags and servers in the modern UI (spec 2026-12-12-tag-and-server-discovery-design.md),
-through the routes: Microblog mode's side column (TD2, TD3), Following's hashtag entries (TD1), the follow button and
-its route, the modern tag page (TD4), the hashtags directory (TD5), Servers to explore and the rail (TD6, TD7)."""
+"""Finding and following hashtags and servers in the modern UI, through the routes: Microblog mode's side column,
+Following's hashtag entries, the follow button and its route, the tag page, the hashtags directory, Servers to explore
+and the rail.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +21,7 @@ pytestmark = pytest.mark.usefixtures('site', 'fresh_cache')
 
 
 def tag(name, banned=False):
+    """A stored hashtag that no post carries yet."""
     row = Tag(name=name, display_as=name.capitalize(), banned=banned, post_count=0)
     db.session.add(row)
     db.session.commit()
@@ -27,11 +29,13 @@ def tag(name, banned=False):
 
 
 def follows(user, row):
+    """`user` follows the hashtag."""
     db.session.add(FollowedTag(user_id=user.id, tag_id=row.id))
     db.session.commit()
 
 
 def carrying(post, *rows):
+    """Put the hashtags on the post."""
     post.tags.extend(rows)
     db.session.commit()
     return post
@@ -44,16 +48,18 @@ def stranger(world):
 
 
 def card(soup, card_id):
+    """The side column's card with this id, or None."""
     return soup.find('section', id=card_id)
 
 
 class TestSideColumn:
+    """The cards beside a timeline."""
     def test_a_member_with_nothing_followed_is_told_how(self, app, world):
         _response, soup = fetch(app, '/timeline', world['member'])
         followed = card(soup, 'followed_tags')
         assert 'Follow a hashtag from its page' in followed.get_text()
         assert followed.find('a', string='All hashtags')['href'] == '/tags'
-        assert not card(soup, 'trending_tags')   # nothing trends yet
+        assert not card(soup, 'trending_tags')
 
     def test_followed_trending_and_servers_to_explore(self, app, world, stranger):
         knit, art = tag('knit'), tag('art')
@@ -87,6 +93,7 @@ class TestSideColumn:
 
 
 class TestFollowingEntries:
+    """Notes that are in Following because of a hashtag."""
     def test_a_followed_hashtags_note_says_why(self, app, world, stranger):
         world['member'].home_followed_tags = True
         knit = tag('knit')
@@ -104,6 +111,7 @@ class TestFollowingEntries:
 
 
 class TestFollowRoute:
+    """`/tag/<name>/follow` and its siblings: back to the page without scripts, the button with htmx."""
     def test_a_plain_post_follows_and_goes_back(self, app, world):
         knit = tag('knit')
         client, token = signed_in(app, world['member'])
@@ -159,6 +167,7 @@ class TestFollowRoute:
 
 
 class TestTagPage:
+    """A hashtag's page: its follow and feature buttons, its sorts, and what a visitor and an admin see."""
     def test_a_member_gets_follow_and_feature_up_front(self, app, world, stranger):
         knit = tag('knit')
         post = carrying(world['note'](stranger), knit)
@@ -168,7 +177,7 @@ class TestTagPage:
         buttons = [b.get_text(' ', strip=True) for b in soup.find('header', class_='m-tag-header').find_all('button')]
         assert buttons == ['Follow #Knit', 'Feature on my profile #Knit']
         assert soup.find('a', href='/user/settings')
-        assert soup.find('div', class_='m-feed').find('article', id=f'note-p{post.id}')   # a note, as a note
+        assert soup.find('div', class_='m-feed').find('article', id=f'note-p{post.id}')
         assert [a.get_text() for a in soup.find('nav', class_='m-sorts').find_all('a', class_='m-sort')][-1] == 'Live'
         assert card(soup, 'tag_rss').find('a')['href'].endswith('/tag/knit/feed')
         assert not card(soup, 'tag_moderation')
@@ -205,6 +214,7 @@ class TestTagPage:
 
 
 class TestDirectory:
+    """The hashtags directory at /tags."""
     def test_followed_trending_and_every_hashtag(self, app, world, stranger):
         knit, art = tag('knit'), tag('art')
         follows(world['member'], knit)
@@ -253,6 +263,7 @@ class TestDirectory:
 
 
 class TestServersPage:
+    """`/timeline/servers`: servers to follow, their buttons and the paging."""
     def test_the_list_with_join_buttons(self, app, world, stranger):
         world['note'](stranger)
         response, soup = fetch(app, '/timeline/servers', world['member'])
@@ -284,6 +295,7 @@ class TestServersPage:
 
 
 class TestRail:
+    """The rail links to the hashtags directory, and for a member to the five hashtags they followed last."""
     def test_everyone_gets_hashtags_and_a_member_their_newest_five(self, app, world):
         _response, soup = fetch(app, '/timeline/local')
         rail = soup.find('nav', id='m-rail')
@@ -299,15 +311,18 @@ class TestRail:
 
 
 class TestServerFollowWording:
-    """Servers to explore says Follow and Unfollow (owner 2026-12-13); a server view's own page keeps Join and
-    Leave. The wording rides with the form, so the button htmx swaps in says the same."""
+    """Servers to explore says Follow and Unfollow; a server view's own page keeps Join and Leave. The wording rides
+    with the form, so the button htmx swaps in says the same.
+    """
 
     @pytest.fixture(autouse=True)
     def approved(self, site, world):
+        """The member is approved, as they must be to subscribe."""
         world['member'].private_key = 'a key'   # approval_required on a closed site
         db.session.commit()
 
     def post(self, app, world, action, data):
+        """Post the server view's subscribe or unsubscribe as a modern page does."""
         client, token = signed_in(app, world['member'])
         return client.post(f'/community/microblogs@remote.example/{action}', data={'csrf_token': token, **data},
                            headers=MODERN)

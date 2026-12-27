@@ -1,5 +1,6 @@
-"""Interop D24, decision 5: the post byline reads "Hosted by A, B · with guest C" from the credits, and
-falls back to the podcast's own name when there are none."""
+"""A podcast episode's byline: "Hosted by A, B · with guest C", made from the post's credits. The podcast stays the
+poster, and only a verified credit links to an account.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -40,6 +41,7 @@ def with_credits(world, microblog=True, credits=None, number=1):
 
 
 def page(app, post, monkeypatch):
+    """The post page's HTML for a signed-in local viewer."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the post page renders form.csrf_token
     viewer = make_user(make_instance('viewer.example'), 'viewer', local=True)
     return client_as(app, viewer).get(f'/post/{post.id}').get_data(as_text=True)

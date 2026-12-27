@@ -1,23 +1,8 @@
-"""The LDAP directory: binding to it, reading from it, writing to it.
+"""The LDAP directory (app/ldap_utils.py and the directory half of login in app/auth/util.py): binding to it, reading
+an address from it, writing accounts to it, and the local account a directory login resolves to.
 
-Sub-project 83, slice D -- `app/ldap_utils.py` and the LDAP arm of
-`app/auth/util.py`. Six defects, all measured:
-
-* the login name went into a search FILTER unescaped, so `*` became
-  `(uid=*)` -- every entry in the directory -- and the code takes
-  `entries[0]`, whose address the local account is then built around
-  (D1145);
-* and into a bind DN unescaped, so the caller chose which subtree the bind
-  was attempted against (D1146);
-* a bind with an EMPTY password is an unauthenticated bind, which a
-  directory server treats as anonymous, and an anonymous bind succeeds
-  (D1147);
-* the LDAP arm made none of the checks the local arm makes, so an account
-  this instance had BANNED logged in anyway (D1148);
-* a deleted account's name got a SECOND row, because `find_user` filters
-  deleted rows out and nothing looked again (D1149);
-* and `create_new_user_from_ldap` wrote whatever name it was handed --
-  `admin`, or `we ird/../x` (D1150).
+Nothing here talks to a directory: `with_entries` replaces ldap3's Connection. The names and passwords come from
+whoever is logging in, so the tests care about what reaches a search filter, a DN or a new local account.
 """
 from unittest.mock import MagicMock, patch
 
@@ -28,8 +13,7 @@ from app import db
 from app.auth.util import (can_be_a_local_user_name, validate_user_ldap_login,
                            validate_user_login)
 from app.auth.forms import LoginForm
-# `test_ldap_connection` is a production function whose name pytest collects
-# as a test if it is imported under it -- see fact 539.
+# Imported under another name, or pytest would collect the production function `test_ldap_connection` as a test.
 from app.ldap_utils import login_with_ldap, sync_user_to_ldap
 from app.ldap_utils import test_ldap_connection as check_the_connection
 from app.models import Instance, Role, Site, User
@@ -39,7 +23,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The Instance row of `domain`, made only if the test site has none yet."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -47,12 +31,15 @@ def instance(domain='test.piefed.local', software='piefed'):
 
 @pytest.fixture
 def env(app, db_session):
+    """A client and a verified local account, `person`. The founder is made first to take user id 1, which bans do not
+    apply to.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1
     person = make_user(local, 'person', local=True)
     person.email = 'person@example.com'
     person.set_password('a-good-password')
@@ -62,8 +49,7 @@ def env(app, db_session):
 
 
 class Attribute(str):
-    """What `ldap3` hands back for an attribute: something that compares
-    equal to its string and also carries `.value`."""
+    """What ldap3 gives for an attribute: it compares equal to its string and also has `.value`."""
 
     @property
     def value(self):
@@ -78,14 +64,16 @@ def an_entry(email='someone@example.com', dn='uid=someone,dc=example,dc=com'):
 
 
 def with_entries(*entries):
-    """The connection `_bind_user` hands back, and the patch that installs
-    it. Every network call `ldap3` would make is behind this one class."""
+    """A patch that installs a fake ldap3 Connection finding `entries`, and that connection. Every call ldap3 would
+    make over the network goes through this one class.
+    """
     conn = MagicMock()
     conn.entries = list(entries)
     return patch('app.ldap_utils.Connection', return_value=conn), conn
 
 
 def ldap_config(app, **overrides):
+    """A patch that configures a directory for reading only, with `overrides` on top."""
     config = {'LDAP_SERVER': 'ldap.example.com', 'LDAP_PORT': 389,
               'LDAP_READ_ENABLE': True, 'LDAP_WRITE_ENABLE': False,
               'LDAP_USE_SSL': False, 'LDAP_USE_TLS': False,
@@ -96,14 +84,8 @@ def ldap_config(app, **overrides):
     return patch.dict(app.config, config)
 
 
-# --------------------------------------------------------------------------
-# _bind_user
-# --------------------------------------------------------------------------
-
-
 def test_an_unconfigured_directory_is_skipped(app, env):
-    """No LDAP_SERVER is not an error; it means this instance does not use a
-    directory, and every caller treats None as "carry on without it"."""
+    """No LDAP_SERVER is not an error: this site does not use a directory, and login carries on without it."""
     client, person = env
 
     with ldap_config(app, LDAP_SERVER=''):
@@ -111,11 +93,9 @@ def test_an_unconfigured_directory_is_skipped(app, env):
 
 
 def test_an_empty_password_never_reaches_the_directory(app, env):
-    """D1147. A simple bind carrying an empty password is an UNAUTHENTICATED
-    bind, which RFC 4513 says a server should treat as anonymous -- and an
-    anonymous bind succeeds, so the search below it ran and answered with
-    somebody's address. Measured: `PROBE ax3 result: 'someone@example.com' |
-    bind password: ''`."""
+    """A simple bind with an empty password is an unauthenticated bind, which RFC 4513 lets a server treat as anonymous
+    and accept. The search would then answer with somebody's address.
+    """
     client, person = env
     patcher, conn = with_entries(an_entry())
 
@@ -170,8 +150,7 @@ def test_tls_is_started_when_it_is_configured(app, env):
                                     LDAPException('no route to host'),
                                     Exception('something else')])
 def test_a_bind_that_fails_is_no_login(app, env, raised):
-    """Three arms, one answer: whatever the directory or the library does,
-    the caller gets False and the local password path runs instead."""
+    """Whatever the directory or the library does, the caller gets False and the local password is tried instead."""
     client, person = env
 
     with ldap_config(app):
@@ -180,17 +159,8 @@ def test_a_bind_that_fails_is_no_login(app, env, raised):
                 assert login_with_ldap('person', 'a-good-password') is False
 
 
-# --------------------------------------------------------------------------
-# D1145, D1146 -- what goes into the filter and the DN
-# --------------------------------------------------------------------------
-
-
 def test_a_wildcard_name_does_not_widen_the_search(app, env):
-    """D1145. `(uid=*)` matches every entry in the directory and the code
-    takes `entries[0]`, so the address it answers with -- the address the
-    local account is then built around -- belongs to whoever sorts first.
-    Measured: `PROBE ax1 result: 'someone@example.com' | search:
-    '(uid=*)'`."""
+    """`(uid=*)` matches every entry and the code takes the first, so the login would resolve to whoever sorts first."""
     client, person = env
     patcher, conn = with_entries(an_entry())
 
@@ -203,8 +173,7 @@ def test_a_wildcard_name_does_not_widen_the_search(app, env):
 
 
 def test_a_name_carrying_dn_syntax_does_not_move_the_bind(app, env):
-    """D1146. Measured: `PROBE ax2 bind dn:
-    'uid=bob,ou=admins,dc=example,dc=com'` -- the caller chose the subtree."""
+    """An unescaped name would let the caller choose the subtree the bind is tried against."""
     client, person = env
     patcher, conn = with_entries(an_entry())
 
@@ -217,14 +186,8 @@ def test_a_name_carrying_dn_syntax_does_not_move_the_bind(app, env):
         r'uid=bob\,ou\=admins,dc=example,dc=com'
 
 
-# --------------------------------------------------------------------------
-# login_with_ldap
-# --------------------------------------------------------------------------
-
-
 def test_reading_is_skipped_when_it_is_disabled(app, env):
-    """Skipped, not merely unsuccessful: a directory this instance does not
-    read from is never contacted."""
+    """Skipped, not merely unsuccessful: a directory the site does not read from is never contacted."""
     client, person = env
     patcher, conn = with_entries(an_entry())
 
@@ -249,8 +212,7 @@ def test_a_bind_that_works_answers_with_the_address(app, env):
 
 
 def test_a_directory_with_no_such_entry_is_no_login(app, env):
-    """The bind succeeded and the search found nothing -- which a
-    permissively configured directory can do."""
+    """The bind works and the search finds nothing, which some directories allow."""
     client, person = env
     patcher, conn = with_entries()
 
@@ -274,14 +236,8 @@ def test_a_search_that_fails_is_no_login(app, env, raised):
     conn.unbind.assert_called_once()
 
 
-# --------------------------------------------------------------------------
-# sync_user_to_ldap
-# --------------------------------------------------------------------------
-
-
 def test_writing_is_skipped_when_it_is_disabled(app, env):
-    """"True if sync was successful **or skipped**" -- the caller cannot tell
-    an instance with no directory from one that wrote."""
+    """True means written or skipped: the caller cannot tell a site without a directory from one that wrote."""
     client, person = env
     patcher, conn = with_entries(an_entry())
 
@@ -356,8 +312,7 @@ def test_a_modify_the_directory_refuses_is_reported(app, env):
 
 
 def test_an_account_with_no_password_is_not_created(app, env):
-    """A directory entry has to carry a password, and this path is reached
-    on a profile edit that did not change one."""
+    """A directory entry must have a password, and a profile edit that did not change it has none to give."""
     client, person = env
     patcher, conn = with_entries()
 
@@ -387,8 +342,7 @@ def test_an_account_the_directory_does_not_have_is_created(app, env):
 
 
 def test_a_name_carrying_filter_syntax_is_escaped_on_the_write_side(app, env):
-    """D1145's other end. Measured: `PROBE ax8 search: '(uid=bob)(uid=*)' |
-    added: 'uid=bob)(uid=*,dc=example,dc=com'`."""
+    """The write side searches and adds by the same name, so it must escape both."""
     client, person = env
     patcher, conn = with_entries()
     conn.add.return_value = True
@@ -430,11 +384,6 @@ def test_a_sync_that_fails_is_reported(app, env, raised):
     conn.unbind.assert_called_once()
 
 
-# --------------------------------------------------------------------------
-# test_ldap_connection
-# --------------------------------------------------------------------------
-
-
 def test_the_connection_test_binds_and_lets_go(app, env):
     client, person = env
     patcher, conn = with_entries()
@@ -453,17 +402,12 @@ def test_the_connection_test_reports_a_directory_it_cannot_reach(app, env):
         assert check_the_connection() is False
 
 
-# --------------------------------------------------------------------------
-# D1148, D1149, D1150 -- the account the directory resolves to
-# --------------------------------------------------------------------------
-
-
 def authenticated_as(email='person@example.com'):
+    """A patch that makes the directory accept any login and answer with `email`."""
     return patch('app.auth.util.login_with_ldap', return_value=email)
 
 
 def test_a_directory_login_finds_the_local_account(app, env):
-    """The feature, which every guard below must leave working."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -472,9 +416,7 @@ def test_a_directory_login_finds_the_local_account(app, env):
 
 
 def test_a_banned_account_may_not_log_in_through_the_directory(app, env):
-    """D1148. The LDAP arm made none of the checks the local arm makes -- a
-    directory bind was the whole of it. Measured: `PROBE ax4 user: <User
-    person_2> | banned: True`."""
+    """A directory bind only proves the password: the local account's ban must still apply."""
     client, person = env
     person.banned = True
     db.session.commit()
@@ -498,9 +440,7 @@ def test_a_banned_ip_may_not_log_in_through_the_directory(app, env):
 
 
 def test_a_deleted_account_gets_no_second_row(app, env):
-    """D1149. `find_user` filters deleted rows out, so the name looked free
-    and a SECOND `person` was written. Measured: `PROBE ax5 users before: 2 |
-    after: 3 | names: ['founder', 'person', 'person']`."""
+    """`find_user` leaves deleted accounts out, so the name can look free when it is not."""
     client, person = env
     person.deleted = True
     db.session.commit()
@@ -516,7 +456,6 @@ def test_a_deleted_account_gets_no_second_row(app, env):
 
 
 def test_a_reserved_name_cannot_arrive_from_the_directory(app, env):
-    """D1150. Measured: `PROBE ax6 admin exists: True`."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -528,9 +467,9 @@ def test_a_reserved_name_cannot_arrive_from_the_directory(app, env):
 
 
 def test_a_name_outside_the_charset_cannot_arrive_from_the_directory(app, env):
-    """D1150. Measured: `PROBE ax7 names: ['founder', 'person', 'we
-    ird/../x']` -- and a local user name is interpolated into an actor URL, a
-    webfinger answer and a feed regex."""
+    """A local name goes into an actor URL, a webfinger answer and a feed regex, so the directory may not supply one
+    the sign-up form would refuse.
+    """
     client, person = env
 
     with app.test_request_context('/'):
@@ -550,8 +489,7 @@ def test_a_name_a_community_holds_cannot_arrive_from_the_directory(app, env):
 
 
 def test_a_directory_account_nobody_has_yet_is_created(app, env):
-    """The other half of the feature: a name that CAN be a local account
-    gets one, and the same name resolves to it next time."""
+    """A name that can be a local account gets one, with the directory's address already verified."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -567,8 +505,7 @@ def test_a_directory_account_nobody_has_yet_is_created(app, env):
 
 
 def test_the_first_account_on_an_empty_instance_is_an_admin(app, env):
-    """`users_total() == 0`: whoever arrives first on an instance with nobody
-    on it gets the admin role, or there is no way to administer it."""
+    """Without this nobody could administer a new site."""
     client, person = env
     db.session.add(Role(name='Admin', built_in=True))
     db.session.commit()
@@ -586,8 +523,7 @@ def test_the_first_account_on_an_empty_instance_is_an_admin(app, env):
 
 
 def test_a_directory_that_refuses_falls_through_to_the_local_password(app, env):
-    """None, not False: the caller then tries the local password, which is
-    what an instance with both keeps working for."""
+    """None, not False: the caller then tries the local password, so a site can use both."""
     client, person = env
 
     with app.test_request_context('/'):
@@ -595,12 +531,10 @@ def test_a_directory_that_refuses_falls_through_to_the_local_password(app, env):
             with patch('app.auth.util.flash') as flashed:
                 assert validate_user_ldap_login('person', 'pw',
                                                 '127.0.0.1') is None
-    flashed.assert_not_called()   # it may yet be right: only the local password's answer is told
+    flashed.assert_not_called()  # only the answer to the local password is told
 
 
 def test_a_local_login_still_refuses_a_banned_account(app, env):
-    """The local arm's pin: the ban is tested AFTER the password, or the ban
-    message tells a caller which accounts exist and which are banned."""
     client, person = env
     person.banned = True
     db.session.commit()
@@ -621,11 +555,6 @@ def test_a_local_login_still_works(app, env):
                                    '127.0.0.1') is True
 
 
-# --------------------------------------------------------------------------
-# process_login, with a directory configured
-# --------------------------------------------------------------------------
-
-
 def login(client, **overrides):
     data = {'user_name': 'person', 'password': 'a-good-password',
             'timezone': 'UTC', 'submit': 'Log In'}
@@ -634,9 +563,7 @@ def login(client, **overrides):
 
 
 def test_a_directory_login_signs_the_account_in(app, env):
-    """The whole flow: the directory authenticates, the local account is
-    resolved, and nothing is written back to the directory -- the password
-    came from there in the first place."""
+    """Nothing is written back to the directory: the password came from there."""
     client, person = env
 
     with ldap_config(app):
@@ -650,8 +577,7 @@ def test_a_directory_login_signs_the_account_in(app, env):
 
 
 def test_a_banned_account_cannot_use_the_directory_to_get_in(app, env):
-    """D1148 through the route. A local password does not overrule the
-    refusal either -- the request ends here."""
+    """The refusal is final: the local password, which is right here, is not tried."""
     client, person = env
     person.banned = True
     db.session.commit()
@@ -665,8 +591,7 @@ def test_a_banned_account_cannot_use_the_directory_to_get_in(app, env):
 
 def test_a_directory_that_does_not_know_them_falls_back_to_the_password(app,
                                                                        env):
-    """An instance with both keeps working for the accounts the directory
-    has never heard of."""
+    """A site with a directory keeps working for accounts the directory does not have."""
     client, person = env
 
     with ldap_config(app):
@@ -679,7 +604,7 @@ def test_a_directory_that_does_not_know_them_falls_back_to_the_password(app,
 
 
 def test_the_founder_is_not_locked_out_by_an_ip_ban(app, env):
-    """`user.id != 1`: whoever set the instance up keeps a way back in."""
+    """Whoever set the site up keeps a way back in."""
     client, person = env
     founder = db.session.get(User, 1)
     founder.set_password('a-good-password')
@@ -693,8 +618,7 @@ def test_the_founder_is_not_locked_out_by_an_ip_ban(app, env):
 
 
 def test_a_deleted_account_cannot_log_in_locally(app, env):
-    """And is told what every other failure is told, because saying which
-    accounts were deleted is the enumeration D1131 closed."""
+    """The message is the one every failed login gets: saying the account was deleted would tell who had one."""
     client, person = env
     person.deleted = True
     db.session.commit()
@@ -706,17 +630,12 @@ def test_a_deleted_account_cannot_log_in_locally(app, env):
     assert 'Invalid user name or password' in str(flashed.call_args.args[0])
 
 
-# --------------------------------------------------------------------------
-# A wrong directory password costs what a right one does (onion task 9, M1)
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('bound, answer', [(True, 'someone@example.com'), (False, False)],
                          ids=['right password', 'wrong password'])
 def test_the_search_runs_whether_or_not_the_bind_worked(app, env, bound, answer):
-    """The search after the bind is a round trip to the directory. It used to run only after a bind that worked, so
-    timing told a right password from a wrong one. It now runs on the same connection either way, and a failed
-    bind's results are thrown away."""
+    """The search is a round trip to the directory. If it ran only after a bind that worked, timing would tell a right
+    password from a wrong one. A failed bind's results are thrown away.
+    """
     client, person = env
     patcher, conn = with_entries(an_entry('someone@example.com'))
     conn.bind.return_value = bound
@@ -744,14 +663,15 @@ def test_a_directory_login_searches_once_with_or_without_refuse(app, env, refuse
                 result = validate_user_ldap_login('person', 'a-good-password', '127.0.0.1', refuse=refuse)
     conn.search.assert_called_once()
     assert result == (person if bound and not refuse else None)
-    flashed.assert_not_called()   # the local password is tried next, and its answer is the one told
+    flashed.assert_not_called()  # the local password is tried next, and its answer is the one told
     assert User.query.count() == before
 
 
 @pytest.mark.parametrize('bound', [True, False], ids=['right password', 'wrong password'])
 def test_tls_starts_before_the_password_is_sent(app, env, bound):
-    """A simple bind sends the password: with LDAP_USE_TLS, StartTLS must come first, never after the bind. The
-    search still runs after the bind either way (onion task 9, M1)."""
+    """A simple bind sends the password, so with LDAP_USE_TLS the connection must be encrypted first. The search still
+    comes after the bind whether or not it worked.
+    """
     client, person = env
     patcher, conn = with_entries(an_entry('someone@example.com'))
     conn.bind.return_value = bound
@@ -780,8 +700,9 @@ def test_a_start_tls_that_fails_sends_no_password_and_closes_the_connection(app,
 
 
 def test_a_start_tls_that_answers_false_sends_no_password_and_closes_the_connection(app, env):
-    """ldap3's start_tls can report failure by answering False rather than raising: the connection is still in the
-    clear, so it is treated as a failed StartTLS -- no bind, connection closed, login fails."""
+    """ldap3 can report a failed StartTLS by answering False instead of raising. The connection is still in the clear,
+    so it must be treated as a failure.
+    """
     client, person = env
     patcher, conn = with_entries(an_entry())
     conn.start_tls.return_value = False
@@ -807,8 +728,7 @@ def test_tls_starts_whether_or_not_the_bind_worked(app, env):
 
 
 def test_a_refused_service_bind_is_no_connection(app, env):
-    """`_bind_user` (the service bind behind sync and the connection test) still answers None for a refused bind,
-    and closes the connection it opened."""
+    """`_bind_user`, the service bind behind writing and the connection test, answers None and closes what it opened."""
     patcher, conn = with_entries()
     conn.bind.return_value = False
 

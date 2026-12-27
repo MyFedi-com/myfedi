@@ -1,7 +1,9 @@
-"""ATProto P4: notifications in (spec 2026-11-23-atproto-federation-design.md §7), and quotes out (§6).
+"""Notifications read from Bluesky (app/atproto/notify.py), and microblog posts that quote a Bluesky post
+(app/atproto/records.py).
 
-What answers a member on Bluesky from someone nobody here follows reaches PieFed only through the member's own
-listNotifications: tests/atproto_fake.py's PDS answers it from `notifications`."""
+An answer from someone nobody here follows reaches us only through the member's own listNotifications, which the PDS in
+tests/atproto_fake.py answers from `notifications`.
+"""
 import uuid
 
 import httpx
@@ -26,6 +28,9 @@ def note(text='hello', **fields):
 
 @pytest.fixture
 def world(inbound, monkeypatch):
+    """The `inbound` world, with the author's identity and one of their posts already copied to Bluesky (`copy`). The
+    Redis keys are renamed for each test.
+    """
     tag = uuid.uuid4().hex
     monkeypatch.setattr(notify, 'MARK', f'test:{tag}:notified:')
     monkeypatch.setattr(notify, 'DUE', f'test:{tag}:due:')
@@ -41,7 +46,7 @@ def world(inbound, monkeypatch):
 
 
 def item(world, collection, rkey, record, at, reason='like', did=None):
-    """A notification, and its record in its author's repo (where PieFed reads it from)."""
+    """A notification, with its record put in its author's repo, which is where the record is read from."""
     did = did or world.bob
     if isinstance(record, dict) and did in world.pds.accounts:
         world.pds.put(did, collection, rkey, record)
@@ -64,47 +69,51 @@ def test_what_answers_a_member_comes_back(world):
     assert PostVote.query.filter_by(user_id=bob.id, post_id=world.own.id).count() == 1
     assert PostReply.query.filter_by(user_id=bob.id).one().post_id == world.own.id
     assert UserFollower.query.filter_by(local_user_id=world.author.id, remote_user_id=bob.id, is_inward=True).one()
-    assert notify.poll(world.identity.id) == 0   # nothing newer
+    assert notify.poll(world.identity.id) == 0
     world.pds.notifications[world.me].insert(0, item(world, LIKE, '3km', {'subject': {'uri': world.copy}},
                                                      '2026-11-24T10:04:00.000Z'))
     assert notify.poll(world.identity.id) == 1
 
 
 def test_a_notification_is_only_a_pointer(world):
-    """A member's own server answers listNotifications, and could claim a like or a follow by anyone: what PieFed
-    takes is what the author's own PDS holds."""
+    """The member's own server answers listNotifications and could claim a like or a follow by anyone, so only what the
+    author's own PDS holds is taken.
+    """
     carol = world.pds.account('carol.bsky.example')
     forged = item(world, LIKE, '3kf', {'subject': {'uri': world.copy}}, '2026-11-24T10:00:00.000Z', did=carol)
-    del world.pds.records[forged['uri']]   # carol never liked it
+    del world.pds.records[forged['uri']]
     assert notify.take(forged) is False
     claimed = item(world, FOLLOW, '3kg', {'subject': world.me}, '2026-11-24T10:00:01.000Z', did=carol)
-    world.pds.records[claimed['uri']] = {'subject': plc('someone else')}   # what carol's repo really says
+    world.pds.records[claimed['uri']] = {'subject': plc('someone else')}
     claimed['record'] = {'subject': world.me}
     assert notify.take(claimed) is True and UserFollower.query.filter_by(is_inward=True).count() == 0
     assert PostVote.query.filter_by(post_id=world.own.id).count() == 0
     world.pds.fail['com.atproto.repo.getRecord'] = httpx.Response(200, json={'uri': 'at://elsewhere/x/y',
                                                                             'value': {}})
     liked = item(world, LIKE, '3kh', {'subject': {'uri': world.copy}}, '2026-11-24T10:00:02.000Z', did=carol)
-    assert notify.take(liked) is False   # an answer about another record
+    assert notify.take(liked) is False
     assert notify.take({'uri': f'at://not-a-did/{LIKE}/3k', 'record': {}}) is False
 
 
 def test_a_poll_reads_back_to_the_last_one_page_by_page(world, monkeypatch):
+    """The first poll reads one page. Later ones read back to the last notification seen, take the oldest first, and
+    stop after MAX_PAGES.
+    """
     monkeypatch.setattr(notify, 'PAGE', 2)
     stamps = [f'2026-11-24T10:0{minute}:00.000Z' for minute in range(9, 0, -1)]
     world.pds.notifications[world.me] = [item(world, LIKE, f'3k{n}', {'subject': {'uri': world.copy}}, at)
                                          for n, at in enumerate(stamps[-2:])]
-    assert notify.poll(world.identity.id) == 2   # the first poll: one page
+    assert notify.poll(world.identity.id) == 2
     world.pds.notifications[world.me] = [item(world, LIKE, f'3k{n}', {'subject': {'uri': world.copy}}, at)
                                          for n, at in enumerate(stamps)]
     taken = []
     monkeypatch.setattr(notify, 'take', lambda found: taken.append(found['indexedAt']) or True)
-    assert notify.poll(world.identity.id) == 7 and taken == sorted(stamps[:-2])   # oldest first, to the mark
+    assert notify.poll(world.identity.id) == 7 and taken == sorted(stamps[:-2])
     monkeypatch.setattr(notify, 'MAX_PAGES', 1)
     world.pds.notifications[world.me] = [item(world, LIKE, f'3j{n}', {'subject': {'uri': world.copy}},
                                               f'2026-11-24T11:0{n}:00.000Z') for n in range(5)]
     taken.clear()
-    assert notify.poll(world.identity.id) == 2   # at most MAX_PAGES a poll
+    assert notify.poll(world.identity.id) == 2
 
 
 def test_a_record_that_cannot_be_read_holds_nothing_up(world, monkeypatch):
@@ -115,6 +124,9 @@ def test_a_record_that_cannot_be_read_holds_nothing_up(world, monkeypatch):
 
 
 def test_which_connections_may_read_and_are_polled(world, monkeypatch):
+    """A connection made before the notification scope was asked for is listed, since its scopes are sealed, but its
+    poll reads nothing.
+    """
     oauth = SocialConnection(user_id=world.author.id, service='bluesky', variant='oauth',
                              remote_id='did:plc:oooooooooooooooooooooooo', remote_name='o',
                              sealed_tokens=seal_tokens({'did': 'did:plc:oooooooooooooooooooooooo', 'pds': PDS,
@@ -126,7 +138,7 @@ def test_which_connections_may_read_and_are_polled(world, monkeypatch):
     db.session.add_all([oauth, reauth])
     db.session.commit()
     assert notify.pollable() == [world.identity.id, oauth.id] and waiting.id
-    assert notify.poll(oauth.id) == 0   # granted before the scope was asked for: not polled
+    assert notify.poll(oauth.id) == 0
     assert notify.may_read({'kind': 'hosted'}) and notify.may_read({'scope': bluesky.SCOPE})
     assert not notify.may_read({}) and not notify.may_read({'scope': 'atproto'})
 
@@ -135,7 +147,7 @@ def test_polls_are_queued_two_minutes_apart(world, monkeypatch):
     queued, ran = [], []
     monkeypatch.setattr(notify.poll_task, 'delay', queued.append)
     assert notify.poll_due() == 1 and queued == [world.identity.id]
-    assert notify.poll_due() == 0   # not due yet
+    assert notify.poll_due() == 0
     notify.app_pkg.redis_client.delete(f'{notify.DUE}{world.identity.id}')
     monkeypatch.setattr(world.app, 'debug', True)
     monkeypatch.setattr(notify, 'poll_task', ran.append)
@@ -147,13 +159,9 @@ def test_the_poll_task_logs_what_fails(world, monkeypatch):
     monkeypatch.setattr(notify, 'poll', polled.append)
     notify.poll_task(world.identity.id)
     monkeypatch.setattr(notify, 'poll', lambda connection_id: (_ for _ in ()).throw(notify.ServiceError('down')))
-    notify.poll_task(world.identity.id)   # logged, not raised
+    notify.poll_task(world.identity.id)
     assert polled == [world.identity.id]
 
-
-# --------------------------------------------------------------------------
-# quotes out (§6): a microblog post that links a Bluesky post quotes it
-# --------------------------------------------------------------------------
 
 def session(world):
     return hosted.HostedSession(world.pds.tokens(world.me))
@@ -189,5 +197,5 @@ def test_a_link_that_cannot_be_quoted_stays_a_link(world, case):
     post = a_microblog(world, body=body, content_warning='spoilers' if case == 'warning' else None)
     record = records.build_record(post, session(world))
     assert record.get('embed', {}).get('$type') != 'app.bsky.embed.record'
-    if case not in ('warning', 'odd-answer'):   # (the odd answer is given once)
+    if case not in ('warning', 'odd-answer'):  # the odd answer is given only once
         assert records.quote_ref(post) is None

@@ -1,8 +1,9 @@
-"""Theme code in the admin: overrides and the script (theme code plan, Task 5; spec §3.6).
+"""Theme code in the admin: template overrides and the script.
 
 Changing theme code needs `manage theme code` on the theme's domain as well as being one of its theme holders. Other
-theme holders see what code a theme has, read-only. Every change is mod-logged, bumps the theme's version and clears
-a recorded failure."""
+theme holders see what code a theme has, read-only. Every change is mod-logged, bumps the theme's version and clears a
+recorded failure.
+"""
 from datetime import timedelta
 
 import pytest
@@ -149,7 +150,7 @@ def test_a_holder_without_the_permission_sees_code_read_only_and_cannot_change_i
 
 
 def test_the_code_permission_alone_does_not_make_a_theme_holder(app, custom_themes_admin_world):
-    """Theme code needs both: a holder of `manage theme code` on the onion who is not one of its theme holders."""
+    """Theme code needs both: this user holds `manage theme code` on the onion but is not one of its theme holders."""
     user = custom_themes_admin_world['two_domains'].local_user('coderonly', custom_themes_admin_world['default'])
     role = Role(name='onion code only')
     db.session.add(role)

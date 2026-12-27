@@ -7,6 +7,7 @@ function input(extra = {}) {
     return { checked: false, indeterminate: false, listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; }, ...extra };
 }
 
+/** A page with the select-all box and `rows` row boxes, checking the selector the script finds them by. */
 function page(rows = 3) {
     const toggle = input({ dataset: { bulkAll: 'bulk-users' } });
     const boxes = Array.from({ length: rows }, () => input());

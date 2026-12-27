@@ -1,5 +1,6 @@
-"""[checkout N] in a CMS page: offer N's own button, drawn when the page is shown, so it carries the visitor's CSRF
-token and knows who they are. A link in markdown can't start a checkout: checkout is a POST."""
+"""[checkout N] in a CMS page: offer N's own button, drawn when the page is shown, so that it carries the visitor's
+CSRF token and knows who they are. A markdown link cannot start a checkout, which is a POST.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,7 @@ from tests.factories import make_user, pay_link
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A public site with Stripe set up, a monthly offer (`tier`), a one-off donation (`gift`) and a member."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -46,11 +48,13 @@ def login(client, user):
 
 
 def shown(env, body):
+    """Store `body` as the page at /subscriptions and return the page as served."""
     page(body)
     return env.client.get('/subscriptions').get_data(as_text=True)
 
 
 class TestTheButton:
+    """What each kind of offer and visitor gets."""
     def test_a_member_gets_a_form_that_starts_the_checkout_with_their_token(self, env):
         login(env.client, env.member)
         body = shown(env, f'Pick one: [checkout {env.tier.id}]')
@@ -120,6 +124,7 @@ class TestTheButton:
 
 
 class TestWhatIsNotOffered:
+    """Offers that cannot be bought here show "Not available" instead of a button."""
     def test_an_unknown_offer_is_not_available(self, env):
         body = shown(env, '[checkout 999999]')
         assert 'Not available' in body and 'action="/donations' not in body
@@ -147,6 +152,7 @@ class TestWhatIsNotOffered:
 
 
 class TestAPlanAlreadyHeld:
+    """A member must not be sold the plan they already pay for."""
     def test_it_leads_to_where_it_is_managed_instead_of_a_second_one(self, env):
         db.session.add(MemberSubscription(user_id=env.member.id, offer_id=env.tier.id, provider_kind='stripe',
                                           provider_reference='sub_1', status='active'))
@@ -165,6 +171,7 @@ class TestAPlanAlreadyHeld:
 
 
 class TestTheText:
+    """What is drawn, where, and what stays as written."""
     def test_code_shows_the_shortcode_itself(self, env):
         body = shown(env, f'Write `[checkout {env.tier.id}]` for a button.\n\n    [checkout {env.tier.id}]\n')
         assert body.count(f'[checkout {env.tier.id}]') == 2
@@ -196,8 +203,9 @@ class TestTheText:
 
 
 class TestOnlyTextIsRewritten:
-    """A shortcode in an attribute is left as written: drawing a button there would close the attribute, and what the
-    page's author wrote after it would become markup the sanitizer never saw."""
+    """A shortcode in an attribute is left as written. Drawing a button there would close the attribute, and what the
+    author wrote after it would become markup the sanitizer never saw.
+    """
 
     def test_in_a_link_address(self, env):
         with env.app.test_request_context('/'):

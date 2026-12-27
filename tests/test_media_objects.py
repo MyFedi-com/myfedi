@@ -1,5 +1,4 @@
-"""C4: Create of Audio, Image, Document and Video as posts
-(docs/superpowers/specs/2026-10-12-ap-interop-c4-media-objects-design.md)."""
+"""Which URL of a peer's Audio, Image, Document or Video object becomes the post's (media_url_from)."""
 import pytest
 
 from app.activitypub.content_fields import MAX_MEDIA_URL_ENTRIES, MEDIA_OBJECT_TYPES, MEDIA_URL_KIND, media_url_from
@@ -12,7 +11,6 @@ IMAGE = 'https://pics.example/media/1'
 
 @pytest.fixture(autouse=True)
 def _app_context(app):
-    """url_is_storable needs no app, but keep parity with the C3 tests' harness."""
     yield
 
 
@@ -95,15 +93,14 @@ def test_an_image_url_over_the_file_source_url_width_is_skipped_for_a_later_shor
     assert media_url_from({'url': _url_of_length(1024)}, 'image') == _url_of_length(1024)
     assert media_url_from({'url': _url_of_length(1025)}, 'image') is None
     assert media_url_from({'url': [_url_of_length(1025), IMAGE]}, 'image') == IMAGE
-    assert media_url_from({'url': _url_of_length(1025)}, None) == _url_of_length(1025)  # a Document is no File row
+    assert media_url_from({'url': _url_of_length(1025)}, None) == _url_of_length(1025)  # a Document has no File row
 
 
 @pytest.mark.parametrize('kind, length', [(None, 2049), ('audio', 2049), ('image', 1025)])
 def test_a_url_longer_than_its_column_is_refused_before_its_host_is_read(monkeypatch, kind, length):
-    """url_is_storable IDNA-maps the host, about 10 microseconds a character, and was asked before the length
-    cap, so a peer could make each of 20 entries a megabytes-long host (MAX_CONTENT_LENGTH is 100 MB) and hold a
-    worker for minutes per object. Measured: a 100,000-character host took one second. Found as the slowest unit
-    of the ap_media_urls fuzz target."""
+    """url_is_storable IDNA-maps the host, which takes time in proportion to its length. Asked first, a peer's object
+    with several hosts of megabytes each would hold a worker for minutes.
+    """
     from app.activitypub import util
 
     asked = []

@@ -1,7 +1,7 @@
-"""Modern UI P1 task 3: actions that work without JavaScript (app/ui_actions.py).
+"""Actions that work without JavaScript (app/ui_actions.py).
 
 A modern action form posts `back=1`. With scripts off, the route's fragment becomes a redirect back to the page; htmx
-(which sends `HX-Request`) and every request without the field get exactly the answer they got before.
+(which sends `HX-Request`) and every request without the field get the fragment itself.
 """
 from unittest.mock import patch
 
@@ -21,9 +21,8 @@ pytestmark = pytest.mark.usefixtures('site')
 HERE = 'https://test.piefed.local/c/general'   # a page on this site the form was on
 
 
-# --- the decorator ---
-
 def view_returning(result):
+    """A view under the decorator that answers `result`, called first when it is callable."""
     @fragment_or_back(lambda thing_id: f'/thing/{thing_id}')
     def view(thing_id):
         return result() if callable(result) else result
@@ -84,8 +83,6 @@ def test_the_defaults():
     assert to_community(community_id=6) == '/community/6'
 
 
-# --- the routes that carry it ---
-
 def routes(post, reply, notification, community):
     """(path, what to patch so only the answer's shape is under test, or None to run it for real)."""
     return [
@@ -107,6 +104,7 @@ def routes(post, reply, notification, community):
 
 @pytest.fixture
 def setup(app, env):  # noqa: F811
+    """A signed-in client, its CSRF token and every route that carries the decorator."""
     _anon, community, post, _mod, author, outsider = env
     reply = a_reply(post, author)
     notification = make_notification(outsider, post)
@@ -115,6 +113,7 @@ def setup(app, env):  # noqa: F811
 
 
 def send(client, path, target, data, headers):
+    """Post to the route with `target` patched to answer a fragment, or for real when it is None."""
     if target is None:
         return client.post(path, data=data, headers=headers)
     with patch(target, return_value='<p>fragment</p>'):

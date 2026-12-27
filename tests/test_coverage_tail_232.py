@@ -1,16 +1,6 @@
-"""Round 232: the vote-ring finder, and what the front page defaults to.
-
-Two clusters left in `app/main/routes.py`.
-
-`/find_voters` is an admin tool for spotting coordinated downvoting: it walks the 5000
-most recently seen accounts, keeps the ones with more than ten recent downvotes, and
-reports the accounts whose downvote lists are IDENTICAL. Nothing exercised it, which for a
-moderation tool means nobody had checked that it groups the right accounts -- an answer
-that named the wrong people would be acted on.
-
-The front page's defaults are the other cluster: three lines that decide what a visitor
-with no preferences sees, including the one that stops an anonymous visitor being given
-the `subscribed` filter, which they cannot use.
+"""Two parts of app/main/routes.py: /find_voters, an admin's tool that reports the accounts whose recent downvotes are
+identical, and what the front page shows by default: its filter, its length, its fragment view and the warning to an
+unverified account.
 """
 from types import SimpleNamespace
 
@@ -39,11 +29,6 @@ def signed_in_client(app, user):
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
     return client
-
-
-# --------------------------------------------------------------------------
-# /find_voters
-# --------------------------------------------------------------------------
 
 
 class TestTheVoteRingFinder:
@@ -75,9 +60,7 @@ class TestTheVoteRingFinder:
         return user
 
     def test_two_accounts_downvoting_the_same_posts_are_reported_together(self, seeded):
-        """What the tool is for. Eleven shared downvotes clears the `> 10` threshold for
-        both accounts, and identical lists put them under one key -- so the answer names
-        both ids, which is the claim a moderator would act on."""
+        """Eleven shared downvotes are over the threshold of ten. An admin acts on the answer, so it must name both."""
         first = self.downvoter(seeded, 'ringmember1', seeded.posts[:11])
         second = self.downvoter(seeded, 'ringmember2', seeded.posts[:11])
 
@@ -87,9 +70,7 @@ class TestTheVoteRingFinder:
         assert str(second.id) in body
 
     def test_accounts_downvoting_different_posts_are_not_reported(self, seeded):
-        """`len(keys) > 1` is the filter that makes this a report about COINCIDENCE rather
-        than a list of everyone who downvotes a lot. Both accounts below are over the
-        threshold; only their overlap is missing."""
+        """Both are over the threshold. Only the overlap is missing."""
         lonely = self.downvoter(seeded, 'lonelyvoter', seeded.posts[:11])
         other = self.downvoter(seeded, 'othervoter', seeded.posts[1:12])
 
@@ -99,8 +80,6 @@ class TestTheVoteRingFinder:
         assert str(other.id) not in body
 
     def test_an_account_with_ten_downvotes_is_below_the_threshold(self, seeded):
-        """`> 10`, asserted from both sides in one row: two accounts with ten identical
-        downvotes are not reported, and the same two with eleven are."""
         first = self.downvoter(seeded, 'tenvoter1', seeded.posts[:10])
         second = self.downvoter(seeded, 'tenvoter2', seeded.posts[:10])
 
@@ -116,9 +95,7 @@ class TestTheVoteRingFinder:
         assert str(second.id) in above
 
     def test_upvotes_are_not_counted(self, seeded):
-        """`recently_downvoted_posts` filters `effect < 0`. A pair of accounts that upvote
-        the same eleven posts is a pair of people who like the same things, and reporting
-        them as a ring is the mistake that costs somebody their account."""
+        """Two people who upvote the same posts like the same things. They are not a ring."""
         first = make_user(seeded.baseline.instance_local, 'fanclub1', local=True)
         second = make_user(seeded.baseline.instance_local, 'fanclub2', local=True)
         db.session.commit()
@@ -132,9 +109,6 @@ class TestTheVoteRingFinder:
         assert str(second.id) not in body
 
     def test_three_accounts_with_one_list_are_reported_as_one_group(self, seeded):
-        """The `append` arm of `find_duplicate_values`, which is only reached by the THIRD
-        key sharing a value -- the first creates the list and the second replaces the
-        `if`."""
         ids = [self.downvoter(seeded, f'trio{n}', seeded.posts[:11]).id for n in range(3)]
 
         body = seeded.client.get('/find_voters').get_data(as_text=True)
@@ -143,9 +117,7 @@ class TestTheVoteRingFinder:
             assert str(user_id) in body
 
     def test_an_ordinary_account_is_refused(self, seeded):
-        """`@permission_required('change instance settings')`, which redirects to
-        `auth.permission_denied` rather than aborting 403. The answer lists account ids and
-        their downvoting behaviour, so it is a report about other people."""
+        """The answer says how other people vote."""
         first = self.downvoter(seeded, 'ringmember1', seeded.posts[:11])
         second = self.downvoter(seeded, 'ringmember2', seeded.posts[:11])
         ordinary = make_user(seeded.baseline.instance_local, 'nosytester', local=True)
@@ -156,9 +128,7 @@ class TestTheVoteRingFinder:
 
         assert response.status_code == 302
         assert 'permission_denied' in response.headers['Location']
-        # The refusal is what withholds the report, so the row checks the report is not in
-        # the answer either -- a redirect that still carried the body would pass on status
-        # alone.
+        # a redirect that still carried the report in its body would pass on the status alone
         assert str(first.id) not in response.get_data(as_text=True)
         assert str(second.id) not in response.get_data(as_text=True)
 
@@ -169,23 +139,11 @@ class TestTheVoteRingFinder:
         assert '/auth/login' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# The front page's defaults
-# --------------------------------------------------------------------------
-
-
 class TestWhatTheFrontPageDefaultsTo:
 
     def test_an_anonymous_visitor_is_never_given_the_subscribed_filter(self, env):
-        """`:70`. An instance whose `default_filter` is `subscribed` would otherwise hand
-        an anonymous visitor a filter meaning "communities I have joined", which they have
-        none of. Without the coercion the request does not fail -- it falls through to
-        `elif view_filter == 'all' or current_user.is_anonymous:` at the end of the chain
-        and quietly becomes the ALL feed, so the difference is which posts appear, not
-        whether the page loads.
-
-        `unpopular` has `show_popular` false, so it is in All and not in Popular: that is
-        the assertion that tells the two apart.
+        """A visitor has joined nothing. Without the change to "popular" the page would still load, but with the posts
+        of every community. The unpopular community tells the two apart.
         """
         env.site.default_filter = 'subscribed'
         author = make_user(env.baseline.instance_local, 'filterauthor', local=True)
@@ -209,8 +167,7 @@ class TestWhatTheFrontPageDefaultsTo:
         assert 'an unpopular post' not in body
 
     def test_a_site_with_no_default_filter_falls_back_by_viewer(self, env):
-        """`:72`. `Site.default_filter` is nullable, so a fresh instance has none -- the
-        fallback is `popular` for a visitor and `subscribed` for an account."""
+        """`Site.default_filter` is nullable: popular for a visitor, subscribed for an account."""
         env.site.default_filter = None
         db.session.commit()
         reader = make_user(env.baseline.instance_local, 'defaultreader', local=True)
@@ -240,9 +197,9 @@ class TestWhatTheFrontPageDefaultsTo:
         return [n for n in range(8) if f'listed post {n}' in body]
 
     def test_a_shorter_page_length_preference_is_honoured(self, a_long_list):
-        """`:94`. The feed is asked for explicitly -- `/home/hot/all` -- because an
-        account's default filter is `subscribed`, and a reader who has joined nothing sees
-        no posts at all, which would satisfy any assertion about a SHORTER page."""
+        """The feed is /home/hot/all, because an account's default is "subscribed", and one that has joined nothing
+        would see no posts at all.
+        """
         reader = make_user(a_long_list.baseline.instance_local, 'shortpages', local=True)
         reader.verified = True
         reader.page_length = 5
@@ -254,9 +211,7 @@ class TestWhatTheFrontPageDefaultsTo:
         assert len(self._shown(body)) == 5
 
     def test_the_preference_cannot_lengthen_the_page(self, a_long_list, monkeypatch):
-        """The `<` half. The preference is a ceiling the READER lowers, never one they
-        raise: with the instance set to three posts a page, an account asking for five
-        still gets three."""
+        """The preference can only shorten the page: the instance's length is the limit."""
         monkeypatch.setitem(a_long_list.app.config, 'PAGE_LENGTH', 3)
         reader = make_user(a_long_list.baseline.instance_local, 'greedypages', local=True)
         reader.verified = True
@@ -271,8 +226,7 @@ class TestWhatTheFrontPageDefaultsTo:
     def test_an_account_with_no_preference_gets_the_instance_page_length(self,
                                                                         a_long_list,
                                                                         monkeypatch):
-        """The `current_user.page_length and` half: the column is nullable, and `None < 20`
-        is a TypeError, so the guard is what keeps a fresh account off a 500."""
+        """The column is nullable, and None cannot be compared with the page length."""
         monkeypatch.setitem(a_long_list.app.config, 'PAGE_LENGTH', 4)
         reader = make_user(a_long_list.baseline.instance_local, 'nopreference', local=True)
         reader.verified = True
@@ -285,9 +239,7 @@ class TestWhatTheFrontPageDefaultsTo:
         assert len(self._shown(body)) == 4
 
     def test_the_fragment_view_returns_only_the_posts(self, env):
-        """`:199`. `?fragment=` is what the infinite-scroll script asks for, so it must be
-        the post list WITHOUT the page around it -- a fragment that carried the whole
-        document would be appended to the page the reader is already on."""
+        """The infinite-scroll script appends the answer to the page, so it must not carry a document of its own."""
         community = make_community('fragmentland')
         author = make_user(env.baseline.instance_local, 'fragmentauthor', local=True)
         make_community_member(author, community)
@@ -306,10 +258,7 @@ class TestWhatTheFrontPageDefaultsTo:
 
 
 class TestTheVerificationWarning:
-    """`verification_warning()` runs at the top of the front page and the community list.
-    It is the only thing that tells an account its email is still unconfirmed, and it is
-    driven by `verified is False` -- an identity test, so a NULL `verified` says nothing.
-    """
+    """The warning is all that tells an account that its email address is still unconfirmed."""
 
     def test_an_unverified_account_is_told_to_check_its_inbox(self, env):
         reader = make_user(env.baseline.instance_local, 'unverified', local=True)
@@ -330,9 +279,7 @@ class TestTheVerificationWarning:
         assert 'verify your account' not in body
 
     def test_an_anonymous_visitor_is_not_either(self, env):
-        """`hasattr(current_user, 'verified')` is what keeps this off the anonymous page:
-        `AnonymousUserMixin` has no such attribute, so the warning cannot be shown to
-        somebody with no account to verify."""
+        """The anonymous user has no `verified` attribute."""
         body = env.anonymous.get('/communities').get_data(as_text=True)
 
         assert 'verify your account' not in body

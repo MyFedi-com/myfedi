@@ -1,22 +1,9 @@
-"""`admin_federation_remote_scan` and `admin_federation_mastodon_scan`.
+"""The admin pages that scan a remote server: `admin_federation_remote_scan`, which subscribes to communities on a
+Lemmy, PieFed or Mbin instance, and `admin_federation_mastodon_scan`, which follows accounts.
 
-Sub-project 79, slice D. Both read a REMOTE server's API and then subscribe or
-follow on the strength of what it said, so every row here is about what happens
-when that server answers something the code did not expect -- an empty nodeinfo,
-a page that never gets shorter, a software name nobody supports.
-
-Four defects were found:
-
-* `remote_scan` re-implemented "is this instance banned" as a membership test
-  against the raw rows, exactly as `admin_federation_preload` did (D924's second
-  copy, D931);
-* a nodeinfo document with no 2.0 or 2.1 link left `remote_instanceinfo_url`
-  unbound, so the admin got a 500 (D932);
-* the three pagination loops end only when the REMOTE server returns a short
-  page, so a server that always returns a full one never terminated (D933);
-* `mastodon_scan` had no banned-instance check at all, so an admin could
-  bulk-follow accounts from a defederated instance (D934).
-"""
+Both act on what the remote server says, so some tests are about an answer the code should not trust: an empty
+nodeinfo, pages that never get shorter, unsupported software. The first contacts neither a banned instance nor a domain
+of our own; the second follows nobody on a banned instance."""
 import json
 import socket
 from unittest.mock import Mock, patch
@@ -41,7 +28,7 @@ NODEINFO = {'links': [{'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0',
 def _seed():
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     ordinary = make_user(instance, 'ordinary', local=True)
     ordinary.verified = True
     db.session.commit()
@@ -49,7 +36,7 @@ def _seed():
 
 
 def _settings_admin(instance, name='settingsadmin'):
-    """Holds ONLY 'change instance settings' and is not user 1 -- fact 348."""
+    """An admin holding only 'change instance settings'. Not user 1, who passes every check."""
     user = make_user(instance, name, local=True)
     user.verified = True
     db.session.commit()
@@ -65,7 +52,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token that `client`'s session accepts."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -94,6 +81,7 @@ def no_memoized_answers():
 
 
 def _scan(client, token, **overrides):
+    """Post the remote scan form; returns the response and the patched `flash` and `render_template`."""
     data = {'remote_url': 'https://remote.example', 'communities_requested': '25',
             'minimum_posts': '100', 'minimum_active_users': '100',
             'remote_scan_submit': 'Scan', 'csrf_token': token}
@@ -109,8 +97,7 @@ def _flashes(flashed):
 
 
 def _responses(*payloads):
-    """`get_request` is called once per HTTP round trip and the route reads
-    `.text`, so each payload becomes one response object in order."""
+    """A `get_request` side effect: one response per payload, in the order the route makes its requests."""
     return [Mock(status_code=200, text=json.dumps(payload)) for payload in payloads]
 
 
@@ -133,11 +120,6 @@ def _software(name):
     return {'software': {'name': name}}
 
 
-# --------------------------------------------------------------------------
-# Authorization and input validation
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('path', ['/admin/federation/remote_scan',
                                   '/admin/federation/mastodon_scan'])
 def test_the_scan_pages_need_the_settings_permission(app, db_session, path):
@@ -152,17 +134,15 @@ def test_the_scan_pages_need_the_settings_permission(app, db_session, path):
 
 
 @pytest.mark.parametrize('url', [
-    'remote.example',                 # no scheme
-    'http://remote.example',          # not https
-    'https://remote.example/',        # trailing slash
-    'https://remote.example/path',    # a path
-    'https://',                       # nothing at all
+    'remote.example',
+    'http://remote.example',
+    'https://remote.example/',
+    'https://remote.example/path',
+    'https://',
 ])
 def test_a_url_that_is_not_a_bare_https_host_is_refused(admin_client, url):
-    """The route builds `f'{remote_url}/.well-known/nodeinfo'` by string
-    concatenation, so anything but a bare `https://host` produces a URL that
-    means something else. Refusing early is what keeps that from being an
-    outbound request to a path the admin did not intend."""
+    """The route appends paths to this URL as text, so anything but a bare `https://host` would send a request the admin
+    did not intend."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -174,14 +154,7 @@ def test_a_url_that_is_not_a_bare_https_host_is_refused(admin_client, url):
 
 
 def test_a_banned_instance_is_not_scanned(admin_client):
-    """D931's pin, inverted -- D924's second copy, in the other scan.
-
-    The check read `server_domain in banned_urls`, a membership test against
-    the raw `banned_instances` rows. A Mastodon-style wildcard ban is a
-    PATTERN, so `'evil.example' in ['ev*l.example']` is False, and the test did
-    no normalisation either. Scanning a defederated instance and subscribing to
-    its communities is exactly what this guard exists to stop.
-    """
+    """A wildcard ban is a pattern, so comparing the domain with the stored rows would miss it."""
     client, token = admin_client
     db.session.add(BannedInstances(domain='ev*l.example'))
     db.session.commit()
@@ -198,8 +171,7 @@ def test_a_banned_instance_is_not_scanned(admin_client):
 
 @pytest.mark.parametrize('remote_url', ['https://shop.example', 'https://test.piefed.local', 'https://SHOP.example.'])
 def test_one_of_our_own_domains_is_not_scanned(admin_client, remote_url):
-    """Plan C4: nothing is fetched from a domain this server hosts, so a scan of one is refused with a message
-    before any request. It used to be a 500: get_request answers the discovery GET with an empty 421."""
+    """Nothing is fetched from a domain this server hosts: the scan is refused with a message before any request."""
     client, token = admin_client
     db.session.add(SiteDomain(domain='shop.example'))
     db.session.commit()
@@ -217,8 +189,8 @@ def test_one_of_our_own_domains_is_not_scanned(admin_client, remote_url):
 @pytest.mark.parametrize('rel', ['http://nodeinfo.diaspora.software/ns/schema/2.0',
                                  'http://nodeinfo.diaspora.software/ns/schema/2.1'])
 def test_a_nodeinfo_pointing_at_one_of_our_domains_is_refused_not_a_500(admin_client, monkeypatch, rel):
-    """Final review M5: a remote nodeinfo whose 2.0/2.1 href is on one of our hosts gets the hosted-fetch guard's
-    empty 421, and json.loads('') was a 500. The real get_request runs; only the remote server is mocked."""
+    """The hosted-fetch guard answers such a link with an empty 421, which is not JSON. The real get_request runs here
+    and only the remote server is mocked."""
     client, token = admin_client
     db.session.add(SiteDomain(domain='shop.example'))
     db.session.commit()
@@ -259,9 +231,7 @@ def test_a_nodeinfo_answer_that_is_no_json_document_is_a_message_not_a_500(admin
 
 
 def test_a_plainly_banned_instance_is_not_scanned(admin_client):
-    """The control: a ban with no wildcard passed before the fix too, so
-    without this row the one above could be satisfied by removing the check
-    entirely."""
+    """The control for the wildcard test above."""
     client, token = admin_client
     db.session.add(BannedInstances(domain='evil.example'))
     db.session.commit()
@@ -275,20 +245,8 @@ def test_a_plainly_banned_instance_is_not_scanned(admin_client):
     assert 'is a banned instance' in ' '.join(_flashes(flashed))
 
 
-# --------------------------------------------------------------------------
-# What the remote server says about itself
-# --------------------------------------------------------------------------
-
-
 def test_a_nodeinfo_without_a_supported_schema_link_is_not_a_500(admin_client):
-    """D932's pin, inverted.
-
-    `remote_instanceinfo_url` was only ever assigned inside the loop, so a
-    nodeinfo document whose `links` contain no 2.0 or 2.1 entry -- an empty
-    list is enough -- left the name unbound and the next line raised
-    `UnboundLocalError`. The REMOTE server chooses that document, so this is a
-    500 any server can hand the admin by answering something unexpected.
-    """
+    """The remote server chooses this document, so any server could otherwise hand the admin a 500."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -301,8 +259,6 @@ def test_a_nodeinfo_without_a_supported_schema_link_is_not_a_500(admin_client):
 
 
 def test_a_nodeinfo_advertising_schema_2_1_is_accepted(admin_client):
-    """Both `schema2p0` and `schema2p1` are honoured, and only one row would
-    otherwise cover either."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -319,8 +275,7 @@ def test_a_nodeinfo_advertising_schema_2_1_is_accepted(admin_client):
 
 @pytest.mark.parametrize('software', ['mastodon', 'peertube', 'wordpress'])
 def test_an_unsupported_software_is_refused(admin_client, software):
-    """The `else` arm. These three scans speak Lemmy-family APIs; carrying on
-    would put a 404's HTML through `json.loads`."""
+    """The scan speaks only the Lemmy, PieFed and Mbin APIs."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -333,11 +288,6 @@ def test_an_unsupported_software_is_refused(admin_client, software):
         ' '.join(_flashes(flashed))
 
 
-# --------------------------------------------------------------------------
-# D933: the pagination loops
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('software, endpoint, page_key, full_page', [
     ('lemmy', '/api/v3/community/list', 'communities',
      [_lemmy_community(f'https://remote.example/c/{i}') for i in range(50)]),
@@ -348,17 +298,8 @@ def test_an_unsupported_software_is_refused(admin_client, software):
 ])
 def test_a_server_that_never_returns_a_short_page_does_not_loop_forever(
         admin_client, software, endpoint, page_key, full_page):
-    """D933's pin, inverted.
-
-    Each loop ends only when a page comes back with fewer than 50 entries, and
-    the REMOTE server decides how long every page is. A server that always
-    answers with a full page kept the request going forever, holding a worker
-    and growing the holding list without bound -- reachable by any instance an
-    admin decides to scan, hostile or merely broken.
-
-    The cap is asserted through the request count, which is what an unbounded
-    loop would make infinite.
-    """
+    """A loop ends on a short page, and the remote server decides how long each page is. Without a cap, one that always
+    answers a full page would hold a worker forever and grow the list without bound."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -368,17 +309,11 @@ def test_a_server_that_never_returns_a_short_page_does_not_loop_forever(
         response, flashed, _render = _scan(client, token, dry_run='y')
 
     assert response.status_code == 302
-    # Two nodeinfo round trips plus at most the page cap.
     paged = [call for call in get_request.call_args_list
              if endpoint in str(call.args[0])]
     assert len(paged) == 200
     assert [call.kwargs['params']['p' if software == 'mbin' else 'page']
             for call in paged][-1] == '200'
-
-
-# --------------------------------------------------------------------------
-# The three scan branches
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('software, page_key, builder, dry_label', [
@@ -388,8 +323,6 @@ def test_a_server_that_never_returns_a_short_page_does_not_loop_forever(
 ])
 def test_a_dry_run_reports_the_counts_without_subscribing(
         admin_client, software, page_key, builder, dry_label):
-    """`if dry_run:` in each of the three branches. A dry run must reach the
-    remote server and then do nothing locally, so both halves are asserted."""
     client, token = admin_client
     page = [builder('https://remote.example/c/good'),
             builder('https://remote.example/c/quiet', posts=1)
@@ -417,10 +350,7 @@ def test_a_dry_run_reports_the_counts_without_subscribing(
 ])
 def test_a_community_already_known_is_not_scanned_again(
         admin_client, software, page_key, builder):
-    """The `already_known` filter in each branch, keyed on the actor id the
-    remote server reports -- `actor_id` for the two Lemmy-family APIs and
-    `apProfileId` for mbin, which is the only thing that differs between the
-    three otherwise identical loops."""
+    """The remote actor id is `actor_id` for the two Lemmy-family APIs and `apProfileId` for Mbin."""
     client, token = admin_client
     db.session.add(Community(name='known', title='known',
                              ap_public_url='https://remote.example/c/known'))
@@ -449,8 +379,7 @@ def test_a_community_already_known_is_not_scanned_again(
 ])
 def test_the_minimum_post_count_is_strict(admin_client, software, page_key,
                                           low, ok):
-    """`< min_posts`, not `<=`. The admin types the minimum, so the boundary is
-    the difference between honouring the number they entered and excluding it."""
+    """The admin types the minimum, so a community exactly on it is included."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -477,9 +406,7 @@ def test_the_minimum_post_count_is_strict(admin_client, software, page_key,
 ])
 def test_the_minimum_user_count_is_strict(admin_client, software, page_key,
                                           low, ok):
-    """`< min_users`. mbin reports no weekly actives, so its branch uses the
-    subscriber count for the same field -- asserted here so the substitution is
-    recorded rather than assumed."""
+    """Mbin reports no weekly actives, so its branch compares the subscriber count."""
     client, token = admin_client
 
     with patch('app.admin.routes.get_request') as get_request:
@@ -520,9 +447,6 @@ def test_a_community_whose_name_is_a_bad_word_is_excluded(
 ])
 def test_asking_for_fewer_than_are_available_takes_that_many(
         admin_client, software, page_key, builder):
-    """`if communities_requested > len(candidate_communities)` -- both arms, in
-    each branch. Without the clamp the `range` loop would raise IndexError; with
-    it, asking for fewer than exist must still take only that many."""
     client, token = admin_client
     page = [builder(f'https://remote.example/c/{i}') for i in range(5)]
 
@@ -553,8 +477,7 @@ def test_asking_for_more_than_are_available_takes_all_of_them(admin_client):
 
 
 def test_a_community_that_cannot_be_found_is_skipped(admin_client):
-    """`if not new_community: continue`. search_for_community reaches the
-    remote instance, so a candidate that passed every filter can still be
+    """search_for_community reaches the remote instance, so a candidate that passed every filter can still be
     unreachable."""
     client, token = admin_client
     page = [_lemmy_community('https://remote.example/c/gone'),
@@ -574,9 +497,7 @@ def test_a_community_that_cannot_be_found_is_skipped(admin_client):
 
 
 def test_the_scan_runs_inline_and_reports_results_in_debug(app, admin_client):
-    """`if current_app.debug:` -- debug subscribes synchronously and flashes
-    what each call returned, which is the only way an operator sees why one
-    failed."""
+    """A debug run subscribes synchronously and flashes each result, so an operator can see why one failed."""
     client, token = admin_client
     page = [_lemmy_community('https://remote.example/c/x')]
 
@@ -595,8 +516,6 @@ def test_the_scan_runs_inline_and_reports_results_in_debug(app, admin_client):
 
 
 def test_the_remote_scan_page_renders_without_a_submission(admin_client):
-    """The `return render_template(...)` past the submit branch -- every other
-    row here ends in a redirect."""
     client, token = admin_client
 
     with patch('app.admin.routes.render_template', return_value='rendered') as render:
@@ -606,12 +525,8 @@ def test_the_remote_scan_page_renders_without_a_submission(admin_client):
     assert render.call_args.args == ('admin/federation_remote_scan.html',)
 
 
-# --------------------------------------------------------------------------
-# admin_federation_mastodon_scan
-# --------------------------------------------------------------------------
-
-
 def _mastodon(client, token, **overrides):
+    """Post the Mastodon scan form; returns the response and the patched `flash` and `render_template`."""
     data = {'mastodon_url': 'https://mastodon.example', 'accounts_requested': '25',
             'minimum_statuses': '50', 'minimum_followers': '10',
             'mastodon_scan_submit': 'Scan', 'csrf_token': token}
@@ -623,13 +538,8 @@ def _mastodon(client, token, **overrides):
 
 
 def test_a_banned_mastodon_instance_is_not_scanned(admin_client):
-    """D934's pin, inverted.
-
-    The two community scans on this page refuse a banned instance and this one
-    did not check at all. `bulk_follow` resolves each handle through
-    `search_for_user`, which fetches the actor and creates local rows for it, so
-    following accounts on a defederated instance IS federating with it.
-    """
+    """`bulk_follow` fetches each actor and creates local rows for it, so following accounts on a defederated instance
+    is federating with it."""
     client, token = admin_client
     db.session.add(BannedInstances(domain='mastodon.example'))
     db.session.commit()
@@ -647,8 +557,6 @@ def test_a_banned_mastodon_instance_is_not_scanned(admin_client):
 
 
 def test_a_server_whose_nodeinfo_cannot_be_read_is_refused(admin_client):
-    """`except Exception:` around `remote_instance_software`. The remote server
-    is not obliged to answer, and the admin gets a message rather than a 500."""
     client, token = admin_client
 
     with patch('app.admin.routes.remote_instance_software',
@@ -660,8 +568,7 @@ def test_a_server_whose_nodeinfo_cannot_be_read_is_refused(admin_client):
 
 
 def test_a_server_that_is_not_mastodon_is_refused(admin_client):
-    """`/api/v1/directory` only exists on Mastodon and its close forks, so the
-    check turns a later 404 into a message that names the software found."""
+    """Only Mastodon and its close forks have `/api/v1/directory`, so this turns a later 404 into a clear message."""
     client, token = admin_client
 
     with patch('app.admin.routes.remote_instance_software', return_value='lemmy'):
@@ -691,7 +598,6 @@ def test_a_mastodon_dry_run_reports_the_counts_without_following(admin_client):
 
 
 def test_a_mastodon_scan_matching_nothing_says_so(admin_client):
-    """`if not handles:` -- an empty follow list must not be queued as one."""
     client, token = admin_client
     stats = {'seen': 10, 'bots': 10, 'below_minimum_statuses': 0,
              'below_minimum_followers': 0, 'candidates': 0}
@@ -708,10 +614,7 @@ def test_a_mastodon_scan_matching_nothing_says_so(admin_client):
 
 
 def test_a_mastodon_scan_queues_the_follows_as_user_one(admin_client):
-    """The filters typed into the form are passed through to
-    `directory_candidates`, and the follows are queued as user 1 to match the
-    two community scans -- both asserted, because a scan that follows as the
-    wrong user produces subscriptions the admin cannot undo."""
+    """Queued as user 1, as the community scans do: follows made as another user could not be undone by the admin."""
     client, token = admin_client
     handles = ['a@mastodon.example', 'b@mastodon.example']
     stats = {'seen': 2, 'bots': 0, 'below_minimum_statuses': 0,
@@ -755,8 +658,7 @@ def test_a_mastodon_scan_runs_inline_in_debug(app, admin_client):
 
 
 def test_a_trailing_slash_on_the_mastodon_url_is_stripped(admin_client):
-    """`.strip().rstrip('/')`. The URL is concatenated with API paths, so a
-    trailing slash would produce `https://host//api/v1/directory`."""
+    """The URL is joined to API paths as text, so a slash left on it would double."""
     client, token = admin_client
 
     with patch('app.admin.routes.remote_instance_software',

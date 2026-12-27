@@ -10,8 +10,7 @@ from tests.test_api_search_resolve import local_url
 
 @pytest.fixture
 def api_search_resolve_env(app, api_baseline):
-    """Everything here is addressed by url, so each row's actor needs an
-    `ap_profile_id` on this instance."""
+    """Rows to look up by URL: each has an address on this instance."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     user = api_baseline.user2

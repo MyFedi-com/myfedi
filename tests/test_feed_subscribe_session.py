@@ -1,7 +1,8 @@
-"""Subscribing to a feed on the web kept the request's database session (fuzz-routes finding, 2026-11-13):
-join_feed ended with `finally: db.session.remove()`, which ran inside the request, so the signed-in person, expired by
-its rollback or commit, could not be loaded again, and after_request's current_user.is_active raised
-DetachedInstanceError: POST /feed/<unknown>/subscribe was a 500, not a 404. Flask's own teardown ends the session."""
+"""Subscribing to a feed on the web leaves the request's database session usable.
+
+join_feed runs inside the request, so it must not remove the session: after_request still reads current_user, and would
+raise DetachedInstanceError, a 500. Flask's own teardown ends the session.
+"""
 import pytest
 
 from app import db

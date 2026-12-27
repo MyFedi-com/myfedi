@@ -1,5 +1,6 @@
-"""A pooled connection the server dropped is replaced on checkout, not handed to a Celery task to fail with
-"server closed the connection unexpectedly". (This does not explain why a connection died; it stops the task paying.)"""
+"""A pooled connection the server dropped is replaced on checkout, instead of failing a Celery task with "server closed
+the connection unexpectedly".
+"""
 from app import db
 
 

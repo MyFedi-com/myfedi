@@ -1,5 +1,6 @@
-"""fastapi_server's lifespan: the shared HTTP client and the Redis listener start with the
-app, and the client closes with it. (It replaced the deprecated @app.on_event handlers.)"""
+"""fastapi_server's lifespan: the shared HTTP client and the Redis listener start with the app, and the client closes
+with it.
+"""
 from fastapi.testclient import TestClient
 
 import fastapi_server

@@ -1,6 +1,7 @@
-"""Multi-image posts (Pixelfed albums, Mastodon): a post with two or more pictures is a gallery post whose
-`Post.gallery` holds every picture, the first being also its image (spec 2026-11-01 G-1, G-2); shown on the post
-page, and offered to API clients under `extensions`."""
+"""Multi-image posts (Pixelfed albums, Mastodon): a post of two or more pictures is a gallery post whose `Post.gallery`
+holds every picture, the first being also its image. A link post can have a gallery too. It is shown on the post page,
+and offered to API clients under `extensions`.
+"""
 import io
 import re
 from pathlib import Path
@@ -22,9 +23,7 @@ SECOND = 'https://pix.example/storage/two.jpg'
 THIRD = 'https://pix.example/storage/three.png'
 FOURTH = 'https://pix.example/storage/four.jpg'
 
-# Ingesting an image post downloads the primary image and writes its sizes
-# under the checkout's static media tree, by relative path; the rows are rolled back but
-# the bytes were not, and every run left two files per test behind.
+# Ingesting an image post writes its sizes under the static media tree, which no rollback cleans up.
 pytestmark = pytest.mark.usefixtures('private_static_tree')
 
 
@@ -61,8 +60,7 @@ def author(db_session):
 
 @pytest.fixture
 def pixelfed():
-    """The peer answers every HEAD (is_image_url) and GET (make_image_sizes) as a
-    1x1 jpeg."""
+    """The peer answers every HEAD (is_image_url) and GET (make_image_sizes) with a small jpeg."""
     with respx.mock(assert_all_called=False) as router:
         router.route(host='pix.example').respond(200, headers={'Content-Type': 'image/jpeg'}, content=a_jpeg())
         yield router
@@ -90,10 +88,10 @@ def test_second_attachment_is_stored_in_the_gallery(ingest):
                         image(SECOND, 'second alt', width=640, height=480)))
 
     assert post.type == POST_TYPE_GALLERY
-    assert post.image.source_url == FIRST and post.url == FIRST   # the thumbnail, and the url (G-3)
+    assert post.image.source_url == FIRST and post.url == FIRST  # the thumbnail, and the url
     pictures = gallery_of(post)
     assert [f.source_url for f in pictures] == [FIRST, SECOND]
-    assert pictures[0].id != post.image.id   # the thumbnail is never also a gallery row (G-2)
+    assert pictures[0].id != post.image.id  # the thumbnail is never also a gallery row
     assert pictures[1].alt_text == 'second alt'
     assert (pictures[1].width, pictures[1].height) == (640, 480)
 
@@ -156,7 +154,7 @@ def test_api_post_view_offers_the_gallery_under_extensions(app, ingest):
 
     view = post_view(post=post, variant=1)
 
-    assert view['extensions']['gallery'] == [   # every picture (G-5)
+    assert view['extensions']['gallery'] == [  # every picture
         {'url': FIRST, 'alt_text': 'first alt', 'width': None, 'height': None},
         {'url': SECOND, 'alt_text': 'second alt', 'width': 640, 'height': 480}]
 
@@ -187,8 +185,9 @@ CLEAN_HASH = '0' * 256
 
 @pytest.fixture
 def hashing(app, pixelfed, monkeypatch):
-    """A hashing endpoint that answers SECOND (and only SECOND) with a blocked
-    image's hash, and a BlockedImage row holding that hash."""
+    """A hashing endpoint that answers the URL a test sets as `hashing.blocked` with a blocked image's hash, and a
+    BlockedImage row holding that hash.
+    """
     import httpx
     from app.models import BlockedImage
     monkeypatch.setitem(app.config, 'IMAGE_HASHING_ENDPOINT', 'https://hash.example/pdq')
@@ -236,8 +235,9 @@ def test_an_update_drops_a_blocked_gallery_image(ingest, hashing):
 
 
 def test_deleting_the_post_deletes_its_gallery(ingest, tmp_path, monkeypatch):
-    """Its rows go and the CDN is purged. A peer post's album never unlinks a path from our disk: until 397a91156 a
-    peer could name one, and a path is no proof we wrote it (final fix wave)."""
+    """Its rows go and the CDN is purged, but no file is unlinked: a peer's post naming a path is no proof that we wrote
+    it.
+    """
     from app.models import post_file
     monkeypatch.setattr('app.models.MEDIA_ROOT', str(tmp_path))   # the album's media folder: only it is unlinked from
     post = ingest(album(image(FIRST, 'a'), image(SECOND, 'b'), image(THIRD, 'c')))
@@ -254,7 +254,7 @@ def test_deleting_the_post_deletes_its_gallery(ingest, tmp_path, monkeypatch):
     post.delete_dependencies(cache_urls=cache_urls)
     db.session.commit()
 
-    assert all(path.exists() for path in on_disk)   # a peer's: kept (the disk leak the ruling accepts)
+    assert all(path.exists() for path in on_disk)  # a peer's: kept
     assert all(str(path) in cache_urls for path in on_disk)
     assert db.session.execute(post_file.select().where(post_file.c.post_id == post.id)).all() == []
     assert File.query.filter(File.id.in_(gallery_ids)).count() == 0
@@ -313,8 +313,9 @@ def test_the_teaser_badge_reads_no_post_file_rows(app, ingest, post_file_queries
 
 
 def test_the_gallery_teaser_opens_the_post_rather_than_a_lightbox_of_its_rows(app, ingest):
-    """v1.9.3's teaser put the gallery in a lightbox, reading `post.gallery` four times a teaser (`[0]` three times,
-    then every row). The teaser keeps the post's own image and opens the post, whose page shows the whole gallery."""
+    """The teaser shows the post's own image and links to the post, whose page has the whole gallery. A lightbox would
+    read the gallery's rows for every teaser in a listing.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.add(Language(code='und', name='Undetermined'))
@@ -657,8 +658,7 @@ def test_twenty_images_of_more_are_kept_in_order():
 
 
 def test_a_gallery_teaser_shows_its_content_warning_not_its_body(app, ingest):
-    """The gallery teaser printed the post's body under its warning; every other teaser shows the warning in its place
-    (and a reader's language variant, through shown())."""
+    """As every other teaser does."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.add(Language(code='und', name='Undetermined'))

@@ -1,8 +1,5 @@
-"""RBAC build step 7: making, changing and removing roles and grants (app/roles.py).
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md: Admin UI (Roles, Grants), RB2, RB5, RB7, RB9, RB10, RB16,
-RB17. The routes (tests/test_role_admin_routes.py) only translate forms into these calls, so the rules are tested
-here, once.
+"""Making, changing and removing roles and grants (app/roles.py). The routes (tests/test_role_admin_routes.py) only
+translate forms into these calls, so the rules are tested here, once.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -31,6 +28,7 @@ def versions():
 
 @pytest.fixture
 def people(app, db_session):
+    """The founder (user 1, an admin by id), an admin by grant, a member with no role, and a second domain."""
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
@@ -54,10 +52,6 @@ def logged(action):
     return ModLog.query.filter_by(action=action).order_by(ModLog.id).all()
 
 
-# --------------------------------------------------------------------------
-# Roles
-# --------------------------------------------------------------------------
-
 def test_a_role_is_created_with_its_permissions_and_logged(people):
     role = create_role(people.admin, 'Helpers', 'They help', True, ['ban users', 'view modlog'])
     assert (role.name, role.description, role.listed_publicly, role.built_in) == ('Helpers', 'They help', True, False)
@@ -79,7 +73,7 @@ def test_a_role_name_is_unique_whatever_its_case(people):
 
 
 def test_the_built_in_role_keeps_its_name_even_when_renamed(people):
-    """RB16: Admin is found by its flag; whatever it is called, no other role may take that name or 'Admin'."""
+    """Admin is found by its flag; whatever it is called, no other role may take that name or 'Admin'."""
     admin = Role.admin()
     admin.name = 'Superusers'
     db.session.commit()
@@ -110,7 +104,6 @@ def test_an_edit_replaces_the_permissions_and_takes_effect_for_holders(people):
 
 
 def test_an_edit_leaves_every_other_role_as_it_was(people):
-    """D938's lesson: the old page's save cleared every role's rows and wrote back only two."""
     edited = create_role(people.admin, 'Helpers', '', False, ['ban users'])
     other = create_role(people.admin, 'Others', '', False, ['view modlog', 'manage users'])
     update_role(people.admin, edited, 'Helpers', '', False, [])
@@ -146,7 +139,7 @@ def test_a_permission_is_limited_to_selected_domains_and_all_is_the_default(peop
 
 
 def test_an_instance_only_permission_cannot_be_limited(people):
-    """RB7 as the owner ruled it: it applies to the whole instance, in any role."""
+    """It applies to the whole instance, in any role."""
     with pytest.raises(RoleError, match='masquerade'):
         create_role(people.admin, 'Mixed', '', False, {'masquerade': {people.domain.id}})
     assert permission_scopes(create_role(people.admin, 'Mixed', '', False, {'masquerade': None})) == {'masquerade': None}
@@ -174,7 +167,7 @@ def test_an_edit_narrowing_a_permission_takes_effect_for_holders(people):
 
 
 def test_the_seeded_staff_role_reaches_the_default_domain_and_holds_user_administration(people):
-    """Owner ruling 2026-11-05: its scopable permissions are the primary domain's; its instance-only ones stay."""
+    """Its scopable permissions are the primary domain's; its instance-only ones stay."""
     first = SiteDomain(domain='first.roles.example', scheme='https', federates=True, is_primary=True)
     db.session.add(first)
     db.session.commit()
@@ -217,15 +210,10 @@ def test_deleting_a_role_revokes_its_grants_and_logs_each(people):
 
 
 def test_staff_is_an_ordinary_role_an_admin_may_delete(people):
-    """RB16."""
     staff = staff_role()
     delete_role(people.admin, staff, revoke=True)
     assert Role.query.filter_by(name='Staff').first() is None
 
-
-# --------------------------------------------------------------------------
-# Grants
-# --------------------------------------------------------------------------
 
 def test_a_grant_takes_effect_at_once_and_is_logged(people):
     role = create_role(people.admin, 'Helpers', '', False, ['ban users'])
@@ -293,7 +281,7 @@ def test_an_admin_cannot_revoke_their_own_admin_grant_but_another_admin_can(peop
 
 
 def test_only_an_admin_changes_roles_or_grants(people):
-    """RB5, in the functions as well as on the routes."""
+    """In the functions as well as on the routes."""
     role = create_role(people.admin, 'Helpers', '', False, [])
     grant = grant_role(people.admin, people.holder, role)
     for attempt in (lambda: create_role(people.holder, 'Mine', '', False, []),

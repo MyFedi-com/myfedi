@@ -1,4 +1,4 @@
-"""RFC 9421 / RFC 9530 (S5): the standalone module, against the RFC's own vectors and round trips."""
+"""The RFC 9421 / RFC 9530 signature module on its own, against the RFC's own vectors and round trips."""
 import base64
 import hashlib
 import json
@@ -20,10 +20,9 @@ VECTORS = json.loads((Path(__file__).parent / 'fixtures' / 'rfc9421' / 'appendix
 URL = 'https://peer.example/inbox'
 BODY = b'{"type": "Create"}'
 NOW = 1_800_000_000
-# What HttpSignature.verify_request requires of an RFC 9421 signature: the cavage requirements mapped across
+# What HttpSignature.verify_request requires of an RFC 9421 signature
 POST_COMPONENTS = _rfc9421_required(POST_REQUIRED)
 GET_COMPONENTS = _rfc9421_required(GET_REQUIRED)
-# The components each Appendix B vector covers, as its Signature-Input lists them
 VECTOR_COVERED = {'B.2.1': frozenset(),
                   'B.2.6': frozenset({'date', '@method', '@path', '@authority', 'content-type', 'content-length'})}
 
@@ -52,6 +51,7 @@ def _v15(private_pem):
 
 
 class TestErrorsModule:
+    """The error classes are shared with signature.py, not copied."""
 
     def test_signature_re_exports_the_same_class(self):
         assert ReExportedError is VerificationError
@@ -59,6 +59,7 @@ class TestErrorsModule:
 
 
 class TestRfcVectors:
+    """The published examples of RFC 9421, Appendix B."""
 
     @pytest.mark.parametrize('case', VECTORS['cases'], ids=lambda c: c['name'])
     def test_appendix_b_verifies(self, case):
@@ -85,6 +86,7 @@ class TestRfcVectors:
 
 
 class TestRoundTrip:
+    """What sign() makes, verify() accepts."""
 
     def test_a_post_with_a_body(self):
         private_key, public_key = a_keypair()
@@ -126,6 +128,7 @@ class TestRoundTrip:
 
 
 class TestTampering:
+    """A signed request that is changed, or used outside its time window, is refused."""
 
     @pytest.fixture
     def signed(self):
@@ -176,6 +179,7 @@ class TestTampering:
 
 
 class TestLabels:
+    """A request may carry several labelled signatures."""
 
     def test_the_first_label_that_verifies_wins(self):
         private_key, public_key = a_keypair()
@@ -216,6 +220,7 @@ class TestLabels:
 
 
 class TestCheckFresh:
+    """check_fresh, which looks only at the `created` times."""
 
     @pytest.mark.parametrize('now', [NOW - rfc9421.CREATED_MAX_SKEW_SECONDS, NOW + rfc9421.CREATED_MAX_AGE_SECONDS])
     def test_created_inside_the_window_passes(self, now):
@@ -238,6 +243,7 @@ class TestCheckFresh:
 
 
 class TestCoveredComponents:
+    """The components a signature lists, and the signature base built from them."""
 
     @pytest.mark.parametrize('signature_input, message', [
         ('sig1=:YWJj:', 'not an inner list'),
@@ -298,6 +304,7 @@ class TestCoveredComponents:
 
 
 class TestKeysAndAlgorithms:
+    """Which key types and `alg` values verify."""
 
     def test_rsa_without_alg_accepts_pkcs1(self):
         private_key, public_key = a_keypair()
@@ -358,6 +365,7 @@ class TestKeysAndAlgorithms:
 
 
 class TestContentDigest:
+    """The Content-Digest header (RFC 9530)."""
 
     def test_the_header_format(self):
         expected = base64.b64encode(hashlib.sha256(BODY).digest()).decode()
@@ -380,6 +388,7 @@ class TestContentDigest:
 
 
 class TestParseKeyId:
+    """parse_key_id, which returns None for anything unusable."""
 
     @pytest.mark.parametrize('headers, expected', [
         ({'Signature-Input': 'sig1=();keyid="https://a.example/u#k"'}, 'https://a.example/u#k'),
@@ -394,6 +403,7 @@ class TestParseKeyId:
 
 
 class TestStructuredFieldParser:
+    """The module's small parser for structured field dictionaries."""
 
     def test_a_well_formed_dictionary(self):
         parsed = rfc9421.parse_dictionary(' a=("x" "y\\"z");p=1;q=tok, b=:YWJj:;r="s" , c=-5')

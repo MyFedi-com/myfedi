@@ -1,21 +1,8 @@
-"""Property checks for the onion remote-media proxy (app/storefront.py rewrite_links and its helpers, app/onion_media.py).
+"""Property checks for the onion remote-media proxy (app/storefront_links.py and app/onion_media.py).
 
-On an onion storefront every remote media URL a page carries is pointed at the signed proxy, and the server fetches
-only URLs it signed. Four checks hold that to account:
-
-* onion_media_rewrite: random HTML through rewrite_links on an onion DomainInfo. No exception; no iframe, embed or
-  object with a remote src or data survives; every src, poster, data-* and srcset candidate of a media element, and
-  every url(...) in a style, is local or the proxy's shape, and remote_for reads each proxied value back as an
-  absolute http(s) URL whose proxy URL is that same value.
-* onion_media_signature: random (sig, key) gives remote_for a str or None without raising, and a str only when the
-  signature is the one proxy_url makes for it. A genuine proxy URL of random text round-trips.
-* onion_media_fetchable: _fetchable never raises and returns None or an absolute http(s) URL with a host, in a
-  spelling a browser and the proxy's client read alike.
-* onion_media_style: _proxied_style never raises and returns None or a style whose every url(...) is local or
-  proxy-shaped.
-
-No database and no network. The domain registry is swapped for one with SERVER_NAME alone (_no_domain_rows) and S3 is
-unset for the duration, so the rewrite reads neither the database nor the S3 host.
+On an onion storefront every remote media URL a page carries must point at the signed proxy, and the server may fetch
+only URLs it signed. No database and no network: the domain registry is swapped for one with SERVER_NAME alone and S3
+is unset for the duration.
 """
 
 import re
@@ -41,6 +28,7 @@ _MEDIA_URL_ATTRS = ('src', 'poster')
 
 @contextmanager
 def _s3_unset():
+    """Unset S3_PUBLIC_URL, so the rewrite treats no host as the media store."""
     config = current_app.config
     had, saved = 'S3_PUBLIC_URL' in config, config.get('S3_PUBLIC_URL')
     config['S3_PUBLIC_URL'] = ''
@@ -54,6 +42,7 @@ def _s3_unset():
 
 
 def _assert_proxied_or_local(value: str, where: str) -> None:
+    """Assert a URL is local, or a signed proxy URL that reads back as an absolute http(s) one."""
     match = PROXY_PATH.fullmatch(value)
     if match:
         remote = remote_for(*match.groups())
@@ -66,6 +55,7 @@ def _assert_proxied_or_local(value: str, where: str) -> None:
 
 
 def check_onion_media_rewrite(data: bytes) -> None:
+    """Random HTML: no remote embed survives, and every media and style URL is local or proxied."""
     body = _text(data[:MAX_INPUT])
     with _no_domain_rows(), _s3_unset():
         out = storefront_links.rewrite_links(body, ONION)
@@ -91,6 +81,7 @@ def check_onion_media_rewrite(data: bytes) -> None:
 
 
 def check_onion_media_signature(data: bytes) -> None:
+    """Only the signature proxy_url makes for a key verifies, and a genuine proxy URL round-trips."""
     sig, key = _fields(data[:MAX_INPUT], 2)
     sig, key = _text(sig), _text(key)
     remote = remote_for(sig, key)
@@ -102,6 +93,7 @@ def check_onion_media_signature(data: bytes) -> None:
 
 
 def check_onion_media_fetchable(data: bytes) -> None:
+    """What the proxy may fetch is an absolute http(s) URL that a browser and the proxy's client read alike."""
     url = _text(data[:MAX_INPUT])
     fetched = storefront_links._fetchable(url)
     if fetched is None:
@@ -113,6 +105,7 @@ def check_onion_media_fetchable(data: bytes) -> None:
 
 
 def check_onion_media_style(data: bytes) -> None:
+    """Every url(...) in a rewritten style is local or proxied."""
     style = _text(data[:MAX_INPUT])
     with _no_domain_rows(), _s3_unset():
         out = storefront_links._proxied_style(style)

@@ -1,6 +1,6 @@
-"""PeerTube's administration beyond the first mapping (owner instruction 2026-11-30): adding and editing a user (the
-add user and edit pages), deleting a decided registration and a report, reopening a report, and the server's blocked
-accounts (the profile's ban)."""
+"""More of PeerTube's administration: adding and editing a user, deleting a decided registration or a report, reopening
+a report, and the server's blocked accounts, which are PieFed's bans.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +25,8 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer who may handle users, bans and registrations, an unverified member, and tokens with the admin scopes.
+    """
     staff = _role('Staff', 'administer all users', 'ban users', 'approve registrations')
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('PeerTube admin', ['https://app.example/cb'], SCOPES, None)
@@ -46,11 +48,10 @@ def _call(world, method, path, headers=None, **kwargs):
 
 
 def _fresh(model, row_id):
-    db.session.expire_all()   # a fresh read, as a new request's: a deleted report is in none
+    """Read the row as a new request would; None when it has been deleted."""
+    db.session.expire_all()
     return model.query.filter(model.id == row_id).populate_existing().first()
 
-
-# Users ---------------------------------------------------------------------------------------------------------------
 
 def test_a_user_is_added_as_the_add_user_page_adds_one(world):
     response = _call(world, 'post', '/api/v1/users', json={'username': 'pmnew', 'password': 'a-long-password',
@@ -60,7 +61,7 @@ def test_a_user_is_added_as_the_add_user_page_adds_one(world):
     made = User.query.filter_by(user_name='pmnew').one()
     assert response.get_json() == {'user': {'id': made.id, 'account': {'id': made.id}}}
     assert made.check_password('a-long-password') and made.email == 'pmnew@example.test' and made.private_key
-    assert made.verified is True   # set up as the page sets one up (finalize_user_setup)
+    assert made.verified is True   # finalize_user_setup ran, as on the page
 
 
 @pytest.mark.parametrize('body, status', [
@@ -102,9 +103,9 @@ def test_editing_marks_the_address_checked(world):
 
 
 def test_editing_does_not_check_the_address_of_an_application_still_waiting(world):
-    """Checking the address of an account whose application waits would set it up as approved (finalize_user_setup
-    marks its registration notifications read) and skip the queue: refused, as Pixelfed's verify_email and the edit
-    page refuse it. It predates this branch's later steps (§14.9)."""
+    """Checking the address would set the account up as approved and skip the queue. Pixelfed's verify_email and the
+    edit page refuse it too.
+    """
     world.member.verified = False
     db.session.commit()
     make_user_registration(world.member, status=0)
@@ -124,8 +125,6 @@ def test_only_an_admin_edits_an_admin(world):
     assert _call(world, 'put', f'/api/v1/users/{boss.id}', json={'emailVerified': False}).status_code == 403
     assert _call(world, 'put', '/api/v1/users/999999', json={}).status_code == 404
 
-
-# Registrations and reports -------------------------------------------------------------------------------------------
 
 def test_a_decided_registration_is_deleted_and_a_waiting_one_is_not(world):
     waiting = make_user_registration(make_user(None, 'pmwaiting', local=True), status=0)
@@ -160,8 +159,6 @@ def test_a_report_is_reopened_and_deleted(world):
     grant_role(world.staffer, narrow)
     assert _call(world, 'delete', f'/api/v1/abuses/{_report(world).id}').status_code == 403
 
-
-# The server's blocked accounts ---------------------------------------------------------------------------------------
 
 def test_an_account_is_blocked_listed_and_unblocked(world):
     remote = make_user(make_instance('far.example.test'), 'pmfar')

@@ -1,7 +1,8 @@
 """`flask cms export` and `flask cms import`: CMS pages as JSON, for keeping them in files outside the database.
 
-Import stores each page as the admin editor would (canonicalised Markdown, the editor's HTML), creates or updates by
-URL, never deletes, and checks every page before storing any. Both print every page as it now stands."""
+Import stores each page as the admin editor would, creates or updates by URL, never deletes, and checks every page
+before storing any. Both print every page as it now stands.
+"""
 import json
 
 import pytest
@@ -15,11 +16,13 @@ FLAGS = {'in_header': False, 'in_footer': False, 'show_sidebar': False, 'members
 
 
 def page(url='/rules', title='Rules', body='Be **kind**.', **flags):
+    """One page in the JSON form both commands use."""
     return {'url': url, 'title': title, 'body': body, **FLAGS, **flags}
 
 
 @pytest.fixture
 def run(app, site):
+    """Runs a `flask cms` command and returns its result."""
     cli.register(app)
     runner = app.test_cli_runner()
 
@@ -42,6 +45,7 @@ def stored(url):
 
 
 class TestExport:
+    """`flask cms export`."""
     def test_no_pages(self, run):
         assert exported(run('export')) == []
 
@@ -55,6 +59,7 @@ class TestExport:
 
 
 class TestImport:
+    """`flask cms import`."""
     def test_a_new_page_is_stored_as_the_editor_stores_it(self, app, run):
         result = run('import', input=json.dumps({'pages': [page(in_header=True)]}))
         assert without_times(exported(result)) == [page(in_header=True)]

@@ -1,6 +1,7 @@
-"""Calm reading (spec 2026-12-17-calm-reading-design.md): prose styles and footnotes, read posts dimmed, "You're caught
-up" on the Community home, subscription levels, the notification badge, share to join, reading position and new
-comments, and the calm reading style with collapsible side cards."""
+"""The calm reading features of the modern UI: prose styles and footnotes, read posts dimmed, "You're caught up" on the
+Community home, the level of each joined community, the notification badge, sharing a link to join, the reading position
+and new comments, and the calm reading style with its side cards.
+"""
 import importlib.util
 import re
 from collections import Counter
@@ -41,10 +42,12 @@ def world(app, db_session):
 
 
 def css(app) -> str:
+    """The modern UI's component stylesheet, as text."""
     return (Path(app.static_folder) / 'css' / 'modern' / 'components.css').read_text()
 
 
 class TestProse:
+    """The styles of members' text, and the script that adds scrolling tables and footnote pop-ups to it."""
     def test_every_modern_page_loads_the_prose_script_with_its_words(self, app, world):
         response, soup = fetch(app, f"/post/{world['post'].id}")
         assert response.status_code == 200 and is_ported(soup)
@@ -55,7 +58,7 @@ class TestProse:
         assert script['data-footnote-label'] == 'Footnote'
 
     def test_text_has_flow_blockquotes_tables_and_code(self, app):
-        """reset.css zeroes paragraph and blockquote margins; post, comment and note text set their own."""
+        """reset.css zeroes paragraph and blockquote margins, so post, comment and note text must set their own."""
         sheet = css(app)
         scope = ':is(.m-prose, .m-comment-body, .m-note-body)'
         for selector in (' :is(p, ul, ol, blockquote, pre, details, hr, .m-table-scroll, table, figure)', ' blockquote',
@@ -68,8 +71,9 @@ class TestProse:
         assert '.m-footnote-pop {' in sheet
 
     def test_a_post_with_a_table_and_a_footnote_keeps_the_markup_the_script_needs(self, app, world):
-        """The script finds footnotes by their #fragment links and <li> ids, which allowlist_html keeps (with a
-        suffix of its own, the same on the link and the note)."""
+        """The script finds footnotes by their #fragment links and <li> ids, which allowlist_html keeps with a suffix of
+        its own, the same on the link and the note.
+        """
         post = world['post']
         post.body = 'A claim.[^1]\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[^1]: The source.'
         post.body_html = markdown_to_html(post.body)
@@ -87,7 +91,7 @@ class TestReadPosts:
     def test_a_visited_title_is_dimmed_and_hover_still_shows_the_link(self, app):
         sheet = css(app)
         assert '.m-post-title a:visited, .m-tube-title a:visited { color: var(--m-color-text-muted); }' in sheet
-        # the hover rule has the same specificity, so it must come later to win over :visited
+        # The hover rule has the same specificity, so it must come later to win over :visited.
         assert sheet.index('.m-post-title a:visited') < sheet.index('.m-post-title a:hover')
 
     def test_a_card_title_is_a_plain_link_the_browser_can_mark_visited(self, app, world):
@@ -98,6 +102,7 @@ class TestReadPosts:
 
 
 class TestCaughtUpIndex:
+    """caught_up_index: where a feed's divider goes, given each item's time and the last visit."""
     NOW = datetime(2026, 12, 17, 12, 0)
 
     def test_nothing_seen_yet_marks_nothing(self):
@@ -114,6 +119,7 @@ class TestCaughtUpIndex:
 
 
 def aged_post(world, title, hours_ago):
+    """A post in the member's community, `hours_ago` old."""
     post = make_post(world['community'], world['member'], f'https://test.piefed.local/post/{title}', title=title)
     post.posted_at = utcnow() - timedelta(hours=hours_ago)
     post.body_html = '<p>text</p>'
@@ -129,6 +135,7 @@ def card_ids_and_divider(soup):
 
 
 class TestHomeCaughtUp:
+    """The divider on the Community home, which appears only on the first page of Joined sorted by New."""
     def test_the_second_visit_marks_where_new_ends_since_the_first(self, app, world):
         old = aged_post(world, 'OLD', 5)
         world['post'].posted_at = utcnow() - timedelta(hours=6)
@@ -190,6 +197,7 @@ COLUMNS = {('user', 'home_seen_at'), ('user', 'reading_style'), ('community_memb
 
 
 def load_migration():
+    """The migration as a module, as alembic loads it from its file."""
     spec = importlib.util.spec_from_file_location('calm_reading_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -197,11 +205,13 @@ def load_migration():
 
 
 def present(connection):
+    """Which of the migration's columns the database has."""
     return {(table, c['name']) for table in ('user', 'community_member') for c in inspect(connection).get_columns(table)
             if (table, c['name']) in COLUMNS}
 
 
 class TestMigration:
+    """The migration behind these features. It is run down and up in a transaction that is rolled back."""
     def test_the_revision_chain(self):
         migration = load_migration()
         assert (migration.revision, migration.down_revision) == ('c8e4a2f6d1b9', 'f2b7d9a4c6e8')
@@ -234,7 +244,7 @@ class TestMigration:
 
 @pytest.fixture
 def levels(world):
-    """Three more communities the member joined, one at each level, each with a post; and one they were banned from."""
+    """Three more communities the member joined, one at each level, each with a post, and one they were banned from."""
     member = world['member']
     made = {}
     for name, level in (('quietone', QUIET), ('savedone', SAVED), ('frontone', FRONT_PAGE), ('bannedone', FRONT_PAGE)):
@@ -254,10 +264,12 @@ def levels(world):
 
 
 def titles(soup):
+    """The titles of the posts on a page."""
     return {h3.get_text(strip=True) for h3 in soup.find_all('h3', class_='m-post-title')}
 
 
 class TestLevelHelpers:
+    """app.feed_levels' helpers for the level a member gives each joined community: Front page, Quiet or Saved."""
     @pytest.mark.parametrize('value, level', [('0', 0), ('1', 1), ('2', 2), (2, 2), ('3', None), ('-1', None),
                                               ('x', None), (None, None), ('', None), ('1.5', None)])
     def test_parse_level(self, value, level):
@@ -303,6 +315,9 @@ class TestLevelHelpers:
 
 
 class TestHomeLevels:
+    """What each level means on the Community home: Joined shows Front page communities, and a Quiet view shows Quiet
+    ones.
+    """
     def test_joined_shows_only_front_page_communities(self, app, levels):
         _response, soup = fetch(app, '/home/new/subscribed', levels['member'])
         shown = titles(soup)
@@ -350,6 +365,7 @@ class TestHomeLevels:
 
 
 class TestYourCommunitiesPage:
+    """The settings page that lists a member's communities and their levels."""
     def test_it_lists_every_community_with_its_level_pressed(self, app, levels):
         response, soup = fetch(app, '/user/settings/communities', levels['member'])
         assert response.status_code == 200
@@ -404,6 +420,7 @@ class TestYourCommunitiesPage:
 
 
 class TestShowLess:
+    """"Show less" in a post's menu, which moves its community from Front page to Quiet."""
     def menu_items(self, app, member, post):
         client, _token = signed_in(app, member)
         soup = soup_of(client.get(f'/post/{post.id}/options_menu', headers=MODERN))
@@ -482,7 +499,9 @@ def badge_of(soup):
 
 
 class TestNotificationBadge:
+    """The badge counts what is aimed at the member. Unread posts from their subscriptions show only as a dot."""
     def unread(self, member, direct, subscriptions, read_subscriptions=0):
+        """Give the member unread notifications of both kinds, and optionally read ones from a subscription."""
         notify(member, NOTIF_REPLY, direct)
         notify(member, NOTIF_COMMUNITY, subscriptions)
         notify(member, NOTIF_USER, read_subscriptions, read=True)
@@ -498,7 +517,7 @@ class TestNotificationBadge:
         _response, soup = fetch(app, '/', world['member'])
         badge = badge_of(soup)
         assert 'm-badge-dot' not in badge['class']
-        # the number is seen; screen readers hear it in words instead
+        # The number is seen. Screen readers hear it in words instead.
         assert badge.find('span', attrs={'aria-hidden': 'true'}).get_text() == '2'
         assert badge.find('span', class_='m-visually-hidden').get_text() == ', 2 unread'
 
@@ -558,12 +577,14 @@ class TestNotificationBadge:
 
 
 def share_page(app, url, user=None):
+    """The part of the share page about the actor the shared `url` names, or None."""
     response, soup = fetch(app, '/share', user, query_string={'url': url, 'title': 'A link'})
     assert response.status_code == 200
     return soup.find('section', class_='shared_actor')
 
 
 class TestShareToJoin:
+    """Sharing a community's, person's or feed's address to the app offers to join or open it."""
     COMMUNITY_URL = 'https://test.piefed.local/c/woodworking'
 
     def test_a_known_community_offers_join_to_a_non_member(self, app, world):
@@ -595,7 +616,7 @@ class TestShareToJoin:
 
     def test_a_person_and_a_public_feed(self, app, world):
         member = world['member']
-        member.ap_profile_id = f'https://test.piefed.local/u/{member.user_name}'   # as every real local account has
+        member.ap_profile_id = f'https://test.piefed.local/u/{member.user_name}'  # as every real local account has
         db.session.commit()
         section = share_page(app, member.ap_profile_id, member)
         assert "profile" in section.find('h2').get_text()
@@ -660,6 +681,7 @@ class TestShareToJoin:
 
 
 def shared_actor_of(app, url):
+    """What `url` names for a signed-out reader."""
     forget_login()
     with app.test_request_context():
         return shared_actor(url)
@@ -678,6 +700,7 @@ class TestAppOnlyHint:
 
 
 class TestReadingPosition:
+    """What the post page gives reading.js, which finds new comments and resumes the reading position."""
     def test_the_post_page_loads_the_reading_script_with_the_servers_clock(self, app, world):
         before = datetime.now(timezone.utc).replace(microsecond=0)
         _response, soup = fetch(app, f"/post/{world['post'].id}")
@@ -712,6 +735,7 @@ class TestReadingPosition:
 
 
 def calm(user):
+    """Set the user's reading style to calm."""
     user.reading_style = 'calm'
     db.session.commit()
 
@@ -723,6 +747,7 @@ def side_cards(soup):
 
 
 class TestReadingStyle:
+    """The reading style setting, and that calm readers get no live feeds."""
     def test_the_choices(self, app):
         assert READING_STYLES == ('standard', 'calm')
 
@@ -751,7 +776,7 @@ class TestReadingStyle:
         assert member.reading_style == 'calm'
 
     def test_the_classic_settings_page_does_not_offer_it(self, app):
-        # its template lists its fields one by one (and cannot render here, with CSRF off in tests)
+        # The page is checked as source, as it cannot render here with CSRF off in tests.
         source = (Path(app.root_path) / 'templates' / 'user' / 'edit_settings.html').read_text()
         assert 'reading_style' not in source and 'form.profiles_layout' not in source
 
@@ -780,6 +805,7 @@ class TestReadingStyle:
 
 
 class TestCalmHome:
+    """The Community home for a calm reader: no Live sort, and side cards that start closed."""
     def test_a_standard_reader_gets_the_live_sort(self, app, world):
         _response, soup = fetch(app, '/home/new/subscribed', world['member'])
         assert soup.find('a', href='/home/live/subscribed')

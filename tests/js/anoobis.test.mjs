@@ -9,6 +9,7 @@ const SALT = '00112233445566778899aabbccddeeff';
 const BITS = 12;
 const NONCE = '11y';
 
+/** The challenge page: its two messages and, unless withMain is false, the element that carries the challenge. */
 function page({ withMain = true } = {}) {
     const elements = {
         'anoobis-wait': { hidden: false },

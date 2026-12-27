@@ -19,6 +19,9 @@ from tests.factories import (
 
 @pytest.fixture
 def media_probe_env(app, db_session, site, private_static_tree, monkeypatch):
+    """A moderator of a video channel and a podcast, who may upload to both. Tasks, notifications and image sizing are
+    recorded, not run; what a test stores is deleted afterwards.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'founder', local=True)   # user 1 is the admin
     mod = make_user(local, 'mod', local=True)
@@ -45,6 +48,7 @@ def media_probe_env(app, db_session, site, private_static_tree, monkeypatch):
 
 @pytest.fixture
 def media_probe_s3(media_probe_env, s3_bucket, monkeypatch):
+    """Media stored in a mocked S3 bucket; returns a client to look into it."""
     for key, value in (('S3_ACCESS_KEY', 'key'), ('S3_ACCESS_SECRET', 'secret'),
                        ('S3_ENDPOINT', 'https://s3.us-east-1.amazonaws.com'), ('S3_REGION', 'us-east-1'),
                        ('S3_BUCKET', s3_bucket), ('S3_PUBLIC_URL', 'cdn.probeland.test'),

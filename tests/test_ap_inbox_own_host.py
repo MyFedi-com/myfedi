@@ -1,14 +1,9 @@
-"""A remote actor's inbox and sharedInbox are trusted only on the actor's own host (owner ruling, 2026-10-11,
-interop C1 items 2 and 4).
+"""A remote actor's inbox and sharedInbox are trusted only on the actor's own host, the host of its `id`, or on a listed
+hosting platform (tests/test_ap_hosted_inbox_platforms.py). Otherwise a peer could have this instance's follows, replies
+and private messages posted to a host the actor does not speak for.
 
-The actor's own host is the host of its `id` (`ap_profile_id` once stored), compared with host_of as
-shared_inbox_of already compared the string-endpoints document: urlparse's hostname, so userinfo and the port
-are not part of it and case does not matter. A trailing dot is a different host to urlparse, and it is refused
-rather than normalised: the strict reading only ever refuses a peer, never trusts one.
-
-Before this, a peer's actor document could name any URL as its inbox or shared inbox, and everything this
-instance sent that actor -- a follow, a reply, a private message -- was then posted to a host the actor does not
-speak for. On a refresh or an Update an off-host value keeps the stored inbox and is logged. On creation an
+Hosts are compared by urlparse's hostname, so case, port and userinfo do not matter; a host with a trailing dot counts
+as another one. On a refresh or an Update an off-host value keeps the stored inbox and is logged. On creation an
 off-host sharedInbox falls back to the actor's own inbox, and an off-host inbox refuses the actor.
 """
 import logging
@@ -37,7 +32,7 @@ OFF_HOST = [
     f'https://{PEER}.elsewhere.example/inbox',        # the actor's host as a subdomain
     f'https://elsewhere.example/{PEER}/inbox',        # the actor's host in the path
     f'https://{PEER}./inbox',                         # a trailing dot: another host to urlparse
-    f'https://[@{PEER}/inbox',                        # urlparse refuses it while httpx reaches PEER (D32)
+    f'https://[@{PEER}/inbox',  # urlparse refuses it, while httpx reaches PEER
 ]
 OFF_HOST_IDS = ['other-host', 'userinfo', 'subdomain', 'path', 'trailing-dot', 'unparseable']
 
@@ -50,8 +45,6 @@ ON_HOST = [
 ]
 ON_HOST_IDS = ['plain', 'case', 'port', 'userinfo']
 
-
-# --- shared_inbox_of and delivery_inbox_of ---
 
 @pytest.mark.parametrize('url', OFF_HOST, ids=OFF_HOST_IDS)
 def test_an_off_host_shared_inbox_is_not_the_actors(url):
@@ -73,9 +66,9 @@ def test_a_shared_inbox_of_an_actor_without_a_host_is_not_trusted():
     (f'https://[@{PEER}/u/alice', 'https://[@elsewhere.example/inbox'),   # both refused by urlparse
 ])
 def test_a_shared_inbox_without_a_host_is_not_trusted_for_an_actor_without_one(actor_id, url):
-    """Both hosts were '', and '' == '' took the shared inbox as the actor's own -- though the second pair is one
-    httpx delivers to elsewhere.example. An id with no host matches nothing. Found by the ap_inboxes fuzz
-    target."""
+    """Two missing hosts are not a match, though both read as ''. httpx would deliver the second pair to
+    elsewhere.example.
+    """
     assert shared_inbox_of({'id': actor_id, 'endpoints': {'sharedInbox': url}}) is None
 
 
@@ -100,9 +93,7 @@ def test_delivery_inbox_of_takes_an_on_host_inbox(app, url):
     (f'https://[@{PEER}/u/wakko', 'https://[@elsewhere.example/inbox'),   # both refused by urlparse
 ])
 def test_delivery_inbox_of_trusts_nothing_for_a_stored_actor_without_a_host(app, stored, url):
-    """'' == '' took an inbox with no host as on the host of a stored id with none, the second pair one httpx
-    delivers to elsewhere.example. A stored id with no host keeps its stored inbox. Found by the ap_inboxes fuzz
-    target."""
+    """As for shared_inbox_of: a stored id without a host matches no inbox."""
     assert delivery_inbox_of({'inbox': url}, stored) is None
     assert delivery_inbox_of({'endpoints': {'sharedInbox': url}}, stored) is None
 
@@ -112,8 +103,6 @@ def test_delivery_inbox_of_measures_the_stored_actor_not_the_document(app):
     document = {'id': 'https://elsewhere.example/u/wakko', 'inbox': ELSEWHERE}
     assert delivery_inbox_of(document, f'https://{PEER}/u/wakko') is None
 
-
-# --- a pushed Update{Person} ---
 
 @pytest.mark.parametrize('fields', [
     {'inbox': ELSEWHERE, 'endpoints': {'sharedInbox': ELSEWHERE}},
@@ -147,8 +136,6 @@ def test_an_actor_update_with_an_on_host_inbox_applies_it(app, db_session, monke
     db.session.expire_all()
     assert db.session.get(User, user_id).ap_inbox_url == url
 
-
-# --- a fetched community refresh, and the feed refresh ---
 
 @pytest.mark.parametrize('fields,expected', [
     ({'inbox': ELSEWHERE, 'endpoints': {'sharedInbox': ELSEWHERE}}, 'https://peer.example/c/memes/old-inbox'),
@@ -206,8 +193,6 @@ def test_a_feed_refresh_keeps_its_inbox_against_an_off_host_one(app, db_session,
     db.session.expire_all()
     assert db.session.get(Feed, feed_id).ap_inbox_url == 'https://peer.example/f/news/old-inbox'
 
-
-# --- creation ---
 
 def test_a_person_created_with_an_off_host_shared_inbox_takes_its_own_inbox(app, db_session):
     peer_instance(PEER)

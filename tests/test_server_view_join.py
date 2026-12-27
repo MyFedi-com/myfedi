@@ -1,7 +1,5 @@
-"""Joining a server view: /c/microblogs@<host> Join puts that server's public microblogs in the
-Subscribed feed. Local only; nothing federates.
-
-Spec: docs/superpowers/specs/2026-10-13-server-view-join-design.md
+"""Joining a server view: Join on /c/microblogs@<host> puts that server's public microblogs in the Subscribed feed. It
+is local only; nothing federates.
 """
 from unittest.mock import patch
 
@@ -24,10 +22,9 @@ HTMX = {'HX-Request': 'true'}
 
 
 def send(client, url, headers=None):
-    """POST with a real CSRF token: login_required validates it whatever WTF_CSRF_ENABLED says.
-    One token per client: the session keeps the raw half it was signed from. flask_wtf caches the
-    raw half on `g`, which a page rendered earlier in the test has already set, and then never
-    writes it to the session csrf() reads: pop it first."""
+    """POST with a real CSRF token, which login_required validates whatever WTF_CSRF_ENABLED says. One token per client,
+    because its session keeps the raw half. flask_wtf caches that half on `g`; one left there by an earlier page would
+    never reach the session csrf() reads, so it is popped first."""
     if not hasattr(client, 'csrf_token'):
         g.pop('csrf_token', None)
         client.csrf_token = csrf(client.application, client)
@@ -55,6 +52,7 @@ def subscribed_feed(client):
 
 
 class TestJoinAndLeave:
+    """What the subscribe and unsubscribe routes do for a server view."""
 
     def test_join_records_the_server(self, microblog_live_client, live):
         response = join(microblog_live_client, live)
@@ -140,6 +138,7 @@ class TestJoinAndLeave:
 
 
 class TestSubscribedFeed:
+    """What a joined server adds to the Subscribed feed."""
 
     def test_a_joined_servers_microblog_is_in_the_feed(self, microblog_live_client, live):
         mine = live.toot()
@@ -194,6 +193,7 @@ class TestSubscribedFeed:
 
 
 class TestPage:
+    """The Join and Leave buttons on the server view's own page."""
 
     def test_a_signed_in_user_sees_join_then_leave(self, microblog_live_client, live):
         login(microblog_live_client, live.viewer)
@@ -230,7 +230,8 @@ class TestPage:
 
 
 class TestCommunityList:
-    """With instance details on: without them server views are not listed (test_server_views_in_community_list)."""
+    """With instance details on: without them server views are not listed
+    (tests/test_server_views_in_community_list.py)."""
 
     @pytest.fixture(autouse=True)
     def details(self, site, microblog_live_client, live):

@@ -1,25 +1,5 @@
-"""The user API's actions: blocking, following, noting, flairing, banning,
-verifying credentials and logging out.
-
-Sub-project 84, slice C -- the action half of `app/api/alpha/utils/user.py`.
-Five defects, all measured:
-
-* `post_user_set_flair` and `post_user_set_note` carried the caller's id
-  straight into a foreign key: `ForeignKeyViolation` for a community or a
-  person that does not exist (D1175, D1176);
-* `post_user_ban` and its twin let `ban_user` read `.banned` off a
-  `db.session.get` that answers None (D1177);
-* `post_user_verify_credentials` answered 200 for a BANNED account, which
-  the API's own login refuses -- and the pair of answers distinguished a
-  banned account from a wrong password (D1179);
-* `/user/register` and `/user/get_captcha` were registered with a second
-  `/api/alpha` in front of them, so the documented paths were 404 (D1180),
-  and both utils were `...` stubs whose route then loads a schema from None
-  (D1181).
-
-A token carrying no `jti` cannot be revoked, and logout now refuses it
-(D1182, fixed by owner ruling). An account with `ban users` could ban an
-administrator, including the founder (D1178); fixed, owner ruling 2026-09-30.
+"""The user API's actions (app/api/alpha/utils/user.py): flair, notes, banning, verifying credentials, blocking,
+following, subscribing and logging out.
 """
 import jwt
 import pytest
@@ -37,8 +17,7 @@ def token(user):
 
 
 def give(user, permission):
-    """`user_access(permission, id)` reads role_permission joined to the
-    `user_role` association table; there is no UserRole model."""
+    """Give `user` a role that holds `permission` alone."""
     role = Role(name=f'role-{user.id}-{permission}')
     db.session.add(role)
     db.session.commit()
@@ -51,18 +30,12 @@ def give(user, permission):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`actor` acts; `target` is acted upon. Neither is user 1, whose
-    `user_access` answers True for every permission (fact 549)."""
+    """`actor` acts and `target` is acted upon. Neither is user 1, who passes every permission check."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     actor = api_baseline.user2
     target = api_baseline.user3
     return actor, target
-
-
-# --------------------------------------------------------------------------
-# D1175, D1176 -- ids that go straight into a foreign key
-# --------------------------------------------------------------------------
 
 
 def test_flair_is_set_for_a_community(app, env):
@@ -135,18 +108,13 @@ def test_flair_longer_than_the_column_is_refused(app, env):
         post_user_set_flair(token(actor), {'community_id': community.id,
                                            'flair_text': 'x' * 51})
 
-    # The exact message: the column is varchar(50), so Postgres refuses an
-    # over-long flair too, with "value too long for type character
-    # varying(50)" -- and a row matching only on "too long" passes with the
-    # guard removed (fact 553).
+    # The exact message: the column refuses an over-long flair too, and its error also says "too long".
     assert str(refused.value) == 'Flair text is too long (50 chars max)'
     assert UserFlair.query.count() == 0
 
 
 def test_flair_for_a_community_that_does_not_exist(app, env):
-    """D1175. `community_id` is whatever the caller sent, and it went into a
-    foreign key. Measured: `PROBE bf1 outcome: IntegrityError:
-    (psycopg2.errors.ForeignKeyViolation) ... user_flair_community_id_fkey`."""
+    """Refused by name, not with the foreign key's error."""
     from app.api.alpha.utils.user import post_user_set_flair
 
     actor, target = env
@@ -205,9 +173,7 @@ def test_removing_a_note_nobody_wrote_is_not_an_error(app, env):
 
 
 def test_a_note_about_somebody_who_does_not_exist(app, env):
-    """D1176. `user_note.target_id` is a foreign key. Measured: `PROBE bf3
-    outcome: IntegrityError: (psycopg2.errors.ForeignKeyViolation) ...
-    user_note_target_id_fkey`."""
+    """Refused by name, not with the foreign key's error."""
     from app.api.alpha.utils.user import post_user_set_note
 
     actor, target = env
@@ -216,11 +182,6 @@ def test_a_note_about_somebody_who_does_not_exist(app, env):
         post_user_set_note(token(actor), {'person_id': 999999, 'note': 'x'})
 
     assert str(refused.value) == 'person not found'
-
-
-# --------------------------------------------------------------------------
-# D1177, D1178 -- banning
-# --------------------------------------------------------------------------
 
 
 def test_somebody_with_the_permission_bans_an_account(app, env):
@@ -235,7 +196,7 @@ def test_somebody_with_the_permission_bans_an_account(app, env):
 
 
 def test_manage_users_also_allows_a_ban(app, env):
-    """Either permission: `ban users` or `manage users`."""
+    """Either permission is enough: `ban users` or `manage users`."""
     from app.api.alpha.utils.user import post_user_ban
 
     actor, target = env
@@ -271,9 +232,7 @@ def test_nobody_bans_themselves(app, env):
 
 
 def test_banning_somebody_who_does_not_exist(app, env):
-    """D1177. `ban_user` does `db.session.get(User, person_id)` and then
-    `to_ban.banned = True`. Measured: `PROBE bf5 outcome: AttributeError:
-    'NoneType' object has no attribute 'banned'`."""
+    """Refused by name, not with an AttributeError on the missing row."""
     from app.api.alpha.utils.user import post_user_ban
 
     actor, target = env
@@ -311,8 +270,9 @@ def test_somebody_without_the_permission_may_not_unban(app, env):
 
 
 def test_manage_users_alone_does_not_unban_as_the_web_refuses_it(app, env):
-    """The profile's unban asks 'ban users' (app.permissions.unban_refusal); alpha's asked may_ban, which 'manage
-    users' alone passes, so the API unbanned for someone the web refuses."""
+    """The web's profile page asks for 'ban users' to unban (app.permissions.unban_refusal), and the API must not be
+    looser.
+    """
     from app.api.alpha.utils.user import post_user_unban
 
     actor, target = env
@@ -339,7 +299,6 @@ def test_nobody_unbans_themselves(app, env):
 
 
 def test_unbanning_somebody_who_does_not_exist(app, env):
-    """D1177's twin."""
     from app.api.alpha.utils.user import post_user_unban
 
     actor, target = env
@@ -352,7 +311,7 @@ def test_unbanning_somebody_who_does_not_exist(app, env):
 
 
 def make_admin(user):
-    """`User.is_admin()` looks for a role NAMED 'Admin', not a permission."""
+    """`User.is_admin()` looks for a role named 'Admin', not for a permission."""
     role = Role.query.filter_by(name='Admin').first() or Role(name='Admin', built_in=True)
     db.session.add(role)
     db.session.commit()
@@ -362,9 +321,7 @@ def make_admin(user):
 
 
 def test_an_administrator_cannot_be_banned_by_staff(app, env):
-    """D1178, fixed (owner ruling 2026-09-30). `ban users` used to reach any
-    account, administrators and user 1 included. Only an admin may ban an
-    admin now."""
+    """Only an admin may ban an admin, whatever permission the caller holds."""
     from app.api.alpha.utils.user import post_user_ban
 
     actor, target = env
@@ -391,7 +348,7 @@ def test_an_administrator_can_be_banned_by_another(app, env):
 
 
 def test_nobody_bans_user_1(app, env, api_baseline):
-    """D1178: not even another admin may ban the founder."""
+    """Not even another admin may ban the founder."""
     from app.api.alpha.utils.user import post_user_ban
 
     actor, target = env
@@ -403,11 +360,6 @@ def test_nobody_bans_user_1(app, env, api_baseline):
 
     assert str(refused.value) == 'cannot_ban_admin'
     assert founder.banned is False
-
-
-# --------------------------------------------------------------------------
-# D1179 -- verifying credentials
-# --------------------------------------------------------------------------
 
 
 def test_good_credentials_verify(app, env):
@@ -456,10 +408,9 @@ def test_a_name_nobody_holds_does_not_verify(app, env):
 
 
 def test_a_banned_account_does_not_verify(app, env):
-    """D1179. The API's own login refuses a banned account with
-    `incorrect_login`; this endpoint answered 200 for one, so the pair of
-    answers told a caller which accounts are banned. Measured: `PROBE bf6
-    outcome: accepted`."""
+    """The API's login refuses a banned account in the same words as a wrong password, so this endpoint must not tell
+    the two apart.
+    """
     from app.api.alpha.utils.user import post_user_verify_credentials
 
     actor, target = env
@@ -473,8 +424,7 @@ def test_a_banned_account_does_not_verify(app, env):
 
 
 def test_the_founder_still_verifies_when_banned(app, env):
-    """`user.id != 1`, the same carve-out the login makes: whoever set the
-    instance up keeps a way back in."""
+    """The login makes the same exception: whoever set the instance up keeps a way back in."""
     from app.api.alpha.utils.user import post_user_verify_credentials
 
     actor, target = env
@@ -485,11 +435,6 @@ def test_the_founder_still_verifies_when_banned(app, env):
 
     assert post_user_verify_credentials({'username': founder.user_name,
                                          'password': 'a-good-password'}) == {}
-
-
-# --------------------------------------------------------------------------
-# Blocking, following, subscribing
-# --------------------------------------------------------------------------
 
 
 def test_an_account_is_blocked_and_unblocked(app, env):
@@ -533,11 +478,6 @@ def test_an_account_is_followed_and_unfollowed(app, env):
         {'ok': 'ok'}
 
 
-# --------------------------------------------------------------------------
-# D1182 -- logging out
-# --------------------------------------------------------------------------
-
-
 def test_logging_out_revokes_the_token(app, env):
     from app.api.alpha.utils.user import post_user_logout
 
@@ -577,9 +517,7 @@ def test_logging_out_without_a_usable_token(app, env, auth):
 
 
 def test_a_token_with_no_jti_is_refused_at_logout(app, env):
-    """D1182, fixed (owner ruling): a token carrying no `jti` cannot be
-    revoked, so logout refuses it with the API's 400 instead of answering
-    success while revoking nothing."""
+    """A token without a `jti` cannot be revoked, so logout refuses it rather than claim success."""
     from app.api.alpha.utils.user import post_user_logout
 
     actor, target = env
@@ -595,8 +533,7 @@ def test_a_token_with_no_jti_is_refused_at_logout(app, env):
 
 
 def test_every_login_token_carries_a_jti(app, env):
-    """D1182: the only login token minter, `encode_jwt_token`, always sets a
-    `jti`, so every token this instance issues can be revoked at logout."""
+    """`encode_jwt_token` makes every login token, so all of them can be revoked at logout."""
     actor, target = env
 
     decoded = jwt.decode(actor.encode_jwt_token(), current_app.config['SECRET_KEY'],
@@ -605,19 +542,12 @@ def test_every_login_token_carries_a_jti(app, env):
     assert decoded['jti']
 
 
-# --------------------------------------------------------------------------
-# D1180, D1181 -- two endpoints nobody could reach
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('path,method', [('/api/alpha/user/register', 'post'),
                                          ('/api/alpha/user/get_captcha', 'get')])
 def test_the_documented_path_resolves(app, env, path, method):
-    """D1180. Both routes carried a second `/api/alpha` in front of them,
-    while every other route in the file is registered relative to the
-    blueprint's prefix -- so the documented paths were 404 and the reachable
-    ones were `/api/alpha/api/alpha/...`. Measured: `PROBE bf8
-    /api/alpha/user/register: 404`."""
+    """Routes here are registered relative to the blueprint's prefix, so one that repeats `/api/alpha` would be 404 at
+    its documented path.
+    """
     actor, target = env
     client = app.test_client()
 
@@ -641,8 +571,6 @@ def test_the_doubled_path_is_gone(app, env, path, method):
 
 
 def test_a_note_is_mine_alone(app, env):
-    """Two people may hold notes about the same person, and editing one must
-    not reach the other's."""
     from app.api.alpha.utils.user import post_user_set_note
 
     actor, target = env

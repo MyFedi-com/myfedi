@@ -1,4 +1,6 @@
-"""Deleting an account stops charging it (plan phase 1, Task 10). Until now a deleted account went on paying."""
+"""Deleting an account ends its subscriptions, cancels them at the provider, and keeps its payments without the
+account's id. Tested for the member, an admin, a purge and the admin's list.
+"""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -59,6 +61,9 @@ def csrf(env):
 
 
 def assert_ended(env, cancelled):
+    """One subscription was active: it is ended and cancelled at the provider. The payment stays, but names no
+    account.
+    """
     db.session.expire_all()
     assert MemberSubscription.query.filter_by(status='active').count() == 0
     cancelled.assert_called_once_with('stripe', 'sub_1')

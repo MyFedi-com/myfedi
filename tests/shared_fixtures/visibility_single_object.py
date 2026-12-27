@@ -9,6 +9,7 @@ from tests.factories import make_visibility_world
 
 @pytest.fixture
 def visibility_single_object_world(app, db_session, monkeypatch):
+    """make_visibility_world() on a public instance with the alpha API on."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False

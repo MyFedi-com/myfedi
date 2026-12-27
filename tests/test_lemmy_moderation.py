@@ -1,6 +1,7 @@
-"""A moderator's and an admin's part of Lemmy's API (spec 2026-11-10-lemmy-v3-design, rulings L2 and W3b): the counts
-Jerboa asks for on every start, the report queues, removing, locking and featuring, vote lists, bans and the modlog,
-each through alpha's handlers and their permission checks, each answer in Lemmy 0.19.11's model."""
+"""A moderator's and an admin's part of Lemmy's API: the counts the Jerboa app asks for on every start, the report
+queues, removing, locking and featuring, vote lists, bans and the modlog. The requests go through the alpha API's
+handlers and their permission checks, and answer in Lemmy 0.19.11's model.
+"""
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +17,7 @@ from tests.factories import grant_permission, make_admin, make_community, make_p
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in person who moderates nothing."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person = make_user(None, 'lemmymoderator', local=True)
@@ -47,6 +49,9 @@ def test_a_token_is_validated(world):
 
 @pytest.fixture
 def moderated(app, api_baseline, monkeypatch):
+    """A community with a moderator, whose headers are the default, a member who wrote a post and a comment (`theirs`),
+    and someone to report them (`reporters`).
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     moderator, author = make_user(None, 'lemmymod', local=True), make_user(None, 'lemmymodded', local=True)
@@ -64,6 +69,7 @@ def moderated(app, api_baseline, monkeypatch):
 
 
 def _moderate(world, path, body, model, headers=None, method='post'):
+    """Make a change that must work, check the answer against Lemmy's `model`, and return its JSON."""
     response = getattr(world['client'], method)(path, json=body, headers=headers or world['headers'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert (found := contract.problems(response.get_json(), model)) == [], found
@@ -71,6 +77,7 @@ def _moderate(world, path, body, model, headers=None, method='post'):
 
 
 def _get(world, path, query, model, headers=None):
+    """Read something that must be served, check the answer against Lemmy's `model`, and return its JSON."""
     response = world['client'].get(path, query_string=query, headers=headers or world['headers'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert (found := contract.problems(response.get_json(), model)) == [], found
@@ -111,10 +118,11 @@ def test_only_a_moderator_moderates(moderated, path, body):
     body = {**body, key: (moderated['reply'] if key == 'comment_id' else moderated['post']).id}
     response = moderated['client'].post(path, json=body, headers=moderated['theirs'])
     assert response.status_code == 400 and moderated['post'].deleted is False and moderated['reply'].deleted is False
-    assert moderated['client'].post(path, json=body).status_code == 401   # nobody signed in
+    assert moderated['client'].post(path, json=body).status_code == 401
 
 
 def _report_both(moderated):
+    """Report the post and the comment as the reporter."""
     client, headers = moderated['client'], moderated['reporters']
     assert client.post('/api/v3/post/report', json={'post_id': moderated['post'].id, 'reason': 'Spam'},
                        headers=headers).status_code == 200
@@ -152,8 +160,9 @@ def test_the_post_report_queue_is_listed_and_resolved(moderated):
 
 
 def test_the_comment_report_queue_names_the_reporter_not_the_moderator_reading_it(moderated):
-    """A bug in alpha's comment report view, found here: the report's `creator` was the reader, so a moderator saw
-    every comment report as filed by themselves."""
+    """The report's creator is who filed it. If the view named the reader instead, a moderator would see every report
+    as their own.
+    """
     _report_both(moderated)
     listed = _get(moderated, '/api/v3/comment/report/list', {}, 'ListCommentReportsResponse')
     assert [view['comment']['id'] for view in listed['comment_reports']] == [moderated['reply'].id]
@@ -199,9 +208,9 @@ def test_a_message_is_reported_and_an_admin_lists_and_resolves_it(moderated):
                          'PrivateMessageReportResponse', _bearer(admin), method='put')
     assert resolved['private_message_report_view']['private_message_report']['resolved'] is True
     assert moderated['client'].get('/api/v3/private_message/report/list',
-                                   headers=moderated['headers']).status_code == 400   # not an admin
+                                   headers=moderated['headers']).status_code == 400
     assert moderated['client'].post('/api/v3/private_message/report', json={'private_message_id': message.id},
-                                    headers=moderated['reporters']).status_code == 400   # no reason
+                                    headers=moderated['reporters']).status_code == 400
 
 
 def test_a_moderator_lists_the_votes(moderated):
@@ -219,8 +228,8 @@ def test_a_moderator_lists_the_votes(moderated):
     for path, key in (('/api/v3/post/like/list', 'post_id'), ('/api/v3/comment/like/list', 'comment_id')):
         target = moderated['post'] if key == 'post_id' else moderated['reply']
         refused = moderated['client'].get(path, query_string={key: target.id}, headers=moderated['theirs'])
-        assert refused.status_code == 400   # not a moderator
-        assert moderated['client'].get(path, headers=moderated['headers']).status_code == 400   # no id
+        assert refused.status_code == 400
+        assert moderated['client'].get(path, headers=moderated['headers']).status_code == 400
 
 
 def test_a_moderator_bans_from_the_community_for_a_time_and_lifts_it(moderated):
@@ -292,7 +301,7 @@ def test_a_site_ban_lemmy_cannot_mean_is_refused(moderated, body, error):
 def test_only_who_may_ban_bans_and_lists_the_banned(moderated):
     response = moderated['client'].post('/api/v3/user/ban', json={'person_id': moderated['author'].id, 'ban': True},
                                         headers=moderated['headers'])
-    assert response.status_code == 400 and moderated['author'].banned is False   # alpha's 403, as Lemmy's 400
+    assert response.status_code == 400 and moderated['author'].banned is False  # alpha's 403, as Lemmy's 400
     refused = moderated['client'].get('/api/v3/user/banned', headers=moderated['headers'])
     assert refused.status_code == 400 and refused.get_json() == {'error': 'not_an_admin'}
     assert moderated['client'].get('/api/v3/user/banned').status_code == 401
@@ -313,7 +322,7 @@ def test_the_modlog_is_lemmys_and_leaves_out_an_entry_it_cannot_show(moderated):
               'PostResponse')
     _moderate(moderated, '/api/v3/post/lock', {'post_id': moderated['post'].id, 'locked': True}, 'PostResponse')
     db.session.add(ModLog(user_id=moderated['moderator'].id, type='mod', action='ban_user', public=True,
-                          target_user_id=None, reason='gone'))   # a site ban whose person was since deleted
+                          target_user_id=None, reason='gone'))  # a site ban whose person was since deleted
     db.session.commit()
     body = _get(moderated, '/api/v3/modlog', {}, 'GetModlogResponse', {})
     assert [entry['post']['id'] for entry in body['removed_posts']] == [moderated['post'].id]

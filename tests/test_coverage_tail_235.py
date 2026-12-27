@@ -1,17 +1,6 @@
-"""Round 235: the downvote's own happy path, and four small federation endpoints.
-
-`tests/test_inbox_dispatch_votes.py` covers `process_upvote` end to end and
-`process_downvote` only where the two differ -- the `else` that logs 'Cannot downvote
-this', which the upvote arm lacks. The downvote's SUCCESS path, its unfound-object
-refusal, and its dict-unwrapping were never driven, so a downvote arriving from a peer had
-no row saying it is recorded, logged and announced.
-
-Also here: the HEAD arms of the two reply collections, `/post/<id>/`'s redirect, the feed
-inbox and the two feed collections' refusal of a remote handle, and the rollback arm of
-`process_delete_request`.
-
-The two `pass` statements this round removed (D1421) are why some of these lines looked
-uncovered at all -- see the findings ledger.
+"""A downvote from a peer (`process_downvote`), a poll answer whose object is a dict, and small federation endpoints: a
+post's replies and context collections, and a feed's inbox, outbox and following. tests/test_inbox_dispatch_votes.py
+covers upvotes, and where the two differ.
 """
 import pytest
 from flask import g
@@ -25,8 +14,8 @@ from tests.factories import (make_community, make_instance, make_post, make_post
 
 
 def _seed_vote_scenario(host='peer.example'):
-    """The same shape as `tests/test_inbox_dispatch_votes.py`'s helper: a local community
-    owned by the seeded user 1 on instance 1, an author, a voter, and one post.
+    """A remote community, a voter and a post in it. Returns the voter and the post. The community's owner is made
+    first because make_community sets user_id=1.
     """
     make_site()
     instance = make_instance(host)
@@ -40,18 +29,10 @@ def _seed_vote_scenario(host='peer.example'):
     return voter, post
 
 
-# --------------------------------------------------------------------------
-# process_downvote's own path
-# --------------------------------------------------------------------------
-
-
 class TestADownvoteFromAPeer:
 
     def test_it_records_the_vote_logs_and_announces(self, app, db_session, monkeypatch):
-        """The happy path. `liked.vote()` runs for real, so the assertion is a `PostVote`
-        row with `effect == -1` -- the sign is what distinguishes this from the upvote
-        path, and a delegate that called `vote(user, 'upvote', ...)` would otherwise look
-        identical in the log."""
+        """The effect is -1: the log would look the same if the downvote were cast as an upvote."""
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
         voter, post = _seed_vote_scenario()
         calls = []
@@ -72,9 +53,9 @@ class TestADownvoteFromAPeer:
 
     def test_an_announced_downvote_is_not_announced_again(self, app, db_session,
                                                           monkeypatch):
-        """`if not announced:`. An activity that reached this instance inside an Announce
-        has already been distributed by the community's own server, so re-announcing it
-        sends every follower a second copy."""
+        """The community's own server has already sent it to everybody, so announcing it again would send each follower
+        a second copy.
+        """
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
         voter, post = _seed_vote_scenario()
         calls = []
@@ -90,9 +71,9 @@ class TestADownvoteFromAPeer:
         assert calls == []
 
     def test_a_dict_object_is_unwrapped_to_its_id(self, app, db_session, monkeypatch):
-        """Lemmy and kbin send `object` as an object rather than a string. Proven by the
-        vote succeeding: an un-unwrapped dict never matches a `Post.ap_id` string and would
-        fall into the unfound-object refusal below."""
+        """Some servers send `object` as an object rather than a string. A dict would match no post, so the vote shows
+        that it was unwrapped.
+        """
         voter, post = _seed_vote_scenario()
         monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers',
                             lambda *a, **k: None)
@@ -107,8 +88,7 @@ class TestADownvoteFromAPeer:
 
     def test_a_downvote_of_something_that_is_not_here_is_logged_and_dropped(
             self, app, db_session, monkeypatch):
-        """The refusal, with the ap_id folded into the message so an operator reading the
-        log can tell which object was missing. No vote row is written."""
+        """The log names the missing object, so an operator can tell which it was."""
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
         voter, _post = _seed_vote_scenario()
 
@@ -126,10 +106,7 @@ class TestADownvoteFromAPeer:
 class TestAQuestionAnswerWithADictObject:
 
     def test_a_dict_object_is_unwrapped_to_its_id(self, app, db_session, monkeypatch):
-        """`process_question_answer`'s copy of the same unwrapping. It is a separate copy
-        in a separate function, so it needs its own row -- proven here by the refusal
-        naming the unwrapped STRING: an un-unwrapped dict would be concatenated into the
-        message and raise `TypeError` instead."""
+        """The log names the id: a dict could not be joined to the message."""
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
         voter, _post = _seed_vote_scenario()
 
@@ -140,11 +117,6 @@ class TestAQuestionAnswerWithADictObject:
         process_question_answer(voter, True, request_json, False)
 
         assert ActivityPubLog.query.one().exception_message == f'Unfound object {ap_id}'
-
-
-# --------------------------------------------------------------------------
-# The reply collections and the post redirect
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -167,9 +139,8 @@ AP_HEADERS = {'Accept': 'application/activity+json'}
 
 
 class TestTheReplyCollections:
-    """`/post/<id>/replies` and `/post/<id>/context` both answer GET with a collection. Both
-    routes are GET-only, so Flask answers a HEAD itself by running the GET view and dropping
-    the body (D192).
+    """Both collections are for ActivityPub requests. The routes are GET-only, so Flask answers a HEAD by running the
+    same view and dropping the body.
     """
 
     @pytest.mark.parametrize('suffix', ['replies', 'context'])
@@ -186,11 +157,8 @@ class TestTheReplyCollections:
     @pytest.mark.parametrize('suffix,view', [('replies', 'post_replies_ap'),
                                              ('context', 'post_ap_context')])
     def test_a_head_runs_the_get_view(self, env, suffix, view):
-        """D192, fixed (owner ruling). The views had a `request.method == 'HEAD'` arm
-        that built an empty collection, but the routes are GET-only, so Flask never
-        dispatched a HEAD to it; the arm was deleted. Called directly under HEAD, the
-        view now builds the same collection a GET does -- `totalItems` is present -- and
-        Flask strips the body on the way out.
+        """Called directly under HEAD, the view builds the same collection as a GET. Flask drops the body on the way
+        out.
         """
         import app.activitypub.routes as routes
 
@@ -207,8 +175,6 @@ class TestTheReplyCollections:
     @pytest.mark.parametrize('suffix,view', [('replies', 'post_replies_ap'),
                                              ('context', 'post_ap_context')])
     def test_a_get_through_the_same_call_does_build_it(self, env, suffix, view):
-        """The same call under GET, so the two differ only in the method -- and, since
-        D192, not in what the view builds."""
         import app.activitypub.routes as routes
 
         make_post_reply(env.post, env.author, body='a reply')
@@ -222,37 +188,25 @@ class TestTheReplyCollections:
 
     @pytest.mark.parametrize('suffix', ['replies', 'context'])
     def test_a_browser_request_is_refused(self, env, suffix):
-        """Both collections are ActivityPub-only; a browser gets a 400 rather than a page
-        it cannot use."""
         response = env.client.get(f'/post/{env.post.id}/{suffix}')
 
         assert response.status_code >= 400
 
     def test_a_trailing_slash_redirects_to_the_post(self, env):
-        """`/post/<id>/` is a separate route whose whole body is a redirect to
-        `/post/<id>`, so a peer that appends a slash is not answered with a 404."""
+        """A peer that appends a slash must not get a 404."""
         response = env.client.get(f'/post/{env.post.id}/')
 
         assert response.status_code == 302
         assert response.headers['Location'].endswith(f'/post/{env.post.id}')
 
 
-# --------------------------------------------------------------------------
-# The feed actor's endpoints
-# --------------------------------------------------------------------------
-
-
 class TestAFeedsOwnEndpoints:
-    """A Feed is an ActivityPub actor, so it has an inbox and the two collections. All
-    three refuse a handle containing `@`: a REMOTE feed's ActivityPub data belongs to the
-    instance that hosts it, and answering for it here would be this instance speaking for
-    another.
+    """A feed is an ActivityPub actor, with an inbox and two collections. This instance does not answer for a remote
+    feed's collections: they belong to the instance that hosts it.
     """
 
     def test_the_feed_inbox_is_the_shared_inbox(self, env):
-        """`return shared_inbox()`. The per-actor inbox exists because peers address it,
-        but nothing about the handling differs -- proven by the malformed-body refusal
-        being the same one the shared inbox gives."""
+        """The shared inbox's refusal of a malformed body shows that it is the one answering."""
         response = env.client.post('/f/anyfeed/inbox', data='not json',
                                    content_type='application/activity+json')
 
@@ -260,15 +214,13 @@ class TestAFeedsOwnEndpoints:
 
     @pytest.mark.parametrize('suffix', ['outbox', 'following'])
     def test_a_remote_handle_is_refused(self, env, suffix):
-        # as a peer asks: without the ActivityPub Accept header a browser is redirected (D177)
+        # as a peer asks: a browser is redirected instead
         response = env.client.get(f'/f/somefeed@peer.example/{suffix}', headers=AP_HEADERS)
 
         assert response.status_code == 400
 
     @pytest.mark.parametrize('suffix', ['outbox', 'following'])
     def test_a_feed_this_instance_does_not_have_is_a_404(self, env, suffix):
-        """The line below the refusal, and the reason it is a 404 rather than a crash:
-        `feed.public` is read further down."""
         response = env.client.get(f'/f/nosuchfeed/{suffix}', headers=AP_HEADERS)
 
         assert response.status_code == 404

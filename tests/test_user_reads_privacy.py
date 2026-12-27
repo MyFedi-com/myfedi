@@ -1,8 +1,9 @@
-"""The alpha API's person reads answer no more than the web UI shows.
+"""The alpha API's reads of a person answer no more than the web shows.
 
-Found by the shared read layer's step 4 security sweep (API-completeness plan W0.1) and proved by probes on the code
-of a83d40a87: a person's `moderates` named communities whose moderators are private; a community's own moderator list
-ignored `private_mods`. Each gate lives in app/reads/users.py, so every later client API inherits it."""
+Four things are held back: communities whose moderators are private, private communities, accounts that opted out of the
+people list, and the counts of posts and comments the viewer could not list. The gates live in app/reads/users.py, so
+every client API that reads through it shares them.
+"""
 import pytest
 from flask import g
 
@@ -31,7 +32,7 @@ def world(app, api_baseline):
     public = make_community('openmods')
     db.session.commit()
     mod = make_user(api_baseline.instance_local, 'quietmod', local=True)
-    mod.profile_community_posts = mod.profile_comments = True   # shows everything on its profile (spec 2026-11-26-profile-privacy)
+    mod.profile_community_posts = mod.profile_comments = True   # shows everything on its profile
     make_community_member(mod, hush, is_moderator=True)
     make_community_member(mod, public, is_moderator=True)
     post = make_post(hush, mod, 'https://test.piefed.local/post/hush1', title='in hush')
@@ -40,17 +41,17 @@ def world(app, api_baseline):
 
 
 def viewer(world, who):
+    """The token `who` calls with; None for an anonymous visitor."""
     baseline, _, _, mod, _ = world
     return {'anonymous': None, 'reader': token(baseline.user3), 'self': token(mod),
             'admin': token(baseline.user1)}[who]
 
 
 def moderated(world, who):
+    """The communities `mod` moderates, as `who` is told."""
     mod = world[3]
     return [m['community']['name'] for m in get_user(viewer(world, who), {'person_id': mod.id})['moderates']]
 
-
-# --- private_mods: app/user/utils.py:417-419 (the profile), app/community/routes.py:522-523 (the community page) ---
 
 @pytest.mark.parametrize('who', ['anonymous', 'reader'])
 def test_moderates_leaves_out_a_private_mods_community(world, who):
@@ -63,6 +64,7 @@ def test_moderates_names_a_private_mods_community_to_the_person_and_admins(world
 
 
 def community_mods(world, who, community):
+    """The moderators of `community`, as `who` is told."""
     return [m['moderator']['user_name'] for m in get_community(viewer(world, who), {'id': community.id})['moderators']]
 
 
@@ -76,8 +78,7 @@ def test_a_private_mods_community_lists_no_moderators(world, who):
 
 @pytest.mark.parametrize('who', ['self', 'admin'])
 def test_a_private_mods_community_lists_its_moderators_to_them_and_admins(world, who):
-    """The web's moderator page (app/community/routes.py:1838, community_mod_list) shows them to its moderators and
-    to an admin of communities."""
+    """The web's moderator page shows them to the same people."""
     assert community_mods(world, who, world[1]) == ['quietmod']
 
 
@@ -94,8 +95,6 @@ def test_the_gates_on_their_own(world):
     assert reads_users.moderators_hidden(987654, None) is False
     assert reads_users.moderates_hidden_from(mod, None, []) == set()
 
-
-# --- private communities in `moderates`: membership as app/reads asks it (Restrictions.private_community_ids) ---
 
 @pytest.fixture
 def secret(world):
@@ -129,11 +128,9 @@ def test_moderates_leaves_out_a_private_community_to_a_member_banned_from_it(wor
     assert moderated(world, 'reader') == ['openmods']
 
 
-# --- searchable: the web people directory (app/instance/routes.py:159-165) lists an account that opted out of the
-# profile list to an admin ('administer all users') only ---
-
 @pytest.fixture
 def unlisted(world):
+    """`mod`, opted out of the people list. The web's people directory shows such an account only to an admin."""
     mod = world[3]
     mod.searchable = False
     db.session.commit()
@@ -141,6 +138,7 @@ def unlisted(world):
 
 
 def people(world, who, data):
+    """The names in the person list for `data`, as `who` is given it."""
     return [u['person']['user_name'] for u in get_user_list(viewer(world, who), data)['users']]
 
 
@@ -161,8 +159,6 @@ def test_an_account_that_opted_out_is_still_found_by_id_and_name(world, unlisted
     assert get_user(viewer(world, who), {'username': 'quietmod'})['person_view']['person']['id'] == unlisted.id
 
 
-# --- counts: a person's post and comment counts are what the viewer could list, but to the person and admins ---
-
 @pytest.fixture
 def activity(world, secret):
     """`mod`'s posts and comments: one each that anyone may list (in `hush`, the fixture's post), and one each in a
@@ -182,6 +178,7 @@ def activity(world, secret):
 
 
 def counted(world, who):
+    """`mod`'s post and comment counts, as `who` is told."""
     counts = get_user(viewer(world, who), {'person_id': world[3].id})['person_view']['counts']
     return counts['post_count'], counts['comment_count']
 

@@ -1,9 +1,8 @@
-"""What a feed reader and an oEmbed consumer read names the domain they asked, not the primary domain (project 4; the
-owner's ruling "name can default to domain_name instead").
+"""The site name in RSS feed titles and in the oEmbed `provider_name`, for the domain that was asked. A sister domain is
+named by its own display name, or by its bare domain if it has none. The default domain is named by `Site.name`.
 
-The oEmbed `provider_name` and every RSS feed title say `<thing> on <name>`. On a sister domain that name is its own
-display name where it set one, else the bare domain: `Site.name` is the default domain's. The default domain's output is
-`Site.name`, byte for byte as before. Pages people read keep the display-name branding (tests/test_branding_pages.py)."""
+The names on ordinary pages are in tests/test_branding_pages.py.
+"""
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -24,7 +23,9 @@ pytestmark = pytest.mark.usefixtures('golden_site', 'shop_rows', 'site_named_fir
 
 @pytest.fixture
 def rows(app, shop_rows):
-    """One of everything a feed or an embed is made of, and Site row 1 named differently from the primary domain's host."""
+    """One of everything a feed or an embed is made of, with a site name that differs from the primary domain's host.
+    Returns the post.
+    """
     shop, user, community = shop_rows
     site = db.session.get(Site, 1)
     site.name, site.private_instance = SITE_NAME, False
@@ -33,7 +34,7 @@ def rows(app, shop_rows):
                         Domain(name='yarn.example'),
                         *[Feed(title='Makers', name='makers', machine_name='makers', user_id=user.id, public=True,
                                nsfw=False, nsfl=False, instance_id=shop.instance_id, show_posts_in_children=False,
-                               site_domain_id=domain_id) for domain_id in (None, shop.id)]])   # one on each domain
+                               site_domain_id=domain_id) for domain_id in (None, shop.id)]])  # one on each domain
     db.session.commit()
     post = make_post(community, user, f'{SHOP_BASE}/post/1', title='A post')
     db.session.commit()
@@ -42,6 +43,7 @@ def rows(app, shop_rows):
 
 
 def brand(domain, **values):
+    """Set the domain's branding and clear what is cached."""
     configure(domain, **values)
     db.session.commit()
     clear_domain_cache()
@@ -64,7 +66,9 @@ def feed_title(app, path, host):
 
 
 def expected(template, name, host=SHOP):
-    """The title `template` makes with the site name `name`; the primary domain's community and account have other names."""
+    """The title `template` makes with the site name `name`. The primary domain's community and account have other
+    names.
+    """
     if host == FIRST:
         template = template.replace('Shop art', 'Golden art').replace('Shop goldie', 'Goldie')
     return f'{name} - {template}' if template == 'Local' else template.format(name)

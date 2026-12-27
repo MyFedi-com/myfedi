@@ -26,8 +26,8 @@ import sys
 import tempfile
 
 PYTHON = '3.14'
-# The image's platform: python:3.14-slim is Debian trixie (glibc 2.41). Universal resolution was tried and refused: it
-# chose a release that had published only macOS wheels so far (c2pa-python 0.38.2), which the image cannot install.
+# The image's platform (Debian's glibc). Not universal resolution: that can choose a release that has published only
+# another platform's wheels, which the image cannot install.
 PLATFORM = 'x86_64-manylinux_2_40'
 STAMP = '# locked from {name} sha256:{digest} by tests/lock_requirements.py; do not edit by hand\n'
 LOCKS = [
@@ -62,6 +62,8 @@ def strip_vcs(text):
 
 
 def compile_lock(lock, source, extra, constraint, upgrade):
+    """Write `lock` from `source` and the `extra` requirement names, keeping the versions already locked unless
+    `upgrade`."""
     with tempfile.NamedTemporaryFile('w', suffix='.in', delete=False) as extra_file:
         extra_file.write(''.join(f'{name}\n' for name in extra))
     try:

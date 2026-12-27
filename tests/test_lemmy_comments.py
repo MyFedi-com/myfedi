@@ -1,6 +1,7 @@
-"""Comments in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2, §3): a post's thread decodes as
-Lemmy 0.19.11's GetCommentsResponse with Lemmy's names, all of it to the depth asked when no page is, as Lemmy
-answers; a comment the viewer may not see stays a stub in its place."""
+"""Comments in Lemmy's API for the Jerboa app. A post's thread comes with Lemmy 0.19.11's names. One asked for by depth
+alone, as Jerboa asks, comes whole up to Lemmy's cap, and otherwise it comes in pages. A comment the viewer
+may not see stays in its place as an empty stub.
+"""
 import uuid
 
 import pytest
@@ -16,6 +17,7 @@ from tests.test_api_reply_list import a_child
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in local person and someone else's post."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, author = make_user(None, 'lemmycomments', local=True), make_user(None, 'lemmycommenter', local=True)
@@ -27,6 +29,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _top(world, body='top'):
+    """Add a comment by the post's author at the top level."""
     reply = make_post_reply(world['post'], world['author'], body=body)
     reply.path, reply.depth = [0, reply.id], 0
     db.session.commit()
@@ -34,6 +37,7 @@ def _top(world, body='top'):
 
 
 def _thread(world, **args):
+    """The post's comments as the signed-in person gets them, checked against Lemmy's model."""
     response = world['client'].get('/api/v3/comment/list', headers=world['headers'],
                                    query_string={'post_id': world['post'].id, 'type_': 'All', **args})
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -111,4 +115,4 @@ def test_a_moderator_distinguishes_their_own_comment(world):
     refused = world['client'].post('/api/v3/comment/distinguish', json={'comment_id': reply.id,
                                                                         'distinguished': False},
                                    headers=world['headers'])
-    assert refused.status_code == 400 and reply.distinguished   # not their comment
+    assert refused.status_code == 400 and reply.distinguished

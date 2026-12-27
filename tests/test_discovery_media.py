@@ -1,4 +1,6 @@
-"""Interop D24: one predicate decides what is a video or podcast community."""
+"""One set of predicates decides what counts as a video or podcast community, whether hosted by a peer or by this
+server.
+"""
 import pytest
 from sqlalchemy import text
 
@@ -13,11 +15,13 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture
 def three(db_session):
+    """A community and a post on a PeerTube, a Castopod and a Lemmy server, by lower-case software name."""
     made = {}
     for software, host in (('PeerTube', 'tube.example'), ('castopod', 'pod.example'), ('lemmy', 'lemmy.example')):
         instance = make_instance(host, software=software)

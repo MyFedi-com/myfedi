@@ -1,3 +1,6 @@
+"""A reply that a reader may not see stays in the thread as a placeholder, so that its visible children keep their
+place. Its body is never sent, on the web, over ActivityPub or through the API.
+"""
 import pytest
 
 from unittest.mock import patch
@@ -50,7 +53,6 @@ def test_post_page_html_never_contains_the_body(app, visibility_single_object_wo
 
 
 def test_permalink_to_public_child_of_hidden_parent(app, visibility_single_object_world, visibility_reply_tree_csrf_on):
-    """Review focus 5."""
     w = visibility_single_object_world
     response = client_as(app, w.stranger).get(f'/post/{w.public_post.id}/comment/{w.public_child.id}')
     assert response.status_code == 200
@@ -89,7 +91,7 @@ def test_ap_context_collection_omits_hidden_reply(app, visibility_single_object_
 
 
 def _find(comments, reply_id):
-    """Client-style walk: every entry, stub or not, is read through entry['comment']['id'] and ['path']."""
+    """Find a comment as an API client does: every entry, stub or not, must have an id and a path."""
     for c in comments:
         assert c['comment']['path']
         if c['comment']['id'] == reply_id:
@@ -150,7 +152,7 @@ def test_restricted_reply_carries_its_path(app, db_session):
 
 @pytest.mark.parametrize('path', ['/api/alpha/post/replies', '/api/alpha/comment/list'])
 def test_api_builds_the_neutral_post_and_community_once_per_thread(app, visibility_single_object_world, path):
-    """D7 (residuals WP-D): every stub in one post's thread shares one neutral community and post."""
+    """Every stub in one post's thread shares one neutral community and post, which are built once."""
     w = visibility_single_object_world
     for n in range(3):
         hidden = make_post_reply(w.public_post, w.author, f'secret {n}')
@@ -170,7 +172,7 @@ def test_api_builds_the_neutral_post_and_community_once_per_thread(app, visibili
 
 
 def test_admin_and_moderator_get_the_placeholder_too(app, db_session):
-    """D19: being able to moderate a community is not being able to see a followers-only reply in it."""
+    """Being able to moderate a community is not being able to see a followers-only reply in it."""
     w = make_visibility_world()
     admin = make_user(w.stranger.instance, 'ada', local=True)
     moderator = make_user(w.stranger.instance, 'mo', local=True)
@@ -193,7 +195,9 @@ def test_every_sort_order_marks_the_hidden_reply(app, db_session, sort_by):
 
 @pytest.fixture
 def pathed(visibility_single_object_world):
-    """The factory leaves path and root_id empty; the depth-first query walks them, as a real reply has them."""
+    """The replies with the path and root_id that real replies have, which the depth-first query walks; the factory
+    leaves them empty.
+    """
     w = visibility_single_object_world
     w.reply.path = [0, w.reply.id]
     w.reply.root_id = w.reply.id
@@ -205,7 +209,7 @@ def pathed(visibility_single_object_world):
 
 @pytest.mark.parametrize('extra', [{}, {'max_depth': 5}, {'max_depth': 1}], ids=['all', 'deep-enough', 'shallow'])
 def test_api_comment_list_depth_first_returns_the_stub(app, pathed, extra):
-    """The depth_first branch builds the page from paths, a different route to the tree than the plain query."""
+    """The depth_first branch builds the page from paths, not with the plain query."""
     w = pathed
     response = app.test_client().get('/api/alpha/comment/list', headers={'Authorization': bearer(w.stranger)},
                                      query_string={'post_id': w.public_post.id, 'depth_first': 'true', **extra})

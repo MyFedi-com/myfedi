@@ -1,36 +1,9 @@
-"""Filling a new community with what the remote instance already has.
+"""Filling a new community with what the remote instance already has: the body of `retrieve_mods_and_backfill` in
+app/community/backfill.py, once its outer guards have passed (those are in tests/test_community_backfill.py). It makes
+the moderators, reads the outbox, and turns each entry into a post and, where the remote offers them, its replies.
 
-Sub-project 96 -- the body of `retrieve_mods_and_backfill` in
-`app/community/util.py`. Its outer guards were slice B of sub-project 87
-(`tests/test_community_backfill.py`); this is what happens once they pass:
-moderators are made, an outbox is read, and every entry in it becomes a post
-and, where the remote offers them, its replies.
-
-Everything this task reads is JSON another instance sent, and it runs in a
-Celery worker, so anything it raises is a traceback in a log and a community
-that stays empty.
-
-Six defects, measured first:
-
-* `if not activity: return` -- one entry the task could make nothing of threw
-  away every entry after it. The peertube branch beside it was given a
-  `continue` in D1260 and this one was left (D1286);
-* `replies['type']`, `reply_data['id']`, `reply_data['attributedTo']`,
-  `reply_data['language']['identifier']` and `item['id']` in the featured
-  collection were each read with no membership test, and each one killed the
-  task (D1285);
-* `community.post_count > 0` then `.first().posted_at` -- `post_count` is a
-  counter, not a count, so it can be positive with no rows to read a date off
-  (D1285);
-* and a reply written in a language this instance had never seen kept no
-  language at all: `find_language_or_create` adds the row without flushing,
-  so `language.id` was None by the time it was read (D1287).
-
-One equivalent mutant: removing the `filter_by(ap_id=...)` skip above each
-reply survives, because `PostReply.ap_id` is unique, so the second copy is
-refused by the database, the IntegrityError is caught by the `except` around
-`new_reply`, and the loop carries on. The guard's value is avoiding that
-round trip and the rollback it costs, which no assertion can see.
+Everything it reads is JSON another instance sent, and it runs in a Celery worker. One bad entry must be skipped,
+because an exception would leave the community empty with nothing but a traceback in a log.
 """
 from unittest.mock import patch
 
@@ -55,6 +28,7 @@ EMPTY_MODS = {'type': 'OrderedCollection', 'orderedItems': []}
 
 @pytest.fixture
 def env(app, api_baseline):
+    """An empty remote community, and `author`, a user on the same server."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -66,7 +40,7 @@ def env(app, api_baseline):
     community.ap_profile_id = 'https://remote.test/c/faraway'
     author = make_user(api_baseline.instance_remote, 'someone')
     author.ap_id = 'someone@remote.test'
-    author.ap_domain = 'remote.test'  # an inbound author's host, which the Create gate reads (PERM-3)
+    author.ap_domain = 'remote.test'  # the Create gate checks an inbound author's host
     author.ap_profile_id = AUTHOR
     author.ap_public_url = AUTHOR
     db.session.commit()
@@ -129,6 +103,7 @@ def bodies(community):
 
 
 class TestTheOutbox:
+    """Which outbox entries become posts, how they are dated and ranked, and how far a paged outbox is followed."""
     def test_one_post_is_created(self, env):
         backfill(env.community, {MODS: EMPTY_MODS,
                                  OUTBOX: outbox(an_announce())})
@@ -147,8 +122,9 @@ class TestTheOutbox:
         assert post.posted_at.year == 2026
 
     def test_the_rank_follows_the_date_the_remote_gave_it(self, env):
-        """The hot sort orders by `ranking`. new_post ranks a post by when it arrived; the backfill then dates it
-        by `published`, and must rank it by that date too, or a backfilled channel sorts by ingestion order."""
+        """The hot sort orders by `ranking`. new_post ranks a post by when it arrived, so the backfill must rank it
+        again by `published`.
+        """
         from datetime import datetime
         backfill(env.community, {MODS: EMPTY_MODS,
                                  OUTBOX: outbox(an_announce(a_post(published='2020-06-01T12:00:00Z')))})
@@ -158,8 +134,7 @@ class TestTheOutbox:
         assert post.ranking_scaled == int(post.ranking + env.community.scale_by())
 
     def test_a_newer_post_outranks_an_older_one_whatever_order_they_arrive_in(self, env):
-        """Owner report: the media tab listed posts per channel. Ingested newest-first, an older post arrives
-        later, so ranking by arrival put it above the newer one."""
+        """An outbox is read newest first, so ranking by arrival would put the older post on top."""
         newer = a_post('https://remote.test/p/new', name='newer', published='2026-03-01T00:00:00Z')
         older = a_post('https://remote.test/p/old', name='older', published='2026-01-01T00:00:00Z')
         backfill(env.community, {MODS: EMPTY_MODS, OUTBOX: outbox(an_announce(newer), an_announce(older))})
@@ -181,9 +156,6 @@ class TestTheOutbox:
         assert titles(env.community) == {'post 1', 'post 2', 'post 3'}
 
     def test_an_entry_the_task_can_make_nothing_of_is_skipped(self, env):
-        """D1286. This was `return`, so one malformed entry threw away every
-        entry after it -- and an outbox is in whatever order the remote sent
-        it, so which posts survived was luck."""
         good = an_announce(a_post('https://remote.test/p/2', name='a good one'))
         backfill(env.community,
                  {MODS: EMPTY_MODS,
@@ -206,8 +178,9 @@ class TestTheOutbox:
         assert titles(env.community) == set()
 
     def test_a_post_attributed_to_somebody_here(self, env):
-        """A local account's post is already on this instance; taking it back
-        off the remote's outbox would duplicate it."""
+        """A local account's post is already on this instance, and taking it back from the remote's outbox would
+        duplicate it.
+        """
         local = env.baseline.user2
         local.ap_profile_id = f"https://{current_app.config['SERVER_NAME']}/u/{local.user_name}"
         db.session.commit()
@@ -239,7 +212,7 @@ class TestTheOutbox:
 
     @staticmethod
     def _pages(count, per_page, start=1):
-        """A chain of `count` outbox pages linked by `next`, `per_page` posts each."""
+        """`count` outbox pages linked by `next`, with `per_page` posts each, as answers for `backfill`."""
         answers, index = {}, start
         for number in range(1, count + 1):
             url = f'{OUTBOX}?page={number}'
@@ -255,8 +228,6 @@ class TestTheOutbox:
         return answers
 
     def test_a_paginated_outbox_is_followed_past_its_first_page(self, env, established):
-        """D173 follow-up. A PieFed outbox is now paged; backfill walks `next`
-        so it still reads as deep as it did from the unpaged outbox."""
         answers = {MODS: EMPTY_MODS,
                    OUTBOX: {'type': 'OrderedCollection', 'first': f'{OUTBOX}?page=1'}}
         answers.update(self._pages(3, 4))
@@ -277,7 +248,7 @@ class TestTheOutbox:
                 patch('app.community.backfill.sleep', lambda seconds: None):
             retrieve_mods_and_backfill(env.community.id, 'remote.test', 'faraway')
         assert len(titles(env.community)) == 50
-        assert f'{OUTBOX}?page=4' not in fetched     # 60 items by page 3
+        assert f'{OUTBOX}?page=4' not in fetched  # there are 60 items by page 3
 
     def test_a_paginated_outbox_walk_is_bounded(self, env, established):
         """A peer whose `next` never ends is read for at most ten pages."""
@@ -297,8 +268,7 @@ class TestTheOutbox:
         assert titles(env.community) == {'a post'}
 
     def test_a_page_that_holds_no_items_list_ends_the_walk(self, env):
-        """A later page whose `orderedItems` is not a list stops the walk: the items already read are kept
-        and the page after it is never asked for."""
+        """What was already read is kept, and the page after the bad one is never asked for."""
         page1, page2, page3 = (f'{OUTBOX}?page={n}' for n in (1, 2, 3))
         answers = {MODS: EMPTY_MODS,
                    OUTBOX: {'type': 'OrderedCollection', 'first': page1},
@@ -335,7 +305,6 @@ class TestTheOutbox:
         assert len(titles(env.community)) == 2
 
     def test_a_post_the_instance_refuses_does_not_stop_the_rest(self, env):
-        """`create_post` raising is caught per entry."""
         good = an_announce(a_post('https://remote.test/p/2', name='a good one'))
         with patch('app.community.backfill.create_post',
                    side_effect=[Exception('refused'), None]):
@@ -345,6 +314,7 @@ class TestTheOutbox:
 
 
 class TestWhatTheRemoteSaysAboutReplies:
+    """The replies collection a post names: which of its entries become PostReply rows, and with what in them."""
     def announce_with_replies(self):
         return an_announce(a_post(replies=REPLIES))
 
@@ -355,7 +325,7 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == {'a reply'}
 
     def test_a_reply_with_no_content_is_kept_with_an_empty_body(self, env):
-        """A reply carrying no `content` (an attachment-only note) is still stored, with an empty body."""
+        """An attachment-only note has no `content`."""
         bare = a_reply()
         del bare['content']
         backfill(env.community,
@@ -364,8 +334,6 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == {''}
 
     def test_a_collection_with_no_type(self, env):
-        """D1285. `replies['type']` was a KeyError, one line before a
-        membership test on the very next key."""
         backfill(env.community,
                  {MODS: EMPTY_MODS, OUTBOX: outbox(self.announce_with_replies()),
                   REPLIES: {'orderedItems': [a_reply()]}})
@@ -410,9 +378,7 @@ class TestWhatTheRemoteSaysAboutReplies:
 
     def test_one_whose_text_has_changed_since_is_still_not_taken_twice(
             self, env):
-        """The skip is on the reply's id, not on its text: a remote that
-        edits a reply and re-serves the collection must not produce a second
-        row carrying the same `ap_id`."""
+        """The skip goes by the reply's id and not its text, so an edited reply served again makes no second row."""
         first = {MODS: EMPTY_MODS,
                  OUTBOX: outbox(self.announce_with_replies()),
                  REPLIES: replies(a_reply())}
@@ -479,9 +445,9 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == {'a reply'}
 
     def test_a_reply_in_a_named_language(self, env):
-        """D1287. A language this instance has never seen is added to the
-        session and not flushed, so `language.id` was None and the reply was
-        stored with no language at all."""
+        """A language this instance has never seen is only added to the session, so without a flush its id would still
+        be None when the reply is made.
+        """
         tagged = a_reply(language={'identifier': 'fr', 'name': 'French'})
         backfill(env.community,
                  {MODS: EMPTY_MODS, OUTBOX: outbox(self.announce_with_replies()),
@@ -491,7 +457,6 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert reply.language.code == 'fr'
 
     def test_a_language_the_remote_only_half_described(self, env):
-        """D1285. `reply_data['language']['identifier']` was a KeyError."""
         tagged = a_reply(language={'name': 'French'})
         backfill(env.community,
                  {MODS: EMPTY_MODS, OUTBOX: outbox(self.announce_with_replies()),
@@ -526,7 +491,7 @@ class TestWhatTheRemoteSaysAboutReplies:
         assert bodies(env.community) == set()
 
     def test_a_post_with_no_published_date_gets_no_replies(self, env):
-        """The whole reply block sits under `if 'published' in activity`."""
+        """Replies are only read for a post that has a `published` date."""
         undated = a_post(replies=REPLIES)
         del undated['published']
         backfill(env.community,
@@ -545,6 +510,7 @@ class TestWhatTheRemoteSaysAboutReplies:
 
 
 class TestTheFeaturedCollection:
+    """The remote's featured posts are pinned here."""
     def test_a_featured_post_is_pinned(self, env):
         env.community.ap_featured_url = FEATURED
         db.session.commit()
@@ -556,7 +522,6 @@ class TestTheFeaturedCollection:
         assert post.sticky is True
 
     def test_an_item_with_no_id(self, env):
-        """D1285. `item['id']` was a KeyError."""
         env.community.ap_featured_url = FEATURED
         db.session.commit()
         backfill(env.community,
@@ -592,6 +557,9 @@ class TestTheFeaturedCollection:
 
 
 class TestTheModerators:
+    """Moderators come from the community's moderators collection or, without one, from `attributedTo` in its actor
+    document.
+    """
     def test_one_named_in_the_collection_becomes_a_moderator(self, env):
         backfill(env.community,
                  {MODS: {'type': 'OrderedCollection',
@@ -668,8 +636,9 @@ def a_stranger(env):
 
 
 class TestModeratorsFromAnotherServer:
-    """PERM-5: only the community's own server says who moderates it, and that holds for each entry of its
-    moderators collection, not only for where the collection is served from."""
+    """Only the community's own server says who moderates it, and that holds for each entry of its moderators
+    collection, not only for where the collection is served from.
+    """
 
     def test_a_collection_entry_on_another_server_is_not_made_a_moderator(self, env):
         stranger = a_stranger(env)
@@ -745,6 +714,7 @@ class TestModeratorsFromAnotherServer:
 
 
 class TestCommunitiesThisInstanceWillNotFill:
+    """The site's NSFW and NSFL switches."""
     def test_an_nsfw_one_when_the_site_does_not_allow_them(self, env):
         env.community.nsfw = True
         db.session.get(Site, 1).enable_nsfw = False
@@ -771,6 +741,7 @@ class TestCommunitiesThisInstanceWillNotFill:
 
 
 class TestTheShapesOtherSoftwareSends:
+    """Outbox entries as PeerTube, Guppe and WordPress write them."""
     def test_a_peertube_channel_is_restricted_to_its_moderators(self, env):
         env.community.ap_profile_id = 'https://remote.test/video-channels/faraway'
         db.session.commit()
@@ -810,6 +781,7 @@ class TestTheShapesOtherSoftwareSends:
 
 
 class TestWhatIsCountedAtTheEnd:
+    """The counters the task sets once everything is in."""
     def test_the_reply_count_on_each_post_is_recomputed(self, env):
         announce = an_announce(a_post(replies=REPLIES))
         backfill(env.community,
@@ -820,9 +792,7 @@ class TestWhatIsCountedAtTheEnd:
         assert post.reply_count == 2
 
     def test_a_community_whose_counter_is_ahead_of_its_rows(self, env):
-        """D1285. `post_count` is a counter kept by hand, so it can be
-        positive with no rows behind it, and `.first().posted_at` on that was
-        an AttributeError."""
+        """`post_count` is a counter kept by hand, so it can be positive when there is no post to read a date from."""
         env.community.post_count = 5
         db.session.commit()
         backfill(env.community, {MODS: EMPTY_MODS, OUTBOX: outbox()})
@@ -840,8 +810,9 @@ def test_a_future_published_date_cannot_rank_a_backfilled_post_above_now(env):
 
 
 def test_a_backfilled_post_notifies_nobody(env, monkeypatch):
-    """A backfilled post is old: alerting the author's followers or the community's subscribers about it as new
-    is wrong, and on the primary domain each one queued a notify task (38% of a ~17,000-task backlog)."""
+    """The post is old, so telling the author's followers or the community's subscribers that it is new would be wrong,
+    and would queue a task for each post.
+    """
     notified = []
     monkeypatch.setattr('app.shared.post_notices.notify_about_post', notified.append)
     monkeypatch.setattr('app.shared.new_content.notify_about_post', notified.append)

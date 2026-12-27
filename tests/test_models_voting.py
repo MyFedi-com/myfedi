@@ -1,32 +1,8 @@
-"""Voting on a post and on a comment, in every transition.
+"""`Post.vote` and `PostReply.vote` in every transition, with the score and the author's reputation each leaves, and the
+permission checks on the web's voting routes.
 
-Sub-project 110 -- `Post.vote` and `PostReply.vote` in `app/models.py`. One
-method each, and between them they hold the score arithmetic, the reputation
-arithmetic, the emoji reactions, the "spicy" early-vote amplification, and the
-three transitions a second vote can make: the same way again (which removes
-it), the other way (which reverses it), or a reversal the API asks for by
-sending 0.
-
-Nothing here is reached by reading the method: `score -= existing_vote.effect`
-and `score += existing_vote.effect * 2` are correct only for the combination of
-signs they sit under, and the only way to say so is to vote twice and look.
-
-Five defects, all in the reputation arithmetic and the permission gates rather
-than in the vote counts, which were right everywhere:
-
-* D1302, both models: a reversal subtracted the old vote's reputation and never
-  applied the new one, so the score moved by 2 and the reputation by 1. An
-  author's reputation depended on the order a voter clicked in.
-* D1303, `Post.vote`: the whole reputation update was skipped in a low-quality
-  community, where only UPVOTES are meant to earn nothing, so a downvote taken
-  back there kept costing the author forever.
-* D1304: `PostReply.vote` had no downvote refusal for an author who has blocked
-  the voter, which `Post.vote` has always had.
-* D1305: `PostReply.vote` had no low-quality exemption either, so the flag whose
-  label reads "upvotes in here don't add to reputation" held for posts only.
-* D1306, `app/shared/reply.py`: the WEB path of `vote_for_reply` called neither
-  `can_upvote` nor `can_downvote` -- its API path called both, and
-  `vote_for_post` gates both paths.
+A second vote the same way removes the first, one the other way reverses it, and 'reversal' withdraws whatever stands.
+The arithmetic depends on the signs of both votes, so the tests vote twice and look.
 """
 import pytest
 from flask import current_app, g
@@ -40,6 +16,7 @@ from tests.factories import (make_community, make_community_member, make_post,
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A post and a reply with no votes, their author and a voter, all in one community."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -60,8 +37,7 @@ def env(app, api_baseline, monkeypatch):
     reply.down_votes = 0
     reply.score = 0
     db.session.commit()
-    # The amplification is what the instance configures; 1 keeps the
-    # arithmetic in these tests readable, and its own tests set it back.
+    # Early votes count once here, whatever the instance configures; the tests of the amplification set it back.
     for key in ('SPICY_UNDER_10', 'SPICY_UNDER_30', 'SPICY_UNDER_60'):
         monkeypatch.setitem(current_app.config, key, 1)
     return SimpleNamespace(community=community, author=author, voter=voter,
@@ -69,17 +45,20 @@ def env(app, api_baseline, monkeypatch):
 
 
 def counts(thing):
+    """(upvotes, downvotes, score) as stored."""
     db.session.expire_all()
     fresh = db.session.get(type(thing), thing.id)
     return (fresh.up_votes, fresh.down_votes, fresh.score)
 
 
 def reputation_of(user_id):
+    """The user's reputation as stored."""
     db.session.expire_all()
     return db.session.get(User, user_id).reputation
 
 
 class TestVotingOnAPostForTheFirstTime:
+    """One vote on a post that has none."""
     def test_an_upvote(self, env):
         env.post.vote(env.voter, 'upvote', None)
         assert counts(env.post) == (1, 0, 1)
@@ -108,7 +87,6 @@ class TestVotingOnAPostForTheFirstTime:
         assert reputation_of(env.author.id) == 9
 
     def test_an_upvote_in_a_low_quality_community_earns_nothing(self, env):
-        """The score still moves; the reputation does not."""
         env.community.low_quality = True
         env.author.reputation = 10
         db.session.commit()
@@ -128,6 +106,7 @@ class TestVotingOnAPostForTheFirstTime:
 
 
 class TestVotingOnAPostAgain:
+    """A second vote by the same person."""
     def test_the_same_way_twice_removes_the_vote(self, env):
         env.post.vote(env.voter, 'upvote', None)
         undo = env.post.vote(env.voter, 'upvote', None)
@@ -166,6 +145,7 @@ class TestVotingOnAPostAgain:
 
 
 class TestTheReversalTheApiAsksFor:
+    """The direction 'reversal', which the API sends to withdraw a vote."""
     def test_a_reversal_of_an_upvote(self, env):
         env.post.vote(env.voter, 'upvote', None)
         undo = env.post.vote(env.voter, 'reversal', None)
@@ -183,12 +163,13 @@ class TestTheReversalTheApiAsksFor:
         assert counts(env.post) == (0, 0, 0)
 
     def test_a_direction_that_is_none_of_the_three(self, env):
-        """Was an `assert`, which `python -O` deletes."""
+        """A real exception, not an `assert`, which `python -O` removes."""
         with pytest.raises(ValueError, match='unresolvable vote direction'):
             env.post.vote(env.voter, 'sideways', None)
 
 
 class TestWhoMayDownvote:
+    """A block by the author refuses downvotes only."""
     def test_an_author_who_has_blocked_the_voter(self, env):
         db.session.add(UserBlock(blocker_id=env.author.id,
                                  blocked_id=env.voter.id))
@@ -213,10 +194,12 @@ class TestWhoMayDownvote:
 
 
 class TestTheSpicyAmplification:
-    """Early votes count for more in 'hot', so that it moves at all on a new post. Since v1.8.10 the amplification
-    lives in Post.spicy_score(), which the ranking reads; the stored score counts each vote once."""
+    """Early votes count for more in 'hot', so that it moves at all on a new post. The amplification lives in
+    `Post.spicy_score()`, which the ranking reads; the stored score counts each vote once.
+    """
 
     def spiced(self, env, up_votes, down_votes, score, monkeypatch, **spices):
+        """The spicy score of the post with these stored votes; `spices` sets the multipliers, 1 where not given."""
         for key in ('SPICY_UNDER_10', 'SPICY_UNDER_30', 'SPICY_UNDER_60'):
             monkeypatch.setitem(current_app.config, key, spices.get(key, 1))
         env.post.up_votes, env.post.down_votes, env.post.score = up_votes, down_votes, score
@@ -247,6 +230,7 @@ class TestTheSpicyAmplification:
 
 
 class TestAnEmojiReaction:
+    """A vote on a post that carries an emoji."""
     def test_voting_with_one(self, env):
         env.post.vote(env.voter, 'upvote', ':tada:')
         vote = PostVote.query.filter_by(user_id=env.voter.id,
@@ -281,6 +265,7 @@ class TestAnEmojiReaction:
 
 
 class TestVotingOnAComment:
+    """The same transitions on a comment, whose method is a copy of its own."""
     def test_an_upvote(self, env):
         env.reply.vote(env.voter, 'upvote', None)
         assert counts(env.reply) == (1, 0, 1)
@@ -352,6 +337,7 @@ class TestVotingOnAComment:
 
 
 class TestTwoPeopleVoting:
+    """Votes by different people on one post."""
     def test_their_votes_add_up(self, env):
         env.post.vote(env.voter, 'upvote', None)
         env.post.vote(env.baseline.user4, 'upvote', None)
@@ -370,7 +356,7 @@ class TestTwoPeopleVoting:
 
 
 class TestWhatAReversalDoesToReputation:
-    """D1302. The score moved by two and the reputation by one."""
+    """Turning a vote round takes the old one back and applies the new one, so reputation moves by two."""
 
     def test_an_upvote_turned_into_a_downvote(self, env):
         env.author.reputation = 10
@@ -387,8 +373,7 @@ class TestWhatAReversalDoesToReputation:
         assert reputation_of(env.author.id) == 11
 
     def test_the_order_of_the_clicks_does_not_matter(self, env):
-        """The property the defect broke: reputation follows the votes that
-        stand, not the path taken to them."""
+        """Reputation follows the votes that stand, not the path taken to them."""
         env.author.reputation = 0
         db.session.commit()
         env.post.vote(env.voter, 'upvote', None)
@@ -421,10 +406,11 @@ class TestWhatAReversalDoesToReputation:
 
 
 class TestReputationInALowQualityCommunity:
-    """The flag's own label: "upvotes in here don't add to reputation"."""
+    """The setting's own label: "upvotes in here don't add to reputation". Downvotes still count."""
 
     @pytest.fixture(autouse=True)
     def low_quality(self, env):
+        """The community is a low-quality one, and the author starts from a reputation of 10."""
         env.community.low_quality = True
         env.author.reputation = 10
         db.session.commit()
@@ -434,9 +420,6 @@ class TestReputationInALowQualityCommunity:
         assert reputation_of(env.author.id) == 9
 
     def test_and_taking_it_back_gives_it_back(self, env):
-        """D1303. The whole update was skipped here, so the cost stood for
-        good -- an author could be pushed down by downvotes that no longer
-        existed."""
         env.post.vote(env.voter, 'downvote', None)
         env.post.vote(env.voter, 'downvote', None)
         assert reputation_of(env.author.id) == 10
@@ -457,7 +440,6 @@ class TestReputationInALowQualityCommunity:
         assert reputation_of(env.author.id) == 9
 
     def test_a_comment_upvote_earns_nothing_either(self, env):
-        """D1305. `PostReply.vote` never read the flag."""
         env.reply.vote(env.voter, 'upvote', None)
         assert reputation_of(env.author.id) == 10
 
@@ -478,7 +460,7 @@ class TestReputationInALowQualityCommunity:
 
 
 class TestTheRuleOnItsOwn:
-    """`reputation_delta` is the one statement of the policy."""
+    """`reputation_delta`, the one statement of the policy."""
 
     def test_an_upvote_earns_one(self):
         from app.models import reputation_delta
@@ -515,7 +497,7 @@ class TestTheRuleOnItsOwn:
 
 
 class TestWhoMayDownvoteAComment:
-    """D1304. The refusal `Post.vote` has always had."""
+    """A comment's author who blocked the voter is protected as a post's author is."""
 
     def test_an_author_who_has_blocked_the_voter(self, env):
         db.session.add(UserBlock(blocker_id=env.author.id,
@@ -541,8 +523,7 @@ class TestWhoMayDownvoteAComment:
         assert counts(env.reply) == (1, 0, 1)
 
     def test_and_may_still_take_that_upvote_back(self, env):
-        """A reversal is spelled 'reversal' at the refusal, so withdrawing a
-        vote is never blocked -- which is what `Post.vote` does too."""
+        """Withdrawing a vote is never blocked."""
         env.reply.vote(env.voter, 'upvote', None)
         db.session.add(UserBlock(blocker_id=env.author.id,
                                  blocked_id=env.voter.id))
@@ -559,22 +540,17 @@ class TestWhoMayDownvoteAComment:
 
 
 class TestTheWebVotingGates:
-    """D1306. `vote_for_reply` gated its API path and not its web path.
-
-    `vote_for_post` gates both, so every one of these cases was refused for a
-    post and accepted for a comment. The pair is asserted together here, since
-    what makes this a defect is that the two disagree.
-    """
+    """The web routes for a comment and for a post must refuse the same votes. Each has its own copy of the checks."""
 
     @pytest.fixture
     def web(self, env, app):
+        """A signed-in client for the voter, and its CSRF token."""
         from types import SimpleNamespace
 
         from flask import session as flask_session
         from flask_wtf.csrf import generate_csrf
 
-        # `validation_required` and `approval_required` sit outside the vote
-        # routes, and an unverified account never reaches the gate under test.
+        # An unverified account would be stopped before the check under test.
         env.voter.verified = True
         env.voter.private_key = 'x'
         db.session.commit()
@@ -589,15 +565,19 @@ class TestTheWebVotingGates:
         return SimpleNamespace(client=client, token=token)
 
     def vote(self, web, path):
+        """POST to `path` with the token."""
         return web.client.post(path, data={'csrf_token': web.token})
 
     def on_comment(self, web, env, direction):
+        """Vote on the comment."""
         return self.vote(web, f'/comment/{env.reply.id}/{direction}/public')
 
     def on_post(self, web, env, direction):
+        """Vote on the post."""
         return self.vote(web, f'/post/{env.post.id}/{direction}/public')
 
     def ban_from_community(self, env):
+        """Ban the voter from the community, clearing the cached list of their bans."""
         from app import cache
         from app.models import CommunityBan
         from app.utils import communities_banned_from
@@ -652,8 +632,7 @@ class TestTheWebVotingGates:
         assert counts(env.reply) == (0, 0, 0)
 
     def test_a_voter_whose_reputation_is_spent_may_not_downvote(self, env, web):
-        """`can_downvote` refuses below -10, and the web comment path never
-        asked."""
+        """`can_downvote` refuses below a reputation of -10."""
         env.voter.reputation = -11
         db.session.commit()
         assert self.on_comment(web, env, 'downvote').status_code == 200
@@ -678,21 +657,17 @@ class TestTheWebVotingGates:
         assert counts(env.reply) == (0, 1, -1)
 
     def test_a_banned_user_is_still_refused_with_403(self, env, web):
-        """The gate sits below the ban refusal, so a banned user gets 403 and
-        not the buttons back unchanged -- `can_upvote` is false for them too,
-        and the order is what decides which answer they get."""
+        """The check for a ban comes before the check on the vote, so the answer is 403 and not the buttons unchanged.
+        """
         env.voter.banned = True
         db.session.commit()
         assert self.on_comment(web, env, 'upvote').status_code == 403
         assert counts(env.reply) == (0, 0, 0)
 
     def test_a_banned_user_voting_on_a_post_gets_the_buttons_back(self, env, web):
-        """Where the two paths still differ, and harmlessly: `vote_for_post`
-        has its gate ABOVE the ban refusal, so a banned user is answered with
-        the buttons unchanged instead of 403. Either way no vote is cast --
-        `can_upvote` is false for a banned user -- and 403 is only reached on
-        the post path by a 'reversal', which
-        tests/test_shared_post_interactions.py pins."""
+        """On a post the check on the vote comes first, so the answer is the buttons unchanged and no vote is cast. A
+        'reversal' does reach the 403: tests/test_shared_post_interactions.py has that.
+        """
         env.voter.banned = True
         db.session.commit()
         assert self.on_post(web, env, 'upvote').status_code == 200

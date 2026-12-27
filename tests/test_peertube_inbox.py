@@ -1,8 +1,7 @@
 """The PeerTube contract (tests/fixtures/ap_contracts/peertube.json, interop/peertube_rules.py) and its inbox routing
-(tests/peertube_inbox.py) against PeerTube's own verdicts (spec 2026-12-11-federation-interop-contracts-design.md
-§3.3, §3.7): what PeerTube 9.0.0 sent in the interop harness (tests/fixtures/ap_documents/peertube-9.0.0.recorded
-.json) is what another PeerTube takes, so each must pass, read as the server it was sent to would be by PeerTube.
-Then each rule read by hand refuses what PeerTube refuses."""
+(tests/peertube_inbox.py), tested in two ways. What PeerTube 9.0.0 sent in the interop harness is what another PeerTube
+takes, so every recorded document must pass. Then each rule must refuse what PeerTube refuses.
+"""
 import json
 from pathlib import Path
 
@@ -19,12 +18,12 @@ CAROL = f'{T}/accounts/carol'
 
 
 def test_the_contract_file_is_what_the_rules_write():
-    """tests/fixtures/ap_contracts/peertube.json is `python3 -m interop.peertube_rules`'s output."""
+    """Regenerate the file with `python3 -m interop.peertube_rules`."""
     assert contract('peertube') == json.loads(json.dumps(peertube_rules.contract()))
 
 
 def harness_kind(url: str) -> str | None:
-    """What the harness's PieFed and PeerTube serve, as a PeerTube at the PieFed's place would hold them."""
+    """What the harness's PieFed and PeerTube serve, as a PeerTube in the PieFed's place would see it."""
     if url.startswith(f'{P}/c/'):
         return 'Video' if '/p/' in url else 'Group'
     if url.startswith(f'{P}/u/'):
@@ -48,8 +47,7 @@ STEPS = [(name, index) for name, deliveries in RECORDING['steps'].items() for in
 @pytest.mark.parametrize('name, index', STEPS)
 def test_peertube_takes_what_peertube_sends(name, index):
     document = RECORDING['steps'][name][index]['document']
-    # PeerTube answers a follow at the follower's own inbox (lib/activitypub/send/send-accept.ts), the Follow it
-    # answers being the one the follower sent
+    # PeerTube answers a follow at the follower's own inbox, and the Follow it answers is the one the follower sent.
     answered = document['object'] if document['type'] == 'Accept' else {}
     server = PeerTube('piefed.test', harness_kind, harness_author, personal=document['type'] == 'Accept',
                       follow=answered.get('id'), follower=answered.get('actor'))
@@ -63,13 +61,11 @@ def test_peertube_creates_the_actors_it_sent():
         assert peertube_reads(actor, 'Actor', server, actor['id']) == [], actor['id']
 
 
-# --- the rules, one by one -------------------------------------------------------------------------------------------
-
 ALICE = 'https://piefed.example/u/alice'
 VIDEO = 'https://peertube.example/videos/watch/1'
 COMMENT = 'https://piefed.example/comment/1'
 BOB = 'https://peertube.example/accounts/bob'
-FOLLOW = 'https://peertube.example/accounts/bob/follows/1'   # the Follow bob's PeerTube sent alice
+FOLLOW = 'https://peertube.example/accounts/bob/follows/1'   # the Follow that bob's PeerTube sent alice
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
@@ -81,7 +77,7 @@ def kinds(url: str) -> str | None:
 
 
 def holding(url: str) -> str | None:
-    """kinds, and the comment of ours PeerTube took."""
+    """`kinds`, plus our comment as one that PeerTube already holds."""
     return 'Comment' if url == COMMENT else kinds(url)
 
 
@@ -121,7 +117,7 @@ def test_a_create(document, problem):
 
 
 def test_a_comment_is_fetched_and_walked_to_a_video():
-    """VC:61-101, 244-304: PeerTube fetches the comment and walks its parents to a video it can fetch."""
+    """PeerTube fetches the comment and walks its parents to a video it can fetch."""
     reply = dict(NOTE, id='https://piefed.example/comment/2', inReplyTo=COMMENT)
     assert thread(reply['id'], server({reply['id']: reply, COMMENT: NOTE}), '$') == []
     on_a_post = dict(NOTE, inReplyTo='https://piefed.example/post/9')
@@ -136,6 +132,7 @@ def test_a_comment_is_fetched_and_walked_to_a_video():
 
 
 def activity(kind: str, target, **extra) -> dict:
+    """An activity by alice, on `target`."""
     return dict({'id': f'https://piefed.example/activities/{kind.lower()}/1', 'type': kind, 'actor': ALICE,
                  'object': target}, **extra)
 
@@ -175,8 +172,8 @@ def activity(kind: str, target, **extra) -> dict:
      'does not answer the Follow'),
     (activity('Reject', None), server(personal=True, follow=FOLLOW), 'matches no variant of FollowAnswered'),
     (activity('Flag', VIDEO, content='spam'), server(), None),
-    (activity('Flag', VIDEO, summary='spam'), server(), None),   # the reason: the first of content and summary
-    (activity('Flag', VIDEO, content='x'), server(), None),   # too short: the default reason
+    (activity('Flag', VIDEO, summary='spam'), server(), None),   # the reason is the first of content and summary
+    (activity('Flag', VIDEO, content='x'), server(), None),   # too short, so PeerTube uses its default reason
     (activity('Flag', [ALICE, VIDEO], content='spam'), server(), None),
     (activity('Flag', [VIDEO], content='spam'), server(), None),
     (activity('Flag', 'https://peertube.example/video-channels/bobs'), server(), None),   # its account
@@ -231,20 +228,20 @@ WEBP = {'type': 'Image', 'url': 'https://piefed.example/a.webp'}
     (dict(GROUP, attributedTo='https://piefed.example/c/books/moderators'), 'no Person of the Group\'s host'),
     (GROUP, 'names no account'),
     (dict(GROUP, attributedTo=[{'type': 'Person', 'id': ALICE}], name='x' * 121), 'a channel\'s is 1 to 120'),
-    # 9.0.0: collections of the actor's host, inboxes and the id not of PeerTube's own (V/actor.ts:95-113)
+    # Since PeerTube 9.0.0 collections must be of the actor's host, and an inbox must not be of PeerTube's own.
     (dict(PERSON, outbox='https://other.example/u/alice/outbox'), 'outbox: not of the actor\'s host'),
     (dict(PERSON, followers='https://other.example/u/alice/followers'), 'followers: not of the actor\'s host'),
     (dict(PERSON, inbox='https://peertube.example/inbox'), 'inbox: of PeerTube\'s own host'),
     (dict(PERSON, endpoints={'sharedInbox': 'https://peertube.example/inbox'}), 'sharedInbox: of PeerTube\'s own'),
-    (dict(PERSON, inbox='https://relay.example/inbox'), None),   # an inbox may be another host's
-    # 9.0.0: the first 10 images, dimensions 0 to 10000, one per width (V/actor.ts:167-195)
+    (dict(PERSON, inbox='https://relay.example/inbox'), None),
+    # Since 9.0.0: the first 10 images, dimensions 0 to 10000, one per width.
     (dict(PERSON, icon=[dict(WEBP, width=w) for w in range(11)]), 'past the first 10: dropped'),
     (dict(PERSON, icon=dict(WEBP, width=10001)), 'an image PeerTube cannot take'),
     (dict(PERSON, icon=dict(WEBP, height='tall')), 'an image PeerTube cannot take'),
     (dict(PERSON, icon=[dict(WEBP, width=50), dict(WEBP, width=50)]), 'a second image 50 width'),
     (dict(PERSON, icon=[WEBP, WEBP]), 'a second image without a width'),
     (dict(PERSON, icon=[dict(WEBP, width=50), dict(WEBP, width=100)]), None),
-    # 9.0.0: of the Group's host, only the first five candidates are fetched (actors/get.ts:231-246)
+    # Since 9.0.0 only the first five candidates of the Group's host are fetched.
     (dict(GROUP, attributedTo=[f'https://piefed.example/u/m{n}' for n in range(5)] + [ALICE]),
      'no Person of the Group\'s host'),
     (dict(GROUP, attributedTo=['https://other.example/u/m', ALICE]), None),
@@ -264,7 +261,7 @@ def test_an_actor(document, problem):
     ({COMMENT: dict(NOTE, content='')}, 'empty'),
 ])
 def test_a_create_naming_its_object_by_url_is_fetched(fetched, problem):
-    """P/process-create.ts:44-62 (9.0.0): the object fetched and checked as an embedded one."""
+    """The object is fetched and checked as an embedded one would be."""
     problems = peertube_inbox(dict(create(), object=COMMENT), server(fetched))
     assert (problems == []) if problem is None else any(problem in found for found in problems), problems
 
@@ -299,7 +296,7 @@ def test_a_webfinger_answer_needs_a_self_link():
 
 
 def test_a_collection_count_that_is_no_count_is_counted_0():
-    """lib/activitypub/crawl.ts:70-88: a loss since 9.0.0, no longer the actor's creation failing."""
+    """PeerTube counts such a total as 0; it no longer refuses the actor."""
     assert check({'totalItems': 3}, 'Collection', contract('peertube')) == ([], [])
     assert check({'totalItems': -1}, 'Collection', contract('peertube'))[1]
     assert peertube_reads({'totalItems': 2 ** 31}, 'Collection') == [

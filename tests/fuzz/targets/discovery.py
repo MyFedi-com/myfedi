@@ -1,15 +1,10 @@
-"""Property checks for discovery (tier T4, app/discovery/): the URL filters, the directory entry parsers, the
-SepiaSearch video rows and podcast feed credits.
+"""Property checks for discovery (app/discovery/): URL filters, directory entry parsers, video rows and feed credits.
 
-Discovery reads third-party directories -- joinmastodon.org, FediDB, SepiaSearch, index.castopod.org -- and
-podcast RSS feeds, and turns their rows into links this server shows and actors it later fetches. Each check
-asserts the contract the code documents: a row cannot point an entry at a host other than the one it names (the
-actor URL is https and a browser reads the entry's host from it), names come out as plain capped text, a feed
-that declares a DTD gives nothing, credits are capped and their URLs https. Hosts are compared against
-urls.whatwg_reading, the independent WHATWG reading, so a URL urllib and a browser split differently is caught.
+Discovery turns third-party directory rows and podcast feeds into links this server shows and actors it later
+fetches. A row must not be able to point an entry at a host other than the one it names. Hosts are compared with
+urls.whatwg_reading, so a URL that urllib and a browser split differently is caught.
 
-No database and no network: every function here is pure but for filters.url_is_excluded and the fetchers,
-which are not called. Inputs are JSON (signatures._json_or_text) or length-prefixed fields (signatures._fields).
+No database and no network: filters.url_is_excluded and the fetchers are not called.
 """
 
 import json
@@ -45,22 +40,18 @@ def _strings(value) -> list:
 
 
 def https_on(url, host: str) -> bool:
-    """True when a browser reads `url` as an https URL on exactly `host`, or refuses it outright (a host ending in a
-    label like '0xa1' is an IPv4 address to a browser, and an invalid one): a refused URL sends nobody anywhere."""
+    """Whether a browser reads `url` as https on exactly `host`, or refuses it: a refused URL sends nobody anywhere."""
     if not isinstance(url, str):
         return False
     scheme, browser_host = whatwg_reading(url)
     return scheme == 'https' and (browser_host == host or browser_host is INVALID)
 
 
-# ---------------------------------------------------------------------------
-# filters: hosts, names, https URLs
-# ---------------------------------------------------------------------------
-
 _CONTROL = frozenset(chr(c) for c in list(range(0x20)) + list(range(0x7F, 0xA0)))
 
 
 def _authority(url: str) -> str:
+    """The authority as written, userinfo and port included."""
     rest = url.partition('://')[2] if '://' in url else ''
     for delimiter in '/?#':
         rest = rest.partition(delimiter)[0]
@@ -68,14 +59,11 @@ def _authority(url: str) -> str:
 
 
 def check_discovery_filters(data: bytes) -> None:
-    """request_host, ascii_host, strict_ascii_host, clean_https_url, clean_name and looks_nsfw, none of which raises.
+    """The host, name and URL filters never raise.
 
-    request_host gives None or a lower-case ASCII host with no trailing dot, and only for a URL with no backslash
-    and no userinfo whose host httpx (the client that fetches) and urllib both read as that host. ascii_host and
-    strict_ascii_host give None or such a host. clean_https_url gives None or its input unchanged, and only for an
-    https URL within URL_LIMIT that url_is_storable accepts. clean_name gives None or stripped text within its limit
-    with no tag, no control character and no run of whitespace. looks_nsfw is a bool, False for anything without
-    'nsfw', '18+' or 'porn' in it."""
+    request_host accepts only a URL that httpx, which fetches it, and urllib read as the same host, with no userinfo.
+    clean_https_url returns its input unchanged or None, and clean_name leaves no tag or control character.
+    """
     value = _json_or_text(data[:MAX_INPUT])
     for text in _strings(value) or [value]:
         host = request_host(text)
@@ -118,11 +106,8 @@ def check_discovery_filters(data: bytes) -> None:
             assert nsfw is False, f'looks_nsfw({text!r})'
 
 
-# ---------------------------------------------------------------------------
-# Directory entry parsers
-# ---------------------------------------------------------------------------
-
 def _check_entry(entry, platform: str, host: str | None = None) -> None:
+    """Assert an entry is None, or has the documented shape with its actor URL on its own host."""
     if entry is None:
         return
     assert isinstance(entry, dict) and tuple(entry) == sources.ENTRY_KEYS, f'entry keys {list(entry)!r}'
@@ -139,12 +124,7 @@ def _check_entry(entry, platform: str, host: str | None = None) -> None:
 
 
 def check_discovery_entries(data: bytes) -> None:
-    """The mastodon, pixelfed, peertube and castopod entry parsers and sources' helpers, over any JSON row.
-
-    Every entry is None or exactly ENTRY_KEYS, its host a lower-case DNS name and its actor_url an https URL a
-    browser reads as on that host -- a row cannot send the entry to a third party. The server lists give only
-    such host names. uri_is_on is True only for an https URI a browser reads as on the host; actor_url_on gives
-    one on the host; as_count gives a non-negative int, 0 for a bool."""
+    """The directory parsers over any JSON row: an entry cannot send anyone to a third party's host."""
     value = _json_or_text(data[:MAX_INPUT])
     rows = value if isinstance(value, list) else [value]
 
@@ -173,9 +153,7 @@ def check_discovery_entries(data: bytes) -> None:
 
 
 def check_video_rows(data: bytes) -> None:
-    """external_search.video_from and clean_video_url over any JSON row: a video is None or https on exactly the
-    host its channel names (as a browser reads its rebuilt URL), with a non-empty stripped title;
-    clean_video_url's (url, host) has a URL a browser reads as https on that host, with no userinfo and no port."""
+    """A video's URL is https on exactly the host its channel names, as a browser reads it."""
     value = _json_or_text(data[:MAX_INPUT])
     for row in (value if isinstance(value, list) else [value])[:16]:
         video = video_from(row)
@@ -193,17 +171,15 @@ def check_video_rows(data: bytes) -> None:
                 assert url.startswith(f'https://{host}') and url[len(f'https://{host}'):][:1] in ('', '/', '?')
 
 
-# ---------------------------------------------------------------------------
-# Podcast feed credits
-# ---------------------------------------------------------------------------
-
 _CREDIT_KEYS = ('name', 'role', 'image', 'profile_url', 'user_id')
 _NAMESPACE = 'https://podcastindex.org/namespace/1.0'
 
 
 def _templated_feed(fields: list[bytes]) -> bytes:
-    """A podcast feed built around fuzz text, so the parse reaches the person tags rather than failing on XML: the
-    first byte is how many channel persons (up to 31); each later field is role|href|img|name, escaped."""
+    """A podcast feed built around fuzz text, so that the parse gets past the XML to the person tags.
+
+    The first byte is how many channel persons; each later field is role|href|img|name, escaped.
+    """
     count = fields[0][0] % 32 if fields[0] else 1
     parts = [_text(field).split('|', 3) + ['', '', '', ''] for field in fields[1:]] or [['host', '', '', 'x'] * 1]
     people = []
@@ -218,6 +194,7 @@ def _templated_feed(fields: list[bytes]) -> bytes:
 
 
 def _check_credit(credit, role: str) -> None:
+    """Assert one credit is plain capped text whose URLs are https and storable."""
     assert isinstance(credit, dict) and tuple(credit) == _CREDIT_KEYS, f'credit {credit!r}'
     assert credit['role'] == role and credit['user_id'] is None
     name = credit['name']
@@ -230,7 +207,7 @@ def _check_credit(credit, role: str) -> None:
 
 
 def _declarations(feed: bytes) -> list:
-    """The DOCTYPE and ENTITY declarations expat reports in `feed`, read with a parser of this check's own."""
+    """The DOCTYPE and ENTITY declarations in `feed`, read with a parser of this check's own."""
     seen = []
     parser = expat.ParserCreate()
     parser.StartDoctypeDeclHandler = lambda *args: seen.append('doctype')
@@ -243,10 +220,11 @@ def _declarations(feed: bytes) -> list:
 
 
 def check_feed_credits(data: bytes) -> None:
-    """parse_feed, _declares_a_dtd, episode_credits and parse_feed_credits over raw or templated RSS. Never raises.
-    A feed declaring a DOCTYPE or an ENTITY gives nothing. At most MAX_CREDITS hosts, MAX_CREDITS guests per
-    episode and MAX_CREDITS credits for one episode; every credit is plain capped text with https storable URLs,
-    and episode_credits gives new dicts."""
+    """A feed that declares a DTD gives nothing; any other gives capped, clean credits.
+
+    episode_credits must give new dicts, because callers change them. The first byte's low bit picks a templated
+    feed.
+    """
     mode, episode, rest = _fields(data[:MAX_INPUT], 3)
     episode_url = _text(episode)
     if mode[:1] and mode[0] & 1:
@@ -281,8 +259,7 @@ def check_feed_credits(data: bytes) -> None:
     assert parse_feed_credits(feed, episode_url) == episode_credits(parse_feed(feed), episode_url)
 
 
-# None is budgeted: expat and the entry parsers are linear, and is_hostname's _HOSTNAME is redos_hostnames' timed
-# target. None needs an app.
+# None is budgeted: these parsers are linear, and is_hostname's regex is timed by redos_hostnames.
 TARGETS = [
     Target(name='discovery_filters', check=check_discovery_filters, surface='discovery', budget_ms=None,
            needs_app=False),

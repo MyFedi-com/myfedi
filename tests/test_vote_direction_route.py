@@ -1,6 +1,7 @@
-"""The web's vote routes take the direction as a path segment (fuzz-routes finding, 2026-11-13): POST
-/post/<id>/comment/<x>/delete reached post_vote with the direction 'comment', and Post.vote raised ValueError, a 500
-to any signed-in person. A direction none of upvote, downvote or reversal names no vote: a 404."""
+"""The web's vote routes take the direction as a path segment, so POST /post/<id>/comment/<x>/delete reaches post_vote
+with the direction 'comment'. Post.vote raises ValueError for it, which was a 500. A direction other than upvote,
+downvote or reversal is a 404.
+"""
 import pytest
 
 from app import db

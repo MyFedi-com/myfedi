@@ -1,5 +1,6 @@
-"""Pixelfed seeding (spec 2026-10-29 §3.1, §3.7): the admin Discovery tab sets how many Pixelfed people per server
-the instance actor follows, and lists the ones it does."""
+"""The admin discovery page's Pixelfed part: how many people per server the instance actor follows, and the list of
+those it follows.
+"""
 import pytest
 
 from app import db

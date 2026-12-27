@@ -1,8 +1,9 @@
-"""Saving the feed edit form unchanged changes nothing, on any storefront (plan F4, final review I1).
+"""Saving the feed edit form unchanged changes nothing, on any storefront.
 
 The form names each community by its own home domain, so a shop feed's shop community is `cats@shop`, never the primary
-domain's `cats`: saving it must not drop the shop community, swap in a namesake, send an Add or Remove, or subscribe
-the owner to anything."""
+domain's `cats`. Saving it must not drop the shop community, swap in a namesake, send an Add or Remove, or subscribe the
+owner to anything.
+"""
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def _holds(feed):
+    """The ids of the communities in the feed."""
     return {item.community_id for item in FeedItem.query.filter_by(feed_id=feed.id)}
 
 

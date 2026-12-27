@@ -1,6 +1,6 @@
-"""Mail and other out-of-request messages to an account link to that account's home domain (per-domain identity
-spec §3.2), whichever storefront the request that triggered the send was on. This replaces ruling I1: third-party
-mail no longer always names the primary domain."""
+"""Mail and other messages sent to an account outside a request link to that account's home domain, whichever
+storefront the request that triggered them was on.
+"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.usefixtures('site')
 @pytest.fixture
 def accounts(app, db_session):
     """An onion account and a clearnet one, on a site that serves both domains."""
-    if SiteDomain.query.filter_by(domain=CANONICAL).first() is None:   # the canonical host stays served
+    if SiteDomain.query.filter_by(domain=CANONICAL).first() is None:  # the canonical host stays served
         db.session.add(SiteDomain(domain=CANONICAL, scheme='https', is_primary=True))
     onion_row = SiteDomain(domain=ONION, scheme='http', federates=False)
     db.session.add(onion_row)
@@ -49,7 +49,7 @@ def accounts(app, db_session):
 
 
 def on_request(app, host):
-    """A request context addressed to `host`, with the storefront resolved the way a real request does."""
+    """A request context addressed to `host`, its storefront resolved as in a real request."""
     context = app.test_request_context(base_url=f'http://{host}' if host == ONION else f'https://{host}')
     context.push()
     app.preprocess_request()
@@ -73,7 +73,7 @@ MAILS = [
 @pytest.mark.parametrize('send_mail, target', MAILS)
 def test_mail_to_an_onion_account_links_to_the_onion(app, accounts, send_mail, target):
     onion_user, clear_user = accounts
-    context = on_request(app, CANONICAL)   # a clearnet admin triggered it
+    context = on_request(app, CANONICAL)  # a clearnet admin triggered it
     try:
         with patch(target) as send:
             send_mail(onion_user)
@@ -97,13 +97,14 @@ def test_mail_to_a_clearnet_account_from_an_onion_request_links_to_the_clearnet(
 
 
 def test_an_admin_written_approval_mail_links_to_the_onion_for_an_onion_account(app, accounts, monkeypatch):
-    """F11: the admin's Markdown goes through markdown_to_html, which moves our hosts onto the canonical one (for
-    stored text). In mail to one account they belong on that account's home domain."""
+    """The admin's Markdown goes through markdown_to_html, which moves our hosts onto the canonical one, as stored text
+    needs. Mail to one account needs them on that account's home domain.
+    """
     onion_user, clear_user = accounts
     monkeypatch.setattr('app.email.get_setting', lambda name, default=None:
                         f'Read [the rules](https://{CANONICAL}/c/rules) first.'
                         if name == 'registration_approved_email' else default)
-    context = on_request(app, CANONICAL)   # a clearnet admin approved it
+    context = on_request(app, CANONICAL)  # a clearnet admin approved it
     try:
         with patch('app.email.send_email') as send:
             send_registration_approved_email(onion_user)
@@ -127,7 +128,7 @@ def test_the_requests_own_storefront_comes_back_after_the_mail(app, accounts):
 
 @pytest.mark.parametrize('fails', ['binding', 'the block'])
 def test_the_requests_own_storefront_comes_back_after_a_failure(app, accounts, monkeypatch, fails):
-    """F12: the pin is undone whatever fails, the URL binding itself included."""
+    """The pin is undone whatever fails, the URL binding itself included."""
     onion_user, clear_user = accounts
     context = on_request(app, ONION)
     try:
@@ -143,8 +144,9 @@ def test_the_requests_own_storefront_comes_back_after_a_failure(app, accounts, m
 
 
 def test_a_newsletter_is_rendered_for_each_recipient(app, accounts):
-    """A message to all members (messaging spec D10), sent from a request on the onion: each copy names its reader's
-    own domain, in its links, its {site_url} and its List-Unsubscribe header."""
+    """A message to all members, sent from a request on the onion. Each copy names its reader's own domain in its
+    links, its {site_url} and its List-Unsubscribe header.
+    """
     onion_user, clear_user = accounts
     message = AdminMessage(subject='News', body='hello, see {site_url}', audience='all', status='sending')
     db.session.add(message)
@@ -221,7 +223,7 @@ def test_the_background_email_of_an_onion_account_links_to_the_onion(app, accoun
 
 
 def test_a_digest_to_an_account_without_a_token_has_no_unsubscribe_header(app, accounts):
-    """unread_notifications.html says to use the settings instead; url_for cannot build the link."""
+    """The link needs the token. unread_notifications.html points to the settings instead."""
     onion_user, clear_user = accounts
     clear_user.verification_token = None
     clear_user.email_unread = True

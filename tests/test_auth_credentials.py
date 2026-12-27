@@ -1,21 +1,5 @@
-"""Login, registration, and the two links an email can carry.
-
-Sub-project 83, slice A -- the credential flows of `app/auth/routes.py`.
-Everything an attacker reaches BEFORE holding an account lives here. Three
-defects, all measured:
-
-* the resend-verification form answered **"No user found with that email
-  address."** for an address it does not know and "If an account exists, a
-  link has been sent" for one it does, so the pair told a caller which
-  addresses are registered (D1129);
-* a password-reset link worked **more than once** -- the token is a stateless
-  JWT and nothing about using it changed anything, so whoever came by the link
-  afterwards took the account from the person who had just secured it
-  (D1130);
-* the login form said "No account exists with that user name." for an unknown
-  name and "Invalid password" for a known one -- username enumeration on the
-  most-probed form on the site, while the API arm of the same flow already
-  answered one way for both (D1131).
+"""The login form, the password-reset link and the email-verification link: the parts of app/auth/routes.py anyone can
+reach without an account. Several tests check that an answer does not reveal whether an account exists.
 """
 from unittest.mock import patch
 
@@ -30,7 +14,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance row for `domain`, made if the `site` fixture has not made it already."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -46,6 +30,10 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """An anonymous client, and a verified local member `person` with keys and a password.
+
+    The first user made is not `person`, because user id 1 gets special treatment as the founder.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.registration_mode = 'Open'
@@ -53,18 +41,13 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1
     person = make_user(local, 'person', local=True, with_keys=True)
     person.email = 'person@example.com'
     person.verified = True
     person.set_password('a-good-password')
     db.session.commit()
     return app.test_client(), person
-
-
-# --------------------------------------------------------------------------
-# D1131 -- the login form
-# --------------------------------------------------------------------------
 
 
 def flashes(response):
@@ -85,29 +68,22 @@ def test_logging_in(app, env):
 
     assert response.status_code == 302
     with anon.session_transaction() as session:
-        # `login_user` stores `user.get_id()`, which is the column value --
-        # an int here, not the string a hand-built session carries (fact 526).
         assert str(session['_user_id']) == str(person.id)
 
 
 def test_logging_in_by_email(app, env):
-    """`find_user` accepts the address as well as the name, so an account
-    whose name you have forgotten is still reachable."""
+    """`find_user` accepts the address as well as the name."""
     anon, person = env
 
     response = login_with(anon, 'person@example.com', 'a-good-password')
 
     assert response.status_code == 302
     with anon.session_transaction() as session:
-        # `login_user` stores `user.get_id()`, which is the column value --
-        # an int here, not the string a hand-built session carries (fact 526).
         assert str(session['_user_id']) == str(person.id)
 
 
 def test_logging_in_by_email_ignores_its_case(app, env):
-    """D584, fixed (owner ruling). `find_user` matched the address exactly, so
-    an address typed with different capitals did not log in on the web while
-    the API, which lowered both sides, accepted it. One finder now serves both."""
+    """The web and API logins share one finder, which ignores the case of an address."""
     anon, person = env
 
     response = login_with(anon, 'Person@Example.COM', 'a-good-password')
@@ -123,11 +99,7 @@ def test_logging_in_by_email_ignores_its_case(app, env):
 ])
 def test_a_failed_login_says_the_same_thing_either_way(app, env, name,
                                                        password):
-    """D1131. The form used to say "No account exists with that user name."
-    for a name it does not know and "Invalid password" for one it does -- so
-    the pair told a caller which accounts exist here, one guess at a time, on
-    the most-probed form on the site. The API arm of the same flow already
-    raised a single `incorrect_login` for both (fact 478)."""
+    """Two different messages would tell a caller which accounts exist here."""
     anon, person = env
 
     with patch('app.auth.util.flash') as flashed:
@@ -142,9 +114,9 @@ def test_a_failed_login_says_the_same_thing_either_way(app, env, name,
 
 
 def test_the_failure_message_offers_the_reset_link(app, env):
-    """The link is useful to everyone who has genuinely forgotten a password
-    -- including the OAuth-created accounts that have none at all -- and,
-    because it is shown for every failure, it distinguishes nothing."""
+    """It is shown for every failure, so it reveals nothing, and it also helps accounts made through OAuth, which have
+    no password.
+    """
     anon, person = env
 
     with patch('app.auth.util.flash') as flashed:
@@ -155,9 +127,7 @@ def test_the_failure_message_offers_the_reset_link(app, env):
 
 
 def test_an_account_with_no_password_answers_the_same_way(app, env):
-    """The old code offered a different message when `password_hash` was
-    None, which said both that the account exists and that it has no
-    password."""
+    """A special message here would reveal both that the account exists and that it has no password."""
     anon, person = env
     person.password_hash = None
     db.session.commit()
@@ -185,8 +155,7 @@ def test_a_deleted_account_answers_the_same_way(app, env):
 
 
 def test_a_banned_account_is_told_so(app, env):
-    """A ban is not a secret from the person banned -- they already know the
-    account exists -- and the message is what stops them retrying."""
+    """A ban is no secret from the person banned, and the message stops them retrying."""
     anon, person = env
     person.banned = True
     db.session.commit()
@@ -253,18 +222,12 @@ def test_logging_out(app, env):
 
 
 def test_logging_out_clears_low_bandwidth_mode(app, env):
-    """The cookie outlives the session, so a shared browser would otherwise
-    keep the last person's setting."""
+    """The cookie outlives the session, so a shared browser would otherwise keep the last person's setting."""
     anon, person = env
 
     response = as_user(app, person).get('/auth/logout')
 
     assert 'low_bandwidth=0' in response.headers['Set-Cookie']
-
-
-# --------------------------------------------------------------------------
-# D1129 -- the resend-verification form
-# --------------------------------------------------------------------------
 
 
 def resend_to(client, email):
@@ -275,10 +238,7 @@ def resend_to(client, email):
 
 @pytest.mark.parametrize('email', ['person@example.com', 'nobody@example.com'])
 def test_the_resend_form_says_the_same_thing_either_way(app, env, email):
-    """D1129. It used to say "No user found with that email address." for an
-    address it does not know, while the success path says "If an account
-    exists, a link has been sent". Measured: `PROBE ar2 unknown address says:
-    True`."""
+    """Two different messages would tell a caller which addresses are registered."""
     anon, person = env
 
     with patch('app.auth.util.send_email_verification'):
@@ -303,8 +263,7 @@ def test_a_known_address_is_actually_sent_the_email(app, env):
 
 
 def test_an_unknown_address_is_sent_nothing(app, env):
-    """The message is the same; what differs is that nothing is sent, which
-    is what stops the form being used to mail strangers."""
+    """The message is the same as for a known address, but the form cannot be used to mail strangers."""
     anon, person = env
 
     with patch('app.auth.util.send_email_verification') as sent:
@@ -314,8 +273,7 @@ def test_an_unknown_address_is_sent_nothing(app, env):
 
 
 def test_an_account_with_no_verification_token_is_given_one(app, env):
-    """Verification is impossible without a token, so the resend mints one
-    rather than sending a link that cannot work."""
+    """Without a token the link in the email could not work."""
     anon, person = env
     person.verification_token = None
     db.session.commit()
@@ -359,11 +317,6 @@ def test_somebody_logged_in_has_nothing_to_resend(app, env):
     assert response.status_code == 302
 
 
-# --------------------------------------------------------------------------
-# D1130 -- the password-reset link
-# --------------------------------------------------------------------------
-
-
 def reset_with(client, token, password='a-brand-new-password'):
     return client.post(f'/auth/reset_password/{token}',
                        data={'password': password, 'password2': password,
@@ -382,11 +335,9 @@ def test_resetting_a_password(app, env):
 
 
 def test_a_reset_link_works_only_once(app, env):
-    """D1130. The token is a stateless JWT, so nothing about using one changed
-    anything: the same link reset the password again, and again, until it
-    expired. Measured: `PROBE ar3 first reset worked: True | same token
-    reused: True`. The link outlives the reset in browser history, in a
-    forwarded message, on a shared device."""
+    """The link outlives the reset in browser history, a forwarded message or a shared device, so using it must spend
+    it. The token holds a fingerprint of the password, which the reset changes.
+    """
     anon, person = env
     token = person.get_reset_password_token()
     reset_with(anon, token, 'the-first-new-password')
@@ -400,8 +351,7 @@ def test_a_reset_link_works_only_once(app, env):
 
 
 def test_a_link_issued_before_another_reset_is_spent_too(app, env):
-    """Two links in flight: using either one spends both, because both were
-    issued against the password that has now changed."""
+    """Both were issued against the password that has now changed."""
     anon, person = env
     first = person.get_reset_password_token()
     second = person.get_reset_password_token()
@@ -414,9 +364,7 @@ def test_a_link_issued_before_another_reset_is_spent_too(app, env):
 
 
 def test_a_link_is_spent_by_any_other_password_change(app, env):
-    """The token is bound to the password it was issued against, so changing
-    the password anywhere else -- the settings page, an admin action --
-    invalidates a link already in the post."""
+    """The token is bound to the password it was issued against, wherever the change is made."""
     anon, person = env
     token = person.get_reset_password_token()
     person.set_password('changed-somewhere-else')
@@ -429,9 +377,7 @@ def test_a_link_is_spent_by_any_other_password_change(app, env):
 
 
 def test_a_token_with_no_fingerprint_is_refused(app, env):
-    """Tokens minted before the fingerprint existed carry no `pw` claim.
-    They are refused rather than honoured -- one more click on "forgot
-    password" for their holders, and the window closed for everybody else."""
+    """A token without the `pw` claim is not bound to any password, so it could be used again and again."""
     import jwt
     from time import time
     anon, person = env
@@ -487,7 +433,7 @@ def test_the_reset_form_renders_for_a_good_token(app, env):
         response = anon.get(f'/auth/reset_password/{token}')
 
     assert response.status_code == 200
-    # the page's template names no domain; the base template's links follow the storefront (onion spec §3.4)
+    # The page's template names no domain. The links in the base template follow the storefront.
     assert render.call_args.args == ('auth/reset_password.html',)
     assert 'domain' not in render.call_args.kwargs
 
@@ -499,11 +445,6 @@ def test_somebody_logged_in_does_not_need_a_reset_link(app, env):
     response = as_user(app, person).get(f'/auth/reset_password/{token}')
 
     assert response.status_code == 302
-
-
-# --------------------------------------------------------------------------
-# Asking for the reset link
-# --------------------------------------------------------------------------
 
 
 def request_reset(client, email):
@@ -524,8 +465,6 @@ def test_asking_for_a_reset_link(app, env):
 
 @pytest.mark.parametrize('email', ['person@example.com', 'nobody@example.com'])
 def test_the_reset_request_says_the_same_thing_either_way(app, env, email):
-    """This end already answered the same way for both -- it is what D1129's
-    sibling was measured against."""
     anon, person = env
 
     with patch('app.auth.util.send_password_reset_email'):
@@ -537,8 +476,9 @@ def test_the_reset_request_says_the_same_thing_either_way(app, env, email):
 
 
 def test_the_reset_request_answers_byte_for_byte_the_same(app, env):
-    """The words were alike, but a known address went to the login page and an unknown one stayed on the form, with a
-    warning's colour: the pair told which addresses have accounts."""
+    """The status, the redirect and the flash category must match as well as the words, or the pair tells which
+    addresses have accounts.
+    """
     answers = []
     for email in ('person@example.com', 'nobody@example.com'):
         client = app.test_client()
@@ -563,8 +503,7 @@ def test_an_unknown_address_is_sent_no_reset_link(app, env):
 @pytest.mark.parametrize('email', ['postmaster@example.com',
                                    'abuse@example.com', 'noc@example.com'])
 def test_role_addresses_are_refused(app, env, email):
-    """A reset mailed to a role address reaches whoever reads that mailbox,
-    which is not the account holder."""
+    """A reset mailed to a role address reaches whoever reads that mailbox, not the account holder."""
     anon, person = env
 
     with patch('app.auth.util.send_password_reset_email') as sent:
@@ -595,11 +534,6 @@ def test_somebody_logged_in_does_not_need_a_reset(app, env):
     assert response.status_code == 302
 
 
-# --------------------------------------------------------------------------
-# The email-verification link
-# --------------------------------------------------------------------------
-
-
 def test_verifying_an_email_address(app, env):
     anon, person = env
     person.verified = False
@@ -617,8 +551,7 @@ def test_verifying_an_email_address(app, env):
 
 
 def test_verifying_rotates_the_token(app, env):
-    """The link is single-use: the token it carried is replaced as it is
-    spent."""
+    """The link works once: its token is replaced when it is used."""
     anon, person = env
     person.verified = False
     person.verification_token = 'a-token'
@@ -677,8 +610,7 @@ def test_a_token_nobody_holds(app, env):
 
 
 def test_verifying_moves_an_application_into_the_queue(app, env):
-    """An application sits at -1 until the address is verified; only then is
-    it worth an admin's attention, and only then are they told."""
+    """An application has status -1 until the address is verified. Only then do admins see it and hear about it."""
     anon, person = env
     person.verified = False
     person.verification_token = 'a-token'
@@ -697,10 +629,9 @@ def test_verifying_moves_an_application_into_the_queue(app, env):
 
 
 def test_an_application_already_in_the_queue_is_not_announced_again(app, env):
-    """The lookup is filtered to `status=-1` -- an application still waiting
-    on its email address. One already at 0 is in the moderators' queue, and
-    verifying again (a second click, a changed address) must not put it there
-    twice or tell them twice."""
+    """Only an application with status -1 is moved. One already in the queue must not be announced twice, whether by a
+    second click or a changed address.
+    """
     anon, person = env
     person.verified = False
     person.verification_token = 'a-token'
@@ -718,8 +649,8 @@ def test_an_application_already_in_the_queue_is_not_announced_again(app, env):
 
 
 def test_an_account_that_already_has_keys_is_not_set_up_again(app, env):
-    """Changing an email address runs this same path, and finalising again
-    would reset the account's keys -- which is how it would stop federating.
+    """Changing an email address runs this same path. Setting the account up again would replace its keys, and it would
+    stop federating.
     """
     anon, person = env
     person.verified = False
@@ -743,8 +674,6 @@ def test_verifying_logs_the_person_in(app, env):
         anon.get('/auth/verify_email/a-token')
 
     with anon.session_transaction() as session:
-        # `login_user` stores `user.get_id()`, which is the column value --
-        # an int here, not the string a hand-built session carries (fact 526).
         assert str(session['_user_id']) == str(person.id)
 
 
@@ -767,11 +696,6 @@ def test_an_empty_token_is_not_a_token(app, env):
     anon, person = env
 
     assert anon.get('/auth/verify_email/').status_code in (301, 308, 404)
-
-
-# --------------------------------------------------------------------------
-# The pages the flows redirect to
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('path, marker', [

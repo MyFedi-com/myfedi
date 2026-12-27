@@ -1,5 +1,5 @@
-"""`remove and restore content` and `turn comments off`, split out of `moderate all communities` so a role may hold one
-without the rest (spec 2026-11-03-rbac-design.md, follow-up 4, owner ruling 2026-11-05).
+"""The permissions `remove and restore content` and `turn comments off`: a role may hold either alone, and `moderate all
+communities` gives neither. Covers the shared functions, the web and its menus, and the migration that split them out.
 """
 import pytest
 from alembic.migration import MigrationContext
@@ -23,6 +23,7 @@ COMMENTS = 'turn comments off'
 
 @pytest.fixture
 def s(db_session):
+    """A post and a comment by the author, and a verified voter who holds no permission until a test grants one."""
     s = seed_post_context(community_name='splitroom')
     s.community.private = False
     s.reply = make_post_reply(s.post, s.author, body='a comment')
@@ -40,6 +41,7 @@ def logged_in(app, user):
 
 
 def csrf(app, client):
+    """A CSRF token this client's session accepts."""
     with app.test_request_context():
         token = generate_csrf()
         raw = session['csrf_token']
@@ -120,8 +122,6 @@ def test_a_communitys_own_moderator_still_does_both(s):
     assert post.comments_enabled is False and post.deleted is True
 
 
-# The web
-
 def test_a_holder_of_remove_alone_removes_a_post_and_a_comment_on_the_web(app, s):
     grant_permission(s.voter, REMOVE)
     client = logged_in(app, s.voter)
@@ -143,11 +143,12 @@ def test_a_holder_of_remove_alone_can_open_what_they_removed_to_restore_it(app, 
 
     page = client.get(f'/post/{s.post.id}')
     assert page.status_code == 200
-    assert s.author.user_name in page.get_data(as_text=True)   # who wrote it, not [deleted]
+    assert s.author.user_name in page.get_data(as_text=True)
     assert f'/post/{s.post.id}/restore' in client.get(f'/post/{s.post.id}/options_menu').get_data(as_text=True)
 
 
 def options_page(app, s, user):
+    """The post's menu as `user` gets it."""
     return logged_in(app, user).get(f'/post/{s.post.id}/options_menu').get_data(as_text=True)
 
 
@@ -177,9 +178,8 @@ def test_the_comment_menu_follows_the_two_permissions(app, s):
     assert f'/comment/{s.reply.id}/delete' not in page
 
 
-# The migration
-
 def upgraded():
+    """Run the migration's upgrade on the test database."""
     migration = load_migration('e4c8a1d7f3b6_split_moderation_permissions.py')
     with db.engine.connect() as connection:
         context = MigrationContext.configure(connection)
@@ -189,6 +189,7 @@ def upgraded():
 
 
 def downgraded():
+    """Run the migration's downgrade on the test database."""
     migration = load_migration('e4c8a1d7f3b6_split_moderation_permissions.py')
     with db.engine.connect() as connection:
         context = MigrationContext.configure(connection)
@@ -198,6 +199,7 @@ def downgraded():
 
 
 def rows(role):
+    """The role's permissions, each with whether it covers every domain."""
     return {p.permission: p.all_domains for p in RolePermission.query.filter_by(role_id=role.id)}
 
 

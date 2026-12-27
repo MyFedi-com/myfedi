@@ -26,6 +26,7 @@ def world(app, db_session):
 
 
 def render(app, *posts):
+    """The parsed RSS document of a feed holding `posts`."""
     with app.test_request_context():
         feed = RSSFeed(title='t', link=f'{SERVER}/c/news', description='d')
         return ElementTree.fromstring(feed.create_feed(list(posts), SERVER))
@@ -45,6 +46,7 @@ def a_post(community, author, **columns):
 
 
 def a_file(tmp_path, name, source_url, size=0):
+    """A File row, with a file of `size` bytes on disk when `size` is given."""
     path = None
     if size:
         path = tmp_path / name
@@ -56,10 +58,6 @@ def a_file(tmp_path, name, source_url, size=0):
     return file
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# The slash extension
-# ----------------------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('bad', [-1, 1.5, '3', None, True])
 def test_a_comment_count_that_is_no_count_is_refused(bad):
     with pytest.raises(ValueError, match='Invalid comment count'):
@@ -67,6 +65,7 @@ def test_a_comment_count_that_is_no_count_is_refused(bad):
 
 
 def _entry_with(count):
+    """A feed with one entry whose slash:comments is `count`, or absent when None."""
     fg = FeedGenerator()
     fg.register_extension('slash', SlashExtension, SlashEntryExtension)
     fg.id('https://example.com/')
@@ -94,10 +93,6 @@ def test_slash_comments_is_written_in_rss_and_atom(count, expected):
     assert (found.text if found is not None else None) == expected
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Entries
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_a_post_without_an_author_has_no_author_element(app, world):
     author, community = world
     post = a_post(community, author)
@@ -124,10 +119,6 @@ def test_an_empty_value_writes_no_element():
     _set_value(entry, 'comments', None)
     assert list(entry) == []
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# media:content
-# ----------------------------------------------------------------------------------------------------------------------
 
 def media(item):
     return [element.attrib for element in item.iter(f'{{{MEDIA_NS}}}content')]

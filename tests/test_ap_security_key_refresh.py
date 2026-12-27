@@ -1,4 +1,4 @@
-"""S2.3: on a failed verification, one signed refetch of the signer's key, rate-limited, then one retry."""
+"""On a failed verification: one signed refetch of the signer's key, rate-limited, then one retry."""
 import json
 import time
 
@@ -20,6 +20,7 @@ OWNER = 'https://peer.example/users/alice'
 
 
 def _two_keypairs():
+    """Two key pairs that differ; a_keypair draws from a small pool, so it can repeat."""
     first = a_keypair()
     second = next(pair for pair in (a_keypair() for _ in range(16)) if pair[1] != first[1])
     return first, second
@@ -27,6 +28,7 @@ def _two_keypairs():
 
 @pytest.fixture
 def signing_site(db_session):
+    """The site row with a private key, which signs the key refetch."""
     site = db.session.get(Site, 1) or make_site()
     site.private_key, _ = a_keypair()
     db.session.commit()
@@ -34,6 +36,7 @@ def signing_site(db_session):
 
 
 class TestRequestKeyId:
+    """request_key_id, which reads the keyId a request was signed with."""
 
     def test_reads_the_cavage_key_id(self, app):
         with app.test_request_context('/inbox', headers={'Signature': f'keyId="{OWNER}#main-key",signature="x"'}):
@@ -45,7 +48,7 @@ class TestRequestKeyId:
 
 
 class TestVerifyRefreshingKey:
-    """The core, with real signatures and recording fetch/store callables."""
+    """The core, with real signatures and recording fetch and store callables."""
 
     def _run(self, app, headers, stored_key, *, owner_url=OWNER, fetched=None, rate_key='sig-refetch:test',
              required=frozenset(), method='POST', path='/inbox'):
@@ -75,7 +78,7 @@ class TestVerifyRefreshingKey:
         assert calls == {'fetch': 1, 'stored': [public_key], 'result': 'verified'}
 
     def test_a_gotosocial_style_key_id_is_eligible(self, app):
-        """Review Focus 1: GoToSocial keyIds are a path under the actor, not a fragment."""
+        """GoToSocial keyIds are a path under the actor, not a fragment."""
         (private_key, public_key), (_, stale) = _two_keypairs()
         calls = self._run(app, cavage_signed_headers(private_key, f'{OWNER}/main-key'), stale, fetched=public_key)
         assert calls['result'] == 'verified' and calls['fetch'] == 1
@@ -134,8 +137,6 @@ class TestVerifyRefreshingKey:
         assert calls['result'] == 'The refetched public key is not a usable PEM'
 
 
-    # --- only a failure a new key could cure triggers the refetch ---
-
     def test_a_signature_for_another_host_never_fetches(self, app):
         """It verified under the stored key; a new key cannot make another instance's request ours."""
         (private_key, public_key), (_, other) = _two_keypairs()
@@ -180,6 +181,7 @@ class TestVerifyRefreshingKey:
 
 
 class TestFetchActorKey:
+    """_fetch_actor_key: the key in the actor's document, or None."""
 
     def test_a_published_key_is_returned(self, app, http_mock, signing_site):
         http_mock.get(OWNER).respond(200, json={'id': OWNER, 'publicKey': {'publicKeyPem': 'PEM'}})
@@ -203,6 +205,7 @@ class TestFetchActorKey:
 
 
 class TestThroughTheInbox:
+    """A rotated key end to end, and the actors whose key is never refetched."""
 
     @pytest.fixture
     def dispatched(self, app, monkeypatch):
@@ -244,7 +247,6 @@ class TestThroughTheInbox:
 
     @pytest.mark.parametrize('state', ['dormant', 'gone_forever'])
     def test_an_actor_on_a_dead_instance_is_never_refetched(self, app, signing_peer, http_mock, signing_site, state):
-        """R-DEADREFETCH: no fetch to an instance that is dormant or gone for good."""
         (private_key, _), (_, stale) = _two_keypairs()
         signing_peer.public_key = stale
         setattr(signing_peer.instance, state, True)

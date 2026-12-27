@@ -1,27 +1,10 @@
-"""Who moderates a community, who owns it, and what a member can set.
+"""Who moderates a community, who owns it, and what a member can set there: the sidebar fragment, the moderator and
+owner pages, kicking, the membership form and a member's own flair (app/community/routes.py).
 
-Sub-project 80, slice H. Five defects, all measured:
+`login_required` checks the CSRF token only on a POST, so every route that changes something must refuse a GET. The
+sticky and vote routes of the post blueprint are here for the same reason.
 
-* `get_sidebar` served ANY community's title and description to ANY caller,
-  with no login and no membership check, while `show_community` -- the page
-  the fragment belongs to -- refuses a banned community and a private one
-  (D1017);
-* `community_add_moderator` accepted **GET** and promoted a moderator, and did
-  not catch the `no_permission` its own helper raises, so a non-owner got a
-  500 rather than the 401 the sibling remove route answers (D1018);
-* `community_my_flair` returned None for a name that does not resolve, which
-  Flask reports as a 500 (D1019);
-* the membership form read the viewer's flair blocks across EVERY community,
-  so one community's form opened pre-checked with another's flair ids -- which
-  are not among its own choices, so the page then silently refused to save
-  (D1020);
-* `post_sticky` and `post_vote` accepted GET and mutated (D1021). Those two
-  live in the post blueprint; they are pinned here because this is the slice
-  that found them, and the D989 ratchet is what carries them forward.
-
-The D989 ratchet could not see D1018 or D1021: its detector looks for
-`db.session` writes in the view body, and all three write through a helper in
-`app/shared/`. It has been taught the helpers' names.
+`env` gives a client signed in as `owner`. Tests that act as somebody else use `as_user`.
 """
 from unittest.mock import patch
 
@@ -39,7 +22,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made if it is missing."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -52,7 +35,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A valid token, with its raw half put into the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -66,14 +49,15 @@ def csrf(app, client):
 
 @pytest.fixture
 def env(app, db_session):
-    """`owner` owns `first`; `member` merely belongs to it. `second` exists so
-    that a row can ask what one community's page does with another's data."""
+    """`owner` owns `first` and `member` belongs to it. `second` is there to ask what one community's page does with
+    another's data.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 is an admin
     owner = make_user(local, 'owner', local=True)
     member = make_user(local, 'member', local=True)
     first = make_community('first')
@@ -111,11 +95,6 @@ def moderates(user, community):
     return membership is not None and membership.is_moderator
 
 
-# --------------------------------------------------------------------------
-# D1017 -- the sidebar fragment
-# --------------------------------------------------------------------------
-
-
 def test_the_sidebar_renders_a_public_community(app, env):
     client, first, second, owner, member = env
     first.description_html = '<p>Everyone welcome</p>'
@@ -128,10 +107,7 @@ def test_the_sidebar_renders_a_public_community(app, env):
 
 
 def test_the_sidebar_of_a_private_community_is_refused(app, env):
-    """D1017. This served the title and description of any community to any
-    caller, with no login and no membership check, while `show_community`
-    answers 403 for exactly this. Measured, anonymously:
-    `PROBE h2 description leaked: True title leaked: True`."""
+    """The fragment holds the title and description, so it needs the same check as the community page."""
     client, first, second, owner, member = env
     first.private = True
     first.title = 'Secret Community'
@@ -146,8 +122,6 @@ def test_the_sidebar_of_a_private_community_is_refused(app, env):
 
 
 def test_a_member_still_sees_a_private_communitys_sidebar(app, env):
-    """The other side of the same condition -- the refusal must not cost the
-    members the fragment."""
     client, first, second, owner, member = env
     first.private = True
     first.description_html = '<p>Members only, please</p>'
@@ -170,16 +144,9 @@ def test_the_sidebar_of_a_banned_community_is_not_found(app, env):
 
 
 def test_the_sidebar_of_an_unknown_community_is_not_found(app, env):
-    """This used to render the template with `community=None`, which the
-    template happened to survive -- a 200 describing nothing."""
     response = app.test_client().get('/community/get_sidebar/9999')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# The moderator list
-# --------------------------------------------------------------------------
 
 
 def test_the_owner_sees_the_moderator_list(app, env):
@@ -195,17 +162,9 @@ def test_the_owner_sees_the_moderator_list(app, env):
 
 
 def test_an_owner_who_is_not_a_moderator_still_sees_the_list(app, env):
-    """`if is_owner or current_user.is_admin() or
-    community.is_moderator(current_user):`.
-
-    The first arm cannot decide anything, and this row is what proves it
-    rather than what covers it. `Community.is_moderator()` (app/models.py:736)
-    does NOT read the `is_moderator` column -- it asks whether the user is in
-    `moderators()`, which selects on `is_owner OR is_moderator`. So every
-    owner satisfies the third arm too, with or without the column, and
-    deleting `is_owner or` changes no answer. Registered as an equivalent
-    mutant (D1023). The row stays because owner-without-the-column is a state
-    the model expects and nothing else here builds it."""
+    """`Community.is_moderator()` counts owners too, whether or not their `is_moderator` column is set. Nothing else
+    here builds an owner without it.
+    """
     client, first, second, owner, member = env
     ownership = CommunityMember.query.filter_by(user_id=owner.id,
                                                 community_id=first.id).first()
@@ -246,8 +205,7 @@ def test_an_ordinary_member_is_refused_the_moderator_list(app, env):
 
 
 def test_a_banned_moderator_is_not_listed(app, env):
-    """`User.banned == False` is part of the query, so an account banned from
-    the instance stops appearing as a moderator."""
+    """Banned from the instance, that is."""
     client, first, second, owner, member = env
     membership = CommunityMember.query.filter_by(user_id=member.id,
                                                  community_id=first.id).first()
@@ -282,11 +240,6 @@ def test_a_banned_user_cannot_read_the_moderator_list(app, env):
     assert render.call_args is None
 
 
-# --------------------------------------------------------------------------
-# D1018 -- adding a moderator
-# --------------------------------------------------------------------------
-
-
 def test_the_owner_can_add_a_moderator(app, env):
     client, first, second, owner, member = env
     token = csrf(app, client)
@@ -300,10 +253,7 @@ def test_the_owner_can_add_a_moderator(app, env):
 
 
 def test_adding_a_moderator_is_not_a_get(app, env):
-    """D1021's shape, at D1018's site: `login_required` validates CSRF only
-    for POST, so while this route accepted GET an owner who loaded
-    `<img src=".../moderators/add/123">` promoted account 123. The D989
-    ratchet could not see it -- the write is inside `add_mod_to_community`."""
+    """With a GET, an owner who loaded `<img src=".../moderators/add/123">` would promote account 123."""
     client, first, second, owner, member = env
 
     response = client.get(
@@ -314,8 +264,8 @@ def test_adding_a_moderator_is_not_a_get(app, env):
 
 
 def test_the_find_page_adds_a_moderator_with_a_post_form(app, env):
-    """The find-moderator page's "Add" was a link to the POST-only route above, so clicking it answered 405 and
-    nobody could be added. It is a POST form carrying the CSRF token now, and submitting it adds the moderator."""
+    """The route accepts only POST, so a plain link to it would answer 405. The test submits the form the page offers.
+    """
     import re
     client, first, second, owner, member = env
     token = csrf(app, client)   # first: rendering a page caches a token on g, which generate_csrf then reuses
@@ -335,10 +285,7 @@ def test_the_find_page_adds_a_moderator_with_a_post_form(app, env):
 
 
 def test_a_non_owner_cannot_add_a_moderator(app, env):
-    """D1018. `add_mod_to_community` raises `Exception('no_permission')` and
-    nothing caught it, so this was an unhandled exception -- a 500 where the
-    sibling remove route answers 401. Measured:
-    `PROBE h4 RAISED: Exception no_permission`."""
+    """`add_mod_to_community` raises Exception('no_permission'), which the route has to turn into a 401."""
     client, first, second, owner, member = env
     outsider = make_user(instance(), 'outsider', local=True)
     db.session.commit()
@@ -354,8 +301,7 @@ def test_a_non_owner_cannot_add_a_moderator(app, env):
 
 
 def test_adding_a_moderator_to_an_unknown_community_is_a_404(app, env):
-    """`add_mod_to_community` reaches the database with `.one()`, which raises
-    `NoResultFound` -- a different exception meaning a different answer."""
+    """The shared function raises NoResultFound here, not the exception it raises for a refusal."""
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -390,8 +336,6 @@ def test_a_banned_user_cannot_add_a_moderator(app, env):
 
 
 def test_the_new_moderator_is_told(app, env):
-    """`add_mod_to_community` raises a Notification for a local account, and
-    the notification is the only thing that tells them."""
     from app.models import Notification
 
     client, first, second, owner, member = env
@@ -403,11 +347,6 @@ def test_the_new_moderator_is_told(app, env):
     notifications = Notification.query.filter_by(user_id=member.id).all()
     assert len(notifications) == 1
     assert 'moderator' in notifications[0].title
-
-
-# --------------------------------------------------------------------------
-# Removing a moderator, and ownership
-# --------------------------------------------------------------------------
 
 
 def test_the_owner_can_remove_a_moderator(app, env):
@@ -446,10 +385,9 @@ def test_a_non_owner_cannot_remove_a_moderator(app, env):
 
 
 def test_the_last_owner_cannot_be_removed(app, env):
-    """`remove_mod_from_community` refuses to leave a community with no owner.
-    For a web caller it FLASHES and returns rather than raising, so the route
-    still redirects -- the status code cannot tell this apart from a
-    successful removal, and the message is the only evidence."""
+    """For a web caller the shared function flashes and returns, so the route redirects as it does after a removal.
+    Only the message tells the two apart.
+    """
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -465,8 +403,7 @@ def test_the_last_owner_cannot_be_removed(app, env):
 
 
 def test_removing_someone_who_is_not_a_moderator_says_so(app, env):
-    """The other flash-and-return arm of the same helper, and the same
-    indistinguishable redirect."""
+    """Another refusal that looks like a success but for the message."""
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -498,8 +435,6 @@ def test_the_owner_can_promote_a_moderator_to_owner(app, env):
 
 
 def test_someone_who_is_not_a_moderator_cannot_be_made_owner(app, env):
-    """`and community.is_moderator(user)` -- ownership is promoted from the
-    moderator list, not granted from nowhere."""
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -528,11 +463,6 @@ def test_a_non_owner_cannot_grant_ownership(app, env):
     assert membership.is_owner is False
 
 
-# --------------------------------------------------------------------------
-# Finding a moderator to add
-# --------------------------------------------------------------------------
-
-
 def test_the_owner_can_search_for_a_moderator(app, env):
     client, first, second, owner, member = env
     token = csrf(app, client)
@@ -552,8 +482,7 @@ def test_the_owner_can_search_for_a_moderator(app, env):
 
 
 def test_the_search_page_opens_empty(app, env):
-    """`potential_moderators = None` until the form is submitted, so the page
-    does not open with a list of everybody."""
+    """It must not open with a list of everybody."""
     client, first, second, owner, member = env
 
     with patch('app.community.routes.render_template',
@@ -564,8 +493,7 @@ def test_the_search_page_opens_empty(app, env):
 
 
 def test_a_non_owner_cannot_search_for_a_moderator(app, env):
-    """The search calls `find_potential_moderators`, which is a lookup over
-    accounts; the refusal has to be above it."""
+    """The search looks up accounts, so the refusal has to come before it."""
     client, first, second, owner, member = env
     other = as_user(app, member)
 
@@ -582,11 +510,6 @@ def test_an_unknown_community_has_no_moderator_search(app, env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# Kicking a member
-# --------------------------------------------------------------------------
-
-
 def test_an_admin_can_kick_a_member(app, env):
     client, first, second, owner, member = env
     admin = as_user(app, db.session.get(User, 1))
@@ -601,10 +524,9 @@ def test_an_admin_can_kick_a_member(app, env):
 
 
 def test_an_owner_cannot_kick_a_member(app, env):
-    """This route asks for `current_user.is_admin()` and nothing else -- not
-    the owner, not a moderator. Pinned because it is surprising, not because
-    it is wrong: kicking removes a membership the user chose, which is a
-    different act from banning them."""
+    """Kicking undoes a membership the user chose, which is not the same as banning them. Only a role that administers
+    all communities may do it, not an owner or a moderator.
+    """
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -638,11 +560,6 @@ def test_kicking_an_unknown_user_is_a_404(app, env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1020 -- the membership form
-# --------------------------------------------------------------------------
-
-
 def test_the_membership_form_offers_this_communitys_flair(app, env):
     client, first, second, owner, member = env
     mine = flair_in(first, 'Question')
@@ -659,11 +576,9 @@ def test_the_membership_form_offers_this_communitys_flair(app, env):
 
 
 def test_the_membership_form_shows_only_this_communitys_blocks(app, env):
-    """D1020. The pre-fill read the viewer's blocks across EVERY community, so
-    this form opened pre-checked with another community's flair id -- which is
-    not among its own choices, so WTForms then refused the submission and the
-    page silently would not save. Measured: `PROBE h1 second community form
-    pre-checked with: [1] (its own flair is 2 ...)`."""
+    """A flair id from another community is not among this form's choices, so a form filled in with one could not be
+    saved.
+    """
     client, first, second, owner, member = env
     elsewhere = flair_in(second, 'Meta')
     flair_in(first, 'Question')
@@ -681,7 +596,6 @@ def test_the_membership_form_shows_only_this_communitys_blocks(app, env):
 
 def test_the_membership_form_shows_the_blocks_that_are_this_communitys(app,
                                                                         env):
-    """The other side of the same query."""
     client, first, second, owner, member = env
     mine = flair_in(first, 'Question')
     db.session.add(CommunityFlairBlock(user_id=member.id,
@@ -717,8 +631,6 @@ def test_saving_the_membership_form_replaces_this_communitys_blocks(app, env):
 
 
 def test_saving_does_not_touch_another_communitys_blocks(app, env):
-    """The delete is scoped by community, and has to stay that way: a block in
-    one community is not a statement about another."""
     client, first, second, owner, member = env
     flair_in(first, 'Question')
     elsewhere = flair_in(second, 'Meta')
@@ -743,11 +655,6 @@ def test_the_membership_page_of_an_unknown_community_is_a_404(app, env):
     response = client.get('/community/9999/membership')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1019 -- a member's own flair
-# --------------------------------------------------------------------------
 
 
 def test_a_member_can_set_their_flair(app, env):
@@ -783,8 +690,7 @@ def test_setting_flair_again_replaces_it(app, env):
 
 
 def test_clearing_flair_deletes_the_row(app, env):
-    """An empty submission is a deletion, not a blank flair -- otherwise the
-    template renders an empty badge next to the name."""
+    """A blank flair would be shown as an empty badge next to the name."""
     client, first, second, owner, member = env
     db.session.add(UserFlair(user_id=member.id, community_id=first.id,
                              flair='Old'))
@@ -824,19 +730,11 @@ def test_the_flair_form_opens_empty_for_someone_with_none(app, env):
 
 
 def test_flair_in_an_unknown_community_is_a_404(app, env):
-    """D1019. The whole body sat inside `if community is not None:` with no
-    else, so the view returned None and Flask answered `TypeError: The view
-    function ... did not return a valid response`. Measured."""
     client, first, second, owner, member = env
 
     response = client.get('/community/nonexistent/my_flair')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1021 -- two routes in the post blueprint
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -849,11 +747,7 @@ def a_post(app, env):
 
 
 def test_stickying_a_post_is_not_a_get(app, env, a_post):
-    """D1021. `login_required` validates CSRF only for POST, so while this
-    accepted GET a moderator who loaded `<img src="/post/1/sticky/yes">`
-    stickied that post. D987 fixed the instance-wide twin and this one was
-    left, because the ratchet's detector could not see a write made inside
-    `sticky_post()`."""
+    """With a GET, a moderator who loaded `<img src="/post/1/sticky/yes">` would sticky that post."""
     client, first, second, owner, member = env
 
     response = client.get(f'/post/{a_post.id}/sticky/yes')
@@ -876,10 +770,7 @@ def test_a_moderator_can_still_sticky_a_post(app, env, a_post):
 
 
 def test_voting_is_not_a_get(app, env, a_post):
-    """D1021's second site, and the one with the largest reach: an
-    `<img src="/post/1/upvote/default">` cast the viewer's vote on any page an
-    attacker could get them to load. The site's own vote buttons are hx-post
-    with no anchor fallback."""
+    """With a GET, `<img src="/post/1/upvote/default">` on any page would cast the vote of whoever loaded it."""
     client, first, second, owner, member = env
 
     response = as_user(app, member).get(f'/post/{a_post.id}/upvote/default')
@@ -889,9 +780,7 @@ def test_voting_is_not_a_get(app, env, a_post):
 
 def test_voting_by_post_still_works(app, env, a_post):
     client, first, second, owner, member = env
-    # `validation_required` and `approval_required` sit above this route, so
-    # an unverified account is redirected before it runs -- fact 355's
-    # neighbour, and the same trap as slice C's `able_to_create`.
+    # validation_required and approval_required redirect an unverified account before the route runs
     member.verified = True
     member.private_key = 'a private key'
     db.session.commit()
@@ -906,11 +795,6 @@ def test_voting_by_post_still_works(app, env, a_post):
     assert response.status_code == 200
     assert vote.call_args.args[0] == a_post.id
     assert vote.call_args.args[1] == 'upvote'
-
-
-# --------------------------------------------------------------------------
-# Standing down as owner
-# --------------------------------------------------------------------------
 
 
 def owner_of(user, community):
@@ -929,9 +813,6 @@ def make_owner(user, community):
 
 
 def test_an_owner_can_stand_down_when_someone_else_owns_it_too(app, env):
-    """`(community.is_owner() and user.id == current_user.id)` -- the third
-    arm of the condition, and the only one that lets an owner act on
-    themselves."""
     client, first, second, owner, member = env
     make_owner(member, first)
     token = csrf(app, client)
@@ -946,8 +827,7 @@ def test_an_owner_can_stand_down_when_someone_else_owns_it_too(app, env):
 
 
 def test_the_last_owner_cannot_stand_down(app, env):
-    """`if community.num_owners() == 1:` -- a community with no owner has
-    nobody who can appoint one."""
+    """A community with no owner has nobody who can appoint one."""
     client, first, second, owner, member = env
     token = csrf(app, client)
 
@@ -963,10 +843,7 @@ def test_the_last_owner_cannot_stand_down(app, env):
 
 
 def test_an_owner_can_remove_another_owner(app, env):
-    """The second arm requires the target to be a moderator and NOT an owner,
-    so an owner removing a co-owner goes through the first arm only if they
-    are also staff. Pinned as it stands: an ordinary owner cannot remove a
-    co-owner, only themselves."""
+    """Despite its name: an ordinary owner cannot remove a co-owner, only themselves."""
     client, first, second, owner, member = env
     make_owner(member, first)
     token = csrf(app, client)
@@ -980,8 +857,6 @@ def test_an_owner_can_remove_another_owner(app, env):
 
 
 def test_an_admin_can_remove_an_owner(app, env):
-    """The first arm: `current_user.is_admin_or_staff() and
-    community.is_owner(user)`."""
     client, first, second, owner, member = env
     make_owner(member, first)
     admin = as_user(app, db.session.get(User, 1))
@@ -1032,13 +907,7 @@ def test_removing_an_unknown_owner_is_a_404(app, env):
 
 
 def test_a_banned_user_cannot_grant_ownership(app, env):
-    """Every route in this group opens with the same two lines, and each one
-    needs its own row -- a shared opening is not a shared test.
-
-    The row has to start from a state the request would CHANGE: `member` is a
-    moderator and not an owner, so a ban check that does not fire makes them
-    one.
-    """
+    """`member` is made a moderator first, so that without the ban check the request would succeed."""
     client, first, second, owner, member = env
     membership = CommunityMember.query.filter_by(user_id=member.id,
                                                  community_id=first.id).first()
@@ -1054,11 +923,9 @@ def test_a_banned_user_cannot_grant_ownership(app, env):
 
 
 def test_a_banned_owner_cannot_stand_down(app, env):
-    """The same for `remove_owner`, and the arm it has to use is the one an
-    owner can reach on their own account -- `user.id == current_user.id`.
-    Aiming the request at somebody else is refused by the authorization check
-    whether or not the ban check runs, so such a row cannot see the ban check
-    at all."""
+    """The owner acts on their own account, because a request aimed at another owner is refused with or without the ban
+    check.
+    """
     client, first, second, owner, member = env
     make_owner(member, first)  # a second owner, so standing down is allowed
     owner.banned = True

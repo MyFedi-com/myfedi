@@ -1,18 +1,6 @@
-"""The backfill for `post.reply_count_cross_posted` (D543).
-
-`migrations/versions/6814385881d3_cross_posted_reply_count.py` added the
-column as `nullable=True` with no server default and no backfill, so every
-`post` row predating it holds NULL. `app/models.py:1723`'s `default=0` is a
-Python-side default: it applies to rows the ORM inserts and never to rows
-already on disk. Five of the six sites that do arithmetic on the column are
-unguarded, and `None - 1` raises TypeError, which Flask renders as a 500.
-
-WHAT THIS MIGRATION DOES NOT DO. It repairs existing data. It does not make
-those five sites None-safe, and a row explicitly set to NULL after the
-migration still raises. So the pair below is not "the crash goes away" -- it
-is "the crash is real, and the revision's own SQL repairs the row that causes
-it". Since D543's code half the two local decrements are guarded like the
-federated one, so the crash below is now the restore increments' alone.
+"""Migration 9e99070afe06, which fills `post.reply_count_cross_posted` where it is NULL and gives it a server default.
+The column was added nullable with no default, and the model's `default=0` applies only to rows the ORM inserts. The
+decrements in app/shared/reply.py skip a NULL, but its increments (restoring a reply) would still raise on one.
 """
 import pytest
 from sqlalchemy import text
@@ -31,20 +19,8 @@ BACKFILL_SQL = ('UPDATE post SET reply_count_cross_posted = reply_count '
 
 
 def _seed_removable_reply():
-    """A moderator, an author, a local community, a post and a reply on it.
-
-    `mod_remove_reply` (app/shared/reply.py:416) needs the actor to pass
-    `reply.community.is_moderator(user)`, and reaches
-    `reply.post.reply_count_cross_posted -= 1` at :431 only when the reply's
-    author is not a bot -- `make_user` leaves `bot` at its default, which is
-    false, so the guard at :429 is open.
-
-    ORDER MATTERS HERE. `make_community` (tests/factories.py:141-142)
-    hardcodes `instance_id=1, user_id=1`, so an Instance and a User must
-    already occupy id 1 when it is called. The instance and the id-1 burn
-    below fill both seats, which is why the burn is load-bearing twice over:
-    it keeps `moderator` off the id-1 admin shortcut AND gives the community
-    an owner that exists.
+    """A moderator, a post and a reply on it that the moderator may remove. The instance and the first user must take id
+    1 before make_community, which hardcodes both. That user also keeps the moderator off id 1, who is always an admin.
     """
     instance = make_instance('remote.example')
     burn = make_user(instance, 'burn-the-id-1-seat', local=True)
@@ -61,10 +37,7 @@ def _seed_removable_reply():
 
 
 def test_a_null_cross_posted_count_no_longer_makes_mod_remove_reply_raise(app, db_session):
-    """The row the migration exists for. A NULL left after it (an explicit
-    UPDATE; the server default only covers INSERT) used to raise TypeError in
-    mod_remove_reply; since D543's code half the decrement is guarded, so the
-    removal succeeds and the NULL is left for the backfill."""
+    """The server default only covers an INSERT, so a row can still be set to NULL. The removal must succeed on one."""
     moderator, post, reply = _seed_removable_reply()
     db.session.execute(text('UPDATE post SET reply_count_cross_posted = NULL '
                             'WHERE id = :id'), {'id': post.id})
@@ -78,16 +51,8 @@ def test_a_null_cross_posted_count_no_longer_makes_mod_remove_reply_raise(app, d
 
 
 def test_the_backfill_sql_repairs_a_null_row_to_reply_count(app, db_session):
-    """The revision's own UPDATE, applied to the row that crashes.
-
-    reply_count, not zero: app/models.py:3108 defines
-    `post.reply_count_cross_posted = post.reply_count` for a post with no
-    cross-posts, and :3100-3104 sums reply_count across the cross-post set
-    when there are. A backfill to 0 satisfies the type and violates that.
-
-    The reply_count is set to 7 rather than left at whatever make_reply
-    produces, so a backfill to 0 AND a backfill that merely copies a
-    coincidentally-equal value both fail this assertion.
+    """Not to 0: for a post with no cross-posts the column is defined as its own reply_count. That is set to 7 here so
+    that no other value can match by chance.
     """
     moderator, post, reply = _seed_removable_reply()
     db.session.execute(text('UPDATE post SET reply_count = 7, '
@@ -113,13 +78,8 @@ def test_the_backfill_sql_repairs_a_null_row_to_reply_count(app, db_session):
 
 
 def test_the_backfill_leaves_a_non_null_row_alone(app, db_session):
-    """The WHERE clause is load-bearing.
-
-    Without `WHERE reply_count_cross_posted IS NULL` the migration would
-    overwrite every correctly-maintained cross-post count with the post's own
-    reply_count, silently destroying the sum at app/models.py:3100-3104. This
-    is the positive control for that clause: a row whose two counts DISAGREE,
-    which a clause-less UPDATE would flatten.
+    """Without its WHERE clause the update would overwrite every sum over a cross-post set with the post's own count.
+    The two counts differ here, so that would show.
     """
     moderator, post, reply = _seed_removable_reply()
     db.session.execute(text('UPDATE post SET reply_count = 7, '
@@ -137,15 +97,7 @@ def test_the_backfill_leaves_a_non_null_row_alone(app, db_session):
 
 
 def test_the_column_has_a_server_default_of_zero(app, db_session):
-    """An INSERT that omits the column must not produce a new NULL.
-
-    Raw SQL rather than the ORM on purpose: the ORM already supplies
-    `default=0` (app/models.py:1723), so an ORM insert would pass this test
-    with or without the migration -- mechanism (a) of the five false
-    witnesses, asserting on state something else sets unconditionally. This
-    INSERT names no counter column at all, so only a database-level default
-    can satisfy it.
-    """
+    """Raw SQL on purpose: the ORM supplies `default=0` itself, so an ORM insert would pass without the migration."""
     instance = make_instance('remote.example')
     author = make_user(instance, 'author', local=True)
     community = make_community('microblogs')

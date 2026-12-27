@@ -1,13 +1,8 @@
 """`flask daily-maintenance` keeps going when one step fails, and the content-retention sweep survives a deadlock.
 
-A live run died in `remove_old_community_content` when Postgres picked its `delete_post` commit to break a deadlock
-with incoming traffic on the same community row (SQLSTATE 40P01). The exception ended the whole command, so every
-later step (subscription expiry, unbans, stats, ...) was skipped for the day, and the traceback had scrolled out of
-the scheduler's failure mail. Now:
-
-- each step of `daily_maintenance` runs on its own (`run`): a failure is logged with its traceback, the remaining
-  steps still run, and the command exits 1 naming the failed steps, without logging itself as run;
-- `retry_on_deadlock` tries a post deletion again after a deadlock, up to `DEADLOCK_ATTEMPTS` times in all.
+Each step runs on its own: a failure is logged with its traceback, the remaining steps still run, and the command exits
+1 naming the failed steps, without logging itself as run. `retry_on_deadlock` tries a post deletion again when Postgres
+picked it to break a deadlock with incoming traffic, up to `DEADLOCK_ATTEMPTS` times in all.
 """
 import inspect
 import re
@@ -28,6 +23,8 @@ from tests.factories import make_community, make_instance, make_post, make_user
 
 
 class _PgError(Exception):
+    """A driver error with the SQLSTATE where psycopg2 (`pgcode`) or psycopg3 (`sqlstate`) puts it."""
+
     def __init__(self, pgcode=None, sqlstate=None):
         super().__init__('database error')
         if pgcode is not None:
@@ -42,10 +39,6 @@ def _deadlock():
 
 def _other_operational_error():
     return OperationalError('SELECT 1', {}, _PgError(pgcode='57P01'))   # admin shutdown: not worth retrying
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# daily_maintenance: one failing step no longer stops the rest
 
 
 def _steps():
@@ -100,7 +93,7 @@ def test_every_step_runs_and_the_run_is_logged_when_none_fails(app, monkeypatch)
 
 
 def test_a_failing_step_does_not_stop_the_steps_after_it(app, monkeypatch):
-    """The regression: before `run`, the exception ended the command at the failing step."""
+    """Otherwise one failure would skip every later step for the day, such as unbans and expired subscriptions."""
     ran, cron_log = _stub_steps(monkeypatch, failing={'remove_old_community_content'})
 
     result = _invoke(app)
@@ -152,8 +145,9 @@ def test_a_failed_step_drops_what_it_left_in_the_session(app, monkeypatch):
 
 
 def test_each_step_logs_its_start_and_how_long_it_took(app, monkeypatch, caplog):
-    """A long run shows in the log which step it is in, and each step's time: the step lines were only prints, held
-    in the pipe's buffer until the command ended, so a run that was stopped left none."""
+    """The lines are logged, not only printed: prints can sit in the pipe's buffer until the command ends, so a run that
+    was stopped would leave no trace of its step.
+    """
     _stub_steps(monkeypatch, failing={'cleanup_send_queue'})
     clock = iter(range(0, 1000, 2))   # each step takes 2 s on this clock
     monkeypatch.setattr(cli, 'perf_counter', lambda: next(clock) * 1.0)
@@ -179,6 +173,8 @@ def test_the_step_checkpoints_are_flushed_as_they_are_printed(app, monkeypatch):
 
 
 class TestMaintenanceStepName:
+    """`maintenance_step_name`, which names a failed step in the log."""
+
     def test_a_plain_function_is_named_by_its_name(self):
         def cleanup():
             pass
@@ -208,11 +204,9 @@ class TestMaintenanceStepName:
         assert cli.maintenance_step_name(Nameless()) == 'nameless step'
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# retry_on_deadlock
-
-
 class TestIsDeadlock:
+    """`is_deadlock`."""
+
     def test_psycopg2s_pgcode(self):
         assert is_deadlock(_deadlock())
 
@@ -234,6 +228,8 @@ def sleeps(monkeypatch):
 
 
 class TestRetryOnDeadlock:
+    """`retry_on_deadlock`."""
+
     def test_success_first_time_returns_the_result_without_a_rollback(self, sleeps):
         session = MagicMock()
         assert retry_on_deadlock(session, lambda a, b: a + b, 2, 3) == 5
@@ -300,10 +296,6 @@ class TestRetryOnDeadlock:
         assert any('(42,): deadlock, trying again (1/3)' in r.getMessage() for r in caplog.records)
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# remove_old_community_content survives a deadlock
-
-
 def _old_post_in_a_retention_community():
     instance = make_instance('peer.example')
     user = make_user(instance, 'reader', local=True)
@@ -316,7 +308,7 @@ def _old_post_in_a_retention_community():
 
 
 def test_the_retention_sweep_deletes_the_post_after_a_deadlock(db_session, monkeypatch, sleeps):
-    """The live failure: the first `delete_post` loses a deadlock. The sweep now retries it and finishes."""
+    """The first `delete_post` loses a deadlock."""
     community, post = _old_post_in_a_retention_community()
     post_count = community.post_count
     real_delete_post = maintenance.delete_post
@@ -330,7 +322,7 @@ def test_the_retention_sweep_deletes_the_post_after_a_deadlock(db_session, monke
 
     monkeypatch.setattr(maintenance, 'delete_post', delete_post)
 
-    remove_old_community_content()   # raised OperationalError before the fix
+    remove_old_community_content()
 
     assert attempts == [post.id, post.id]
     db.session.expire_all()

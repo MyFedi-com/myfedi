@@ -1,8 +1,9 @@
-"""The outbound delivery alert (spec 2026-12-10-outbound-delivery-alert-design.md).
+"""The outbound delivery alert.
 
-Before: a peer refusing what we send left a row in the ActivityPub log (kept about two days) or, on the piefed_notifs
-path, a warning in that service's own log, and nobody was told. Every Lemmy server refused everything we sent for
-about 10 days unnoticed.
+Both senders, Celery and the notifications service, count each peer's answers in Redis per hour, host and status. The
+counts are drained into a table, and `app/delivery_health.py` tells the admins when a server starts refusing everything
+we send, or when at least half of the answers from the servers of one software are refusals. Without it a refusal is
+only a log row that nobody reads.
 """
 import asyncio
 from datetime import datetime, timedelta
@@ -57,8 +58,6 @@ def mail(monkeypatch):
     return sent
 
 
-# --- status classes ---
-
 @pytest.mark.parametrize('status, kind', [
     ('200', ACCEPTED), ('202', ACCEPTED), ('204', ACCEPTED), ('299', ACCEPTED),
     ('400', REFUSED), ('401', REFUSED), ('403', REFUSED), ('404', REFUSED), ('301', REFUSED), ('100', REFUSED),
@@ -68,8 +67,6 @@ def mail(monkeypatch):
 def test_status_class(status, kind):
     assert status_class(status) == kind
 
-
-# --- counting on the Celery path ---
 
 def test_a_count_and_the_refusal_are_kept_per_hour_host_and_status(app):
     record_delivery('https://Lemmy.Example/inbox', '400', 'Failed to parse object ' + 'x' * 400)
@@ -147,8 +144,6 @@ def test_post_request_does_not_count_a_delivery_never_attempted(app, db_session)
     assert counts() == {}
 
 
-# --- counting on the piefed_notifs path ---
-
 def test_the_notifs_service_writes_the_same_keys():
     from app import delivery_health
     assert fastapi_server.DELIVERY_COUNTS_PREFIX == delivery_health.COUNTS_PREFIX
@@ -193,7 +188,7 @@ def test_the_notifs_service_counts_an_accepted_delivery_without_its_answer(monke
 
 
 def test_the_notifs_service_counts_a_timeout(monkeypatch, notifs_redis):
-    """It named httpx.TimeoutError, which httpx does not have: every failed POST raised AttributeError instead."""
+    """httpx has no `TimeoutError`; naming it in the handler raised AttributeError on every failed POST."""
     results = _send(monkeypatch, AsyncMock(side_effect=httpx.ReadTimeout('slow')))
 
     assert results == [('https://lemmy.example/inbox', 'timeout')]
@@ -225,8 +220,6 @@ def test_the_notifs_service_skips_a_url_without_a_host(notifs_redis):
 
     assert _notifs_counts(notifs_redis) == ({}, {})
 
-
-# --- draining and pruning ---
 
 def test_drain_moves_the_counters_into_the_table_and_adds_to_what_is_there(app, db_session):
     stored(HOUR, 'lemmy.example', '400', 5, 'older answer')
@@ -271,8 +264,6 @@ def test_prune_deletes_counts_older_than_21_days(app, db_session):
     assert prune(NOW) == 1
     assert [r.host for r in DeliveryCount.query] == ['recent.example']
 
-
-# --- the rules ---
 
 def lemmy_hosts(n, software='lemmy'):
     return [make_instance(f'lemmy{i}.example', software=software).domain for i in range(n)]
@@ -347,8 +338,6 @@ def test_hosts_of_a_software_already_found_are_not_listed_again(app, db_session)
 def test_nothing_stored_finds_nothing(app, db_session):
     assert findings(NOW) == {}
 
-
-# --- episodes and telling the admins ---
 
 def lemmy_outage():
     hosts = lemmy_hosts(3)
@@ -463,8 +452,6 @@ def test_the_notifications_page_shows_the_alert(app, admin, mail, monkeypatch):
 
     assert 'Outbound federation: lemmy servers refused 30 of 30 deliveries in 6 h' in page
 
-
-# --- the report and the command ---
 
 def test_the_report_lists_software_and_the_most_refused_hosts(app, db_session):
     lemmy_outage()

@@ -1,52 +1,11 @@
-"""Every url-shaped helper must answer for `None`, not raise.
+"""The helpers that may be given a `Post.url` answer for `None` and `''` rather than raising.
 
-This branch made a NULL `post.url` an ordinary state. `new_post()`
-(`app/models.py`) and `update_post_from_activity`
-(`app/activitypub/util.py`) both store `post.url = None` for a url they will
-not keep, and neither resets `post.type` -- so a VIDEO or LINK post can reach
-any consumer of `post.url` with nothing in it.
+`Post.url` is None whenever ingress refused a url, and `post.type` may still say VIDEO or LINK, so any consumer can meet
+it. An `except ValueError` around urlparse does not cover this: `urlparse(None)` returns a result whose members are
+bytes, and the first str method called on them raises TypeError. The expected answer is the one the helper gives for a
+url it cannot read. Both falsy values are pinned so that a check is not narrowed to `is None`.
 
-The `except ValueError` guards this branch added do NOT cover that, and the
-mechanism is worth stating exactly because it is easy to assume they do:
-
-    >>> urlparse(None)
-    ParseResultBytes(scheme=b'', netloc=b'', path=b'', ...)
-
-`urlparse(None)` does not raise. It returns a result whose members are BYTES,
-and the failure arrives one line later when a str method is called on them:
-
-    >>> urlparse(None).path.endswith('.mp4')
-    TypeError: endswith first arg must be bytes or a tuple of bytes, not str
-
-`TypeError` is not a subclass of `ValueError`. Three of these helpers do not
-even reach urlparse -- `domain_from_url` calls `url.lower()` and `fixup_url`
-calls `len(url)` first, both `AttributeError`/`TypeError`. So the fix is an
-explicit falsy check at the top of each helper, not a wider `except`: a normal
-state should be answered by a conditional, not routed through exception
-handling.
-
-Each test below asserts the helper's OWN safe value -- the same one it already
-returns for a url it cannot make sense of -- so a helper that started raising,
-or that started returning something a caller cannot use, fails here.
-
-`''` is asserted alongside `None` in every case. The guard is `if not url:`,
-which catches both, and every one of these helpers already answered for `''`
-before the guard existed: pinning both is what stops a later "fix" from
-narrowing the guard to `is None` and changing the empty-string answer.
-
-Scope, stated so the absences are not read as oversights:
-
-- `is_local_image_url` needs no guard of its own. It opens with
-  `if not is_image_url(url): return False`, so the guard on `is_image_url`
-  already answers for it; `test_is_local_image_url_delegates_its_none_answer`
-  proves that rather than assuming it.
-- `url_needs_archive` (`app/post/util.py`) already opens with `if url:` and
-  returns False for None. Pinned below so a later edit cannot quietly drop it.
-- `inbox_domain` and `extract_domain_and_actor` take an INBOX or ACTOR url,
-  never `post.url`, and no caller can hand them None: all five `inbox_domain`
-  call sites in `app/utils.py` write `inbox_domain(x.strip())`, so a None
-  would raise upstream at `.strip()` -- unchanged by this branch, and a guard
-  inside the helper would be unreachable code. Left alone deliberately.
+`inbox_domain` and `extract_domain_and_actor` are left out: they take an inbox or actor url, never `post.url`.
 """
 
 import pytest
@@ -60,48 +19,49 @@ FALSY = [None, '']
 
 
 class TestIsVideoUrl:
-    """The helper behind the live 500 -- see tests/test_post_edit_null_url.py."""
+    """See tests/test_post_edit_null_url.py for the page this helper once broke."""
 
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_false(self, url):
         assert is_video_url(url) is False
 
     def test_an_ordinary_video_url_is_still_recognised(self):
-        """The over-correction guard: a check placed too wide returns False for
-        everything and the test above still passes."""
+        """A check placed too wide would return False for everything and still pass the test above."""
         assert is_video_url('https://vid.example/clip.mp4') is True
 
 
 class TestIsImageUrl:
+    """None and '' are not images, and are answered without a request."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_false_without_a_head_request(self, url, block_outbound_http):
-        """`block_outbound_http` is autouse and registers no routes, so any
-        outbound httpx call raises. Pre-guard, is_image_url(None) called
-        mime_type_using_head(None) first; asserting under that fixture proves
-        the guard returns before the HEAD request, not merely that the answer
-        is False.
+        """The autouse `block_outbound_http` fixture registers no routes, so this also proves that the check comes
+        before `mime_type_using_head`.
         """
         assert is_image_url(url) is False
 
     def test_an_ordinary_image_url_is_still_recognised(self, app, http_mock):
-        """`app` is needed for mime_type_using_head's @cache.memoize, which
-        reaches current_app. The 404 sends it to extension sniffing, which is
-        the arm the falsy guard sits in front of."""
+        """`app` is needed for mime_type_using_head's `@cache.memoize`. The 404 sends is_image_url on to the extension,
+        the code that the falsy check guards.
+        """
         http_mock.head('https://img.example/pic.png').respond(404)
         assert is_image_url('https://img.example/pic.png') is True
 
 
 class TestIsLocalImageUrl:
+    """Covered by is_image_url's own check."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_is_local_image_url_delegates_its_none_answer(self, url):
-        """No guard of its own: `if not is_image_url(url): return False` is the
-        first statement, so is_image_url's guard answers for it. Without that,
-        `furl(None).host` would be reached.
+        """It has no check of its own: its first statement is `if not is_image_url(url)`. Without that it would reach
+        `furl(None).host`.
         """
         assert is_local_image_url(url) is False
 
 
 class TestMimetypeFromUrl:
+    """No url has no mimetype."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_none(self, url):
         assert mimetype_from_url(url) is None
@@ -111,45 +71,46 @@ class TestMimetypeFromUrl:
 
 
 class TestDomainFromUrl:
+    """No url has no domain."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_none_without_touching_the_database(self, url):
-        """No db_session fixture on purpose. domain_from_url queries the Domain
-        table for any url with a host, so a test that reached the query would
-        error rather than pass -- which is what makes this assert that the
-        guard returns first.
+        """There is no db_session fixture on purpose: a query on Domain would raise here, so this proves the check
+        returns first.
         """
         assert domain_from_url(url) is None
 
 
 class TestRemoveTrackingFromLink:
+    """No url comes back as it went in."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_its_input_unchanged(self, url):
         assert remove_tracking_from_link(url) == url
 
     def test_a_youtu_be_link_is_still_rewritten(self):
-        """The over-correction guard: this is the one branch that calls str
-        methods on the parse result, and a guard placed too wide skips it."""
+        """The one branch that calls str methods on the parse result. A check placed too wide would skip it."""
         assert remove_tracking_from_link('https://youtu.be/abc123') == 'https://youtube.com/watch?v=abc123'
 
 
 class TestFixupUrl:
+    """No url comes back as both the thumbnail and the embed url."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_its_input_twice(self, url):
         assert fixup_url(url) == (url, url)
 
     def test_an_ordinary_youtube_url_is_still_fixed_up(self, app):
-        """The over-correction guard. `app` is needed because the youtube arm
-        is reached only after the peertube length test, which queries
-        `instance`."""
+        """A check placed too wide would return the url twice here as well."""
         thumbnail_url, embed_url = fixup_url('https://youtube.com/watch?v=abc123')
         assert thumbnail_url == 'https://youtu.be/abc123'
 
 
 class TestUrlNeedsArchive:
+    """No url needs no archive link."""
+
     @pytest.mark.parametrize('url', FALSY)
     def test_returns_false(self, url):
-        """Already guarded by its own `if url:`; pinned so a later edit cannot
-        drop it silently."""
         assert url_needs_archive(url) is False
 
     def test_a_paywalled_host_still_needs_an_archive_link(self):
@@ -157,17 +118,8 @@ class TestUrlNeedsArchive:
 
 
 class TestYoutubeCanEmbed:
-    """`Post.youtube_can_embed` opened with `"youtube.com" not in self.url`,
-    which is TypeError for None, while its two siblings `youtube_embed` and
-    `youtube_video_id` both already opened with `if self.url:`.
-
-    NOT a live crash: all four template call sites sit inside a block that has
-    already tested `post.url` (see the comment on the guard in
-    `app/models.py`). Guarded because it is a public method whose two siblings
-    are guarded, and asserted here rather than through a route for that reason
-    -- claiming a route test for a path the templates close would overstate it.
-
-    A bare `Post()` with no session: these three methods read only `self.url`.
+    """The three youtube methods of `Post`. A bare `Post()` with no session is enough: they read only `self.url`. The
+    templates test `post.url` before calling them, so this is asserted here rather than through a route.
     """
 
     @pytest.mark.parametrize('url', FALSY)
@@ -178,7 +130,6 @@ class TestYoutubeCanEmbed:
         assert post.youtube_video_id() == ''
 
     def test_an_ordinary_youtube_url_still_embeds(self):
-        """The over-correction guard."""
         post = Post(url='https://youtube.com/watch?v=abc123')
         assert post.youtube_can_embed() is True
         assert post.youtube_video_id() == 'abc123'

@@ -1,35 +1,11 @@
-r"""Every user-influenced redirect target goes through `is_safe_redirect_target`.
+r"""A redirect target that a user can influence (`?next=`, `?redirect=`, `?return_to=`, a posted `referrer` field) goes
+through `is_safe_redirect_target`, except at the sites in DOCUMENTED_EXEMPTIONS. `app.utils.safe_redirect_target` is the
+one-line form, which answers a default for a target that is refused.
 
-`tests/test_safe_redirect_target.py` pins the check itself and
-`tests/test_redirect_back.py` pins `back()`. This file pins the OTHER family of
-sites: the ones that take a single user-supplied target out of the request --
-`?next=`, `?redirect=`, `?return_to=`, a posted `referrer` field -- and fall back
-to a per-site default when it is not usable. `app.utils.safe_redirect_target` is
-the one-line form of that decision, and the scan at the bottom of this file is
-what stops a new site being added without it.
+A few routes are tested end to end. The rest are covered by a scan of the source at the end of the file, which fails for
+a site that reads such a value with no check close by. That is weaker than a test of each route.
 
-WHY THESE SITES EXISTED UNGUARDED. Three of them -- `redirect_next_page`,
-`determine_next_page` and `app/shared/auth.py:log_user_in` (its web arm since
-deleted, D582) -- guarded with
-`urlsplit(next_page).netloc != ''`. That test rejects `//evil.example` but
-ACCEPTS `///evil.example`, `/\evil.example` and `\\evil.example`, because
-urlsplit reports no netloc for any of them -- while a browser, per the WHATWG URL
-Standard's relative-slash state, reads the second `/` or `\` as the start of an
-authority and navigates off-origin. Those three are on the LOGIN flow, so the
-payoff was a phishing page reached from a URL beginning with this instance's own
-hostname. The `?redirect=` / `?return_to=` / posted-`referrer` sites had no check
-at all.
-
-Those three spellings are OLD_GUARD_BYPASSES below, and they are included in
-OFF_ORIGIN, which every site in this file is tested against.
-
-WHAT THIS FILE DOES AND DOES NOT PROVE. The route tests below drive six sites
-end to end. The other nineteen are proved differently and deliberately: each is a
-single call to `safe_redirect_target`, the helper tests pin what that call does
-to all seven OFF_ORIGIN spellings, and
-`test_every_user_supplied_redirect_target_is_checked_or_documented` proves by
-scanning the source that every site makes the call. That is a weaker guarantee
-than an end-to-end test per site and it is stated here rather than implied.
+tests/test_safe_redirect_target.py tests the check itself, and tests/test_redirect_back.py tests `back()`.
 """
 
 import re
@@ -50,7 +26,7 @@ from tests.factories import make_community, make_instance, make_user
 pytestmark = pytest.mark.usefixtures('site')
 
 
-# Off-origin (or non-navigable) to a browser, every one.
+# Each one is off-origin to a browser, or not navigable.
 OFF_ORIGIN = [
     '//evil.example/x',
     '///evil.example/x',
@@ -61,9 +37,8 @@ OFF_ORIGIN = [
     'javascript:alert(1)',
 ]
 
-# The three the final review demonstrated the old `urlsplit(...).netloc` guard
-# ACCEPTED. Called out separately so a regression in exactly the reported case is
-# unmistakable in the failure output.
+# urlsplit reports no netloc for these, so a guard that looks at `urlsplit(x).netloc` accepts them. A browser reads the
+# second slash or backslash as the start of a host, and leaves the site.
 OLD_GUARD_BYPASSES = ['///evil.example/x', '/\\evil.example/x', '\\\\evil.example/x']
 
 # url_for('main.index') under the test app.
@@ -77,12 +52,7 @@ ON_ORIGIN = [
 
 
 def local_user(name):
-    """A local user, with the local Instance row (id 1) its FK needs.
-
-    make_user(None, ...) sets instance_id=1 unconditionally; the `site` fixture
-    creates the Site row, not the Instance row, so the first caller has to make
-    it.
-    """
+    """A local user, with the Instance row (id 1) that make_user expects and the `site` fixture does not create."""
     if not db.session.get(Instance, 1):
         make_instance('test.piefed.local', software='piefed')
     return make_user(None, name, local=True)
@@ -95,12 +65,8 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """A CSRF token/session pair the app will accept.
-
-    app.utils.login_required calls flask_wtf's validate_csrf directly on every
-    POST, which ignores WTF_CSRF_ENABLED -- so a POST route test needs a real
-    token even though the test config disables CSRF for forms. Same helper as
-    tests/test_redirect_back.py.
+    """Put a CSRF token in the client's session and return it. app.utils.login_required calls flask_wtf's validate_csrf
+    itself on every POST, whatever WTF_CSRF_ENABLED says.
     """
     with app.test_request_context():
         token = generate_csrf()
@@ -111,14 +77,7 @@ def csrf(app, client):
 
 
 def from_a_fresh_ip(n):
-    """A distinct REMOTE_ADDR per request.
-
-    /auth/login carries a real Flask-Limiter limit ("30 per day;10 per 5
-    minutes") backed by the test Redis, and that Redis is not torn down between
-    tests or between runs. Bucketing every request under its own client IP keeps
-    a parametrised route test from rate-limiting itself, and from rate-limiting
-    the next run of the suite.
-    """
+    """A different client address for each request, as each stands for a client of its own."""
     return {'REMOTE_ADDR': f'198.51.100.{n % 254 + 1}'}
 
 
@@ -132,7 +91,7 @@ def assert_not_off_site(response):
 
 
 class TestSafeRedirectTargetPicksTheFallback:
-    """The shared helper. Nineteen of the twenty-five sites are one call to it."""
+    """The shared helper, which most sites call."""
 
     @pytest.mark.parametrize('candidate', OFF_ORIGIN)
     def test_an_off_origin_candidate_is_replaced_by_the_default(self, app, candidate):
@@ -155,15 +114,14 @@ class TestSafeRedirectTargetPicksTheFallback:
             assert safe_redirect_target(candidate, '/fallback') == '/fallback'
 
     def test_a_non_string_candidate_is_replaced_by_the_default(self, app):
-        """`request.args.get` hands back None when the parameter is absent and a
-        form field can hand back a list. Neither may reach redirect()."""
         with app.test_request_context('/'):
             assert safe_redirect_target(['/x'], '/fallback') == '/fallback'
 
 
 class TestAuthNextPageIsChecked:
-    """app/auth/util.py `redirect_next_page` and `determine_next_page` -- the
-    two login-flow sites that carried the bypassable guard."""
+    """`redirect_next_page` and `determine_next_page` of app/auth/util.py. An open redirect in the login flow leads to a
+    phishing page from a URL that starts with this server's name.
+    """
 
     @pytest.mark.parametrize('candidate', OFF_ORIGIN)
     def test_redirect_next_page_refuses_an_off_origin_next(self, app, candidate):
@@ -197,19 +155,7 @@ class TestAuthNextPageIsChecked:
 
 
 class TestLoginRouteEndToEnd:
-    """The same guard where a browser meets it, not only at the function.
-
-    These are the only tests in this file that issue a real request through the
-    app. They failed for eight straight runs at commit a144f5ed with no change
-    to app/ or tests/, and the cause was NOT this file: /auth/login carries a
-    real "30 per day" Flask-Limiter limit whose counter lives in the test Redis
-    with a 24-hour TTL, and that Redis outlives every run. `from_a_fresh_ip`
-    below spreads the hits over a handful of fixed addresses, which delays the
-    exhaustion rather than preventing it; the 198.51.100.201 bucket had reached
-    37. The limiter is now disabled for the suite by conftest's
-    `disable_rate_limiter`, and `from_a_fresh_ip` is kept because the addresses
-    still document that each request is its own client.
-    """
+    """The same check through a real request to /auth/login."""
 
     @pytest.mark.parametrize('n,candidate', list(enumerate(OFF_ORIGIN)))
     def test_an_authenticated_user_is_not_sent_off_site(self, app, db_session, n, candidate):
@@ -231,10 +177,7 @@ class TestLoginRouteEndToEnd:
 
 
 class TestRedirectParameterRoutes:
-    """`?redirect=` and `?return_to=`, handed straight to redirect() before this
-    change. All are behind @login_required, which reduces the payoff but does not
-    remove it: a logged-in user following a crafted link still lands on the
-    attacker's page from a URL beginning with this instance's hostname."""
+    """`?redirect=` and `?return_to=`. The routes need a login, but a logged-in user can follow a crafted link too."""
 
     @pytest.mark.parametrize('candidate', OFF_ORIGIN)
     def test_user_community_unblock_refuses_an_off_origin_redirect(self, app, db_session, candidate):
@@ -293,11 +236,9 @@ class TestRedirectParameterRoutes:
 
     @pytest.mark.parametrize('candidate', OFF_ORIGIN)
     def test_user_follow_refuses_an_off_origin_return_to(self, app, db_session, candidate):
-        """The absolute spellings 401 here rather than redirecting -- see
-        TestReturnToAbsoluteUrlsAre401 below for why, and for why the ORDER of
-        the two guards matters. The three relative-looking off-origin spellings
-        (`///evil.example`, `/\\evil.example`, `\\\\evil.example`) sail past
-        `startswith('http')` and are stopped by the origin check instead."""
+        """Absolute URLs get a 401 here (see TestReturnToAbsoluteUrlsAre401). The spellings with slashes and backslashes
+        don't start with 'http', and the origin check stops them.
+        """
         user = local_user('me')
         local_user('them')
         client = app.test_client()
@@ -331,22 +272,9 @@ class TestRedirectParameterRoutes:
 
 
 class TestReturnToAbsoluteUrlsAre401:
-    """`?return_to=` on follow / unfollow / bot_challenge: ORDER OF GUARDS.
-
-    These routes carry a pre-existing rule -- an ABSOLUTE url in `?return_to=`
-    is refused with 401, not redirected to. The origin check this branch added
-    has to run AFTER it, and the first version of that change ran it BEFORE.
-    That inverted the guard, silently:
-
-      - an off-origin absolute (`https://evil.example/x`) was replaced by the
-        fallback and quietly redirected, so the 401 never fired for the case it
-        was written for;
-      - a legitimate same-origin absolute (`https://test.piefed.local/x`) passed
-        the origin check, still started with `http`, and got the 401 instead.
-
-    Nothing noticed, because every test asserted only "does not go off-site" --
-    which a silent fallback satisfies. These assert the STATUS CODE, so the
-    ordering cannot invert again without failing.
+    """The follow and unfollow routes refuse any absolute `?return_to=` with a 401, before the origin check. In the
+    other order, an off-origin URL would silently become the fallback and never get its 401. So these tests check the
+    status code: "does not go off-site" would hold either way.
     """
 
     ROUTES = ['/u/them/follow', '/u/them/unfollow']
@@ -371,111 +299,51 @@ class TestReturnToAbsoluteUrlsAre401:
 
     @pytest.mark.parametrize('route', ROUTES)
     def test_a_same_origin_absolute_is_also_401(self, app, db_session, route):
-        """The pre-existing rule is about ABSOLUTE urls, not about origin: it
-        refuses our own host too, and always did. Pinned so the fix cannot
-        quietly turn it into an origin test."""
+        """The rule is about absolute URLs, not about their origin."""
         response = self._post(app, route, 'https://test.piefed.local/x')
         assert response.status_code == 401
 
     @pytest.mark.parametrize('route', ROUTES)
     def test_a_relative_off_origin_spelling_falls_back_rather_than_401(self, app, db_session, route):
-        """`///evil.example` does not start with `http`, so the 401 guard never
-        sees it. The origin check is what stops it, and a fallback is the right
-        answer for it."""
+        """It does not start with 'http', so only the origin check sees it."""
         response = self._post(app, route, '///evil.example/x')
         assert response.status_code == 302
         assert response.headers['Location'] == '/u/them'
 
 
-# --------------------------------------------------------------------------
-# The completeness pin.
-#
-# Important 2 of the final review was not only a bug. It was a CLAIM -- "one
-# origin check for every user-influenced redirect target" -- that nothing
-# established, and a grep disproved it. This is that grep, run on every suite
-# run, with the exemptions written down and reasoned rather than assumed.
-#
-# It reads source text, which is unusual for a test. It is here because the
-# property being asserted IS a property of the source: that no site reads one of
-# these request values as a redirect target without the check. A behavioural
-# test can only ever cover the sites someone remembered to write one for, which
-# is precisely the failure mode this finding was about.
-# --------------------------------------------------------------------------
-
 APP_ROOT = Path(__file__).resolve().parent.parent / 'app'
 
-# Expressions that read a user-supplied redirect target out of the request.
+# Expressions that read such a target out of the request.
 USER_SUPPLIED_TARGET = re.compile(
     r"""request\.args\.get\(\s*['"](?:next|redirect|return_to|referrer)['"]"""
     r"""|request\.form\.get\(\s*['"](?:next|redirect|return_to|referrer)['"]"""
     r"""|request\.args\[\s*['"](?:next|redirect|return_to|referrer)['"]\s*\]"""
-    # The posted `referrer` field, but only where it is BEING REDIRECTED TO --
-    # `form.referrer.data = referrer(...)` is the site FILLING the field in for
-    # the next request, which is the opposite direction and already checked.
+    # The posted `referrer` field, but only where it is redirected to: `form.referrer.data = referrer(...)` fills the
+    # field in for the next request.
     r"""|redirect\([^)]*form\.referrer\.data"""
 )
 
-# Matches is_safe_redirect_target too, which is the deliberate form at the sites
-# whose fallback must stay lazy.
+# Matches is_safe_redirect_target too, which some sites call themselves.
 GUARDED = re.compile(r'safe_redirect_target\(')
 
-# How far below the read the guard may sit. Three lines covers both shapes in
-# the tree -- the guard on the read's own line, and
-#
-#     candidate = request.args.get('return_to', ...)      <- the read
-#     if candidate.startswith('http'):
-#         abort(401)
-#     return safe_redirect_target(candidate, ...)         <- the guard, +3
-#
-# and is deliberately tight. A guard further from its read is harder to see is
-# missing, which is this test's entire job.
+# How many lines below the read the guard may be. Kept small, because a guard far from its read is hard to miss when it
+# goes. Three lines fit a read, an `if` that aborts, and then the guard.
 GUARD_WINDOW = 3
 
 
 class Exempt(NamedTuple):
-    """One documented read that is not a redirect target.
-
-    `line` is the EXACT stripped source line, NOT a substring. A substring match
-    exempts any future line that happens to contain it, which is how an earlier
-    version of this list let a brand-new unguarded
-    `return_to = request.args.get('return_to')` into app/user/routes.py without
-    complaint. `occurrences` is how many times that exact line appears in the
-    file, so a SECOND copy of an exempt line is drift rather than a free pass.
+    """One read that is not a redirect target. `line` is the whole stripped source line, not a part of it, so that a new
+    line which contains it is still caught. `occurrences` is how often the line is in the file, so that a second copy is
+    caught too.
     """
     line: str
     occurrences: int
     reason: str
 
 
-# WHAT THIS LIST AND THE SCAN AROUND IT DO AND DO NOT CATCH. Read this before
-# trusting either.
-#
-# CAUGHT:
-#   - a new read of `?next=` / `?redirect=` / `?return_to=` / a posted or query
-#     `referrer` anywhere under app/, with no guard within GUARD_WINDOW lines --
-#     INCLUDING in a file that already has exemptions, because an exemption
-#     matches a whole stripped line, not a substring
-#     (test_a_new_unguarded_read_appended_to_an_exempt_file_is_caught);
-#   - a second copy of an already-exempt line
-#     (test_a_second_copy_of_an_exempt_line_is_caught);
-#   - an exemption whose line no longer exists, or whose count has drifted;
-#   - a guard placed further than GUARD_WINDOW from its read;
-#   - reintroducing the bypassable `urlsplit(x).netloc` guard.
-#
-# NOT CAUGHT. These are real holes, not hypotheticals:
-#   - SEMANTIC ROT. If /anoobis started calling `redirect(next)` while its
-#     exempt line stayed exactly as written, this scan would still pass. An
-#     exemption records a claim about what the code AROUND the read does, and
-#     nothing here re-checks that claim. The reasons below are for a human to
-#     re-read when touching those functions -- that is what they are for.
-#   - a redirect target arriving under a fifth parameter name, or read
-#     dynamically (`request.args.get(name)`).
-#   - a value that IS guarded and then ignored, or guarded and then mutated.
-#   - anything outside `app/**/*.py`: templates, plugins, static JS.
-#
-# A safety net whose limits are written down is worth having. One that overstates
-# itself is the defect this whole finding was about, so the limits live here,
-# next to the thing they qualify, and not only in a report.
+# What the scan can't see: an exempt value that the code around it later starts to redirect to, so read the reasons
+# again when you change those functions; a target under another parameter name, or read by a variable name; a value that
+# is checked and then changed or ignored; anything outside app/**/*.py.
 DOCUMENTED_EXEMPTIONS = {
     'app/main/routes.py': [
         Exempt(
@@ -551,11 +419,8 @@ def _relative(path):
 
 
 def unguarded_reads(source, rel_path):
-    """Every user-supplied redirect-target read in `source` with no guard.
-
-    Takes TEXT rather than a path so the tests below can prove what the scan
-    catches by feeding it a modified copy of a real file, without writing to the
-    working tree.
+    """Every read of a redirect target in `source` that has no guard and is not exempt. It takes text rather than a path
+    so that tests can pass a changed copy of a file.
     """
     exempt_lines = {entry.line for entry in DOCUMENTED_EXEMPTIONS.get(rel_path, [])}
     found = []
@@ -573,10 +438,8 @@ def unguarded_reads(source, rel_path):
 
 
 def exemption_drift(sources=None):
-    """Exemptions whose line is missing, or no longer appears exactly N times.
-
-    `sources` maps a relative path to text, for the tests that check a
-    hypothetical file. It defaults to what is on disk.
+    """Exemptions whose line is not in the file exactly as often as declared. `sources` maps a relative path to text;
+    without it, the files on disk are read.
     """
     drift = []
     for rel, entries in DOCUMENTED_EXEMPTIONS.items():
@@ -604,22 +467,13 @@ def test_every_user_supplied_redirect_target_is_checked_or_documented():
 
 
 def test_a_new_unguarded_read_appended_to_an_exempt_file_is_caught():
-    """The hole the re-review found, closed and pinned.
-
-    app/user/routes.py carries an exemption. While exemptions were SUBSTRINGS,
-    this appended route matched the exempt fragment
-    `return_to = request.args.get('return_to')` and sailed through -- a brand
-    new open redirect, in an already-exempt file, reported as clean.
+    """An exemption must match a whole line. If a part were enough, this new route would pass, because its line contains
+    the exempt one.
     """
     rel = 'app/user/routes.py'
     clean = (APP_ROOT.parent / rel).read_text()
     assert unguarded_reads(clean, rel) == []
 
-    # NOTE the exact shape. This line CONTAINS the exempt line as a substring
-    # and is not equal to it, which is what makes it the discriminating case:
-    # the substring form of the match exempts it, the exact-line form does not.
-    # (A line IDENTICAL to an exempt line is the other half of the hole, and is
-    # caught by the occurrence count -- see the next test.)
     hostile = (
         "\n\n@bp.route('/u/<actor>/brand_new', methods=['POST'])\n"
         "def brand_new(actor):\n"
@@ -637,9 +491,7 @@ def test_a_new_unguarded_read_appended_to_an_exempt_file_is_caught():
 
 
 def test_a_second_copy_of_an_exempt_line_is_caught():
-    """An exemption covers ONE occurrence. A second copy of that exact line is a
-    second site, and the declared count is what notices -- the line-text match
-    alone would wave it through, which is why the count exists."""
+    """The scan exempts a line by its text, so only the declared count can notice a copy."""
     rel = 'app/user/routes.py'
     clean = (APP_ROOT.parent / rel).read_text()
     duplicated = (clean + "\n\ndef another(actor):\n"
@@ -655,7 +507,6 @@ def test_a_second_copy_of_an_exempt_line_is_caught():
 
 
 def test_a_guard_further_than_the_window_is_caught():
-    """GUARD_WINDOW is a real limit, asserted rather than assumed."""
     source = ("def f(actor):\n"
               "    candidate = request.args.get('return_to')\n"
               "    a = 1\n"
@@ -674,8 +525,6 @@ def test_a_guard_further_than_the_window_is_caught():
 
 
 def test_the_exemption_list_does_not_rot():
-    """An exemption naming a line that no longer exists -- or that now names two
-    sites instead of one -- is a stale claim. Fail on it."""
     for rel, entries in DOCUMENTED_EXEMPTIONS.items():
         for entry in entries:
             assert entry.reason.strip(), f'{rel}: {entry.line!r} has an empty reason'
@@ -686,8 +535,7 @@ def test_the_exemption_list_does_not_rot():
 
 
 def test_the_bypassable_netloc_guard_is_gone():
-    """`urlsplit(x).netloc != ''` was the guard on all three `?next=` sites, and
-    it accepted three off-origin spellings. Nothing may reintroduce it."""
+    """It accepts the three spellings in OLD_GUARD_BYPASSES."""
     offenders = []
     for path in sorted(APP_ROOT.rglob('*.py')):
         for number, line in enumerate(path.read_text().splitlines(), start=1):

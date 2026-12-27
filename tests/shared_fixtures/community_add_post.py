@@ -9,9 +9,10 @@ from tests.test_community_add_post import able_to_post, csrf, instance, login
 
 @pytest.fixture
 def community_add_post_poster(app, db_session):
+    """A logged-in member able to post in `general`: (client, CSRF token, community, author, English)."""
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     author = make_user(local, 'author', local=True)
     able_to_post(author)
     community = make_community('general')

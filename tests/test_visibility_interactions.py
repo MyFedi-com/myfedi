@@ -1,7 +1,8 @@
-"""Task 4b: acting on a followers-only object is refused before it takes effect.
+"""Acting on a followers-only object is refused before it takes effect.
 
-Every case runs the same attempt as a stranger and as a follower. The stranger gets the answer a nonexistent id
-gets and the database does not change; the follower's identical attempt goes through.
+The tests run an attempt as a stranger, who gets the answer a nonexistent id gets while the database does not change.
+The follower's identical attempt is the control: it passes the visibility check, though it may be refused for want of a
+permission.
 """
 from unittest.mock import patch
 
@@ -37,6 +38,7 @@ from tests.test_visibility_single_object import MISSING, client_as
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """The visibility world with both local members able to act."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -58,7 +60,7 @@ TABLES = (PostVote, PostReplyVote, PostBookmark, PostReplyBookmark, Notification
 
 
 def snapshot(w):
-    """Row counts of every table an interaction writes to, and the columns of the two hidden objects."""
+    """The row counts of every table an interaction writes to, and the columns of the two hidden objects."""
     db.session.expire_all()
     counts = {getattr(t, '__name__', None) or t.name: db.session.query(t).count() for t in TABLES}
     objects = {}
@@ -84,7 +86,7 @@ WEB_ACTIONS = [
 
 
 def send(app, user, method, url, data=None):
-    """The request as `user`, with a real CSRF token: every POST needs one or it is a 400 before the route runs."""
+    """The request as `user`, with a real CSRF token: without one a POST is a 400 before the route runs."""
 
     client = client_as(app, user)
     g.pop('csrf_token', None)  # generate_csrf caches in g; a cached token writes nothing to this request's session
@@ -116,8 +118,7 @@ def test_web_action_refused_for_stranger_and_goes_through_for_follower(app, worl
     assert snapshot(w) != before
 
 
-# State-changing routes whose only visible effect is a column or a row somewhere else. For these the follower
-# control is "not 404": the follower is not a moderator, so they get a permission refusal, not a not-found.
+# For these the follower's control is "not 404" only: the follower is no moderator, so they get a permission refusal.
 WEB_REFUSED_ONLY = [
     ('post', '/post/{p}/delete'), ('post', '/post/{p}/restore'), ('post', '/post/{p}/purge'),
     ('post', '/post/{p}/edit'), ('post', '/post/{p}/sticky/yes'), ('post', '/post/{p}/instance_sticky/yes'),
@@ -147,8 +148,7 @@ def test_other_state_changing_routes_are_not_found_for_stranger(app, world, meth
     stranger = send(app, w.stranger, method, url)
     assert stranger.status_code == 404
     assert snapshot(w) == before
-    # Not hidden from the follower: whatever the route then says, it is not the hidden-object 404 at the gate.
-    # (A route may 404 for a reason of its own, so the control is the call that reaches past the gate.)
+    # The follower's control is the call that passes the gate, since a route may answer 404 for a reason of its own.
     gated = set()
 
     def spy(real, record):
@@ -170,8 +170,7 @@ def test_other_state_changing_routes_are_not_found_for_stranger(app, world, meth
         except Exception:
             pass  # a route handed a bare form may fail further on; the gate was already passed
     assert gated
-    # The gate must be the one for what the url names: a route that names the hidden reply checks the reply itself,
-    # not only the public post above it, and a route that names the hidden post checks the post.
+    # A route that names the hidden reply must check the reply itself, not only the public post above it.
     if '{r}' in template:
         assert ('PostReply', w.reply.id) in gated, gated
     if '{p}' in template:
@@ -227,6 +226,7 @@ API_MODERATOR_ACTIONS = [
 
 
 def call_api(app, w, user, method, path, body, key, target):
+    """Call the API as `user`, with `target` under `key`."""
     payload = {k: (fill(v, w) if isinstance(v, str) else v) for k, v in body.items()}
     for k, v in list(payload.items()):
         if isinstance(v, str) and v.isdigit():
@@ -236,6 +236,7 @@ def call_api(app, w, user, method, path, body, key, target):
 
 
 def target_for(w, key, name):
+    """The hidden object that `key` names, or the public post for an action that creates a reply."""
     if key == 'post_id':
         return w.post.id if 'create' not in name else w.public_post.id
     return w.reply.id
@@ -287,8 +288,9 @@ def test_api_moderator_action_is_not_the_not_found_for_follower(app, world, name
 
 
 def test_resolve_object_does_not_return_hidden_objects(app, world):
-    """A followers-only post or reply resolves for a follower; for a stranger or an anonymous caller the answer is
-    the one an unknown url gets."""
+    """A followers-only post or reply resolves for a follower. For anyone else the answer is the one an unknown url
+    gets.
+    """
     w = world
     base = f"https://{current_app.config['SERVER_NAME']}"
     for obj, path in ((w.post, f'/post/{w.post.id}'), (w.reply, f'/comment/{w.reply.id}')):

@@ -1,4 +1,4 @@
-"""Paid membership on the primary domain (spec 2026-11-15-paid-membership-design.md, plan phase 1, M1-M7)."""
+"""Paid membership on the primary domain: joining by paying or with a code, lapsing, and what a referral code gives."""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,6 +29,9 @@ CHECKOUT = 'https://checkout.example/session'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A primary domain that has charged for ten days with a three-day grace, two monthly tiers (knight, the domain's
+    own and the cheapest, and duke) and a one-off gift.
+    """
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -54,6 +57,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 def member(env, name='member', created_days_ago=1):
+    """A local account made `created_days_ago`, so after the domain began to charge unless told otherwise."""
     user = make_user(env.baseline.instance_local, name, local=True)
     user.created = utcnow() - timedelta(days=created_days_ago)
     db.session.commit()
@@ -61,6 +65,7 @@ def member(env, name='member', created_days_ago=1):
 
 
 def lapsed_since(user, days):
+    """Set that `user` has held no plan for `days`."""
     user.access_lapsed_at = utcnow() - timedelta(days=days)
     db.session.commit()
     return user
@@ -88,7 +93,7 @@ class TestLapsing:
         assert not lapsed_since(member(env), days=2).access_has_lapsed()
 
     def test_one_who_joined_before_it_charged_never_is(self, env):
-        """PM5: grandfathered for good, even after holding a plan and letting it go."""
+        """Grandfathered for good, even after holding a plan and letting it go."""
         assert not lapsed_since(member(env, created_days_ago=30), days=40).access_has_lapsed()
 
     def test_anyone_holding_a_role_never_is(self, env):
@@ -97,7 +102,9 @@ class TestLapsing:
         assert not user.access_has_lapsed()
 
     def test_a_domain_with_no_start_date_keeps_the_old_rule(self, env):
-        """Every sister domain made paid before this: no account is grandfathered by date."""
+        """The date is only known where charging was turned on since it was recorded. Elsewhere no account is
+        grandfathered.
+        """
         env.home.paid_since = None
         db.session.commit()
         clear_domain_cache()
@@ -120,13 +127,14 @@ class TestLapsing:
 
 
 def login(client, user):
+    """Sign `client` in as `user`."""
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
 
 
 def csrf(env):
-    """One per test: the shared app context caches it."""
+    """The page's CSRF token. Call it once per test, as the shared app context caches it."""
     with env.app.test_request_context():
         token = generate_csrf()
         raw = flask_session['csrf_token']
@@ -136,7 +144,7 @@ def csrf(env):
 
 
 class TestTheSwitch:
-    """On the payments page, beside what it charges (plan M8): choosing what joining costs is monetization's."""
+    """The switch is on the payments page, beside what it charges, and needs the permission for monetization."""
 
     @pytest.fixture
     def admin(self, env):
@@ -150,6 +158,7 @@ class TestTheSwitch:
                                base_url=env.base)
 
     def free(self, env):
+        """Make the primary domain free again."""
         env.home.paid_membership, env.home.paid_since = False, None
         db.session.commit()
         clear_domain_cache()
@@ -204,8 +213,9 @@ class TestTheSwitch:
 
 
 class TestOtherWaysInAreClosed:
-    """Paying needs the provider's page, which only /register leads to (plan M5): every other way of making an account
-    is closed on a paid primary domain, as on a paid sister domain (S9, S11). A referral code still admits (M4)."""
+    """Paying needs the provider's page, which only /register leads to, so every other way of making an account is
+    closed on a paid primary domain. A referral code still admits.
+    """
 
     def test_the_api_refuses(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -222,11 +232,12 @@ class TestOtherWaysInAreClosed:
         assert registration_mode_on(primary_domain()) == 'Closed'
         assert not open_registrations(primary_domain())
 
-    @pytest.mark.parametrize('mode', ['Open', 'ReferralCode'])   # by referral code, a visitor without one pays (M4)
+    @pytest.mark.parametrize('mode', ['Open', 'ReferralCode'])   # by referral code, a visitor without one pays
     def test_but_directories_are_told_anyone_may_join_who_pays(self, env, mode):
-        """NodeInfo is what server directories show: a paid domain open to anyone who pays read as closed there, so
-        directories listed it as taking no members (owner ruling 2026-12-21). The Mastodon API, which a client acts on
-        by signing up in the app, still says closed: no client can take the first fee."""
+        """NodeInfo is what server directories show, and a domain open to anyone who pays must not be listed there as
+        taking no members. The Mastodon API still says closed, because a client acts on it by signing up in the app
+        and no client can take the first fee.
+        """
         import json
         from app import cache
         env.site.registration_mode = mode
@@ -267,33 +278,37 @@ FORM = {'user_name': 'joiner', 'hp_field': '', 'real_email': 'joiner@example.com
 
 @pytest.fixture(autouse=True)
 def no_captcha():
+    """A captcha would refuse every signup posted here."""
     with patch('app.auth.forms.captcha_enabled', return_value=False):
         yield
 
 
 @pytest.fixture
 def rendering(monkeypatch):
-    """The registration page renders its CSRF field only with CSRF on, as the paid-domain tests find."""
+    """The registration page renders its CSRF field only with CSRF on."""
     monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)
 
 
 @pytest.fixture
 def provider():
+    """Stripe's checkout, stubbed to answer with CHECKOUT."""
     with patch('app.payments.adapters.stripe_adapter.StripeAdapter.checkout', return_value=CHECKOUT) as checkout:
         yield checkout
 
 
 def checked(env, path):
+    """The tier the registration page has chosen, as a list of values."""
     page = BeautifulSoup(env.client.get(path, base_url=env.base).get_data(as_text=True), 'html.parser')
     return [field['value'] for field in page.find_all('input', attrs={'name': 'tier'}) if field.has_attr('checked')]
 
 
 def joiner():
+    """The account FORM makes, or None."""
     return User.query.filter_by(user_name='joiner').first()
 
 
 class TestJoining:
-    """Pick any tier, pay, join (PM1, PM2, plan M3)."""
+    """Pick any tier, pay, join."""
 
     def register(self, env, **values):
         return env.client.post('/auth/register', data={**FORM, **values}, base_url=env.base)
@@ -312,7 +327,7 @@ class TestJoining:
 
     def test_joining_makes_a_pending_account_and_pays_for_the_tier_chosen(self, env, provider):
         response = self.register(env, tier=env.duke.id)
-        assert response.status_code == 200 and pay_link(response) == CHECKOUT   # the summary, then pay (X4)
+        assert response.status_code == 200 and pay_link(response) == CHECKOUT   # the summary, then pay
         user = joiner()
         assert user.registration_pending_since is not None and user.pending_offer_id == env.duke.id
         assert provider.call_args.args[0].id == env.duke.id
@@ -343,7 +358,7 @@ class TestJoining:
         assert 'BTCPay unreachable: ConnectTimeout' in logged and f'offer {env.duke.id}' in logged
 
     def test_a_checkout_refused_by_sanctions_screening_is_not_made(self, env, provider):
-        """The screening itself, on a real bitcoin checkout, is in test_payments_btcpay.py."""
+        """tests/test_payments_btcpay.py tests the screening itself, on a real bitcoin checkout."""
         self.register(env, tier=env.duke.id)
         provider.reset_mock()
         with env.app.test_request_context('/', base_url=env.base), \
@@ -389,6 +404,7 @@ class TestTierQuestions:
 
     @pytest.fixture(params=['modern', 'classic'])
     def look(self, env, sold, rendering, request):
+        """The domain in each interface."""
         configure(env.home, default_ui=request.param)
         db.session.commit()
         clear_domain_cache()
@@ -400,10 +416,12 @@ class TestTierQuestions:
         return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
 
     def options(self, page, name):
+        """The (value, label) pairs of one question."""
         return [(field['value'], (field.find_parent('label') or page.find('label', attrs={'for': field['id']}))
                  .get_text().strip()) for field in page.find_all('input', attrs={'name': name})]
 
     def answers(self, page):
+        """The answers chosen on the page, in the order the questions are asked."""
         return tuple(field['value'] for name in ('tier_name', 'tier_period', 'tier_method')
                      for field in page.find_all('input', attrs={'name': name}) if field.has_attr('checked'))
 
@@ -443,7 +461,7 @@ class TestTierQuestions:
         assert joiner().pending_offer_id == sold['Platinum', 'month', 'stripe'].id
 
     def test_a_tier_sent_by_its_id_still_works(self, env, sold):
-        """From a page opened before the questions were there."""
+        """A page opened before the three questions existed still sends it."""
         with patch('app.auth.util.registration_checkout', return_value='paying'):
             self.register(env, tier=sold['Platinum', 'year', 'stripe'].id)
         assert joiner().pending_offer_id == sold['Platinum', 'year', 'stripe'].id
@@ -480,10 +498,11 @@ class TestTierQuestions:
 
 
 class TestCodeOrPay:
-    """With referral codes on, a code still admits for free; without one the visitor pays (plan M4)."""
+    """With referral codes on, a code still admits for free, and a visitor without one pays."""
 
     @pytest.fixture
     def code(self, env):
+        """A working referral code, with referral codes on."""
         env.site.registration_mode = 'ReferralCode'
         env.site.application_question = 'Your referral code'
         db.session.commit()
@@ -502,7 +521,9 @@ class TestCodeOrPay:
         assert 'name="question"' in body and 'Furcas' in body
 
     def test_a_browser_may_leave_the_code_empty(self, env, rendering, code):
-        """The browser checks `required` before anything is sent: a code field marked so would never let anyone pay."""
+        """The browser checks `required` before anything is sent, so a code field marked so would never let anyone
+        pay.
+        """
         page = BeautifulSoup(env.client.get('/auth/register', base_url=env.base).get_data(as_text=True), 'html.parser')
         assert not page.find(attrs={'name': 'question'}).has_attr('required')
 
@@ -535,9 +556,10 @@ class TestCodeOrPay:
 
 
 class TestJoinButtons:
-    """A visitor on a paid domain is asked to join, not to log in (plan M6)."""
+    """A visitor on a paid domain is asked to join, not to log in."""
 
     def page(self, env, body):
+        """A page of the site with this Markdown, as a visitor sees it."""
         db.session.add(CmsPage(url='/subscribe', title='Subscribe', body=body, body_html=markdown_to_html(body)))
         db.session.commit()
         return BeautifulSoup(env.client.get('/subscribe', base_url=env.base).get_data(as_text=True), 'html.parser')
@@ -567,23 +589,26 @@ class TestJoinButtons:
         assert self.page(env, f'[checkout {env.duke.id}]').find('form', action=f'/donations/checkout/{env.duke.id}')
 
     def test_the_donations_page_offers_no_tiers(self, env):
-        """Tiers are joined from the membership page's [checkout N] buttons (2026-11-16 DM1, DM2)."""
+        """Tiers are joined from the membership page's [checkout N] buttons."""
         page = BeautifulSoup(env.client.get('/donations', base_url=env.base).get_data(as_text=True), 'html.parser')
         assert not page.find_all('a', string='Join') and 'Furcas' not in page.get_text()
 
 
 def gift_of(user):
+    """The user's gift subscription, or None."""
     return MemberSubscription.query.filter_by(user_id=user.id, provider_kind='gift').first()
 
 
 def default_gift(env, periods=1, offer=None):
+    """Make this gift what a new referral code gives."""
     set_setting(REFERRAL_BENEFIT_SETTING, {'kind': 'gift', 'offer_id': (offer or env.knight).id, 'periods': periods})
 
 
 class TestReferralCodesCarryGifts:
-    """A member's referral code is a code row of its own, with the gift joining with it gives (PM7, plan G2)."""
+    """A member's referral code is a code row of its own, with the gift that joining with it gives."""
 
     def referrer(self, env):
+        """A member who may make referral codes."""
         set_setting(GENERATORS_SETTING, 'all')
         user = member(env, 'referrer')
         user.verified = True
@@ -591,14 +616,13 @@ class TestReferralCodesCarryGifts:
         return user
 
     def test_a_new_code_gives_the_default_gift(self, env):
-        """Read when it is used, not copied onto the code (plan 2026-11-16 R3)."""
         default_gift(env, offer=env.duke, periods=1)
         user = self.referrer(env)
         generate_code(user)
         db.session.commit()
         row = referral_gift_code(user)
         assert (row.code, row.kind, row.owner_id) == (user.referral_code, 'gift', user.id)
-        assert (row.benefit, row.offer_id, row.periods) == ('gift', env.duke.id, 1)   # its own (plan 2026-11-16 X1)
+        assert (row.benefit, row.offer_id, row.periods) == ('gift', env.duke.id, 1)
 
     def test_regenerating_keeps_the_gift_and_changes_the_code(self, env):
         default_gift(env, periods=1)
@@ -606,7 +630,7 @@ class TestReferralCodesCarryGifts:
         generate_code(user)
         db.session.commit()
         row = referral_gift_code(user)
-        row.benefit, row.offer_id, row.periods = 'gift', env.knight.id, 12   # an admin gave this member's code a year
+        row.benefit, row.offer_id, row.periods = 'gift', env.knight.id, 12   # as an admin may, for one member's code
         db.session.commit()
         generate_code(user)
         db.session.commit()
@@ -632,13 +656,14 @@ class TestReferralCodesCarryGifts:
 
 
 class TestJoiningWithACode:
-    """At /register on a paid primary domain a working code admits for free, with its gift (PM3, plan G4)."""
+    """At /register on a paid primary domain a working code admits for free, with its gift."""
 
     def register(self, env, **values):
         return env.client.post('/auth/register', data={**FORM, **values}, base_url=env.base)
 
     @pytest.fixture
     def referral(self, env):
+        """A member with a working referral code."""
         env.site.registration_mode = 'ReferralCode'
         env.site.application_question = 'Your code'
         db.session.commit()
@@ -659,7 +684,7 @@ class TestJoiningWithACode:
         assert Referral.query.filter_by(referred_id=user.id, referrer_id=referral.id).count() == 1
 
     def test_a_referral_code_always_gives_something(self, env, referral, provider):
-        """Never nothing (plan 2026-11-16 X1): a default once set to nothing is automatic."""
+        """A default stored as nothing counts as the automatic one."""
         set_setting(REFERRAL_BENEFIT_SETTING, {'kind': 'none'})
         PromoCode.query.filter_by(owner_id=referral.id).delete()
         db.session.commit()
@@ -683,7 +708,7 @@ class TestJoiningWithACode:
         assert joiner() is None and not provider.called
 
     def test_a_members_referral_code_is_not_a_gift_code_with_referral_codes_off(self, env, provider, rendering):
-        """Off, referral codes admit nobody (RC3); its gift row must not let it in by the gift door."""
+        """With referral codes off they admit nobody, so the code's gift row must not let it in as a gift code."""
         set_setting(GENERATORS_SETTING, 'all')
         default_gift(env)
         referrer = member(env, 'referrer')
@@ -695,7 +720,7 @@ class TestJoiningWithACode:
 
 
 class TestRedeeming:
-    """A member adds a gift code's period on /donations (plan G4)."""
+    """A member adds a gift code's period on /donations."""
 
     def redeem(self, env, code):
         return env.client.post('/donations/redeem', data={'code': code, 'csrf_token': csrf(env)}, base_url=env.base)
@@ -709,7 +734,7 @@ class TestRedeeming:
         assert gift_of(user) is not None
 
     def test_a_lapsed_member_renews_with_a_gift_code(self, env):
-        """Locked out (M12), they may still renew, and a gift code is renewing (G4)."""
+        """A lapsed member is locked out but may still renew, and a gift code is renewing."""
         user = lapsed_since(member(env, 'redeemer'), days=30)
         db.session.add(MemberSubscription(user_id=user.id, offer_id=env.knight.id, provider_kind='stripe',
                                           provider_reference='sub_old', status='ended', ended_at=user.access_lapsed_at))
@@ -765,10 +790,11 @@ class TestRedeeming:
 
 
 class TestCodesAreRateLimited:
-    """Typing a code at registration and on /donations shares one limit per address (security review 2026-11-15)."""
+    """Typing a code at registration and on /donations shares one limit per address, so codes cannot be guessed."""
 
     @pytest.fixture
     def scopes(self, monkeypatch):
+        """The (limit, scope) of each shared rate limit taken."""
         seen = []
 
         class Limit:
@@ -808,6 +834,7 @@ class TestACodeThatRanOutMeanwhile:
 
 
 def a_discount(env, code='spring-twenty', **values):
+    """A code for 20% off, for any tier unless `offer_id` is given."""
     row = PromoCode(code=code, kind='percent', percent=20, **values)
     db.session.add(row)
     db.session.commit()
@@ -815,7 +842,7 @@ def a_discount(env, code='spring-twenty', **values):
 
 
 class TestJoiningWithADiscount:
-    """A discount code typed at /register is held by the pending account and taken off its first payment (D1)."""
+    """A discount code typed at /register is held by the pending account and taken off its first payment."""
 
     def register(self, env, **values):
         return env.client.post('/auth/register', data={**FORM, **values}, base_url=env.base)
@@ -853,7 +880,7 @@ class TestJoiningWithADiscount:
             g.site = env.site
             page = registration_checkout(joiner())
         assert provider.call_args.kwargs.get('discount') is None
-        # and the summary says so, and the code is held no longer (plan 2026-11-16 X5)
+        # the summary says so, and the code is held no longer
         assert 'Code spring-twenty has been switched off, so it takes nothing off. The full price applies.' \
             in page.get_data(as_text=True)
         assert joiner().pending_promo_code_id is None
@@ -870,7 +897,7 @@ class TestJoiningWithADiscount:
 
 
 class TestAMembersDiscount:
-    """On /donations a discount code is held for the member's next checkout (D1)."""
+    """On /donations a discount code is held for the member's next checkout."""
 
     def redeem(self, env, code):
         return env.client.post('/donations/redeem', data={'code': code, 'csrf_token': env.token}, base_url=env.base)
@@ -899,7 +926,7 @@ class TestAMembersDiscount:
             assert 'discount_code' not in session
 
     def test_one_that_does_not_apply_is_told_and_the_full_price_applies(self, env, user, provider):
-        """No longer stops the checkout: the summary says so (plan 2026-11-16 X5)."""
+        """It does not stop the checkout; the summary says so."""
         a_discount(env, offer_id=env.duke.id)
         self.redeem(env, 'spring-twenty')
         response = env.client.post(f'/donations/checkout/{env.knight.id}', data={'csrf_token': env.token}, base_url=env.base)
@@ -924,7 +951,7 @@ class TestAMembersDiscount:
 
 
     def test_a_provider_that_is_down_keeps_the_code_for_another_try(self, env, user):
-        """Its answer is a page and a 503, not a redirect: the code stays held (found in a browser check)."""
+        """The answer is a page and a 503, not a redirect, so the code must stay held."""
         a_discount(env)
         self.redeem(env, 'spring-twenty')
         with patch('app.payments.adapters.stripe_adapter.StripeAdapter.checkout', side_effect=ProviderError('down')):
@@ -935,13 +962,9 @@ class TestAMembersDiscount:
             assert session.get('discount_code') == 'spring-twenty'
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# What a member's referral code gives (plan 2026-11-16-referral-benefits.md, R1-R5): one benefit, a gift or a discount or
-# nothing, chosen by an admin from what the code owner's domain offers; by default one billing period of its cheapest
-# tier.
-
 @pytest.fixture
 def referrer(env):
+    """A member with a working referral code, with referral codes on."""
     env.site.registration_mode = 'ReferralCode'
     env.site.application_question = 'Your code'
     db.session.commit()
@@ -954,13 +977,14 @@ def referrer(env):
 
 
 def row_of(user) -> PromoCode:
+    """The member's referral code row, made if there is none."""
     row = referral_gift_code(user)
     db.session.commit()
     return row
 
 
 def fresh_row(user) -> PromoCode:
-    """The member's code made again, so that it takes the default as it is now (each code keeps its own, X1)."""
+    """The member's code made again, so that it takes the default as it is now. Each code keeps its own benefit."""
     PromoCode.query.filter_by(owner_id=user.id).delete()
     db.session.commit()
     return row_of(user)
@@ -969,6 +993,7 @@ def fresh_row(user) -> PromoCode:
 
 
 def join_with(env, **values):
+    """Post the registration form with these fields."""
     return env.client.post('/auth/register', data={**FORM, **values}, base_url=env.base)
 
 
@@ -985,7 +1010,7 @@ class TestReferralDefault:
         assert referral_benefit(fresh_row(referrer), env.home).periods == 1   # one year
 
     def test_a_code_keeps_what_it_was_made_with_when_the_default_changes(self, env, referrer):
-        """Each code stores its own (plan 2026-11-16 X1); a code made after the change takes the new default."""
+        """Each code stores its own benefit; a code made after the change takes the new default."""
         row = row_of(referrer)
         set_setting(REFERRAL_BENEFIT_SETTING, {'kind': 'gift', 'offer_id': env.duke.id, 'periods': 2})
         benefit = referral_benefit(row, env.home)
@@ -1005,7 +1030,7 @@ class TestReferralDefault:
         assert referral_benefit(fresh_row(referrer), env.home).discount == discount
 
     def test_it_is_never_nothing(self, env, referrer):
-        """A default once set to nothing (plan 2026-11-16 R3) is automatic now (X1)."""
+        """A default stored as nothing counts as the automatic one."""
         set_setting(REFERRAL_BENEFIT_SETTING, {'kind': 'none'})
         PromoCode.query.filter_by(owner_id=referrer.id).delete()
         db.session.commit()
@@ -1019,8 +1044,9 @@ class TestReferralDefault:
 
 
 class TestReferralBenefitAwayFromHome:
-    """RC10 (2026-11-19): a code is used on any domain. Its own gift or discount was chosen from its home domain's
-    tiers, so elsewhere it gives the site's default for that domain, and keeps its own."""
+    """A code can be used on any domain. Its own gift or discount was chosen from its home domain's tiers, so
+    elsewhere it gives the site's default for that domain, and keeps its own.
+    """
 
     def test_another_domains_member_gives_the_default_here_and_keeps_its_own(self, env, referrer):
         shop = SiteDomain(domain='shop.example', is_primary=False)
@@ -1045,8 +1071,9 @@ class TestReferralBenefitAwayFromHome:
 
 
 class TestTheApiCannotTakeADiscount:
-    """Security review 2026-11-19: the API's signup has no checkout, so a referral code that gives a discount, which
-    the web form sends to payment, must not make a free account there."""
+    """The API's signup has no checkout, so a referral code that gives a discount, which the web form sends to
+    payment, must not make a free account there.
+    """
 
     def test_a_discount_code_is_refused(self, env, referrer, monkeypatch):
         monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -1097,7 +1124,7 @@ class TestReferralCodesOwn:
 
     @pytest.mark.parametrize('broken', ['gone_offer', 'gone_discount', 'not_a_discount'])
     def test_a_choice_that_is_gone_falls_back_to_the_default(self, env, referrer, broken):
-        """Not to nothing, which admits for free (audit 2026-11-16)."""
+        """Not to nothing, which would admit for free."""
         row = row_of(referrer)
         if broken == 'gone_offer':
             row.benefit, row.offer_id = 'gift', None
@@ -1177,7 +1204,7 @@ class TestJoiningWithAReferralBenefit:
 
     @pytest.mark.parametrize('limit', ['inactive', 'expired', 'used_up'])
     def test_the_referral_codes_own_limits_hold_for_its_discount(self, env, referrer, provider, rendering, limit):
-        """Security review 2026-11-16: the referral code's own switch, last day and uses, as for its gift (R5)."""
+        """The referral code's own switch, last day and uses limit its discount, as they do its gift."""
         discount = a_discount(env)
         row = row_of(referrer)
         row.benefit, row.discount_code_id = 'discount', discount.id
@@ -1202,7 +1229,7 @@ class TestJoiningWithAReferralBenefit:
 
     @pytest.mark.parametrize('limit', ['inactive', 'expired', 'used_up'])
     def test_a_gift_it_can_no_longer_give_refuses_the_account(self, env, referrer, provider, limit):
-        """Not admitted for free, which would then be free for good (audit 2026-11-16; R5)."""
+        """Admitted without the gift, the account would be free for good."""
         row = row_of(referrer)
         if limit == 'inactive':
             row.active = False
@@ -1217,8 +1244,9 @@ class TestJoiningWithAReferralBenefit:
         assert Referral.query.count() == 0
 
     def test_a_gift_taken_by_somebody_else_first_refuses_the_account(self, env, referrer, provider):
-        """The referral code's row is re-checked under its lock as the account is made (start_gift); losing the race
-        makes no account, as a gift code does."""
+        """The referral code's row is checked again under its lock as the account is made (start_gift). Losing that
+        race makes no account, as with a gift code.
+        """
         with patch('app.referral.start_gift', return_value=None):
             join_with(env, question=referrer.referral_code, tier=env.knight.id)
         assert joiner() is None and Referral.query.count() == 0
@@ -1247,7 +1275,7 @@ class TestJoiningWithAReferralBenefit:
         assert Referral.query.filter_by(referred_id=user.id).count() == 1
 
     def test_nothing_to_give_refuses_the_account(self, env, referrer, provider):
-        """Never admitted with nothing (plan 2026-11-16 X2), as one past its limits isn't (R6)."""
+        """Admitting an account with nothing would make it free for good."""
         with patch('app.referral.referral_benefit', return_value=None):
             join_with(env, question=referrer.referral_code, tier=env.knight.id)
         assert joiner() is None and Referral.query.count() == 0 and not provider.called
@@ -1255,6 +1283,7 @@ class TestJoiningWithAReferralBenefit:
 
 @pytest.fixture
 def treasurer(env):
+    """A signed-in manager of monetization."""
     g.admin_ids = []
     user = member(env, 'treasurer')
     grant_permission(user, 'manage monetization')
@@ -1264,6 +1293,7 @@ def treasurer(env):
 
 
 def admin_post(env, path, **data):
+    """Post an admin form with a fresh CSRF token."""
     with env.app.test_request_context():
         g.pop('csrf_token', None)
         token = generate_csrf()
@@ -1274,6 +1304,7 @@ def admin_post(env, path, **data):
 
 
 def benefit_options(env, path, name='benefit'):
+    """The choices of a select on an admin page, as {value: label}."""
     page = BeautifulSoup(env.client.get(path, base_url=env.base).get_data(as_text=True), 'html.parser')
     return {option['value']: option.get_text(strip=True) for option in page.find('select', attrs={'name': name}).find_all('option')}
 
@@ -1283,7 +1314,7 @@ class TestReferralBenefitAdmin:
         discount = a_discount(env)
         mine = PromoCode.query.filter_by(owner_id=referrer.id).first() or row_of(referrer)
         choices = benefit_options(env, f'/admin/payments/codes/{mine.id}')
-        assert set(choices) == {f'gift:{env.knight.id}', f'gift:{env.duke.id}', f'discount:{discount.id}'}   # never nothing (X1)
+        assert set(choices) == {f'gift:{env.knight.id}', f'gift:{env.duke.id}', f'discount:{discount.id}'}
 
     def test_a_discount_for_an_offer_not_here_is_not_a_choice(self, env, referrer, treasurer):
         elsewhere = Offer(provider_kind='stripe', kind='subscription', title='Elsewhere', offer_group='other',
@@ -1325,7 +1356,7 @@ class TestReferralBenefitAdmin:
         assert get_setting(REFERRAL_BENEFIT_SETTING) == {'kind': 'gift', 'offer_id': env.duke.id, 'periods': None}
         admin_post(env, '/admin/payments/codes/default', benefit='auto')
         assert get_setting(REFERRAL_BENEFIT_SETTING) == {'kind': 'auto'}
-        admin_post(env, '/admin/payments/codes/default', benefit='none')   # never nothing (X1)
+        admin_post(env, '/admin/payments/codes/default', benefit='none')   # never nothing
         assert get_setting(REFERRAL_BENEFIT_SETTING) == {'kind': 'auto'}
 
     def test_the_default_starts_automatic(self, env, treasurer):
@@ -1354,9 +1385,10 @@ class TestReferralBenefitAdmin:
 
 
 class TestTheReferralPageSaysWhatTheCodeGives:
-    """Not "approved straight away" where joining is paid for: the code's gift or discount (owner, 2026-11-16)."""
+    """Where joining is paid for it names the code's gift or discount, not "approved straight away"."""
 
     def page(self, env, user):
+        """The member's own referral page."""
         with env.client.session_transaction(base_url=env.base) as session:
             session['_user_id'], session['_fresh'] = str(user.id), True
         return env.client.get('/user/settings/referrals', base_url=env.base).get_data(as_text=True)

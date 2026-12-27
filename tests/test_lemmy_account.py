@@ -1,6 +1,7 @@
-"""A person's account in Lemmy's API (spec 2026-11-10-lemmy-v3-design §7, W3b): signing up and out, the password, the
-email check, two-factor login, deleting the account, its settings file and its uploads, each with the rules the web's
-own page has, and each answer in Lemmy 0.19.11's model."""
+"""A person's account in Lemmy's API: signing up and out, the password, the email check, two-factor login, deleting the
+account, its settings file and its uploads. Each has the rules of the web's own page and answers in Lemmy 0.19.11's
+model.
+"""
 import json
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ def _bearer(user) -> dict:
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in local person with a password."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person = make_user(None, 'lemmyaccount', local=True)
@@ -32,6 +34,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _call(world, method, path, json_body=None, model=None, headers=None, **kwargs):
+    """Make a request that must work, check the answer against Lemmy's `model`, and return its JSON."""
     response = getattr(world['client'], method)(path, json=json_body, headers=world['headers'] if headers is None
                                                 else headers, **kwargs)
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -41,6 +44,7 @@ def _call(world, method, path, json_body=None, model=None, headers=None, **kwarg
 
 
 def _refused(world, method, path, json_body=None, headers=None, status=400):
+    """Make a request that must be refused with `status`, and return the error it names."""
     response = getattr(world['client'], method)(path, json=json_body, headers=world['headers'] if headers is None
                                                 else headers)
     assert response.status_code == status, response.get_data(as_text=True)
@@ -132,7 +136,7 @@ def test_a_reset_token_sets_the_password_once(world):
     assert world['person'].check_password('reset password here')
     assert _refused(world, 'post', '/api/v3/user/password_change', {'token': token, 'password': 'again and again',
                                                                     'password_verify': 'again and again'},
-                    {}) == 'token_not_found'   # the password it was issued against has changed
+                    {}) == 'token_not_found'  # the token dies with the password it was issued for
     fresh = world['person'].get_reset_password_token()
     assert _refused(world, 'post', '/api/v3/user/password_change', {'token': fresh, 'password': 'one password',
                                                                     'password_verify': 'two passwords'},
@@ -219,7 +223,9 @@ def test_the_logins_are_none_and_the_dialog_is_marked(world):
 
 
 def test_two_factor_login_is_not_changed_by_a_token_alone(world):
-    """R1: Lemmy's generate and update carry no password, so they are refused; the web sets it up."""
+    """Lemmy's generate and update carry no password, so a stolen token could use them. They are refused; two-factor
+    login is set up on the web.
+    """
     assert _refused(world, 'post', '/api/v3/user/totp/generate') == 'couldnt_generate_totp'
     for body in ({'totp_token': '123456', 'enabled': True}, {'totp_token': '123456', 'enabled': False}, {}):
         assert _refused(world, 'post', '/api/v3/user/totp/update', body) == 'couldnt_update_user'

@@ -1,15 +1,5 @@
-"""The moderation log and the community directory.
-
-Sub-project 86, slice C -- `modlog`, `modlog_search_suggestions` and
-`list_communities` in `app/main/routes.py`. Two defects, both measured:
-
-* the modlog's "filter by moderator" searched for the SUSPECT's name. The
-  block is a copy of the one above it with one word left behind, and with no
-  suspect named it matched nobody, fell through to a lookup that only finds
-  remote accounts, and returned the whole unfiltered log (D1254);
-* and the modlog was the one page in this module that answered a caller with
-  no account on a PRIVATE instance -- 200, with its public entries, where
-  /communities and / redirect to the login (D1255).
+"""The moderation log, its name suggestions and the community directory: `modlog`, `modlog_search_suggestions` and
+`list_communities` in app/main/routes.py. Covers the filters, who sees private entries, and private instances.
 """
 import pytest
 from flask import g
@@ -21,17 +11,16 @@ from tests.factories import (make_community, make_community_member,
 
 
 def entries(response):
-    """The modlog rows a page lists, counted by their reasons -- which appear
-    only in entries, unlike the action names, which also fill the filter
-    dropdown."""
+    """The number of modlog rows on a page, counted by their reasons. The action names would not do, because the
+    filter's dropdown lists them too.
+    """
     text = response.get_data(as_text=True)
     return sum(text.count(reason) for reason in ('spam', 'rude', 'quiet'))
 
 
 @pytest.fixture
 def env(app, api_baseline):
-    """Two public modlog entries by two different moderators, against the same
-    suspect, in the same community."""
+    """Two public modlog entries by different moderators, about the same suspect in the same community."""
     from types import SimpleNamespace
 
     g.admin_ids = [api_baseline.user1.id]
@@ -63,6 +52,7 @@ def login(client, user):
 
 
 class TestTheModlog:
+    """The log's filters and who may see what."""
     def test_it_lists_the_public_entries(self, env):
         response = env.client.get('/modlog')
         assert response.status_code == 200
@@ -85,8 +75,6 @@ class TestTheModlog:
         assert entries(response) == 1
 
     def test_filtering_by_the_moderator(self, env):
-        """D1254. This block searched for `suspect_user_name`, so filtering by
-        a moderator returned the whole log."""
         response = env.client.get(
             f'/modlog?user_name={env.moderator.user_name}')
         assert entries(response) == 1
@@ -150,7 +138,6 @@ class TestTheModlog:
         assert 'quiet' in response.get_data(as_text=True)
 
     def test_a_private_instance_will_not_show_it_to_a_stranger(self, env):
-        """D1255. This was the one page in the module that answered anyway."""
         env.site.private_instance = True
         db.session.commit()
         response = env.client.get('/modlog')
@@ -172,8 +159,8 @@ class TestTheModlog:
 
 
 class TestTheSearchSuggestions:
+    """The names offered while a filter is typed."""
     def test_it_answers(self, env):
-        # `suspect_user_name` is the field it reads; this row sent `search`, which it ignores
         response = env.client.post('/modlog/search_suggestions',
                                    data={'suspect_user_name': env.suspect.user_name.upper()})
         assert response.status_code == 200
@@ -186,6 +173,7 @@ class TestTheSearchSuggestions:
 
 
 class TestTheCommunityDirectory:
+    """`/communities`, its filters and who may see it."""
     @pytest.mark.parametrize('query', [
         '', '?search=probe', '?home_select=local', '?home_select=any',
         '?subscribe_select=yes', '?subscribe_select=any', '?nsfw=no',

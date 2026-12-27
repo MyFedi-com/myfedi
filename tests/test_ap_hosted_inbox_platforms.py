@@ -1,11 +1,9 @@
-"""Hosted-blog platforms keep their users' inboxes on the platform's own host: a WordPress.com blog at
-blog.example names https://public-api.wordpress.com/... and a micro.blog custom domain names https://micro.blog/....
-The 2026-10-11 ruling trusts an inbox only on the actor's own host, so every such actor was refused (64 WordPress.com
-and 4 micro.blog refusals on the primary domain in the week to 2026-10-19), each one emailed as an ERROR.
+"""Hosted-blog platforms keep their users' inboxes on the platform's own host, not on the blog's domain: WordPress.com
+on public-api.wordpress.com, micro.blog on micro.blog.
 
-Owner ruling 2026-10-19: an inbox on a host in the admin's hosted-inbox list (Federation settings, default
-public-api.wordpress.com and micro.blog) is trusted as if it were on the actor's own host. Every other off-host
-inbox is still refused, now logged as a WARNING.
+An inbox is otherwise trusted only on the actor's own host. One on a host in the admin's hosted-inbox list (Federation
+settings) is trusted as if it were there. An actor refused for an inbox on any other host is logged as a WARNING, not an
+ERROR.
 """
 import logging
 
@@ -33,7 +31,7 @@ def no_memoized_settings(app):
 
 
 def micro_blog_actor(inbox=MICRO_INBOX, shared=MICRO_SHARED):
-    """The actor document blog.altstore.io served on 2026-10-19, cut to the keys under test."""
+    """The actor document of a micro.blog blog on a custom domain, cut to the keys under test."""
     return {'id': ACTOR_ID, 'inbox': inbox, 'endpoints': {'sharedInbox': shared}}
 
 

@@ -1,7 +1,8 @@
-"""Each federating hosted domain has its own microblogs community (spec 2026-12-09-per-domain-microblogs-design.md).
-
-The primary domain (FIRST), a federating sister (SHOP) and the onion: the sister gets its own `microblogs` Group, named
-on its own base URL; the onion has none and uses the primary's."""
+"""Each federating hosted domain has its own microblogs community. The federating sister (SHOP) gets its own
+`microblogs` Group, named on its own base URL. The onion has none and uses the primary domain's (FIRST). Covers finding
+and making it, deleting its domain, the reserved name, the migration, where a member's microblog is filed, and the one
+pool that every domain's page lists.
+"""
 import logging
 from types import SimpleNamespace
 
@@ -51,7 +52,7 @@ def microblogs_rows():
 
 
 def test_api_community_by_bare_name_on_a_sister_domain(app, domains):
-    """The reported bug: `?name=microblogs` on a sister domain was a 400, as the name is resolved on that domain."""
+    """A bare name is resolved on the domain asked, so the sister needs a community of that name."""
     find_microblogging_community()   # the primary's exists, as on any running server
     response = get(app, f'/api/alpha/community?name={MICROBLOGS_COMMUNITY_NAME}', SHOP)
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -78,7 +79,7 @@ def test_each_federating_domain_has_its_own(app, domains):
     assert shop.private_key and shop.public_key and shop.public_key != primary.public_key
     assert find_microblogging_community(domains.shop).id == shop.id          # found again, not made twice
     assert find_microblogging_community(domains.first).id == primary.id
-    assert find_microblogging_community(domains.onion).id == primary.id      # PM2
+    assert find_microblogging_community(domains.onion).id == primary.id      # the onion uses the primary's
     assert [row.id for row in microblogs_rows()] == [primary.id, shop.id]
 
 
@@ -90,7 +91,7 @@ def test_microblogs_home(domains):
 
 
 def test_a_clashing_local_community_keeps_its_name_and_the_domain_uses_the_primarys(app, domains, caplog):
-    """PM7: a sister's own community of another kind named microblogs is left alone, with a warning."""
+    """A sister's own community of another kind named microblogs is left alone, with a warning."""
     clash = domains.local_community(MICROBLOGS_COMMUNITY_NAME, domains.shop)
     primary = find_microblogging_community()
     with caplog.at_level(logging.WARNING):
@@ -121,10 +122,6 @@ def test_an_integrity_error_that_is_not_a_concurrent_creation_is_raised(app, dom
     with pytest.raises(IntegrityError):
         find_microblogging_community(domains.shop)
 
-
-# --------------------------------------------------------------------------
-# the domain's own microblogs community does not make the domain owned
-# --------------------------------------------------------------------------
 
 def test_an_empty_microblogs_community_does_not_own_its_domain(app, domains):
     find_microblogging_community()
@@ -185,10 +182,6 @@ def test_a_domain_whose_instance_row_is_referenced_keeps_its_microblogs_communit
     assert db.session.get(SiteDomain, domains.shop.id) is not None
     assert db.session.get(Community, shop_id) is not None
 
-
-# --------------------------------------------------------------------------
-# the name is reserved on every domain (PM7)
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('name', ['microblogs', 'Microblogs', ' MICROBLOGS '])
 def test_the_name_is_reserved(name):
@@ -251,10 +244,6 @@ def test_a_feed_named_so_before_keeps_its_name(app, domains):
         assert apply_feed_url_rules(_feed_form('microblogs', 999999)) is False   # no such feed: a new name
 
 
-# --------------------------------------------------------------------------
-# the migration
-# --------------------------------------------------------------------------
-
 def _run(step):
     migration = load_revision('f7c3a9e5b1d4_per_domain_microblogs.py')
     db.session.close()
@@ -310,10 +299,6 @@ def test_the_downgrade_keeps_a_used_one(app, domains):
     assert len(microblogs_rows()) == 2
 
 
-# --------------------------------------------------------------------------
-# where a member's microblog is filed (PM3)
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('chooser', [timeline_routes._microblogs, main_routes.quick_post_community])
 def test_a_members_composer_posts_in_their_home_domains_community(app, domains, chooser):
     find_microblogging_community()
@@ -323,10 +308,6 @@ def test_a_members_composer_posts_in_their_home_domains_community(app, domains, 
             login_user(member)
             assert chooser().id == find_microblogging_community(expected).id
 
-
-# --------------------------------------------------------------------------
-# each domain's page, and the one shared pool (PM5)
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def pool(domains):
@@ -400,10 +381,6 @@ def test_the_local_tab_leaves_out_every_domains_microblogs(app, pool, domains, m
     assert 'A book club post' in page
     assert 'From the sister about cake' not in page
 
-
-# --------------------------------------------------------------------------
-# the pool holds only what the reader may see (security review 2026-12-09)
-# --------------------------------------------------------------------------
 
 def _shop_page(app, path='/c/microblogs', host=FIRST, user=None):
     if user is None:

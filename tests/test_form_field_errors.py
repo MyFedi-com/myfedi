@@ -1,11 +1,8 @@
-"""Form errors and hints are tied to their fields (usability A9, WCAG 3.3.1 and 1.3.1).
+"""Form errors and hints are tied to their fields (WCAG 3.3.1 and 1.3.1), so a screen reader says which input is wrong.
 
-Bootstrap-Flask's render_field drew an error or a hint below the input with nothing linking them: a screen reader
-user tabbing through a form that came back with errors heard each input with no hint that it was wrong. The app now
-shadows bootstrap5/form.html (app/templates/bootstrap5/form.html) with one change: the input carries
-aria-invalid="true" and aria-describedby naming its error list, or aria-describedby naming its hint. The file is
-otherwise Bootstrap-Flask's own, which the last test checks against the installed release. form_errors.js focuses the
-first invalid field.
+The app shadows Bootstrap-Flask's form template (app/templates/bootstrap5/form.html) with one change: an input carries
+aria-invalid="true" and aria-describedby naming its error list, or aria-describedby naming its hint. The last test
+checks that the file is otherwise the installed release's own. form_errors.js focuses the first invalid field.
 """
 import re
 from pathlib import Path
@@ -27,6 +24,7 @@ SHIPPED = Path(flask_bootstrap.__file__).parent / 'templates' / 'bootstrap5' / '
 
 
 class Sample(FlaskForm):
+    """One field of each kind the template draws in its own way, most of them with a hint."""
     name = StringField('Name', validators=[DataRequired()], description='What people call you')
     plain = StringField('Plain')
     agree = BooleanField('Agree', description='Tick to agree')
@@ -34,6 +32,7 @@ class Sample(FlaskForm):
 
 
 def _render(app, source, errors=None, **context):
+    """`source` rendered with the form macros in scope and a Sample as `form`, whose fields carry `errors`."""
     with app.test_request_context():
         form = Sample(meta={'csrf': False})
         for name, messages in (errors or {}).items():
@@ -43,6 +42,7 @@ def _render(app, source, errors=None, **context):
 
 
 def _tag(html, name):
+    """The first input named `name`."""
     return re.search(rf'<input[^>]*name="{name}"[^>]*>', html).group(0)
 
 
@@ -56,7 +56,7 @@ def test_an_error_is_named_by_its_input(app):
     assert 'aria-invalid="true"' in tag and 'aria-describedby="name-error"' in tag
     errors = re.search(r'<div id="name-error">(.*?)</div>\s*</div>', html, re.S).group(1)
     assert 'This field is required.' in errors and 'And short.' in errors
-    assert 'What people call you' not in html   # an error replaces the hint, as before
+    assert 'What people call you' not in html  # an error replaces the hint
 
 
 def test_a_hint_is_named_by_its_input(app):

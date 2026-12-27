@@ -1,9 +1,9 @@
-"""Interop C1 item 5 (docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md): the ActivityPub content type.
+"""The ActivityPub content type, served and asked for.
 
-Served: `application/ld+json; profile="https://www.w3.org/ns/activitystreams"` when the Accept header prefers
-JSON-LD, else `application/activity+json`, through one helper, ap_media_type(). Asked for: every outgoing
-ActivityPub GET sends both forms (AP_FETCH_ACCEPT), signed GETs included, and the signature covers it.
-is_activitypub_request() ignores a media type whose q-value is 0.
+Served: `application/ld+json; profile="https://www.w3.org/ns/activitystreams"` when the Accept header prefers JSON-LD,
+else `application/activity+json`, both through ap_media_type(). Asked for: actor fetches and signed GETs send both forms
+(AP_FETCH_ACCEPT), and a signed GET's signature covers the header. is_activitypub_request() ignores a media type whose
+q-value is 0.
 """
 import pathlib
 import re
@@ -30,8 +30,6 @@ LD_PLAIN = 'application/ld+json'
 APP = pathlib.Path(__file__).resolve().parent.parent / 'app'
 
 
-# ---- parsing -----------------------------------------------------------------------------------------------------
-
 def test_accepted_media_ranges_reads_types_parameters_and_q_values():
     assert accepted_media_ranges('Application/LD+JSON; Profile="x y"; q=0.4, text/html,,a/b;q=junk;q=2') == [
         ('application/ld+json', {'profile': 'x y'}, 0.4),
@@ -41,8 +39,9 @@ def test_accepted_media_ranges_reads_types_parameters_and_q_values():
 
 
 def test_accepted_media_ranges_reads_a_q_of_nan_as_unreadable():
-    """float() reads 'nan', and clamping NaN with min/max leaves it NaN: q came out outside 0..1. Like any
-    other unreadable q it counts as 1. Found by the accept_header fuzz target."""
+    """float() reads 'nan', and min/max leave NaN as it is, so it needs its own check. Like any other unreadable q it
+    counts as 1.
+    """
     assert accepted_media_ranges('a/b;q=nan, c/d;q=-NaN') == [('a/b', {}, 1.0), ('c/d', {}, 1.0)]
 
 
@@ -54,8 +53,7 @@ def test_accepted_media_ranges_keeps_a_quoted_comma_or_semicolon_inside_its_para
 
 
 def test_accepted_media_ranges_reads_an_escaped_quote_as_part_of_the_value():
-    """RFC 9110 section 5.6.4: a quoted-pair is unescaped, so `"p\\"q,r"` is `p"q,r` (audit L5); it kept the
-    backslash."""
+    r"""RFC 9110 section 5.6.4: a quoted-pair is unescaped, so `"p\"q,r"` is `p"q,r`."""
     assert accepted_media_ranges(r'a/b; x="p\"q,r", c/d') == [('a/b', {'x': 'p"q,r'}, 1.0), ('c/d', {}, 1.0)]
 
 
@@ -69,8 +67,9 @@ def test_accepted_media_ranges_reads_an_escaped_quote_as_part_of_the_value():
     (r'"escaped close\"', 'escaped close\\'),
 ])
 def test_accepted_media_ranges_reads_each_parameter_value_form(value, read):
-    """A quoted-string loses its quotes and each backslash escape; a token, or a value whose quotes do not close
-    it, only has its quotes stripped, as before."""
+    """A quoted-string loses its quotes and each backslash escape. A token, or a value whose quotes do not close it,
+    only has its quotes stripped.
+    """
     assert accepted_media_ranges(f'a/b; x={value}') == [('a/b', {'x': read}, 1.0)]
 
 
@@ -84,7 +83,7 @@ def test_secure_mode_and_the_vary_hook_recognise_the_same_answer_types():
     (LD_PLAIN, AS2_LD_MEDIA_TYPE),
     (f'{AP};q=0.5, {LD_PLAIN};q=0.9', AS2_LD_MEDIA_TYPE),
     (f'{AP};q=0.9, {AS2_LD_MEDIA_TYPE};q=0.5', AP),
-    (AP_FETCH_ACCEPT, AP),                                      # equal preference: activity+json
+    (AP_FETCH_ACCEPT, AP),  # equal preference: activity+json
     (f'{LD_PLAIN};q=0', AP),
     (f'{AP};q=0, {LD_PLAIN}', AS2_LD_MEDIA_TYPE),
     ('application/ld+json; profile="https://example.com/other"', AP),   # JSON-LD, but not ActivityStreams
@@ -111,8 +110,6 @@ def test_is_activitypub_request_ignores_a_q_value_of_zero(app, accept, expected)
     with app.test_request_context('/', headers={'Accept': accept}):
         assert is_activitypub_request() is expected
 
-
-# ---- served ------------------------------------------------------------------------------------------------------
 
 HARD_CODED_CONTENT_TYPE = re.compile(r"""(content_type\s*=|\[\s*['"]Content-Type['"]\s*\]\s*=)\s*['"]application/activity\+json['"]""")
 
@@ -177,7 +174,7 @@ def test_the_instance_application_follows_the_accept_header(main_front_page_env)
 
 
 def test_the_instance_application_is_cached_once_per_content_type(app):
-    """@cache.cached keyed on the path alone would hand the first requester's content type to everyone for 6 s."""
+    """A key on the path alone would hand the first requester's content type to everyone until the cache expires."""
     with app.test_request_context('/', headers={'Accept': LD_PLAIN}):
         ld_key = ap_application_cache_key()
     with app.test_request_context('/', headers={'Accept': AP}):
@@ -187,7 +184,7 @@ def test_the_instance_application_is_cached_once_per_content_type(app):
 
 
 def test_an_activitypub_answer_without_its_own_vary_gets_vary_accept(app, db_session):
-    """A public Tombstone sets no Vary of its own; its content type now depends on Accept."""
+    """A public Tombstone sets no Vary of its own, and its content type depends on Accept."""
     seed_actors('test.piefed.local')
     user = make_user(None, 'gone', local=True)
     user.deleted = True
@@ -203,7 +200,7 @@ def test_an_activitypub_answer_without_its_own_vary_gets_vary_accept(app, db_ses
 
 
 def test_a_json_ld_answer_does_not_set_a_session_cookie(app, db_session):
-    """As tests/test_request_hooks.py pins for activity+json: an external Referer would mark the session modified."""
+    """An external Referer would mark the session modified, as tests/test_request_hooks.py pins for activity+json."""
     user = make_user(make_instance('test.piefed.local', software='piefed'), 'apuser', local=True)
 
     with app.test_client() as client:
@@ -231,7 +228,7 @@ def test_secure_mode_still_recognises_a_json_ld_answer(app, db_session):
 
 @pytest.mark.parametrize('path', ['/c/books@peer.example', '/f/news@peer.example'])
 def test_a_zero_q_activitypub_accept_is_not_refused_as_an_activitypub_request(app, db_session, monkeypatch, path):
-    """These two remote-handle refusals tested the Accept header inline, by substring, so q=0 still got 400."""
+    """The remote-handle refusals must read q-values too, not search the Accept header for a substring."""
     seed_actors()
     _double_the_renderers(monkeypatch)
 
@@ -246,8 +243,6 @@ def test_a_zero_q_activitypub_accept_gets_the_front_page(main_front_page_env):
     assert response.status_code == 200
     assert response.content_type.startswith('text/html')
 
-
-# ---- asked for ---------------------------------------------------------------------------------------------------
 
 def test_an_outgoing_actor_fetch_asks_for_both_forms(app, db_session, http_mock):
     route = http_mock.get('https://peer.example/u/alice').respond(200, json={'id': 'https://peer.example/u/alice'})
@@ -267,8 +262,9 @@ def test_a_signed_get_asks_for_both_forms_and_signs_the_accept_header(app, db_se
 
 
 def test_a_signed_get_with_the_new_accept_still_verifies_at_the_peer(app, db_session):
-    """Production's verifier, as a peer runs it. Accept is a signed header, so the new value is what is signed:
-    changing it after signing breaks the signature."""
+    """The verifier is the app's own, as a peer would run it. Accept is a signed header, so changing it after signing
+    breaks the signature.
+    """
     make_site()
     signer = make_user(make_instance('peer.example'), 'alice', with_keys=True)
     headers = signed_get_headers('/post/1', signer)

@@ -1,10 +1,7 @@
-"""The FediTest Mastodon driver the conformance run uses (interop/conformance/feditest/nodedrivers/mastodon_text.py).
-
-It is the stock MastodonSaasNodeDriver with two answers fixed: a note's text instead of its HTML, and a follow asked
-about from the leader's side. These tests replace the Mastodon API client the stock node asks with a recorder, so they
-check what the fixed node asks and answers without a Mastodon.
-
-The drivers are loaded as the runner loads them, once per process (see tests/test_piefed_node_driver.py)."""
+"""The FediTest Mastodon driver the conformance run uses (interop/conformance/feditest/nodedrivers/mastodon_text.py). It
+is the stock MastodonSaasNodeDriver with two answers fixed: a note's text instead of its HTML, and a follow asked about
+from the leader's side. The Mastodon API client is replaced with a recorder, so no Mastodon is needed.
+"""
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +19,9 @@ NOTE = 'https://piefed.test/post/9'
 
 
 def driver_module():
+    """The driver's module. The drivers are loaded as the runner loads them, once per process (see
+    tests/test_piefed_node_driver.py).
+    """
     if 'mastodon_text.MastodonTextNodeDriver' not in feditest.all_node_drivers:
         feditest.load_node_drivers_from([str(NODEDRIVERS)])
     return sys.modules['mastodon_text']
@@ -55,6 +55,9 @@ class Client:
 
 @pytest.fixture
 def mastodon(monkeypatch):
+    """The provisioned node with its recorder: `client` holds the calls and the canned answers, and `asked` the accounts
+    a client was asked for.
+    """
     module = driver_module()
     driver = module.MastodonTextNodeDriver()
     accounts = DefaultAccountManager([MastodonOAuthTokenAccount(None, 'bob', 'token')], [])
@@ -75,7 +78,9 @@ def test_the_driver_provisions_the_fixed_node(mastodon):
 
 
 def test_a_follower_on_another_node_is_answered_from_the_leaders_followers(mastodon):
-    """follow_receive.py:81 asks the Mastodon node whether the PieFed account follows the Mastodon one."""
+    """The conformance run asks the Mastodon node whether the PieFed account follows the Mastodon one, which only the
+    leader's side can answer.
+    """
     assert mastodon.node.actor_is_following_actor(ALICE, BOB) is True
     assert mastodon.asked == [BOB]
     assert mastodon.client.calls == [('followed_by', ALICE)]
@@ -98,7 +103,7 @@ def test_neither_account_on_this_node_is_asked_as_the_stock_driver_asks(mastodon
 
 
 def test_a_lookalike_host_is_not_this_node(mastodon):
-    """The stock lookup matches the userid alone; this node's accounts are matched by host as well."""
+    """The stock lookup matches the userid alone; the fixed node matches the host too."""
     assert mastodon.node._holds(BOB)
     assert not mastodon.node._holds(f'acct:bob@{HOST}.evil')
     assert not mastodon.node._holds(f'acct:bob@evil.{HOST}')

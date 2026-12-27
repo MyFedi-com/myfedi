@@ -1,12 +1,8 @@
-"""app/feed/util.py -- the helpers app/feed/routes.py calls.
+"""The helpers of app/feed/util.py: finding a feed by its address, the parent choices and communities box of the feed
+form, and the backfill of a new feed's communities.
 
-MEASUREMENT BASIS. Before this file existed the module carried 44 missing
-statements and 31 missing arcs on the full-suite --cov=app run at 97a56e713.
-
-THE SLEEP. search_for_feed retries a failed webfinger after
-`sleep(randint(3, 10))` only when a Celery caller passes `retry=True` (D738);
-request-path callers never sleep. Tests that reach the retry patch
-app.feed.util.sleep, or the suite pays ten seconds a row.
+search_for_feed sleeps 3 to 10 seconds before it retries (`retry=True`, for Celery callers only), so tests that reach
+the retry patch `app.feed.util.sleep`.
 """
 import httpx
 import pytest
@@ -43,15 +39,8 @@ def _feed(user, name, **kwargs):
 
 @pytest.mark.parametrize('address', ['~name@host@extra', '~nohost'])
 def test_searching_for_a_feed_rejects_an_address_that_is_not_one(app, db_session, address):
-    """Was a PIN; INVERTED once the split was checked.
-
-    ORIGINAL PINNED CLAIM, now false: ":39 unpacks address[1:].split('@') into
-    two names, so an address carrying two '@' raises ValueError" -- reachable
-    from feed_add_remote, whose first arm accepts any '~...@...' string.
-
-    The second row is the other end of the same check: a '~' address with no
-    host at all. Neither is a typo the server should guess at, and both now
-    take the not-found path the callers already have.
+    """feed_add_remote passes on any `~...@...` string, so an address with two '@' or none must be refused and not
+    raise.
     """
     _seed()
     with app.test_request_context('/'):
@@ -59,9 +48,6 @@ def test_searching_for_a_feed_rejects_an_address_that_is_not_one(app, db_session
 
 
 def test_searching_for_a_local_feed_returns_it_without_fetching(app, db_session):
-    """The control for the test above, and :44-46's local shortcut: a
-    well-formed address whose server is this one resolves from the database
-    with no request at all."""
     instance, owner = _seed()
     feed = _feed(owner, 'localfeed')
     server = app.config['SERVER_NAME']
@@ -75,8 +61,9 @@ def test_searching_for_a_local_feed_returns_it_without_fetching(app, db_session)
 
 
 def test_a_banned_instance_is_refused_with_its_reason(app, db_session):
-    """:41-43. The reason is appended only when the ban carries one, so the two
-    rows below differ in the message rather than in the outcome."""
+    """The messages are compared whole, as the one without a reason is a prefix of the one with 'Reason: None' after it.
+    The two domains differ, so a lookup that ignored the domain would show.
+    """
     _seed()
     db.session.add(BannedInstances(domain='blocked.example', reason='spam'))
     db.session.add(BannedInstances(domain='quiet.example'))
@@ -88,19 +75,11 @@ def test_a_banned_instance_is_refused_with_its_reason(app, db_session):
         with pytest.raises(Exception) as without_reason:
             search_for_feed('~afeed@quiet.example', signed_in=True)
 
-    # EXACT messages, not a regex search: 'quiet.example is blocked.' is a
-    # prefix of the message a mutant that always appends the reason produces
-    # (' Reason: None'), and a prefix match cannot tell the two apart. The
-    # domains differ between the two rows for the same reason -- a lookup that
-    # dropped its domain filter would answer both with the first row's ban.
     assert str(with_reason.value) == 'blocked.example is blocked. Reason: spam'
     assert str(without_reason.value) == 'quiet.example is blocked.'
 
 
 def test_a_known_remote_feed_is_returned_without_fetching(app, db_session):
-    """:49-51. A feed already in the database short-circuits the webfinger walk
-    entirely -- asserted by the request count, since the return value alone
-    cannot tell a cached hit from a fetched one."""
     instance, owner = _seed()
     make_instance('remote.example', software='piefed')
     feed = _feed(owner, 'remotefeed', ap_id='remotefeed@remote.example')
@@ -114,8 +93,7 @@ def test_a_known_remote_feed_is_returned_without_fetching(app, db_session):
 
 
 def test_an_unknown_feed_is_not_fetched_when_fetching_is_off(app, db_session):
-    """:52-53. allow_fetch=False is how callers ask 'do we already know this
-    one?' without making a request."""
+    """allow_fetch=False is how a caller asks whether the feed is known here already."""
     _seed()
     with app.test_request_context('/'):
         with patch('app.feed.util.get_request') as get:
@@ -140,14 +118,8 @@ def _actor_response(status_code=200, actor_type='Feed'):
 
 
 def test_an_unknown_feed_is_fetched_through_webfinger(app, db_session):
-    """:57-84, the whole walk: webfinger, the `rel: self` link, the actor
-    fetch, the type check, actor_json_to_model, and initialise_new_communities.
-
-    actor_json_to_model is patched: turning a JSON actor into a row is
-    app/activitypub's covered ground, and this test is about the walk that
-    reaches it. Its arguments are asserted, because the name and server come
-    from the parsed address and a swapped pair is exactly what this function
-    could get wrong.
+    """The whole walk: webfinger, its `self` link, the actor, then the backfill. actor_json_to_model is patched, and its
+    name and server are asserted, as a swapped pair is what the walk could get wrong.
     """
     instance, owner = _seed()
     feed = _feed(owner, 'remotefeed')
@@ -169,25 +141,17 @@ def test_an_unknown_feed_is_fetched_through_webfinger(app, db_session):
 
 
 @pytest.mark.parametrize('document', [
-    'not a document',           # `webfinger_json['links']` is a TypeError
+    'not a document',  # subscripting it raises a TypeError
     42,
     None,
-    ['links'],                  # a list: `.get` is an AttributeError
-    {},                         # no `links` at all: a KeyError
-    {'links': 'https://remote.example/f/remotefeed'},   # iterated its CHARACTERS
+    ['links'],  # has no `.get`
+    {},
+    {'links': 'https://remote.example/f/remotefeed'},  # iterates as characters
     {'links': 42},
     {'links': None},
 ])
 def test_a_webfinger_document_this_shape_cannot_walk(app, db_session, document):
-    """D1397. This document comes from a REMOTE host, at a hostname the caller
-    supplied, and every read of it assumed a mapping with a `links` list:
-    `webfinger_json['links']` was a KeyError for a document without one, a
-    TypeError for a string, and an AttributeError for a list -- and a string
-    `links` iterated its characters into the loop one at a time.
-
-    None of these can walk to an actor, so all of them answer None rather than
-    raising out of `search_for_feed` into its caller. `search_for_community`
-    carries the same guard for the same reason.
+    """The document comes from a remote host, so its shape is not to be trusted. One that leads to no actor gives None.
     """
     instance, owner = _seed()
     response = MagicMock()
@@ -202,9 +166,7 @@ def test_a_webfinger_document_this_shape_cannot_walk(app, db_session, document):
 
 
 def test_a_links_entry_that_is_not_an_object_is_skipped(app, db_session):
-    """The element, as distinct from the list. `'rel' in <a string>` is a substring
-    test whose subscript raises, so one junk entry stopped the walk -- and a real
-    entry after it must still be found."""
+    """A real entry after the junk ones must still be found."""
     instance, owner = _seed()
     feed = _feed(owner, 'remotefeed')
     response = MagicMock()
@@ -226,8 +188,7 @@ def test_a_links_entry_that_is_not_an_object_is_skipped(app, db_session):
 
 
 def test_a_webfinger_failure_on_the_request_path_is_not_retried(app, db_session):
-    """D738, fixed. A failed webfinger used to sleep 3-10 seconds on the
-    request thread and retry. By default it now gives up at once."""
+    """A sleep here would hold up the request thread."""
     _seed()
 
     with app.test_request_context('/'):
@@ -240,9 +201,7 @@ def test_a_webfinger_failure_on_the_request_path_is_not_retried(app, db_session)
 
 
 def test_a_webfinger_failure_is_retried_once_after_a_sleep_when_asked(app, db_session):
-    """`retry=True`, which the Celery caller passes: one HTTPError is retried
-    after `sleep(randint(3, 10))`; a second gives up and returns None. Both are
-    asserted through the call count."""
+    """The first half succeeds on the retry, and the second fails twice and gives up."""
     _seed()
 
     with app.test_request_context('/'):
@@ -275,15 +234,8 @@ def test_a_webfinger_failure_is_retried_once_after_a_sleep_when_asked(app, db_se
 def test_the_webfinger_walk_gives_up_at_each_step(app, db_session, webfinger_status,
                                                   links, actor_status, actor_type,
                                                   description):
-    """Every way the walk ends in None: a webfinger that is not 200, a links
-    entry with no `rel`, an actor fetch that fails, and an actor that is not a
-    Feed.
-
-    Five rows because each is a different statement's False arm, and the
-    function returns None from all of them -- so only the call counts and the
-    description tell them apart. The 'wrong rel' row is the one that keeps
-    :79's SECOND operand load-bearing: an entry with a rel that is not 'self'
-    passes the `'rel' in links` half.
+    """One row for each step that can end the walk. Every row gives None, so the call count of actor_json_to_model tells
+    how far it went.
     """
     _seed()
 
@@ -300,9 +252,6 @@ def test_the_webfinger_walk_gives_up_at_each_step(app, db_session, webfinger_sta
 
 
 def test_a_feed_the_actor_model_refuses_is_not_returned(app, db_session):
-    """:81-84's False arm: actor_json_to_model returning None means the walk
-    found an actor it could not turn into a row, and the caller gets None
-    rather than an exception."""
     _seed()
 
     with app.test_request_context('/'):
@@ -316,8 +265,9 @@ def test_a_feed_the_actor_model_refuses_is_not_returned(app, db_session):
 
 
 def test_the_form_choices_list_the_tree_without_the_current_feed_and_what_is_below_it(app, db_session):
-    """Three levels, the fewest that show the depth prefix growing. The current feed is a child here: leaving it out
-    is a statement of its own in the recursive half."""
+    """Three levels, the fewest that show the depth prefix growing. The current feed is a child here, as the recursive
+    half leaves it out with a statement of its own.
+    """
     instance, owner = _seed()
     top = _feed(owner, 'topfeed', title='Top')
     child = _feed(owner, 'childfeed', title='Child', parent_feed_id=top.id)
@@ -332,8 +282,7 @@ def test_the_form_choices_list_the_tree_without_the_current_feed_and_what_is_bel
 
 
 def test_the_form_choices_skip_the_current_feed_at_the_top_level(app, db_session):
-    """The same exclusion in the non-recursive half, which is a different
-    statement."""
+    """The same rule in the half that is not recursive."""
     instance, owner = _seed()
     top = _feed(owner, 'topfeed', title='Top')
     _feed(owner, 'otherfeed', title='Other')
@@ -352,13 +301,7 @@ def test_the_form_choices_skip_the_current_feed_at_the_top_level(app, db_session
     ('  localfeed  ', 'local'),
 ])
 def test_actor_to_feed_resolves_both_address_shapes(app, db_session, actor, expected):
-    """Both arms, plus the case-insensitive comparison and the strip.
-
-    The mixed-case row is what makes func.lower() on both sides load-bearing,
-    and a REMOTE feed named 'localfeed' exists in the fixture so the bare-name
-    arm's `ap_id=None` filter is load-bearing too: without it the remote row
-    could answer a local lookup.
-    """
+    """A bare name is a local feed's, in any case and with spaces around it; a full handle is a remote feed's."""
     instance, owner = _seed()
     make_instance('remote.example', software='piefed')
     local = _feed(owner, 'localfeed')
@@ -372,15 +315,8 @@ def test_actor_to_feed_resolves_both_address_shapes(app, db_session, actor, expe
 
 @pytest.mark.parametrize('lookup', ['bare', 'local-shortcut'])
 def test_a_remote_feed_does_not_answer_a_local_name_lookup(app, db_session, lookup):
-    """The `ap_id=None` filter in both lookups that carry one -- actor_to_feed's
-    bare-name arm and search_for_feed's local shortcut.
-
-    THE FIXTURE HAS TO BE THE ONLY FEED WITH THAT NAME, and that is a fact
-    about the schema rather than a choice: `Feed.name` is unique
-    (app/models.py:4093), so a local and a remote feed cannot share one. The
-    filter is therefore observable only as the difference between finding the
-    remote row and finding nothing -- which is what a bare-name lookup for a
-    feed this server does not host must answer.
+    """A lookup by local name must not find a remote feed. The remote feed is the only one with that name, so a missing
+    filter shows as a hit.
     """
     instance, owner = _seed()
     make_instance('remote.example', software='piefed')
@@ -398,20 +334,14 @@ def test_a_remote_feed_does_not_answer_a_local_name_lookup(app, db_session, look
 
 
 def test_actor_to_feed_returns_nothing_for_an_unknown_name(app, db_session):
-    """The None path, which the routes turn into a 404."""
     _seed()
     with app.test_request_context('/'):
         assert actor_to_feed('nosuchfeed') is None
 
 
 def test_the_edit_form_lists_a_feeds_communities_sorted_and_qualified(app, db_session):
-    """feed_communities_for_edit: local communities are named by their own
-    home domain (here the primary domain's SERVER_NAME), remote ones already carry a host, banned ones are excluded, and
-    the result is sorted.
-
-    The fixture adds them in reverse alphabetical order precisely so the sort
-    is observable, and the banned one shares a feed with the others so its
-    exclusion is the only thing keeping it out.
+    """The communities are added in reverse order so that the sort shows, and the banned one is in the same feed as the
+    others.
     """
     instance, owner = _seed()
     feed = _feed(owner, 'listfeed')
@@ -437,7 +367,6 @@ def test_the_edit_form_lists_a_feeds_communities_sorted_and_qualified(app, db_se
 
 
 def test_a_feed_with_no_communities_initialises_nothing(app, db_session):
-    """initialise_new_communities' early return at :109-110."""
     instance, owner = _seed()
     feed = _feed(owner, 'emptyfeed')
     feed.num_communities = 0
@@ -450,14 +379,8 @@ def test_a_feed_with_no_communities_initialises_nothing(app, db_session):
 
 
 def test_a_stale_community_count_stops_the_backfill(app, db_session):
-    """:109-110's early return is decided by the COUNTER, not by the rows: a
-    feed whose num_communities is 0 but which has member_communities anyway --
-    a counter that has drifted -- backfills nothing.
-
-    That is what makes the early return observable at all, and it is worth
-    knowing: the counter is maintained by _feed_add_community and
-    _feed_remove_community, and anything that writes FeedItem rows without them
-    leaves this function blind.
+    """The early return reads the counter `num_communities` and not the rows. Code that adds FeedItem rows without
+    raising the counter gets no backfill.
     """
     instance, owner = _seed()
     feed = _feed(owner, 'stalefeed')
@@ -480,12 +403,8 @@ def test_a_stale_community_count_stops_the_backfill(app, db_session):
 ])
 def test_new_communities_are_backfilled_once_in_debug_and_all_of_them_otherwise(
         app, db_session, debug, expected_inline, expected_delayed):
-    """:112-118. The debug arm BREAKS after the first community -- deliberately,
-    per its comment -- and the other dispatches for every one.
-
-    Two empty communities are what make that visible, and a THIRD with posts is
-    the control for `community.post_count == 0`: it must be skipped in both
-    states.
+    """In debug only the first empty community is backfilled, on purpose. The third community has posts, so it is
+    skipped in both modes.
     """
     instance, owner = _seed()
     feed = _feed(owner, 'newfeed')
@@ -513,14 +432,7 @@ def test_new_communities_are_backfilled_once_in_debug_and_all_of_them_otherwise(
 
 
 def test_searching_for_an_address_without_a_tilde_returns_nothing(app, db_session):
-    """:38's False arm, which falls off the end of the function and returns
-    None implicitly.
-
-    feed_add_remote prefixes the '~' itself for the shapes it accepts
-    (app/feed/routes.py:115, :118), so this is the arm a caller reaches by
-    passing an address it has not normalised -- and the answer is None rather
-    than a crash or a bare-name lookup.
-    """
+    """feed_add_remote adds the '~' itself. A caller that did not gets None, and not a lookup by bare name."""
     instance, owner = _seed()
     _feed(owner, 'localfeed')
 

@@ -1,4 +1,4 @@
-"""S3.4: the community outbox is gated like the community actor document (spec 2026-10-10)."""
+"""A community's outbox and its other collections are refused when its actor document is: private or local-only."""
 import pytest
 
 from app import db
@@ -15,7 +15,7 @@ def test_a_non_federating_community_outbox_is_403(app, db_session, flag):
     db.session.commit()
 
     assert ap_get(app, '/c/hidden/outbox').status_code == 403
-    assert ap_get(app, '/c/hidden').status_code == 403   # the actor document already agreed
+    assert ap_get(app, '/c/hidden').status_code == 403
 
 
 def test_an_ordinary_community_outbox_is_still_served(app, db_session):

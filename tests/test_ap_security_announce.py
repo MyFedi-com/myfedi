@@ -1,8 +1,8 @@
-"""Phase S4 of the security track: an activity a Group Announces from another host is not trusted on the Group's
-signature alone. Spec: docs/superpowers/specs/2026-10-10-ap-security-track-design.md, "Phase S4".
+"""An activity a Group Announces from another host is not trusted on the Group's signature alone. Spec:
+docs/superpowers/specs/2026-10-10-ap-security-track-design.md, "Phase S4".
 
-verify_announced_inner is tested directly; the dispatcher tests prove the hook sits before the inner actor is
-looked up, and that an Announced list gets the same check for every element.
+verify_announced_inner is tested directly. The dispatcher tests prove that it runs before the inner actor is looked
+up, and that every element of an Announced list gets the same check.
 """
 import copy
 import uuid
@@ -42,8 +42,7 @@ def _messages(activity):
 
 
 def test_a_same_origin_inner_activity_by_the_groups_own_member_is_trusted_on_the_groups_signature():
-    """Lemmy and Mbin: a community announces its own users' activities, whose ids its own server gave them
-    (lemmy-0.19.22/activities/community/announce_create_page.json)."""
+    """Lemmy and Mbin: a community announces its own users' activities, whose ids its own server gave them."""
     inner = _like('https://peer.example/activities/like/1', 'https://peer.example/u/bob')
 
     assert verify_announced_inner(_announce(inner)) == (inner, None)
@@ -53,9 +52,10 @@ def test_a_same_origin_inner_activity_by_the_groups_own_member_is_trusted_on_the
                                    {'id': 'https://elsewhere.example/u/bob', 'type': 'Person'},
                                    42, {'type': 'Person'}, 'not a url'])
 def test_an_inner_activity_on_the_groups_host_by_an_actor_elsewhere_is_dropped(actor):
-    """Audit F1: the Group's host may vouch only for activities of actors on that host. No peer gives an activity
-    an id on the Group's host and an actor on another (Lemmy and Mbin keep the id the author's server gave it), so
-    this shape is a Group attributing a vote, an Add or a Block to an account it does not host."""
+    """The Group's host may vouch only for activities of actors on that host. No peer gives an activity an id on the
+    Group's host and an actor on another (Lemmy and Mbin keep the id the author's server gave it), so this shape is a
+    Group attributing a vote, an Add or a Block to an account it does not host.
+    """
     inner = _like('https://peer.example/activities/like/1', actor)
 
     assert verify_announced_inner(_announce(inner)) == (None, 'Announced activity host does not match its actor')
@@ -74,7 +74,6 @@ def test_a_remote_users_activity_whose_id_is_on_that_users_host_is_still_trusted
     ('https://peer.example/c/microblogs', 'https://peer.example/activities/like/1', 'https://Peer.EXAMPLE:443/u/bob'),
 ])
 def test_hosts_differing_only_by_case_or_port_are_the_same_origin(group, inner_id, actor):
-    """Review Focus 3."""
     inner = _like(inner_id, actor)
 
     assert verify_announced_inner(_announce(inner, group=group)) == (inner, None)
@@ -126,7 +125,7 @@ UNUSABLE_IDS = [None, 42, {}, '']
 
 
 def test_an_inner_activity_without_an_id_is_dropped_with_the_d127_message():
-    """R-INNERID: refused here, before the actor lookup, with the text D127 (R:1075) logged after it."""
+    """Refused here, before the actor lookup, with the same text the dispatcher logs for it."""
     inner = {'type': 'Like', 'actor': 'https://third.example/u/mallory', 'object': 'https://peer.example/post/1'}
 
     assert verify_announced_inner(_announce(inner)) == (None, 'Announce object has no id or type')
@@ -134,7 +133,7 @@ def test_an_inner_activity_without_an_id_is_dropped_with_the_d127_message():
 
 @pytest.mark.parametrize('inner_id', UNUSABLE_IDS)
 def test_an_inner_activity_whose_id_is_not_a_non_empty_string_is_dropped(inner_id):
-    """R-INNERID: D127 and object_has_missing_fields test only that the key is present, so {'id': None} got past both."""
+    """The dispatcher's own checks test only that the key is present, so {'id': None} would get past them."""
     inner = _like(inner_id, 'https://third.example/u/mallory')
 
     assert verify_announced_inner(_announce(inner)) == (None, 'Announced activity id is not a non-empty string')
@@ -155,8 +154,8 @@ def test_the_dispatcher_drops_and_logs_an_inconsistent_announced_activity(app, d
     dispatch(activity)
 
     assert _messages(activity) == ['Announced activity host does not match its actor']
-    # The check runs before the inner actor is looked up: the spoofed actor was neither fetched
-    # (block_outbound_http would have raised) nor stored.
+    # The check runs before the inner actor is looked up: the spoofed actor was neither fetched (block_outbound_http
+    # would have raised) nor stored.
     assert User.query.filter_by(ap_profile_id='https://third.example/u/mallory').first() is None
 
 
@@ -190,7 +189,7 @@ MALLORY = 'https://third.example/u/mallory'
 @pytest.mark.parametrize('inner_id', ['MISSING'] + UNUSABLE_IDS)
 def test_the_dispatcher_drops_an_inner_activity_without_a_usable_id_before_looking_up_its_actor(
         app, db_session, monkeypatch, inner_id):
-    """R-INNERID: the forged vote {'id': None, 'actor': mallory} reached process_upvote before this check."""
+    """Without this check a forged vote such as {'id': None, 'actor': mallory} would reach process_upvote."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     _instance, community = _seed_announcing_community()
     inner = _like(inner_id, MALLORY)
@@ -258,8 +257,9 @@ def _origin_copy(http_mock, attributed_to=CAROL, uri=OBJECT_ID, fields=None):
 @pytest.mark.parametrize('activity_type', ['Create', 'Update'])
 def test_a_valid_inner_ld_signature_is_no_shortcut_the_origin_copy_is_used(app, db_session, http_mock,
                                                                             no_network_ld_signing, activity_type):
-    """Ruling R-NOLDSHORTCUT: an LD signature binds the normalized graph, not the JSON pyfedi reads, so even a
-    valid one by the stored actor is not trusted -- the object is always replaced by the copy its origin serves."""
+    """An LD signature binds the normalized graph, not the JSON the app reads, so even a valid one by the stored actor
+    is not trusted: the object is always replaced by the copy its origin serves.
+    """
     carol = _carol()
     inner = _ld_sign(_create(activity_type=activity_type), carol.private_key)
     served = _origin_copy(http_mock)
@@ -332,8 +332,7 @@ def _tamper_with_an_unmapped_term(inner):
 @pytest.mark.parametrize('tamper', [_tamper_with_inline_context_remap, _tamper_with_an_unmapped_term])
 def test_a_tampered_ld_signed_create_is_refused_and_the_origin_copy_is_used(app, db_session, http_mock,
                                                                             no_network_ld_signing, tamper):
-    """Finding 1: the tampering keeps the signed graph, so LD verification refuses it (R-LDHARDEN); the origin
-    copy is used either way."""
+    """The tampering keeps the signed graph, yet LD verification refuses it, and the origin copy is used either way."""
     carol = _carol()
     inner = tamper(_ld_sign(_create(), carol.private_key))
     with pytest.raises(VerificationFormatError, match='Signature does not cover the document'):
@@ -382,7 +381,7 @@ def test_an_origin_copy_attributed_to_the_activitys_actor_in_any_form_is_accepte
                                            {'id': 'https://other.example/users/dave', 'type': 'Person'},
                                            ['https://other.example/users/dave', {'type': 'Person'}, 42]])
 def test_an_origin_copy_by_another_author_on_the_same_host_is_dropped(app, db_session, http_mock, attributed_to):
-    """Finding 3: the origin vouches for the host, not for the author the announcing Group names."""
+    """The origin vouches for the host, not for the author the announcing Group names."""
     _origin_copy(http_mock, attributed_to=attributed_to)
 
     assert verify_announced_inner(_announce(_create())) == (
@@ -391,7 +390,7 @@ def test_an_origin_copy_by_another_author_on_the_same_host_is_dropped(app, db_se
 
 @pytest.mark.parametrize('served_id', ['https://elsewhere.example/objects/1', 'https://other.example/objects/2'])
 def test_an_origin_copy_with_a_different_id_is_dropped(app, db_session, http_mock, served_id):
-    """Finding 4: the id the origin serves must be the one asked for, or the host invariant is bypassed."""
+    """The id the origin serves must be the one asked for, or the host check is bypassed."""
     _origin_copy(http_mock, uri=served_id)
 
     assert verify_announced_inner(_announce(_create())) == (
@@ -412,8 +411,6 @@ def test_an_object_on_another_host_than_its_activity_is_dropped(app, db_session)
 
     assert verify_announced_inner(_announce(inner)) == (None, 'Announced object is on a different host than its activity')
 
-
-# --- a moderator on another server edits the Group that Announces it (federation contracts §6) ---
 
 GROUP_DOCUMENT = {'id': GROUP, 'type': 'Group', 'preferredUsername': 'microblogs', 'name': 'As its server has it'}
 
@@ -498,10 +495,10 @@ def test_the_dispatcher_drops_and_logs_a_cross_origin_create_its_origin_disowns(
 
 def test_a_refetched_object_naming_its_author_only_by_attributed_to_keeps_the_activitys_actor(
         app, db_session, monkeypatch, http_mock):
-    """Controller carry-over: D52's 'actor' check runs before the S4 hook, so the replacement the hook hands back
-    must still carry the inner activity's actor -- the dispatcher reads request_json['object']['actor'] next. The
-    origin's document has no 'actor', only 'attributedTo'; the activity stays the Create and keeps its actor, and
-    the post is stored from the origin's copy."""
+    """The dispatcher's own check of the object's 'actor' runs before the object is replaced, and it reads
+    request_json['object']['actor'] next. The origin's document has no 'actor', only 'attributedTo', so the activity
+    must keep its own actor. The post is stored from the origin's copy.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     _instance, community = _seed_announcing_community()
     _carol()
@@ -554,8 +551,6 @@ def _moderated_community(role='moderator'):
     return community, dave
 
 
-# --- everyone who is not a moderator: the origin must no longer serve the object ---
-
 @pytest.mark.parametrize('status', [404, 410])
 def test_an_announced_delete_is_processed_once_the_origin_no_longer_serves_the_object(app, db_session, http_mock,
                                                                                      status):
@@ -604,8 +599,9 @@ def _signed_or_not(unsigned_status, signed_responses):
 @pytest.mark.parametrize('signed_status', [404, 410])
 def test_an_origin_refusing_unsigned_fetches_is_asked_again_signed(app, db_session, http_mock, unsigned_status,
                                                                   signed_status):
-    """R-DELSIGNED: GoToSocial and authorized-fetch Mastodon/Akkoma answer 401/403 to every unsigned GET, deleted
-    object or not; one signed retry as the instance actor, no sleep (D775)."""
+    """GoToSocial and authorized-fetch Mastodon/Akkoma answer 401/403 to every unsigned GET, deleted object or not.
+    There is one signed retry as the instance actor, with no sleep.
+    """
     seed_signing_site()
     route = http_mock.get(DELETED_ID).mock(side_effect=_signed_or_not(unsigned_status, [signed_status]))
     inner = _delete()
@@ -687,7 +683,7 @@ def test_with_no_site_key_an_origin_refusing_unsigned_fetches_drops_the_delete(a
 
 
 def test_an_unreachable_origin_drops_the_delete_without_a_retry(app, db_session, http_mock):
-    """D775: no retry on inbox processing."""
+    """Inbox processing does not retry."""
     route = http_mock.get(DELETED_ID).mock(side_effect=httpx.ConnectError('down'))
 
     assert verify_announced_inner(_announce(_delete())) == (None, 'Announced Delete: the object could not be fetched')
@@ -711,8 +707,6 @@ def test_a_same_origin_delete_is_not_fetched(app, db_session, http_mock):
 
     assert verify_announced_inner(_announce(inner, group='https://other.example/c/news')) == (inner, None)
 
-
-# --- moderators and Group-host admins: deferred, never fetched ---
 
 @pytest.mark.parametrize('role', ['moderator', 'owner'])
 def test_a_moderators_cross_origin_delete_is_deferred_not_fetched(app, db_session, http_mock, role):
@@ -772,8 +766,6 @@ def test_a_moderator_delete_naming_no_object_is_dropped_before_any_role_check(ap
         None, 'Announced Delete names no object')
 
 
-# --- the dispatcher ---
-
 def test_the_dispatcher_drops_and_logs_a_delete_of_an_object_still_served(app, db_session, monkeypatch, http_mock):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     _instance, community = _seed_announcing_community()
@@ -802,10 +794,8 @@ def test_the_dispatcher_schedules_a_moderators_delete_with_the_configured_delay(
     assert _messages(activity) == [
         'Announced Delete by a moderator: applied after 45 seconds unless its home server deletes it first']
     db.session.refresh(post)
-    assert post.deleted is False    # nothing is applied before the delay
+    assert post.deleted is False
 
-
-# --- apply_delayed_delete ---
 
 def test_a_deferred_delete_of_a_live_post_is_applied_as_a_moderator_removal(app, db_session, monkeypatch):
     community, dave = _moderated_community()
@@ -821,7 +811,7 @@ def test_a_deferred_delete_of_a_live_post_is_applied_as_a_moderator_removal(app,
     assert sa_inspect(to_delete_arg).identity[0] == post.id
     assert store_ap_json_arg is True
     assert reason_arg == 'rule violation'
-    assert calls['announce_activity_to_followers'] == []    # an Announced Delete is never re-announced
+    assert calls['announce_activity_to_followers'] == []
 
 
 @pytest.mark.parametrize('by_tombstone', [False, True])
@@ -859,8 +849,6 @@ def test_a_deferred_delete_the_home_server_beat_is_superseded(app, db_session, m
     assert processed == []
     assert _messages(announce) == ["Delete superseded by the home server's"]
 
-
-# --- R-SAMECOMMUNITY: a Group's moderators reach only that Group's content ---
 
 def _cross_community_attack():
     """peer.example names carol a moderator of its community A; carol's post is stored here in community B."""
@@ -927,8 +915,6 @@ def test_a_deferred_delete_of_a_post_now_in_another_community_is_dropped(app, db
     assert post.deleted is False
 
 
-# --- the delay setting ---
-
 def test_the_delay_defaults_to_90_seconds(app, db_session):
     assert cross_origin_delete_delay() == 90
 
@@ -943,9 +929,8 @@ def test_the_delay_setting_is_coerced_and_bounded(app, db_session, stored, expec
     assert cross_origin_delete_delay() == expected
 
 
-# --- owner ruling: an origin's 404 does not prove a private object deleted ---
-# Mastodon and others answer 404 to a fetch they may not show, so for a stored followers-only or direct object
-# only 410, or a 200 serving a Tombstone, counts as deleted.
+# Mastodon and others answer 404 to a fetch they may not show, so for a stored followers-only or direct object only
+# 410, or a 200 serving a Tombstone, counts as deleted.
 
 PRIVATE_404 = 'Announced Delete: origin 404 does not prove a private object deleted'
 

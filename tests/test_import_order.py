@@ -1,39 +1,12 @@
-"""Every blueprint module imports cleanly in a fresh interpreter, whichever is first.
+"""Every module under app/, and config, imports cleanly in a fresh interpreter when it is the first of them. A circular
+import works or fails by which module comes first, and the rest of the suite always imports them in one order.
 
-U-circular-import, fixed. `app.community.routes` imports `app.activitypub.signature`,
-which runs `app/activitypub/__init__.py` and so `app.activitypub.routes`, which did
-`from app.community.routes import show_community` -- while `app.community.routes`
-was still mid-import, with `show_community` not yet defined. Whichever package
-started first won: importing `app.community` (or anything that reaches it first,
-such as `app.instance.util`) before `app.activitypub` raised ImportError.
-`app.activitypub.routes` now imports the module and looks the function up when it
-is called.
+A new interpreter per module would spend nearly all its time on the same third-party packages. So a zygote process
+imports those once and then forks a child per module, with no app module loaded. Third-party packages never import app,
+so having them loaded cannot hide a cycle.
 
-tests/conftest.py primes `app.activitypub.signature` for the session, which hides
-every such cycle from the rest of the suite, so these rows import each module in a
-fresh interpreter instead. The same probe found six MORE cycles, not registered
-before; they were listed as strict xfails and are all fixed the same way, each
-importer taking the module and looking the name up when it is called.
-
-The blueprint list missed the service layer: `app.shared.post` (and community, feed,
-user) reaches every blueprint through `app.activitypub`, whose routes then import
-names from the half-loaded shared module, and `app.api.alpha` did the same through
-`app.community.routes`. tests/conftest.py no longer primes anything, so
-tests/test_shared_post_lifecycle.py run alone failed at collection. Every module
-under app/ is now probed, not a hand-kept list.
-
-SPEED. Each row used to start its own interpreter, and 1.1s of every 1.6s import
-was the same third-party packages (SQLAlchemy, marshmallow, alembic ...): about
-five minutes for the file. A zygote process now imports every module that
-`import app` pulls in EXCEPT app's own and config, once, then forks a child per
-row; the child imports the row's module with no app module loaded, which is the
-fresh-interpreter condition these rows test. Third-party packages never import
-app, so having them loaded already cannot hide a cycle.
-
-Importing any `app.x` imports the `app` package first, whatever x is, and that was
-0.87s of every 0.9s row: seven minutes. So a second zygote imports `app` itself
-before it forks, which leaves a child where a fresh interpreter importing `app.x`
-is once Python gets to x. `app` and `config` are still probed with neither loaded.
+Importing any `app.x` imports the `app` package first, so a second zygote imports `app` itself before it forks. `app`
+and `config` are probed with neither loaded.
 """
 import json
 import os
@@ -43,8 +16,7 @@ import sys
 
 import pytest
 
-# Every cycle the probe found is fixed (owner ruling: post.routes, user.routes,
-# auth.util, chat.util, feed.routes, topic.routes). A new one is a plain failure.
+# Modules with a known cycle, each with its reason, as strict xfails. A new cycle is a plain failure.
 STILL_CIRCULAR = {}
 
 APP = pathlib.Path(__file__).resolve().parent.parent / 'app'
@@ -53,14 +25,13 @@ MODULES = sorted(
     '.'.join(('app',) + path.relative_to(APP).with_suffix('').parts).removesuffix('.__init__')
     for path in APP.rglob('*.py')
     if '__pycache__' not in path.parts
-) + ['config']   # config.py imported app.constants, so app/__init__ (from config import Config) cycled
+) + ['config']  # app/__init__ imports it, so it can be in a cycle too
 
 
 PROBE_TIMEOUT = 120
 
-# Lists what importing every app module loads besides app's own modules and config.
-# `import app` alone is not enough: create_app imports the blueprints inside a
-# function, so their packages would still be imported once per row.
+# Lists what importing every app module loads besides app's own modules and config. `import app` alone is not enough:
+# create_app imports the blueprints inside a function.
 _PRELOAD_LISTER = r'''
 import importlib, json, sys
 for name in json.loads(sys.argv[1]):
@@ -71,8 +42,8 @@ for name in json.loads(sys.argv[1]):
 print(json.dumps(sorted(n for n in sys.modules if n.split('.')[0] not in ('app', 'config'))))
 '''
 
-# Imports the preload list, says `ready`, then forks one child per module name read
-# from stdin. The child imports that module; the parent answers with one JSON line.
+# Imports the preload list, says `ready`, then forks one child per module name read from stdin. The child imports that
+# module, and the parent answers with one JSON line.
 _ZYGOTE = r'''
 import importlib, json, os, signal, sys, traceback
 for name in json.loads(sys.stdin.readline()):

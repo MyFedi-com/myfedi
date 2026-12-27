@@ -16,6 +16,9 @@ PASSWORD = 'correct horse battery'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local accounts, a full token and a read-only one for the first, and an app's own token, which no person holds
+    and which signing up needs.
+    """
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow profile', None)
     me = make_user(None, 'ownme', local=True)
     other = make_user(None, 'ownother', local=True)
@@ -37,6 +40,7 @@ def _ok(response):
 
 
 def _open(world, verification=False, private=False):
+    """Open registration with no question, so that each test turns on only the check it is about."""
     site = world['site']
     site.registration_mode, site.application_question, site.private_instance, site.tos_url = 'Open', '', private, None
     db.session.commit()
@@ -66,8 +70,7 @@ def _tokens_of(name: str) -> int:
 
 
 def test_an_account_whose_address_must_be_checked_is_given_no_token(world):
-    """The security finding: a token was handed out at sign-up whatever the registration said, so the address check
-    and an admin's approval could be skipped."""
+    """A token handed out at sign-up would skip the address check, and an admin's approval in the test below."""
     _open(world, verification=True)
     response = _sign_up(world, 'unconfirmed')
     assert response.status_code == 403 and 'access_token' not in response.get_json()
@@ -116,7 +119,7 @@ def test_a_token_already_made_acts_for_nobody_who_could_not_log_in(world, state)
         person.banned = True
     db.session.commit()
     assert _call(world, 'get', '/api/v1/accounts/verify_credentials', token=token).status_code == 401
-    if state == 'awaiting':   # approved: it acts
+    if state == 'awaiting':
         UserRegistration.query.filter_by(user_id=person.id).one().status = 1
         db.session.commit()
         assert _call(world, 'get', '/api/v1/accounts/verify_credentials', token=token).status_code == 200
@@ -144,8 +147,7 @@ def test_a_sign_up_is_refused_by_the_web_forms_rules(world):
 
 
 def test_an_unchecked_account_has_its_check_sent_again_and_nothing_else(world):
-    """A token of an account whose address went unchecked (made before it did) asks for the check again, and does
-    nothing else."""
+    """The token was issued before the address became unchecked. It may ask for the check again and do nothing else."""
     person = make_user(None, 'unchecked', local=True)
     person.email = 'unchecked@example.com'
     token, _none = tokens.issue_token(world['app'], person, 'write', with_refresh=False)
@@ -222,11 +224,10 @@ def test_the_avatar_and_banner_are_removed(world, which, column):
     assert profile[which].endswith('/static/images/1px.gif')
     db.session.refresh(world['me'])
     assert getattr(world['me'], column) is None and db.session.get(File, file.id) is None
-    assert _ok(_call(world, 'delete', f'/api/v1/profile/{which}'))   # none left: nothing to do
+    assert _ok(_call(world, 'delete', f'/api/v1/profile/{which}'))
 
 
 def test_update_credentials_takes_locked(world):
-    """It was left out: an app's "approve followers" switch changed nothing."""
     response = _ok(_call(world, 'patch', '/api/v1/accounts/update_credentials', json={'locked': True}))
     assert response['locked'] is True
     db.session.refresh(world['me'])
@@ -234,7 +235,7 @@ def test_update_credentials_takes_locked(world):
 
 
 def test_update_credentials_carries_indexable_to_the_posts(world):
-    """As the settings page does: each post keeps its own copy, which stayed as it was."""
+    """As the settings page does: each post keeps its own copy of the setting."""
     post = make_post(make_community('indexing'), world['me'], ap_id='https://test.piefed.local/post/idx1')
     post.indexable = True
     world['me'].indexable = True

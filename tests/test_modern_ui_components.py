@@ -1,6 +1,6 @@
-"""Modern UI P1 task 4: the component library (app/templates/ui/modern/_components/) and the partials built from it.
+"""The modern component library (app/templates/ui/modern/_components/) and the partials built from it.
 
-Each component is rendered on its own, with the context a page gives it, and every branch is looked at: what a viewer
+Each component is rendered on its own, with the context a page gives it, and its branches are looked at: what a viewer
 sees signed out and signed in, what their settings hide or blur, and that a hidden score leaves no number behind.
 """
 from datetime import timedelta
@@ -24,6 +24,7 @@ TEASER = 'ui/modern/post/_post_teaser.html'
 
 
 def scores(value):
+    """Set when the default domain shows scores."""
     row = default_config()
     row.show_scores = value
     db.session.commit()
@@ -31,6 +32,7 @@ def scores(value):
 
 
 def render(app, name, user=None, **context):
+    """A template's parsed HTML, rendered for `user` or a visitor."""
     with app.test_request_context('/'):
         if user is not None:
             login_user(user)
@@ -38,6 +40,7 @@ def render(app, name, user=None, **context):
 
 
 def macro(app, source, user=None, **context):
+    """Parsed HTML of an inline template, for calling a component's macro."""
     with app.test_request_context('/'):
         if user is not None:
             login_user(user)
@@ -51,16 +54,17 @@ def link(soup, text):
 
 
 def card(app, post, user=None, **context):
+    """The post card with a feed's context; `context` replaces any of it."""
     base = {'post': post, 'show_post_community': True, 'recently_upvoted': [], 'recently_downvoted': [],
             'content_filters': {}, 'reported_posts': [], 'joined_communities': [], 'moderated_community_ids': []}
     base.update(context)
     return render(app, TEASER, user, **base)
 
 
-# --- the vote control (MU23) ---
-
 class TestVote:
+    """The vote control: arrows, pressed state and score."""
     def control(self, app, item, user=None, kind='post', up=(), down=(), **kwargs):
+        """The control for `item`; `up` and `down` are the ids the viewer has voted on."""
         source = ("{% from 'ui/modern/_components/vote.html' import vote with context %}"
                   "{{ vote(item, kind, up, down, item.community, label='THE ITEM', **kwargs) }}")
         return macro(app, source, user, item=item, kind=kind, up=sorted(up), down=sorted(down), kwargs=kwargs)
@@ -140,15 +144,16 @@ class TestVote:
         assert soup.find(id=f'm-vote-comment-{reply.id}').find('button', class_='m-vote-down')['aria-pressed'] == 'true'
 
 
-# --- names and their marks ---
-
 class TestPeople:
+    """A person's name with the marks beside it, avatars and community links."""
     def name(self, app, who, viewer=None, **kwargs):
+        """The `username` macro for `who`, as `viewer` sees it."""
         source = ("{% from 'ui/modern/_components/people.html' import username with context %}"
                   "{{ username(who, **kwargs) }}")
         return macro(app, source, viewer, who=who, kwargs=kwargs)
 
     def marks(self, soup):
+        """The text of each mark, in order."""
         return [mark.get_text(' ', strip=True) for mark in soup.find_all(class_='m-mark')]
 
     def test_a_plain_local_name(self, app, env):  # noqa: F811
@@ -227,9 +232,8 @@ class TestPeople:
         assert soup.find('a', class_='m-community-link')['href'] == f'/c/{community.link()}'
 
 
-# --- the post card ---
-
 class TestPostCard:
+    """The card a post has in a feed."""
     def test_a_discussion(self, app, env):  # noqa: F811
         _client, community, post, _mod, author, outsider = env
         post.type = POST_TYPE_ARTICLE
@@ -373,10 +377,10 @@ class TestPostCard:
         assert not card(app, post, low_bandwidth=True).find('ul', class_='m-reactions')
 
 
-# --- comments ---
-
 class TestComment:
+    """One comment in a thread, with what folds, nests and locks it."""
     def tree(self, app, reply, user=None, children=(), **context):
+        """The comment with a thread's context; `context` replaces any of it."""
         base = {'post_reply': reply, 'children': list(children), 'recently_upvoted_replies': [],
                 'recently_downvoted_replies': [], 'THREAD_CUTOFF_DEPTH': 4, 'nonce': 'n0nce'}
         base.update(context)
@@ -475,10 +479,10 @@ class TestComment:
         assert not self.tree(app, reply, outsider, banned_from_community=True).find('footer')
 
 
-# --- a post's media, its poll, and form fields ---
-
 class TestPostMedia:
+    """What a post shows above its text: an embed, a player, an image or an event."""
     def media(self, app, post, **context):
+        """The media partial for this post."""
         return render(app, 'ui/modern/post/_post_media.html', post=post, **context)
 
     def test_embeds_have_titles_and_keep_classics_sources(self, app, env):  # noqa: F811
@@ -541,7 +545,9 @@ class TestPostMedia:
 
 
 class TestPoll:
+    """The poll in a post, before and after voting."""
     def poll(self, app, post, user=None, **context):
+        """The poll partial for two choices with four votes; `context` replaces any of it."""
         from types import SimpleNamespace
         choices = [SimpleNamespace(id=1, choice_text='Oak', percentage=lambda total: 75),
                    SimpleNamespace(id=2, choice_text='Ash', percentage=lambda total: 25)]
@@ -565,7 +571,7 @@ class TestPoll:
         _client, _community, post, *_rest = env
         form = self.poll(app, post).find('form')
         assert form['action'] == '/auth/login' and form['method'] == 'get'
-        assert not self.poll(app, post, poll_total_votes=0).find('details')   # nothing to peek at
+        assert not self.poll(app, post, poll_total_votes=0).find('details')
 
     def test_results_after_voting_or_closing(self, app, env):  # noqa: F811
         _client, _community, post, _mod, _author, outsider = env
@@ -577,7 +583,9 @@ class TestPoll:
 
 
 class TestFormFields:
+    """A form's fields through the shared macro: labels, hints and errors."""
     def form(self, app, **errors):
+        """The reply form with these errors on its fields."""
         from app.post.forms import NewReplyForm
         with app.test_request_context('/'):
             form = NewReplyForm(meta={'csrf': False})

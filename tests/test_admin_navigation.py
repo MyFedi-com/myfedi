@@ -1,13 +1,8 @@
-"""One admin navigation, and a home page that starts with the work waiting (usability D1, D21).
+"""The admin navigation and the admin home page.
 
-D1: admin pages carried two menus, 24 tabs in one row (admin/_tabbed_nav.html) and 22 links in another
-(admin/_nav.html), often both on one page, each holding pages the other lacked; the base layout's Admin dropdown was a
-third. Now app/admin/navigation.py's SECTIONS is the one list: a row of sections, the current section's pages below
-it, and the dropdown lists the sections.
-
-D21: the admin home page showed resource usage and plugins only. It now starts with a card per queue the admin may
-work: open reports, those escalated to admins, and sign-ups waiting for approval.
-"""
+`SECTIONS` in app/admin/navigation.py is the one list behind the row of sections, the current section's pages below it
+and the base layout's Admin dropdown. The home page starts with a card for each queue the admin may work: open reports,
+those escalated to admins, and sign-ups waiting for approval."""
 import re
 
 import pytest
@@ -23,7 +18,7 @@ from tests.factories import grant_permission, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# every page either old menu linked to (admin/_tabbed_nav.html, admin/_nav.html and the base layout's dropdown)
+# every page the menus this list replaced linked to: none may be lost
 OLD_MENUS = {
     'admin.admin_site', 'admin.admin_themes', 'admin.admin_misc', 'admin.admin_domains', 'admin.admin_instance_chooser',
     'admin.admin_communities', 'admin.admin_topics', 'admin.admin_users', 'admin.admin_media',
@@ -39,7 +34,7 @@ def _pages():
     return [page for section in SECTIONS for page in section.pages]
 
 
-# pages added since the menus became one list
+# pages the replaced menus never had
 NEW_PAGES = {'admin.admin_sign_up_blocks', 'admin.admin_hidden_posts', 'admin.admin_watched_words'}
 
 
@@ -69,11 +64,12 @@ def _client(app, user):
 
 
 def _menu(html):
+    """Every admin menu in the page: a correct page has one."""
     return re.findall(r'<nav class="admin_menu.*?</nav>', html, re.S)
 
 
 def test_a_page_that_had_both_menus_shows_one(app, admin_client):
-    html = admin_client[0].get('/admin/reports').get_data(as_text=True)   # it included both old menus
+    html = admin_client[0].get('/admin/reports').get_data(as_text=True)
     assert len(_menu(html)) == 1
     assert 'id="typeTab"' not in html and 'Admin navigation' not in html
 
@@ -96,6 +92,7 @@ def test_an_edit_page_marks_its_list_by_path(app, admin_client):
 
 
 def _as_founder(app, path):
+    """A pushed request context for `path` with user 1 logged in. The caller pops it."""
     from flask_login import login_user
     from app.models import User
     context = app.test_request_context(path)
@@ -109,7 +106,6 @@ def test_the_longest_prefix_wins(app, admin_client):
     try:
         (current,) = [page for section in admin_sections() for page in section.pages if page.current]
         assert current.id == 'votes-tab'
-        # '/admin/users' owns only what is below it
         assert not any(section.current for section in admin_sections(path='/admin/usersomething'))
     finally:
         context.pop()
@@ -120,12 +116,12 @@ def test_the_home_page_is_home(app, admin_client):
     html = admin_client[0].get('/admin/').get_data(as_text=True)
     (menu,) = _menu(html)
     assert re.search(r'class="nav-link active" id="admin-section-home" [^>]*aria-current="page"', menu)
-    assert 'admin_pages' not in menu   # no section is current
+    assert 'admin_pages' not in menu
     assert re.search(r'<h3 id="pages-heading">Admin pages</h3>', html)
     with app.test_request_context('/admin/'):
         urls = {page.endpoint: url_for(page.endpoint) for page in _pages()}
     for endpoint, url in urls.items():
-        # dev tools only in debug, and the two registration queues only in the registration modes that use them
+        # dev tools show only in debug, and the two registration queues only in the registration modes that use them
         if endpoint not in ('dev.tools', 'admin.admin_approve_registrations', 'admin.admin_referrals'):
             assert f'href="{url}"' in html, endpoint
 
@@ -142,7 +138,6 @@ def test_a_holder_sees_only_the_pages_they_may_open(app, admin_client):
     (menu,) = _menu(html)
     assert re.findall(r'id="admin-section-([a-z]+)"', menu) == ['home', 'moderation', 'people']
     assert re.findall(r'id="([a-z-]+-tab)"', menu) == ['messaging-tab']
-    # the dropdown lists the same sections, each to its first page this holder may open
     dropdown = html[html.index('admin_menu_parent'):]
     dropdown = dropdown[:dropdown.index('</ul>')]
     assert re.findall(r'href="([^"]+)">([^<]+)</a>', dropdown)[1:] == [('/modlog', 'Moderation'),
@@ -173,6 +168,7 @@ def _report(status):
 
 
 def _cards(html):
+    """Each home page card's queue and count."""
     return {key: int(count) for key, count in
             re.findall(r'id="work-([a-z]+)">.*?<p class="display-6 mb-2">(\d+)</p>', html, re.S)}
 
@@ -227,5 +223,5 @@ def test_the_approval_queue_lists_what_the_card_counts(app, admin_client):
     db.session.commit()
     clear_domain_cache()
     queue = client.get('/admin/approve_registrations').get_data(as_text=True)
-    assert queue.index('first') < queue.index('second')   # oldest first, as before
+    assert queue.index('first') < queue.index('second')
     assert _cards(client.get('/admin/').get_data(as_text=True))['registrations'] == 2

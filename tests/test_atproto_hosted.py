@@ -1,7 +1,9 @@
-"""ATProto P2: Bluesky accounts PieFed hosts (spec 2026-11-23-atproto-federation-design.md §8, §9, §10; A8-A10).
+"""Bluesky accounts hosted by this site (app.atproto.hosted): the request budget, sessions with the PDS, who may have
+which handle, creating and deleting accounts, the profile, copies of posts, and the daily task that frees and gives
+places.
 
-tests/atproto_fake.py plays the PDS. Each test gets its own Redis keys for the budget, the describeServer cache and
-the creation spacing, since the test Redis is shared between workers.
+tests/atproto_fake.py plays the PDS. Each test gets its own Redis keys for the budget, the describeServer cache and the
+creation spacing, since the workers share the test Redis.
 """
 import itertools
 import json
@@ -35,19 +37,15 @@ from tests.shared_fixtures.atproto import a_hosted, a_member, a_microblog, follo
 _numbers = itertools.count(1)
 
 
-# --------------------------------------------------------------------------
-# the budget (§9)
-# --------------------------------------------------------------------------
-
 def test_the_budget_keeps_room_for_what_matters_most(hosted_world, monkeypatch):
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_BUDGET_SECOND', 4)
     monkeypatch.setattr(budget.time, 'time', lambda: 1_000_000.25)
-    assert budget.take('backfill') is None and budget.take('backfill') is None   # half of four
-    assert budget.take('backfill') == 1                                         # full for backfill: wait a second
+    assert budget.take('backfill') is None and budget.take('backfill') is None  # half of four
+    assert budget.take('backfill') == 1  # full for backfill: wait a second
     assert budget.take('delete') is None and budget.take('delete') is None
     assert budget.take('delete') == 1
     import app as app_pkg
-    assert int(app_pkg.redis_client.get(f'{budget.PREFIX}:3600:{1_000_000 // 3600}')) == 4   # refused takes undone
+    assert int(app_pkg.redis_client.get(f'{budget.PREFIX}:3600:{1_000_000 // 3600}')) == 4  # refused takes are undone
 
 
 def test_a_full_day_waits_until_the_next(hosted_world, monkeypatch):
@@ -56,10 +54,6 @@ def test_a_full_day_waits_until_the_next(hosted_world, monkeypatch):
     assert budget.take('delete') is None
     assert budget.take('delete') == 399
 
-
-# --------------------------------------------------------------------------
-# the PDS, sessions
-# --------------------------------------------------------------------------
 
 def test_configured_only_with_address_and_admin_password(hosted_world, monkeypatch):
     assert hosted.configured()
@@ -155,10 +149,6 @@ def test_spending_past_the_budget_waits_without_an_attempt(hosted_world, monkeyp
     assert timedelta(seconds=29) < wait.value.until - utcnow() <= timedelta(seconds=30)
 
 
-# --------------------------------------------------------------------------
-# who may create one, and which handle (A3, A9)
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('name, label', [('Alice_Smith', 'alice-smith'), ('a', 'a-pf'), ('', 'member'),
                                          ('__x__', 'x-pf'), ('Émile.Zola', 'mile-zola'),
                                          ('abcdefghijklmnopq-rstuv', 'abcdefghijklmnopq'), ('a--b', 'a-b')])
@@ -172,15 +162,15 @@ def test_the_next_label_to_offer(hosted_world):
     alice = SimpleNamespace(user_name='Alice', id=0, site_domain_id=hosted_world.author.site_domain_id)
     bob2 = SimpleNamespace(user_name='bob_2', id=0, site_domain_id=hosted_world.author.site_domain_id)
     assert hosted.next_label(alice, 'alice') == 'alice-2' and hosted.next_label(alice, 'alice-2') == 'alice-3'
-    assert hosted.next_label(bob2, 'bob-2') == 'bob-2-2'   # a name that ends in a number keeps it
+    assert hosted.next_label(bob2, 'bob-2') == 'bob-2-2'  # a name that ends in a number keeps it
     assert hosted.next_label(alice, 'someone') == 'alice-2'
     with pytest.raises(hosted.HandleRefused) as refused:
         hosted.next_label(alice, f'alice-{hosted.MAX_NUMBER}')
-    assert refused.value.suggestion is None   # none left: nothing offered
+    assert refused.value.suggestion is None  # none left: nothing offered
 
 
 def test_a_name_the_site_keeps_is_never_made(hosted_world, monkeypatch):
-    """Whatever asks (a grant retrying a suggestion, a stale row): the PDS is never asked for a kept name."""
+    """Whatever asks, a grant retrying a suggestion or a stale row, the PDS is never asked for a kept name."""
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_RESERVED_LABELS', 'pay')
     for label in ('pay', '', None):
         with pytest.raises(hosted.HandleRefused) as refused:
@@ -207,14 +197,14 @@ def test_a_member_may_have_only_their_own_name(hosted_world):
 
 
 def test_a_name_the_site_keeps_is_nobodys(hosted_world, monkeypatch):
-    """pay.<domain> answers for the site's own payments: a member called pay is offered pay-2."""
+    """The site may use the name's address itself, so a member called pay is offered another one."""
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_RESERVED_LABELS', ' Pay, www,,pay-2 ')
     assert hosted.reserved_labels() == {'pay', 'www', 'pay-2'}
     pay = SimpleNamespace(user_name='pay', id=0, site_domain_id=hosted_world.author.site_domain_id)
     for asked in (None, 'pay', 'nothing-of-mine'):
         with pytest.raises(hosted.HandleRefused) as refused:
             hosted.own_label(pay, asked)
-        assert refused.value.suggestion == 'pay-3'   # pay-2 is the site's too
+        assert refused.value.suggestion == 'pay-3'  # pay-2 is the site's too
     assert hosted.own_label(pay, 'pay-3') == 'pay-3'
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_RESERVED_LABELS', '')
     assert hosted.reserved_labels() == set() and hosted.own_label(pay) == 'pay'
@@ -252,10 +242,6 @@ def test_a_domain_switch_for_a_domain_with_no_row(hosted_world):
     assert hosted.hosting_on(None) == hosted.hosting_on(hosted_world.author.site_domain_id)
 
 
-# --------------------------------------------------------------------------
-# creating (§8, A8, A9)
-# --------------------------------------------------------------------------
-
 def test_creating_makes_the_account_its_identity_and_sends_profile_and_posts(hosted_world):
     old = a_microblog(hosted_world)
     elsewhere = make_post(hosted_world.community, hosted_world.author, f'https://{hosted_world.home}/post/e1', title='not a microblog')
@@ -275,7 +261,7 @@ def test_creating_makes_the_account_its_identity_and_sends_profile_and_posts(hos
     rows = SocialCrosspost.query.filter_by(connection_id=connection.id).all()
     assert [(row.post_id, row.state, row.progress) for row in rows] == [(old.id, 'queued', {'backfill': True})]
     assert elsewhere.id not in [row.post_id for row in rows]
-    assert hosted.request_account(hosted_world.author).id == connection.id   # asked again: the same one
+    assert hosted.request_account(hosted_world.author).id == connection.id  # asked again: the same one
 
 
 def test_an_invite_is_minted_when_the_pds_wants_one(hosted_world):
@@ -297,7 +283,7 @@ def test_the_email_reaches_nobody(hosted_world):
     request = next(call for call in hosted_world.pds.requests if call.url.path.endswith('createAccount'))
     email = json.loads(request.content)['email']
     local, domain = email.split('@')
-    assert domain == 'accounts.invalid' and len(local) == 24 and int(local, 16) >= 0   # random, under no real domain
+    assert domain == 'accounts.invalid' and len(local) == 24 and int(local, 16) >= 0  # random, under no real domain
 
 
 def test_a_handle_that_is_taken_offers_the_next(hosted_world):
@@ -342,10 +328,6 @@ def test_the_waiting_list_goes_by_followers_then_joining(hosted_world):
     assert hosted.place_of(rows[0]) == 3 and hosted.followers(popular.id) == 2
 
 
-# --------------------------------------------------------------------------
-# turning off and on, deleting, renaming, app passwords (§8)
-# --------------------------------------------------------------------------
-
 def test_turning_off_and_on(hosted_world):
     connection = a_hosted(hosted_world, hosted_world.author)
     hosted.deactivate(connection)
@@ -361,7 +343,7 @@ def test_turning_on_with_no_free_slot_waits(hosted_world):
         a_hosted(hosted_world, a_member(name))
     hosted.reactivate(connection)
     assert connection.slot_state == hosted.WAITING
-    assert hosted.request_account(hosted_world.author).id == connection.id   # Create again: still waiting
+    assert hosted.request_account(hosted_world.author).id == connection.id  # Create again: still waiting
 
 
 def test_creating_again_turns_a_turned_off_account_on(hosted_world):
@@ -383,7 +365,7 @@ def test_deleting_removes_the_account(hosted_world, monkeypatch):
     assert did not in hosted_world.pds.accounts and SocialConnection.query.count() == 0
     waiting = a_hosted(hosted_world, hosted_world.author, state=hosted.WAITING)
     calls = len(hosted_world.pds.calls)
-    hosted.delete_account(waiting)   # no account yet: nothing to ask
+    hosted.delete_account(waiting)  # no account yet: nothing to ask
     assert len(hosted_world.pds.calls) == calls and SocialConnection.query.count() == 0
 
 
@@ -393,11 +375,11 @@ def test_a_delete_the_pds_refuses_is_kept_and_tried_daily(hosted_world):
     hosted_world.pds.fail['com.atproto.admin.deleteAccount'] = httpx.Response(500)
     assert hosted.delete_account(connection) is False
     assert (connection.slot_state, connection.slot_pinned, connection.is_identity) == (hosted.DELETING, False, False)
-    assert open_tokens(connection)['password']   # still the way into the account
+    assert open_tokens(connection)['password']  # still the way into the account
     assert not bluesky.SERVICE.sendable(connection) and hosted.active_count() == 0
     assert 'Being deleted' in hosted_world.client.get('/user/settings/connections').data.decode()
     hosted_world.pds.fail['com.atproto.admin.deleteAccount'] = httpx.Response(500)
-    with pytest.raises(Transient):   # Create while it is going: the delete is tried once more, then it waits
+    with pytest.raises(Transient):  # the delete is tried once more, then it waits
         hosted.request_account(hosted_world.author)
     assert hosted.daily()['deleted'] == 1
     assert did not in hosted_world.pds.accounts and SocialConnection.query.count() == 0
@@ -425,7 +407,7 @@ def test_renaming(hosted_world):
         hosted.rename(connection, 'author-3')
     assert refused.value.suggestion == 'author-4'
     with pytest.raises(hosted.HandleRefused) as refused:
-        hosted.rename(connection, 'admin')   # nobody else's name
+        hosted.rename(connection, 'admin')  # somebody else's name
     assert refused.value.suggestion == 'author'
     hosted_world.pds.fail['com.atproto.identity.updateHandle'] = httpx.Response(500)
     with pytest.raises(Transient):
@@ -470,10 +452,6 @@ def test_a_birthdate_bluesky_refuses_is_a_service_error(hosted_world):
     assert connection.remote_id not in hosted_world.pds.preferences
 
 
-# --------------------------------------------------------------------------
-# the profile
-# --------------------------------------------------------------------------
-
 def test_the_profile_carries_name_bio_link_and_pictures(hosted_world, tmp_path):
     from PIL import Image
     path = tmp_path / 'a.png'
@@ -493,7 +471,7 @@ def test_the_profile_carries_name_bio_link_and_pictures(hosted_world, tmp_path):
 
 
 def test_a_profile_waits_for_the_budget_and_skips_an_inactive_account(hosted_world, monkeypatch):
-    assert hosted.put_profile(hosted_world.author.id) is None   # no account: nothing to do
+    assert hosted.put_profile(hosted_world.author.id) is None
     connection = a_hosted(hosted_world, hosted_world.author)
     monkeypatch.setattr(budget, 'take', lambda kind: 12)
     assert hosted.put_profile(hosted_world.author.id) == 12
@@ -503,7 +481,7 @@ def test_a_profile_waits_for_the_budget_and_skips_an_inactive_account(hosted_wor
 def test_the_profile_task_retries_after_the_wait_and_gives_up_on_failure(hosted_world, monkeypatch):
     from celery.exceptions import Retry
     monkeypatch.setattr(hosted, 'put_profile', lambda user_id: 7)
-    with pytest.raises(Retry) as retry:   # eager here; a worker runs it again after the wait
+    with pytest.raises(Retry) as retry:  # eager here; a worker runs it again after the wait
         hosted.profile_task.apply(args=(hosted_world.author.id,))
     assert retry.value.when == 7
     monkeypatch.setattr(hosted, 'put_profile', lambda user_id: None)
@@ -512,7 +490,7 @@ def test_the_profile_task_retries_after_the_wait_and_gives_up_on_failure(hosted_
     def broken(user_id):
         raise Permanent('no')
     monkeypatch.setattr(hosted, 'put_profile', broken)
-    hosted.profile_task.apply(args=(hosted_world.author.id,))   # logged, not raised
+    hosted.profile_task.apply(args=(hosted_world.author.id,))  # logged, not raised
 
 
 def test_saving_a_profile_sends_it_to_an_active_account(hosted_world, monkeypatch):
@@ -540,10 +518,6 @@ def test_the_edit_profile_page_tells_bluesky(hosted_world, monkeypatch):
                                  data=profile_payload(hosted_world.token, email=f'{hosted_world.author.user_name}@example.com'))
     assert response.status_code == 302 and sent == [hosted_world.author.id]
 
-
-# --------------------------------------------------------------------------
-# copies through a hosted account (§6, §9)
-# --------------------------------------------------------------------------
 
 def test_a_copy_goes_through_the_hosted_account(hosted_world):
     connection = a_hosted(hosted_world, hosted_world.author)
@@ -609,15 +583,11 @@ def test_purging_a_member_deletes_their_hosted_account(hosted_world):
 def test_the_service_kinds_of_a_hosted_account(hosted_world):
     service = SERVICES['bluesky']
     assert service.kind_of('hosted') == 'bluesky_hosted' and service.kind_of('oauth') == 'bluesky'
-    assert service.configured()   # the PDS alone is enough
+    assert service.configured()  # the PDS alone is enough
     assert service.sendable(SimpleNamespace(variant='oauth', slot_state=None))
-    with pytest.raises(Permanent):   # connecting an own account needs the key
+    with pytest.raises(Permanent):  # connecting an own account needs the key
         service.authorize_url(None, 's', 'r', {})
 
-
-# --------------------------------------------------------------------------
-# the daily task (§9)
-# --------------------------------------------------------------------------
 
 def test_daily_does_nothing_without_the_pds(hosted_world, monkeypatch):
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_PDS_URL', '')
@@ -670,7 +640,7 @@ def test_a_slot_that_cannot_be_freed_or_given_is_tried_tomorrow(hosted_world, mo
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_SLOT_POLICY', 'ranked')
     monkeypatch.setitem(hosted_world.app.config, 'ATPROTO_MAX_ACCOUNTS', 1)
     stuck = a_hosted(hosted_world, a_member('stuck'))
-    hosted_world.pds.accounts[stuck.remote_id]['password'] = 'changed'   # its session still works
+    hosted_world.pds.accounts[stuck.remote_id]['password'] = 'changed'  # noqa: S105 - made up; its session still works
     rising = a_hosted(hosted_world, a_member('rising'), state=hosted.WAITING)
     follow(rising.user, 2)
     hosted_world.pds.fail['com.atproto.server.deactivateAccount'] = httpx.Response(503)
@@ -709,7 +679,7 @@ def test_backfill_takes_the_latest_that_may_go_and_no_more(hosted_world, monkeyp
     connection = a_hosted(hosted_world, hosted_world.author)
     too_old = a_microblog(hosted_world, posted_at=utcnow() - timedelta(days=4))
     oldest = a_microblog(hosted_world, posted_at=utcnow() - timedelta(days=3))
-    a_microblog(hosted_world, posted_at=utcnow() - timedelta(days=2), local_only=True)   # never goes
+    a_microblog(hosted_world, posted_at=utcnow() - timedelta(days=2), local_only=True)  # never goes
     sent = a_microblog(hosted_world, posted_at=utcnow() - timedelta(days=1))
     newest = a_microblog(hosted_world)
     db.session.add(SocialCrosspost(post_id=sent.id, connection_id=connection.id, service='bluesky', state='sent'))
@@ -746,14 +716,14 @@ def test_another_members_own_name_is_not_an_alternative(hosted_world):
     a_member('bob_3')
     with pytest.raises(hosted.HandleRefused) as refused:
         hosted.own_label(bob, 'bob-2')
-    assert refused.value.suggestion == 'bob-4'   # bob-2 and bob-3 are bob_2's and bob_3's own
+    assert refused.value.suggestion == 'bob-4'  # bob-2 and bob-3 are bob_2's and bob_3's own
     assert hosted.own_label(bob_2) == 'bob-2' and hosted.next_label(bob, 'bob') == 'bob-4'
     assert hosted.own_label(bob, 'bob-4') == 'bob-4'
 
 
 def test_a_name_another_member_shares_is_first_come(hosted_world):
     first, second = a_member('ann_lee'), a_member('ann-lee')
-    assert hosted.own_label(first) == hosted.own_label(second) == 'ann-lee'   # the PDS gives it to one of them
+    assert hosted.own_label(first) == hosted.own_label(second) == 'ann-lee'  # the PDS gives it to one of them
     assert hosted.belongs_to_another(first, 'ann-lee')
 
 

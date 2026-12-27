@@ -1,16 +1,6 @@
-"""`get_reply_list`, which closes `app/api/alpha/utils/reply.py`.
-
-Sub-project 84, slice I. One defect, measured:
-
-* the depth-first branch built `depth_query = ' AND depth <= {max_depth}'`
-  with **no f-prefix**, so the braces themselves reached Postgres and every
-  depth-first comment query carrying a `max_depth` was
-  `psycopg2.errors.SyntaxError: syntax error at or near "{"` -- and the
-  aborted transaction took the next query in the request with it (D1198).
-
-The function is one long dispatch: a filter chosen from the request, then a
-sort, then a page. The rows below walk each filter in turn, then the threaded
-branch, which is the half that builds SQL by hand.
+"""`get_reply_list`, the API's comment listing (app/api/alpha/utils/reply.py): each filter in turn, then the sorts and
+the paging. The depth-first branch, a post's or a comment's thread walked in order, builds its SQL by hand, so it has
+its own cases.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -33,8 +23,7 @@ def token(user):
 
 
 def a_child(parent, author, body='a child'):
-    """A reply under `parent`, with the `path` and `root_id` `new_reply`
-    would give it."""
+    """A reply under `parent`, with the `path` and `root_id` that `new_reply` would give it."""
     child = make_post_reply(db.session.get(Post, parent.post_id), author,
                             body=body)
     child.body_html = f'<p>{body}</p>'
@@ -48,6 +37,7 @@ def a_child(parent, author, body='a child'):
 
 @pytest.fixture
 def env(app, api_baseline):
+    """`reader` asks; `author` wrote the one comment, on a post in `community`."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     reader = api_baseline.user2
@@ -57,24 +47,14 @@ def env(app, api_baseline):
     reply = make_post_reply(post, author, body='the first comment')
     reply.body_html = '<p>the first comment</p>'
     db.session.commit()
-    # `make_post_reply` leaves `path` and `root_id` unset on purpose (fact
-    # 561), and the depth-first branch walks every row's path, so every
-    # comment this file builds is given the pair `new_reply` would.
+    # `make_post_reply` leaves `path` and `root_id` unset, and the depth-first branch walks every row's path.
     reply.path = [0, reply.id]
     reply.root_id = reply.id
     db.session.commit()
     return reader, author, community, post, reply, api_baseline
 
 
-# --------------------------------------------------------------------------
-# D1198 -- the f-string that was not one
-# --------------------------------------------------------------------------
-
-
 def test_a_depth_first_query_with_a_maximum_depth(app, env):
-    """D1198. `' AND depth <= {max_depth}'` with no f-prefix put the braces
-    into the SQL. Measured: `PROBE bp1 max_depth=True: ProgrammingError:
-    (psycopg2.errors.SyntaxError) syntax error at or near "{"`."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -115,8 +95,7 @@ def test_a_depth_first_query_from_a_parent(app, env):
 
 
 def test_a_depth_first_query_from_a_parent_that_is_not_the_root(app, env):
-    """A parent at depth > 0 is matched by `path @> ARRAY[id]` rather than by
-    `root_id`."""
+    """A parent that is not a root is matched by `path`, not by `root_id`."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -144,8 +123,6 @@ def test_a_depth_first_query_sorts(app, env, sort):
 
 
 def test_a_depth_first_query_pages(app, env):
-    """The page array is built by walking each comment's path, so a branch is
-    never split across pages."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -165,11 +142,6 @@ def test_a_depth_first_query_pages(app, env):
                                             'depth_first': True, 'limit': 2,
                                             'page': 2})
     assert second['comments'] != []
-
-
-# --------------------------------------------------------------------------
-# The threaded branch without depth_first
-# --------------------------------------------------------------------------
 
 
 def test_a_posts_comments_come_back_threaded(app, env):
@@ -233,7 +205,7 @@ def test_a_maximum_depth_narrows_a_thread(app, env):
 
 
 def test_a_maximum_depth_is_relative_to_the_parent(app, env):
-    """For a `parent_id` query the depth is added to the parent's own."""
+    """With a `parent_id`, the depth is added to the parent's own."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -246,11 +218,6 @@ def test_a_maximum_depth_is_relative_to_the_parent(app, env):
     ids = [c['comment']['id'] for c in answer['comments']]
     assert child.id in ids
     assert grandchild.id not in ids
-
-
-# --------------------------------------------------------------------------
-# The flat filters
-# --------------------------------------------------------------------------
 
 
 def test_the_comments_somebody_upvoted(app, env):
@@ -338,8 +305,7 @@ def test_the_comments_in_one_community(app, env):
 
 
 def test_a_person_and_a_post_together(app, env):
-    """`post_id` alongside another filter is an extra narrowing rather than
-    the threaded branch."""
+    """An extra `post_id` narrows the other filter; it does not switch to the threaded branch."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -381,8 +347,7 @@ def test_every_comment_when_nothing_narrows_it(app, env):
 
 
 def test_an_anonymous_reader_may_not_walk_the_whole_archive(app, env):
-    """A deep page with no account behind it is refused, and the message
-    names nothing: "deliberately vague response"."""
+    """A deep page needs an account. The message is vague on purpose."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -401,11 +366,6 @@ def test_an_account_may(app, env):
     answer = get_reply_list(token(reader), {'page': 2000, 'limit': 10})
 
     assert answer['comments'] == []
-
-
-# --------------------------------------------------------------------------
-# The listing types
-# --------------------------------------------------------------------------
 
 
 def test_the_moderating_listing(app, env):
@@ -456,11 +416,6 @@ def test_the_subscribed_listing_needs_an_account(app, env):
     assert str(refused.value) == 'incorrect login'
 
 
-# --------------------------------------------------------------------------
-# Who is left out
-# --------------------------------------------------------------------------
-
-
 def test_a_blocked_persons_comments_are_left_out(app, env):
     from app.api.alpha.utils.reply import get_reply_list
 
@@ -488,8 +443,7 @@ def test_a_blocked_instances_comments_are_left_out(app, env):
 
 
 def test_a_blocked_persons_thread_is_left_out_of_a_conversation(app, env):
-    """In a threaded query the whole branch goes, not just the comment --
-    `path @> ` is what carries the ancestry."""
+    """The whole branch goes, not only the comment."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -502,11 +456,6 @@ def test_a_blocked_persons_thread_is_left_out_of_a_conversation(app, env):
     ids = [c['comment']['id'] for c in answer['comments']]
     assert reply.id not in ids
     assert child.id not in ids
-
-
-# --------------------------------------------------------------------------
-# Sorting and paging
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('sort', ['Hot', 'Scaled', 'Active', 'Top', 'TopAll',
@@ -533,8 +482,7 @@ def test_the_sorts_that_do_not_narrow_by_age(app, env, sort):
                                       ('TopNineMonths', timedelta(days=200)),
                                       ('TopYear', timedelta(days=300))])
 def test_each_top_window_keeps_what_is_inside_it(app, env, sort, age):
-    """Each of these filters by age as well as ordering, so a comment just
-    inside the window stays and one well outside it goes."""
+    """A Top sort filters by age as well as ordering."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -591,11 +539,6 @@ def test_the_page_length_is_capped(app, env):
     assert len(answer['comments']) == 2
 
 
-# --------------------------------------------------------------------------
-# What each row carries
-# --------------------------------------------------------------------------
-
-
 def test_a_row_carries_how_the_reader_voted(app, env):
     from app.api.alpha.utils.reply import get_reply_list
 
@@ -632,10 +575,9 @@ def test_an_anonymous_reader_gets_a_list_too(app, env):
 
 
 def test_the_controversial_sort_with_a_comment_nobody_voted_on(app, env):
-    """D1200. The divisor was `coalesce(greatest(up_votes, down_votes), 1)`,
-    which guards NULL and not zero -- and a comment with no votes at all has
-    `greatest(0, 0)`. One such comment took the whole listing down with
-    `psycopg2.errors.DivisionByZero: division by zero`."""
+    """The sort divides by the larger vote count, so a comment with no votes must not divide by zero and fail the whole
+    listing.
+    """
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -657,10 +599,7 @@ def test_the_controversial_sort_with_a_comment_nobody_voted_on(app, env):
 
 
 def test_a_listing_type_narrows_a_person_query(app, env):
-    """D1199. The listing-type block sat ABOVE the person, community and
-    no-filter blocks and is guarded by `if replies:`, which none of them had
-    assigned yet -- so `type_` was silently ignored for all three. Measured:
-    `PROBE bq1 person_id + Local: remote included: True`."""
+    """`type_` applies on top of `person_id`; it is not ignored."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -678,7 +617,6 @@ def test_a_listing_type_narrows_a_person_query(app, env):
 
 
 def test_a_listing_type_narrows_a_query_with_no_filter_at_all(app, env):
-    """D1199's third measurement: `PROBE bq2 community_id + Local`."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -695,8 +633,6 @@ def test_a_listing_type_narrows_a_query_with_no_filter_at_all(app, env):
 
 
 def test_a_search_narrowed_by_a_person(app, env):
-    """`q` on top of another filter searches within it rather than starting
-    a new query."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -733,8 +669,7 @@ def test_a_community_narrowed_by_something_else(app, env):
 
 
 def test_a_maximum_depth_on_a_flat_list(app, env):
-    """`max_depth` outside the threaded branch is a plain filter on the
-    column, and it is exclusive there rather than inclusive."""
+    """On a flat list `max_depth` leaves out the depth it names, where in a thread it includes it."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -749,8 +684,7 @@ def test_a_maximum_depth_on_a_flat_list(app, env):
 
 
 def test_a_blocked_persons_thread_is_left_out_of_a_parent_query(app, env):
-    """The ancestry filter on the threaded branch: `path` carries every
-    parent, so a blocked person's whole branch goes."""
+    """A comment's `path` names every ancestor, so everything under a blocked person's comment goes too."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -785,8 +719,7 @@ def test_a_blocked_instances_thread_is_left_out_too(app, env):
 
 
 def test_the_relevance_sort_is_the_searchs_own_order(app, env):
-    """"already done as part of the search query" -- the sort clause below
-    deliberately does nothing for it."""
+    """The search orders its own results, so this sort adds nothing."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -798,8 +731,7 @@ def test_the_relevance_sort_is_the_searchs_own_order(app, env):
 
 
 def test_a_row_carries_an_upvote_in_a_liked_only_list(app, env):
-    """`by_liked_only` short-circuits the per-row vote lookup, because every
-    row in that list is one the reader upvoted."""
+    """A liked_only list does not look the votes up: every row in it is one the reader upvoted."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -824,8 +756,7 @@ def test_a_row_carries_an_upvote_in_an_ordinary_list(app, env):
 
 
 def test_only_that_persons_comments(app, env):
-    """The filter narrows rather than decorating: somebody else's comment is
-    absent, not merely outnumbered."""
+    """Somebody else's comment is absent, not merely outnumbered."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -859,8 +790,6 @@ def test_only_that_communitys_comments(app, env):
 
 
 def test_your_own_comments_are_not_in_your_liked_list(app, env):
-    """`PostReply.user_id != user_id`: a self-upvote is not a recommendation
-    to yourself."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -914,7 +843,7 @@ def test_a_comment_marked_unindexable_is_not_searched(app, env):
 
 
 def test_a_moderator_sees_their_own_communities_in_subscribed(app, env):
-    """The subscribed listing adds what you moderate to what you joined."""
+    """The subscribed listing holds what you moderate as well as what you joined."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -928,8 +857,7 @@ def test_a_moderator_sees_their_own_communities_in_subscribed(app, env):
 
 
 def test_a_depth_relative_to_a_parent_that_is_not_the_root(app, env):
-    """`max_depth` for a `parent_id` query is added to the PARENT's depth, so
-    the same number means different things at different levels."""
+    """The same `max_depth` reaches a different level under a deeper parent."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -946,8 +874,7 @@ def test_a_depth_relative_to_a_parent_that_is_not_the_root(app, env):
 
 
 def test_a_shared_ancestor_is_listed_once(app, env):
-    """The depth-first walk marks each id as it goes, so two branches of one
-    parent do not each carry it."""
+    """The walk lists the parent once, not once for each of its branches."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
@@ -969,9 +896,8 @@ def test_the_sorts_that_order_by_something_other_than_age(app, env, sort,
 
     reader, author, community, post, reply, baseline = env
     made = {}
-    # `contested` is created FIRST, so the fallback sort (posted_at, newest
-    # first) would put `ranked` at the top: a row where the two orders agree
-    # cannot tell the sort from its absence.
+    # `contested` is created first, so that newest first, the fallback order, would put `ranked` on top and could not
+    # pass for 'Controversial'.
     for name in ('contested', 'ranked'):
         one = make_post_reply(post, author, body=name)
         one.body_html = f'<p>{name}</p>'
@@ -991,14 +917,7 @@ def test_the_sorts_that_order_by_something_other_than_age(app, env, sort,
 
 
 def test_the_depth_first_pages_count_each_comment_once(app, env):
-    """The walk marks every id it has placed, so a parent shared by several
-    branches is placed once.
-
-    `processed.add(element)` runs unconditionally and SQL's `IN` collapses a
-    doubled id, so the de-duplication is not observable through this
-    endpoint's output for any shape a test can build -- recorded as D1201 and
-    equivalent. What this row does hold is the paging itself.
-    """
+    """The pages hold as many comments as the limit even when several branches share a parent."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env

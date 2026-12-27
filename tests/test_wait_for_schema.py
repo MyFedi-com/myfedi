@@ -1,9 +1,9 @@
-"""The Celery workers and the notifs server wait for the schema the web container migrates.
+"""The Celery workers, the notifs server and the streaming server wait for the schema that the web container migrates.
 
-The autodeploy restarts every unit at once and only the web container runs `flask db upgrade`. A worker that came
-up first ran queued tasks on a half-migrated schema and eleven failed. These tests hold the guard
-(wait_for_schema.py) to: current means the database's revisions equal the code's heads, an unreachable database
-is "not yet", and the entrypoints run the guard before they start."""
+The units may start together and only the web container runs `flask db upgrade`, so a worker that came up first could
+run tasks on a half-migrated schema. The guard (wait_for_schema.py) takes the schema as current when the database's
+revisions equal the code's heads, and an unreachable database as "not yet". The entrypoints run it before they start.
+"""
 import pathlib
 import runpy
 
@@ -28,14 +28,16 @@ _ENGINES = []
 
 @pytest.fixture(autouse=True)
 def _dispose_engines():
-    """Every engine a test here made is disposed after it: an in-memory SQLite engine left to the garbage collector
-    closes its connection whenever that runs, and the ResourceWarning lands on whichever test is running then."""
+    """Dispose of every engine a test made. An in-memory SQLite engine left to the garbage collector closes its
+    connection at some later time, and its ResourceWarning lands on whichever test is then running.
+    """
     yield
     while _ENGINES:
         _ENGINES.pop().dispose()
 
 
 def _engine_holding(revisions):
+    """An in-memory database whose alembic_version holds `revisions`, or has no such table when None."""
     engine = create_engine('sqlite://')
     _ENGINES.append(engine)
     if revisions is not None:
@@ -80,7 +82,9 @@ def test_a_database_revision_the_code_does_not_know_is_not_current():
 
 
 class _Connect:
-    """A connect() that yields one scripted outcome per call: an exception to raise, or a bool for 'current'."""
+    """A connect() with one scripted outcome per call, the last one repeated: an exception to raise, or whether the
+    schema is current.
+    """
 
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
@@ -95,6 +99,8 @@ class _Connect:
 
 
 class _Stub:
+    """The connection of a scripted outcome."""
+
     def __init__(self, current):
         self.current = current
 
@@ -103,6 +109,8 @@ class _Stub:
 
 
 class _Clock:
+    """A clock that only sleeping moves."""
+
     def __init__(self):
         self.now = 0.0
         self.sleeps = []
@@ -116,6 +124,7 @@ class _Clock:
 
 
 def _wait(outcomes, timeout=10, interval=2):
+    """Run wait() over scripted outcomes. Returns its result, the clock and the connect()."""
     clock = _Clock()
     connect = _Connect(outcomes)
     result = wait(connect, lambda connection: connection.current, timeout=timeout, interval=interval,
@@ -152,6 +161,8 @@ def test_an_unreachable_database_for_the_whole_timeout_returns_false():
 
 def test_the_connection_is_closed_after_each_check():
     class Connection:
+        """Counts how often it is closed."""
+
         closed = 0
 
         def close(self):

@@ -1,15 +1,5 @@
-"""The rest of `app/user/routes.py`: reading history, OAuth, feeds, follows.
-
-Sub-project 81, slice H -- the last slice of this module. One finding
-registered then, since fixed:
-
-* an account created through OAuth never gets a password (`initialize_new_user`
-  in `app/auth/oauth_util.py` does not call `set_password`), and
-  `connect_oauth` will disconnect its only provider -- leaving an account with
-  no password and no provider, reachable only through an emailed password
-  reset. Measured: `PROBE ab1 google id now: None | password_hash: None`.
-  D1073, fixed (owner ruling): the last login method can no longer be
-  disconnected.
+"""The smaller pages of app/user/routes.py: reading history, hidden and scheduled posts, upvotes, feeds, preview and
+lookup, follows, the bot challenge, and connected OAuth accounts.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -32,14 +22,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -52,6 +42,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -61,12 +52,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public instance: a client signed in as `viewer`, then `viewer`, `other` and a community. Both accounts have the
+    `ap_profile_id` that registration sets and /u/<name> is looked up by.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     viewer = make_user(local, 'viewer', local=True)
     other = make_user(local, 'other', local=True)
     db.session.commit()
@@ -79,6 +73,7 @@ def env(app, db_session):
 
 
 def a_post(community, author, number=1, **columns):
+    """A post with `columns` set on it; `number` makes its id unique."""
     post = make_post(community, author,
                      f'https://test.piefed.local/p/{number}',
                      title=f'post {number}')
@@ -93,11 +88,6 @@ def mark_read(user, post):
                                                   read_post_id=post.id,
                                                   interacted_at=utcnow()))
     db.session.commit()
-
-
-# --------------------------------------------------------------------------
-# Reading history
-# --------------------------------------------------------------------------
 
 
 def test_the_reading_history_lists_what_you_have_read(app, env):
@@ -134,8 +124,9 @@ def test_the_reading_history_is_yours_alone(app, env):
 def test_the_reading_history_respects_the_content_preferences(app, env,
                                                               preference,
                                                               column):
-    """Three separate filters over the same query, and each needs both
-    directions -- `hide_nsfw` and `hide_nsfl` default to 1 (fact 443)."""
+    """Each preference filters the same query. All three are turned off first, because `hide_nsfw` and `hide_nsfl`
+    default to on.
+    """
     client, viewer, other, community = env
     plain = a_post(community, other, 1, title='plain')
     flagged = a_post(community, other, 2, title='flagged', **{column: True})
@@ -173,8 +164,7 @@ def test_a_deleted_post_is_not_in_the_reading_history(app, env):
 
 @pytest.mark.parametrize('sort', ['hot', 'top', 'new', 'oldest', 'active'])
 def test_the_reading_history_sorts(app, env, sort):
-    """Five arms; `top` also filters to the last week, so a row for it has to
-    use a recent post."""
+    """`top` also filters to the last week, so the post is a recent one."""
     client, viewer, other, community = env
     post = a_post(community, other, 1, posted_at=utcnow())
     mark_read(viewer, post)
@@ -188,7 +178,7 @@ def test_the_reading_history_sorts(app, env, sort):
 
 
 def test_the_top_sort_drops_older_posts(app, env):
-    """`top` is the one arm that filters as well as ordering."""
+    """`top` is the one sort that filters as well as ordering."""
     client, viewer, other, community = env
     old = a_post(community, other, 1, title='old',
                  posted_at=utcnow() - timedelta(days=30))
@@ -218,10 +208,9 @@ def test_deleting_the_reading_history(app, env):
 
 
 def test_deleting_the_reading_history_is_not_a_get(app, env):
-    """The delete route is POST-only, and a GET to the same path does NOT 405:
-    `/read-posts/<sort>` is registered on the same prefix, so the GET is read
-    as a sort named "delete" and renders the history unsorted. Ugly, but the
-    history survives, which is what this row is for."""
+    """A GET is not a 405 here: /read-posts/<sort> matches the path and reads "delete" as a sort, so the history is
+    shown. What matters is that it survives.
+    """
     client, viewer, other, community = env
     post = a_post(community, other, 1)
     mark_read(viewer, post)
@@ -231,11 +220,6 @@ def test_deleting_the_reading_history_is_not_a_get(app, env):
 
     assert response.status_code == 200
     assert db.session.execute(db.text('SELECT count(*) FROM "read_posts"')).scalar() == 1
-
-
-# --------------------------------------------------------------------------
-# Hidden posts, scheduled posts, upvotes
-# --------------------------------------------------------------------------
 
 
 def test_the_hidden_posts_list(app, env):
@@ -300,8 +284,7 @@ def test_the_scheduled_posts_list_is_yours_alone(app, env):
 
 
 def test_your_own_upvotes_are_visible_to_you(app, env):
-    """`_get_user_upvoted_posts` answers only for the account itself or an
-    admin -- an upvote history is a reading history by another name."""
+    """An upvote history is a reading history by another name, so only its owner and an admin see it."""
     client, viewer, other, community = env
     post = a_post(community, other, 1, title='upvoted')
     db.session.add(PostVote(user_id=viewer.id, post_id=post.id, effect=1,
@@ -346,21 +329,11 @@ def test_an_admin_can_see_anybodys_upvotes(app, env):
 
 
 def test_the_upvotes_of_an_unknown_account_are_a_404(app, env):
-    """D1074. `_get_user_upvoted_posts` reads `user.id` and was called BEFORE
-    the `if user is not None` check three lines below, so an actor this
-    instance cannot resolve was `AttributeError: 'NoneType' object has no
-    attribute 'id'` rather than the 404 the function goes on to produce.
-    D992's shape: the guard existed, in the wrong place."""
     client, viewer, other, community = env
 
     response = client.get('/u/nobody/upvotes')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# Feeds, preview, lookup
-# --------------------------------------------------------------------------
 
 
 def test_a_users_public_feeds_page(app, env):
@@ -402,8 +375,7 @@ def test_the_feeds_of_an_unknown_account_are_a_404(app, env):
 
 
 def test_your_own_feeds_page(app, env):
-    """`myfeeds` lists the feeds you own and the ones you have joined, and the
-    joined list excludes the ones you own."""
+    """Feeds you own and feeds you have joined are listed apart, and one you own is not in both."""
     client, viewer, other, community = env
     mine = Feed(user_id=viewer.id, title='Mine', name='mine',
                 ap_profile_id='https://test.piefed.local/f/mine')
@@ -480,10 +452,9 @@ def test_looking_up_a_local_account_redirects_to_it(app, env):
 
 
 def test_looking_up_a_known_remote_account_redirects_to_it(app, env):
-    """`if exists:` is the shortcut that avoids a SEARCH for an account this
-    instance already holds -- and the row has to assert that no search
-    happened, because the search would find the same person and redirect to
-    the same place. The Location alone cannot tell the two paths apart."""
+    """No search for an account this instance already holds. The search would redirect to the same place, so its absence
+    is asserted.
+    """
     client, viewer, other, community = env
     make_user(make_instance('other.example', software='piefed'),
                        'remote')
@@ -515,8 +486,7 @@ def test_looking_up_an_unknown_account_searches_for_it(app, env):
 
 
 def test_an_anonymous_lookup_is_sent_to_log_in(app, env):
-    """Searching makes this instance fetch a remote actor, so it is not
-    something an anonymous visitor can trigger."""
+    """A search makes this instance fetch a remote actor, which an anonymous visitor must not be able to trigger."""
     client, viewer, other, community = env
 
     with patch('app.user.routes.search_for_user') as search:
@@ -526,15 +496,8 @@ def test_an_anonymous_lookup_is_sent_to_log_in(app, env):
     assert search.call_args is None
 
 
-# --------------------------------------------------------------------------
-# Following, and the bot challenge
-# --------------------------------------------------------------------------
-
-
 def test_a_refused_follow_says_so_and_offers_to_follow_again(app, env):
-    """R265, fixed (owner ruling): a follow the other side refused drew the
-    "Cancel follow request" button of a pending one. It now says the request
-    was declined and offers the follow button again."""
+    """A refused follow must not look like one still waiting for an answer."""
     client, viewer, other, community = env
     db.session.add(UserFollower(local_user_id=viewer.id, remote_user_id=other.id,
                                 is_inward=False, is_accepted=False))
@@ -559,8 +522,7 @@ def test_following_somebody(app, env):
 
 
 def test_following_answers_htmx_with_the_new_state(app, env):
-    """A profile that manually approves followers gets 'Requested'; one that
-    does not gets 'Done'."""
+    """A profile that approves its followers by hand answers 'Requested'."""
     client, viewer, other, community = env
     other.ap_manually_approves_followers = True
     db.session.commit()
@@ -608,9 +570,7 @@ def test_following_an_unknown_account_is_a_404(app, env):
 
 
 def test_sending_a_bot_challenge(app, env):
-    """`@permission_required('change instance settings')` -- a bot challenge
-    flags somebody's account, so it is an admin action rather than a
-    neighbourly one."""
+    """A challenge can end with the account being flagged, so it needs an admin's permission."""
     client, viewer, other, community = env
     grant_permission(viewer, 'change instance settings')
     db.session.commit()
@@ -655,9 +615,7 @@ def test_challenging_an_unknown_account_is_a_404(app, env):
 
 @pytest.mark.parametrize('path', ['follow', 'unfollow', 'bot_challenge'])
 def test_these_routes_refuse_an_off_site_return(app, env, path):
-    """`return_to_or_401` refuses an absolute url with 401 rather than
-    replacing it -- these three are reached from other people's pages, so the
-    return target is worth being strict about."""
+    """`return_to_or_401` refuses an absolute URL with a 401 rather than replacing it."""
     client, viewer, other, community = env
     grant_permission(viewer, 'change instance settings')
     db.session.commit()
@@ -671,11 +629,6 @@ def test_these_routes_refuse_an_off_site_return(app, env, path):
                     data={'csrf_token': token})
 
     assert response.status_code == 401
-
-
-# --------------------------------------------------------------------------
-# OAuth connections -- and D1073, the last login method kept
-# --------------------------------------------------------------------------
 
 
 def test_the_oauth_page_reports_what_is_connected(app, env):
@@ -694,8 +647,7 @@ def test_the_oauth_page_reports_what_is_connected(app, env):
 
 
 def test_the_oauth_page_reports_which_providers_exist(app, env):
-    """A provider with no client id configured cannot be connected, so the
-    page must not offer it."""
+    """A provider with no client id configured cannot be connected, so the page must not offer it."""
     client, viewer, other, community = env
     app.config['GOOGLE_OAUTH_CLIENT_ID'] = 'something'
     app.config['MASTODON_OAUTH_CLIENT_ID'] = ''
@@ -717,8 +669,9 @@ def test_the_oauth_page_reports_which_providers_exist(app, env):
     ('mastodon', 'mastodon_oauth_id'),
 ])
 def test_disconnecting_a_provider(app, env, provider, column):
-    """Three arms, three columns; a copy-paste error would clear the wrong
-    one and leave the account connected to a provider it thinks it dropped."""
+    """Each provider has a column of its own, and clearing the wrong one would leave the account connected to a provider
+    it thinks it dropped.
+    """
     client, viewer, other, community = env
     for name in ('google_oauth_id', 'discord_oauth_id', 'mastodon_oauth_id'):
         setattr(viewer, name, f'{name}-123')
@@ -755,10 +708,7 @@ def test_an_unknown_provider_disconnects_nothing(app, env):
 
 
 def test_an_oauth_only_account_cannot_disconnect_its_last_provider(app, env):
-    """D1073, fixed (owner ruling): an account created through OAuth has no
-    password, so disconnecting its only provider would leave it no way to log
-    in. The disconnect is refused and the flash says to set a password first.
-    """
+    """An account created through OAuth has no password, so without its only provider it could not log in."""
     client, viewer, other, community = env
     viewer.password_hash = None
     viewer.google_oauth_id = 'google-123'
@@ -777,7 +727,7 @@ def test_an_oauth_only_account_cannot_disconnect_its_last_provider(app, env):
 
 
 def test_an_oauth_only_account_may_disconnect_one_of_two_providers(app, env):
-    """D1073: another provider is still a way to log in, so this one may go."""
+    """The other provider is still a way to log in."""
     client, viewer, other, community = env
     viewer.password_hash = None
     viewer.google_oauth_id = 'google-123'
@@ -812,14 +762,8 @@ def test_the_people_page_redirects_to_the_instance_list(app, env):
     assert 'test.piefed.local' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# The remote-handle arms, and the last few branches
-# --------------------------------------------------------------------------
-
-
 def a_remote(name='remote', host='other.example'):
-    """A remote account addressable as `name@host`, which is the arm every
-    one of these routes reaches through `'@' in actor`."""
+    """A remote account addressed as `name@host`, which every one of these routes looks up in a branch of its own."""
     other_instance = Instance.query.filter_by(domain=host).first() or \
         make_instance(host, software='piefed')
     user = make_user(other_instance, name)
@@ -884,8 +828,6 @@ def test_challenging_a_remote_account_by_handle(app, env):
 
 @pytest.mark.parametrize('path', ['upvotes', 'feeds'])
 def test_a_remote_accounts_pages_are_found_by_handle(app, env, path):
-    """Both routes resolve through `find_actor_or_create`, whose `'@' in
-    actor` arm is a separate line from the local-URL one."""
     client, viewer, other, community = env
     a_remote()
 
@@ -911,9 +853,7 @@ def test_toggling_notifications_for_a_user(app, env):
 
 
 def test_toggling_notifications_for_an_unknown_user_is_a_404(app, env):
-    """N4, fixed: the 404 now comes from subscribe_user itself (D559), so the
-    route's `except NoResultFound` was dead and is gone; the real call is
-    made here rather than a patched one raising what it no longer raises."""
+    """The 404 comes from `subscribe_user` itself, so it is not patched here."""
     client, viewer, other, community = env
     token = csrf(app, client)
 
@@ -924,10 +864,9 @@ def test_toggling_notifications_for_an_unknown_user_is_a_404(app, env):
 
 
 def test_toggling_notifications_for_a_user_by_get_is_refused(app, env):
-    """GET residue, fixed (owner ruling, the same as the post bells). The
-    profile bell toggled a subscription through `subscribe_user` on a bare GET,
-    which login_required never CSRF-checks, so any page could subscribe or
-    unsubscribe a signed-in user. It is POST-only now, and the bell is a form."""
+    """login_required does not check CSRF on a GET, so with one any page could subscribe or unsubscribe a signed-in
+    user.
+    """
     client, viewer, other, community = env
 
     assert client.get(f'/user/{other.id}/notification').status_code == 405
@@ -951,19 +890,11 @@ def test_the_profile_bell_is_a_form_carrying_the_token(app, env):
 
 @pytest.mark.parametrize('sort', ['oldest', 'old'])
 def test_the_reading_history_sorts_oldest_first(app, env, sort):
-    """D1076. The arm was `'oldest'` only, and the page's nav links exactly
-    that -- but `sort` DEFAULTS to `current_user.default_sort`, whose choices
-    call the same order `'old'` (`SettingsForm.sorts`, and every other listing
-    in the application). So an account whose default sort is "Old" matched no
-    arm and got the list in whatever order the database chose.
-
-    Found because a mutation on the `asc()` in this arm SURVIVED: the row was
-    asking for `/read-posts/old`, which reached no `order_by` at all."""
+    """The page's own links say 'oldest', but the default sort comes from the account's settings, which call the same
+    order 'old'.
+    """
     client, viewer, other, community = env
-    # The NEWER post is created first on purpose. An arm that reaches no
-    # `order_by` returns the rows in insertion order, so a row that inserts
-    # oldest-first passes whether or not the sort was applied -- which is how
-    # D1076 survived its own mutation until this was turned around.
+    # The newer post is created first on purpose: a sort that did nothing would return them in insertion order.
     newer = a_post(community, other, 1, title='newer', posted_at=utcnow())
     older = a_post(community, other, 2, title='older',
                    posted_at=utcnow() - timedelta(days=2))
@@ -974,18 +905,14 @@ def test_the_reading_history_sorts_oldest_first(app, env, sort):
                return_value='rendered') as render:
         client.get(f'/read-posts/{sort}')
 
-    # The order of the two posts this row created, filtered out of whatever
-    # else the listing holds: asserting the WHOLE list made the row depend on
-    # nothing in the rest of the suite having left a readable post behind, and
-    # it failed that way in the full run while passing alone.
+    # Only the two posts made here, so that a post left by another test does not matter.
     titles = [p.title for p in render.call_args.kwargs['posts'].items
               if p.title in ('older', 'newer')]
     assert titles == ['older', 'newer']
 
 
 def test_a_lookup_of_a_blocked_instance_says_so(app, env):
-    """`if 'is blocked.' in str(e)` -- the one exception this function reads
-    rather than letting through."""
+    """The route reads this one exception's text and shows it."""
     client, viewer, other, community = env
 
     with patch('app.user.routes.search_for_user',

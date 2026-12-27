@@ -1,4 +1,6 @@
-"""C3: multi-language objects (docs/superpowers/specs/2026-10-12-ap-interop-c3-multi-language-design.md)."""
+"""Reading the language variants of an ActivityPub object from its contentMap, nameMap and summaryMap, and working out
+which language its plain `content` is in.
+"""
 import pytest
 
 from app import db

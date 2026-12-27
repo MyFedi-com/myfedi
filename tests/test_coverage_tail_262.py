@@ -1,26 +1,9 @@
-"""Round 262: the Content-Type a peer sends a thumbnail under, and the SVG discard.
+"""How `url_to_thumbnail_file` reads the Content-Type a peer sends with an image, and what it stores or uploads as a
+result; and `discard_unsanitized_svg`.
 
-`url_to_thumbnail_file` fetches an image a peer named and writes it under
-`app/static/media/posts`, which this instance serves. D1327 stopped the peer choosing the
-extension; `tests/test_utils_security.py` holds that regression guard, and
-`tests/test_utils_thumbnail_s3.py` holds the object-storage arm. What neither covered is how the
-header is READ, and reading it wrong is what D1427 repaired here:
-
-    RFC 9110 section 8.3.1 makes a media type and its subtype CASE-INSENSITIVE
-
-and both readings were case-sensitive. `Content-Type: IMAGE/PNG` failed `startswith('image')`,
-so the thumbnail was discarded without a word; `image/SVG+XML` failed `"svg" in content_type`,
-so the SVG sanitiser was not reached and the extension fell through to `.img`. Neither was
-exploitable -- Pillow refuses an SVG, so the unsanitised bytes were dropped rather than served --
-but both are a peer's spelling deciding whether a fetch works.
-
-D1428 then deleted the second `if file_extension == '.svg' and "svg" not in content_type`
-sanitisation, which the case-fold makes unreachable: `file_extension` is `'.svg'` only when the
-subtype is `svg`, and the subtype is a substring of the content type. The rows in
-`TestEverySvgIsSanitisedExactlyOnce` are what says the deletion removed no defence.
-
-Also here: the `;`-parameter strip, the AVIF import, the S3 storage class, and
-`discard_unsanitized_svg`'s failure arm.
+Media types are case-insensitive (RFC 9110 section 8.3.1). The type decides whether the image is accepted, which
+extension it gets and whether it is sanitised as an SVG. tests/test_utils_security.py covers the extension allowlist and
+tests/test_utils_thumbnail_s3.py the object storage keys.
 """
 import io
 import os
@@ -45,8 +28,7 @@ CLEAN_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg">'
 
 
 def a_png(size=(400, 300)):
-    """A real PNG. Pillow sniffs the CONTENT, so the bytes have to be an image whatever the
-    header says -- which is the whole reason a wrong extension was serveable."""
+    """A real PNG: Pillow reads the content, whatever the header says."""
     buffer = io.BytesIO()
     PILImage.new('RGB', size, (10, 120, 200)).save(buffer, format='PNG')
     return buffer.getvalue()
@@ -61,11 +43,7 @@ def files_under(root):
 
 @pytest.fixture
 def fetch(app, http_mock):
-    """Fetch one thumbnail and clean up whatever it left on disk.
-
-    `url_to_thumbnail_file` writes under the working directory rather than a tmpdir, so each row
-    removes its own files (tests/README.md fact 3).
-    """
+    """Fetch one thumbnail. Everything it wrote under the static tree is removed afterwards."""
     written = []
 
     def run(content, content_type, url=None):
@@ -85,30 +63,16 @@ def fetch(app, http_mock):
 
 @pytest.fixture
 def keeps_the_fetched_extension(monkeypatch):
-    """Turn the resize's reformat off, so the name the peer's bytes were written under survives
-    into the returned row.
-
-    With `MEDIA_IMAGE_MEDIUM_FORMAT` set, the resize saves in that format and renames the path,
-    so `file_path` reports the CONFIGURED extension and says nothing about what the header was
-    read as. Empty is a supported setting -- `tests/test_ap_make_image_sizes.py` uses it -- and
-    Pillow then infers the format from the extension, which is exactly the reading under test.
+    """Turn the resize's reformat off, so the stored name shows the extension the header was read as. With
+    `MEDIA_IMAGE_MEDIUM_FORMAT` set, the resize renames the file to the configured format.
     """
     monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_MEDIUM_FORMAT', '')
 
 
-# --------------------------------------------------------------------------
-# How the header is read
-# --------------------------------------------------------------------------
-
-
 class TestTheContentTypeIsReadCaseInsensitively:
-    """D1427. Every row here fails before the case-fold, and each is a spelling a peer is
-    entitled to send.
-    """
+    """A peer may send any of these spellings."""
 
     def test_an_uppercase_media_type_is_still_an_image(self, fetch):
-        """`startswith('image')`. The gate for the whole block, so this spelling was not a
-        wrong extension -- it was no thumbnail at all, and no log line either."""
         assert fetch(a_png(), 'IMAGE/PNG') is not None
 
     def test_a_mixed_case_media_type_is_too(self, fetch):
@@ -116,28 +80,21 @@ class TestTheContentTypeIsReadCaseInsensitively:
 
     def test_an_uppercase_subtype_still_picks_the_right_extension(
             self, fetch, keeps_the_fetched_extension):
-        """The second reading. `.PNG` is not in `allowed_thumbnail_extensions`, which is
-        lowercase, so before the fold this became `.img` -- and with the reformat off Pillow
-        cannot save to `.img`, so the thumbnail was dropped entirely."""
+        """The allowlist of extensions is lower case, so an unfolded `.PNG` would become `.img`, which Pillow cannot
+        save.
+        """
         stored = fetch(a_png(), 'IMAGE/PNG')
 
         assert stored.file_path.endswith('_512.png')
 
     def test_an_uppercase_jpeg_still_maps_to_jpg(self, fetch, keeps_the_fetched_extension):
-        """The one rename in the map, reached through the fold: `JPEG` has to reach the
-        `subtype == 'jpeg'` test to become `.jpg` rather than `.jpeg`."""
         stored = fetch(a_png(), 'IMAGE/JPEG')
 
         assert stored.file_path.endswith('_512.jpg')
 
     def test_the_bytes_are_written_under_an_allowlisted_extension(self, fetch):
-        """`if file_extension not in allowed_thumbnail_extensions: '.img'` -- D1327's fallback,
-        asserted HERE on the name the peer's bytes are actually written under.
-
-        The returned row cannot say it: the resize renames the path to the configured format and
-        unlinks the original, so by the time this function returns the peer-chosen name exists
-        nowhere. `Image.open` is handed that name, so recording what it was given is what
-        distinguishes the allowlist from no allowlist at all.
+        """The resize renames the file afterwards, so the name the peer's bytes were written under shows only in what
+        `Image.open` was given.
         """
         opened = []
         real_open = PILImage.open
@@ -153,38 +110,31 @@ class TestTheContentTypeIsReadCaseInsensitively:
         assert not opened[0].endswith('.bogus')
 
     def test_a_content_type_that_is_not_an_image_is_still_refused(self, fetch):
-        """The control, in the direction that matters. The fold widens which spellings are
-        accepted and must not widen WHAT is accepted -- `text/html` is refused in either
-        case."""
+        """The control: ignoring case must not widen what is accepted."""
         assert fetch(b'<html><script>alert(1)</script></html>', 'TEXT/HTML') is None
 
     def test_an_image_over_the_default_cap_is_kept(self, fetch):
-        """A photo passes get_request's default 1 MiB easily: a thumbnail is capped at
-        MEDIA_MAX_BYTES (10 MiB) instead. Pillow ignores bytes after the PNG's end."""
+        """A thumbnail may be larger than `get_request`'s default cap. Pillow ignores the bytes after the PNG's end."""
         assert fetch(a_png() + b'\0' * FETCH_MAX_BYTES, 'image/png') is not None
 
     def test_an_image_over_the_cap_is_refused(self, fetch):
-        """ResponseTooLarge, into the bare `except:`: the same PNG grown past MEDIA_MAX_BYTES is cut
-        off, not buffered whole and stored."""
+        """The response is cut off, not buffered whole and stored."""
         assert fetch(a_png() + b'\0' * MEDIA_MAX_BYTES, 'image/png') is None
 
     def test_a_response_with_no_content_type_is_refused(self, fetch):
-        """`if content_type:` guards the fold itself. A peer may send no header at all, and
-        `None.lower()` would be an AttributeError out of a function `edit_post` does not wrap."""
         url = 'https://thumbnails.example/headerless'
-        # respx sends no content-type when the body is passed as raw bytes with none set.
+        # respx cannot easily send a response with no content type, so the fetch itself is patched.
         with patch('app.utils._capped_get', return_value=SimpleNamespace(
                 status_code=200, headers={}, content=a_png(), close=lambda: None)):
             assert url_to_thumbnail_file(url) is None
 
 
 class TestTheParametersAfterTheMediaType:
+    """A Content-Type header with parameters after the type, such as a charset."""
 
     def test_a_charset_parameter_is_stripped_before_the_subtype_is_read(
             self, fetch, keeps_the_fetched_extension):
-        """`if ';' in content_type`. `image/png; charset=utf-8` is a legal header, and without
-        the strip the subtype is `png; charset=utf-8`, so the extension is not in the allowlist
-        and the file becomes `.img` -- which with the reformat off Pillow will not write."""
+        """Otherwise the subtype would be `png; charset=utf-8`, which is not in the allowlist."""
         stored = fetch(a_png(), 'image/png; charset=utf-8')
 
         assert stored is not None
@@ -192,27 +142,19 @@ class TestTheParametersAfterTheMediaType:
 
     def test_the_parameter_is_stripped_whatever_its_case(self, fetch,
                                                         keeps_the_fetched_extension):
-        """The two repairs together: the fold happens first, so the strip sees one spelling."""
         stored = fetch(a_png(), 'IMAGE/PNG; CHARSET=UTF-8')
 
         assert stored.file_path.endswith('_512.png')
 
     def test_a_header_with_no_parameter_is_unchanged(self, fetch,
                                                     keeps_the_fetched_extension):
-        """The negative side of the same `if`, which is the common case."""
         stored = fetch(a_png(), 'image/png')
 
         assert stored.file_path.endswith('_512.png')
 
 
 class TestEverySvgIsSanitisedExactlyOnce:
-    """D1428 deleted the second sanitisation, so these rows carry what it used to guard: for
-    each spelling that produces a `.svg`, the stored bytes have had their script removed.
-
-    The deleted line is UNREACHABLE rather than redundant, and the difference matters: with the
-    case-fold above, `'svg' in content_type` is true whenever the subtype is `svg`, because the
-    subtype is a substring of the content type. `image/SVG` was its one live input.
-    """
+    """Any spelling that produces a `.svg` file must have reached the sanitiser."""
 
     @pytest.mark.parametrize('content_type', ['image/svg+xml', 'image/SVG+XML',
                                               'IMAGE/SVG+XML', 'image/SVG',
@@ -229,17 +171,14 @@ class TestEverySvgIsSanitisedExactlyOnce:
         assert b'<rect' in content
 
     def test_an_svg_that_cannot_be_sanitised_is_dropped_whatever_the_spelling(self, fetch):
-        """The `except ValueError` arm, reached through the uppercase spelling that used to
-        miss the sanitiser. `sanitize_svg_bytes` raises on an entity declaration, and the
-        answer is no row -- returning one would mean serving the peer's bytes."""
+        """Storing a row would mean serving the peer's bytes as they came."""
         entity_svg = (b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]>'
                       b'<svg xmlns="http://www.w3.org/2000/svg">&x;</svg>')
 
         assert fetch(entity_svg, 'IMAGE/SVG+XML') is None
 
     def test_an_svg_is_not_resized(self, fetch):
-        """`if file_extension != ".svg"` below. An SVG has no pixel dimensions to thumbnail, so
-        both size columns stay NULL and the one sanitised file is served at both sizes."""
+        """An SVG has no pixel size, so the one sanitised file is used for both sizes."""
         stored = fetch(CLEAN_SVG, 'image/SVG+XML')
 
         assert stored.thumbnail_width is None
@@ -247,8 +186,7 @@ class TestEverySvgIsSanitisedExactlyOnce:
         assert stored.file_path == stored.thumbnail_path
 
     def test_an_ordinary_image_is_not_sanitised(self, fetch):
-        """The control for the arm selection. `sanitize_svg_bytes` on a PNG raises, so a PNG
-        reaching it would be dropped -- which is how a too-eager `svg` test would show up."""
+        """The control: the sanitiser raises on a PNG, so sending one there would drop it."""
         calls = []
 
         with patch('app.utils.sanitize_svg_bytes',
@@ -259,20 +197,10 @@ class TestEverySvgIsSanitisedExactlyOnce:
 
 
 class TestTheConfiguredMediumFormat:
+    """The format a medium-sized copy is saved in, set in the environment or by default."""
 
     def test_avif_is_registered_with_pillow_before_the_save(self, fetch, monkeypatch):
-        """`if medium_image_format == 'AVIF': import pillow_avif`. The plugin registers the AVIF
-        codec as an import side effect, and without it an instance configured for AVIF drops
-        every remote thumbnail at `img.save` -- which D1328's handler makes silent.
-
-        REMOVING THE IMPORT IS AN EQUIVALENT MUTANT IN THIS ENVIRONMENT, and the reason is the
-        installed Pillow rather than the code: Pillow 12.3 reads and writes AVIF natively
-        (`PIL.features.check('avif')` is True), so the plugin is redundant here. `requirements.txt`
-        pins no Pillow version, so a deployment on Pillow below 11.3 still needs the import --
-        which is why the line stays, in this function and in the nine other copies of it under
-        `app/`, one of them marked "do not remove". The assertion below is on the OUTPUT format,
-        which is what the line exists to make possible.
-        """
+        """Pillow writes AVIF itself, with no plugin, so this checks that the installed version can."""
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_MEDIUM_FORMAT', 'AVIF')
 
         stored = fetch(a_png(), 'image/png')
@@ -283,19 +211,14 @@ class TestTheConfiguredMediumFormat:
             assert image.format == 'AVIF'
 
     def test_the_default_format_is_webp(self, fetch):
-        """The `if`'s other side, and the configuration nearly every instance runs."""
+        """The control for the configured format."""
         stored = fetch(a_png(), 'image/png')
 
         assert stored.file_path.endswith('_512.webp')
 
 
-# --------------------------------------------------------------------------
-# The object-storage arm's extra arguments
-# --------------------------------------------------------------------------
-
-
 class _Recorder:
-    """A stand-in for the boto3 client, which records what each upload asked for."""
+    """Stands in for the boto3 client and records what each upload asked for."""
 
     def __init__(self):
         self.uploads = []
@@ -307,10 +230,9 @@ class _Recorder:
 
 @pytest.fixture
 def s3(app, monkeypatch):
-    """The configuration that makes `store_files_in_s3()` true, with the client recorded rather
-    than dialled. `tests/test_utils_thumbnail_s3.py` drives the same arm through moto for the
-    keys and URLs; what is asserted here is the ExtraArgs, which moto does not report back for
-    every storage class."""
+    """Object storage switched on, with a recording client. It checks the `ExtraArgs`, which moto does not report back
+    for every storage class; tests/test_utils_thumbnail_s3.py uses moto for keys and URLs.
+    """
     for key, value in (('S3_ACCESS_KEY', 'a key'),
                        ('S3_ACCESS_SECRET', 'a secret'),
                        ('S3_ENDPOINT', 'https://s3.example'),
@@ -327,19 +249,18 @@ def s3(app, monkeypatch):
 
 
 class TestWhatTheUploadAsksFor:
+    """The arguments of the uploads to S3."""
 
     @pytest.fixture(autouse=True)
     def clean_tmp(self):
-        """This arm writes to `app/static/tmp` and unlinks after each upload, but a failing row
-        must not leave the bytes there either -- `clean_up_tmp` sweeps only eight extensions."""
+        """Uploads go through `app/static/tmp`. Remove what a failing test leaves there."""
         before = files_under('app/static/tmp')
         yield
         for path in sorted(set(files_under('app/static/tmp')) - set(before)):
             os.unlink(path)
 
     def test_no_storage_class_is_sent_by_default(self, fetch, s3):
-        """`if current_app.config.get('S3_STORAGE_CLASS')`. An empty setting must be OMITTED
-        rather than sent as `StorageClass: ''`, which providers reject."""
+        """Providers reject an empty `StorageClass`, so it must be left out."""
         assert fetch(a_png(), 'image/png') is not None
         assert s3.uploads != []
         for upload in s3.uploads:
@@ -347,8 +268,7 @@ class TestWhatTheUploadAsksFor:
 
     def test_a_configured_storage_class_is_sent_on_every_upload(self, fetch, s3,
                                                                monkeypatch):
-        """Both sizes go through the same `extra_args`, so one dict covers two uploads -- and an
-        instance paying for a cheaper class expects it on the 512px object too."""
+        """Both sizes are uploaded."""
         monkeypatch.setitem(current_app.config, 'S3_STORAGE_CLASS', 'GLACIER_IR')
 
         fetch(a_png(), 'image/png')
@@ -358,16 +278,13 @@ class TestWhatTheUploadAsksFor:
             assert upload.extra['StorageClass'] == 'GLACIER_IR'
 
     def test_the_content_type_sent_is_the_one_guessed_from_the_written_file(self, fetch, s3):
-        """`guess_mime_type(temp_file_path)`, not the peer's header. The object is served from
-        the CDN with whatever is stored here, so taking the peer's value would hand it back the
-        content type it chose -- after the extension was taken away from it."""
+        """The object is served with this type, so the peer must not choose it."""
         fetch(a_png(), 'IMAGE/PNG')
 
         assert s3.uploads[0].extra['ContentType'] == 'image/webp'
 
     def test_no_acl_is_sent_by_default(self, fetch, s3):
-        """The neighbouring `if`, and the security-relevant one: `ACL: public-read` makes the
-        object world-readable, so an instance that configured nothing must not get it."""
+        """`ACL: public-read` makes the object world-readable."""
         fetch(a_png(), 'image/png')
 
         for upload in s3.uploads:
@@ -381,15 +298,9 @@ class TestWhatTheUploadAsksFor:
         assert s3.uploads[0].extra['ACL'] == 'public-read'
 
 
-# --------------------------------------------------------------------------
-# Destroying an SVG that could not be cleaned
-# --------------------------------------------------------------------------
-
-
 class TestDiscardingAnUnsanitizableSvg:
-    """`discard_unsanitized_svg` is called when `sanitize_svg` fails on a file already written
-    to disk under `app/static`. It truncates first and unlinks second, because truncation is
-    what destroys the payload.
+    """It is called when an SVG already written under `app/static` cannot be sanitised. It empties the file before
+    unlinking it, because that is what destroys the payload.
     """
 
     def test_the_file_is_removed(self, app, tmp_path):
@@ -401,9 +312,7 @@ class TestDiscardingAnUnsanitizableSvg:
         assert not os.path.exists(path)
 
     def test_a_missing_path_is_not_created(self, app, tmp_path):
-        """`if not os.path.isfile(filepath): return`. `open(path, 'wb')` CREATES the file, so
-        without the guard a call for a path already cleaned would leave an empty file behind in
-        the course of deleting one."""
+        """Opening the path for writing would create the file."""
         path = tmp_path / 'not-here.svg'
 
         discard_unsanitized_svg(str(path))
@@ -411,14 +320,8 @@ class TestDiscardingAnUnsanitizableSvg:
         assert not os.path.exists(path)
 
     def test_a_missing_path_is_not_an_error(self, app, tmp_path):
-        """The same guard, asserted where it is OBSERVABLE.
-
-        The row above cannot see it: without the guard, `open` creates the file and `os.remove`
-        then deletes it, so the end state is identical. Put the path inside a directory that does
-        not exist and the two differ -- the guard returns in silence, and no guard means
-        `FileNotFoundError`, an `OSError`, caught and logged as a failure that did not happen.
-        `sanitize_svg` calls this on every refusal, so a log line per refusal is noise in the one
-        place an operator is reading.
+        """In a missing directory, a call without the check would log an error for a failure that did not happen. The
+        test above cannot see that, because the file would be created and then removed.
         """
         path = tmp_path / 'gone' / 'bad.svg'
         logged = []
@@ -431,9 +334,6 @@ class TestDiscardingAnUnsanitizableSvg:
         assert not path.exists()
 
     def test_a_directory_is_left_alone(self, app, tmp_path):
-        """The same guard on the other shape `os.path.isfile` excludes. The docstring says the
-        failure cases stay side-effect-free apart from the one file it was asked to clean -- so
-        neither its contents change nor is anything logged."""
         directory = tmp_path / 'adir'
         directory.mkdir()
         (directory / 'keep.txt').write_bytes(b'kept')
@@ -448,10 +348,7 @@ class TestDiscardingAnUnsanitizableSvg:
 
     def test_a_file_that_cannot_be_unlinked_is_logged_rather_than_raised(self, app,
                                                                         tmp_path):
-        """`except OSError`. The read-only directory the docstring names. This runs on
-        `sanitize_svg`'s failure path, so raising here would replace a handled upload refusal
-        with an unhandled exception -- and the truncation has already happened, which is the
-        part that matters."""
+        """This runs while an upload is being refused, so raising would replace a handled refusal with a crash."""
         path = tmp_path / 'bad.svg'
         path.write_bytes(b'<svg onload="alert(1)"></svg>')
         logged = []
@@ -463,5 +360,5 @@ class TestDiscardingAnUnsanitizableSvg:
 
         assert logged != []
         assert 'read-only file system' in logged[0]
-        # The payload is gone even though the file is not: truncation came first.
+        # The payload is gone even though the file is not.
         assert path.read_bytes() == b''

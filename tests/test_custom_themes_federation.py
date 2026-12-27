@@ -1,8 +1,10 @@
-"""A community's theme federates only as a shipped theme's name (custom themes plan, Task 4; spec §3.9).
+"""A community's theme never federates as a custom theme.
 
-Out: a local community whose theme is custom publishes its base theme, never `custom:<id>`. In: a remote Group's
-`theme` is stored only when it is a shipped theme, `piefed` or `disabled`; anything else leaves the stored value as it
-was. Without the inbound check a peer could point its community at one of this server's custom themes."""
+Out: a local community with a custom theme publishes that theme's base, or nothing if the base is not a shipped theme,
+never `custom:<id>`. In: a remote Group's `theme` is stored only when it is a shipped theme, `piefed` or `disabled`;
+anything else leaves the stored value as it was. Without that check a peer could point its community at one of this
+server's custom themes.
+"""
 import pytest
 
 from app import db
@@ -59,6 +61,8 @@ def test_a_local_community_federates_its_custom_themes_base(app, two_domains):
 
 
 class TestInbound:
+    """The theme named in a remote community's document."""
+
     def test_a_custom_identifier_is_not_stored(self, app, db_session):
         peer_instance(PEER)
         community = actor_json_to_model(_group('memes', fields={'theme': 'custom:1'}), '!memes', PEER)

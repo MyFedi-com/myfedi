@@ -1,17 +1,14 @@
-"""Whether a peer server can read a document we serve, by the types it deserializes it into (spec
-2026-12-11-federation-interop-contracts-design.md). The types are read from the peer's own source into
-tests/fixtures/ap_contracts/<server>.json by interop/rust_models.py, which records the versions read.
+"""Whether a peer server can read a document we serve, by the types it deserializes it into. interop/rust_models.py
+reads those types from the peer's own source into tests/fixtures/ap_contracts/<server>.json, with the versions read.
 
-`check(document, 'Person', contract)` answers (refusals, losses):
-- a refusal is what makes the peer's parse fail, so it drops the whole document or activity: a required field
-  missing, a value of the wrong shape, a type name it does not take;
-- a loss is a field the peer reads with `deserialize_skip_error`, whose bad value it silently drops (an avatar it
-  cannot read), keeping the rest.
-Both name the path: `$.publicKey.owner: missing`. The rules are serde_json's, as the derive reads the attributes:
-an Option field may be missing or null; a `Vec` is an array (`one_or_many` also takes a single value; `one` takes a
-value or an array of exactly one); an untagged enum takes the first variant the value parses as; unknown fields are
-ignored. A URL is what Rust's url crate parses (a scheme, and a host for http and https); a date is RFC 3339 with an
-offset, which chrono requires."""
+`check(document, 'Person', contract)` answers (refusals, losses), each naming its path (`$.publicKey.owner: missing`):
+- a refusal makes the peer's parse fail, so it drops the whole document or activity;
+- a loss is a field read with `deserialize_skip_error`, whose bad value the peer silently drops, keeping the rest.
+
+The rules are serde_json's, as the derive reads the attributes: an Option field may be missing or null; `one_or_many`
+takes an array or a single value; `one` takes a value or an array of exactly one; an untagged enum takes the first
+variant the value parses as; unknown fields are ignored. A date needs an offset, as chrono requires.
+"""
 import json
 import re
 from functools import cache
@@ -136,6 +133,7 @@ def check(value, kind: str, model: dict, path: str = '$', bound: dict | None = N
 
 
 def _dereferenced(url: str, target: str, model: dict, path: str, resolve) -> list[str]:
+    """The refusal when `url` leads to a document of another type than the peer expects there."""
     expected, found = model['objects'].get(target), resolve(url, path)
     if expected is None or found is None or found in _kinds(expected, model):
         return []
@@ -156,6 +154,7 @@ def _all(results: list[tuple[list[str], list[str]]]) -> tuple[list[str], list[st
 
 
 def _struct(value, fields: list[dict], model: dict, path: str, bound: dict, name: str) -> tuple[list, list]:
+    """check() for a struct's fields. A flattened field is skipped, so nothing checks what it holds."""
     if not isinstance(value, dict):
         return [f'{path}: not an object (a {name}): {json.dumps(value)[:60]}'], []
     refusals, losses = [], []
@@ -178,6 +177,7 @@ def _struct(value, fields: list[dict], model: dict, path: str, bound: dict, name
 
 
 def _field(value, field: dict, model: dict, where: str, bound: dict) -> tuple[list, list]:
+    """check() for one field, through the helper its `with` attribute names."""
     kind, helper = field['type'], field['with']
     if helper == 'not_present':
         return ([] if value is None else [f'{where}: must not be present']), []
@@ -196,6 +196,7 @@ def _field(value, field: dict, model: dict, where: str, bound: dict) -> tuple[li
 
 
 def _enum(value, declared: dict, model: dict, path: str, bound: dict, name: str) -> tuple[list, list]:
+    """check() for an enum; a value that fits no variant is reported against the one it came closest to."""
     if not declared['untagged']:
         values = [variant['value'] for variant in declared['variants']]
         return ([] if value in values else [f'{path}: {json.dumps(value)[:60]} is not one of {values} ({name})']), []

@@ -1,5 +1,6 @@
-"""A passkey is bound to the storefront it was made on (WebAuthn rp id), and the origin it must verify against comes
-from configuration, never from the Host header (onion storefront spec §3)."""
+"""A passkey is bound to the storefront it was made on (the WebAuthn rp id). The origin it is verified against is that
+storefront's configured one: the Host header only picks the storefront.
+"""
 from unittest.mock import patch
 
 import pytest

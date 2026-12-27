@@ -1,19 +1,13 @@
-"""`delete_old_soft_deleted_content` does a kept reply's cleanup once, not every night.
+"""`delete_old_soft_deleted_content` and a soft-deleted reply that still has replies under it, which stays as the
+thread's placeholder.
 
-A soft-deleted reply that still has replies under it stays, as the thread's placeholder. The nightly sweep selected
-every old soft-deleted reply, so a kept one was taken again each night and ran `delete_dependencies` again: three
-queries, and with an image `File.delete_from_disk` and its retention lookups. Its cleanup was not even kept: the
-commit was only on the delete branch, so it waited on a later reply's delete and was rolled back with the session
-when none followed. Now:
+Such a reply is cleaned up once and not every night: it is taken only while it still holds something to remove
+(`KEPT_REPLY_WORK`: an image, a report, a reminder, a mod-log link). It lets go of its image, and the File goes too
+unless another post or reply uses it. A round that removed replies is followed by another, so a wholly deleted thread
+goes in one night.
 
-- the select takes a kept reply only while it still holds something to remove (`KEPT_REPLY_WORK`: an image, a
-  report, a reminder, a mod-log link), and commits its cleanup;
-- a kept reply lets go of its image's File, which goes too unless another post or reply uses it;
-- a round that removed replies is followed by another, so a deleted reply whose deleted replies are removed tonight
-  is removed tonight too.
-
-The task runs on its own connection (`get_task_session`): rows are committed before it runs and read again after
-`db.session.expire_all()`, by id (see tests/test_shared_tasks_maintenance_lifecycle.py).
+The task has its own connection (`get_task_session`), so rows are committed before it runs and read again by id after
+`db.session.expire_all()`.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -81,12 +75,12 @@ def test_a_kept_reply_is_cleaned_up_once_and_then_left_alone(world, cleaned):
 
     assert cleaned['replies'] == [parent_id]
     assert _exists(PostReply, parent_id)
-    assert db.session.query(Report).filter_by(suspect_post_reply_id=parent_id).count() == 0   # committed: kept
+    assert db.session.query(Report).filter_by(suspect_post_reply_id=parent_id).count() == 0
 
     cleaned['replies'].clear()
     delete_old_soft_deleted_content()
 
-    assert cleaned['replies'] == []   # nothing left to do for it: not taken again
+    assert cleaned['replies'] == []
 
 
 def test_a_kept_reply_with_nothing_to_remove_is_not_taken_at_all(world, cleaned):
@@ -127,7 +121,7 @@ def test_a_reminder_of_another_kind_does_not_keep_a_reply_coming_back(world, cle
     user, post = world
     parent = _reply(post, user)
     _reply(post, user, parent=parent, deleted=False)
-    db.session.add(Reminder(reminder_type=1, reminder_destination=parent.id, user_id=user.id))   # a post's
+    db.session.add(Reminder(reminder_type=1, reminder_destination=parent.id, user_id=user.id))   # type 1 is a post's
     db.session.commit()
 
     delete_old_soft_deleted_content()
@@ -146,7 +140,7 @@ def test_a_kept_reply_lets_go_of_its_image_and_the_file_goes(world, cleaned):
 
     delete_old_soft_deleted_content()
 
-    assert cleaned['files'] == [image_id]   # taken off the disk once
+    assert cleaned['files'] == [image_id]
     db.session.expire_all()
     assert db.session.get(PostReply, parent_id).image_id is None
     assert not _exists(File, image_id)
@@ -178,8 +172,8 @@ def test_a_kept_replys_image_another_record_uses_keeps_its_file_row(world, clean
 
 
 def test_drop_kept_reply_image_copes_with_a_file_row_already_gone(world):
-    """The File row went some other way between the select and the cleanup: the reply still lets go of the id."""
-    reply = SimpleNamespace(image_id=987654)   # names no File row
+    """The File row can go some other way between the select and the cleanup. The reply still lets go of the id."""
+    reply = SimpleNamespace(image_id=987654)
     maintenance.drop_kept_reply_image(db.session, reply)
     assert reply.image_id is None
 
@@ -192,7 +186,6 @@ def test_drop_kept_reply_image_leaves_a_reply_without_an_image_alone(world):
 
 
 def test_a_deleted_thread_goes_in_one_night_a_level_a_round(world, cleaned):
-    """Before, the parent came first, was kept for its child, and went the next night (a chain of n, n nights)."""
     user, post = world
     top = _reply(post, user)
     middle = _reply(post, user, parent=top)

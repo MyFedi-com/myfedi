@@ -1,11 +1,7 @@
-"""Requests a domain's accounts cause are signed and named as that domain, and an inbound object is ours by its
-domain (plan C3, task 5).
-
-Each federating domain is a separate ActivityPub server, so a fetch a shop.example account caused is shop.example's:
-its instance actor signs it (keyId `https://shop.example/actor#main-key`) and its User-Agent names shop.example,
-never the primary domain (owner ruling: nothing a sister domain federates names the primary domain). Relays, housekeeping, the
-discovery credits and anything no account caused stay the primary domain's, byte for byte what they were. Inbound,
-a URL on any federating domain is ours, a local-only one's (the onion) or a lookalike host's never is.
+"""Requests that a domain's accounts cause are signed and named as that domain. Each federating domain is a separate
+ActivityPub server, so a fetch that a shop.example account caused is signed by shop.example's instance actor and names
+it in the User-Agent. Requests that no account caused are the primary domain's. An inbound object is ours only when
+its URL is on one of our federating domains.
 
 Every outbound request is recorded at the HTTP layer (respx), so a header asserted is the header sent.
 """
@@ -37,7 +33,7 @@ from tests.two_domains import FIRST, ONION, request_on
 SHOP = 'shop.example'
 REMOTE = 'https://remote.example'
 ACTOR_URL = f'{REMOTE}/u/carol'
-# Golden: what the primary domain has always sent (SERVER_NAME is test.piefed.local), before and after C3
+# Spelled out in full: remote servers already know the primary domain's key by this id
 FIRST_KEY_ID = 'https://test.piefed.local/actor#main-key'
 SHOP_KEY_ID = 'https://shop.example/actor#main-key'
 
@@ -59,6 +55,9 @@ def _signing_site():
 
 
 class Domains:
+    """The three hosted domains (primary, onion, shop) and a local user with keys on each. Tests get one from the
+    `domains` fixture.
+    """
     def __init__(self, two):
         first, onion = two.domains
         db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))   # its instance key is made on insert
@@ -75,6 +74,7 @@ class Domains:
 
 @pytest.fixture
 def domains(app, two_domains):  # -- two_domains is the imported fixture
+    """A `Domains`, with the instance key that signs the primary domain's requests."""
     _signing_site()
     yield Domains(two_domains)
     clear_domain_cache()
@@ -82,11 +82,13 @@ def domains(app, two_domains):  # -- two_domains is the imported fixture
 
 @pytest.fixture
 def router():
+    """A respx router: any request without a route fails, and an unused route does not."""
     with respx.mock(assert_all_called=False) as mock:
         yield mock
 
 
 def _key_id(request: httpx.Request) -> str:
+    """The keyId a request was signed with, in either signature scheme."""
     if 'signature-input' in request.headers:
         return signature_rfc9421.parse_key_id(request.headers)
     return parse_signature_header(request.headers['Signature'])['keyid']
@@ -99,7 +101,7 @@ def _unsigned_then_signed(router, url, document):
 
 
 def _as(app, user):
-    """A request in which `user` (None: nobody) is signed in."""
+    """Push a request in which `user` (None: nobody) is signed in. The caller pops it."""
     context = app.test_request_context()
     context.push()
     if user is not None:
@@ -118,18 +120,13 @@ def _fetch_object():
     return remote_object_to_json(ACTOR_URL, retry_delay=0)
 
 
-# --------------------------------------------------------------------------
-# Outbound: the acting domain signs and names the request
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('fetch', [_fetch_actor, _fetch_object], ids=['actor', 'object'])
 @pytest.mark.parametrize('who, key_id, ua', [('shop_user', SHOP_KEY_ID, shop_ua), ('first_user', FIRST_KEY_ID, first_ua),
                                              ('onion_user', FIRST_KEY_ID, first_ua), (None, FIRST_KEY_ID, first_ua)])
 def test_a_signed_fetch_is_the_acting_accounts_domains(app, domains, router, fetch, who, key_id, ua):
-    """A shop account's fetch is signed by the shop's instance actor and names the shop, both the unsigned first try
-    and the signed one. A primary-domain account's, an onion account's (the onion is local-only: it names nothing) and
-    one nobody caused are the primary domain's, byte for byte as before C3."""
+    """Both the unsigned first try and the signed one name the acting account's domain. An onion account's fetch is
+    the primary domain's, because the onion is local-only and names nothing to other servers.
+    """
     route = _unsigned_then_signed(router, ACTOR_URL, ACTOR_DOCUMENT)
     context = _as(app, getattr(domains, who) if who else None)
     try:
@@ -143,7 +140,7 @@ def test_a_signed_fetch_is_the_acting_accounts_domains(app, domains, router, fet
 
 
 def test_with_no_request_the_primary_domain_signs(app, domains, router):
-    """A Celery task has no request and no account: the primary domain's instance actor and User-Agent, as before C3."""
+    """A Celery task has no request and no account."""
     route = _unsigned_then_signed(router, ACTOR_URL, ACTOR_DOCUMENT)
     assert _fetch_actor() == ACTOR_DOCUMENT
     signed = route.calls[-1].request
@@ -151,7 +148,7 @@ def test_with_no_request_the_primary_domain_signs(app, domains, router):
 
 
 def test_a_shop_accounts_search_is_signed_by_the_shop(app, domains, router):
-    """Finding a remote account by its handle (search_for_user), WebFinger and the actor fetch both."""
+    """Finding a remote account by its handle makes a WebFinger request and an actor fetch; both name the shop."""
     webfinger = router.get(f'{REMOTE}/.well-known/webfinger').respond(200, json={
         'links': [{'rel': 'self', 'type': 'application/activity+json', 'href': ACTOR_URL}]})
     actor = router.get(ACTOR_URL).mock(side_effect=lambda request: httpx.Response(
@@ -200,8 +197,9 @@ RELAY_ACTOR = 'https://relay.example/actor'
 
 
 def test_a_relay_subscription_is_the_primary_domains_whoever_adds_it(app, domains, router):
-    """Relays are the primary domain's only (spec): a shop admin adding one still fetches and follows it as
-    the primary domain's instance actor."""
+    """Relays belong to the primary domain only: a shop admin adding one still fetches and follows it as the primary
+    domain's instance actor.
+    """
     fetched = router.get(RELAY_ACTOR).respond(200, json={
         'id': RELAY_ACTOR, 'type': 'Application', 'inbox': 'https://relay.example/inbox',
         'publicKey': {'id': f'{RELAY_ACTOR}#main-key', 'publicKeyPem': a_keypair()[1]}})
@@ -220,8 +218,7 @@ def test_a_relay_subscription_is_the_primary_domains_whoever_adds_it(app, domain
 
 @pytest.mark.parametrize('who, ua', [('shop_user', shop_ua), ('first_user', first_ua)])
 def test_an_accounts_own_delivery_names_its_domain(app, domains, router, who, ua):
-    """A delivery signed by an account's own key names the signer's domain, whoever is signed in: the User-Agent
-    and the keyId never disagree."""
+    """The other domain's user is signed in, so the User-Agent can only come from the signing account."""
     user = getattr(domains, who)
     inbox = router.post(f'{REMOTE}/inbox').respond(202)
     activity = {'id': f'{user.public_url()}/activities/like/1', 'type': 'Like', 'actor': user.public_url(),
@@ -237,18 +234,13 @@ def test_an_accounts_own_delivery_names_its_domain(app, domains, router, who, ua
 
 
 def test_with_no_instance_key_nothing_is_signed(app, domains, router):
-    """MissingInstanceKey: the primary domain with no Site key signs nothing and sends nothing signed."""
+    """With no key on the Site row, only the unsigned first try goes out."""
     db.session.get(Site, 1).private_key = None
     db.session.commit()
     route = router.get(ACTOR_URL).respond(401)
     assert _fetch_actor() is None
     assert remote_object_to_json(ACTOR_URL, retry_delay=0) is None
     assert all('Signature' not in call.request.headers for call in route.calls) and len(route.calls) == 2
-
-
-# --------------------------------------------------------------------------
-# Inbound: is it ours
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('url, ours', [
@@ -281,6 +273,7 @@ def test_a_shop_post_is_local(app, domains):
 
 
 def _announce_of(actor_url, signing_peer):
+    """An Announce whose embedded object claims `actor_url` as its actor."""
     local_object = {'id': f'{REMOTE}/objects/1', 'type': 'Note', 'actor': actor_url,
                     'object': f'{REMOTE}/objects/1'}
     return inbox_activity(signing_peer, activity_type='Announce', object=local_object)
@@ -296,12 +289,13 @@ LOCAL_CONTENT = 'Activity about local content which is already present'
     ('http://abc.onion/u/onionbob', False),
 ])
 def test_an_inbound_announce_of_a_shop_post_is_ours(app, domains, signing_peer, monkeypatch, actor_url, ours):
-    """The shared inbox drops an Announce of our own content before anything else: a shop account's is ours too,
-    a lookalike's or the onion's never is."""
+    """The shared inbox drops an Announce of our own content before it checks the signature, hence the 200. A
+    lookalike's or the onion's goes on to the check and fails it.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     with app.test_client() as client:
         response = client.post('/inbox', json=_announce_of(actor_url, signing_peer))
-    assert response.status_code == (200 if ours else 400)   # ours: dropped before the signature check
+    assert response.status_code == (200 if ours else 400)
     messages = [row.exception_message for row in ActivityPubLog.query.all()]
     assert (LOCAL_CONTENT in messages) is ours, messages
 
@@ -328,11 +322,6 @@ def test_a_shop_communitys_own_icon_is_served_by_us(app, domains):
     assert not served_by_us(f'http://{ONION}/static/media/a.png', None)
 
 
-# --------------------------------------------------------------------------
-# Inbound signatures: per federating host
-# --------------------------------------------------------------------------
-
-
 def _follow_of(local_user, sender):
     return inbox_activity(sender, activity_type='Follow', object_uri=local_user.public_url())
 
@@ -341,8 +330,9 @@ def _follow_of(local_user, sender):
 @pytest.mark.parametrize('host, accepted', [(SHOP, True), (FIRST, True), (ONION, False), (f'{SHOP}.evil', False)])
 def test_a_signature_for_a_federating_host_verifies_and_one_for_the_onion_does_not(app, domains, signing_peer,
                                                                                     monkeypatch, host, accepted):
-    """R-HOSTPIN per federating domain: a peer signs for the domain it posts to. The onion is local-only, no server
-    a peer may address, so a signature naming it is refused (cavage, signed Host)."""
+    """A peer signs for the host it posts to. The onion is local-only, so a signature naming it in a signed Host is
+    refused.
+    """
     monkeypatch.setitem(app.config, 'DEBUG', True)
     dispatched = []
     monkeypatch.setattr('app.activitypub.routes.process_inbox_request', lambda *a, **kw: dispatched.append(a))
@@ -358,8 +348,9 @@ def test_a_signature_for_a_federating_host_verifies_and_one_for_the_onion_does_n
 @pytest.mark.parametrize('host, accepted', [(SHOP, True), (ONION, False)])
 def test_an_rfc9421_target_is_the_federating_hosts_own(app, domains, signing_peer, monkeypatch, router, host,
                                                        accepted):
-    """@target-uri on a federating sister domain is that domain's origin; on the onion it is SERVER_URL's, so a
-    signature made for the onion's own URI does not verify (and the signer's key, refetched once, is the same)."""
+    """@target-uri is checked against the federating domain's own origin. On the onion it is SERVER_URL's, so a
+    signature made for the onion's own URI does not verify. The 404 on the actor stops the key being refetched.
+    """
     monkeypatch.setitem(app.config, 'DEBUG', True)
     router.get(signing_peer.ap_profile_id).respond(404)
     dispatched = []
@@ -376,10 +367,9 @@ def test_an_rfc9421_target_is_the_federating_hosts_own(app, domains, signing_pee
 
 @pytest.mark.usefixtures('redis_double')
 def test_a_create_sent_to_both_domains_inboxes_is_processed_once(app, domains, signing_peer, monkeypatch):
-    """A peer delivers one Create to each domain whose accounts it addresses: the shop's inbox and the primary domain's.
-    The activity dedupe (keyed on id and actor, not on the host it came in on) lets only the first through: the
-    second is answered 200 and logged as ignored, not refused (a signature refusal is a 400). With a dedupe key
-    that differed per delivery both were dispatched (checked by mutation)."""
+    """A peer delivers one Create to each domain whose accounts it addresses. The dedupe is keyed on the activity's id
+    and actor, not on the host, so the second is answered 200 and logged as ignored.
+    """
     monkeypatch.setitem(app.config, 'DEBUG', True)
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     dispatched = []
@@ -400,16 +390,12 @@ def test_a_create_sent_to_both_domains_inboxes_is_processed_once(app, domains, s
     assert len(duplicates) == 1
 
 
-# --------------------------------------------------------------------------
-# Fix round 1
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('host, key_id, ua', [(SHOP, SHOP_KEY_ID, shop_ua), (FIRST, FIRST_KEY_ID, first_ua),
                                               (ONION, FIRST_KEY_ID, first_ua)])
 def test_an_anonymous_request_acts_as_the_federating_storefront_it_came_in_on(app, domains, host, key_id, ua):
-    """Ruling (a): with no account acting, a request on a federating sister domain acts as that domain (an inbox
-    POST to shop.example is shop's to answer); the onion, local-only, acts as the default."""
+    """With no account acting, an inbox POST to shop.example is the shop's to answer; the onion, local-only, acts as
+    the primary domain.
+    """
     with request_on(app, domain_for_host(host)):
         assert acting_domain().domain == (SHOP if host == SHOP else FIRST)
         assert user_agent() == ua(app)
@@ -419,8 +405,9 @@ def test_an_anonymous_request_acts_as_the_federating_storefront_it_came_in_on(ap
 @pytest.mark.parametrize('host, key_id, ua', [(SHOP, SHOP_KEY_ID, shop_ua), (FIRST, FIRST_KEY_ID, first_ua)])
 def test_a_rotated_keys_refetch_is_signed_by_the_inbox_it_was_delivered_to(app, domains, signing_peer, router,
                                                                          monkeypatch, host, key_id, ua):
-    """A signer whose stored key is stale delivers to shop.example's inbox: the one refetch of its actor is the
-    shop instance actor's, named as the shop, never the primary domain seconds after the shop was written to."""
+    """A stale stored key makes us refetch the signer's actor. That fetch must come from the domain that was written
+    to, or its timing would show the two domains are one server.
+    """
     monkeypatch.setitem(app.config, 'DEBUG', True)
     dispatched = []
     monkeypatch.setattr('app.activitypub.routes.process_inbox_request', lambda *a, **kw: dispatched.append(a))
@@ -454,8 +441,9 @@ def test_relay_retention_counts_an_account_local_by_its_url_not_by_a_prefix(app,
 
 
 def test_an_api_callers_domain_does_not_outlive_its_request(app, domains):
-    """The API caller's domain is the request's, not the app context's: under one app context (a test's, a
-    worker's) the next request does not inherit it."""
+    """The API caller's domain belongs to the request, not to the app context: under one app context (a test's, a
+    worker's) the next request does not inherit it.
+    """
     with app.app_context():
         with app.test_request_context():
             authorise_api_user(f'Bearer {domains.shop_user.encode_jwt_token()}')

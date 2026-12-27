@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupProtocolHandler } from '../../app/static/js/protocol_handler.js';
 
+/** The settings box with its two buttons, set up; `kept` is what the browser's storage holds. */
 function page({ navigator = {}, kept = {} } = {}) {
     const button = () => ({ hidden: false, focused: false, focus() { this.focused = true; }, addEventListener(type, listener) { this.click = listener; } });
     const add = button();

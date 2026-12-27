@@ -1,4 +1,4 @@
-"""app/media_captions.py: WebVTT taken apart and written again, transcripts, chapters (modern UI P3 task 5)."""
+"""app/media_captions.py: WebVTT taken apart and written again, transcripts and chapters."""
 import pytest
 
 from app.media_captions import (MAX_CAPTIONS, CaptionError, Cue, chapters_from_peertube, chapters_of, chapters_text,
@@ -35,7 +35,7 @@ def test_written_again_escapes_and_drops_everything_else():
     vtt = clean_vtt(GOOD)
     assert vtt.startswith('WEBVTT\n\n00:00:01.000 --> 00:00:03.500\nHello &amp; welcome second line\n')
     assert 'STYLE' not in vtt and 'align' not in vtt and '<' not in vtt.replace('&lt;', '')
-    assert parse_vtt(vtt) == parse_vtt(GOOD)   # it reads back the same
+    assert parse_vtt(vtt) == parse_vtt(GOOD)
 
 
 def test_markup_in_text_is_escaped_on_the_way_out():
@@ -110,7 +110,7 @@ def test_stored_chapters_read_defensively():
 
 
 class TestSecurityReview:
-    """The P3 security review's findings 1, 3, 4 and 5 (2026-12-01)."""
+    """Hostile caption and chapter text is refused or parsed in linear time, and never writes a cue of its own."""
 
     def test_a_line_of_angle_brackets_is_linear(self):
         import time

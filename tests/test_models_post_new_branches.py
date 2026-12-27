@@ -1,18 +1,9 @@
-"""`new_post`'s last three branches: a mention, a poll, and the AI check.
+"""The later branches of `new_post` for a Create from a peer: mentions, polls, events, videos, the language and the AI
+check.
 
-Sub-project 119, continuing 103's work on the same method. Everything here
-arrives in a Create from a peer, and each of these reads used to lose the whole
-post rather than the part it could not understand:
-
-* the Mention branch called `db.session.get(User, post.user_id).first()`, and
-  `db.session.get` answers a model or None and has no `.first()` -- so EVERY
-  federated post mentioning a local user who had not blocked the sender was
-  `AttributeError: 'User' object has no attribute 'first'` (D1329);
-* the Question branch read `endTime`, `oneOf` and each choice's `name` outright:
-  a KeyError apiece, a TypeError for a choice that is a string, and a DataError
-  for an endTime that is not a date, which poisons the transaction too (D1330);
-* the AI check read `confidence` and `detection_result` off whatever the
-  configured endpoint returned (D1331).
+The rule throughout: a field the peer sent that cannot be read costs that field, never the post. A value of the wrong
+type or length would otherwise raise, or fail at the commit and take the whole transaction with it. `new_reply` has the
+same AI check, so it is tested here too.
 """
 import json
 from unittest.mock import ANY
@@ -35,6 +26,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def an_activity(**overrides):
+    """A peer's Create of a Page; `overrides` replace or add keys of the object."""
     obj = {'id': f'https://remote.test/p/{abs(hash(str(sorted(overrides)))) % 100000}',
            'type': 'Page', 'name': 'a post', 'attributedTo': AUTHOR,
            'to': [PUBLIC], 'published': '2026-01-01T00:00:00Z'}
@@ -44,11 +36,12 @@ def an_activity(**overrides):
 
 
 def new(env, **overrides):
+    """`new_post` from the remote author in the test community, with `overrides` on the object."""
     return new_post(env.author, env.community, an_activity(**overrides))
 
 
 class TestAPostThatMentionsSomebodyHere:
-    """D1329. The whole branch had never run once."""
+    """Who a peer's Mention notifies."""
 
     def a_mention(self, href, **extra):
         tag = {'type': 'Mention', 'href': href}
@@ -78,12 +71,7 @@ class TestAPostThatMentionsSomebodyHere:
         assert notification.targets['author_user_name'] == 'someone@remote.test'
 
     def test_a_mention_whose_path_is_in_another_case_still_finds_them(self, models_post_new_branches_env):
-        """The href is lowercased before the lookup, because `ap_profile_id` is
-        stored lowercase. Only the PATH can differ: the `startswith(SERVER_URL)`
-        gate runs BEFORE the lowercasing, so an href whose scheme or host is
-        uppercased is dropped instead -- correct for a URL comparison it is not,
-        but no peer sends one, and the test below says so rather than leaving the
-        asymmetry undocumented."""
+        """The lookup is by lower-cased `ap_profile_id`, so a path in another case still matches."""
         profile = models_post_new_branches_env.local.ap_profile_id
         server = current_app.config['SERVER_URL']
         post = new(models_post_new_branches_env, tag=self.a_mention(
@@ -92,18 +80,17 @@ class TestAPostThatMentionsSomebodyHere:
         assert Notification.query.filter_by(user_id=models_post_new_branches_env.local.id).count() == 1
 
     def test_a_mention_whose_host_is_uppercased_is_matched(self, models_post_new_branches_env):
-        """A URL's scheme and host ignore case, and the guard is by domain now
-        (`storefront.is_federating_url`, plan C3), not the case-sensitive
-        `startswith(SERVER_URL)` it was."""
+        """A URL's scheme and host ignore case, so the check that a mention names a domain of ours compares domains, not
+        a prefix of the string.
+        """
         post = new(models_post_new_branches_env, tag=self.a_mention(models_post_new_branches_env.local.ap_profile_id.upper()))
         assert post is not None
         assert Notification.query.filter_by(user_id=models_post_new_branches_env.local.id).count() == 1
 
     def test_a_mention_of_a_local_only_domains_account_is_not_matched(self, models_post_new_branches_env):
-        """The guard itself, as distinct from the lookup after it: an onion
-        account is local (ap_id None) and its ap_profile_id equals the href, so
-        only the guard -- a local-only domain is no domain a peer may name --
-        keeps the Mention from notifying."""
+        """An onion account is local and its `ap_profile_id` equals the href, so only the guard keeps the mention from
+        notifying: a local-only domain is not one a peer may name.
+        """
         onion = register_local_only_onion()
         models_post_new_branches_env.local.ap_profile_id = f'{onion}/u/{models_post_new_branches_env.local.user_name}'
         db.session.commit()
@@ -151,7 +138,7 @@ class TestAPostThatMentionsSomebodyHere:
 
 
 class TestAQuestionFromAPeer:
-    """D1330. Four reads, four ways to lose the post."""
+    """Which Questions become polls, and which stay ordinary posts."""
 
     WELL_FORMED = {'type': 'Question', 'endTime': '2026-02-01T00:00:00Z'}
 
@@ -196,8 +183,7 @@ class TestAQuestionFromAPeer:
     ])
     def test_a_question_it_cannot_read_still_lands_as_a_post(self, models_post_new_branches_env,
                                                             overrides, reason):
-        """The post is what matters: it stays an ordinary post rather than
-        becoming a poll with nothing in it."""
+        """It stays an ordinary post rather than becoming a poll with nothing in it."""
         post = new(models_post_new_branches_env, **overrides)
         assert post is not None, reason
         assert post.type == POST_TYPE_ARTICLE
@@ -205,8 +191,7 @@ class TestAQuestionFromAPeer:
         assert PollChoice.query.filter_by(post_id=post.id).count() == 0
 
     def test_choices_given_as_bare_strings_are_taken(self, models_post_new_branches_env):
-        """Deliberately lenient: a list of strings names the choices as clearly
-        as a list of dicts does."""
+        """Deliberately lenient: a list of strings names the choices as clearly as a list of objects."""
         post = new(models_post_new_branches_env, **self.WELL_FORMED, oneOf=['yes', 'no'])
         assert post.type == POST_TYPE_POLL
         assert [choice.choice_text for choice
@@ -221,21 +206,21 @@ class TestAQuestionFromAPeer:
                 .order_by(PollChoice.sort_order)] == ['yes', 'no']
 
     def test_the_sort_order_has_no_gaps(self, models_post_new_branches_env):
-        """It is `enumerate` over what was kept, not over what arrived, so a
-        skipped choice does not leave a hole the UI has to cope with."""
+        """The order numbers the choices kept, not those that arrived, so a skipped one leaves no hole."""
         post = new(models_post_new_branches_env, **self.WELL_FORMED,
                    oneOf=[{}, {'name': 'yes'}, {}, {'name': 'no'}])
         assert sorted(choice.sort_order for choice
                       in PollChoice.query.filter_by(post_id=post.id)) == [1, 2]
 
     def test_a_poll_that_has_already_closed_is_still_a_poll(self, models_post_new_branches_env):
-        """Unlike a ban's expiry, a past end time is meaningful here."""
+        """Unlike a ban's expiry, an end time in the past is meaningful here."""
         post = new(models_post_new_branches_env, type='Question', endTime='2020-01-01T00:00:00Z',
                    oneOf=[{'name': 'yes'}])
         assert post.type == POST_TYPE_POLL
 
 
 class TestTheEndTimeParser:
+    """`parse_ap_timestamp`, which gives a naive UTC datetime or None."""
     @pytest.mark.parametrize('value', [
         '2026-02-01T00:00:00Z',
         '2026-02-01T00:00:00+00:00',
@@ -256,14 +241,9 @@ class TestTheEndTimeParser:
             assert parse_ap_timestamp(value) is None
 
     def test_an_offset_is_converted_to_utc_and_dropped(self):
-        """Asserted on the RETURN VALUE, not through the database.
-
-        `Poll.end_poll` is `timestamp without time zone`, so handing it an aware
-        datetime leaves the conversion to the database session's own TimeZone --
-        which is `Etc/UTC` under this harness, so a mutant that skips the
-        conversion stores the same thing and passes every test that goes through
-        a commit. The determinism is the point: the same document must mean the
-        same instant on a server whose session TimeZone is not UTC.
+        """Asserted on the return value, not through the database. `Poll.end_poll` has no time zone, so an aware
+        datetime would be converted by the database session's own TimeZone; that is UTC here, and would hide a missing
+        conversion.
         """
         from datetime import datetime as real_datetime
 
@@ -288,11 +268,11 @@ class TestTheEndTimeParser:
 
 
 class TestTheAiCheck:
-    """D1331. The endpoint is the operator's, its answer is still a document from
-    somewhere else."""
+    """The operator's AI detector is still a document from somewhere else, so its answer is checked."""
 
     @pytest.fixture
     def configured(self, models_post_new_branches_env, monkeypatch):
+        """A detector is set up, and the author is new enough to be checked."""
         monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT',
                             'https://ai.example/check')
         models_post_new_branches_env.author.created = current_app.config and __import__(
@@ -304,6 +284,7 @@ class TestTheAiCheck:
         return {'name': 'a post', 'content': 'x' * 300}
 
     def _answer(self, http_mock, payload=None, text=None, status=200):
+        """The detector answers with `payload` as JSON, or with `text` as it is."""
         route = 'https://ai.example/check'
         if text is not None:
             return http_mock.get(url__startswith=route).mock(
@@ -355,9 +336,10 @@ class TestTheAiCheck:
 
 
 class TestTheVerdictReader:
-    """`ai_verdict` on its own, since both call sites now go through it."""
+    """`ai_verdict` on its own."""
 
     class _Response:
+        """A detector's response: `json()` gives the payload, or raises as httpx does for a body that is not JSON."""
         def __init__(self, payload=None, raises=False):
             self._payload = payload
             self._raises = raises
@@ -392,8 +374,7 @@ class TestTheVerdictReader:
         assert ai_verdict(self._Response(payload)) is None
 
     def test_a_confidence_of_true_is_not_certainty(self):
-        """`True` is an `int` in Python and `True > 0.8`, so a boolean would
-        otherwise read as a confident verdict."""
+        """`True` is an int in Python and greater than any threshold, so a boolean would read as a confident verdict."""
         from app.models import ai_verdict
         assert ai_verdict(self._Response({'confidence': True,
                                           'detection_result': 'ai'})) is None
@@ -404,10 +385,11 @@ class TestTheVerdictReader:
 
 
 class TestTheSameCheckOnAComment:
-    """`new_reply` carries the same block, and it had no guard at all."""
+    """`new_reply` runs the same check."""
 
     @pytest.fixture
     def configured(self, models_post_new_branches_env, monkeypatch):
+        """A detector is set up, and the author is new enough to be checked."""
         from app.models import utcnow
         monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT',
                             'https://ai.example/check')
@@ -416,6 +398,7 @@ class TestTheSameCheckOnAComment:
         return models_post_new_branches_env
 
     def _answer(self, http_mock, payload=None, text=None):
+        """The detector answers with `payload` as JSON, or with `text` as it is."""
         if text is not None:
             return http_mock.get(url__startswith='https://ai.example/check').mock(
                 return_value=httpx.Response(200, text=text))
@@ -423,6 +406,7 @@ class TestTheSameCheckOnAComment:
             return_value=httpx.Response(200, json=payload))
 
     def a_reply(self, models_post_new_branches_env):
+        """A reply long enough to be checked, as a peer's Note."""
         from app.models import PostReply
         post = new(models_post_new_branches_env, name='a post')
         return new_reply(models_post_new_branches_env.author, post, in_reply_to=None, body='x' * 300,
@@ -456,8 +440,9 @@ class TestTheSameCheckOnAComment:
         assert self.detections(ai_tally) == []
 
     def test_a_usable_answer_is_recorded(self, configured, http_mock, ai_tally):
-        """Recorded in the author's 24-hour AI-detection tally (`recent_ai_detections`), which is what a
-        streak of them is judged on; a comment has no `ai_generated` column of its own."""
+        """A comment has no `ai_generated` column: the verdict goes to the author's 24-hour tally
+        (`recent_ai_detections`), which is what a streak of them is judged on.
+        """
         self._answer(http_mock, {'confidence': 0.9, 'detection_result': 'ai'})
         reply = self.a_reply(configured)
         assert self.detections(ai_tally) == [
@@ -465,8 +450,9 @@ class TestTheSameCheckOnAComment:
 
     @pytest.fixture
     def ai_tally(self, configured):
-        """The author's tally key in the main Redis, emptied first: ids restart at 1 in every test, so an earlier
-        test's author left entries under the same key."""
+        """The author's tally key in the main Redis, emptied first: ids restart at 1 in every test, so an earlier test's
+        author may have left entries under the same key.
+        """
         key = f'ai_detection:user:{configured.author.id}'
         app_pkg.redis_client.delete(key)
         yield key
@@ -474,21 +460,18 @@ class TestTheSameCheckOnAComment:
 
     @staticmethod
     def detections(key):
+        """The entries in the tally at `key`."""
         return [json.loads(entry) for entry in app_pkg.redis_client.zrange(key, 0, -1)]
 
 
 class TestAPostWithNoBodyAtAll:
-    """D1332. `len(post.body) > 250` gates the AI check, and `post.body` is None
-    for a post that carries no text -- a link post, an image post with nothing
-    written under it. `TypeError: object of type 'NoneType' has no len()`, and the
-    post is lost.
-
-    Only an instance with DETECT_AI_ENDPOINT configured reaches that line, which
-    is why it survived: the gate's FIRST operand is what hides the other two.
+    """The check looks at the body's length, and a link or image post may have no body. Only an instance with a detector
+    set up gets that far.
     """
 
     @pytest.fixture
     def configured(self, models_post_new_branches_env, monkeypatch):
+        """A detector is set up, and the author is new enough to be checked."""
         from app.models import utcnow
         monkeypatch.setitem(current_app.config, 'DETECT_AI_ENDPOINT',
                             'https://ai.example/check')
@@ -512,7 +495,7 @@ class TestAPostWithNoBodyAtAll:
         assert len(http_mock.calls) == 0
 
     def test_a_comment_with_no_body_is_the_same_shape(self, configured):
-        """`new_reply`'s copy of the gate reads `len(reply.body)`."""
+        """`new_reply` has its own copy of the length check."""
         from app.models import PostReply
 
         post = new(configured, name='a post')
@@ -531,8 +514,7 @@ class TestAPostWithNoBodyAtAll:
 
     def test_an_instance_with_no_endpoint_configured_never_looks(self, models_post_new_branches_env,
                                                                  http_mock):
-        """The first operand, asserted so the guard above is known to be the
-        reason and not the configuration."""
+        """Shows that it is the length check, not a missing setting, that the tests above rely on."""
         from app.models import utcnow
         models_post_new_branches_env.author.created = utcnow()
         db.session.commit()
@@ -541,14 +523,7 @@ class TestAPostWithNoBodyAtAll:
 
 
 class TestACommentWhoseBodyIsNull:
-    """D1333. `body` reaches `new_reply` from a peer's Note, and
-    `request_json['object']['source']['content']` is whatever the peer put there.
-    `null` gave `body = None`, and `reply_is_just_link_to_gif_reaction(body)` --
-    two lines into the method -- did `body.strip()`.
-
-    Reached here through `app/activitypub/util.py`'s reply path, so the value is
-    the one a peer actually supplies rather than one invented for the test.
-    """
+    """A peer's `source.content` may be null, which reaches `new_reply` as a body of None."""
 
     def test_the_helpers_refuse_a_body_that_is_not_a_string(self):
         from app.utils import (reply_is_just_link_to_gif_reaction,
@@ -569,7 +544,6 @@ class TestACommentWhoseBodyIsNull:
         assert reply_is_low_effort('a real comment') is False
 
     def test_a_comment_with_a_null_source_content_still_lands(self, models_post_new_branches_env):
-        """The whole path: a peer's Note whose `source.content` is null."""
         from app.shared.post_notices import notify_about_post_reply  # noqa: F401
         from app.models import PostReply
 
@@ -590,14 +564,8 @@ class TestACommentWhoseBodyIsNull:
 
 
 class TestTheAuthorTheNotificationNames:
-    """The `if author is None: continue` beside the repaired lookup.
-
-    `post.user_id` is the user the post was just written with, and a foreign key
-    stands behind it, so a missing row cannot happen from the database's side --
-    which is exactly why the old `.first()` was never noticed. The guard is
-    asserted by simulating the absence at the session, the way
-    `tests/test_ap_reports_and_undo_votes.py` does for its own unreachable arm
-    (fact 653), rather than by pretending the schema can produce it.
+    """The `author is None` guard. A foreign key stands behind `post.user_id`, so the database cannot produce a missing
+    author; the test simulates one at the session.
     """
 
     def test_a_notification_is_not_written_without_an_author(self, models_post_new_branches_env,
@@ -622,14 +590,8 @@ class TestTheAuthorTheNotificationNames:
 
 
 class TestAnEventFromAPeer:
-    """D1339. `new_post`'s Event branch read FOURTEEN keys out of the peer's
-    document with `[...]`, so an Event missing any one of them was a KeyError that
-    lost the whole post.
-
-    `maximumAttendeeCapacity`, `onlineLink`, `joinMode`,
-    `externalParticipationUrl`, `anonymousParticipation`, `buyTicketsLink`,
-    `feeCurrency`, `feeAmount` and `location` are all optional in the vocabulary,
-    so this was not an edge case -- it was most federated events.
+    """Which Events a peer's document makes, and what each field becomes when it is missing or unusable. All but
+    `startTime` are optional.
     """
 
     MINIMAL = {'type': 'Event', 'startTime': '2026-06-01T18:00:00Z'}
@@ -677,7 +639,6 @@ class TestAnEventFromAPeer:
         'feeAmount', 'location',
     ])
     def test_an_event_missing_one_optional_key(self, models_post_new_branches_env, key):
-        """Thirteen of the fourteen. Each of these was a KeyError of its own."""
         from app.constants import POST_TYPE_EVENT
 
         full = {'type': 'Event', 'startTime': '2026-06-01T18:00:00Z',
@@ -695,9 +656,7 @@ class TestAnEventFromAPeer:
         assert post.type == POST_TYPE_EVENT
 
     def test_an_event_with_no_start_time_stays_an_ordinary_post(self, models_post_new_branches_env):
-        """The fourteenth. Without a start there is no event to record, and the
-        post is worth more than the field -- the same choice D1330 made for a
-        Question with no usable choices."""
+        """Without a start there is no event to record, and the post is worth more than the field."""
         from app.constants import POST_TYPE_ARTICLE
         from app.models import Event
 
@@ -709,8 +668,7 @@ class TestAnEventFromAPeer:
     @pytest.mark.parametrize('start', ['not a date', '', None, 5, [],
                                        '2026-13-45T99:99:99Z'])
     def test_a_start_time_that_is_not_a_date(self, models_post_new_branches_env, start):
-        """A string straight into a DateTime column is a DataError at commit,
-        which poisons the transaction and takes the post with it."""
+        """In a DateTime column it would be an error at the commit, which loses the post."""
         from app.constants import POST_TYPE_ARTICLE
 
         post = new(models_post_new_branches_env, type='Event', startTime=start)
@@ -726,8 +684,7 @@ class TestAnEventFromAPeer:
 
     @pytest.mark.parametrize('value', ['ten', None, [], {}, True])
     def test_a_capacity_that_is_not_a_number(self, models_post_new_branches_env, value):
-        """These columns are Integer and Float, so a list where a number belongs
-        is a DataError at commit."""
+        """The columns are Integer and Float, so a list there would be an error at the commit."""
         from app.models import Event
 
         post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z',
@@ -755,8 +712,7 @@ class TestAnEventFromAPeer:
 
     @pytest.mark.parametrize('value', ['a hall', 5, True])
     def test_a_location_that_is_not_an_object(self, models_post_new_branches_env, value):
-        """The column is JSON, which would take a bare string -- but every reader
-        of it expects the Place object the vocabulary describes."""
+        """The column is JSON and would take a bare string, but its readers expect the vocabulary's Place object."""
         from app.models import Event
 
         post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z',
@@ -778,10 +734,7 @@ class TestAnEventFromAPeer:
                                            ('feeCurrency', 4),
                                            ('joinMode', 10)])
     def test_a_value_longer_than_its_column(self, models_post_new_branches_env, key, limit):
-        """Found while writing these tests, not while reading the code: a peer
-        choosing a 200-character timezone for a `String(30)` is a DataError at
-        commit, which loses the post. Every string here is trimmed to the width
-        the column declares."""
+        """Each string is cut to the width of its column: a longer one would be an error at the commit."""
         from app.models import Event
 
         post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z',
@@ -795,9 +748,7 @@ class TestAnEventFromAPeer:
                 assert len(value) <= 1024
 
     def test_a_timezone_that_is_not_text(self, models_post_new_branches_env):
-        """`timezone` was the one string this round's first fix left unguarded,
-        and a dict there is `psycopg2.ProgrammingError: can't adapt type 'dict'`
-        rather than a DataError -- a different error, the same lost post."""
+        """A dict here is psycopg2's "can't adapt type", a different error from a string that is too long."""
         from app.models import Event
 
         post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z',
@@ -806,15 +757,7 @@ class TestAnEventFromAPeer:
 
 
 class TestAVideoFromAPeer:
-    """D1341. `new_post`'s Video branch read
-    `request_json['object']['icon'][-1]['url']` behind a bare
-    `isinstance(..., list)`, which says nothing about the list being non-empty or
-    its entries being objects.
-
-    The seventh copy of D1325's shape, and it survived that round because the
-    property test which found the other six read `app/activitypub/util.py` alone.
-    It reads every file under `app/` now.
-    """
+    """A video's thumbnail comes from the object's `icon`, which may be a list, an object or a bare string."""
 
     def test_a_video_with_an_icon(self, models_post_new_branches_env):
         from app.constants import POST_TYPE_VIDEO
@@ -824,7 +767,7 @@ class TestAVideoFromAPeer:
         assert post.image.source_url == 'https://peer.test/thumb.png'
 
     def test_the_largest_icon_is_taken(self, models_post_new_branches_env):
-        """The LAST entry, which is where the largest is conventionally offered."""
+        """The last entry, where the largest is conventionally offered."""
         post = new(models_post_new_branches_env, type='Video',
                    icon=[{'url': 'https://peer.test/small.png'},
                          {'url': 'https://peer.test/large.png'}])
@@ -834,9 +777,6 @@ class TestAVideoFromAPeer:
                                       'https://peer.test/thumb.png', 5, None,
                                       {'url': 'https://peer.test/thumb.png'}])
     def test_an_icon_shape_that_used_to_lose_the_post(self, models_post_new_branches_env, icon):
-        """`icon: []` was an IndexError, `icon: [5]` a TypeError. A bare string and
-        a dict are accepted now, as they are everywhere else `image_url_from`
-        reads."""
         from app.constants import POST_TYPE_VIDEO
 
         post = new(models_post_new_branches_env, type='Video', icon=icon)
@@ -856,12 +796,7 @@ class TestAVideoFromAPeer:
 
 
 class TestAPostsLanguage:
-    """D1355's `new_post` site. The guard here tested that `identifier` and `name`
-    were PRESENT and said nothing about their types, so `identifier: 5` reached a
-    String(5) column as `ProgrammingError: operator does not exist: character
-    varying = integer` and a long one was a DataError -- both at the commit, which
-    loses the post and not just its language.
-    """
+    """A language that cannot be used costs the post its language, not the post."""
 
     @pytest.mark.parametrize('language', [
         {'identifier': 5, 'name': 'English'},

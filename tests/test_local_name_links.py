@@ -1,21 +1,11 @@
-"""No link or redirect to a local user or community is built from its bare name (plan C1, final fix wave).
+"""No link or redirect to a local user or community is built from its bare name. Local names are unique only per
+domain, and a bare name in a path means the visited domain's own row, so a link built from `user.user_name` or
+`community.name` can lead to a namesake. `link()` and `local_path_name` add the domain where it is needed, and
+`stored_link()` does so for a link kept in a notification or report.
 
-Local names are unique per domain (spec 2026-10-19 §3.1), and a bare name in a path means the storefront's own row:
-`/u/bob` on the onion is the onion's bob. So a link the app builds from `user.user_name` or `community.name` names
-the storefront's namesake whenever the row is on another domain. `link()` is the one spelling: bare on the row's own
-storefront, `name@domain` elsewhere, a remote row's `ap_id`; `local_path_name` is the same for a local row, and
-`stored_link()` the storefront-independent spelling a notification or report stores (bare on the primary domain).
-
-This sweep finds the spellings that bypass them, in app/ Python (by AST) and in the templates (by pattern):
-- the pre-C1 spelling of `link()`, `x.ap_id if ... else x.name` (or `x.user_name`);
-- `'/u/' + x.user_name`, `'/c/' + x.name` and the f-string `f'/u/{x.user_name}'`, unless `@domain` follows;
-- `actor=x.name` or `actor=x.user_name` as a keyword (a `url_for` to a profile route);
-- a stored target (`'..._user_name': x.user_name`, `'community_name': x.name`), which a template renders as a path;
-- in a template, `/u/{{ ... x.user_name ... }}`, `'/c/' + x.name` and `url_for(..., actor=... x.name)`.
-
-A site that builds such a path legitimately is in ALLOWED with a one-line reason: a federation id on the default
-domain (per-domain federation identity is C3), or a feed (feed names stay unique across the site). Never add a link a
-visitor follows here to make the sweep pass; build it from `link()`.
+This sweep finds the spellings that bypass them, in the Python of app/ by AST and in the templates by pattern. The last
+two tests show each spelling it knows. ALLOWED holds the sites that rightly build such a path, with a reason. Never add
+a link a visitor follows there to make the sweep pass: build it from `link()`.
 """
 import ast
 import re
@@ -64,12 +54,13 @@ def _ends_in_profile_prefix(node) -> bool:
 
 
 def _qualified_fstring_part(values, index) -> bool:
-    """Whether the f-string part after `values[index]` starts `@`: `/c/{community.name}@{community.ap_domain}`."""
+    """Whether the f-string goes on with `@` after `values[index]`, as in `/c/{community.name}@{community.ap_domain}`.
+    """
     following = values[index + 1] if index + 1 < len(values) else None
     return isinstance(following, ast.Constant) and str(following.value).startswith('@')
 
 
-# the targets a notification or report stores and a template renders as `/u/<value>` or `/c/<value>`
+# The names a notification or report stores, which a template shows as `/u/<value>` or `/c/<value>`.
 _STORED_NAME_KEY = re.compile(r'(_user_name|community_name)$')
 
 
@@ -79,6 +70,7 @@ def _bare_or_guarded(node) -> bool:
 
 
 def _finding(node) -> bool:
+    """Whether an AST node is one of the spellings that build a profile link from a bare name."""
     if isinstance(node, ast.IfExp):
         return isinstance(node.body, ast.Attribute) and node.body.attr == 'ap_id' and _bare_or_guarded(node.orelse)
     if isinstance(node, ast.Dict):
@@ -152,7 +144,7 @@ def test_no_template_link_is_built_from_a_bare_local_name():
 
 
 def test_every_allowed_site_is_still_there():
-    """An entry outlives its site only by mistake: a site moved onto `link()` takes its entry out."""
+    """A site that moved onto `link()` must take its entry out, or the entry would excuse a new mistake there."""
     present = {(path, scope) for path, scope, _line in name_links()}
     assert sorted(set(ALLOWED) - present) == []
     assert sorted(set(TEMPLATES_ALLOWED) - set(template_findings())) == []

@@ -1,3 +1,8 @@
+"""`process_microblog_announce`: what happens to an Announce (a boost) from another server.
+
+A boost is recorded only if a local user follows the announcer, or the announcer follows the local author whose post it
+is, and only for a post that any peer may see. Nothing is fetched for an announcer who fails that gate.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -37,11 +42,8 @@ def fetch_spy(monkeypatch):
 
 @pytest.fixture
 def log_spy(monkeypatch):
-    """Capture the (aplog_type, aplog_result, message) passed to log_incoming_ap.
-
-    LOG_ACTIVITYPUB_TO_DB defaults False (config.py:84), so log_incoming_ap is a
-    no-op under test unless intercepted here. This makes the distinct-reason-
-    string requirement on every exit path observable and assertable.
+    """Capture the (aplog_type, aplog_result, message) passed to log_incoming_ap, which records nothing under the test
+    config. Tests read the reason of a refusal from it.
     """
     calls = []
 
@@ -53,6 +55,7 @@ def log_spy(monkeypatch):
 
 
 def announce(actor_uri, object_uri):
+    """A minimal Announce of `object_uri` by `actor_uri`."""
     return {
         'id': f'{actor_uri}/statuses/1/activity',
         'type': 'Announce',
@@ -62,7 +65,6 @@ def announce(actor_uri, object_uri):
 
 
 def test_unfollowed_actor_is_rejected_without_fetching(db_session, fetch_spy, log_spy):
-    """The trust gate runs before any network I/O"""
     from app.activitypub.util import process_microblog_announce
     _, calls = fetch_spy
     instance = make_instance('m.example')
@@ -77,19 +79,8 @@ def test_unfollowed_actor_is_rejected_without_fetching(db_session, fetch_spy, lo
 
 
 def test_banned_actor_is_rejected_without_fetching(db_session, fetch_spy, followed_booster, log_spy):
-    """A banned actor is rejected, but NOT via process_microblog_announce's own
-    announcer.banned branch.
-
-    find_actor_or_create_cached() -> find_actor_or_create() -> find_actor_by_url()
-    already rejects a banned actor upstream: for any actor that already exists as
-    a User row (which followed_booster does, having been created by the fixture),
-    find_actor_by_url() calls validate_remote_actor(actor_url, actor) WITH the
-    actor object, which returns False for actor.banned (app/activitypub/actor.py
-    lines 59-60), and find_actor_or_create() then returns None. So
-    process_microblog_announce exits at the "Announce actor is not a known user"
-    branch, not at its own `if announcer.banned:` check -- that check is
-    defence in depth that the lookup now makes unreachable, a stale ID-cache
-    hit included (D59).
+    """The actor lookup already refuses a banned actor, so the logged reason is the lookup's, not that of the function's
+    own check for a ban.
     """
     from app import db
     from app.activitypub.util import process_microblog_announce
@@ -106,7 +97,7 @@ def test_banned_actor_is_rejected_without_fetching(db_session, fetch_spy, follow
 
 
 def test_boosted_reply_is_ignored(db_session, fetch_spy, followed_booster, log_spy):
-    """A boosted reply is dropped; ancestor backfill is out of scope"""
+    """A boosted reply is dropped, because its ancestors would have to be fetched too."""
     from app.activitypub.util import process_microblog_announce
     fake_fetch, calls = fetch_spy
     fake_fetch.result = {
@@ -125,7 +116,6 @@ def test_boosted_reply_is_ignored(db_session, fetch_spy, followed_booster, log_s
 
 
 def test_existing_local_post_is_boosted_without_fetching(db_session, fetch_spy, followed_booster):
-    """A boost of a post we already have short-circuits before the fetch"""
     from app.activitypub.util import process_microblog_announce
     from app.models import PostBoost
     _, calls = fetch_spy
@@ -141,7 +131,6 @@ def test_existing_local_post_is_boosted_without_fetching(db_session, fetch_spy, 
 
 
 def test_redelivery_does_not_double_count(db_session, fetch_spy, followed_booster):
-    """The same Announce arriving twice records one boost"""
     from app.activitypub.util import process_microblog_announce
     from app.models import PostBoost
     author = make_user(make_instance('other.example'), 'bob')
@@ -155,7 +144,6 @@ def test_redelivery_does_not_double_count(db_session, fetch_spy, followed_booste
 
 
 def test_announce_without_object_is_rejected(db_session, fetch_spy, followed_booster, log_spy):
-    """A malformed Announce is rejected without fetching"""
     from app.activitypub.util import process_microblog_announce
     _, calls = fetch_spy
 
@@ -168,16 +156,14 @@ def test_announce_without_object_is_rejected(db_session, fetch_spy, followed_boo
 
 
 def test_successful_boost_creates_post_and_records_boost(db_session, fetch_spy, followed_booster):
-    """The success path: the six-argument positional call to create_resolved_object
-    resolves a realistic Mastodon-shaped Note into a real Post, and the boost is
-    recorded for the announcer. This is the riskiest line in the function -- a
-    positional-argument-order regression would otherwise ship silently.
+    """The path that fetches: `create_resolved_object` takes six positional arguments, so a mix-up in their order would
+    show only here.
     """
     from app.activitypub.util import process_microblog_announce
     from app.models import Post, PostBoost
     fake_fetch, calls = fetch_spy
 
-    make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
+    make_site()  # ingesting a post looks up Site id 1 unconditionally
     author = make_user(make_instance('other.example'), 'alice')
     note_uri = 'https://other.example/notes/42'
     fake_fetch.result = {
@@ -199,11 +185,8 @@ def test_successful_boost_creates_post_and_records_boost(db_session, fetch_spy, 
 
 
 def test_boost_of_private_community_post_is_refused(db_session, fetch_spy, followed_booster, log_spy):
-    """FINDING 2: local post ap_ids are guessable (https://<server>/post/<id>), so
-    any remote actor a single local user follows could Announce an arbitrary
-    local post URI and get a PostBoost row created for a post in a private
-    (invite-only) community it was never a member of. The get_by_ap_id
-    short-circuit must refuse before record_boost, not after.
+    """The ids of local posts can be guessed, so any account that one local user follows could otherwise boost a post in
+    a private community. The refusal has to come before the boost is recorded.
     """
     from app import db
     from app.activitypub.util import process_microblog_announce
@@ -225,7 +208,6 @@ def test_boost_of_private_community_post_is_refused(db_session, fetch_spy, follo
 
 
 def test_boost_of_local_only_community_post_is_refused(db_session, fetch_spy, followed_booster, log_spy):
-    """Same as above, for a local_only community (no federation intended at all)."""
     from app import db
     from app.activitypub.util import process_microblog_announce
     from app.models import PostBoost
@@ -246,8 +228,6 @@ def test_boost_of_local_only_community_post_is_refused(db_session, fetch_spy, fo
 
 
 def test_rejected_follow_does_not_open_gate(db_session, fetch_spy):
-    """A follow the remote side explicitly rejected (is_accepted False) must not
-    grant trust -- only pending or accepted follows should."""
     from app.activitypub.util import process_microblog_announce
     _, calls = fetch_spy
     instance = make_instance('m2.example')
@@ -263,8 +243,7 @@ def test_rejected_follow_does_not_open_gate(db_session, fetch_spy):
 
 
 def test_pending_follow_opens_gate(db_session, fetch_spy):
-    """A pending follow (is_accepted None -- request sent, not yet accepted)
-    still lets the timeline work: Mastodon follows can sit pending indefinitely."""
+    """A follow can stay pending indefinitely, and the timeline should still work."""
     from app.activitypub.util import process_microblog_announce
     instance = make_instance('m3.example')
     booster = make_user(instance, 'pending_booster')
@@ -280,9 +259,7 @@ def test_pending_follow_opens_gate(db_session, fetch_spy):
 
 
 def test_missing_actor_is_rejected_without_fetching(db_session, fetch_spy, log_spy):
-    """An Announce missing 'actor' entirely must be rejected, logged, and not
-    raise -- routes.py:617 makes this unreachable from the live inbox, but this
-    is a public util Tasks 5 and 6 also call."""
+    """The inbox never passes such an activity on, but this function has other callers."""
     from app.activitypub.util import process_microblog_announce
     _, calls = fetch_spy
 
@@ -295,9 +272,7 @@ def test_missing_actor_is_rejected_without_fetching(db_session, fetch_spy, log_s
 
 
 def test_list_actor_is_rejected_without_fetching(db_session, fetch_spy, log_spy):
-    """An actor of a type find_actor_or_create_cached() cannot handle (it calls
-    .strip() on a bare string or unwraps a dict's 'id', so a list would raise
-    AttributeError) must be rejected before reaching that call, not raise."""
+    """The actor lookup reads a string or a dict, and would raise for a list."""
     from app.activitypub.util import process_microblog_announce
     _, calls = fetch_spy
 
@@ -311,34 +286,25 @@ def test_list_actor_is_rejected_without_fetching(db_session, fetch_spy, log_spy)
 
 
 def test_rejection_reasons_are_all_distinct(db_session, fetch_spy, followed_booster, log_spy):
-    """Every distinct rejection branch this suite exercises logs a distinct
-    reason string, per the plan constraint that every exit path logs a distinct
-    reason. (The rejected-follow case is deliberately not included here: it hits
-    the same "unfollowed actor" branch as an actual stranger, so it is expected
-    to log the identical string -- that is covered by
-    test_rejected_follow_does_not_open_gate instead, with its own log_spy.)
+    """Someone reading the log has to be able to tell the refusals apart. A rejected follow is left out because it is
+    the same refusal as a stranger's.
     """
     from app.activitypub.util import process_microblog_announce
     fake_fetch, calls = fetch_spy
 
-    # Branch: no object URI
     process_microblog_announce(
         {'id': 'd1', 'type': 'Announce', 'actor': followed_booster.ap_public_url}, 'd1', False)
 
-    # Branch: no usable actor
     process_microblog_announce(
         {'id': 'd2', 'type': 'Announce', 'object': 'https://other.example/notes/1'}, 'd2', False)
 
-    # Branch: actor is not a known user (never-seen-before actor URL)
     process_microblog_announce(
         announce('https://unknown.example/users/nobody', 'https://other.example/notes/1'), 'd3', False)
 
-    # Branch: unfollowed actor (exists, not banned, not followed)
     stranger = make_user(make_instance('stranger.example'), 'stranger_d')
     process_microblog_announce(
         announce(stranger.ap_public_url, 'https://other.example/notes/1'), 'd4', False)
 
-    # Branch: boosted object is a reply
     fake_fetch.result = {
         'id': 'https://other.example/notes/2',
         'type': 'Note',
@@ -348,18 +314,12 @@ def test_rejection_reasons_are_all_distinct(db_session, fetch_spy, followed_boos
     process_microblog_announce(
         announce(followed_booster.ap_public_url, 'https://other.example/notes/2'), 'd5', False)
 
-    # Branch: fetch failed
     fake_fetch.result = None
     process_microblog_announce(
         announce(followed_booster.ap_public_url, 'https://other.example/notes/3'), 'd6', False)
 
     reasons = [message for (_aplog_type, _aplog_result, message) in log_spy]
     assert len(reasons) == len(set(reasons)), f'duplicate reason strings logged: {reasons}'
-
-
-# --------------------------------------------------------------------------
-# A follower of a local author boosting that author's post (interop: Mastodon follower boosts a microblog)
-# --------------------------------------------------------------------------
 
 
 def _local_microblogger_and_follower(is_accepted=True):
@@ -374,8 +334,9 @@ def _local_microblogger_and_follower(is_accepted=True):
 
 
 def test_a_follower_of_the_local_author_boosts_that_authors_post(db_session, fetch_spy):
-    """Spec 2026-10-14 §6.4: an Announce of our object counts as a boost. The announcer follows the author, not the
-    other way round, so announcer_is_followed does not open the gate; following the author does."""
+    """The announcer follows the author, not the other way round, so `announcer_is_followed` does not open the gate;
+    following the author does.
+    """
     from app.activitypub.util import process_microblog_announce
     from app.models import PostBoost
     _, calls = fetch_spy
@@ -429,12 +390,6 @@ def test_a_follower_of_the_local_author_still_cannot_boost_into_a_private_commun
     assert result is None
     assert PostBoost.query.filter_by(post_id=post.id).count() == 0
     assert log_spy[-1][2] == 'Boosted post belongs to a private or local_only community'
-
-
-# --------------------------------------------------------------------------
-# A boost of a local post is refused when the author blocked the announcer, the post is gone or cannot be viewed
-# (spec 2026-10-14 §10 A10)
-# --------------------------------------------------------------------------
 
 
 def test_an_author_who_blocked_the_announcer_after_the_follow_gets_no_boost(db_session, fetch_spy, log_spy):
@@ -492,8 +447,9 @@ def test_a_deleted_post_gets_no_boost(db_session, fetch_spy, log_spy):
 
 
 def test_a_followers_only_post_is_not_boosted_even_by_an_accepted_follower(db_session, fetch_spy, log_spy):
-    """A followers-only post is not public, so its boost is refused (A12). can_view would also refuse this one: it
-    reads a viewer's accepted OUTWARD follow, and a remote follower of a local author is an inward row."""
+    """`can_view` would refuse this one too: it reads a viewer's accepted outward follow, and a remote follower of a
+    local author is an inward row.
+    """
     from app import db
     from app.activitypub.util import process_microblog_announce
     from app.constants import VISIBILITY_FOLLOWERS
@@ -527,13 +483,10 @@ def test_a_followers_only_post_is_not_boosted_by_a_non_follower_who_passed_anoth
     assert log_spy[-1][2] == 'Boosted post is not public'
 
 
-# --------------------------------------------------------------------------
-# A boost of a post that is not public (followers-only, or any other non-open visibility) is refused, whoever the
-# announcer is (spec 2026-10-14 §10 A12). can_view is not the test: it is true for the author and for Mentioned users.
-# --------------------------------------------------------------------------
-
-
 def test_a_followers_only_post_that_mentions_its_follower_is_not_boosted_by_them(db_session, fetch_spy, log_spy):
+    """A boost needs a public post, whoever the announcer is. `can_view` is not the test, because it is true for the
+    author and for mentioned users.
+    """
     from app import db
     from app.activitypub.util import process_microblog_announce
     from app.constants import VISIBILITY_FOLLOWERS
@@ -549,8 +502,7 @@ def test_a_followers_only_post_that_mentions_its_follower_is_not_boosted_by_them
 
 
 def test_a_followers_only_post_is_not_boosted_by_a_mentioned_user(db_session, fetch_spy, log_spy, monkeypatch):
-    """can_view admits a Mentioned user. Its Mention match counts only local names today, so the Mention is forced
-    here: a boost of a non-public post is refused even when can_view admits the announcer."""
+    """`can_view` admits a mentioned user, but it matches only local names, so the mention is forced here."""
     from app import db
     from app.activitypub.util import process_microblog_announce
     from app.constants import VISIBILITY_FOLLOWERS
@@ -568,8 +520,7 @@ def test_a_followers_only_post_is_not_boosted_by_a_mentioned_user(db_session, fe
 
 
 def test_a_remote_authors_boost_of_its_own_followers_only_post_is_not_recorded(db_session, fetch_spy, log_spy):
-    """can_view is true for the author, so before A12 a followed remote author's self-boost of a followers-only post
-    we hold was recorded."""
+    """`can_view` is true for the author of a post."""
     from app import db
     from app.activitypub.util import process_microblog_announce
     from app.constants import VISIBILITY_FOLLOWERS
@@ -603,9 +554,9 @@ def test_a_public_or_unlisted_post_is_still_boosted_by_a_follower(db_session, fe
 
 
 def test_a_fetched_followers_only_note_is_not_boosted(db_session, fetch_spy, followed_booster, log_spy):
-    """The fetch path: a boosted Note we did not hold is fetched and stored with the visibility its audience gives.
-    A followers-only one is refused like a held one (A12), though it is stored. (A Note addressed to nobody does not
-    resolve to a post at all.)"""
+    """A Note we did not hold is fetched and stored with the visibility that its audience gives it, and its boost is
+    then refused like that of a post we held.
+    """
     from app.activitypub.util import process_microblog_announce
     from app.models import PostBoost
     fake_fetch, _ = fetch_spy
@@ -620,8 +571,6 @@ def test_a_fetched_followers_only_note_is_not_boosted(db_session, fetch_spy, fol
     assert PostBoost.query.count() == 0
     assert log_spy[-1][2] == 'Boosted post is not public'
 
-
-# -- one gate for a boost by URL (C4 final review M2, P1) --------------------------------------------------------------
 
 def _bare_post(**fields):
     """Just the columns the peer-visibility helpers read: a public, published post with no community."""
@@ -665,7 +614,7 @@ def test_the_boost_gate_is_the_shared_peer_visibility_helper(db_session, fetch_s
 
 def test_a_recorded_boost_is_remembered_for_an_undo_naming_it_by_id(db_session, fetch_spy, followed_booster,
                                                                     redis_double):
-    """Audit F3: an Undo may name the boost by its id alone (resolve_undone)."""
+    """An Undo may name the boost by its id alone, which `resolve_undone` looks up."""
     author = make_user(make_instance('other.example'), 'bob')
     post = make_post(make_community(), author, 'https://other.example/notes/7')
     activity = announce(followed_booster.ap_public_url, post.ap_id)

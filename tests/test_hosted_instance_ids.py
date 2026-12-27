@@ -1,9 +1,9 @@
-"""Every hosted domain's instance row counts as "hosted here" (plan C2, task 3).
+"""Every hosted domain's instance row counts as "hosted here".
 
-Row 1 is the primary domain's; the onion has a row of its own (tests/two_domains.py). A site that tests
-`Instance.id != 1` for "a peer" takes the onion's row for one: it lists it beside the primary domain's peers in public, which
-links the two, and delivers to, polls and counts failures against its host. Each test here sets up an onion row a
-peer list would take, and a remote peer beside it as the control: the peer is listed, the onion's row never is.
+Row 1 is the primary domain's, and the onion has a row of its own (tests/two_domains.py). Code that tests `Instance.id
+!= 1` for "a peer" takes the onion's row for one. It then lists the onion beside the primary domain's peers in public,
+which links the two, and delivers to, polls and counts failures against its host. Most tests set up an onion row that a
+peer list would take, many with a remote peer beside it as the control.
 """
 import json
 from datetime import timedelta
@@ -41,10 +41,10 @@ PEER = 'peer.example'
 
 @pytest.fixture
 def sisters(app, two_domains):
-    """The primary domain and the onion, each with a local user and community, and a remote peer with a user.
-
-    The onion's row is given what a peer's has, an inbox and a nodeinfo URL, so only its being hosted keeps it out:
-    a row that federated once, or a field set by mistake, must not put it back on a peer list."""
+    """The primary domain and the onion, each with a local user, a community on the primary domain, and a remote peer
+    with a user. The onion's row is given what a peer's has, an inbox and a nodeinfo URL, so only its being hosted keeps
+    it out.
+    """
     first, onion = two_domains.domains
     onion_row = db.session.get(Instance, onion.instance_id)
     onion_row.inbox = f'http://{ONION}/inbox'
@@ -65,8 +65,6 @@ def test_the_onion_row_is_hosted(app, sisters):
     first, onion, onion_row, peer, *_ = sisters
     assert onion_row.id != 1 and onion_row.id != peer.id
 
-
-# --- peer lists ------------------------------------------------------------------------------------------------------
 
 def test_the_lemmy_federated_instances_api_names_no_hosted_domain(app, sisters):
     body = app.test_client().get('/api/v3/federated_instances', base_url=f'https://{FIRST}').get_data(as_text=True)
@@ -90,8 +88,7 @@ def test_the_alpha_instance_chooser_trusts_no_hosted_domain(app, sisters):
 
 
 def test_default_domains_home_sidebar_names_no_hosted_domain(app, sisters):
-    """The "new instances" card lists live piefed peers, newest first. The onion's row is the newest, and is given
-    the lowercase software every peer's nodeinfo stores."""
+    """The "new instances" card lists live piefed peers, newest first, and the onion's row is the newest."""
     first, onion, onion_row, peer, *_ = sisters
     make_site().private_instance = False
     onion_row.software = 'piefed'
@@ -154,8 +151,6 @@ def test_a_feeds_following_instances_are_never_hosted(app, sisters):
     assert feed.following_instances() == [peer]
 
 
-# --- delivery ---------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def sent(monkeypatch):
     """The inboxes a delivery posted to; nothing leaves."""
@@ -171,9 +166,9 @@ def sent(monkeypatch):
 
 
 def test_a_first_post_with_an_onion_follower_goes_to_the_peer_only(app, sisters, no_http):
-    """The real send path runs (Celery is eager): post_request signs and POSTs through httpx, which respx answers.
-    The onion's inbox has a route that would answer 500, a refusal post_request books against the destination, so
-    selecting the onion's row shows as a call to that route and as a failure logged to its inbox."""
+    """The real send path runs (Celery is eager), with respx answering httpx. The onion's inbox would answer 500, which
+    post_request books against the destination, so selecting the onion's row shows as a call and as a logged failure.
+    """
     first, onion, onion_row, peer, first_user, onion_user, peer_user, first_community = sisters
     first_user.private_key, first_user.public_key = a_keypair()
     first_community.private_key, first_community.public_key = a_keypair()
@@ -211,8 +206,6 @@ def test_a_flag_from_an_onion_author_is_not_sent_to_the_onion(app, sisters, sent
     assert sent == [f'https://{PEER}/inbox']
 
 
-# --- polling ----------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def polled(monkeypatch):
     urls = []
@@ -248,8 +241,6 @@ def test_the_dormant_recheck_never_polls_a_hosted_row(app, sisters, polled):
     assert db.session.get(Instance, onion_row.id).dormant is True   # untouched: never rechecked, never woken
 
 
-# --- retention --------------------------------------------------------------------------------------------------------
-
 def test_a_sister_domains_votes_keep_the_local_cutoff(app, sisters, monkeypatch):
     first, onion, onion_row, peer, first_user, onion_user, peer_user, first_community = sisters
     monkeypatch.setitem(app.config, 'KEEP_LOCAL_VOTE_DATA_TIME', 12)
@@ -269,8 +260,6 @@ def test_a_sister_domains_votes_keep_the_local_cutoff(app, sisters, monkeypatch)
     assert kept == {'post_vote': {first_user.id, onion_user.id}, 'post_reply_vote': {first_user.id, onion_user.id}}
 
 
-# --- moderation -------------------------------------------------------------------------------------------------------
-
 def test_an_onion_users_report_reads_as_local(app, sisters):
     first, onion, onion_row, peer, first_user, onion_user, peer_user, _ = sisters
     g.admin_ids = []
@@ -280,7 +269,7 @@ def test_an_onion_users_report_reads_as_local(app, sisters):
     db.session.add(message)
     db.session.commit()
 
-    # on the onion: off it a conversation with an onion account is no one's (follow-up F6)
+    # on the onion: off it a conversation with an onion account is no one's
     with request_on(app, onion):
         answer = post_private_message_report(f'Bearer {onion_user.encode_jwt_token()}',
                                              {'private_message_id': message.id, 'reason': 'spam'})
@@ -302,8 +291,6 @@ def test_report_is_local_for_every_hosted_row(app, sisters):
     assert not Report(source_instance_id=peer.id).is_local(hosted)
 
 
-# --- the microblogs community's server views -------------------------------------------------------------------------
-
 def test_an_onion_post_in_the_microblogs_community_is_no_server_view(app, sisters, monkeypatch):
     first, onion, onion_row, peer, first_user, onion_user, peer_user, first_community = sisters
     monkeypatch.setattr(live, 'is_local_microblogs', lambda community: True)
@@ -319,12 +306,11 @@ def test_an_onion_post_in_the_microblogs_community_is_no_server_view(app, sister
     assert [host for host, _count in busiest_microblog_servers(first_community.id)] == [PEER]
 
 
-# --- a federating sister: its own sitemap, and its indexable pages ---------------------------------------------------
-
 @pytest.fixture
 def shop(app, twins, site):
-    """`twins`' federating shop.example (tests/test_per_domain_ap_routes.py), with an indexable post on it and one
-    on the primary domain."""
+    """`twins`' federating shop.example (tests/test_per_domain_ap_routes.py), with an indexable post on it and one on
+    the primary domain.
+    """
     first_bob, first_art, onion_bob, onion_art, shop_bob, shop_art = twins
     site.private_instance = False
     for user in (first_bob, shop_bob):

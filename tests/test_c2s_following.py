@@ -1,5 +1,6 @@
-"""The C2S following read, stage 4 (spec docs/superpowers/specs/2026-12-19-c2s-following-read-design.md §5): the owner
-reads whom they follow, people and communities, as an OrderedCollection of actor ids; anyone else keeps the count."""
+"""The C2S following read: the owner of a token reads the ids of the people and communities they follow. A reader
+without a token gets only the count, and another person's token is refused.
+"""
 from datetime import datetime
 from itertools import count
 
@@ -17,6 +18,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, and a token for `me` to read follows."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'followingme', local=True, with_keys=True)
     friend = make_user(None, 'followingfriend', local=True, with_keys=True)
@@ -45,6 +47,7 @@ def _page(world, query='?page=true') -> dict:
 
 
 def _person(local=False):
+    """A person to follow, local or on a remote instance of their own."""
     serial = next(_SERIAL)
     if local:
         person = make_user(None, f'followed{serial}', local=True)
@@ -61,6 +64,7 @@ def _community():
 
 
 def _all(world) -> list[str]:
+    """Every id in the collection, following `next` from page to page."""
     seen, query = [], '?page=true'
     following = f"{world['me'].public_url()}/following"
     while True:
@@ -69,9 +73,6 @@ def _all(world) -> list[str]:
         if 'next' not in page:
             return seen
         query = page['next'].replace(following, '')
-
-
-# ------------------------------------------------------------------------------------------------- F1 and F2
 
 
 def test_the_collection_names_its_first_page_and_is_private(world):
@@ -111,6 +112,9 @@ def test_pages_hold_people_newest_first_then_communities_by_a_cursor(world, monk
 
 
 def test_every_page_size_reads_everyone_once(world, monkeypatch):
+    """People and communities come from two tables in one list, so a page break may fall anywhere, their boundary
+    included.
+    """
     people = [_person() for _ in range(3)]
     communities = [_community() for _ in range(3)]
     for person in people:
@@ -127,13 +131,10 @@ def test_every_page_size_reads_everyone_once(world, monkeypatch):
 def test_a_cursor_that_does_not_parse_is_the_first_page(world):
     person = _person()
     make_follow(world['me'], person)
-    for cursor in ('nonsense', 'x3', 'u', 'c', '', 'u1%0A', 'u1234567890123'):   # %0A: a trailing newline
+    for cursor in ('nonsense', 'x3', 'u', 'c', '', 'u1%0A', 'u1234567890123'):  # %0A is a trailing newline
         page = _page(world, f'?page=true&max_id={cursor}')
         assert page['orderedItems'] == [person.public_url()]
         assert page['id'] == f"{world['me'].public_url()}/following?page=true"
-
-
-# --------------------------------------------------------------------------------------------------- F3 and F4
 
 
 def test_it_holds_accepted_follows_and_memberships_only(world):
@@ -145,7 +146,7 @@ def test_it_holds_accepted_follows_and_memberships_only(world):
     banned.banned = True
     make_follow(world['me'], deleted)
     deleted.deleted = True
-    make_follow(world['me'], inward, is_inward=True)   # they follow me
+    make_follow(world['me'], inward, is_inward=True)  # they follow me
     make_follow(world['friend'], theirs)
     joined, banned_from, banned_community, gone, not_mine = (_community() for _ in range(5))
     for community in (joined, banned_from, banned_community, gone):
@@ -167,9 +168,6 @@ def test_local_and_local_only_actors_are_listed_by_their_public_ids(world):
     make_follow(world['me'], local)
     make_community_member(world['me'], community)
     assert _all(world) == [local.public_url(), community.public_url()]
-
-
-# --------------------------------------------------------------------------------------------------- F5 and F6
 
 
 def test_without_a_token_everyone_keeps_the_count(world):

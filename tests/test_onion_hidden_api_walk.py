@@ -1,8 +1,10 @@
 """Every alpha API endpoint that takes an object's id or name answers an onion row off the onion exactly as one nobody
-holds (follow-up F6, rounds 4 and 5). Every field of every endpoint's request schema is classified: CASES names the
-kind of row it names, EXEMPT says why it is not looked up, NON_OBJECT_FIELDS why it names no row. A walk of the URL map
-fails on any field in none of them, as tests/test_hidden_routes_table.py does for the web's route arguments, so a new
-endpoint or field cannot skip the shared finders unnoticed."""
+holds.
+
+Every field of every endpoint's request schema is classified: CASES gives the kind of row it names, EXEMPT says why it
+is not looked up, NON_OBJECT_FIELDS why it names no row. A walk of the URL map fails on a field in none of them, so a
+new endpoint or field cannot skip the shared finders unnoticed.
+"""
 import itertools
 import weakref
 
@@ -27,9 +29,8 @@ ONION_FEED = f'onionfeed@{ONION}'
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# Every field of every request schema that is not in CASES or EXEMPT is here, by name, with why it names no account,
-# community, post, reply, conversation, message, report, notification or flair: an onion row could not be told apart
-# by it. A field nowhere fails the walk: none is passed for its shape (re-review 3, N5).
+# Fields that name no account, community, post, reply, conversation, message, report, notification or flair, and why.
+# A field in no table fails the walk, so add a new one here only if no onion row could be told apart by it.
 NON_OBJECT_FIELDS = {
     'language_id': 'a language', 'language': 'a language', 'discussion_languages': 'languages',
     'topic_id': 'a topic: an onion community in it is filtered from the posts listed',
@@ -37,7 +38,6 @@ NON_OBJECT_FIELDS = {
     'choice_id': 'a poll choice, read only after its post went through the finder',
     'domain': 'a link domain (/d/), never a hosted domain',
     'display_name': "the caller's own display name",
-    # what to list, and how
     'page': 'paging', 'limit': 'paging', 'sort': 'order', 'type_': 'a kind', 'listing_type': 'a kind',
     'status': 'a state', 'kind': 'a kind', 'feature_type': 'a kind', 'post_url_type': 'a kind',
     'max_depth': 'paging', 'depth_first': 'order', 'message_history_limit': 'paging', 'include_content': 'a switch',
@@ -45,7 +45,6 @@ NON_OBJECT_FIELDS = {
     'unread_only': 'a switch', 'unresolved_only': 'a switch', 'pending_only': 'a switch',
     'show_child_posts': 'a switch',
     'ignore_sticky': 'a switch', 'minimum_upvotes': 'a filter', 'debug': 'a switch', 'is_instance_feed': 'a switch',
-    # the action's own values
     'added': 'a flag', 'approve': 'a flag', 'block': 'a flag', 'deleted': 'a flag', 'distinguished': 'a flag',
     'featured': 'a flag', 'follow': 'a flag', 'hidden': 'a flag', 'locked': 'a flag', 'read': 'a flag',
     'read_state': 'a flag', 'removed': 'a flag', 'resolved': 'a flag', 'save': 'a flag', 'subscribe': 'a flag',
@@ -59,7 +58,6 @@ NON_OBJECT_FIELDS = {
     'icon_url': 'an image', 'avatar': 'an image', 'cover': 'an image', 'file': 'an upload', 'poll': 'a poll',
     'event': 'an event', 'emoji': 'an emoji', 'text_color': 'a colour', 'background_color': 'a colour',
     'blur_images': 'a flag', 'theme': 'a setting',
-    # the caller's own settings, and a new community's or feed's
     'accept_private_messages': 'a setting', 'ai_generated': 'a flag', 'bot': 'a setting',
     'bot_visibility': 'a setting', 'community_keyword_filter': 'a setting', 'default_comment_sort_type': 'a setting',
     'default_layout': 'a setting', 'default_post_type': 'a setting', 'default_sort_type': 'a setting',
@@ -74,17 +72,15 @@ NON_OBJECT_FIELDS = {
     'reply_collapse_threshold': 'a setting', 'reply_hide_threshold': 'a setting', 'restricted_to_mods': 'a setting',
     'searchable': 'a setting', 'show_nsfl': 'a setting', 'show_nsfw': 'a setting', 'show_read_posts': 'a setting',
     'visibility': 'a setting',
-    # v1.8.10's fields
     'og_image_url': 'an image the post carries', 'include_deleted': 'a switch', 'repeat': 'a schedule',
     'scheduled_for': 'a time', 'matrix_user_id': "the caller's own", 'reposter_visibility': 'a setting',
-    'crosspost_to': "the caller's own",   # connected accounts: ids of the author's own connections, others ignored
-    # v1.9.3's fields
+    'crosspost_to': "the caller's own",   # ids of the author's own connected accounts; others are ignored
     'include_blocked': 'a switch', 'subscribed_only': 'a switch', 'filter': 'a kind',
     'filter_id': "the caller's own keyword filter (another's is answered as none)", 'keywords': 'text',
     'expire_after': 'a time', 'filter_home': 'a switch', 'filter_posts': 'a switch', 'filter_replies': 'a switch',
     'hide_type': 'a setting',
 }
-# Endpoint fields that name an object but are not looked up by a caller's id or name
+# Endpoint fields that name an object but are not looked up by a caller's id or name, and why
 EXEMPT = {
     ('POST', '/api/alpha/feed', 'name'): 'the name of a feed being created',
     ('POST', '/api/alpha/feed', 'communities'): "the handles of a new feed's communities (per-domain feeds Task 8)",
@@ -97,8 +93,7 @@ EXEMPT = {
     ('GET', '/api/alpha/post/list', 'q'): 'search text, as /search',
     ('GET', '/api/alpha/post/list2', 'q'): 'search text, as /search',
     ('GET', '/api/alpha/site/instance_chooser_search', 'q'): 'an instance (accepted by ruling)',
-    # v1.8.10's scheduled posts: each endpoint answers only for the caller's own scheduled post
-    # (scheduled_post_view refuses another author's; the list filters by Post.user_id)
+    # scheduled_post_view refuses another author's scheduled post, and the list filters by the caller's id
     ('GET', '/api/alpha/post/scheduled', 'id'): "the caller's own scheduled post",
     ('POST', '/api/alpha/post/scheduled/delete', 'post_id'): "the caller's own scheduled post",
     ('PUT', '/api/alpha/post/scheduled', 'post_id'): "the caller's own scheduled post",
@@ -109,8 +104,8 @@ EXEMPT = {
         "a filter over the caller's own scheduled posts; a community hidden here answers as a missing one",
     ('POST', '/api/alpha/post/scheduled', 'community_id'):
         "the community a new post goes to, through make_post's own checks, as POST /post's",
-    # v1.9.3's blocklists: no account, community, feed, post or reply, and _blocklist_here (app/api/alpha/utils/
-    # blocklist.py) answers one whose owner is hidden here as one nobody holds (tests/test_blocklist_hidden_owner.py)
+    # _blocklist_here answers a blocklist whose owner is hidden here as one nobody holds
+    # (tests/test_blocklist_hidden_owner.py)
     ('GET', '/api/alpha/blocklist', 'id'): 'a blocklist, through _blocklist_here',
     ('GET', '/api/alpha/blocklist', 'name'): "a blocklist's handle, its owner's hidden one answered as none",
     ('PUT', '/api/alpha/blocklist', 'blocklist_id'): 'a blocklist, through _blocklist_here',
@@ -123,7 +118,7 @@ EXEMPT = {
         "the handles of a blocklist's accounts: resolve_blocklist_member leaves one hidden here unresolved",
 }
 
-# The cases whose visible twin answers as an id nobody holds does, so the positive control cannot tell, and why
+# Cases whose visible twin answers as an id nobody holds does, so the positive control cannot tell, and why
 SAME_FOR_A_FRESH_ROW = {
     ('GET', '/api/alpha/modlog', 'mod_person_id'): 'a fresh row is in no modlog entry',
     ('GET', '/api/alpha/modlog', 'other_person_id'): 'a fresh row is in no modlog entry',
@@ -137,7 +132,7 @@ SAME_FOR_A_FRESH_ROW = {
 }
 
 
-# The modlog's nine categories are nine paginated queries; one is enough to reach the lookup
+# The modlog's categories are a paginated query each; one is enough to reach the lookup
 ONE_CATEGORY = {'type_': ('literal', 'ModRemovePost')}
 
 
@@ -251,7 +246,7 @@ def _cases():
         ('POST', '/post/assign_flair', 'flair_id_list'): ('flairs', {'post_id': 'first_post'}),
         ('GET', '/resolve_object', 'q'): ('post_url', {}),
         ('GET', '/suggest_completion', 'q'): ('person_prefix', {}),
-        ('GET', '/suggest_completion', 'post_id'): ('post', {'q': ('literal', '@thread')}),   # repliers first
+        ('GET', '/suggest_completion', 'post_id'): ('post', {'q': ('literal', '@thread')}),   # repliers come first
         ('GET', '/feed', 'id'): ('feed', {}),
         ('GET', '/feed', 'name'): ('feed_name', {}),
         ('POST', '/feed/follow', 'feed_id'): ('feed', {'follow': ('literal', False)}),   # a join ends the session
@@ -261,7 +256,6 @@ def _cases():
         ('PUT', '/feed', 'parent_feed_id'): ('feed', {'feed_id': 'first_feed'}),
         ('GET', '/post/list', 'feed_id'): ('feed', {}),
         ('GET', '/post/list2', 'feed_id'): ('feed', {}),
-        # v1.9.3's activity alerts: each id through its own subscribe endpoint's finder
         ('POST', '/user/activity_alert', 'post_id'): ('post', {}),
         ('POST', '/user/activity_alert', 'comment_id'): ('reply', {}),
         ('POST', '/user/activity_alert', 'person_id'): ('person', {}),
@@ -297,19 +291,20 @@ def unclassified(keys) -> list:
 
 
 def test_a_field_in_no_table_fails_the_walk():
-    """Whatever its name: `community`, `target`, a `*_list`, or a field an object case already names elsewhere."""
+    """Whatever its name: a plausible new one, a list, or one that an object case already uses on another endpoint."""
     new = {('GET', '/api/alpha/post', 'community'), ('POST', '/api/alpha/post/like', 'target'),
            ('GET', '/api/alpha/post', 'flair_id_list'), ('GET', '/api/alpha/comment', 'post_id')}
     assert unclassified(new) == sorted(new)
 
 
 def test_every_field_an_endpoint_takes_is_classified(app):
-    """A new endpoint, or a new field, fails here until it is in CASES (and goes through a finder), EXEMPT, or on the
-    allowlist of fields that name no row (N5)."""
+    """A new endpoint or field fails here until it is in CASES (and goes through a finder), EXEMPT or
+    NON_OBJECT_FIELDS.
+    """
     keys = fields(app)
     unknown = unclassified(keys)
     assert unknown == [], '\n'.join(map(str, unknown))
-    assert sorted((set(CASES) | set(EXEMPT) | set(SAME_FOR_A_FRESH_ROW)) - keys) == []   # no stale entry
+    assert sorted((set(CASES) | set(EXEMPT) | set(SAME_FOR_A_FRESH_ROW)) - keys) == []
     assert not {key[2] for key in CASES} & set(NON_OBJECT_FIELDS)
 
 
@@ -331,13 +326,14 @@ def hidden_and_missing(world, viewer, kind):
 
 
 def visible(world, viewer, kind, key):
-    """A fresh primary-domain row of `kind`, as the case's field names it: the positive control (N6). Fresh, so a control
-    that acts on it changes nothing a later case reads."""
+    """A fresh primary-domain row of `kind`, as the case's field names it: the positive control. Fresh, so a control
+    that acts on it changes nothing a later case reads.
+    """
     first, fresh = world.two_domains.domains[0], next(world.fresh)
     if kind in ('post', 'posts', 'post_url'):
         post = make_post(world.first_art, world.first_bob, f'https://{FIRST}/post/fresh{fresh}', title=f'FRESH{fresh}')
         make_post_reply(post, world.first_bob, f'FRESH{fresh}')   # for the lists of a post's replies
-        if key[1].endswith('/suggest_completion'):   # a replier seven better-known namesakes keep off the list
+        if key[1].endswith('/suggest_completion'):   # better-known namesakes keep this replier off the list
             for number in range(7):
                 world.two_domains.local_user(f'thread{fresh}known{number}', first).reputation = 100
             make_post_reply(post, world.two_domains.local_user(f'thread{fresh}replier', first), f'FRESH{fresh}')
@@ -374,7 +370,7 @@ def visible(world, viewer, kind, key):
         conversation.members.extend([viewer, other])
         db.session.add(conversation)
         db.session.commit()
-        sent_by_viewer = key[1].endswith(('/private_message', '/private_message/delete'))   # an edit or a delete
+        sent_by_viewer = key[1].endswith(('/private_message', '/private_message/delete'))   # only its author may
         sender, recipient = (viewer, other) if sent_by_viewer else (other, viewer)
         message = ChatMessage(conversation_id=conversation.id, sender_id=sender.id, recipient_id=recipient.id,
                               body=f'FRESH{fresh}', body_html=f'<p>FRESH{fresh}</p>')
@@ -401,7 +397,7 @@ def visible(world, viewer, kind, key):
         db.session.add(flair)
         db.session.commit()
         return flair.id if kind == 'flair' else [flair.id]
-    else:   # a notification of the viewer's about the primary domain's post
+    else:
         notification = Notification(user_id=viewer.id, title='t', url=f'/post/{world.first_post.id}', notif_type=4,
                                     subtype='new_reply_on_followed_comment', author_id=world.first_bob.id,
                                     targets={'post_id': world.first_post.id})
@@ -414,8 +410,9 @@ def visible(world, viewer, kind, key):
 
 
 def snapshot(world):
-    """What a hidden or missing id must leave as it was: the rows of the tables an action writes, and the onion rows'
-    own state."""
+    """What a hidden or missing id must leave as it was: the row counts of the tables an action writes, and the onion
+    rows' own state.
+    """
     tables = ('post', 'post_reply', 'community', '"user"', 'user_block', 'user_note', 'user_follower',
               'community_member',
               'community_block', 'community_ban', 'community_flair', 'post_vote', 'post_reply_vote', 'post_bookmark',
@@ -437,8 +434,9 @@ def snapshot(world):
 
 @pytest.fixture
 def walk(reports, two_domains, monkeypatch):
-    """The onion world. Its hosted domains do not change while it is walked, so their rows are read once, as
-    production's cache has them, not on every request as under the suite's null cache."""
+    """The onion world, with a row of every kind. Its hosted domains do not change while it is walked, so their rows
+    are read once, as from production's cache; the suite's null cache would read them on every request.
+    """
     rows = storefront.domain_rows()
     for module in (storefront, storefront_links):   # each reads it by its own name
         monkeypatch.setattr(module, 'domain_rows', lambda: rows)
@@ -469,7 +467,8 @@ def walk(reports, two_domains, monkeypatch):
 
 def request_for(routes, world, method, path, field, value, also):
     """The query string or body naming `value` in `field`: every required field, the rows `also` names, then it.
-    `routes` maps each endpoint to the required fields its schemas take."""
+    `routes` maps each endpoint to the required fields its schemas take.
+    """
     payload = dict(routes[(method, path)])
     named = {'first_art': world.first_art.id, 'first_bob': world.first_bob.id, 'admin': world.admin.id,
              'first_post': world.first_post.id, 'first_feed': world.first_feed.id}
@@ -478,10 +477,11 @@ def request_for(routes, world, method, path, field, value, also):
     return payload
 
 
-_HEADERS = weakref.WeakKeyDictionary()   # a viewer's token, made once: the rows are each test's own
+_HEADERS = weakref.WeakKeyDictionary()   # each viewer's token, made once; weak, because the rows are each test's own
 
 
 def ask(app, viewer, method, path, payload):
+    """Send one request off the onion as `viewer`; its status and body."""
     forget_login()
     if viewer not in _HEADERS:
         _HEADERS[viewer] = {'Authorization': f'Bearer {viewer.encode_jwt_token()}'}
@@ -495,20 +495,20 @@ def ask(app, viewer, method, path, payload):
 
 
 def spelled(value) -> bytes:
+    """The id or name as an answer would spell it back."""
     return str(value[0] if isinstance(value, list) else value).encode()
 
 
-PARTS = 4   # the cases in this many tests, every PARTS-th in each: the whole walk took 28 s of the 60 s timeout, and
-            # timed out in a 6-worker run
+PARTS = 4   # the walk is split over this many tests, or it would run too near the test timeout
 
 
 @pytest.mark.parametrize('part', range(PARTS))
 def test_a_hidden_id_answers_as_one_nobody_holds_on_every_endpoint(app, walk, subtests, part):
-    """Byte for byte, but for the id or name itself where an answer spells it back, as the admin and as a user; the
-    world is built once per part (N7), the cases split over PARTS parts. A hidden or missing id writes nothing, so no case changes the next. A fresh visible row
-    of the same kind answers differently from the missing one, for one of the viewers at least, so each case reaches
-    its lookup (N6)."""
-    # without ONE_OF_OPTIONAL's field: each case sends the one it names, and a second one would be looked up too
+    """Byte for byte, but for the id or name itself where an answer spells it back, as the admin and as a user. A
+    hidden or missing id writes nothing, so no case changes the next. A fresh visible row of the same kind must answer
+    differently from the missing one for at least one viewer, which shows the case reaches its lookup.
+    """
+    # without the optional one-of fields: each case sends the one it names, and a second would be looked up too
     routes = {(method, path): {name: value for parameter in parameters
                                for name, value in minimal_payload(parameter['schema'], one_of=False).items()}
               for method, path, parameters in documented_routes(app)}

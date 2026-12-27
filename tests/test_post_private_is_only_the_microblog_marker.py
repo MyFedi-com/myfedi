@@ -1,26 +1,11 @@
-"""What `Post.private` means, pinned.
+"""What `Post.private` means: it marks a microblog, and says nothing about who may read the post.
 
-Two changes rest on this: the community listing and the community RSS feed stopped
-filtering `Post.private == False`, and the aggregate-feed gate moved onto the
-community disjunct. Both are safe only if `Post.private` marks microblogs rather
-than non-public content. That claim has three parts, and each has a test here:
+Listings and feeds rely on this, because they don't filter on the column. `new_post()` sets it only for a titleless
+object, and it follows the addressing of the delivering activity, not of the object: a public post in a wrapper with no
+addressing comes out private. Posts that are not public never reach `new_post()`, because `create_post()` refuses them
+first (tests/test_visibility_ingest.py).
 
-1. `new_post()` (app/models.py:1834) is the ONLY writer of the column, and it
-   sets it inside `if 'name' not in request_json['object']:` -- so a titled post is
-   never private.
-2. `new_post()` is reachable only through `create_post()`
-   (app/activitypub/util.py ~2496), which refuses `followers` and `direct`
-   object-level visibility first (pinned by tests/test_visibility_ingest.py). So
-   the flag can never be the thing keeping non-public content out of a listing --
-   non-public content is never stored as a Post at all.
-3. Within microblogs the flag tracks ACTIVITY-level addressing, which is a
-   different and less reliable source of truth than the object-level check in (2):
-   a genuinely unlisted post comes out private=False, and a public post wrapped in
-   a synthesised activity with no addressing comes out private=True. It is
-   therefore not usable as a privacy signal in either direction.
-
-`PostReply.private` (app/models.py:2866) is a different column with a different
-meaning -- it really does mean followers-only. Nothing here applies to it.
+`PostReply.private` is a different column with a different meaning; nothing here applies to it.
 """
 
 import ast
@@ -41,7 +26,7 @@ FOLLOWERS = 'https://m.example/users/alice/followers'
 
 @pytest.fixture
 def ingest(db_session):
-    """An author, a community and the Site row new_post() -> blocked_phrases() needs."""
+    """An author and a community, plus the Site row that ingesting a post needs."""
     author = make_user(make_instance('m.example'), 'alice')
     community = make_community()
     make_site()
@@ -49,11 +34,8 @@ def ingest(db_session):
 
 
 def create_activity(obj_extra, activity_to=None, activity_cc=None):
-    """A Create wrapping a public object. Activity-level addressing is optional.
-
-    Omitting it reproduces create_resolved_object (app/activitypub/util.py ~4105),
-    which synthesises `{'id': ..., 'object': post_data}` with no addressing of its
-    own -- the shape ingested boosts and resolved URIs arrive in.
+    """A Create wrapping a public object. Leave out the activity's addressing for the shape that
+    `create_resolved_object` builds for boosts and resolved URIs.
     """
     activity = {
         'id': 'https://m.example/users/alice/statuses/1/activity',
@@ -76,7 +58,6 @@ def create_activity(obj_extra, activity_to=None, activity_cc=None):
 
 
 def test_a_titled_post_is_never_private(ingest):
-    """The column is written only inside new_post()'s titleless branch."""
     author, community = ingest
 
     post = create_post(False, community, create_activity({'name': 'A titled article'}), author)
@@ -87,7 +68,6 @@ def test_a_titled_post_is_never_private(ingest):
 
 
 def test_a_titleless_post_is_stored_private_and_microblog(ingest):
-    """The shape the owner sees in the live database: private=True on a public Note."""
     author, community = ingest
 
     post = create_post(False, community, create_activity({}), author)
@@ -98,11 +78,8 @@ def test_a_titleless_post_is_stored_private_and_microblog(ingest):
 
 
 def test_activity_level_public_addressing_clears_the_flag_on_the_same_object(ingest):
-    """Same object, same audience -- only the wrapper differs, and the flag flips.
-
-    This is what disqualifies `private` as a privacy signal: it is not a property of
-    the content's audience at all, it is a property of how the delivering activity
-    happened to be addressed.
+    """The object and its audience are the same as above; only the wrapper differs, and the flag flips. That is why
+    `private` can't be used as a privacy signal.
     """
     author, community = ingest
 
@@ -114,7 +91,6 @@ def test_activity_level_public_addressing_clears_the_flag_on_the_same_object(ing
 
 
 def test_every_stored_private_post_is_a_microblog(ingest):
-    """The set relation, asserted over a mixed batch rather than one row at a time."""
     author, community = ingest
     for i, obj_extra in enumerate([{}, {'name': 'titled one'}, {}, {'name': 'titled two'}]):
         activity = create_activity(obj_extra)
@@ -128,22 +104,14 @@ def test_every_stored_private_post_is_a_microblog(ingest):
 
 
 def test_post_new_is_reached_only_through_create_post():
-    """A source scan, because the safety argument is about paths, not one call.
-
-    `create_post` refuses followers-only and direct objects before calling
-    `new_post` (tests/test_visibility_ingest.py). That refusal is what keeps
-    non-public content out of the database, and it only covers everything for as
-    long as `create_post` is the sole route to `new_post`. A new caller elsewhere in
-    app/ would reintroduce exactly the exposure the removed listing filters were
-    wrongly credited with preventing, and nothing else in the suite would notice.
+    """`create_post` refuses followers-only and direct objects before it calls `new_post`. That keeps them out of the
+    database only while it is the sole caller, and nothing else in the suite would notice a second one.
     """
     create_post_file = pathlib.Path(create_post.__code__.co_filename)
     body, first_line = inspect.getsourcelines(create_post)
     create_post_lines = range(first_line, first_line + len(body))
 
-    # Parsed, not grepped: `new_post()` appears in prose in three docstrings and
-    # comments (app/activitypub/util.py's activitypub_visibility, app/models.py's
-    # ScheduledPost), and a scan that counted those could never reach 1.
+    # Parsed, not grepped: `new_post()` also appears in comments and docstrings.
     callers = []
     for path, _source, tree in app_trees():
         for node in ast.walk(tree):
@@ -161,7 +129,7 @@ def test_post_new_is_reached_only_through_create_post():
 
 
 def test_the_visibility_refusal_still_guards_create_post():
-    """The refusal named above is still in create_post's own body, not merely nearby."""
+    """The refusal that the test above relies on is in create_post's own body, before the call."""
     source = inspect.getsource(create_post)
     normalized = re.sub(r'\s+', ' ', source)
 

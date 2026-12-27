@@ -1,4 +1,4 @@
-"""A domain that charges at registration and requires login, beside a public one on the same site (spec M10-M12, phase 3)."""
+"""A domain that charges for registration and requires login, beside a public domain on the same site."""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
@@ -180,8 +180,9 @@ def _provider_error():
 
 
 class TestJoiningWithAnAdminsCode:
-    """Owner 2026-11-20: an admin's gift or discount code admits on any domain that charges for joining and sells its
-    tier there, not only on the primary domain."""
+    """An admin's gift or discount code admits on any domain that charges for joining and sells the code's tier, not
+    only on the primary domain.
+    """
 
     def code(self, kind='gift', offer=None, **values):
         row = PromoCode(code='paid-gift-code', kind=kind, offer_id=offer.id if offer else None, **values)
@@ -225,8 +226,8 @@ class TestJoiningWithAnAdminsCode:
 
 
 class TestJoiningWithAReferralCode:
-    """Owner 2026-11-20: a paid domain other than the default takes a referral code (was the primary domain alone, G4),
-    and admits with what it gives there: the site's default for that domain (RC10)."""
+    """A paid domain that is not the default one takes a referral code too, and gives the benefit set for that domain.
+    """
 
     @pytest.fixture
     def referrer(self, env):
@@ -263,15 +264,16 @@ class TestJoiningWithAReferralCode:
         return offer
 
     def test_a_default_gift_of_a_tier_not_sold_there_gives_its_own_cheapest(self, env, referrer, stripe_session):
-        """Security review 2026-11-20: never a membership of a tier the domain does not sell."""
+        """A code never gives a membership of a tier the domain does not sell."""
         set_setting(REFERRAL_BENEFIT_SETTING, {'kind': 'gift', 'offer_id': self.elsewhere(env).id, 'periods': 12})
         register(env, question=referrer.referral_code)
         gift = MemberSubscription.query.filter_by(user_id=joiner().id, provider_kind='gift').one()
         assert gift.offer_id == env.offer.id and not stripe_session.called
 
     def test_its_own_gift_of_a_tier_not_sold_there_is_refused(self, env, referrer, stripe_session, monkeypatch):
-        """A code at home on the paid domain, its own gift a tier sold elsewhere: no free account (security review
-        2026-11-20)."""
+        """The code belongs to a member of the paid domain, but its own gift is a tier sold elsewhere. It must not
+        become a free account.
+        """
         monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)
         referrer.site_domain_id = env.paid.id
         row = PromoCode.query.filter_by(owner_id=referrer.id).one()
@@ -550,7 +552,7 @@ class TestLapsing:
 
         response = env.client.get('/communities', base_url=PAID)
 
-        # Settings -> Subscription, which says so and leads to the plans (2026-11-16 DM4)
+        # Settings -> Subscription says access has lapsed and leads to the plans.
         assert response.status_code == 302 and response.headers['Location'].endswith('/user/settings/subscription')
 
     @pytest.mark.parametrize('path', ['/donations', '/user/settings/subscription', '/user/settings/import_export',
@@ -650,8 +652,8 @@ class TestLapsing:
 
 class TestCancelling:
     def test_on_a_paid_domain_it_runs_to_the_end_of_its_month(self, env, cancelled):
-        """Charged no more at once; access to the end of its month, or its renewal date if sooner (plan 2026-11-15
-        B6, replacing S22's provider's period end)."""
+        """The charging stops at once. Access lasts to the end of the month, or to the renewal date if that is sooner.
+        """
         member = a_member(env)
         with patch('app.payments.core.get_setting', return_value=True):
             pay(env, member)
@@ -674,12 +676,12 @@ class TestCancelling:
         db.session.commit()
         login(env.client, member)
 
-        body = env.client.get('/user/settings/subscription', base_url=PAID).get_data(as_text=True)   # Settings -> Subscription (2026-11-16 DM3)
+        body = env.client.get('/user/settings/subscription', base_url=PAID).get_data(as_text=True)
 
         assert row.ends_at.strftime('%Y-%m-%d') in body and 'Cancel subscription' not in body
 
     def test_a_fee_to_belong_here_is_not_offered_as_a_donation(self, env):
-        """/donations is for donations; a membership tier is offered on the membership page (2026-11-16 DM1, DM2)."""
+        """/donations is for donations. A membership tier is offered on the membership page."""
         login(env.client, a_member(env))
 
         body = env.client.get('/donations', base_url=PAID).get_data(as_text=True)
@@ -743,11 +745,11 @@ class TestDomainSettings:
         db.session.refresh(env.public)
         assert (env.public.paid_membership, env.public.registration_offer_id, env.public.private_instance,
                 env.public.lapse_grace_days) == (True, env.offer.id, True, 14)
-        assert env.public.paid_since >= before.replace(microsecond=0)   # it began charging now (plan M2)
+        assert env.public.paid_since >= before.replace(microsecond=0)   # it began charging now
 
     def test_referral_codes_can_be_turned_off(self, env, admin):
-        """RC11a: the settings page sets whether a referral code opens the domain while it is closed."""
-        assert env.public.referral_codes is True   # the default keeps RC11
+        """The settings page sets whether a referral code opens the domain while it is closed."""
+        assert env.public.referral_codes is True   # the default
         self.save(env, env.public, registration_mode='Closed')
         db.session.refresh(env.public)
         assert env.public.referral_codes is False and env.public.registration_mode == 'Closed'   # an unticked box

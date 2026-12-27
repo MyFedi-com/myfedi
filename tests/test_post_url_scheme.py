@@ -1,40 +1,10 @@
-"""D1404: a peer's attachment url reached `Post.url`, and `Post.url` is an href.
+"""Which url schemes a peer may put in `Post.url`.
 
-`Post.url` is rendered as a bare `href` in ten places -- `post/_post_full.html:8`, five
-sites in `post/post_teaser/_macros.html`, four in `post/_post_teaser_masonry.html`, two of
-which also make it an `img src` -- and `post_to_page` (`app/activitypub/util.py:174`)
-federates it back out again as a Link attachment. Between a peer's attachment and all of
-that stood one guard, `url_is_parseable`, whose own docstring says what it does not do:
+Templates render `Post.url` as a bare `href`, and `post_to_page` federates it on, so `url_is_storable` is the only thing
+between a peer's `javascript:` attachment and a reader's click. It must hold for every attachment shape and for Updates.
 
-    Deliberately narrow: it answers only "does urlparse accept this", not "is
-    this a good URL". No scheme check, no host check, no length check
-
-`urlparse('javascript:alert(1)')` does not raise, so it passed. Measured, for every
-attachment shape this codebase reads and for the Update path:
-
-    PROBE new_post   Link/href (Lemmy < 0.19.4)  post.url='javascript:alert(document.domain)' type=1
-    PROBE new_post   Link/url (NodeBB)           post.url='javascript:alert(document.domain)' type=1
-    PROBE new_post   Document/url (Mastodon)     post.url='javascript:alert(document.domain)' type=1
-    PROBE new_post   Audio/url (WordPress)       post.url='javascript:alert(document.domain)' type=1
-    PROBE new_post   Image/url (PixelFed)        post.url='javascript:alert(document.domain)' type=1
-    PROBE new_post   dict (a.gup.pe)             post.url='javascript:alert(document.domain)' type=1
-    PROBE update     before='https://ok.example/x' after='javascript:alert(document.domain)'
-
-`type=1` is POST_TYPE_LINK, which is the type whose templates render the url most
-prominently -- a link post's whole body is the link. The same round fixed an Event's three
-link fields (D1403); this is the same defect at the field every link post has.
-
-WHY THIS ONE IS A BLOCKLIST WHEN D1403's WAS AN ALLOWLIST. `_as_url` allowlists `http(s)`
-for an Event's links because `CreateEventForm` already required exactly that of the same
-fields. All four local producers of `Post.url` require it too, so an allowlist is
-defensible here as well and would be stronger. It was not taken, for the reason recorded at
-`UNSAFE_URL_SCHEMES` (`app/utils.py:404`): this url is chosen by REMOTE software, and
-allowlisting means auditing every scheme that legitimately appears in a link post across
-the fediverse -- `magnet:`, `matrix:`, `xmpp:`, `gemini:`, `ipfs:` and a long tail -- where
-being wrong silently drops real links from every remote instance. `url_is_storable` refuses
-the schemes an href may never carry and keeps the rest, which closes the hole with no such
-risk. The rows below pin BOTH halves of that decision, so an upgrade to an allowlist has to
-change this file deliberately rather than by accident.
+It is a blocklist on purpose. Remote software links to `magnet:`, `matrix:`, `gemini:`, `ipfs:` and more, and an http(s)
+allowlist would silently drop those links. Both halves are tested, so a change to an allowlist can't happen by accident.
 """
 import contextlib
 
@@ -52,7 +22,7 @@ PEER = 'peer.test'
 HOST = 'test.piefed.local'
 HOSTILE = 'javascript:alert(document.domain)'
 
-# Every scheme in UNSAFE_URL_SCHEMES, in the spellings the normalisation exists to catch.
+# Schemes from UNSAFE_URL_SCHEMES, in spellings that a browser still reads as the scheme.
 UNSAFE = [
     'javascript:alert(1)',
     'JavaScript:alert(1)',
@@ -65,9 +35,7 @@ UNSAFE = [
     'data:text/html,<script>alert(1)</script>',
 ]
 
-# Schemes the blocklist deliberately keeps. Each of these is a link a remote instance
-# genuinely emits, and the comment at app/utils.py:404 is the reason an allowlist was not
-# used here -- these rows are what would break if one were added without an audit.
+# Schemes the blocklist deliberately keeps. An http(s) allowlist would break these.
 STORABLE = [
     'https://example.test/article',
     'http://example.test/article',
@@ -84,17 +52,15 @@ STORABLE = [
 
 @pytest.fixture(autouse=True)
 def no_head(monkeypatch):
-    """`is_image_url` issues a real `httpx_client.head` through `mime_type_using_head`
-    (app/utils.py:270, 333) for any url that reaches it. '' is the "no Content-Type could
-    be determined" answer that function already returns for an HTTPError, and it sends
-    `is_image_url` to extension sniffing -- so no row here depends on the network, and the
-    unfixed code's HEAD request to `javascript:alert(...)` (which respx reported as
-    `HEAD /alert(document.domain)`) does not decide anything either."""
+    """`is_image_url` sends a real HEAD request for any url that reaches it. '' is the answer for "no Content-Type
+    found", which makes it look at the extension instead.
+    """
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: '')
 
 
 @pytest.fixture
 def redis_lock_only_double(monkeypatch):
+    """A redis client whose locks are always free and which stores nothing."""
     class _Lock:
         def lock(self, *args, **kwargs):
             return contextlib.nullcontext()
@@ -109,6 +75,7 @@ def redis_lock_only_double(monkeypatch):
 
 
 def _created(env, attachment, slug='1'):
+    """Ingest a Create of a link post carrying `attachment`; `slug` keeps its ids apart from other posts'."""
     activity = {'id': f'https://{PEER}/activities/{slug}', 'type': 'Create',
                 'actor': env.author.ap_profile_id,
                 'object': {'id': f'https://{PEER}/p/{slug}', 'type': 'Page',
@@ -120,8 +87,8 @@ def _created(env, attachment, slug='1'):
     return post
 
 
-# Every attachment shape `new_post` reads, each named for the software that sends it.
-# A fix applied to one branch and not the others is the failure this table exists for.
+# Every attachment shape `new_post` reads, named for the software that sends it. Each has its own branch, so a check can
+# be missing from one of them alone.
 SHAPES = {
     'Link/href, Lemmy < 0.19.4': lambda url: [{'type': 'Link', 'href': url}],
     'Link/url, NodeBB': lambda url: [{'type': 'Link', 'url': url}],
@@ -132,11 +99,6 @@ SHAPES = {
 }
 
 
-# --------------------------------------------------------------------------
-# The rule
-# --------------------------------------------------------------------------
-
-
 class TestTheRule:
     @pytest.mark.parametrize('url', UNSAFE)
     def test_a_scheme_an_href_may_not_carry_is_not_storable(self, url):
@@ -144,33 +106,19 @@ class TestTheRule:
 
     @pytest.mark.parametrize('url', STORABLE)
     def test_every_other_scheme_is_storable(self, url):
-        """The deliberate half of a blocklist. `magnet:` and the rest are links remote
-        software really sends; an allowlist of http(s) would drop all of them, which is
-        why this is a blocklist and why that choice is pinned rather than assumed."""
         assert url_is_storable(url) is True
 
     def test_a_url_urlparse_refuses_is_still_not_storable(self):
-        """The half that was already there. `url_is_storable` adds a scheme test to
-        `url_is_parseable` and must not lose what it wrapped."""
         assert url_is_storable('https://[::1/x') is False
 
     @pytest.mark.parametrize('value', [None, 42, ['https://example.test'], b'https://x'])
     def test_a_value_that_is_not_a_string_is_not_storable(self, value):
-        """Order matters: `url_scheme` calls `.strip()` on its argument, so a non-string
-        reaching the scheme test is an AttributeError. Parseability is tested first and
-        answers False for a non-string, which short-circuits it."""
+        """A non-string has to be refused before the scheme is read, because `url_scheme` calls `.strip()` on it."""
         assert url_is_storable(value) is False
 
     def test_the_scheme_is_matched_whole_and_not_as_a_prefix(self):
-        """Inherited from `has_unsafe_url_scheme`, and asserted here because a rewrite
-        that compared prefixes would break real links."""
         assert url_is_storable('javascriptic:x') is True
         assert url_is_storable('https://example.test/javascript:alert(1)') is True
-
-
-# --------------------------------------------------------------------------
-# new_post
-# --------------------------------------------------------------------------
 
 
 class TestIngestingANewPost:
@@ -182,18 +130,16 @@ class TestIngestingANewPost:
 
     @pytest.mark.parametrize('shape', list(SHAPES))
     def test_every_attachment_shape_still_stores_a_real_url(self, podcast_env, shape):
-        """The control, per shape. A fix that dropped every url would pass the table
-        above and break link posts from all six kinds of peer."""
+        """The control: dropping every url would pass the test above."""
         post = _created(podcast_env, SHAPES[shape]('https://example.test/article'),
                         slug='ok' + shape[:6])
 
         assert post.url == 'https://example.test/article'
 
     def test_the_post_still_arrives_as_a_discussion(self, podcast_env):
-        """A dropped url is not a dropped post: refusing the whole thing would hand
-        peers a way to make this instance discard content. POST_TYPE_ARTICLE is what a
-        post with no url is, so the type follows the data rather than being left at
-        POST_TYPE_LINK with nothing to link to."""
+        """Refusing the whole post would give peers a way to make this instance discard content. Its type follows its
+        data: a post with no url is an article, not a link post with nothing to link to.
+        """
         post = _created(podcast_env, SHAPES['Link/href, Lemmy < 0.19.4'](HOSTILE), slug='kept')
 
         assert post is not None
@@ -208,9 +154,7 @@ class TestIngestingANewPost:
         assert post.type == POST_TYPE_LINK
 
     def test_an_events_link_attachment_uses_the_same_rule(self, podcast_env):
-        """`new_post`'s Event branch has its OWN url write and its own guard, below the
-        Page path's -- the comment there records that a Mobilizon event's link once had
-        no check at all. The two must not diverge on which schemes they accept."""
+        """`new_post` has a separate branch for Events, with a url write and a check of its own."""
         activity = {'id': f'https://{PEER}/activities/ev', 'type': 'Create',
                     'actor': podcast_env.author.ap_profile_id,
                     'object': {'id': f'https://{PEER}/events/ev', 'type': 'Event',
@@ -225,26 +169,15 @@ class TestIngestingANewPost:
         assert post.url is None
 
 
-# --------------------------------------------------------------------------
-# update_post_from_activity
-# --------------------------------------------------------------------------
-
-
 class TestUpdatingAPost:
     @pytest.fixture
     def existing(self, podcast_env, redis_lock_only_double):
-        """A post that already holds a good url, so an Update carrying a hostile one has
-        something to overwrite. That is the failure worth catching: the probe measured a
-        stored `https://ok.example/x` being replaced."""
+        """A post that already holds a good url, which an Update could overwrite."""
         return _created(podcast_env, SHAPES['Link/href, Lemmy < 0.19.4']('https://ok.example/x'),
                         slug='upd')
 
     def test_an_update_with_an_unsafe_url_keeps_the_stored_one(self, podcast_env, existing):
-        """R213, fixed (owner ruling): the guard used to set `new_url` to None, so
-        the url-change arm ran and a peer could wipe a post's link by sending an
-        Update naming a scheme this instance will not store. The hostile url is
-        still not stored, and the post now keeps the url it had -- and stays a
-        link post rather than becoming a discussion."""
+        """Clearing the url instead would let a peer wipe a post's link by naming a scheme that is not stored."""
         update_post_from_activity(existing, {'object': {
             'id': existing.ap_id, 'type': 'Page', 'name': 'A link post',
             'attachment': [{'type': 'Link', 'href': HOSTILE}]}})
@@ -262,15 +195,8 @@ class TestUpdatingAPost:
         assert existing.url == 'https://ok.example/other'
 
 
-# --------------------------------------------------------------------------
-# The sinks: what made this a defect rather than untidy storage
-# --------------------------------------------------------------------------
-
-
 def test_the_templates_still_link_post_url_with_no_guard_of_their_own():
-    """Why the ingest is the boundary. Ten bare `href="{{ post.url }}"` sites across three
-    templates, none of them scheme-checked -- if one gains a guard, this row fails and
-    whoever reads it should be told the boundary moved."""
+    """Why ingest has to be the boundary: the templates don't check the scheme. If they start to, revisit this file."""
     from pathlib import Path
 
     templates = Path(__file__).resolve().parent.parent / 'app' / 'templates' / 'post'
@@ -283,16 +209,9 @@ def test_the_templates_still_link_post_url_with_no_guard_of_their_own():
 
 
 def test_a_dropped_url_is_not_federated_back_out(podcast_env):
-    """`post_to_page` gates its outbound Link attachment on `post.url is not None`, so
-    None means this instance does not relay a url it refused to store -- it would
-    otherwise hand the hostile href to every peer that follows the community, which is
-    what made storing it more than a local problem.
-
-    The assertion is on the attachment's CONTENTS, not its presence: the key is
-    initialised to `[]` earlier in `post_to_page` and other branches (an image post, a
-    poll) fill it, so `'attachment' not in ...` would pass or fail for reasons that have
-    nothing to do with the url. `''` rather than None would have federated
-    `{"href": ""}`, which is why the guards write None."""
+    """The attachment's contents are checked, not its presence: `post_to_page` always sets the key, and fills it for
+    other reasons too. A stored `''` instead of None would federate an empty href.
+    """
     post = _created(podcast_env, SHAPES['Link/href, Lemmy < 0.19.4'](HOSTILE), slug='fed')
 
     page = post_to_page(post)
@@ -302,8 +221,7 @@ def test_a_dropped_url_is_not_federated_back_out(podcast_env):
 
 
 def test_a_kept_url_still_federates_as_a_link_attachment(podcast_env):
-    """The control for the row above: the attachment is empty because the url was
-    dropped, not because this instance stopped sending link attachments."""
+    """The control for the test above."""
     post = _created(podcast_env, SHAPES['Link/href, Lemmy < 0.19.4']('https://ok.example/x'),
                     slug='fedok')
 
@@ -312,8 +230,7 @@ def test_a_kept_url_still_federates_as_a_link_attachment(podcast_env):
 
 
 def test_every_local_producer_of_post_url_requires_an_http_scheme():
-    """The twin. A local post's url cannot be `javascript:` -- four form fields say so --
-    which is what made the federated path's silence a divergence rather than a policy."""
+    """A local post's url can't be `javascript:` either, because the forms require http(s)."""
     from app.community.forms import CreateEventForm, CreateLinkForm, CreateVideoForm
 
     fields = [CreateLinkForm.link_url, CreateVideoForm.video_url,

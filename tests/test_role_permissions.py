@@ -1,27 +1,5 @@
-"""The permission vocabulary, and the old `/admin/permissions` page's guard and masquerade.
-
-The page itself is gone: RBAC step 7 replaced it with /admin/roles (tests/test_role_admin_routes.py), which edits one
-role at a time, and its D937-D939 rows moved to tests/test_role_admin.py and tests/test_role_admin_routes.py. What
-follows is the history of the page it replaced.
-
-Sub-project 79, slice E. Three defects were found in seventeen lines, and all
-three came from the same decision: the page derived the set of permissions it
-offers from `SELECT DISTINCT permission FROM role_permission`, i.e. from the
-rows it was about to delete.
-
-* unchecking every box for a permission removed the last row naming it, so it
-  vanished from the page and could never be granted again (D937);
-* `DELETE FROM role_permission` cleared the whole table while only roles 3 and
-  4 were written back, so any other role was silently stripped (D938);
-* the memoize invalidation was passed the SELECT's `Row` rather than the
-  permission string, so it never matched the key `user_access` is called with
-  (D939).
-
-The durable artefact is `test_the_permission_vocabulary_matches_the_codebase`:
-a ratchet that fails if a `permission_required(...)` or `user_access(...)`
-string is added without being added to the catalogue (`ROLE_PERMISSIONS`, app/permissions.py). Without it the
-constant is just a list that goes stale, and a permission the code checks but
-the page cannot grant is the same one-way door as D937 by another route.
+"""The permission vocabulary (`ROLE_PERMISSIONS`, app/permissions.py) and the guards of /admin/permissions and
+/admin/masquerade. The role pages themselves are tested in tests/test_role_admin_routes.py.
 """
 import ast
 import pathlib
@@ -43,18 +21,11 @@ pytestmark = pytest.mark.usefixtures('site')
 APP_ROOT = pathlib.Path(__file__).resolve().parent.parent / 'app'
 
 
-# --------------------------------------------------------------------------
-# The ratchet
-# --------------------------------------------------------------------------
-
-
 def _permission_strings_in_source():
     """Every literal handed to `permission_required(...)` or `user_access(...)`.
 
-    AST, not a regex over the text: a regex cannot tell a call from the same
-    words in a docstring or a comment, and this file's own prose names most of
-    these strings. Only literal arguments are collected -- a computed one
-    cannot be checked here and would need its own row.
+    An AST walk, because a regex would also match these words in docstrings and comments. Only literal arguments are
+    collected: a computed one cannot be checked here.
     """
     found = {}
     for path in sorted(APP_ROOT.rglob('*.py')):
@@ -77,10 +48,8 @@ def _permission_strings_in_source():
 def test_the_permission_vocabulary_matches_the_codebase():
     """`ROLE_PERMISSIONS` must name every permission the code checks.
 
-    A permission the code tests for but the page cannot offer is unreachable:
-    nobody can ever be granted it, and the check silently always fails. A
-    permission in the constant that nothing checks is dead UI. Both directions
-    are asserted, and the failure names the call sites so the fix is obvious.
+    One the code checks but no role can be given makes that check fail for everyone but admins; one that nothing checks
+    is dead UI.
     """
     in_source = _permission_strings_in_source()
 
@@ -101,20 +70,12 @@ NOT_YET_CHECKED = set()
 
 
 def test_the_vocabulary_has_no_duplicates():
-    """A duplicate would render two checkboxes with the same `name`, and the
-    second would silently win."""
+    """The role form renders one checkbox per name, so a duplicate would appear twice."""
     assert len(ROLE_PERMISSIONS) == len(set(ROLE_PERMISSIONS))
 
 
-# --------------------------------------------------------------------------
-# Fixtures
-# --------------------------------------------------------------------------
-
-
 def _roles():
-    """The roles `flask init-db` seeds (the built-in Admin, and Staff with its
-    permissions) plus a Moderator role, so the page has two roles to edit: it
-    edits every role but the built-in Admin, which holds every permission."""
+    """The roles `flask init-db` seeds (the built-in Admin, and Staff with its permissions) plus an empty Moderator."""
     roles = seed_default_roles()
     roles['Moderator'] = Role(name='Moderator')
     db.session.add(roles['Moderator'])
@@ -135,7 +96,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A form token `client` may post, with its session holding the raw half."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -149,8 +110,7 @@ def csrf(app, client):
 
 @pytest.fixture(autouse=True)
 def no_memoized_answers():
-    """`user_access` is `@cache.memoize(timeout=50)` and this page's whole job
-    is to change what it answers."""
+    """`user_access` is memoized, so one test's answers would reach the next."""
     cache.clear()
     yield
     cache.clear()
@@ -158,8 +118,7 @@ def no_memoized_answers():
 
 @pytest.fixture
 def permissions_admin(app, db_session):
-    """An admin who is NOT user 1 (fact 347) and holds the built-in Admin role,
-    which the page cannot edit: a save never takes away the caller's own access."""
+    """(client, form token, roles, admin): signed in as an admin who is not user 1 and holds the built-in Admin role."""
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
@@ -178,14 +137,8 @@ def permissions_admin(app, db_session):
     return client, csrf(app, client), roles, admin
 
 
-# --------------------------------------------------------------------------
-# Authorization
-# --------------------------------------------------------------------------
-
-
 def test_the_permissions_page_is_refused_to_a_plain_user(app, db_session):
-    """The page that decides what every role may do is Admin's alone (RB5); the
-    permission it used to sit behind, 'change user roles', is gone."""
+    """The page about what every role may do is Admin's alone."""
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'founder', local=True)
     ordinary = make_user(instance, 'ordinary', local=True)
@@ -200,16 +153,9 @@ def test_the_permissions_page_is_refused_to_a_plain_user(app, db_session):
     assert '/permission_denied' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# masquerade
-# --------------------------------------------------------------------------
-
-
 def test_masquerade_needs_the_settings_permission(app, db_session):
-    """`/admin/masquerade/<id>` logs the caller in AS another account. There is
-    no confirmation, no audit record and no way back except logging in again,
-    so the guard is the only thing standing between a staff account and every
-    local account on the instance."""
+    """`/admin/masquerade/<id>` logs the caller in as another account with no confirmation, so the guard is all that
+    stands between a staff account and every local account."""
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'founder', local=True)
     ordinary = make_user(instance, 'ordinary', local=True)
@@ -228,9 +174,7 @@ def test_masquerade_needs_the_settings_permission(app, db_session):
 
 
 def test_masquerade_becomes_the_named_local_user(permissions_admin):
-    """The feature itself. The assertion is on the SESSION, not on the
-    redirect: a route that redirected to '/' without logging anyone in would
-    pass a status-code assertion."""
+    """Asserted on the session: a route that redirected without logging anyone in would pass a status-code check."""
     client, token, roles, admin = permissions_admin
     instance = make_instance('other.example', software='piefed')
     target = make_user(instance, 'target', local=True)
@@ -241,21 +185,13 @@ def test_masquerade_becomes_the_named_local_user(permissions_admin):
     assert response.status_code == 302
     assert response.headers['Location'] == '/'
     with client.session_transaction() as session:
-        # str() on both sides: User.get_id() returns an int, not the string
-        # Flask-Login's own UserMixin would, so the session holds whichever
-        # type last wrote it. load_user() does int(id), so both work.
+        # str() on both sides: the session holds an int or a string, whichever type last wrote it
         assert str(session['_user_id']) == str(target.id)
 
 
 def test_masquerade_does_not_set_a_remember_me_cookie(permissions_admin):
-    """`login_user(user, False)` -- the second argument is `remember`.
-
-    With it True, masquerading would write a `remember_token` cookie and the
-    admin would still be logged in as the target after closing the browser,
-    with nothing on screen to say so. For a debugging feature that has no
-    confirmation and no audit record, "ends with the session" is the only
-    containment there is. The mutation pass found this: the row above asserts
-    who is logged in, which is identical either way.
+    """With a `remember_token` cookie the admin would still be the target after closing the browser, with nothing on
+    screen to say so.
     """
     client, token, roles, admin = permissions_admin
     instance = make_instance('other.example', software='piefed')
@@ -269,10 +205,8 @@ def test_masquerade_does_not_set_a_remember_me_cookie(permissions_admin):
 
 
 def test_masquerade_refuses_a_remote_account(permissions_admin):
-    """`user.is_local()`. A remote account has no password and no session on
-    this instance; logging in as one would produce a local session for an
-    identity this instance does not own, and anything done in it would federate
-    outward under that name."""
+    """A local session for an account this instance does not own would federate whatever is done in it under that
+    account's name."""
     client, token, roles, admin = permissions_admin
     remote_instance = make_instance('remote.example', software='mastodon')
     remote = make_user(remote_instance, 'remoteuser', local=False)
@@ -287,8 +221,7 @@ def test_masquerade_refuses_a_remote_account(permissions_admin):
 
 
 def test_masquerade_refuses_an_id_that_does_not_exist(permissions_admin):
-    """`user is not None`. The id comes straight out of the URL, so a stale
-    link or a typo must not reach `login_user(None, ...)`."""
+    """A stale link or a typo must not reach `login_user(None, ...)`."""
     client, token, roles, admin = permissions_admin
 
     response = client.get('/admin/masquerade/999999')

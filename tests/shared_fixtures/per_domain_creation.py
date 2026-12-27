@@ -10,6 +10,7 @@ from tests.test_community_lifecycle import able_to_create
 
 @pytest.fixture
 def creators(app, db_session, per_domain_creation_domains):
+    """An account on each domain, both allowed to create communities, and creation open to members."""
     default, onion = per_domain_creation_domains
     instance = db.session.get(Instance, 1)
     founder = make_user(instance, 'founder', local=True)

@@ -1,3 +1,6 @@
+"""`is_fedi_handle` and `bulk_follow`, which follows a list of remote accounts. `federation_peer` stands in for the
+server that has them.
+"""
 import pytest
 
 from app.instance.util import bulk_follow, is_fedi_handle
@@ -18,7 +21,6 @@ class TestIsFediHandle:
 
 
 def test_bulk_follow_follows_a_resolved_remote_account(app, db_session, federation_peer):
-    """The end-to-end path this fixture exists to enable: a handle becomes a follow."""
     make_instance('test.piefed.local', software='piefed')
     make_site()
     local = make_user(None, 'localuser', local=True)
@@ -31,7 +33,6 @@ def test_bulk_follow_follows_a_resolved_remote_account(app, db_session, federati
 
 
 def test_bulk_follow_skips_an_account_already_followed(app, db_session, federation_peer):
-    """Re-running an import must not create a second follow."""
     make_instance('test.piefed.local', software='piefed')
     make_site()
     local = make_user(None, 'localuser', local=True)
@@ -45,7 +46,7 @@ def test_bulk_follow_skips_an_account_already_followed(app, db_session, federati
 
 
 def test_bulk_follow_rolls_back_and_reraises_on_failure(app, db_session, federation_peer):
-    """The except arm: a failure must roll back rather than leave a partial import."""
+    """The user id does not exist."""
     make_instance('test.piefed.local', software='piefed')
     make_site()
 

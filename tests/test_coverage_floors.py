@@ -1,3 +1,5 @@
+"""tests/check_coverage_floors.py: each module's coverage must stay at or above its floor in coverage_floors.ini, and a
+floors file or report that cannot be read is an error, never a pass."""
 import contextlib
 import io
 import json
@@ -30,11 +32,7 @@ class TestViolations(unittest.TestCase):
         self.assertEqual(violations(data, {'app/x.py': 90.0}), [])
 
     def test_floored_module_absent_from_the_report_is_a_violation(self):
-        """A module that vanishes from coverage output is a regression, not a pass.
-
-        Renaming or failing to import a floored module would otherwise silently
-        satisfy the ratchet.
-        """
+        """Otherwise renaming a module, or breaking its import, would satisfy its floor."""
         self.assertEqual(violations({'files': {}}, {'app/x.py': 90.0}),
                          [('app/x.py', 0.0, 90.0)])
 
@@ -59,11 +57,8 @@ class TestReadFloors(unittest.TestCase):
 
 
 class TestReadFloorsFailsClosed(unittest.TestCase):
-    """A floors file that yields no floors must be an error, never {}.
-
-    An empty mapping means "every floor passes", so `rm coverage_floors.ini`, a
-    merge that drops the [floors] section or a typo in a CI path would produce a
-    green ratchet -- the exact failure this script exists to prevent.
+    """A floors file that yields no floors must be an error, never {}. An empty mapping means "every floor passes", so
+    a deleted file, a merge that drops the [floors] section or a mistyped path would make the check pass.
     """
 
     def setUp(self):
@@ -83,7 +78,7 @@ class TestReadFloorsFailsClosed(unittest.TestCase):
         return path
 
     def test_a_missing_file_is_an_error(self):
-        """configparser.read() ignores a nonexistent path; this must not."""
+        """configparser.read() ignores a path that does not exist."""
         with self.assertRaises(FloorsFileError):
             read_floors(os.path.join(self.directory, 'does_not_exist.ini'))
 
@@ -116,7 +111,7 @@ class TestReadFloorsFailsClosed(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
-    """main()'s exit codes, which are what CI and a human actually read."""
+    """main()'s exit codes: 0 when every floor is met, 1 when one is violated, 2 when the check could not be made."""
 
     def setUp(self):
         self.directory = tempfile.mkdtemp()
@@ -163,7 +158,7 @@ class TestMain(unittest.TestCase):
         self.assertNotIn('floors met', self.stdout.getvalue())
 
     def test_a_missing_floors_file_exits_two_and_does_not_claim_success(self):
-        """The regression this guards: it used to print "All 0 module floors met.\""""
+        """With no floors read, every floor would look met."""
         code = self.run_main([self.write_report(100.0),
                               os.path.join(self.directory, 'gone.ini')])
 

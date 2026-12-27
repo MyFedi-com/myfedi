@@ -1,5 +1,4 @@
-"""OAuth 2 apps, codes and tokens: stored hashed, found by their raw value, revocable (plan W0.2; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1, §5)."""
+"""OAuth 2 apps, codes and tokens: stored hashed, found only by their raw value, and revocable."""
 from datetime import timedelta
 from hashlib import sha256
 

@@ -1,11 +1,10 @@
-"""The registration check an admin picks: the image captcha or the proof-of-work (usability A11, WCAG 3.3.8).
+"""The registration check an admin picks: the image captcha (the default) or a proof-of-work, for people who can neither
+read nor hear a captcha.
 
-The captcha asks people to read distorted characters or listen to them read out, which some people can do neither of.
-Misc now has "Registration check" under "Require CAPTCHA": the image, as before and the default, or the proof-of-work
-the onion forms already ask for (app/onion_guard.py): the browser solves a puzzle in the background
-(app/static/js/onion_pow.js), or, without JavaScript, waits 15 seconds on the wait step. On clearnet the proof is bound
-to a `proof_sid` the registration page mints in the session, and spent in the main Redis. Login on clearnet is never
-asked, and the app API is always given the image: an app cannot solve a form's puzzle.
+The proof is the onion forms' (app/onion_guard.py): the browser solves a puzzle in the background
+(app/static/js/onion_pow.js), or, without JavaScript, waits 15 seconds on the wait step. On clearnet it is bound to a
+`proof_sid` the registration page mints in the session, and spent in the main Redis. Clearnet login never asks for it,
+and the app API always gives the image: an app cannot solve a form's puzzle.
 """
 import importlib.util
 from pathlib import Path
@@ -27,8 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def web(app, site, monkeypatch, redis_double, onion_redis):
-    """Open clearnet registration with the proof picked, at difficulty 8, and the registration itself stubbed: the
-    check is what is under test. The founder exists, so the abandoned-instance safety has someone to keep it open."""
+    """Open clearnet registration with the proof picked at difficulty 8, and the registration itself stubbed. Gives the
+    client, the forms registered, the main Redis and the onion store. The check for an abandoned open instance is
+    stubbed too: it is not under test.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     monkeypatch.setattr('app.auth.routes.handle_abandoned_open_instance', lambda: None)
     site.registration_mode = 'Open'
@@ -55,8 +56,6 @@ def post(client, **data):
     return client.post('/auth/register', data=data)
 
 
-# --- which check ---
-
 @pytest.mark.parametrize('enabled, kind, check', [
     (True, None, 'image'), (True, 'image', 'image'), (True, 'proof', 'proof'), (True, 'riddle', 'image'),
     (False, 'proof', None), (False, 'image', None)])
@@ -66,8 +65,6 @@ def test_the_check_registration_asks_for(app, site, enabled, kind, check):
     assert registration_check() == check
     assert captcha_kind() == (kind if kind in ('image', 'proof') else 'image')
 
-
-# --- the proof on clearnet ---
 
 def test_the_page_asks_for_the_proof_not_the_image(web):
     client, *_ = web
@@ -123,12 +120,10 @@ def test_a_proof_from_another_browser_is_refused(web, app):
 
 
 def test_a_proof_without_the_session_that_asked_for_it_is_refused(web, app):
-    """A bot that keeps no cookie: the page minted a proof sid, but none comes back with the form."""
     client, registered, *_ = web
     proof = challenge(page(client))
     client.delete_cookie(app.config['SESSION_COOKIE_NAME'], domain=app.config['SERVER_NAME'])
     assert client.get_cookie(app.config['SESSION_COOKIE_NAME'], domain=app.config['SERVER_NAME']) is None
-    # the proof is checked first, so it, not the CSRF token that went with the session, is what refuses this
     response = post(client, **register_data(proof.csrf, pow_token=proof.token, pow_nonce=solve(proof.salt, 8)))
     assert refused(response) and registered == []
 
@@ -197,8 +192,6 @@ def test_the_app_api_is_given_the_image_either_way(web, app, monkeypatch):
     assert set(body) == {'png', 'wav', 'uuid'}
 
 
-# --- the admin setting ---
-
 def test_misc_offers_the_choice_under_the_captcha_switch(app):
     from app.admin.forms import SiteMiscForm
     with app.test_request_context():
@@ -240,8 +233,7 @@ def test_a_sister_domain_inherits_the_choice(app, site):
 
 
 def test_the_migration_gives_the_default_domain_the_image(app, db_session, monkeypatch):
-    """The column's DDL is recorded, not run: the test database is shared by the suite's workers, and a column
-    dropped here, even inside a transaction, is one every other worker's queries name. Its UPDATE runs for real."""
+    """The column's DDL is recorded, not run: the test database already has the column. The UPDATE runs for real."""
     path = ROOT / 'migrations' / 'versions' / 'd5e8b3f1a7c4_domain_config_captcha_kind.py'
     spec = importlib.util.spec_from_file_location(path.stem, path)
     migration = importlib.util.module_from_spec(spec)
@@ -271,8 +263,9 @@ def test_the_migration_gives_the_default_domain_the_image(app, db_session, monke
 
 
 def test_every_domain_config_column_migration_is_undone_and_redone_by_the_schema_history_step():
-    """Older migrations' tests undo and redo domain_config through tests/schema_history.py: a column migration it
-    leaves out is missing for every test after them."""
+    """Older migrations' tests undo and redo domain_config through tests/schema_history.py; a column migration it leaves
+    out is missing for every test after them.
+    """
     from tests.schema_history import DomainConfigMigrations
     step = DomainConfigMigrations()
     covered = {Path(migration.__file__).name for migration in
@@ -281,8 +274,6 @@ def test_every_domain_config_column_migration_is_undone_and_redone_by_the_schema
               if "add_column('domain_config'" in path.read_text() or "create_table('domain_config'" in path.read_text()}
     assert adding <= covered, adding - covered
 
-
-# --- the image's "New code" button (A11) ---
 
 def test_the_image_comes_with_a_new_code_button_the_script_shows(web):
     client, *_ = web

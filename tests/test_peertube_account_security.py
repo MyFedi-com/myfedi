@@ -1,10 +1,7 @@
-"""The person's own password and two-factor login from PeerTube's app (O5, spec 2026-11-30-peertube-pixelfed-completion
-§11.5), through app.shared.account as Lemmy's do: the current password first, a code from the new secret to turn
-two-factor on, nobody's account but one's own. Since ruling R1 any app may ask, by a request that re-authenticates;
-one that does not is forbidden (403), a new password too short is a bad request (400).
-
-PUT /users/me answered 204 to PeerTube's change-password form (currentPassword, password) and changed nothing: a
-success that did not happen. It changes the password now, or refuses."""
+"""The person's own password and two-factor login from PeerTube's app, through app.shared.account. Any app may ask, but
+only for the token's own account and with the current password in the request (403 without it). Turning two-factor on
+also needs a code from the new secret, and turning it off one from the current secret.
+"""
 import pyotp
 import pytest
 
@@ -90,8 +87,7 @@ def _on(world):
 
 
 def test_two_factor_is_turned_off_with_the_password_and_a_code(world):
-    """A stolen password alone does not take the second factor away (security review 2026-11-30): a code from the
-    person's own secret too, counted in the shared bucket of codes."""
+    """A stolen password alone must not take the second factor away."""
     totp = _on(world)
     path = f"/api/v1/users/{world['person'].id}/two-factor/disable"
     wrong_code = '000000' if totp.now() != '000000' else '111111'
@@ -110,8 +106,7 @@ def _third_party(world):
 
 
 def test_another_apps_token_changes_the_password_when_the_request_reauthenticates(world):
-    """O13's local-client-only rule is replaced by R1: another app's token changes the password too, given the
-    current one (tests/test_account_reauthentication.py has the rest)."""
+    """Given the current password, any app may. test_account_reauthentication.py has the rest."""
     response = call(world, 'put', '/api/v1/users/me', headers=_third_party(world),
                     json={'currentPassword': PASSWORD, 'password': 'a-new-password'})
     assert response.status_code == 204
@@ -132,8 +127,7 @@ def test_nobody_sets_up_anothers_two_factor(world, kind):
 
 
 def test_the_account_is_not_deleted_by_a_token_alone(world):
-    """PeerTube's DELETE /users/me deletes the account only with the current password (R1), which PeerTube's own form
-    does not send: a token alone is forbidden, and the account stays."""
+    """PeerTube's own form does not send the current password, so its delete is refused."""
     response = call(world, 'delete', '/api/v1/users/me')
     assert response.status_code == 403 and response.mimetype == 'application/problem+json'
     assert _me(world).banned is False

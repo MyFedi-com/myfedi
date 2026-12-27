@@ -1,8 +1,8 @@
-"""Nothing by, for or about local-only content leaves the server (plan B task 7).
+"""Nothing by, for or about local-only content leaves the server. Local-only is an account or community of a hosted
+domain whose `federates` is off (here `abc.onion`), and any post or comment stamped `local_only`.
 
-Local-only is an account or community of a hosted domain whose `federates` is off (here `abc.onion`), and any post or
-comment stamped `local_only`. Every test watches the HTTP layer itself: a respx route that answers every outbound
-request, so "nothing was sent" means no request reached httpx, not that a function returned early.
+The tests of sending watch HTTP itself, through a respx route that answers every outbound request. So "nothing was
+sent" means that no request reached httpx, not that a function returned early.
 """
 import json
 import socket
@@ -39,7 +39,7 @@ _REAL_GETADDRINFO = socket.getaddrinfo
 
 
 def _getaddrinfo_without_the_network(host, *args, **kwargs):
-    """`.example` hosts resolve to a public address without a resolver, as in test_shared_tasks_send_post.py."""
+    """`.example` hosts resolve to a public address without using the network."""
     if isinstance(host, str) and host.endswith('.example'):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 0))]
     return _REAL_GETADDRINFO(host, *args, **kwargs)
@@ -108,8 +108,6 @@ def _sent(wire):
     return [(str(call.request.url), call.request.content) for call in wire.calls]
 
 
-# -- Review Focus 5 ---------------------------------------------------------------------------------------------------
-
 def test_an_onion_users_post_vote_follow_and_delete_send_nothing(env, local_only_outbound_wire):
     post = _post(env.away, env.ozzy, local_only=True)
     send_post(post.id, session=db.session)
@@ -120,12 +118,8 @@ def test_an_onion_users_post_vote_follow_and_delete_send_nothing(env, local_only
     assert _sent(local_only_outbound_wire) == []
 
 
-# -- Review Focus 4 ---------------------------------------------------------------------------------------------------
-
 def test_a_reply_vote_and_boost_on_local_only_content_send_nothing(env, local_only_outbound_wire):
-    """A federating user's reply to an onion post in a federating community is stamped local-only and goes nowhere,
-    nor does a vote on it, nor a boost (an Announce naming it; piefed has no user boost sender, so it is sent as
-    any activity would be)."""
+    """The Announce is built here, because no function sends a boost of a local-only post."""
     post = _post(env.first, env.ozzy, local_only=True)
     reply = _reply(post, env.hal, local_only=True)
     send_reply(reply.id, None, session=db.session)
@@ -144,21 +138,19 @@ def test_a_federating_communitys_announce_of_a_local_only_reply_is_not_sent(env,
             'inReplyTo': post.ap_id, 'content': 'hi'}
     create = {'id': 'https://peer.example/activities/create/1', 'type': 'Create',
               'actor': env.remote.public_url(), 'object': note}
-    announce_activity_to_followers(env.first, env.remote, create)            # the fast path
+    announce_activity_to_followers(env.first, env.remote, create)  # sent at once
     other = make_instance('other.example', software='piefed')
     other.inbox = 'https://other.example/inbox'
     make_community_member(make_user(other, 'pf'), env.first)
-    announce_activity_to_followers(env.first, env.remote, create, can_batch=True)   # the batch
+    announce_activity_to_followers(env.first, env.remote, create, can_batch=True)  # sent in a batch
     published = []
     monkeypatch.setitem(app.config, 'NOTIF_SERVER', 'x')
     monkeypatch.setattr('app.redis_client', SimpleNamespace(publish=lambda *a: published.append(a)))
     like = {'id': 'https://peer.example/activities/like/1', 'type': 'Like', 'actor': env.remote.public_url(),
             'object': post.ap_id}
-    announce_activity_to_followers(env.first, env.remote, like)                # the notification server
+    announce_activity_to_followers(env.first, env.remote, like)  # through the notification server
     assert _sent(local_only_outbound_wire) == [] and published == [] and db.session.query(ActivityBatch).count() == 0
 
-
-# -- Review Focus 2 ---------------------------------------------------------------------------------------------------
 
 def test_a_mention_of_an_onion_user_goes_out_as_plain_text(env, local_only_outbound_wire):
     post = _post(env.first, env.hal, body='hello @ozzy@abc.onion')
@@ -176,8 +168,6 @@ def test_federated_mentions_drops_local_only_users(env):
     assert federated_mentions([env.hal, env.ozzy, env.remote]) == [env.hal, env.remote]
 
 
-# -- retries ----------------------------------------------------------------------------------------------------------
-
 def test_a_queued_retry_of_a_local_only_activity_is_dropped(env, local_only_outbound_wire, app, monkeypatch):
     post = _post(env.first, env.ozzy, local_only=True)
     like = {'id': f'{SERVER}/activities/like/1', 'type': 'Like', 'actor': env.hal.public_url(), 'object': post.ap_id}
@@ -193,15 +183,13 @@ def test_a_queued_retry_of_a_local_only_activity_is_dropped(env, local_only_outb
     cli.register(app)
     result = app.test_cli_runner().invoke(args=['send-queue'])
     assert result.exception is None, result.exception
-    post_request(PEER_INBOX, like, env.hal.private_key, 'k')     # a task queued before this guard existed
+    post_request(PEER_INBOX, like, env.hal.private_key, 'k')  # as from a task that was queued unchecked
     assert _sent(local_only_outbound_wire) == []
     assert db.session.query(SendQueue).count() == 0
 
 
-# -- what is not local-only is untouched ------------------------------------------------------------------------------
-
 def test_a_default_domain_post_in_a_default_domain_community_is_sent_unchanged(env, local_only_outbound_wire, monkeypatch):
-    """The body that leaves is byte-for-byte the one sent with the guard and the mention filter switched off."""
+    """Compares the body with the one sent while the guard and the mention filter are switched off."""
     monkeypatch.setattr('app.utils.gibberish', lambda *a: 'fixed')   # where activity_id reads it
     post = _post(env.first, env.hal, body='plain words')
     send_post(post.id, session=db.session)
@@ -212,11 +200,10 @@ def test_a_default_domain_post_in_a_default_domain_community_is_sent_unchanged(e
     assert _sent(local_only_outbound_wire)[len(guarded):] == guarded and [url for url, _ in guarded] == [PEER_INBOX]
 
 
-# -- outbound_refusal itself ------------------------------------------------------------------------------------------
-
 def _queries(monkeypatch, fn):
-    """`fn()` and the SQL it ran, with domain_rows() answered from memory as its cache answers it in production
-    (the suite runs a NullCache)."""
+    """`fn()` and the SQL it ran. domain_rows() is answered from memory, as its cache does in production; the tests
+    have no cache.
+    """
     rows = domain_rows()
     monkeypatch.setattr('app.storefront.domain_rows', lambda: rows)
     seen = []
@@ -275,7 +262,7 @@ def test_a_refusal_is_logged_at_debug_without_a_user_name(env, local_only_outbou
 
 
 def test_a_url_that_cannot_be_parsed_is_refused(env):
-    """Fail closed: a guarded URL urlsplit rejects names a host nobody can check."""
+    """urlsplit rejects it, so its host cannot be checked."""
     body = {'id': f'{SERVER}/activities/x', 'actor': env.hal.public_url(), 'object': 'http://[abc.onion]/u/x'}
     assert outbound_refusal(body)
 
@@ -296,7 +283,7 @@ def test_a_post_quoting_a_local_only_post_is_refused(env):
 
 
 def test_each_delivery_is_checked_once(env, local_only_outbound_wire, monkeypatch):
-    """The send queue path (.delay) walks the body in post_request only, not again when it is queued."""
+    """A queued delivery is checked when it is sent, and not also when it is queued."""
     real, calls = local_only.outbound_refusal, []
     monkeypatch.setattr('app.local_only.outbound_refusal', lambda body, session=None: calls.append(1) or
                         real(body, session))

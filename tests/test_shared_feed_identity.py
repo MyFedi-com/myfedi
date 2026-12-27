@@ -1,53 +1,8 @@
-"""A local feed's name and its ActivityPub identity: `make_feed` and `edit_feed`
-in `app/shared/feed.py`.
+"""A local feed's name and its ActivityPub identity: `make_feed` and `edit_feed` in app/shared/feed.py.
 
-A local Feed row carries six fields that all encode the same thing -- the feed's
-actor name:
-
-    name, machine_name
-    ap_profile_id, ap_public_url, ap_followers_url, ap_following_url, ap_outbox_url
-
-`make_feed` builds the five URLs from the submitted `url`, and `app/feed/routes.py`
-serves the feed at `/f/<name>`, so `name` is not a label: it is the path the URLs
-have to resolve to. Nothing kept the six in step.
-
-D1371, measured with a probe that created a feed as "MyFeed" and renamed it to
-"RenamedFeed":
-
-    after creation        name = MyFeed
-                          ap_profile_id  = https://test.piefed.local/f/myfeed
-                          ap_public_url  = https://test.piefed.local/f/MyFeed
-
-    after edit_feed       name = renamedfeed
-                          ap_profile_id  = https://test.piefed.local/f/myfeed
-                          ap_public_url  = https://test.piefed.local/f/MyFeed
-
-Two separate faults:
-
-* creation lowercased `ap_profile_id` alone and left the other four at the raw
-  submitted spelling, so one actor had two ids from birth. An `id` and a `url`
-  that differ in case are different URLs to every remote server that dereferences
-  them, and `find_actor_or_create` matches on `ap_profile_id.lower()`, so the
-  spelling a peer received from `ap_public_url` did not match the actor it could
-  look up;
-* `edit_feed` slugified and lowercased the name and wrote `name` and
-  `machine_name`, and touched none of the five URLs -- so after ANY edit that
-  passes a url, a local feed's name and its whole identity were unrelated. The
-  feed answered at `/f/renamedfeed` while telling every peer it was
-  `/f/myfeed`, a path the rename had made 404.
-
-This is D1370's shape (renaming a community in the admin form left its
-ActivityPub identity behind) one level out, and reachable by a wider caller: a
-community rename is admin-only, and any feed owner may rename their own feed
-through `PUT /api/alpha/feed`.
-
-WHY THE TWO CONDITIONS. The rewrite is restricted to a feed that is local AND
-public. A remote feed's URLs are the publishing server's to mint, and `is_local()`
-is read BEFORE the URLs are rewritten, so it answers "was this ours" rather than
-being decided by the write it is guarding. A private feed is not federated and
-`edit_feed` gives it a name of `<url>/<owner>`, which cannot appear in a
-single-segment `/f/<actor>` path -- minting `/f/a/b` would be inventing an actor
-URL that nothing serves.
+The feed is served at `/f/<name>`, so `name`, `machine_name` and the five `ap_*_url` / `ap_profile_id` columns must
+all say the same thing, after creation and after a rename. If they drift, peers are sent to a URL that answers 404.
+Remote feeds and private feeds keep their URLs when they are renamed.
 """
 import pytest
 from flask import current_app, g
@@ -64,8 +19,9 @@ def token(user):
 
 
 def payload(url, title='A feed', public=True, **overrides):
-    """Every key `make_feed`/`edit_feed` read off an API request. They index the
-    dict directly, so a missing key is a KeyError rather than a default."""
+    """Every key `make_feed` and `edit_feed` read off an API request. They index the dict directly, so a missing key is
+    a KeyError.
+    """
     body = {'url': url, 'title': title, 'public': public, 'description': '',
             'icon_url': None, 'banner_url': None, 'nsfw': False, 'nsfl': False,
             'communities': '', 'is_instance_feed': False,
@@ -76,6 +32,7 @@ def payload(url, title='A feed', public=True, **overrides):
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The API baseline's second user, with the site's NSFW and NSFL switches on."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     g.site.enable_nsfw = True
@@ -85,6 +42,7 @@ def env(app, api_baseline):
 
 
 def urls(feed):
+    """The feed's five ActivityPub URL columns, by column name."""
     return {'ap_profile_id': feed.ap_profile_id,
             'ap_public_url': feed.ap_public_url,
             'ap_followers_url': feed.ap_followers_url,
@@ -93,6 +51,7 @@ def urls(feed):
 
 
 def expected_urls(name):
+    """What those five columns must hold for a local feed called `name`."""
     base = f"https://{current_app.config['SERVER_NAME']}/f/{name}"
     return {'ap_profile_id': base, 'ap_public_url': base,
             'ap_followers_url': f'{base}/followers',
@@ -101,47 +60,37 @@ def expected_urls(name):
 
 
 def created(env, url, **overrides):
+    """Create a feed through `make_feed`'s API branch and return its row."""
     make_feed(payload(url, **overrides), SRC_API, auth=token(env))
     return Feed.query.order_by(Feed.id.desc()).first()
 
 
-# --------------------------------------------------------------------------
-# The invariant, stated once
-# --------------------------------------------------------------------------
-
 
 def assert_identity_is_consistent(feed):
-    """What every test below is really asserting: for a local public feed, the
-    name and all five URLs say the same thing.
-
-    Written as one function so a sixth URL column added to Feed has one place to
-    be added, and so each test names the state it puts the feed in rather than
-    repeating five comparisons.
+    """For a local public feed, the name and all five URLs agree. A new URL column on Feed is added to `urls` and
+    `expected_urls`.
     """
     assert feed.machine_name == feed.name, 'machine_name drifted from name'
     assert urls(feed) == expected_urls(feed.name)
     assert feed.ap_domain == current_app.config['SERVER_NAME']
-    # is_local() is computed FROM ap_profile_id (app/models.py), so a rewrite
-    # that put a foreign host in it would quietly turn a local feed remote --
-    # and remote feeds are excluded from the rewrite, so the damage would stick.
+    # is_local() is computed from ap_profile_id, so a foreign host written there would turn the feed remote for
+    # good.
     assert feed.is_local()
 
 
-# --------------------------------------------------------------------------
-# Creation
-# --------------------------------------------------------------------------
-
 
 class TestCreation:
+    """`make_feed` normalises the submitted name once and builds every URL from it."""
+
     @pytest.mark.parametrize('url', [
-        'myfeed',           # already normalised: the case that always worked
-        'MyFeed',           # D1371: ap_profile_id lowercased, four URLs were not
-        'My Feed',          # slugify turns the space into the separator
-        'my-feed',          # and the dash likewise
+        'myfeed',
+        'MyFeed',
+        'My Feed',
+        'my-feed',
         'Mixed_Case_2',
-        '  spaced  ',       # .strip()
-        'a/b',              # .split('/')[0] -- only the first segment is a name
-        'ÜberFeed',         # slugify transliterates
+        '  spaced  ',
+        'a/b',
+        'ÜberFeed',
     ])
     def test_the_name_and_every_url_agree(self, env, url):
         feed = created(env, url)
@@ -149,8 +98,7 @@ class TestCreation:
         assert_identity_is_consistent(feed)
 
     def test_the_two_spellings_D1371_produced(self, env):
-        """The measured defect, asserted as itself rather than through the
-        invariant: `id` and `url` were two different URLs for one actor."""
+        """A peer treats an `id` and a `url` that differ only in case as two different actors."""
         feed = created(env, 'MyFeed')
 
         assert feed.ap_profile_id == feed.ap_public_url
@@ -159,37 +107,30 @@ class TestCreation:
     @pytest.mark.parametrize('url, name', [
         ('MyFeed', 'myfeed'),
         ('My Feed', 'my_feed'),
-        ('a/b', 'a'),        # only the first segment is a name
+        ('a/b', 'a'),
         ('a/b/c', 'a'),
         ('  spaced  ', 'spaced'),
     ])
     def test_the_name_the_slug_rule_produces(self, env, url, name):
-        """The invariant above says the six fields agree; this says WHAT they
-        agree on. Without it, a rule that slugified `a/b` to `a_b` would satisfy
-        the invariant perfectly while minting a two-segment actor."""
+        """The test above says the columns agree; this says on what. Turning `a/b` into `a_b` would satisfy that one
+        too.
+        """
         assert created(env, url).name == name
 
     def test_the_name_is_the_path_the_urls_point_at(self, env):
-        """`name` is what `/f/<name>` routes on, so the URLs resolving to some
-        other spelling is the whole fault, not a cosmetic one."""
         feed = created(env, 'MyFeed')
 
         assert feed.ap_public_url.endswith(f'/f/{feed.name}')
         assert feed.name == 'myfeed'
 
     def test_a_private_feed_is_named_after_its_owner(self, env):
-        """The owner suffix is part of the rule `make_feed` now owns, so a feed
-        created private gets it whichever caller asked. `post_feed` used to
-        append it before calling and `make_feed` applied none of the rule, so
-        the name depended on the entry point."""
+        """`make_feed` adds the owner suffix itself, so the name does not depend on which caller asked."""
         feed = created(env, 'SecretFeed', public=False)
 
         assert feed.name == f'secretfeed/{env.user_name.lower()}'
 
     def test_a_private_feeds_name_still_reaches_post_feed_unchanged(self, env):
-        """`post_feed` looked the new row up by re-deriving the name it had just
-        computed. It takes `make_feed`'s return value now; this is the end-to-end
-        proof that dropping its copy of the rule left the API answer intact."""
+        """`post_feed` answers from `make_feed`'s return value rather than deriving the name again."""
         from app.api.alpha.utils.feed import post_feed
 
         answer = post_feed(token(env), {'name': 'SecretFeed', 'title': 'Secret',
@@ -198,12 +139,10 @@ class TestCreation:
         assert answer['name'] == f'secretfeed/{env.user_name.lower()}'
 
 
-# --------------------------------------------------------------------------
-# Renaming
-# --------------------------------------------------------------------------
-
 
 class TestRenamingALocalPublicFeed:
+    """A rename through `edit_feed` rewrites the name and all five URLs together."""
+
     def test_every_url_follows_the_new_name(self, env):
         feed = created(env, 'MyFeed')
 
@@ -213,8 +152,7 @@ class TestRenamingALocalPublicFeed:
         assert_identity_is_consistent(feed)
 
     def test_nothing_of_the_old_name_survives(self, env):
-        """D1371 left `/f/myfeed` in five columns. A rewrite that missed one
-        would still pass a check of the new name alone."""
+        """Checks every column for the old name, so one that was missed cannot hide behind the new one."""
         feed = created(env, 'MyFeed')
 
         edit_feed(payload('RenamedFeed'), feed, SRC_API, auth=token(env))
@@ -225,8 +163,7 @@ class TestRenamingALocalPublicFeed:
 
     @pytest.mark.parametrize('new_url', ['second', 'Third Name', 'fourth/ignored'])
     def test_it_holds_after_a_further_rename(self, env, new_url):
-        """Renaming twice: the second rename reads URLs the first one wrote, so
-        a rewrite that only worked from the creation spelling fails here."""
+        """The second rename starts from URLs the first one wrote, not from the spelling used at creation."""
         feed = created(env, 'MyFeed')
         edit_feed(payload('Interim'), feed, SRC_API, auth=token(env))
 
@@ -235,12 +172,9 @@ class TestRenamingALocalPublicFeed:
         assert_identity_is_consistent(feed)
 
     def test_a_stale_ap_domain_is_repaired(self, env):
-        """`ap_domain` is written with the five URLs. For a feed whose domain is
-        already this server the write is invisible, so it is asserted against the
-        one state where it shows: a local row carrying some other domain, which
-        is what a restored backup or a changed SERVER_NAME leaves behind.
-        `ap_domain` is what `feed_view` reports and what the actor lookups
-        filter on, so a local feed claiming a foreign domain is not cosmetic."""
+        """A restored backup or a changed SERVER_NAME can leave a local row with another domain. Actor lookups filter
+        on `ap_domain`, so the rename must put it right.
+        """
         feed = created(env, 'MyFeed')
         feed.ap_domain = 'previous.piefed.local'
         db.session.commit()
@@ -250,8 +184,6 @@ class TestRenamingALocalPublicFeed:
         assert feed.ap_domain == current_app.config['SERVER_NAME']
 
     def test_renaming_to_the_same_name_changes_nothing(self, env):
-        """The no-op path. `feed.name != url` guards the rewrite; without a row
-        here, a rewrite that ran unconditionally would look identical."""
         feed = created(env, 'MyFeed')
         before = urls(feed)
 
@@ -260,7 +192,6 @@ class TestRenamingALocalPublicFeed:
         assert urls(feed) == before
 
     def test_an_edit_that_passes_no_url_leaves_the_name_alone(self, env):
-        """`if url:` -- an edit of the title only must not touch identity."""
         feed = created(env, 'MyFeed')
         before = urls(feed)
 
@@ -273,10 +204,12 @@ class TestRenamingALocalPublicFeed:
 
 
 class TestWhatIsDeliberatelyNotRewritten:
+    """The renames that must leave the ActivityPub URLs as they are."""
+
     def test_a_remote_feeds_urls_are_left_alone(self, env):
-        """A remote feed's URLs belong to the server that publishes it. This
-        path is reachable: `edit_feed`'s only gate is ownership, and an admin
-        passes it for any feed row, including a remote one."""
+        """A remote feed's URLs belong to the server that publishes it. An admin may edit a public remote feed, so this
+        path is reachable.
+        """
         instance = make_instance('remote.piefed.local')
         owner = make_user(instance, 'remoteowner')
         feed = Feed(user_id=owner.id, title='Remote', name='remotefeed',
@@ -293,7 +226,7 @@ class TestWhatIsDeliberatelyNotRewritten:
         before = urls(feed)
         assert not feed.is_local()
 
-        admin = db.session.get(User, 1)  # User.is_admin() is true for id 1
+        admin = db.session.get(User, 1)
         assert admin.is_admin()
 
         edit_feed(payload('RenamedFeed'), feed, SRC_API, auth=token(admin))
@@ -302,9 +235,9 @@ class TestWhatIsDeliberatelyNotRewritten:
         assert feed.ap_domain == 'remote.piefed.local'
 
     def test_a_private_feed_keeps_its_urls(self, env):
-        """A private feed's name gains a `/<owner>` suffix, which no `/f/<actor>`
-        path can serve, and it is not federated. Rewriting would mint
-        `/f/secretfeed/<owner>` -- a URL for an actor that does not exist."""
+        """A private feed's name ends in `/<owner>`, which no `/f/<actor>` path can serve, and a private feed is not
+        federated.
+        """
         feed = created(env, 'MyFeed')
         before = urls(feed)
 
@@ -316,9 +249,7 @@ class TestWhatIsDeliberatelyNotRewritten:
         assert '/f/secretfeed/' not in ' '.join(urls(feed).values())
 
     def test_a_private_feed_made_public_again_is_rewritten(self, env):
-        """The other side of that condition: once the feed is public its name is
-        a bare slug again, so identity must catch up. Without this row, a guard
-        of `public` that never let anything through would still pass."""
+        """Once the feed is public its name is a bare slug again, so its URLs must catch up."""
         feed = created(env, 'MyFeed')
         edit_feed(payload('SecretFeed', public=False), feed, SRC_API,
                   auth=token(env))
@@ -331,9 +262,8 @@ class TestWhatIsDeliberatelyNotRewritten:
 
 
 class TestAgainstAFeedMadeTheOtherWay:
-    """`make_local_feed` (tests/factories.py) is what the rest of the suite
-    builds local feeds with. If its rows do not satisfy the invariant, every
-    other feed test is asserting against a state the product cannot produce.
+    """The suite builds its local feeds with `make_local_feed` from tests/factories.py, so those rows must be in a
+    state the product can produce.
     """
 
     def test_the_factorys_local_feed_is_consistent(self, app, api_baseline):
@@ -344,11 +274,8 @@ class TestAgainstAFeedMadeTheOtherWay:
 
 
 class TestTheWidthOfTheName:
-    """`Feed.machine_name` is String(50) and `Feed.name` is String(256), and
-    `make_feed` writes both from one value. The web form caps its own field at 50
-    (app/feed/forms.py:68) and nothing capped the API arm, so a longer name
-    reached the commit and raised DataError -- D1372's measurement on the remote
-    side of the same two columns.
+    """`Feed.machine_name` is a narrower column than `Feed.name` and both get one value, so a long name is cut to fit
+    the narrower one instead of failing at commit. The web form has its own limit; the API branch has not.
     """
 
     def test_a_long_name_is_cut_to_the_narrower_column(self, env):
@@ -366,9 +293,7 @@ class TestTheWidthOfTheName:
         assert_identity_is_consistent(feed)
 
     def test_a_private_feeds_owner_suffix_counts_towards_the_width(self, env):
-        """The suffix is appended before the cut, so `name` and `machine_name`
-        still agree -- which is the invariant that matters, since one of them is
-        what the feed is served at."""
+        """The suffix is added before the cut, so `name` and `machine_name` still agree."""
         feed = created(env, 'n' * 60, public=False)
 
         assert feed.name == feed.machine_name

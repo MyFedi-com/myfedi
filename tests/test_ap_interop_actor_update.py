@@ -1,13 +1,10 @@
-"""Interop C1 item 2 (docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md): inbound actor Update.
+"""An incoming Update of an actor refreshes the stored one from the pushed document at once, without a fetch.
 
-An Update whose object is a Person, Service, Application or Podcast reached the Create/Update arm and logged
-`Unacceptable type (create): Person`, so a peer's new name, bio or rotated key arrived only with the daily
-refresh. It now refreshes the signer from the pushed document at once -- no fetch -- but only when the document
-describes the signer itself, the signer is a known remote user, and the Update was not merely Announced.
-
-The Group Update path gains the same rule: the document must describe the community the activity is for, and a
-remote Group's document is taken only from the Group. The three refresh tasks also take the actor's inbox from
-the document, keeping the stored one when the document has none.
+A Person, Service, Application or Podcast document is taken only from the actor it describes, when that is a known
+remote user and the Update was not merely Announced. A Group document must describe the community the activity is for,
+and a remote Group's is taken only from the Group. A remote moderator may edit how a local community is presented, but
+not its key, ids or inbox. An uploaded icon or banner stays when the document only echoes its URL. The refresh tasks
+also take the actor's inbox from the document.
 """
 import json
 import os
@@ -35,10 +32,9 @@ NEW_KEY = '-----BEGIN PUBLIC KEY-----rotated'
 
 
 def _known_remote_user(name='wakko'):
-    """A remote user the dispatcher resolves without a fetch.
-
-    ap_fetched_at is stamped so find_actor_or_create_cached's schedule_actor_refresh does not run a refresh
-    inline (eager Celery) -- that would fetch the actor and hide what the pushed document did."""
+    """A remote user the dispatcher resolves without a fetch: `ap_fetched_at` is set, or an actor refresh would
+    run inline and hide what the pushed document did.
+    """
     user = _remote_user(name)
     user.ap_fetched_at = utcnow()
     user.public_key = OLD_KEY
@@ -48,8 +44,9 @@ def _known_remote_user(name='wakko'):
 
 
 def _remote_group(name='books'):
-    """A REMOTE community the dispatcher resolves without a fetch. make_community leaves ap_id None, which makes
-    is_local() True whatever the host, so ap_id is set to a non-local URL."""
+    """A remote community the dispatcher resolves without a fetch. `make_community` leaves `ap_id` None, which
+    makes it local whatever its host, so it is set here.
+    """
     community = make_community(name, host=PEER)
     community.ap_id = f'https://{PEER}/c/{name}'
     community.ap_fetched_at = utcnow()
@@ -60,8 +57,6 @@ def _remote_group(name='books'):
 def _actor_update(user, document):
     return create_activity(user, document, activity_type='Update')
 
-
-# --- names_actor and delivery_inbox_of ---
 
 ACTOR = SimpleNamespace(ap_profile_id=f'https://{PEER}/u/wakko')
 
@@ -104,8 +99,6 @@ def test_delivery_inbox_of(document, expected):
     assert delivery_inbox_of(document, f'https://{PEER}/u/wakko') == expected
 
 
-# --- the actor Update ---
-
 @pytest.mark.parametrize('actor_type,bot', [('Person', False), ('Service', True), ('Application', True)])
 def test_an_actor_update_refreshes_the_name_summary_and_key(app, db_session, monkeypatch, actor_type, bot):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
@@ -128,7 +121,7 @@ def test_an_actor_update_refreshes_the_name_summary_and_key(app, db_session, mon
 
 
 def test_a_podcast_update_keeps_the_podcast_community_handling(app, db_session, monkeypatch):
-    """Castopod's `Podcast` actor: the refresh still calls ensure_podcast_community (U:910, D24)."""
+    """Castopod's `Podcast` actor: the refresh still calls `ensure_podcast_community`."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user = _known_remote_user()
     user_id = user.id
@@ -161,8 +154,7 @@ def test_an_update_describing_another_actor_is_refused(app, db_session, monkeypa
 
 
 def test_an_update_from_an_unknown_actor_is_dropped_and_creates_nothing(app, db_session, monkeypatch):
-    """No route is registered: the old preamble's find_actor_or_create_cached(actor_id) would fetch the unknown
-    actor to create it, which block_outbound_http refuses."""
+    """No route is registered, so a fetch to create the unknown actor would fail the test."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     seed_community_owner(PEER)
     stranger = f'https://{PEER}/u/stranger'
@@ -209,8 +201,9 @@ def test_a_banned_actors_update_logs_that_it_is_banned(app, db_session, monkeypa
 
 
 def test_an_update_of_a_url_from_an_unknown_actor_creates_nothing(app, db_session, monkeypatch):
-    """The object is only a URL, so it may name an actor: the signer is looked up without being created, and
-    nothing is fetched (no route is registered)."""
+    """The object is only a url, so it may name an actor: the signer is looked up without being created, and
+    nothing is fetched.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     seed_community_owner(PEER)
     stranger = f'https://{PEER}/u/stranger'
@@ -307,8 +300,6 @@ def test_an_actor_update_refreshes_the_inbox(app, db_session, monkeypatch, field
     assert db.session.get(User, user_id).ap_inbox_url == expected
 
 
-# --- the refresh tasks take the inbox too ---
-
 @pytest.mark.parametrize('fields,expected', [
     ({'endpoints': {'sharedInbox': SHARED}}, SHARED),
     ({}, 'https://peer.example/c/memes/old-inbox'),
@@ -341,10 +332,8 @@ def test_a_feed_refresh_takes_the_inbox_from_the_document(app, db_session, http_
     assert db.session.get(Feed, feed_id).ap_inbox_url == expected
 
 
-# --- the Group Update path ---
-
 def test_a_groups_own_update_of_itself_refreshes_without_announcing(app, db_session, monkeypatch):
-    """The a.gup.pe / NodeBB shape: the Group itself sends Update{Group} (preamble R:1047-1050)."""
+    """What a.gup.pe and NodeBB send: the Group's own Update{Group}."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     seed_community_owner(PEER)
     group = _remote_group()
@@ -359,7 +348,7 @@ def test_a_groups_own_update_of_itself_refreshes_without_announcing(app, db_sess
 
 
 def test_a_group_announcing_a_moderators_update_of_itself_refreshes(app, db_session, monkeypatch):
-    """The Lemmy shape: the Group Announces its moderator's Update{Group}. The announcing Group is the signer."""
+    """What Lemmy sends: the Group Announces its moderator's Update{Group}, so the Group is the signer."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner(PEER)
     group = _remote_group()
@@ -393,8 +382,7 @@ def test_a_group_update_describing_another_group_is_refused(app, db_session, mon
 
 
 def test_a_user_signed_group_update_with_no_community_is_refused_not_crashed(app, db_session, monkeypatch):
-    """find_community finds nothing, process_chat declines: `community` is None at the Group branch, which used to
-    raise AttributeError on `community.is_local()`. names_actor(..., None) is False, so it is refused."""
+    """No community is found for the activity, so `community` is None at the Group branch."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner(PEER)
     editor = make_user(instance, 'editor')
@@ -409,8 +397,9 @@ def test_a_user_signed_group_update_with_no_community_is_refused_not_crashed(app
 
 
 def test_an_actor_update_from_an_offline_instance_is_ignored_not_succeeded(app, db_session, monkeypatch):
-    """refresh_user_profile_task applies nothing for an actor whose instance is dormant or gone, so the Update is
-    logged as ignored rather than as a success it was not."""
+    """`refresh_user_profile_task` applies nothing for an actor whose instance is dormant or gone, so the log
+    must not say success.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user = _known_remote_user()
     user_id = user.id
@@ -427,8 +416,6 @@ def test_an_actor_update_from_an_offline_instance_is_ignored_not_succeeded(app, 
     assert log.result == 'ignored'
     assert log.exception_message == 'Update of an actor on an offline instance'
 
-
-# --- a local community's identity is not a peer's to replace ---
 
 ATTACKER_KEY = '-----BEGIN PUBLIC KEY-----attacker'
 ATTACKER_FOLLOWERS = f'https://{PEER}/attacker/followers'
@@ -462,9 +449,9 @@ def _record_fetches(monkeypatch):
 
 
 def test_a_moderators_update_of_a_local_community_keeps_its_key_and_ids(app, db_session, monkeypatch):
-    """A remote moderator of a LOCAL community may edit how it is presented. The pushed document reached
-    refresh_community_profile_task, which overwrote the key, inbox, followers, featured and moderators URLs too --
-    and the community's actor document would then publish the sender's key."""
+    """A remote moderator may edit how a local community is presented. With the document's key and urls, the
+    community's own actor document would publish the sender's.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner(PEER)
     default_config().enable_nsfw = default_config().enable_nsfl = True   # the site shows them: the moderator's choice stands
@@ -481,7 +468,7 @@ def test_a_moderators_update_of_a_local_community_keeps_its_key_and_ids(app, db_
                'ap_profile_id', 'ap_public_url', 'ap_id', 'instance_id', 'posting_warning', 'theme',
                'ai_generated', 'post_url_type')}
     moderator = make_user(instance, 'moderator')
-    moderator.ap_fetched_at = utcnow()   # else find_actor_or_create_cached refreshes it, a fetch of its own
+    moderator.ap_fetched_at = utcnow()  # else the dispatcher refreshes it, a fetch of its own
     make_community_member(moderator, community, is_moderator=True)
     monkeypatch.setattr(activitypub_routes, 'find_community', lambda request_json, author=None: community)
     monkeypatch.setattr(activitypub_routes, 'ensure_domains_match', lambda activity: True)
@@ -529,9 +516,9 @@ def _served_document(app, community):
 
 
 def test_the_re_announce_of_a_moderators_update_carries_our_own_actor_document(app, db_session, monkeypatch):
-    """Final review M1. The local community re-announced the moderator's document as sent, key, inbox and
-    collection URLs included, under its own signature. It now relays its own actor document, built after the guard
-    applied the edit: our key, id and inbox, and the summary as we sanitized it."""
+    """The community signs what it announces, so it must not relay the moderator's document as sent. It relays
+    its own, built after the edit was applied: our key, id and inbox, and the summary as we sanitized it.
+    """
     community, moderator, calls = _local_community_moderated_from(app, monkeypatch)
     community.public_key = OLD_KEY
     db.session.commit()
@@ -567,8 +554,9 @@ def test_the_re_announce_reflects_no_injected_key_or_html(app, db_session, monke
 
 
 def test_the_re_announce_wraps_our_document_in_our_own_update(app, db_session, monkeypatch):
-    """R3 fix 2. The relay swapped our document into the moderator's Update, so its id, actor, addressing and any LD
-    `signature` were still the moderator's -- a signature that no longer matched. It is now our own Update."""
+    """The moderator's id, addressing and LD `signature` do not belong on a document we changed, so it goes out
+    in an Update of our own.
+    """
     community, moderator, calls = _local_community_moderated_from(app, monkeypatch)
     update = create_activity(moderator, _hostile_group_document(community.ap_profile_id), activity_type='Update')
     update['signature'] = {'type': 'RsaSignature2017', 'creator': f'{moderator.ap_profile_id}#main-key',
@@ -634,8 +622,9 @@ def test_a_remote_community_document_without_a_key_keeps_the_old_key(app, db_ses
 
 @pytest.mark.parametrize('enabled', [True, False])
 def test_a_local_communitys_nsfw_and_nsfl_obey_the_site_settings(app, db_session, enabled):
-    """R203, as on the local edit path (app/shared/community.py): the site's switch wins over a moderator's
-    choice, and a pushed document is a moderator's choice too."""
+    """As when edited here: the site's switch wins over a moderator's choice, and a pushed document is a
+    moderator's choice too.
+    """
     seed_community_owner(PEER)
     site = make_site()
     site.enable_nsfw = enabled
@@ -654,11 +643,10 @@ def test_a_local_communitys_nsfw_and_nsfl_obey_the_site_settings(app, db_session
     assert community.nsfl is enabled
 
 
-# --- a local community's own uploaded icon and banner are not a pushed document's to replace ---
-
 def _local_community_with_uploads(app, tmp_path):
-    """A local community whose icon and banner are uploads held on disk: File rows with a file_path and no
-    source_url, as app/community/util.py makes them."""
+    """A local community whose icon and banner are uploads held on disk: File rows with a `file_path` and no
+    `source_url`.
+    """
     seed_community_owner(PEER)
     community = make_community(host=app.config['SERVER_NAME'])
     community.ap_followers_url = None
@@ -688,9 +676,9 @@ def _record_image_work(monkeypatch):
 
 def test_a_moderators_update_echoing_a_local_communitys_own_icon_keeps_the_upload(app, db_session, monkeypatch,
                                                                                     tmp_path):
-    """Final review I2. A Lemmy moderator's edit of a local community echoes our own served icon and banner URLs.
-    Compared only with source_url (None for an upload), they read as new: the upload was deleted from disk and the
-    URL of the file just deleted was fetched in its place."""
+    """Lemmy sends the whole Group in every edit, our own icon and banner urls included. Compared only with
+    `source_url`, None for an upload, they would look new, and the upload would be deleted.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     community = _local_community_with_uploads(app, tmp_path)
     community_id, icon_id, image_id = community.id, community.icon_id, community.image_id
@@ -752,7 +740,7 @@ def _fetch_succeeds(monkeypatch, tmp_path):
 
 
 def test_the_replaced_upload_is_deleted_with_its_thumbnail_mark(app, db_session, monkeypatch, tmp_path):
-    """Follow-up F3: the detached copy that outlives the swap carries the old row's mark, as it carries its name."""
+    """The copy of the old row that outlives the swap must carry its marks, which say whose files they are."""
     community = _local_community_with_uploads(app, tmp_path)
     community.icon.thumbnail_path, community.icon.thumbnail_written_by_us = str(tmp_path / 'icon_thumb.png'), True
     community.icon.file_written_by_us = True
@@ -783,8 +771,7 @@ def _generated_icon(community, tmp_path):
 
 
 def test_a_replaced_icon_whose_files_we_generated_is_reclaimed(app, db_session, monkeypatch, tmp_path):
-    """Follow-up F3 fix round: the marks on the old row make the detached copy ours to remove (it keeps the old id,
-    so the other-record check still runs); the row itself is gone by then."""
+    """The marks on the old row say its files are ours to remove, though the row itself is gone by then."""
     monkeypatch.setattr('app.models.MEDIA_ROOT', str(tmp_path))
     community = _local_community_with_uploads(app, tmp_path)
     community_id = community.id
@@ -831,10 +818,10 @@ def test_a_replaced_icon_whose_files_we_did_not_generate_is_left(app, db_session
 
 def test_a_new_remote_icon_for_a_local_community_replaces_and_deletes_the_upload(app, db_session, monkeypatch,
                                                                                  tmp_path):
-    """Residual R3 item 1. A moderator's real new remote URL is applied, and the upload it replaces is deleted with
-    its File row, as replacing it through the web edit path does. Kept, it was an orphan on disk and in the table.
-    R3 fix 1: only once the new image has been fetched and the swap committed."""
-    monkeypatch.setattr('app.models.MEDIA_ROOT', str(tmp_path))   # the uploads' media folder: only it is unlinked from
+    """The replaced upload is deleted with its File row, as when it is replaced in the web UI, once the new
+    image has been fetched and the swap committed.
+    """
+    monkeypatch.setattr('app.models.MEDIA_ROOT', str(tmp_path))  # only files in the media folder are removed
     community = _local_community_with_uploads(app, tmp_path)
     community_id, icon_id, image_id = community.id, community.icon_id, community.image_id
     icon_path, image_path = community.icon.file_path, community.image.file_path
@@ -854,8 +841,9 @@ def test_a_new_remote_icon_for_a_local_community_replaces_and_deletes_the_upload
 
 def test_a_new_remote_icon_whose_fetch_fails_leaves_the_upload_in_place(app, db_session, monkeypatch, tmp_path,
                                                                        http_mock):
-    """R3 fix 1. The upload was deleted before the new image was fetched: an unreachable moderator URL lost it for
-    good. Now a failed fetch changes nothing -- the upload stays on disk and referenced, and the new row goes."""
+    """Deleting the upload before the new image has arrived would lose it for good when the moderator's url is
+    unreachable.
+    """
     community = _local_community_with_uploads(app, tmp_path)
     community_id, icon_id, image_id = community.id, community.icon_id, community.image_id
     icon_path = community.icon.file_path
@@ -893,8 +881,9 @@ def test_a_fetch_that_raises_also_leaves_the_upload_in_place(app, db_session, mo
 
 
 def test_the_replacement_task_tolerates_what_changed_while_it_was_queued(app, db_session, monkeypatch, tmp_path):
-    """The swap is queued: by the time it runs the new row may be gone, or the upload already removed by a moderator
-    in the web UI. A missing row is nothing to do; a removed upload just takes the new image."""
+    """The swap is queued: by the time it runs the new row may be gone, or a moderator may have removed the
+    upload.
+    """
     community = _local_community_with_uploads(app, tmp_path)
     community_id = community.id
     _fetch_succeeds(monkeypatch, tmp_path)
@@ -958,8 +947,7 @@ def test_a_repeated_remote_icon_changes_nothing(app, db_session, monkeypatch):
 
 
 def test_a_local_communitys_fetched_icon_is_still_replaced_and_deleted(app, db_session, monkeypatch):
-    """An icon a moderator set from a remote URL earlier is a fetched copy, not an upload: a newer remote URL
-    replaces it and deletes the copy, as before."""
+    """An icon a moderator set from a remote url is a fetched copy, not an upload, so a newer one replaces it."""
     seed_community_owner(PEER)
     community = make_community(host=app.config['SERVER_NAME'])
     community.ap_followers_url = None
@@ -979,8 +967,9 @@ def test_a_local_communitys_fetched_icon_is_still_replaced_and_deleted(app, db_s
 
 
 def test_an_upload_served_from_our_object_store_is_ours_too(app, db_session, monkeypatch):
-    """With S3 storage an upload's file_path is the object store's URL, on another host: echoed back it is still
-    our own file, not a new image."""
+    """With S3 storage an upload's `file_path` is a url on the object store's host. Echoed back, it is still our
+    own file, not a new image.
+    """
     seed_community_owner(PEER)
     community = make_community(host=app.config['SERVER_NAME'])
     community.ap_followers_url = None
@@ -1000,9 +989,9 @@ def test_an_upload_served_from_our_object_store_is_ours_too(app, db_session, mon
 
 
 def test_an_ld_signed_actor_update_is_refused_and_logged_without_a_fetch(app, db_session, monkeypatch):
-    """Final review M8. An LD-signed Update{Person} had its object refetched from its origin
-    (verify_ld_accepted_activity), and an actor document is attributed to nobody, so it could never pass: one wasted
-    fetch, then a refusal blaming the document. It is now refused before any fetch, with its own reason."""
+    """An actor document is attributed to nobody, so checking it at its origin could never pass. It is refused
+    before any fetch, with a reason of its own.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user = _known_remote_user()
     document = _person_document(fields={'name': 'Renamed over LD'})

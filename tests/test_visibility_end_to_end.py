@@ -1,4 +1,6 @@
-"""Followers-only content, ingested through create_post, enforced on every surface."""
+"""Followers-only content, ingested through create_post, stays hidden from others on the post page, in the feed, over
+ActivityPub and in what we relay.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +17,7 @@ from tests.test_visibility_single_object import client_as
 
 @pytest.fixture
 def stored(app, db_session, monkeypatch):
+    """A followers-only post by a remote author, stored through create_post."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False

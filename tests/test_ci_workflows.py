@@ -1,9 +1,8 @@
 """The CI workflows' test-image plumbing.
 
-When the repository was renamed, the checkout's directory took the new name, podman-compose named the image after it,
-and `podman save "$TEST_IMAGE"` failed to find the image the workflow expected. GitHub's default shell (`bash -e`)
-ignored the failure inside the pipe, so an empty archive was cached and every later job failed to load it. These tests
-keep the image's name independent of the directory and make pipe failures fail the step.
+podman-compose names an image after the checkout's directory unless told otherwise, and `podman save` then cannot find
+the image the workflow expects. GitHub's default shell (`bash -e`) ignores such a failure inside a pipe, so an empty
+archive would be cached and break every later job.
 """
 from pathlib import Path
 

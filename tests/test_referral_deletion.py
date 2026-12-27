@@ -1,5 +1,6 @@
-"""Deleting an account deletes its referral records, although the account's row stays (privacy policy section 7):
-the record that it joined with a code, its name on the records of those it referred, and its own code."""
+"""Deleting an account deletes its referral records, although the account's row stays: the record that it joined with a
+code, its name on the records of those it referred, and its own code.
+"""
 import pytest
 
 from app import db
@@ -12,6 +13,7 @@ from tests.factories import make_instance, make_user
 
 @pytest.fixture
 def people(app, db_session):
+    """(referrer, member, invited, other): the referrer brought in member and other, and member brought in invited."""
     local = make_instance('referrals.example', software='piefed')
     referrer = make_user(local, 'referrer', local=True)
     member = make_user(local, 'member', local=True)

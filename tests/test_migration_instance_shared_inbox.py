@@ -1,4 +1,4 @@
-"""Migration e8b4d2a6c1f3: an instance already stored learns the shared inbox its stored actors name (P1)."""
+"""Migration e8b4d2a6c1f3: an instance already stored learns the shared inbox its stored actors name."""
 import importlib.util
 from pathlib import Path
 
@@ -25,6 +25,7 @@ def load_migration():
 
 
 def _instance(domain=PIXELFED):
+    """An instance whose inbox is still the guessed one."""
     instance = make_instance(domain, software='pixelfed')
     instance.inbox = f'https://{domain}/inbox'
     instance.shared_inbox = None
@@ -49,6 +50,7 @@ def _upgrade():
 
 
 def _boxes(instance_id):
+    """The instance's inbox and shared inbox."""
     instance = db.session.get(Instance, instance_id)
     return instance.inbox, instance.shared_inbox
 
@@ -79,9 +81,9 @@ def test_one_actor_whose_own_inbox_differs_is_enough(app, db_session):
 
 def test_one_actor_whose_inbox_may_be_its_own_teaches_nothing(app, db_session):
     instance = _instance()
-    _actor(instance, 'erin', f'https://{PIXELFED}/users/erin/inbox')                # own inbox unknown
+    _actor(instance, 'erin', f'https://{PIXELFED}/users/erin/inbox')                # its own inbox is not known
     _actor(instance, 'finn', f'https://{PIXELFED}/users/finn/inbox',
-           own_inbox=f'https://{PIXELFED}/users/finn/inbox')                          # own inbox, no shared one
+           own_inbox=f'https://{PIXELFED}/users/finn/inbox')                          # its own inbox, no shared one
 
     _upgrade()
 
@@ -111,7 +113,7 @@ def test_the_most_used_inbox_wins(app, db_session):
 
 
 def test_a_hosted_domains_instance_is_left_alone(app, db_session):
-    db.session.add(SiteDomain(domain='hosted.example', is_primary=False))   # makes its own instance row on insert
+    db.session.add(SiteDomain(domain='hosted.example', is_primary=False))   # inserting it makes its instance row
     db.session.commit()
     hosted_id = db.session.query(SiteDomain.instance_id).filter_by(domain='hosted.example').scalar()
     hosted = db.session.get(Instance, hosted_id)

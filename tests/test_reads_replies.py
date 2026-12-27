@@ -1,8 +1,8 @@
-"""app/reads/replies.py: a post's reply tree, and the comment listings, as a viewer may see them.
+"""app/reads/replies.py: a post's thread of replies, and the lists of comments, as a viewer may see them.
 
-The thread is asked through `thread_replies` with each of its two spellings (WHOLE_THREAD for post_replies,
-ONE_BRANCH for get_comment_branch); the listings through `comment_listing`, a flat listing or a conversation. The tests
-named after a divergence pin it, so a ruling that unifies two reads changes a test on purpose rather than by accident.
+`thread_replies` has two spellings (WHOLE_THREAD for a post's page, ONE_BRANCH for the alpha API's comment branch), and
+`comment_listing` answers a flat list or a conversation. A docstring that starts with "Divergence" marks a difference
+between two of them that is kept on purpose.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -77,9 +77,8 @@ SPELLINGS = [WHOLE_THREAD, ONE_BRANCH]
 SPELLING_IDS = ['whole-thread', 'one-branch']
 
 
-# ------------------------------------------------------------------ the thread
-
 class TestThread:
+    """The replies to a post, before they are made into a tree."""
     @pytest.mark.parametrize('sort_by, expected', [
         ('new', ['top', 'child', 'grandchild', 'second']),
         ('old', ['second', 'grandchild', 'child', 'top']),
@@ -161,6 +160,7 @@ class TestThread:
 
 
 class TestTree:
+    """Making the tree out of a thread's rows."""
     def test_the_tree_places_each_reply_under_its_parent(self, world):
         rows = thread_replies(world.post, None, NONE, 'new', WHOLE_THREAD).all()
         assert tree_bodies(reply_tree(rows)) == [('top', [('child', [('grandchild', [])])]), ('second', [])]
@@ -175,9 +175,8 @@ class TestTree:
         assert reply_branch(rows, 999999) == []
 
 
-# ------------------------------------------------------------------ blocks
-
 class TestBlocks:
+    """The three ways of leaving out what the viewer blocked: for a tree, a flat list and a conversation."""
     def query(self):
         return PostReply.query.filter(PostReply.body.in_(['top', 'child', 'grandchild', 'second']))
 
@@ -211,8 +210,6 @@ class TestBlocks:
         assert _without_blocked(query, NONE, CONVERSATION_BLOCKS) is query
 
 
-# ------------------------------------------------------------------ comment listings
-
 def listing(world, user_id=None, restrictions=NONE, **fields):
     return comment_listing(user_id, restrictions, CommentListing(**fields))
 
@@ -222,6 +219,7 @@ def listed(rows) -> list[str]:
 
 
 class TestListings:
+    """`comment_listing`, narrowed by viewer, author, community, post or search."""
     def test_everything_when_nothing_narrows_it(self, world):
         rows = listing(world)
         assert not rows.conversation and not rows.one_page and rows.next_page is None
@@ -310,6 +308,7 @@ class TestListings:
 
 
 class TestListingScopes:
+    """The `type` of a listing."""
     def test_local_is_this_instance_only(self, world):
         world.second.ap_id = 'https://remote.piefed.test/comment/9'
         db.session.commit()
@@ -332,6 +331,7 @@ class TestListingScopes:
 
 
 class TestConversations:
+    """A listing by post or parent, without a community."""
     def test_a_posts_thread(self, world):
         rows = listing(world, post_id=world.post.id)
         assert rows.conversation and not rows.one_page
@@ -364,6 +364,7 @@ class TestConversations:
 
 
 class TestDepthFirst:
+    """Conversations in pages of whole branches."""
     @pytest.mark.parametrize('parent, max_depth, expected', [
         (None, None, ['child', 'grandchild', 'second', 'top']),
         (None, 0, ['second', 'top']),
@@ -379,7 +380,7 @@ class TestDepthFirst:
     @pytest.mark.parametrize('sort, first', [('Hot', 'second'), ('Top', 'second'), ('Old', 'second'),
                                              ('New', 'top')], ids=['hot', 'top', 'old', 'new'])
     def test_its_sorts_choose_the_first_branch(self, world, sort, first):
-        """A page holds whole branches; with a limit of one, the first page is the sort's first branch."""
+        """With a limit of one, the first page is the first branch of the sort."""
         world.second.up_votes = 10
         db.session.commit()
         rows = listing(world, post_id=world.post.id, depth_first=True, limit=1, sort=sort)
@@ -396,6 +397,7 @@ class TestDepthFirst:
 
 
 class TestListingSorts:
+    """The ORDER BY of each sort."""
     def order_by(self, rows) -> str:
         sql = str(rows.replies.statement.compile())
         return sql.split('ORDER BY', 1)[1].strip() if 'ORDER BY' in sql else ''

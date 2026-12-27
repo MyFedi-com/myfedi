@@ -1,4 +1,6 @@
-"""Relay forwards with no verifiable LD signature are fetched from the origin (spec 2026-10-13)."""
+"""Relay forwards with no verifiable LD signature: the relay's copy proves nothing about the author, so only the
+object's id is taken from it and the object is fetched from its origin.
+"""
 import uuid
 
 import pytest
@@ -28,6 +30,7 @@ def queued(app, monkeypatch):
 
 @pytest.fixture
 def logged(monkeypatch):
+    """Record the arguments of inbound's activity log; index 4 is the message."""
     lines = []
     monkeypatch.setattr(inbound, 'log_incoming_ap', lambda *args: lines.append(args))
     return lines
@@ -39,6 +42,7 @@ def forward(obj=None, activity_type='Create', actor=AUTHOR):
 
 
 class TestAcceptUnsignedForward:
+    """accept_unsigned_forward: what is queued, what is ignored and the reason logged."""
 
     def test_a_create_is_queued_for_fetch_from_its_origin(self, app, queued, logged):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -149,6 +153,8 @@ class TestAcceptUnsignedForward:
 
 
 class TestTheClaimBelongsToTheRelay:
+    """The deduplication claim is made for the relay, so the author's own delivery of the activity is still processed,
+    and a forward that was refused or failed leaves no claim behind."""
 
     def test_a_relay_forward_does_not_claim_the_authors_activity_id(self, app, queued, logged):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -197,6 +203,7 @@ class TestTheClaimBelongsToTheRelay:
 
 
 class TestHostGate:
+    """Only an object on its actor's host is fetched."""
 
     def test_the_host_comparison_ignores_case(self, app, queued, logged):
         relay = make_relay(state=RELAY_ACCEPTED)
@@ -219,6 +226,7 @@ class TestHostGate:
 
 @pytest.fixture
 def author(app, monkeypatch):
+    """A remote author with a key pair. DEBUG lets the test sign for a .local host."""
     monkeypatch.setitem(app.config, 'DEBUG', True)
     instance = make_instance('other.example')
     alice = make_user(instance, 'alice', with_keys=True)
@@ -228,7 +236,7 @@ def author(app, monkeypatch):
 
 
 def deliver(app, author, relay_private_key, monkeypatch, ld=None, activity_type='Create'):
-    """POST a Create by `author` to /inbox, HTTP-signed by the relay. `ld`: None = no LD signature; else the body
+    """POST an activity by `author` to /inbox, HTTP-signed by the relay. `ld`: None = no LD signature; else the body
     carries one and LDSignature.verify_signature does `ld` (True or an exception)."""
     processed = []
     monkeypatch.setattr(routes, 'process_inbox_request', lambda *a, **k: processed.append((a, k)))
@@ -249,6 +257,7 @@ def deliver(app, author, relay_private_key, monkeypatch, ld=None, activity_type=
 
 
 class TestSharedInboxUnsignedForward:
+    """The same through POST /inbox: only an accepted relay's verified signature turns the 400 into a fetch."""
 
     def test_an_accepted_relays_forward_with_no_ld_signature_is_queued_not_refused(self, app, author, queued,
                                                                                     monkeypatch):

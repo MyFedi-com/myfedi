@@ -1,4 +1,5 @@
-// Tests of app/static/js/checklist_search.js. Run: npm run test:js.
+// Tests of app/static/js/checklist_search.js: a search box and chips over a long list of checkboxes. Run: npm run
+// test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Document, h } from './fake_dom.mjs';
@@ -30,6 +31,7 @@ function page(names, { ticked = [], label = true, dataset = WORDS } = {}) {
     return { document, field, list, boxes };
 }
 
+/** The elements the script builds, by role. */
 const parts = document => ({
     input: document.querySelector('input[type="search"]'),
     toggle: document.querySelector('.checklist_row button'),

@@ -1,6 +1,6 @@
-"""gpodder sync's devices and subscriptions (plan W4b; spec docs/superpowers/specs/2026-11-12-gpodder-sync-design.md
-§4, ruling G2): one list of feed URLs per person, read and written by all their devices; a URL that is a community's
-own feed here joins it, and its removal leaves it."""
+"""gpodder sync's devices and subscriptions: one list of feed URLs per person, read and written by all their devices. A
+URL that is a community's own feed here joins it, and its removal leaves it.
+"""
 import base64
 from datetime import timedelta
 
@@ -150,8 +150,9 @@ class TestSubscriptions:
         assert _upload(world, add=many).status_code == 400 and GpodderSubscription.query.count() == 0
 
     def test_removals_kept_are_bounded_the_oldest_going_first(self, world, monkeypatch):
-        """Adding and removing ever new URLs grows nothing without bound: a removal kept only so that since reports
-        it is pruned, oldest first, beyond as many as a person may subscribe to."""
+        """A removal is kept only so that `since` can report it, so removals are pruned, oldest first, beyond as many as
+        a person may subscribe to.
+        """
         monkeypatch.setattr(sync_module, 'MAX_SUBSCRIPTIONS', 2)
         for turn in range(4):
             urls = [f'https://{turn}-{n}.example/f' for n in range(2)]

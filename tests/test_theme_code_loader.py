@@ -1,4 +1,4 @@
-"""Theme code: template rules and the database loader (theme code plan, Task 2; spec §3.2, §3.3)."""
+"""Theme code: which template names and sources are accepted, and the loader that serves overrides from the database."""
 import pytest
 from flask import current_app
 from jinja2 import TemplateNotFound

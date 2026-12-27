@@ -1,5 +1,10 @@
-"""Interop D24, decisions 6 and 7: credits are fetched from the podcast's feed after an episode arrives,
-fediverse hrefs are linked to their PieFed User, and the result lives in post.extensions['podcast']."""
+"""Fetching and storing an episode's credits: the podcast's feed is read after the episode arrives, a credit is linked
+to a User when that person's profile links back to the podcast ("vouches"), and the result lives in
+post.extensions['podcast'].
+
+http_mock (respx) refuses any request without a route, so a test with no route for a host also proves that the host is
+never contacted.
+"""
 import gzip
 import time
 from pathlib import Path
@@ -39,6 +44,7 @@ def fresh_cache():
 
 @pytest.fixture
 def world(app, db_session):
+    """A podcast with a feed, its community, and one episode post without credits."""
     make_site()
     peer_instance(PEER)
     podcast = actor_json_to_model(peer_actor_json('Person', name='mypodcast', server=PEER,
@@ -557,6 +563,9 @@ def site_key(world):
 
 
 def refuses_unsigned(status, document=None, content=None):
+    """A respx side effect of a server in secure mode: `status` for an unsigned request, the document for a signed
+    one.
+    """
     def answer(request):
         if 'Signature' not in request.headers:
             return httpx.Response(status)
@@ -617,6 +626,7 @@ def serve_podcast(http_mock, url, handle='mypodcast'):
 
 
 def ann_credit_after_a_run(world, http_mock, links):
+    """Run the task when Ann's profile links to `links`, and return Ann's stored credit."""
     peer_instance('social.example')
     http_mock.get(FEED_URL).respond(200, content=FEED_ANN)
     serve_actor(http_mock, 'https://social.example/u/ann', 'ann', fields={'alsoKnownAs': [links]})

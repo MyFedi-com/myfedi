@@ -1,4 +1,4 @@
-"""Onion media cache eviction and its admin settings (onion media proxy spec 2026-10-19, section 3.5).
+"""Onion media cache eviction and its admin settings.
 
 The cache directory is a tmp_path put in `MEDIA_PROXY_DIR`. File ages are set with `os.utime`, so nothing sleeps.
 """
@@ -21,11 +21,13 @@ MIB = 1048576
 
 @pytest.fixture
 def cache(app, tmp_path, monkeypatch, onion_redis):
+    """The empty cache directory."""
     monkeypatch.setitem(app.config, 'MEDIA_PROXY_DIR', str(tmp_path))
     return tmp_path
 
 
 def _entry(cache, number, size, age):
+    """A cache file of `size` bytes, last used `age` seconds ago and named by `number`."""
     path = cache / (f'{number:064x}' + '.jpg')
     path.write_bytes(b'x' * size)
     stamp = time.time() - age
@@ -112,7 +114,7 @@ def test_a_file_that_vanishes_before_its_eviction_still_counts_as_freed(cache):
     _entry(cache, 1, 100, age=100)
     _entry(cache, 2, 100, age=10)
     with patch('app.onion_media.os.unlink', side_effect=FileNotFoundError):
-        assert evict(100) == 200   # 200 bytes down to the 90-byte target takes both files; another worker removed them first
+        assert evict(100) == 200   # another worker removed them first
 
 
 def test_evict_sets_the_byte_counter_to_the_real_total(cache, onion_redis):
@@ -163,6 +165,9 @@ def test_cli_command_logs_the_run_like_the_other_cron_jobs(app, db_session, cach
 
 
 def _post(app, db_session, **fields):
+    """Save the admin misc form with `fields` over a valid payload. Returns the names of the fields refused, and the
+    client.
+    """
     instance, _ordinary = _seed()
     admin = _settings_admin(instance)
     client = app.test_client()

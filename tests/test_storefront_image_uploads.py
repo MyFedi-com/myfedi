@@ -1,5 +1,6 @@
 """The community and user image uploads answer with a URL on the storefront they were asked on, and saving that URL
-stores the canonical one (onion storefront spec §3.5), as the general image upload does."""
+stores the canonical one.
+"""
 import io
 from unittest.mock import patch
 

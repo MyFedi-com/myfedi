@@ -1,14 +1,11 @@
-"""Replay what a peer sent PieFed in the interop harness (spec 2026-12-11-federation-interop-contracts-design.md §6.2).
+"""Replay what a real peer sent PieFed in the interop harness.
 
-interop/capture_peer_activities.py drives a real Mastodon or PeerTube through a series of steps against PieFed and
-records each activity PieFed's inbox received, in order, with the actor documents involved
-(tests/fixtures/ap_documents/<peer>-<version>.recorded.json). A replay puts those documents through our inbox in the
-same order, in one world that holds what the harness held: PieFed's `alice`, her communities and her posts, and the
-peer's actors. The harness's PieFed is `piefed.test`; the replay names it this test server instead, so every
-reference to alice, a community or a post finds ours.
-
-The peer is served by a respx stand-in that answers with the recorded actors and every object the recording embeds
-(an Update carries the whole Video, Note or Person), and takes the deliveries we make to it."""
+interop/capture_peer_activities.py drives a Mastodon or PeerTube against PieFed and records each activity PieFed's
+inbox received, in order, with the actors involved (tests/fixtures/ap_documents/<peer>-<version>.recorded.json). A
+replay puts them through our inbox in that order, in a world holding what the harness held. The harness's PieFed is
+`piefed.test`; the replay renames it to this test server, so every reference to alice, a community or a post finds
+ours.
+"""
 import json
 import re
 from contextlib import nullcontext
@@ -38,8 +35,7 @@ def recorded(name: str) -> dict:
 
 
 def steps(recording: dict) -> list[tuple[str, list[dict]]]:
-    """(step, its documents in the order PieFed's inbox logged them). A step name repeats across peers' sections but
-    not within one recording."""
+    """(step, its documents in the order PieFed's inbox logged them)."""
     return list(recording['steps'].items())
 
 
@@ -107,6 +103,7 @@ def stub_lock(monkeypatch, redis_double):
 
 
 def outcome(activity_id: str) -> list[tuple[str, str | None]]:
+    """What the inbox logged for an activity: (result, exception message) of each row, oldest first."""
     rows = db.session.query(ActivityPubLog).filter_by(direction='in', activity_id=activity_id).order_by(
         ActivityPubLog.id)
     return [(row.result, row.exception_message) for row in rows]

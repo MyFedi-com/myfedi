@@ -1,5 +1,5 @@
-// WCAG 2.2 AA with axe (MU13): zero violations, nothing allow-listed. Modern pages, then shell pages, then one classic
-// page as a control (its findings are the classic UI's, reported, not failed: P0 does not change classic markup).
+// WCAG 2.2 AA with axe: no violation allowed on any modern or compatibility-shell page. One classic page is a control:
+// its findings are reported, not failed.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ADMIN, CLASSIC, MODERN, SHELL, SIGNED_IN, visit } from './pages.mjs';

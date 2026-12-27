@@ -1,7 +1,5 @@
-"""find_actor_or_create looks an actor on any hosted domain up locally and never fetches it (residual R2).
-
-find_actor_by_url took only SERVER_NAME for local, so `https://<onion>/u/x` or `x@<onion>` that was not already
-found went to create_actor_from_remote: an actor fetch or WebFinger against the onion itself. A miss is None.
+"""find_actor_or_create looks an actor on any hosted domain up in the database and never fetches it: that would be this
+site requesting its own host. A miss is None.
 """
 import pytest
 
@@ -15,6 +13,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def requests(monkeypatch):
+    """The URLs a lookup tried to fetch. Each try fails."""
     made = []
 
     def recording(url, *args, **kwargs):

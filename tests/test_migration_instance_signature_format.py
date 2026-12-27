@@ -1,4 +1,4 @@
-"""S5 migration c4a8e2f61d3b: Instance.signature_format, and that it reverses cleanly."""
+"""Migration c4a8e2f61d3b: Instance.signature_format, and that it reverses cleanly."""
 import importlib.util
 from pathlib import Path
 

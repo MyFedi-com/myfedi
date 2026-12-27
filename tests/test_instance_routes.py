@@ -1,20 +1,8 @@
-"""app/instance/routes.py -- the instance list, its people and posts pages, the
-bulk follow importer, and the block pair.
+"""app/instance/routes.py: the list of instances and its filters, an instance's people and posts, following many people
+at once, and blocking an instance.
 
-MEASUREMENT BASIS. The module stood at 16.573% on the full-suite --cov=app run
-at 5f4f8294b, carrying 189 missing statements and 108 missing arcs.
-
-One defect is pinned here:
-
-  P1  instance_unblock assigned the OPTIONAL HX-Current-Url header straight
-      into HX-Redirect, so with the header absent werkzeug stringified None and
-      htmx navigated to a page called /None -- after the unblock had been
-      written. D756's family in a third module, and the only one of the three
-      that fails silently.
-
-Facts 292-294 and 314 apply: render_template is patched for anything that
-renders, POST routes need a real CSRF token, the site fixture supplies g.site,
-and a cookie needs the app's SERVER_NAME as its domain.
+`render_template` is usually patched, so the tests read what the page was given and not its HTML. POST requests need a
+real CSRF token. A cookie must be set for the app's own SERVER_NAME.
 """
 import io
 
@@ -49,11 +37,8 @@ def csrf(app, client):
 
 
 def _seed():
-    """The local instance at id 1, the burnt id-1 user, and two locals.
-
-    Instance 1 is the local one everywhere in this codebase, which several of
-    these routes rely on -- `/instance/local/people` reads `Instance.query.get(1)`
-    and the `federated` filter excludes it by id.
+    """The local instance (id 1), a first user nobody uses, because user 1 is special in places, and two local users.
+    Returns (instance, alice, bob).
     """
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
@@ -67,9 +52,7 @@ def _seed():
 
 
 def _submitter(user):
-    """instance_add_people sits behind validation_required and
-    approval_required, so its user needs verified and a private_key.
-    """
+    """Make the user one who may add people: verified, and with a private key, which approval gives."""
     user.verified = True
     user.private_key = 'a-private-key'
     db.session.commit()
@@ -77,7 +60,7 @@ def _submitter(user):
 
 
 def _make_admin(user):
-    """Both notions of admin (fact 308)."""
+    """Give the user the Admin role, and create the role if needed."""
     from app.models import Role, role_grant
     role = Role.admin()
     if role is None:
@@ -89,20 +72,8 @@ def _make_admin(user):
     return role
 
 
-# --------------------------------------------------------------------------
-# P1: the unblock's redirect header
-# --------------------------------------------------------------------------
-
-
 def test_unblocking_over_htmx_without_a_current_url_names_a_real_page(app, db_session):
-    """Before the repair:
-
-        PROBE f3 status: 200 HX-Redirect: 'None'
-
-    -- werkzeug stringifies the None the absent header gives, and htmx then
-    navigates to a relative url called `None`. The block was already undone by
-    then, so the reader lands on a 404 having succeeded.
-    """
+    """A missing header must not become the text 'None', which htmx would open as a page."""
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
     db.session.add(InstanceBlock(user_id=alice.id, instance_id=peer.id))
@@ -120,9 +91,6 @@ def test_unblocking_over_htmx_without_a_current_url_names_a_real_page(app, db_se
 
 
 def test_unblocking_over_htmx_returns_the_reader_where_they_were(app, db_session):
-    """The true arm of the same guard: a current url that IS supplied comes
-    back unchanged, which is what keeps the fallback from swallowing it.
-    """
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
     client = app.test_client()
@@ -134,11 +102,6 @@ def test_unblocking_over_htmx_returns_the_reader_where_they_were(app, db_session
                                     'HX-Current-Url': 'https://test.piefed.local/u/bob'})
 
     assert response.headers['HX-Redirect'] == 'https://test.piefed.local/u/bob'
-
-
-# --------------------------------------------------------------------------
-# list_instances: the filter algebra
-# --------------------------------------------------------------------------
 
 
 def _instance(domain, **kwargs):
@@ -168,7 +131,7 @@ def test_the_instance_list_shows_every_instance_in_domain_order(app, db_session)
 
 
 def test_the_instance_list_can_be_searched(app, db_session):
-    """ilike, so the query is given in the wrong case."""
+    """The query has another case than the domain."""
     instance, alice, bob = _seed()
     _instance('news.example')
     _instance('sport.example')
@@ -182,11 +145,7 @@ def test_the_instance_list_can_be_searched(app, db_session):
 
 
 def test_a_duplicated_filter_disables_itself_and_redirects(app, db_session):
-    """The route's own comment: jinja is picky about the python it will run, so
-    a filter appearing TWICE means "turn this off". The tidy-up then redirects
-    to a url without it, which is what this row asserts -- the redirect is the
-    only way to see that the cleanup happened.
-    """
+    """A page link turns a filter off by adding it a second time. The redirect leads to the address without it."""
     instance, alice, bob = _seed()
     client = app.test_client()
 
@@ -198,10 +157,6 @@ def test_a_duplicated_filter_disables_itself_and_redirects(app, db_session):
 
 
 def test_a_filter_given_once_is_kept(app, db_session):
-    """The other arm of the de-duplication, and the row that stops it removing
-    everything: one occurrence survives and the page renders rather than
-    redirecting.
-    """
     instance, alice, bob = _seed()
     _instance('trusted.example', trusted=True)
     _instance('ordinary.example', trusted=False)
@@ -217,21 +172,13 @@ def test_a_filter_given_once_is_kept(app, db_session):
 @pytest.mark.parametrize('filter_name, wanted', [
     ('trusted', ['trusted.example']),
     ('silenced', ['silenced.example']),
-    # online and dormant BOTH exclude the gone -- 'gone.example' is not dormant
-    # and 'trusted'/'silenced' are, so each of those operands has a row that
-    # separates it
-    # the local instance is online too -- make_instance leaves dormant and
-    # gone_forever false, which is what a live server looks like
+    # this server's own instance is online too
     ('online', ['online.example', 'test.piefed.local']),
     ('dormant', ['dormant.example']),
     ('gone_forever', ['gone.example', 'silenced.example', 'trusted.example']),
 ])
 def test_each_state_filter_narrows_the_list(app, db_session, filter_name, wanted):
-    """Five filters, each its own row, against one fixture that holds an
-    instance in every state. The assertion is EQUALITY rather than membership:
-    with `in`, a filter that stopped excluding things passed, and four mutants
-    dropping half a filter survived because of it.
-    """
+    """The whole list is compared, so a filter that stops excluding something is noticed."""
     instance, alice, bob = _seed()
     _instance('trusted.example', trusted=True, dormant=True, gone_forever=True)
     _instance('silenced.example', silenced=True, dormant=True, gone_forever=True)
@@ -247,10 +194,6 @@ def test_each_state_filter_narrows_the_list(app, db_session, filter_name, wanted
 
 
 def test_the_federated_filter_excludes_this_server(app, db_session):
-    """`Instance.id != 1` -- the local instance is always id 1, so "federated"
-    means everyone else. The row that proves it is the local instance being
-    absent while an online peer is present.
-    """
     instance, alice, bob = _seed()
     _instance('peer.example', dormant=False, gone_forever=False)
     _instance('gone.example', gone_forever=True)
@@ -263,11 +206,6 @@ def test_the_federated_filter_excludes_this_server(app, db_session):
 
 
 def test_two_state_filters_narrow_together(app, db_session):
-    """The filters are applied in sequence rather than as alternatives, so
-    asking for two means both -- and the fixture has an instance matching each
-    one alone, which a mutant turning the sequence into a disjunction would
-    return.
-    """
     instance, alice, bob = _seed()
     _instance('both.example', trusted=True, silenced=True)
     _instance('trusted.example', trusted=True, silenced=False)
@@ -280,16 +218,8 @@ def test_two_state_filters_narrow_together(app, db_session):
     assert _domains(render) == ['both.example']
 
 
-# --------------------------------------------------------------------------
-# list_instances: the allowed and blocked lists
-# --------------------------------------------------------------------------
-
-
 def test_the_allowed_filter_lists_the_allowlist_instead(app, db_session):
-    """`allowed` swaps the whole query for a different TABLE, so the rows that
-    come back are AllowedInstances rather than Instance -- and an Instance with
-    the same name must not appear.
-    """
+    """The rows come from AllowedInstances, not from Instance."""
     instance, alice, bob = _seed()
     _instance('peer.example')
     db.session.add(AllowedInstances(domain='allowed.example'))
@@ -317,9 +247,6 @@ def test_the_blocked_filter_lists_the_banlist_instead(app, db_session):
 
 @pytest.mark.parametrize('mode', ['allowed', 'blocked'])
 def test_those_lists_can_be_searched_too(app, db_session, mode):
-    """Each mode has its own search clause against its own table, so both need
-    a row -- and both are ilike, so both are asked in the wrong case.
-    """
     instance, alice, bob = _seed()
     model = AllowedInstances if mode == 'allowed' else BannedInstances
     db.session.add(model(domain='news.example'))
@@ -335,9 +262,7 @@ def test_those_lists_can_be_searched_too(app, db_session, mode):
 
 @pytest.mark.parametrize('mode', ['allowed', 'blocked'])
 def test_a_state_filter_beside_allowed_or_blocked_is_dropped_with_a_warning(app, db_session, mode):
-    """The state filters read columns the allowlist and banlist tables do not
-    have, so the route strips them and redirects -- and flashes to say why.
-    """
+    """The allowlist and the ban list have no columns for these states."""
     instance, alice, bob = _seed()
     client = app.test_client()
 
@@ -353,10 +278,6 @@ def test_a_state_filter_beside_allowed_or_blocked_is_dropped_with_a_warning(app,
 
 
 def test_asking_for_allowed_and_blocked_at_once_gives_nothing(app, db_session):
-    """Deliberately an empty query rather than a redirect, per the route's own
-    comment -- an instance cannot be on both lists, and returning the union
-    would break the pagination below.
-    """
     instance, alice, bob = _seed()
     db.session.add(AllowedInstances(domain='allowed.example'))
     db.session.add(BannedInstances(domain='banned.example'))
@@ -371,9 +292,6 @@ def test_asking_for_allowed_and_blocked_at_once_gives_nothing(app, db_session):
 
 
 def test_the_page_says_which_lists_have_anything_in_them(app, db_session):
-    """Four counters drive four buttons in the template, and each is its own
-    query -- so the fixture turns them on one at a time.
-    """
     instance, alice, bob = _seed()
     client = app.test_client()
 
@@ -409,9 +327,6 @@ def test_the_instance_list_paginates(app, db_session):
 
 
 def test_a_low_bandwidth_reader_is_told_so(app, db_session):
-    """The cookie is passed straight to the template, and it needs the app's
-    SERVER_NAME as its domain to arrive at all (fact 314).
-    """
     instance, alice, bob = _seed()
     client = app.test_client()
     client.set_cookie('low_bandwidth', '1', domain='test.piefed.local')
@@ -420,11 +335,6 @@ def test_a_low_bandwidth_reader_is_told_so(app, db_session):
         client.get('/instances')
 
     assert render.call_args.kwargs['low_bandwidth'] is True
-
-
-# --------------------------------------------------------------------------
-# instance_overview, instance_people, instance_people_top
-# --------------------------------------------------------------------------
 
 
 def test_the_overview_finds_an_instance_by_domain(app, db_session):
@@ -456,10 +366,6 @@ def _names(render):
 
 
 def test_the_people_page_lists_an_instances_users(app, db_session):
-    """Bots, deleted and banned accounts, and anyone who has asked not to be
-    listed are all excluded -- four exclusions, so four rows in the fixture
-    plus the one that survives.
-    """
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     _person(peer, 'visible')
@@ -478,9 +384,6 @@ def test_the_people_page_lists_an_instances_users(app, db_session):
 
 
 def test_an_admin_sees_people_who_asked_not_to_be_listed(app, db_session):
-    """The admin branch differs from the other in exactly one filter --
-    `searchable=True` -- and this is the row that shows it.
-    """
     instance, alice, bob = _seed()
     _make_admin(alice)
     peer = _instance('peer.example')
@@ -496,9 +399,7 @@ def test_an_admin_sees_people_who_asked_not_to_be_listed(app, db_session):
 
 
 def test_people_from_a_silenced_instance_are_left_out(app, db_session):
-    """The silenced filter keeps users with NO instance as well, which is what
-    the `or_` is for -- so the fixture has one of those too.
-    """
+    """A user without any instance is kept."""
     instance, alice, bob = _seed()
     silenced = _instance('silenced.example', silenced=True)
     peer = _instance('peer.example')
@@ -519,10 +420,6 @@ def test_people_from_a_silenced_instance_are_left_out(app, db_session):
 
 
 def test_the_all_and_local_people_pages_choose_their_own_scope(app, db_session):
-    """`all` leaves the instance filter off entirely; `local` pins it to
-    instance 1. The titles differ too, and the assertion reads the instance the
-    template is given rather than the title, which is translated.
-    """
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     _person(peer, 'remote')
@@ -541,9 +438,6 @@ def test_the_all_and_local_people_pages_choose_their_own_scope(app, db_session):
 
 
 def test_the_people_page_can_be_searched(app, db_session):
-    """A full-text search over users, which nothing in this suite could run
-    before sub-project 62 installed the search SQL (fact 317).
-    """
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     _person(peer, 'gardener')
@@ -573,8 +467,9 @@ def test_the_people_page_paginates(app, db_session):
 
 
 def test_a_logged_in_reader_gets_a_hundred_people_a_page(app, db_session):
-    """Its own test: a manual login does not take on a client that has already
-    made an anonymous request in the same test (fact 315)."""
+    """A test of its own, because logging in has no effect on a client that has already made an anonymous request in the
+    same test.
+    """
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     _person(peer, 'somebody')
@@ -588,9 +483,7 @@ def test_a_logged_in_reader_gets_a_hundred_people_a_page(app, db_session):
 
 
 def test_the_interesting_people_page_wants_active_accounts_with_faces(app, db_session):
-    """Five conditions in one filter -- posts, replies, reputation, a recent
-    visit and an avatar -- so the fixture fails one at a time.
-    """
+    """Every person but the first fails exactly one of the conditions."""
     from datetime import timedelta
     from app.models import File
     instance, alice, bob = _seed()
@@ -642,11 +535,6 @@ def test_the_interesting_people_page_can_be_searched_and_paginated(app, db_sessi
         assert render.call_args.kwargs['prev_url'] is None
 
 
-# --------------------------------------------------------------------------
-# instance_posts
-# --------------------------------------------------------------------------
-
-
 def _post_from(instance, community, author, title, **kwargs):
     post = make_post(community, author,
                      ap_id=f'https://test.piefed.local/post/{title.replace(" ", "")}',
@@ -683,8 +571,6 @@ def test_the_posts_page_shows_that_instances_posts(app, db_session):
 
 @pytest.mark.parametrize('signed_in', [False, True])
 def test_the_posts_page_leaves_out_private_posts(app, db_session, signed_in):
-    """D806, fixed (owner ruling): instance_posts excludes `Post.private`, the
-    same filter the search and domain listings apply; it filtered nothing."""
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     community = make_community('microblogs')
@@ -720,9 +606,6 @@ def test_an_anonymous_reader_sees_no_bots_nsfw_nsfl_or_deleted_posts(app, db_ses
 
 
 def test_a_logged_in_readers_own_preferences_decide_what_they_see(app, db_session):
-    """The authenticated arm reads four preferences, each its own guard, so the
-    fixture turns them all on and supplies a post per exclusion.
-    """
     from tests.factories import mark_post_read
     instance, alice, bob = _seed()
     alice.ignore_bots = 1
@@ -748,9 +631,6 @@ def test_a_logged_in_readers_own_preferences_decide_what_they_see(app, db_sessio
 
 
 def test_a_logged_in_reader_who_hides_nothing_sees_everything(app, db_session):
-    """The other side of all four guards, which is what stops any of them being
-    load-bearing for nothing.
-    """
     instance, alice, bob = _seed()
     alice.ignore_bots = 0
     alice.hide_nsfl = 0
@@ -773,9 +653,6 @@ def test_a_logged_in_reader_who_hides_nothing_sees_everything(app, db_session):
 
 
 def test_a_logged_in_readers_block_lists_apply(app, db_session):
-    """Four block lists, each conditional on being non-empty: domains,
-    instances, communities and users.
-    """
     from tests.factories import (make_community_block, make_domain, make_domain_block,
                                  make_instance_block, make_user_block)
     instance, alice, bob = _seed()
@@ -844,11 +721,6 @@ def test_the_posts_page_paginates_and_sorts_newest_first(app, db_session):
         assert render.call_args.kwargs['prev_url'] is not None
 
 
-# --------------------------------------------------------------------------
-# instance_add_people
-# --------------------------------------------------------------------------
-
-
 def test_the_add_people_form_renders_with_the_referrer_filled_in(app, db_session):
     instance, alice, bob = _seed()
     _submitter(alice)
@@ -878,10 +750,6 @@ def test_a_banned_user_cannot_add_people(app, db_session):
 
 
 def test_typed_handles_are_followed_and_anything_else_is_ignored(app, db_session):
-    """The textarea is split on newlines and every line is checked with
-    is_fedi_handle, so the fixture mixes real handles with a blank line and a
-    line of prose -- and only the handles reach the follower.
-    """
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -902,9 +770,7 @@ def test_typed_handles_are_followed_and_anything_else_is_ignored(app, db_session
 
 
 def test_a_mastodon_csv_is_read_for_handles(app, db_session):
-    """The export's first column is the handle; rows whose first column is not
-    one are skipped, which the header row exercises for free.
-    """
+    """The handle is in the first column. The header row is skipped because it holds no handle."""
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -926,10 +792,9 @@ def test_a_mastodon_csv_is_read_for_handles(app, db_session):
 
 
 def test_at_most_IMPORT_MAX_ENTRIES_people_are_followed(app, db_session):
-    """Each handle is a remote lookup in bulk_follow, so an unbounded list was an
-    unbounded outbound fetch primitive -- D1046's shape. Capped like the settings
-    import: the first IMPORT_MAX_ENTRIES handles, textarea before file, are
-    followed, the rest are dropped, and the message counts the ones followed."""
+    """Every handle makes the server look up an account elsewhere, so the number is limited. Typed handles count before
+    those in the file.
+    """
     from app.constants import IMPORT_MAX_ENTRIES
 
     instance, alice, bob = _seed()
@@ -953,9 +818,6 @@ def test_at_most_IMPORT_MAX_ENTRIES_people_are_followed(app, db_session):
 
 
 def test_a_debug_server_follows_in_process(app, db_session):
-    """`if current_app.debug` -- the whole body of that branch is the choice
-    between a direct call and a task, so both arms are rows.
-    """
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -980,9 +842,6 @@ def test_a_debug_server_follows_in_process(app, db_session):
     '@alice@example.test,café\n'.encode('latin-1'),     # not UTF-8 at all
 ])
 def test_a_csv_in_another_encoding_is_still_read(app, db_session, raw):
-    """D805, fixed (owner ruling): the upload is decoded as UTF-8, then UTF-8
-    with a byte-order mark, then Latin-1. Any other encoding used to be an
-    unguarded UnicodeDecodeError -- a 500."""
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -999,9 +858,7 @@ def test_a_csv_in_another_encoding_is_still_read(app, db_session, raw):
 
 
 def test_a_csv_that_cannot_be_parsed_says_so_and_follows_nobody(app, db_session):
-    """D805, fixed (owner ruling): a file that decodes but will not parse as
-    CSV -- here one field past the csv module's size limit -- is answered with
-    a message asking for a fresh UTF-8 export, and nobody is followed."""
+    """The file has a field longer than the csv module accepts."""
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -1022,11 +879,6 @@ def test_a_csv_that_cannot_be_parsed_says_so_and_follows_nobody(app, db_session)
     assert str(flashed.call_args.args[0]) == 'Could not read this file; export it again as a UTF-8 CSV'
 
 
-# --------------------------------------------------------------------------
-# instance_block
-# --------------------------------------------------------------------------
-
-
 def test_blocking_an_instance_records_it_and_redirects(app, db_session):
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
@@ -1044,9 +896,7 @@ def test_blocking_an_instance_records_it_and_redirects(app, db_session):
 
 
 def test_blocking_the_local_instance_only_says_it_cannot(app, db_session):
-    """D608, fixed: `block_remote_instance` refuses instance 1 with its own
-    flash, and this route then flashed "Content from ... will be hidden." as
-    well, so the user was told both. Only the refusal is shown now."""
+    """The usual message, that its content will be hidden, must not be shown as well."""
     instance, alice, bob = _seed()
     assert instance.id == 1
     client = app.test_client()
@@ -1076,10 +926,7 @@ def test_blocking_over_htmx_answers_with_a_redirect_header(app, db_session):
 
 
 def test_the_block_pair_honours_a_safe_redirect_target(app, db_session):
-    """`safe_redirect_target` is what stops `?redirect=` sending the reader to
-    another site, so both rows here are about it: a local path is honoured and
-    an absolute url elsewhere is not.
-    """
+    """Another site must not be a redirect target."""
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     client = app.test_client()
@@ -1114,10 +961,7 @@ def test_the_people_page_of_an_unknown_instance_is_a_404(app, db_session):
 
 
 def test_an_admin_also_loses_people_from_silenced_instances(app, db_session):
-    """The admin branch repeats the silenced filter rather than sharing it, so
-    it needs its own row -- and the admin's extra reach does not extend to a
-    silenced instance's users.
-    """
+    """Admins have a query of their own, which needs the same filter."""
     instance, alice, bob = _seed()
     _make_admin(alice)
     silenced = _instance('silenced.example', silenced=True)
@@ -1136,9 +980,6 @@ def test_an_admin_also_loses_people_from_silenced_instances(app, db_session):
 
 
 def test_an_admin_asking_for_everyone_gets_no_instance_filter(app, db_session):
-    """`if instance:` in the admin branch, false arm -- /all/people leaves the
-    instance None and the query unscoped.
-    """
     instance, alice, bob = _seed()
     _make_admin(alice)
     peer = _instance('peer.example')
@@ -1155,20 +996,9 @@ def test_an_admin_asking_for_everyone_gets_no_instance_filter(app, db_session):
 
 
 def test_the_warning_about_disabled_filters_always_names_one_of_the_two(app, db_session):
-    """THE MODULE'S ONE RESIDUAL ARC, PROVED.
-
-    Inside `if allowed_or_blocked:` the route flashes for 'blocked' and, failing
-    that, for 'allowed'. The arc where NEITHER matches -- falling past both to
-    the redirect below -- cannot run: `allowed_or_blocked` is assigned from
-
-        if 'allowed' in filters or 'blocked' in filters
-
-    and nothing between that assignment and the flash removes either string
-    from `filters`. The loop above it removes only the names in
-    `filters_to_remove`, which are the six state filters.
-
-    Asserted on the list rather than through a request, since no query string
-    can reach the arc.
+    """The route flashes a warning for 'blocked' or else for 'allowed', and cannot reach the point where neither is set.
+    This list is a copy of the route's `filters_to_remove`: neither name is in it, so neither is removed before the
+    warning.
     """
     filters_to_remove = ['online', 'trusted', 'silenced', 'dormant', 'gone_forever',
                          'federated']
@@ -1178,11 +1008,6 @@ def test_the_warning_about_disabled_filters_always_names_one_of_the_two(app, db_
 
 
 def test_a_logged_in_reader_who_is_not_an_admin_takes_the_ordinary_branch(app, db_session):
-    """`is_authenticated and is_admin()` -- an anonymous reader fails the first
-    operand, so the row that makes the second load-bearing is a logged-in
-    reader who is not an admin: they still cannot see people who asked not to
-    be listed.
-    """
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     _person(peer, 'visible')
@@ -1197,10 +1022,6 @@ def test_a_logged_in_reader_who_is_not_an_admin_takes_the_ordinary_branch(app, d
 
 
 def test_adding_people_sends_the_reader_back_where_they_came_from(app, db_session):
-    """`redirect(referrer())`, and the comment above it explains why the form's
-    own referrer field is not passed as the default -- so the header is what
-    this row supplies.
-    """
     instance, alice, bob = _seed()
     _submitter(alice)
     client = app.test_client()
@@ -1218,21 +1039,8 @@ def test_adding_people_sends_the_reader_back_where_they_came_from(app, db_sessio
 
 
 def test_the_state_filters_cannot_survive_alongside_allowed_or_blocked(app, db_session):
-    """WHAT `and not allowed_or_blocked` ACTUALLY PROTECTS.
-
-    This row was written expecting the second operand to be redundant -- the
-    block above strips every state filter and redirects, so by the time the
-    guard runs, `filters` holds only 'allowed' and/or 'blocked' and none of the
-    six `in filters` tests can match. That reasoning is right about the
-    FILTERS and wrong about the QUERY: in allowed/blocked mode the query is
-    over `AllowedInstances` or `BannedInstances`, tables that have no
-    `trusted`, `silenced`, `dormant` or `gone_forever` column at all. Dropping
-    the operand does not merely admit a filter that cannot match -- it lets
-    `Instance.trusted == True` be applied to a query over another table.
-
-    The mutant dropping it dies here, which is why this is a covering row and
-    not a proof of equivalence. Asserted end to end, following the redirect the
-    way a browser does.
+    """Follows the redirect as a browser does. A state filter left in place would be applied to a table without that
+    column.
     """
     instance, alice, bob = _seed()
     db.session.add(AllowedInstances(domain='allowed.example'))

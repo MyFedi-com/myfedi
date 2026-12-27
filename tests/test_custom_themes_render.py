@@ -1,8 +1,9 @@
-"""Custom themes render on their own domain (custom themes plan, Task 2).
+"""Custom themes render on their own domain.
 
 A page in a custom theme renders its base theme's templates and scripts.js with the custom theme's own stylesheet,
-served at /theme/<id>/styles.css. A custom theme counts only on its own domain (CT3); elsewhere the next theme in
-order takes over. Pages with no custom theme anywhere are checked byte for byte by tests/test_branding_pages.py."""
+served at /theme/<id>/styles.css. A custom theme counts only on its own domain; elsewhere the next theme in order takes
+over. tests/test_branding_pages.py compares pages with no custom theme anywhere with golden copies.
+"""
 import re
 
 import pytest
@@ -69,7 +70,7 @@ def test_a_custom_theme_runs_its_base_themes_script(app, branded):
 
 
 def test_a_users_custom_theme_shows_only_on_its_domain(app, branded):
-    """Review Focus 3: the user's pick stays stored, and shows only where it counts."""
+    """The member's choice stays stored, and shows only where it counts."""
     onion = branded.domains[1]
     theme = make_theme(onion)
     fan = branded.local_user('themefan', onion)
@@ -83,7 +84,9 @@ def test_a_users_custom_theme_shows_only_on_its_domain(app, branded):
 
 
 def test_a_users_stale_shipped_theme_is_returned_as_before(app, branded):
-    """Only custom themes are checked for the user's pick: a stale shipped name behaves as it always did."""
+    """Only custom themes are checked for the member's choice. A shipped name that no longer exists falls through to
+    PieFed's own look.
+    """
     fan = branded.local_user('oldfan', branded.domains[0])
     fan.theme = 'gone-theme'
     db.session.commit()

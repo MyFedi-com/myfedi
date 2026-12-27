@@ -97,7 +97,7 @@ def test_the_unread_count_counts_what_would_be_shown(world):
     post = _post(world)
     muted = make_user(None, 'groupmuted', local=True)
     db.session.add(UserMute(muter_id=world['me'].id, muted_id=muted.id, notifications=True))
-    _notify(world, NOTIF_USER, post_id=999999)   # about a post no longer there
+    _notify(world, NOTIF_USER, post_id=999999)   # the post does not exist
     _notify(world, NOTIF_BAN)
     _notify(world, NOTIF_FOLLOW, author=muted)
     _notify(world, NOTIF_FOLLOW, read=True)

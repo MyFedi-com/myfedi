@@ -1,6 +1,7 @@
-"""What a domain publishes to other servers and apps as its own (spec 2026-11-20-multitenant-domain-config, phase 3c;
-branding spec §3.3): each domain's own values, read from the row it stores them in, the default domain's being the
-default row (MT1). Nothing a sister publishes names the primary domain (owner ruling)."""
+"""What a domain publishes to other servers and apps as its own: each domain's values come from the row it stores them
+in, the default domain's being the default row. A sister's name and contact address never fall back to the default
+domain's.
+"""
 import pytest
 from flask import current_app
 

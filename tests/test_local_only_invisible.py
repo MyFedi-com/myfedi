@@ -1,7 +1,6 @@
-"""Local-only accounts, communities and content do not exist to other servers (plan B task 8).
-
-What another server can ask for, it is answered 404: the ActivityPub documents and collections, WebFinger, and the
-NodeInfo counts leave them out. A local-only account cannot be made a moderator of a federating community.
+"""Local-only accounts, communities and content do not exist to other servers. Their ActivityPub documents, collections
+and WebFinger are 404, and the NodeInfo counts leave them out. A local-only account cannot be made a moderator of a
+federating community.
 """
 from datetime import datetime
 from types import SimpleNamespace
@@ -61,10 +60,9 @@ def test_a_local_only_account_is_404_to_webfinger_and_activitypub(app, local_onl
         assert _get(app, path, host='abc.onion').status_code == 404, path
     assert app.test_client().head('/u/onionite', headers=AP).status_code == 404
     for path in ('/u/onionite@abc.onion', '/u/onionite@abc.onion/outbox', '/u/onionite@abc.onion/followers'):
-        assert _get(app, path).status_code == 404, path   # named from the primary domain: still local-only
+        assert _get(app, path).status_code == 404, path  # named from the primary domain
     assert _webfinger(app, 'acct:onionite@abc.onion').status_code == 404
     assert _webfinger(app, f"acct:onionite@{app.config['SERVER_NAME']}").status_code == 404
-    # the primary domain's own account is served as before
     assert _get(app, '/u/alice').status_code == 200
     assert _webfinger(app, f"acct:alice@{app.config['SERVER_NAME']}").status_code == 200
 
@@ -75,7 +73,7 @@ def test_a_local_only_community_is_404_too(app, local_only_invisible_world):
         assert _get(app, path).status_code == 404, path
         assert _get(app, path, host='abc.onion').status_code == 404, path
     for path in ('/c/hidden@abc.onion', '/c/hidden@abc.onion/outbox', '/c/hidden@abc.onion/followers'):
-        assert _get(app, path).status_code == 404, path   # named from the primary domain: still local-only
+        assert _get(app, path).status_code == 404, path  # named from the primary domain
     assert _webfinger(app, 'acct:hidden@abc.onion').status_code == 404
     assert _get(app, '/c/clearnet').status_code == 200
 
@@ -84,7 +82,7 @@ def test_a_local_only_post_and_comment_are_404_as_activitypub(app, local_only_in
     federated = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.alice)
     post = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.alice, local_only=True)
     in_hidden = _post(app, local_only_invisible_world.hidden, local_only_invisible_world.alice, local_only=True)
-    in_hidden.ap_id = f'http://abc.onion/post/{in_hidden.id}'   # its own host: must not be a 301 there either
+    in_hidden.ap_id = f'http://abc.onion/post/{in_hidden.id}'  # its own host, but still not a 301 to there
     reply = _reply(app, federated, local_only_invisible_world.alice, local_only=True)
     db.session.commit()
     for path in (f'/post/{post.id}', f'/post/{post.id}/replies', f'/post/{post.id}/context',
@@ -128,7 +126,7 @@ def test_outbox_and_featured_omit_local_only_posts(app, local_only_invisible_wor
 
 
 def test_liked_omits_local_only_posts_and_comments(app, local_only_invisible_world):
-    """Task 7 carry: federated_like is set before the outbound guard refuses a vote on local-only content."""
+    """`federated_like` is set even when the vote was never sent."""
     federated = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.bob)
     hidden_post = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.bob, local_only=True)
     hidden_reply = _reply(app, federated, local_only_invisible_world.bob, local_only=True)
@@ -170,11 +168,9 @@ def test_nodeinfo_counts_leave_local_only_rows_out(app, local_only_invisible_wor
 
 def test_a_federating_communitys_moderators_and_counts_leave_local_only_members_out(app, local_only_invisible_world):
     db.session.add_all([CommunityMember(user_id=local_only_invisible_world.bob.id, community_id=local_only_invisible_world.clearnet.id),
-                        # a moderator row made before this task refused it
                         CommunityMember(user_id=local_only_invisible_world.onionite.id, community_id=local_only_invisible_world.clearnet.id,
                                         is_moderator=True),
                         CommunityMember(user_id=local_only_invisible_world.onionite.id, community_id=local_only_invisible_world.hidden.id)])
-    # onionite follows alice; bob follows alice; alice follows onionite and joined the hidden community
     db.session.add_all([UserFollower(local_user_id=local_only_invisible_world.onionite.id, remote_user_id=local_only_invisible_world.alice.id,
                                      is_accepted=True, is_inward=False),
                         UserFollower(local_user_id=local_only_invisible_world.bob.id, remote_user_id=local_only_invisible_world.alice.id,
@@ -187,26 +183,25 @@ def test_a_federating_communitys_moderators_and_counts_leave_local_only_members_
     assert moderators['totalItems'] == 1
     assert _get(app, '/c/clearnet/followers').json['totalItems'] == 2   # alice and bob
     assert _get(app, '/u/alice/followers').json['totalItems'] == 1     # bob
-    assert _get(app, '/u/alice/following').json['totalItems'] == 1    # clearnet; not onionite, not hidden
+    assert _get(app, '/u/alice/following').json['totalItems'] == 1  # clearnet only
 
 
 def test_a_local_only_account_cannot_be_made_moderator_of_a_federating_community(app, local_only_invisible_world, monkeypatch):
     monkeypatch.setattr('app.shared.community.authorise_api_user', lambda *a, **k: local_only_invisible_world.alice)
-    # its own app context: the anonymous user flask_login loads into g here (a queued task reads who is acting,
-    # plan C3) must not still be in g when the test client's request below runs in the test's app context
-    # on the onion: off it the onion's account answers as an id nobody holds (follow-up F6)
+    # Its own app context, because flask_login loads an anonymous user into `g` here. That user must not still be there
+    # when the test client makes its request below.
+    # 
+    # On the onion, because elsewhere the onion's account answers as an id nobody holds.
     with app.app_context(), app.test_request_context():
         g.storefront = domain_for_host(ONION)
         with pytest.raises(Exception, match='local_only_moderator'):
             shared_community.add_mod_to_community(local_only_invisible_world.clearnet.id, local_only_invisible_world.onionite.id, SRC_API, auth='token')
-        # the onion's own community may have it, and a primary-domain account may moderate the primary domain's
         shared_community.add_mod_to_community(local_only_invisible_world.hidden.id, local_only_invisible_world.onionite.id, SRC_API, auth='token')
         shared_community.add_mod_to_community(local_only_invisible_world.clearnet.id, local_only_invisible_world.bob.id, SRC_API, auth='token')
     assert not CommunityMember.query.filter_by(community_id=local_only_invisible_world.clearnet.id, user_id=local_only_invisible_world.onionite.id).count()
     assert CommunityMember.query.filter_by(community_id=local_only_invisible_world.hidden.id, user_id=local_only_invisible_world.onionite.id,
                                            is_moderator=True).count() == 1
 
-    # on the onion: off it the onion's account answers as an id nobody holds (follow-up F6)
     visitor = Visitor(app, local_only_invisible_world.alice, ONION)
     response = visitor.post(f'/community/community/{local_only_invisible_world.clearnet.id}/moderators/add/{local_only_invisible_world.onionite.id}')
     assert response.status_code == 302
@@ -239,8 +234,9 @@ def test_a_deleted_local_only_account_is_404_not_gone(app, local_only_invisible_
 
 
 def test_when_the_primary_domain_does_not_federate_its_unstamped_accounts_are_local_only(app, local_only_invisible_world):
-    """bob has no site_domain_id: he belongs to the primary domain, so its federates setting decides. The lock on
-    federates is bypassed here; this is the state the filters must still read right."""
+    """bob has no site_domain_id, so he belongs to the primary domain and its `federates` decides. The app does not let
+    that be turned off, so it is set in the database.
+    """
     db.session.execute(update(SiteDomain).where(SiteDomain.id == local_only_invisible_world.default.id).values(federates=False))
     db.session.commit()
     clear_domain_cache()
@@ -248,7 +244,7 @@ def test_when_the_primary_domain_does_not_federate_its_unstamped_accounts_are_lo
     server = app.config['SERVER_NAME']
     assert _webfinger(app, f'acct:bob@{server}').status_code == 404
     assert _webfinger(app, f'acct:clearnet@{server}').status_code == 404
-    # a domain that federates with no one describes no server to one (plan C3, task 4)
+    # A domain that federates with no one does not describe its server to one.
     assert _get(app, '/nodeinfo/2.0').status_code == 404
     assert _get(app, '/api/v3/site').status_code == 404
     assert _get(app, '/api/v1/instance/domain_blocks').status_code == 404
@@ -256,19 +252,20 @@ def test_when_the_primary_domain_does_not_federate_its_unstamped_accounts_are_lo
 
 
 def test_when_every_domain_federates_nothing_is_left_out(app, local_only_invisible_world):
-    """With no domain closed the filters are a plain true: the onion's account counts and resolves as any other."""
+    """With every domain federating, the onion's account counts and resolves as any other."""
     db.session.execute(update(SiteDomain).where(SiteDomain.id == local_only_invisible_world.onion.id).values(federates=True))
     db.session.commit()
     clear_domain_cache()
-    assert _webfinger(app, 'acct:onionite@abc.onion').status_code == 404   # the onion's to answer, not the primary domain's
-    assert _webfinger(app, f"acct:~nofeed@{app.config['SERVER_NAME']}").status_code == 404   # the feed lookup runs
+    assert _webfinger(app, 'acct:onionite@abc.onion').status_code == 404  # the onion's to answer
+    assert _webfinger(app, f"acct:~nofeed@{app.config['SERVER_NAME']}").status_code == 404  # the feed lookup runs
     assert _get(app, '/nodeinfo/2.0').json['usage']['users']['total'] == 3
     assert _get(app, '/api/v3/site').json['site_view']['counts']['communities'] == 2
 
 
 def test_federated_objects_pass_the_new_checks(app, local_only_invisible_world):
-    """The other side of each local-only check: an ordinary comment, a federating community's following and a feed
-    with no local owner are served."""
+    """The other side of the checks: an ordinary comment, a federating community's following and a feed with no local
+    owner are served.
+    """
     post = _post(app, local_only_invisible_world.clearnet, local_only_invisible_world.alice)
     reply = _reply(app, post, local_only_invisible_world.alice)
     assert _get(app, f'/comment/{reply.id}').status_code == 200
@@ -279,7 +276,7 @@ def test_federated_objects_pass_the_new_checks(app, local_only_invisible_world):
 
 
 def test_a_non_owner_still_gets_401_adding_a_moderator(app, local_only_invisible_world):
-    # on the onion: off it the onion's account answers as an id nobody holds (follow-up F6)
+    # On the onion, because elsewhere the onion's account answers as an id nobody holds.
     response = Visitor(app, local_only_invisible_world.bob, ONION).post(
         f'/community/community/{local_only_invisible_world.clearnet.id}/moderators/add/{local_only_invisible_world.onionite.id}')
     assert response.status_code == 401
@@ -324,15 +321,14 @@ def test_a_federated_feeds_followers_leave_local_only_members_out(app, local_onl
 
 
 def test_a_logged_in_browser_sees_local_only_pages_on_the_onion_only(app, local_only_invisible_world, monkeypatch):
-    """Only the ActivityPub answer is refused here: what a local viewer's browser is shown is plan B task 9's
-    business, and since follow-up F6 a logged-in browser is shown them on the onion and nowhere else."""
+    """The 404 above is for ActivityPub requests; a browser follows the rule for people."""
     # the post page renders form.csrf_token(), which does not exist while CSRF is off
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)
     post = _post(app, local_only_invisible_world.hidden, local_only_invisible_world.onionite, local_only=True)
     client = app.test_client()
     login(client, local_only_invisible_world.alice)
-    for path in ('/u/onionite@abc.onion', '/c/hidden@abc.onion', f'/post/{post.id}'):   # named from the primary domain
+    for path in ('/u/onionite@abc.onion', '/c/hidden@abc.onion', f'/post/{post.id}'):
         assert client.get(path, headers={'Accept': 'text/html'}).status_code == 404, path
     onion = Visitor(app, local_only_invisible_world.alice, ONION)
     for path in ('/u/onionite', '/c/hidden', f'/post/{post.id}'):
@@ -423,7 +419,7 @@ CLEARNET_ACTOR = (b'{"@context":["https://www.w3.org/ns/activitystreams","https:
     b'ds":false,"postingWarning":null,"preferredUsername":"clearnet","privateMods":false,"publicKey":{"id":"https://'
     b'test.piefed.local/c/clearnet#main-key","owner":"https://test.piefed.local/c/clearnet","publicKeyPem":"CLEARNET'
     b'-PUBLIC-KEY"},"published":"2026-01-02T03:04:05+00:00","questionAnswer":false,"sensitive":false,"tag":[],"type"'
-    b':"Group","updated":"2026-02-03T04:05:06+00:00","url":"https://test.piefed.local/c/clearnet"}\n')   # contentRetention: v1.9.3
+    b':"Group","updated":"2026-02-03T04:05:06+00:00","url":"https://test.piefed.local/c/clearnet"}\n')
 CLEARNET_WEBFINGER = (b'{"aliases":["https://test.piefed.local/c/clearnet"],"links":[{"href":"https://test.piefed.local/c/clearnet","r'
     b'el":"http://webfinger.net/rel/profile-page","type":"text/html"},{"href":"https://test.piefed.local/c/clearnet"'
     b',"properties":{"https://www.w3.org/ns/activitystreams#type":"Group"},"rel":"self","type":"application/activity'
@@ -448,8 +444,7 @@ NEWS_MODERATORS = (b'{"@context":["https://www.w3.org/ns/activitystreams","https
 
 
 def test_default_domain_actor_and_webfinger_are_byte_identical(app, local_only_invisible_world):
-    """A snapshot of the documents taken on the code before this task: an account and a community of the primary domain
-    (the primary domain) are served exactly as they were."""
+    """A snapshot: hiding local-only actors must not change what a federating domain serves."""
     _snapshot_world(app, local_only_invisible_world)
     server = app.config['SERVER_NAME']
     assert _get(app, '/u/alice').data == ALICE_ACTOR

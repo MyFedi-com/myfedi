@@ -1,7 +1,7 @@
 """`flask populate_post_reply_for_api` (app/cli.py), the one-off backfill of PostReply.path, child_count and root_id
-for replies stored before those columns existed. Each must match what new_reply stores for a new reply
-(app/models.py): path is [0, top-level id, ..., own id], root_id is the top-level reply's id (Python's path[1]), and
-child_count counts every descendant."""
+for replies stored before those columns existed. Each must match what new_reply stores: path is [0, top-level id, ...,
+own id], root_id is the top-level reply's id, and child_count counts every descendant.
+"""
 import pytest
 
 from app import cli, db
@@ -11,6 +11,9 @@ from tests.factories import make_community, make_instance, make_post, make_post_
 
 @pytest.fixture
 def thread(app, db_session):
+    """A top-level reply with a child and a grandchild, and another top-level reply, their three columns blank or
+    wrong.
+    """
     instance = make_instance('test.piefed.local', software='piefed')
     user = make_user(instance, 'founder', local=True)
     post = make_post(make_community('general'), user, None)

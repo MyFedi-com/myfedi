@@ -1,5 +1,6 @@
-"""delete_object for a video in a local video_channel community: PeerTube takes the Delete only from the channel's
-owner account, and a restore as the author's Create again (spec 2026-10-14 §10 A15.6)."""
+"""delete_object for a video in a local video_channel community: PeerTube takes the Delete only from the channel's owner
+account, and a restore as the author's Create again.
+"""
 import pytest
 
 from app import db
@@ -26,11 +27,11 @@ def moderator(peertube_video_video_post):
 def test_peertube_gets_the_owners_delete(peertube_video_sent, peertube_video_video_post, owner):
     delete_object(peertube_video_video_post.author.id, peertube_video_video_post, is_post=True, session=db.session)
     body, key = peertube_video_sent['https://peertube.example/inbox']
-    # an embedded Tombstone (P2): PeerTube reads `activity.object.id` (process-delete.ts:29 at v8.3.1)
+    # An embedded Tombstone, because PeerTube reads `activity.object.id`.
     assert (body['type'], body['actor'], body['object']) == \
         ('Delete', owner.public_url(), {'id': peertube_video_video_post.public_url(), 'type': 'Tombstone'})
     assert key == owner.public_url() + '#main-key'
-    plain = peertube_video_sent['https://follower.example/inbox'][0]       # the owner's copy must not have changed the author's
+    plain = peertube_video_sent['https://follower.example/inbox'][0]  # unchanged by the owner's copy
     assert (plain['type'], plain['actor']) == ('Delete', peertube_video_video_post.author.public_url())
 
 
@@ -40,8 +41,9 @@ def test_a_moderators_removal_is_still_signed_by_the_owner(peertube_video_sent, 
 
 
 def test_other_followers_keep_the_communitys_announce(peertube_video_sent, peertube_video_video_post, owner):
-    """Lemmy keeps the community's Announce; Mastodon, which deletes a status only at its author's word, gets the
-    author's own Delete (spec 2026-12-11-federation-interop-contracts-design.md §5)."""
+    """Lemmy keeps the community's Announce. Mastodon deletes a status only at its author's word, so it gets the
+    author's own Delete.
+    """
     delete_object(peertube_video_video_post.author.id, peertube_video_video_post, is_post=True, session=db.session)
     assert peertube_video_sent['https://lemmy.example/inbox'][0]['type'] == 'Announce'
     delete = peertube_video_sent['https://mastodon.example/inbox'][0]
@@ -61,7 +63,7 @@ def _assert_no_owner_sends_peertube_only_the_authors_delete(sent, video_post, ca
     with caplog.at_level('WARNING'):
         delete_object(video_post.author.id, video_post, is_post=True, session=db.session)
     body, key = sent['https://peertube.example/inbox']
-    assert (body['type'], body['actor']) == ('Delete', video_post.author.public_url())   # via the author's followers
+    assert (body['type'], body['actor']) == ('Delete', video_post.author.public_url())  # via the author's followers
     assert key == video_post.author.public_url() + '#main-key'
     assert sent['https://lemmy.example/inbox'][0]['type'] == 'Announce'
     assert f'community {video_post.community.id}' in caplog.text and f'video {video_post.id}' in caplog.text
@@ -100,6 +102,6 @@ def test_a_page_post_keeps_the_announce_for_peertube(peertube_video_sent, peertu
 
 
 def test_nothing_to_delete_sends_nothing(peertube_video_sent):
-    """v1.8.10: delete_object returns at once when the object is already gone (a purge raced the task)."""
+    """A purge can remove the object before the task runs."""
     assert delete_object(1, None) is None
     assert peertube_video_sent.calls == []

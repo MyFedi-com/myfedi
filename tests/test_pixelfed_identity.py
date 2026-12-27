@@ -1,6 +1,9 @@
-"""Who PieFed says it is to Pixelfed's own app (plan W1.4; spec 2026-11-10-pixelfed-app-design, ruling X1). The app
-reads /api/nodeinfo/2.0.json, a path only Pixelfed's clients ask, and refuses any server that is not Pixelfed 0.12.3 or
-later; that path alone says Pixelfed 0.15.2, and the standard nodeinfo stays PieFed's."""
+"""Who PieFed says it is to Pixelfed's clients.
+
+Pixelfed's own app reads /api/nodeinfo/2.0.json, a path only Pixelfed's clients ask, and refuses a server that is not
+a recent enough Pixelfed; so that path says Pixelfed. PixelDroid reads the standard nodeinfo and is known by its
+User-Agent. For everyone else the standard nodeinfo says PieFed.
+"""
 import pytest
 
 from app import cache
@@ -27,7 +30,7 @@ def test_the_standard_nodeinfo_stays_piefeds_whichever_is_asked_first(client, pa
 
 
 def test_jerboa_on_pixelfeds_path_is_told_pixelfed(client):
-    """The path decides: it is Pixelfed's, whoever asks it."""
+    """The path decides, whoever asks it."""
     body = client.get('/api/nodeinfo/2.0.json', headers={'User-Agent': 'Jerboa'}).get_json()
     assert body['software']['name'] == 'pixelfed'
 
@@ -37,10 +40,10 @@ PIXELDROID = {'User-Agent': 'PixelDroid'}
 
 @pytest.mark.parametrize('path', ['/nodeinfo/2.0', '/nodeinfo/2.0.json'])
 def test_pixeldroid_is_told_pixelfed_with_its_mobile_apis_on(client, path):
-    """Ruling S6 (2026-11-11): PixelDroid names itself on every request and warns at login of a server whose nodeinfo
-    (the standard one, schema 2.0) does not say pixelfed, and stops at one whose config does not have mobile_apis.
-    Its config is Pixelfed's, as /api/v2/config answers it; the repository stays PieFed's, so PixelDroid does not take
-    Pixelfed's own avatar upload for ours."""
+    """PixelDroid warns at login of a server whose nodeinfo does not say pixelfed, and stops at one whose config does
+    not have mobile_apis. The repository stays PieFed's, so that PixelDroid does not take Pixelfed's own avatar upload
+    for ours.
+    """
     body = client.get(path, headers=PIXELDROID).get_json()
     assert (body['software']['name'], body['software']['version']) == ('pixelfed', '0.15.2')
     metadata = body['metadata']
@@ -59,7 +62,7 @@ def test_pixeldroid_is_told_pixelfed_on_nodeinfo_21_too(client):
 def test_only_pixeldroid_by_name_is_told_pixelfed(client, agent):
     client.get('/nodeinfo/2.0', headers=PIXELDROID)
     body = client.get('/nodeinfo/2.0', headers={'User-Agent': agent}).get_json()
-    # metadata is always present now (the NodeInfo 2.0 schema requires it); only PixelDroid's carries the config
+    # The NodeInfo 2.0 schema requires `metadata`, so it is there but empty
     assert body['software']['name'] == 'piefed' and body['metadata'] == {}
 
 

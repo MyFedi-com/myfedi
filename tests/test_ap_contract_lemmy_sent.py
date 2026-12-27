@@ -1,13 +1,14 @@
-"""Every activity we deliver to a Lemmy server parses the way its inbox reads it (spec
-2026-12-11-federation-interop-contracts-design.md §5). Each activity is produced by driving the code that sends it,
-and captured where both transports sign it (`HttpSignature.signed_request`: the Celery `post_request`, and the
-`piefed_notifs` fan-out of votes and Announces), serialized at that moment, as callers go on changing the dict.
+"""The activities we deliver to a Lemmy server are ones its inbox can act on, apart from three it has no use for: a
+profile Update, a Reject and a person's boost.
 
-Lemmy 0.19's shared inbox (crates/apub/src/http/mod.rs) reads a delivery as `SharedInboxActivities`, an untagged enum
-whose last variant, `RawAnnouncableActivities`, is only `{id, actor}` and the rest: almost anything passes that
-first parse. What Lemmy then does with a raw activity (activities/community/announce.rs, `TryFrom`) is rebuild it and
-parse it as `AnnouncableActivities`, and an `Announce` holds its activity in the same raw form. `lemmy_inbox` follows
-both stages, so a delivery passes only if Lemmy can act on it."""
+Each is produced by driving the code that sends it, and captured where it is signed
+(`HttpSignature.signed_request`). The scenarios and `peer_world` are shared with the Mastodon, Mbin and
+PeerTube tests.
+
+Lemmy 0.19's shared inbox parses a delivery in two stages. The first, `SharedInboxActivities`, ends in a
+catch-all that takes almost anything with an id and an actor; the second parses that as
+`AnnouncableActivities`. `lemmy_inbox` follows both.
+"""
 import json
 from types import SimpleNamespace
 
@@ -32,19 +33,19 @@ LEMMY = 'lemmy.example'
 NAMED = ('Follow', 'AcceptFollow', 'UndoFollow', 'CreateOrUpdateChatMessage', 'Report', 'AnnounceActivity')
 
 
-# the document each of our paths, and the Lemmy world's, serves: (prefix, number of path segments, Lemmy type)
+# The document each path serves, ours and the Lemmy world's: (prefix, number of path segments, Lemmy type)
 SERVES = (('u', 2, 'Person'), ('users', 2, 'Person'), ('c', 2, 'Group'), ('post', 2, 'Page'),
           ('comment', 2, 'Note'), ('private_message', 2, 'ChatMessage'), ('actor', 1, 'Instance'))
 
 
-# The references Lemmy's handlers fetch (`.dereference()`): the actor, the object, a comment's parent and author.
-# Addressing (`to`, `cc`) is only parsed.
+# The references Lemmy's handlers fetch. Addressing (`to`, `cc`) is only parsed.
 FETCHED = ('actor', 'object', 'inReplyTo', 'attributedTo')
 
 
 def resolve(url: str, path: str) -> str | None:
-    """The Lemmy type of the document `url` serves, when the reference at `path` is one Lemmy fetches and `url` is an
-    actor or object of ours or of the Lemmy world here; None for anything else (a collection, an activity)."""
+    """The Lemmy type of the document at `url`, when Lemmy fetches the reference at `path` and the url is an
+    actor or object of ours or of the Lemmy world; None for anything else.
+    """
     if path.rsplit('.', 1)[-1] not in FETCHED:
         return None
     host, _, path = url.removeprefix('https://').partition('/')
@@ -57,8 +58,7 @@ def resolve(url: str, path: str) -> str | None:
 
 
 def lemmy_inbox(activity: dict) -> list[str]:
-    """What stops Lemmy 0.19's shared inbox acting on `activity`: [] when nothing does. Each reference Lemmy fetches
-    must lead to the kind of document it expects (`resolve`)."""
+    """What stops Lemmy 0.19's shared inbox acting on `activity`: [] when nothing does."""
     lemmy = contract('lemmy')
     for kind in NAMED:
         refusals, losses = check(activity, kind, lemmy, resolve=resolve)
@@ -75,7 +75,7 @@ def lemmy_inbox(activity: dict) -> list[str]:
 
 
 class Deliveries(list):
-    """(inbox, the body as it was serialized) per signed POST; `signers` holds each one's key id, in step."""
+    """(inbox, body) for each signed POST. `signers` holds each one's key id, in the same order."""
 
     def __init__(self):
         super().__init__()
@@ -84,7 +84,9 @@ class Deliveries(list):
 
 @pytest.fixture
 def sent(monkeypatch):
-    """Every signed POST: (inbox, the body as it was serialized). A signed GET would reach the network: it fails."""
+    """Every signed POST, each body copied as it was serialized, because callers go on changing the dict. A
+    signed GET fails the test.
+    """
     deliveries = Deliveries()
 
     def signed_request(uri, body, private_key, key_id, content_type='application/activity+json', method='post',
@@ -107,9 +109,10 @@ def world(app, db_session):
 
 
 def peer_world(app, host: str, software: str, name: str, featured: str, moderators: str) -> SimpleNamespace:
-    """alice, a local member, in a remote community on `host` (a `software` server) where bob posts; and a local
-    community that server follows, so what happens there is Announced to it. `featured` and `moderators` are the
-    paths of the remote community's collections, as its Group names them."""
+    """alice, a local member, in a community on `host` (a `software` server) where bob posts; and a local
+    community that server follows, so what happens there is Announced to it. `featured` and `moderators` are
+    the paths of the remote community's collections.
+    """
     seed_actors()
     peer = make_instance(host)
     peer.software, peer.inbox = software, f'https://{host}/inbox'
@@ -131,6 +134,7 @@ def peer_world(app, host: str, software: str, name: str, featured: str, moderato
 
 
 def delivered(sent, host: str) -> list[dict]:
+    """The bodies sent to `host`; fails when there are none."""
     bodies = [body for uri, body in sent if uri.startswith(f'https://{host}/')]
     assert bodies, f'nothing was delivered to {host}: {[uri for uri, _ in sent]}'
     return bodies
@@ -283,7 +287,7 @@ def _boost(world):
 
 
 A, U = 'Announce', 'Undo'
-# scenario -> (what drives it, the (type, the type of its object) of each delivery to Lemmy, in order)
+# scenario -> (what drives it, the (type, its object's type) of each delivery to Lemmy, in order)
 SCENARIOS = {
     'votes on a Lemmy post and comment': (_votes, [
         ('Like', None), ('Dislike', None), (U, 'Like'), ('Like', None), (U, 'Like')]),
@@ -322,9 +326,9 @@ def test_lemmy_can_act_on_what_we_send(app, world, sent, scenario):
 
 
 def test_lemmy_has_no_use_for_a_profile_update(app, world, sent):
-    """Found and kept (spec §5): Lemmy 0.19 takes no Update of a Person in any inbox (PersonInboxActivities and
-    GroupInboxActivities have none; it refetches profiles instead), so the one we send its servers is refused on its
-    type alone, and does no harm. Mastodon and the others read it."""
+    """A known limit, harmless: Lemmy 0.19 takes no Update of a Person in any inbox, as it refetches profiles
+    instead. Mastodon and others read it.
+    """
     _profile_update(world)
     [update] = _to_lemmy(sent)
     assert lemmy_inbox(update) == ['$: matches no variant of AnnouncableActivities; closest, UpdateCommunity: '
@@ -332,8 +336,9 @@ def test_lemmy_has_no_use_for_a_profile_update(app, world, sent):
 
 
 def test_an_add_or_remove_targets_the_collection_our_community_publishes(app, world):
-    """No creation path stores a local community's `ap_featured_url` (nor the API's its `ap_moderators_url`): the
-    target was None, which every peer refuses. It is now the id the Group document publishes."""
+    """No creation path stores a local community's `ap_featured_url`, and every peer refuses a missing target,
+    so the target is the id the Group document publishes.
+    """
     assert world.local.ap_featured_url is None
     assert community_target(world.local, 'featured') == f'{SERVER}/c/books/featured'
     assert community_target(world.local, 'moderators') == f'{SERVER}/c/books/moderators'
@@ -363,8 +368,7 @@ def test_lemmy_inbox_follows_both_stages(activity, problems):
 
 
 def test_lemmy_has_no_use_for_a_reject(app, world, sent):
-    """Found and kept (spec §5): Lemmy 0.19's inboxes take no Reject (it treats an unanswered Follow as pending), so
-    the Reject we answer a banned Lemmy user's Follow with is refused on its type alone, harmlessly."""
+    """A known limit, harmless: Lemmy 0.19 takes no Reject, and treats an unanswered Follow as pending."""
     _follow_from_a_banned_lemmy_user(world)
     reject = [body for body in _to_lemmy(sent) if body['type'] == 'Reject']
     assert len(reject) == 1
@@ -372,9 +376,9 @@ def test_lemmy_has_no_use_for_a_reject(app, world, sent):
 
 
 def test_lemmy_has_no_use_for_a_persons_boost(app, world, sent):
-    """Found and kept (spec §5): Lemmy 0.19 takes an Announce only from a community (`AnnounceActivity.actor` is an
-    `ObjectId<ApubCommunity>`), so a member's boost sent to the author's Lemmy server, and its Undo, are refused
-    there, harmlessly; Mastodon and the others read them."""
+    """A known limit, harmless: Lemmy 0.19 takes an Announce only from a community. Mastodon and others read a
+    member's boost.
+    """
     _boost(world)
     announce, undo = _to_lemmy(sent)
     assert lemmy_inbox(announce) == [

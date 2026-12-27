@@ -1,5 +1,6 @@
-"""The media cap: local copies of a remote post's images go once the post is older than
-`Site.remote_image_cache_days`, and pages then load the image from `source_url` (owner rulings 2026-11-07)."""
+"""The media cap: local copies of a remote post's images go once the post is older than `Site.remote_image_cache_days`,
+and pages then load the image from `source_url`.
+"""
 import os
 import time
 from datetime import timedelta
@@ -20,6 +21,7 @@ POSTS = 'app/static/media/posts/mediacap'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A remote community and author with a 35 day cap. `on_disk` writes a file, and all of them are removed after."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.remote_image_cache_days = 35
@@ -153,7 +155,7 @@ def test_a_file_a_local_account_owns_is_kept(world):
 
 
 def test_a_path_outside_media_posts_is_never_unlinked(world):
-    """A peer could set file_path until 397a91156: the row names someone's avatar, and the cap must leave it."""
+    """An old row may name someone's avatar, because a peer could once set file_path."""
     avatar = world['on_disk']('capvictimavatar0.webp', 'app/static/media/users/mediacap')
     file = a_copied_file(world, 'capoutsideposts0', file_path=avatar)
     a_post(world, file)
@@ -386,7 +388,7 @@ def test_the_user_sweep_keeps_a_file_too_new_to_judge(world):
 
 
 def test_the_user_sweep_reads_the_names_once(world):
-    """One query for the whole folder, not one per file: per file it took about an hour in production (2026-11-07)."""
+    """One query for the whole folder. One per file is far too slow on a large server."""
     for number in range(5):
         _aged(world['on_disk'](f'capuserbulk{number:05}.webp', USERS))
     statements = []

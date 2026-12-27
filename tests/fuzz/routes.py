@@ -1,19 +1,16 @@
-"""Every external-facing route, fuzzed through Flask (spec docs/superpowers/specs/2026-11-13-fuzz-every-route-design.md).
+"""Fuzzes every external-facing route through Flask.
 
-A family is a set of blueprints (a rule's blueprint is its endpoint's prefix; `static` is the app's own static route).
-Every rule in `app.url_map` belongs to exactly one family, and every family has an atheris target, `routes_<family>`
-(tests/fuzz/targets/routes.py), driven by tests/fuzz/run_campaign.py like every other target:
-tests/test_fuzz_routes_registry.py fails when a rule has no family or no seed.
+A family is a set of blueprints. Every rule in `app.url_map` belongs to exactly one family, and each family has a
+target, `routes_<family>` (tests/fuzz/targets/routes.py). tests/test_fuzz_routes_registry.py fails when a rule has no
+family or no seed.
 
-One input is one request. Its first field names the rule by its key (`<endpoint> <rule>`), so a committed seed stays on
-its route whatever routes are added; a key that names no rule picks one by its hash, so a mutated input still lands on
-some rule of the family. The rest of the input chooses the method, who asks (FR2), a value for each part of the path,
-the query string, the body and some headers.
+One input is one request. Its first field names the rule by its key (`<endpoint> <rule>`), so a committed seed stays
+on its route whatever routes are added; an unknown key picks a rule by its hash. The rest chooses the method, the
+identity, the path values, the query, the body and some headers.
 
-The request runs against a seeded world (`prepare`), restored from its snapshot before every input, so each meets the
-same state; nothing leaves the process (outbound connections are refused while it runs), and Celery runs inline, as the
-suite has it. The oracle (FR1): an unhandled exception or a 5xx other than 502-504, a request slower than its budget,
-and for an API with an error format of its own a 4xx in another shape.
+Requests run against a seeded world (`prepare`), restored from a snapshot between inputs, with outbound connections
+refused. A finding is an unhandled exception, a 5xx other than 502-504, a request over its budget, or an API 4xx that
+is not in that API's error format.
 """
 from __future__ import annotations
 
@@ -61,9 +58,9 @@ FAMILIES: dict[str, frozenset[str]] = {
     'payments': frozenset({'payments'}),
 }
 IGNORED_METHODS = {'HEAD', 'OPTIONS'}
-# A request slower than this, in wall-clock time on a machine running at nominal speed, is a finding (FR1)
+# Wall-clock time, on a machine running at nominal speed
 REQUEST_BUDGET_MS = 4000
-UPSTREAM_STATUSES = {502, 503, 504}   # an upstream refused or down: deliberate, not a finding
+UPSTREAM_STATUSES = {502, 503, 504}  # an upstream refused or is down: deliberate, not a finding
 
 
 def blueprint_of(endpoint: str) -> str:
@@ -72,11 +69,13 @@ def blueprint_of(endpoint: str) -> str:
 
 
 def family_of(endpoint: str) -> str | None:
+    """The one family `endpoint` belongs to; None when it has none, or more than one."""
     found = [name for name, blueprints in FAMILIES.items() if blueprint_of(endpoint) in blueprints]
     return found[0] if len(found) == 1 else None
 
 
 def rule_key(rule) -> str:
+    """The name a seed gives a rule: endpoint and path, which stay put when other routes are added."""
     return f'{rule.endpoint} {rule.rule}'
 
 
@@ -84,9 +83,6 @@ def rules_of(app, family: str) -> list:
     """The family's rules, in their keys' order: the same list on every run."""
     return sorted((rule for rule in app.url_map.iter_rules() if family_of(rule.endpoint) == family), key=rule_key)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The input
 
 class Draw:
     """The input read as a series of choices. Past its end every read is zero or empty, so any input is a request."""
@@ -126,12 +122,10 @@ def seed(key: str, *choices: int) -> bytes:
     return field_of(key) + b''.join(bytes([choice >> 8 & 0xFF, choice & 0xFF]) for choice in choices)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The world every input meets
-
 @dataclass
 class World:
-    ids: dict[str, list[int]] = field(default_factory=dict)       # path values by kind: ints
+    """What the seeded records are called, for the requests to be built from. Filled by `_seed_world`."""
+    ids: dict[str, list[int]] = field(default_factory=dict)  # path values by kind: ints
     names: dict[str, list[str]] = field(default_factory=dict)     # and text
     users: dict[str, int] = field(default_factory=dict)           # role -> user id
     jwts: dict[str, str] = field(default_factory=dict)            # role -> alpha API token
@@ -146,13 +140,12 @@ ROLES = ('member', 'moderator', 'admin', 'banned')
 
 
 def _seed_world():
-    """The records the routes are asked about: an admin, a member, a moderator and a banned account, a community with a
-    post, a reply and a video, a remote account and community, and every credential the APIs take."""
+    """Create the records the routes are asked about, and every credential the APIs take."""
 
     make_site()
     local = make_instance('test.piefed.local', software='piefed')
     remote = make_instance('remote.example', software='mastodon')
-    admin = make_user(local, 'fuzzadmin', local=True, with_keys=True)   # user 1, who passes every permission check
+    admin = make_user(local, 'fuzzadmin', local=True, with_keys=True)  # user 1, who passes every permission check
     member = make_user(local, 'fuzzmember', local=True, with_keys=True)
     moderator = make_user(local, 'fuzzmod', local=True, with_keys=True)
     banned = make_user(local, 'fuzzbanned', local=True)
@@ -195,20 +188,22 @@ def _seed_world():
 
 
 def _tables(connection) -> list[str]:
+    """Every table in the public schema."""
     return [row[0] for row in connection.execute(text(
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"))]
 
 
 def _empty_every_table() -> None:
+    """Delete all rows, as the suite's teardown does."""
     db.session.rollback()
     with db.engine.begin() as connection:
         connection.exec_driver_sql(_teardown_sql(db))
 
 
 def _take_snapshot() -> None:
-    """Every table and sequence copied into SNAPSHOT, and a statement trigger on every table that notes it in
-    SNAPSHOT.dirty once anything writes to it, so a restore copies back only what a request changed. The restore
-    itself writes with triggers off (session_replication_role), so it marks nothing."""
+    """Copy every table and sequence into SNAPSHOT, and put a trigger on each table that notes writes in SNAPSHOT.dirty,
+    so a restore copies back only what a request changed.
+    """
     with db.engine.begin() as connection:
         connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS {SNAPSHOT} CASCADE')
         connection.exec_driver_sql(f'CREATE SCHEMA {SNAPSHOT}')
@@ -230,7 +225,7 @@ def _take_snapshot() -> None:
 
 
 def forget() -> None:
-    """The snapshot and its triggers gone, so the tests after a replay write to tables that note nothing."""
+    """Drop the snapshot and its triggers. Call it after a replay, so later tests write to plain tables."""
     with db.engine.begin() as connection:
         for table in _tables(connection):
             connection.exec_driver_sql(f'DROP TRIGGER IF EXISTS {TRIGGER} ON public."{table}"')
@@ -239,6 +234,7 @@ def forget() -> None:
 
 
 def _columns(connection, table: str) -> str:
+    """The table's writable columns, quoted for SQL and cached. Generated columns cannot be inserted into."""
     cached = _STATE.setdefault('columns', {})
     if table not in cached:
         cached[table] = ', '.join(f'"{row[0]}"' for row in connection.exec_driver_sql(
@@ -248,8 +244,10 @@ def _columns(connection, table: str) -> str:
 
 
 def restore() -> None:
-    """Every table a request wrote put back as the snapshot holds it, in one transaction with triggers off, and every
-    sequence; flask.g and Redis's counters cleared, as the suite's db_session does between tests."""
+    """Put back every table a request wrote, and every sequence, then clear flask.g and Redis's counters.
+
+    Triggers are off while it writes (session_replication_role), so the restore marks nothing dirty itself.
+    """
     db.session.rollback()
     db.session.remove()
     with db.engine.begin() as connection:
@@ -273,22 +271,18 @@ def restore() -> None:
 
 
 def prepare(force: bool = False) -> World:
-    """The world, seeded once per process (or again with `force`): every table emptied, the world written, and the
-    snapshot every input is restored from taken."""
+    """The seeded world, built once per process or again with `force`. Empties every table first."""
     if force or 'world' not in _STATE:
         _empty_every_table()
         _STATE['world'] = _seed_world()
         _take_snapshot()
-        _STATE['clean'] = False   # the session the seeding used is still open: restore before the first request
+        _STATE['clean'] = False  # the seeding's session is still open: restore before the first request
     return _STATE['world']
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Nothing leaves the process
-
 @contextmanager
 def _offline(app):
-    """Outbound connections refused while a request runs: only the database and Redis are reachable."""
+    """Refuse outbound connections while a request runs; only the database and Redis are reachable."""
     allowed = {'localhost', '127.0.0.1', '::1'}
     for setting in ('SQLALCHEMY_DATABASE_URI', 'CACHE_REDIS_URL'):
         value = app.config.get(setting)
@@ -319,14 +313,12 @@ def _offline(app):
 
 @contextmanager
 def _quiet():
+    """Ignore a failed lookup."""
     try:
         yield
     except OSError:
         pass
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Building the request
 
 IDENTITIES = ('nobody', 'session member', 'session member csrf', 'session moderator csrf', 'session admin csrf',
               'session banned csrf', 'jwt member', 'jwt admin', 'jwt banned', 'oauth read', 'oauth write',
@@ -340,7 +332,9 @@ WILD = ('', '0', '-1', '99999999999999999999', '..', '../../etc/passwd', '%00', 
 
 
 def _value(draw: Draw, world: World, name: str, converter: str):
-    """A path value for the argument `name`: a seeded record's (by the name's kind), a wild one, or the input's own."""
+    """A path value for the argument `name`: a seeded record of the name's kind, a wild value, or the
+    input's own text.
+    """
     mode = draw.below(4)
     kind = next((key for key in ('reply', 'post', 'community', 'user', 'instance', 'domain') if key in name), None)
     if mode < 2 and converter in ('IntegerConverter', 'NumberConverter') :
@@ -356,6 +350,7 @@ def _value(draw: Draw, world: World, name: str, converter: str):
 
 
 def _json_value(draw: Draw, depth: int = 0):
+    """A JSON document drawn from the input, nested at most three levels."""
     kind = draw.below(7 if depth < 3 else 4)
     if kind == 0:
         return draw.text(256)
@@ -372,6 +367,7 @@ def _json_value(draw: Draw, depth: int = 0):
 
 @dataclass
 class Request:
+    """One decoded request, ready for the test client."""
     rule: object
     method: str
     path: str
@@ -382,7 +378,7 @@ class Request:
 
 
 def decode(app, family: str, data: bytes, world: World) -> Request:
-    """The request `data` asks for, on one of `family`'s rules."""
+    """The request `data` asks for, on one of `family`'s rules. Decoding the same bytes gives the same request."""
     draw = Draw(data)
     rules = rules_of(app, family)
     key = draw.text(1024)
@@ -402,8 +398,8 @@ def decode(app, family: str, data: bytes, world: World) -> Request:
 
 
 def _path(app, rule, method: str, values: dict) -> str:
-    """The rule's path with `values`, through the router when they fit its converters, else written in by hand."""
-    try:   # the rule's own path: an endpoint with several rules builds its first by name, not this one
+    """The rule's path with `values`: through the router when they fit its converters, else written in by hand."""
+    try:  # rule.build, not url_for: an endpoint with several rules would build its first
         built = rule.build(values, append_unknown=False)
         if built is not None:
             return built[1]
@@ -418,12 +414,12 @@ def _path(app, rule, method: str, values: dict) -> str:
 
 
 def header_value(text: str) -> str:
-    """`text` as a header can carry it: no CR, LF or NUL, which no HTTP request can hold in a value (the test client
-    refuses to send one, and that refusal is not a finding)."""
+    """`text` without CR, LF or NUL. The test client refuses to send those, which is not a finding."""
     return re.sub(r'[\r\n\x00]', ' ', text)
 
 
 def _body(draw: Draw) -> dict:
+    """The test client's body arguments: none, a form, JSON, a multipart upload or raw bytes."""
     kind = draw.below(5)
     if kind == 0:
         return {}
@@ -440,7 +436,7 @@ def _body(draw: Draw) -> dict:
 
 
 def _sign_in(app, client, world: World, identity: str, request: Request) -> None:
-    """Give the request `identity`'s credentials."""
+    """Give the request `identity`'s credentials (see IDENTITIES)."""
     words = identity.split(' ')
     if words[0] == 'session':
         with client.session_transaction() as session:
@@ -466,58 +462,55 @@ def _sign_in(app, client, world: World, identity: str, request: Request) -> None
         request.headers.update({'X-PieFed-Via': 'onion', 'X-Forwarded-For': '10.89.0.7'})
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The oracle
-
 def _mastodon_shape(body) -> bool:
+    """Mastodon's error format, which Lemmy's and OAuth's answers share."""
     return isinstance(body, dict) and isinstance(body.get('error'), str)
 
 
 def _peertube_shape(body) -> bool:
+    """PeerTube's error format (RFC 7807)."""
     return isinstance(body, dict) and isinstance(body.get('status'), int) and isinstance(
         body.get('title') or body.get('detail'), str)
 
 
 def _alpha_shape(body) -> bool:
+    """The alpha API's error format."""
     return isinstance(body, dict) and 'code' in body and isinstance(body.get('message'), str)
 
 
-# The API paths an error format is held to (FR1): a family's web pages (the OAuth app list in settings, say) answer as
-# web pages do
+# The paths held to an API error format; a family's web pages answer as web pages do
 API_PREFIXES = ('/api/', '/oauth/')
-# ...but not OAuth's authorization endpoint: the page the person's browser opens, whose errors RFC 6749 §4.1.2.1 has
-# shown to them, not answered as JSON
+# A page the person's browser opens: RFC 6749 §4.1.2.1 has its errors shown to them, not answered as JSON
 WEB_PAGES = ('/oauth/authorize',)
 
 
 def _where(error: BaseException) -> str:
-    """The last frames of PieFed's own code `error` passed through: what a finding's report needs."""
+    """The last frames of the app's own code `error` passed through, for a finding's report."""
     frames = [frame for frame in traceback.extract_tb(error.__traceback__) if '/app/' in frame.filename
               and '/site-packages/' not in frame.filename]
     return ''.join(traceback.format_list(frames[-6:]))
 
 
-# Mastodon and PeerTube share /api/v1 and /api/v2 (PeerTube's account route hands a numeric one to Mastodon): either's
+# Mastodon and PeerTube share these paths (PeerTube's account route hands a numeric one to Mastodon), so either's
 # format is right there
 SHARED_FAMILIES = ('mastodon', 'peertube')
 SHARED_PREFIXES = ('/api/v1/', '/api/v2/')
 
-# family -> what its 4xx bodies are (FR1)
+# family -> what its 4xx bodies look like
 ERROR_SHAPES = {'mastodon': _mastodon_shape, 'lemmy': _mastodon_shape, 'oauth': _mastodon_shape,
                 'peertube': _peertube_shape, 'alpha': _alpha_shape}
 
 
-_WARM_RULES: set[str] = set()   # the rules this process has asked once: warm (see `check`)
+_WARM_RULES: set[str] = set()  # asked once in this process, so warm (see `check`)
 
 
 def _send(app, world, request, label: str):
-    """`request` made once against the world, then the world restored: the response and the request's own time in
-    milliseconds (the restore is the harness's work, not the request's)."""
+    """Make `request` once, then restore the world. Returns the response and the request's own time in milliseconds."""
     client = app.test_client()
     _sign_in(app, client, world, request.identity, request)
     started = time.monotonic()
     csrf_setting = app.config.get('WTF_CSRF_ENABLED')
-    app.config['WTF_CSRF_ENABLED'] = True   # production's forms: the suite's config turns their CSRF field off
+    app.config['WTF_CSRF_ENABLED'] = True  # as in production; the suite's config turns it off
     try:
         with _offline(app):
             response = client.open(request.path, method=request.method, query_string=request.query,
@@ -533,29 +526,30 @@ def _send(app, world, request, label: str):
 
 
 def check(family: str, data: bytes) -> tuple[str, float]:
-    """The property every route holds, for the request `data` asks for: what was asked and how long the request
-    took in milliseconds, which the target holds to REQUEST_BUDGET_MS (tests/fuzz/targets/routes.py)."""
+    """Assert the property every route holds, for the request `data` asks for.
+
+    Returns what was asked and how long it took in milliseconds; the target holds that to REQUEST_BUDGET_MS.
+    """
     app = current_app._get_current_object()
     world = prepare()
-    if not _STATE.get('clean'):   # the last input's restore is this one's: only the first, or after a failed one
+    if not _STATE.get('clean'):  # normally the last input restored it; not before the first, or after a failure
         restore()
     _STATE['clean'] = False
     request = decode(app, family, data, world)
     label = f'{request.method} {request.path} as {request.identity} ({rule_key(request.rule)})'
     if rule_key(request.rule) not in _WARM_RULES:
-        # a route's first request in a process compiles its templates and queries and fills its caches: ten times
-        # its warm time, which a loaded full run stretched past the budget. It is the warm-up, asked untimed against
-        # the same restored world, so the timed request below answers as it would have (an exception still raises)
+        # A route's first request in a process compiles templates and queries and takes about ten times as long, which
+        # a loaded machine stretches past the budget. So it is asked once untimed; an exception still raises.
         _WARM_RULES.add(rule_key(request.rule))
         _send(app, world, request, label)
-        request = decode(app, family, data, world)   # afresh: an uploaded file's stream is read once
+        request = decode(app, family, data, world)  # afresh: an uploaded file's stream is read once
     response, elapsed_ms = _send(app, world, request, label)
     status = response.status_code
     assert not (status >= 500 and status not in UPSTREAM_STATUSES), f'{label}: answered {status}'
     is_api = request.rule.rule.startswith(API_PREFIXES) and not request.rule.rule.startswith(WEB_PAGES)
     shapes = [ERROR_SHAPES[family]] if is_api and family in ERROR_SHAPES else []
     if shapes and family in SHARED_FAMILIES and request.rule.rule.startswith(SHARED_PREFIXES):
-        shapes = [ERROR_SHAPES[name] for name in SHARED_FAMILIES]   # a numeric account is Mastodon's, and so on
+        shapes = [ERROR_SHAPES[name] for name in SHARED_FAMILIES]  # a numeric account is Mastodon's
     if shapes and 400 <= status < 500:
         body = response.get_json(silent=True)
         assert any(shape(body) for shape in shapes), \
@@ -564,8 +558,10 @@ def check(family: str, data: bytes) -> tuple[str, float]:
 
 
 def seeds_for(app, family: str) -> dict[str, bytes]:
-    """One seed per rule of `family`: its key, its first method, nobody asking, seeded path values, nothing else.
-    Named by the key's checksum, so each rule's seed keeps its file."""
+    """One seed per rule of `family`: its key, first method, nobody asking, seeded path values.
+
+    Named by the key's checksum, so each rule's seed keeps its file.
+    """
     found = {}
     for rule in rules_of(app, family):
         name = f'rule-{zlib.crc32(rule_key(rule).encode()):08x}'

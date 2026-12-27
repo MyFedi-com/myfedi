@@ -1,15 +1,11 @@
 """The wiring that lets the suite run on several workers at once.
 
-`run_tests.sh` passes `-n <workers> --dist loadgroup` for a whole-suite run, and
-tests/conftest.py gives each worker a database and a pair of Redis databases of
-its own. Everything the suite shares is otherwise global: the per-test teardown
-DELETEs every row and resets every sequence to 1, so two workers against one
-database would wipe each other's rows mid-test.
+`run_tests.sh` passes `-n <workers> --dist loadgroup` for a whole-suite run, and tests/conftest.py gives each worker
+its own database and pair of Redis databases. The per-test teardown deletes every row and resets every sequence, so
+two workers on one database would wipe each other's rows mid-test.
 
-These are the pure parts of that wiring. The parts that are not pure -- the
-`CREATE DATABASE ... TEMPLATE` each worker runs, and the distribution itself --
-are exercised by every parallel run of the suite, which is the only honest test
-of them.
+Only the pure parts are tested here. Creating the databases and distributing the tests are exercised by every parallel
+run.
 """
 from pathlib import Path
 
@@ -36,11 +32,9 @@ class TestNamingAWorker:
         assert worker_index(None) is None
 
     def test_a_name_with_no_digits_is_not_a_worker(self):
-        """xdist calls the controller 'master'. It must not map onto 0:
-        `build_worker_database` DROPs the database it is about to build, so a
-        controller holding gw0's name would delete a running worker's database
-        underneath it -- and a name with no number must not be a ValueError
-        either."""
+        """xdist calls the controller 'master'. If that mapped to 0, `build_worker_database` would drop gw0's database
+        while gw0 is using it.
+        """
         assert worker_index('master') is None
 
     def test_a_process_that_is_not_a_worker_keeps_the_shared_database(self):
@@ -49,8 +43,9 @@ class TestNamingAWorker:
 
 
 class TestTheTemplateIsNeverTheTarget:
-    """`build_worker_database` DROPs the database it builds, so being pointed at
-    the template would delete what every worker copies from."""
+    """`build_worker_database` drops the database it builds. Pointed at the template, it would delete what every
+    worker copies from.
+    """
 
     def test_it_refuses_to_rebuild_the_template(self):
         from tests.conftest import build_worker_database
@@ -85,10 +80,9 @@ class TestTheDatabaseEachWorkerGets:
         assert worker_database_url(None, 'gw0') is None
 
     def test_the_name_still_ends_test(self):
-        """The teardown DELETEs every row in whatever database it is pointed at,
-        and `is_disposable_database_url` is what stops it being pointed at
-        something else. A worker database that lost the suffix would be refused
-        -- which is why the index goes in the middle."""
+        """The teardown deletes every row, and `is_disposable_database_url` only lets it run on a name that ends in
+        `test`. That is why the worker's index goes in the middle.
+        """
         for worker in ('gw0', 'gw3', 'gw11'):
             url = worker_database_url(DATABASE, worker)
             assert is_disposable_database_url(url), url
@@ -114,17 +108,16 @@ class TestTheRedisDatabasesEachWorkerGets:
         assert len(seen) == MAX_XDIST_WORKERS * REDIS_DBS_PER_WORKER
 
     def test_none_of_them_is_one_a_serial_run_uses(self):
-        """.env.test uses 0 for Celery and 1 for the cache, and a parallel run
-        must not write into either -- a serial run afterwards would read what it
-        left."""
+        """.env.test uses 0 for Celery and 1 for the cache. A serial run afterwards would read whatever a parallel run
+        left there.
+        """
         for index in range(MAX_XDIST_WORKERS):
             for offset in range(REDIS_DBS_PER_WORKER):
                 assert worker_redis_url(REDIS, f'gw{index}', offset)[-2:] not in \
                     ('/0', '/1')
 
     def test_the_last_worker_still_fits_in_redis(self):
-        """Redis ships with 16 databases, numbered 0-15, and run_tests.sh caps
-        the worker count on exactly this arithmetic."""
+        """Redis has 16 databases by default, numbered 0-15. run_tests.sh caps the worker count for the same reason."""
         last = worker_redis_url(REDIS, f'gw{MAX_XDIST_WORKERS - 1}',
                                 REDIS_DBS_PER_WORKER - 1)
         assert int(last.rpartition('/')[2]) <= 15
@@ -140,56 +133,51 @@ class TestTheRedisDatabasesEachWorkerGets:
 
 
 class TestWhatHasToStayOnOneWorker:
-    """`app/static/media`, `/tmp` and `/posts` are one directory each for the
-    whole container, so the modules that name them share a group (unless each
-    worker mounts its own: tests/private_static.py)."""
+    """`app/static/media`, `/tmp` and `/posts` are one directory each for the whole container, so the modules that
+    name them share a group, unless each worker mounts its own (tests/private_static.py).
+    """
 
     def test_a_module_that_writes_an_upload(self):
         assert touches_shared_static('tests/test_admin_upload_forms.py')
 
     def test_and_the_module_that_asserts_that_directory_is_clean(self):
-        """The pair from fact 650: on two workers they would see each other's
-        files."""
+        """On another worker, tests/test_admin_upload_forms.py would leave files that this module does not expect."""
         assert touches_shared_static('tests/test_admin_federation.py')
 
     def test_a_module_that_touches_nothing_shared(self):
         assert not touches_shared_static('tests/test_safe_order_by.py')
 
     def test_this_module_is_in_the_group_itself(self):
-        """Because it names the directory in its own prose. The detection is
-        textual and deliberately conservative: a module that only talks about
-        `app/static/` costs one worker's parallelism and needs no judgement
-        about whether it writes there."""
+        """This module only names `app/static/` in its text. The detection is textual on purpose: a false match costs
+        a little parallelism, and nobody has to judge whether a module really writes there.
+        """
         assert touches_shared_static('tests/test_parallel_workers.py')
 
     def test_a_module_that_does_not_exist(self):
         assert not touches_shared_static('tests/test_no_such_module.py')
 
     def test_a_module_that_writes_there_through_app_code(self):
-        """Named in SHARED_STATIC_MODULES, because it names no path itself --
-        which is exactly why reading the sources could not find it."""
+        """It names no path itself, so reading its source cannot find it. SHARED_STATIC_MODULES lists it instead."""
         assert touches_shared_static('tests/test_shared_user_bans.py')
         assert 'app/static/' not in \
             Path('tests/test_shared_user_bans.py').read_text(encoding='utf8')
 
     def test_every_module_in_that_list_still_exists(self):
-        """The list is measured, so it goes stale when a module is renamed --
-        and a stale entry is a module running in parallel that should not be."""
+        """A renamed module would leave a stale entry here and then run in parallel when it should not."""
         for module in sorted(SHARED_STATIC_MODULES):
             assert Path(module).is_file(), module
 
     def test_every_module_naming_that_directory_is_found(self):
-        """The property. The grouping is derived from the source rather than
-        listed, so a new test that writes there joins without anybody
-        remembering -- and this is what says the derivation still works."""
+        """The group is worked out from the source, so a new test that writes there joins it without anybody
+        remembering to list it.
+        """
         missed = [str(path) for path in sorted(Path('tests').glob('test_*.py'))
                   if 'app/static/' in path.read_text(encoding='utf8')
                   and not touches_shared_static(str(path))]
         assert missed == []
 
     def test_there_are_modules_in_the_group_at_all(self):
-        """A detection that found nothing would pass the property above in
-        silence."""
+        """If the detection found nothing, the test above would still pass."""
         grouped = [path for path in sorted(Path('tests').glob('test_*.py'))
                    if touches_shared_static(str(path))]
         assert len(grouped) > 10
@@ -198,7 +186,7 @@ class TestWhatHasToStayOnOneWorker:
 class TestTheScheduler:
     @pytest.fixture(autouse=True)
     def one_static_tree(self, monkeypatch):
-        """As where the workers cannot have a static tree each."""
+        """A host where the workers cannot have a static tree each."""
         monkeypatch.delenv(private_static.ENVIRONMENT_FLAG, raising=False)
 
     def test_with_a_static_tree_each_every_module_is_its_own_group(self, monkeypatch):
@@ -214,7 +202,7 @@ class TestTheScheduler:
             worker_group('tests/test_safe_order_by.py::TestB::test_two')
 
     def test_a_group_suffix_on_the_node_id_changes_nothing(self):
-        """An xdist that tags node ids with their group again, as it did before pytest 9.2, groups the same."""
+        """Some xdist versions add the group to the node id. The group must come out the same."""
         assert worker_group('tests/test_safe_order_by.py::test_y@tests/test_safe_order_by.py') == \
             'tests/test_safe_order_by.py'
 
@@ -233,17 +221,11 @@ class TestTheScheduler:
 
 
 class TestNothingLeaksConfigIntoLaterTests:
-    """`app` is session-scoped, so `app.config['X'] = y` outlives the test.
+    """`app` is session-scoped, so `app.config['X'] = y` outlives the test and can break a later one, depending on the
+    order the modules run in. `monkeypatch.setitem` does not.
 
-    It cost two parallel-only failures: six bare writes of `PAGE_LENGTH` left 20
-    behind, and `test_the_page_length_ladder` expects the site's 100. Serially it
-    passed because of the order the modules happened to run in -- which is not a
-    property of the tests, it is luck. Those six are `monkeypatch.setitem` now.
-
-    The rest are pinned here by count rather than converted in one go: most set a
-    value and restore it by hand in the same test, which is fragile (an
-    exception on the way skips the restore) but not a leak in the happy path.
-    The list can only shrink -- a new bare write, in any file, fails this.
+    KNOWN is the most bare writes each tests/test_*.py file may have. A file above its number fails here, and a file
+    not listed may have none. Lower a number when writes are removed.
     """
 
     KNOWN = {
@@ -261,8 +243,7 @@ class TestNothingLeaksConfigIntoLaterTests:
         'test_user_settings.py': 2, 'test_utils_request_context.py': 6,
     }
 
-    # This module is skipped: it QUOTES the pattern in its own assertions below,
-    # so scanning itself counts the guard as an offender.
+    # This module quotes the pattern in its own assertions, so a scan of it would count the guard as an offender.
     SELF = 'test_parallel_workers.py'
 
     def bare_writes(self):
@@ -287,7 +268,7 @@ class TestNothingLeaksConfigIntoLaterTests:
             'use monkeypatch.setitem(app.config, ...) instead: ' + repr(grew)
 
     def test_the_page_length_writes_are_all_scoped(self):
-        """The six that caused the failure, named so they cannot come back."""
+        """A leftover PAGE_LENGTH breaks the tests that expect the site's own page length."""
         for name in ('test_topic_routes.py', 'test_feed_reading_routes.py'):
             text = (Path('tests') / name).read_text(encoding='utf8')
             assert "app.config['PAGE_LENGTH'] = " not in text, name
@@ -299,25 +280,17 @@ class TestNothingLeaksConfigIntoLaterTests:
 
 
 class TestPatchingAProxyDoesNotGiveAnAsyncMock:
-    """`patch('...current_app')` hands back an AsyncMock, not a MagicMock.
+    """A bare `patch('...current_app')` gives an AsyncMock, not a MagicMock.
 
-    `unittest.mock` picks AsyncMock when `_is_async_obj(original)` is true, and
-    that asks `inspect.isawaitable`, which is satisfied by anything with
-    `__await__` -- which werkzeug's LocalProxy defines so it can proxy an async
-    object. `inspect.iscoroutinefunction(current_app)` is False, so the usual
-    check does not explain it; measured, the mock is an AsyncMock and so is every
-    attribute of it.
-
-    Calling `current_app.logger.exception(...)` on one therefore builds a
-    coroutine nobody awaits: `RuntimeWarning: coroutine
-    'AsyncMockMixin._execute_mock_call' was never awaited`, the suite's last
-    three warnings. `new_callable=MagicMock` is the fix.
+    `unittest.mock` uses AsyncMock for anything `inspect.isawaitable` accepts, and werkzeug's LocalProxy defines
+    `__await__`. Calling `current_app.logger.exception(...)` on that mock builds a coroutine nobody awaits, and Python
+    warns about it. Pass `new_callable=MagicMock` instead.
     """
 
     def test_the_proxy_is_what_mock_reads_as_async(self, app):
-        """`unittest.mock._is_async_obj` is what decides, and it is satisfied by
-        LocalProxy while `inspect.iscoroutinefunction` is not -- which is why the
-        usual check does not explain the AsyncMock below."""
+        """`inspect.iscoroutinefunction` says False for the proxy, so it does not explain the AsyncMock. mock's own
+        `_is_async_obj` does.
+        """
         import inspect
         from unittest.mock import _is_async_obj
 
@@ -327,8 +300,7 @@ class TestPatchingAProxyDoesNotGiveAnAsyncMock:
         assert _is_async_obj(alpha.current_app) is True
 
     def test_a_bare_patch_of_it_is_an_async_mock(self, app):
-        """The behaviour being worked around, asserted so the workaround has a
-        reason a reader can check."""
+        """Shows the behaviour that `new_callable=MagicMock` works around."""
         from unittest.mock import AsyncMock, patch
 
         with patch('app.api.alpha.current_app') as mock:
@@ -343,8 +315,7 @@ class TestPatchingAProxyDoesNotGiveAnAsyncMock:
             assert not isinstance(mock.logger.exception, AsyncMock)
 
     def test_no_test_patches_a_current_app_proxy_bare(self):
-        """The property. A bare patch of any `current_app` leaves a coroutine
-        behind the moment the code under test calls a method on it."""
+        """A bare patch leaves an unawaited coroutine as soon as the code under test calls a method on the mock."""
         import re
 
         offenders = []
@@ -359,19 +330,15 @@ class TestPatchingAProxyDoesNotGiveAnAsyncMock:
 
 
 class TestWhichRunsGetWorkers:
-    """`run_tests.sh` only passes `-n <workers> --dist loadgroup` when the
-    arguments name the WHOLE suite, and `names_a_subset` is what decides.
+    """`run_tests.sh` passes `-n <workers> --dist loadgroup` only when its arguments name the whole suite, which its
+    `names_a_subset` function decides.
 
-    An option that takes a separate value has to consume it, or the value is read
-    as a path and the whole suite quietly drops to a single worker. `-p` was
-    listed beside `-n` and `--dist` as if it conflicted with them, so
-    `./scripts/run_tests.sh tests/ -q -p no:randomly` ran 12,000 tests serially -- 23
-    minutes against 8 -- and printed nothing to say why. Silent loss of
-    parallelism looks exactly like a slow test suite, so the decision is asserted
-    here rather than left to be noticed.
+    An option that takes a separate value has to consume it. Otherwise the value is read as a path, and the whole
+    suite silently runs on one worker, which looks like nothing worse than a slow suite.
     """
 
     def decide(self, *arguments):
+        """Run the script's own `names_a_subset` in bash with these arguments."""
         import subprocess
 
         script = Path('scripts/run_tests.sh').read_text(encoding='utf8')
@@ -396,7 +363,7 @@ class TestWhichRunsGetWorkers:
         ('tests/', '-p', 'no:cacheprovider', '-q'),
         ('tests/', '--ignore', 'tests/test_slow.py'),
         ('tests/', '-o', 'addopts='),
-        ('tests/', '--shard=2/4'),   # one machine's share of a split CI run is still a whole-suite run there
+        ('tests/', '--shard=2/4'),   # one machine's share of a split CI run still uses workers
         ('tests/', '--shard', '2/4', '-q'),
         ('tests/', '--shard-times', 'shard-times/shard2.json', '--shard=2/4'),
     ])
@@ -421,15 +388,16 @@ class TestWhichRunsGetWorkers:
         ('tests/', '--dist=loadfile'),
     ])
     def test_a_caller_that_said_how_to_distribute_is_obeyed(self, arguments):
-        """These genuinely conflict: the script passes its own `-n` and `--dist`,
-        and pytest takes the last one, so a caller asking for two workers would
-        get four."""
+        """The script passes its own `-n` and `--dist`, and pytest takes the last one, so the caller's choice would be
+        ignored.
+        """
         assert self.decide(*arguments) == 'subset'
 
 
 class TestTheJavaScriptTestsRunOnceInASplitRun:
-    """`run_tests.sh --shard=I/N` runs the JavaScript tests only in share 1, so a CI run split over N machines does
-    them once, not N times."""
+    """`run_tests.sh --shard=I/N` runs the JavaScript tests only in share 1, so a CI run split over N machines runs
+    them once.
+    """
 
     def shard_and_decision(self, *arguments):
         import subprocess

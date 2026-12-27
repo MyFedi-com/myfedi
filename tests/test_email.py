@@ -1,24 +1,8 @@
-"""Sending mail: what is composed, and down which of the two paths.
+"""app/email.py: what the account, approval, topic suggestion and other mails it writes say, which of the two paths it
+takes (an SMTP server or Amazon SES, decided by which config key is set), and the small SMTP class.
 
-Sub-project 93 -- `app/email.py`. Four things the instance sends by email (a
-password reset, an address verification, a registration approval and a topic
-suggestion), one Celery task that sends them, and a small SMTP class under
-it. An instance sends through either an SMTP server or Amazon SES, decided by
-which of two config keys is set.
-
-Nothing here talks to a real server: `smtplib.SMTP` and `boto3.client` are
-patched, and what is asserted is the message that WOULD have gone out.
-
-One thing removed rather than covered: `SMTPEmailService.set_cc_bcc` read
-`self.msg.CC`, which is not an attribute of `email.message.Message` -- the
-header is `self.msg['CC']` -- so any call to it was `AttributeError`. It also
-ignored both of its arguments and appended lists, rather than addresses, to
-`self.recipients`. Nothing called it (D1278).
-
-Also measured and left alone: a subject or a recipient carrying a newline is
-`HeaderParseError: header value appears to contain an embedded header` when
-the message is serialised, so Python's own library refuses the injection
-before it reaches the wire. The tests below pin that refusal.
+Nothing here talks to a real server. `smtplib.SMTP` and `boto3.client` are patched, and what is asserted is the message
+that would have gone out.
 """
 import re
 import ssl
@@ -44,6 +28,7 @@ from tests.factories import make_community
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A named instance with a contact address, and a user to write to."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -69,7 +54,7 @@ def smtp(monkeypatch):
 
 @pytest.fixture
 def ses(monkeypatch):
-    """One configured to send through Amazon SES instead."""
+    """An instance configured to send through Amazon SES instead."""
     for key, value in (('MAIL_SERVER', None), ('AWS_REGION', 'eu-west-1'),
                        ('MAIL_FROM', 'noreply@probeland.test'),
                        ('BOUNCE_ADDRESS', 'bounces@probeland.test')):
@@ -77,12 +62,14 @@ def ses(monkeypatch):
 
 
 def assert_verifying(context):
+    """The TLS context checks both the certificate and the host name."""
     assert isinstance(context, ssl.SSLContext)
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
 
 
 def a_service(use_tls=True):
+    """An SMTPEmailService over mocks; `constructors` holds the plain and the SSL one, to see which was opened."""
     with patch('smtplib.SMTP') as plain, patch('smtplib.SMTP_SSL') as secure:
         service = SMTPEmailService('postmaster', 'secret',
                                    ('mail.probeland.test', 587),
@@ -91,11 +78,8 @@ def a_service(use_tls=True):
     return service
 
 
-# --------------------------------------------------------------------------
-# which path a message takes
-# --------------------------------------------------------------------------
-
 class TestWhereAMessageIsHandedOff:
+    """A message is sent in the process in debug, and queued otherwise."""
     def test_in_debug_it_is_sent_here_and_now(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
         with patch('app.email.send_async_email') as task:
@@ -121,7 +105,9 @@ class TestWhereAMessageIsHandedOff:
 
 
 class TestSendingThroughAnSmtpServer:
+    """send_async_email with an SMTP server set."""
     def sent(self, **kwargs):
+        """Send one message and return the mocked SMTPEmailService class."""
         with patch('app.email.SMTPEmailService') as service:
             send_async_email(kwargs.pop('subject', 'a subject'),
                              kwargs.pop('sender', 'Probeland <a@b.test>'),
@@ -151,8 +137,8 @@ class TestSendingThroughAnSmtpServer:
         assert service.call_args.kwargs == {'use_tls': True, 'timeout': 30}
 
     def test_the_timeout_it_is_told_to_use(self, env, smtp, monkeypatch):
-        """Without one a mail server that accepts the connection and then says nothing holds a Celery worker for
-        good."""
+        """Without one, a mail server that accepts the connection and then says nothing holds a Celery worker for good.
+        """
         monkeypatch.setitem(current_app.config, 'MAIL_TIMEOUT', 7)
         assert self.sent().call_args.kwargs['timeout'] == 7
 
@@ -185,15 +171,16 @@ class TestSendingThroughAnSmtpServer:
         service.return_value.set_return_path.assert_called_once_with(None)
 
     def test_one_recipient_given_as_a_bare_string(self, env, smtp):
-        """`send_topic_suggestion` passes `g.site.contact_email`, which is
-        one address, not a list of them."""
+        """`send_topic_suggestion` passes `g.site.contact_email`, which is one address, not a list."""
         service = self.sent(recipients='admin@probeland.test')
         service.return_value.set_recipients.assert_called_once_with(
             ['admin@probeland.test'])
 
 
 class TestSendingThroughAmazon:
+    """send_async_email with an SES region set."""
     def sent(self, **kwargs):
+        """Send one message and return the mocked boto3 factory and its client."""
         client = MagicMock()
         with patch('app.email.boto3.client', return_value=client) as factory:
             send_async_email(kwargs.pop('subject', 'a subject'),
@@ -244,6 +231,7 @@ class TestSendingThroughAmazon:
 
 
 class TestAnInstanceThatHasConfiguredNeither:
+    """With no path configured, sending does nothing."""
     def test_nothing_is_sent_and_nothing_raises(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'MAIL_SERVER', None)
         monkeypatch.setitem(current_app.config, 'AWS_REGION', None)
@@ -256,11 +244,8 @@ class TestAnInstanceThatHasConfiguredNeither:
         assert amazon.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# the four things the instance sends
-# --------------------------------------------------------------------------
-
 class TestWhatIsSentToAnAccount:
+    """A password reset and an address verification."""
     def test_a_password_reset(self, env):
         with patch('app.email.send_email') as send:
             send_password_reset_email(env.user)
@@ -295,6 +280,7 @@ class TestWhatIsSentToAnAccount:
 
 
 class TestWelcomingAnApprovedApplicant:
+    """The mail sent when a registration is approved."""
     def test_the_instance_s_own_words_are_used_when_it_has_set_any(self, env):
         from app.utils import set_setting
         set_setting('registration_approved_email',
@@ -328,6 +314,7 @@ class TestWelcomingAnApprovedApplicant:
 
 
 class TestSuggestingATopic:
+    """The mail a member's topic suggestion sends to the administrators."""
     def test_it_goes_to_the_administrators(self, env):
         community = make_community('probeland')
         db.session.commit()
@@ -340,11 +327,8 @@ class TestSuggestingATopic:
         assert env.user.user_name in send.call_args.kwargs['text_body']
 
 
-# --------------------------------------------------------------------------
-# the SMTP class
-# --------------------------------------------------------------------------
-
 class TestConnectingToTheServer:
+    """SMTPEmailService opening, securing and closing its connection."""
     def test_tls_opens_a_plain_connection_and_upgrades_it(self, env):
         service = a_service(use_tls=True)
         plain, secure = service.constructors
@@ -355,8 +339,9 @@ class TestConnectingToTheServer:
         assert service.connected is True
 
     def test_the_upgrade_checks_the_server_certificate(self, env):
-        """smtplib's default context verifies nothing: anyone on the path could pose as the server and read the
-        password the login sends next."""
+        """smtplib's default context verifies nothing, so anyone on the path could pose as the server and read the
+        password the login sends next.
+        """
         service = a_service(use_tls=True)
         service.connect()
         assert_verifying(service.smtpserver.starttls.call_args.kwargs['context'])
@@ -407,13 +392,14 @@ class TestConnectingToTheServer:
         assert 'Connected: False' in described
 
     def test_what_it_says_about_itself_leaves_out_the_password(self, env):
-        """A description that reaches a log or a traceback must not carry MAIL_PASSWORD."""
+        """Such a description can reach a log or a traceback."""
         described = str(a_service())
         assert 'postmaster' in described
         assert 'secret' not in described
 
 
 class TestComposingTheMessage:
+    """SMTPEmailService building the message and replacing parts of it."""
     def test_a_message_with_both_a_text_and_an_html_version(self, env):
         service = a_service()
         service.set_message('the text', 'a subject', 'a@b.test', '<p>x</p>')
@@ -424,7 +410,7 @@ class TestComposingTheMessage:
         assert service.msg['Date']
 
     def test_the_message_id_names_the_sender_s_domain_not_the_mail_server_s(self, env):
-        """A Message-ID on the relay's domain (smtp.titan.email) instead of the From domain is a spam signal."""
+        """A Message-ID on the relay's domain instead of the From domain is a spam signal."""
         service = a_service()
         service.set_message('the text', 'a subject', 'Probeland <noreply@probeland.test>')
         assert service.msg['Message-ID'].endswith('@probeland.test>')
@@ -512,6 +498,7 @@ class TestComposingTheMessage:
 
 
 class TestWhoTheMessageGoesTo:
+    """The recipients SMTPEmailService accepts."""
     def test_a_list_of_recipients(self, env):
         service = a_service()
         service.set_recipients(['a@b.test', 'c@d.test'])
@@ -523,8 +510,7 @@ class TestWhoTheMessageGoesTo:
         assert service.recipients == ('a@b.test',)
 
     def test_one_bare_address_is_refused(self, env):
-        """A string is iterable, so accepting one would send a message per
-        character."""
+        """A string is iterable, so accepting one would send a message per character."""
         service = a_service()
         with pytest.raises(TypeError, match='must be a list or tuple'):
             service.set_recipients('a@b.test')
@@ -537,6 +523,7 @@ class TestWhoTheMessageGoesTo:
 
 
 class TestSendingIt:
+    """SMTPEmailService handing the message to the server."""
     def test_each_recipient_is_sent_their_own_copy(self, env):
         service = a_service()
         service.set_message('the text', 'a subject', 'a@b.test')
@@ -548,8 +535,7 @@ class TestSendingIt:
         assert sent == ['a@b.test', 'c@d.test']
 
     def test_nobody_is_named_in_anybody_else_s_copy(self, env):
-        """Each send replaces the To header rather than adding to it, so one
-        recipient never learns of another."""
+        """Each send replaces the To header rather than adding to it."""
         service = a_service()
         service.set_message('the text', 'a subject', 'a@b.test')
         service.set_recipients(['a@b.test', 'c@d.test'])
@@ -577,8 +563,9 @@ class TestSendingIt:
         assert service.connected is True
 
     def test_the_envelope_sender_is_the_bounce_address_when_one_is_set(self, env):
-        """Bounces go to the envelope sender (Return-Path), not to From: without this they land in MAIL_FROM's
-        mailbox, which the bounce job would empty."""
+        """Bounces go to the envelope sender (Return-Path), not to From. Without this they land in MAIL_FROM's mailbox,
+        which the bounce job would empty.
+        """
         service = a_service()
         service.set_message('the text', 'a subject', 'Probeland <noreply@probeland.test>')
         service.set_return_path('bounces@probeland.test')
@@ -604,8 +591,8 @@ class TestSendingIt:
 
 
 class TestHeadersThatCarryANewline:
-    """Python's own library refuses these when the message is serialised, so
-    an injected header never reaches the wire."""
+    """Python's own library refuses these when the message is serialised, so an injected header never reaches the wire.
+    """
 
     def test_a_subject(self, env):
         service = a_service()
@@ -627,10 +614,6 @@ class TestHeadersThatCarryANewline:
             service.send_all(close_connection=False)
 
 
-# --------------------------------------------------------------------------
-# the From header: RFC 5322 §3.2.5/§3.4 and RFC 2047 §5
-# --------------------------------------------------------------------------
-
 HARD_NAMES = ['Zoë Café', 'MyFedi, LLC', 'Say "hi"', 'Zoë, Café', 'a <b@c.example>', 'Probeland']
 
 
@@ -643,10 +626,12 @@ def the_one_mailbox(header: str):
 
 
 class TestTheFromHeader:
+    """from_header writes a site's name so that any reader finds one mailbox with the whole name."""
     @pytest.mark.parametrize('name', HARD_NAMES)
     def test_a_display_name_reaches_the_reader_whole(self, name):
-        """A name holding a comma read as two mailboxes, and a non-ASCII one was encoded with the address inside
-        the encoded-word, which RFC 2047 §5 forbids, so the reader had no address at all."""
+        """Written by hand, a name holding a comma reads as two mailboxes, and a non-ASCII one is encoded with the
+        address inside the encoded-word, which RFC 2047 §5 forbids.
+        """
         header = from_header(name, 'noreply@probeland.test')
         assert header.isascii()
         mailbox = the_one_mailbox(header)
@@ -686,8 +671,8 @@ class TestTheFromHeader:
 
 
 def test_no_from_header_is_built_by_hand():
-    """Every From goes through from_header: one written as f'{name} <{address}>' breaks on a comma or a non-ASCII
-    name, as above."""
+    """Every From goes through from_header: one written as f'{name} <{address}>' breaks on a comma or a non-ASCII name.
+    """
     hand_built = re.compile(r'''f['"][^'"\n]*\} <\{[^}\n]*(MAIL_FROM|mail_from)[^}\n]*\}>''')
     found = [f'{path}:{number}' for path in sorted(Path('app').rglob('*.py'))
              for number, line in enumerate(path.read_text().splitlines(), 1) if hand_built.search(line)]

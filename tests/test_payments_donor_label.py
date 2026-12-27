@@ -1,4 +1,4 @@
-"""The Donor label reads what core keeps, for every provider (M9, plan P1)."""
+"""The Donor label is shown from what core keeps in `donor_until`, whichever provider was paid."""
 import subprocess
 from datetime import timedelta
 from pathlib import Path

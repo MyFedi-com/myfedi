@@ -94,7 +94,7 @@ def test_a_bookmark_of_what_the_viewer_may_no_longer_read_is_left_out(world):
                         PostBookmark(user_id=world['me'].id, post_id=hidden.id)])
     db.session.commit()
     response = _call(world, 'get', '/api/v1/bookmarks')
-    assert _ok(response) == [] and 'rel="next"' in response.headers['Link']   # the rows read still lead on
+    assert _ok(response) == [] and 'rel="next"' in response.headers['Link']
 
 
 def test_favourites_are_upvotes(world):
@@ -142,7 +142,7 @@ def test_a_domain_block_is_an_instance_block(world):
     blocked = _call(world, 'post', '/api/v1/domain_blocks', json={'domain': 'FAR.example.'})
     assert _ok(blocked) == {}
     assert InstanceBlock.query.filter_by(user_id=world['me'].id, instance_id=far.id).count() == 1
-    _ok(_call(world, 'post', '/api/v1/domain_blocks', data={'domain': 'other.example'}))   # a form, as Tusky's
+    _ok(_call(world, 'post', '/api/v1/domain_blocks', data={'domain': 'other.example'}))   # a form, as Tusky sends it
     assert _ok(_call(world, 'get', '/api/v1/domain_blocks')) == ['other.example', 'far.example']
     relation = _ok(_call(world, 'get', '/api/v1/accounts/relationships', query_string={'id[]': person.id}))
     assert relation[0]['domain_blocking'] is True

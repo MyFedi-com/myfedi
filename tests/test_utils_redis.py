@@ -1,3 +1,4 @@
+"""The Redis users in app/utils.py: captchas and server-sent events, on `redis_double`, and the connection factory."""
 import re
 
 import redis
@@ -6,6 +7,8 @@ from app.utils import create_captcha, decode_captcha, get_redis_connection, publ
 
 
 class TestCreateCaptcha:
+    """create_captcha, and that decode_captcha accepts its code."""
+
     def test_returns_an_image_an_audio_clip_and_a_uuid(self, app, redis_double):
         result = create_captcha()
 
@@ -14,11 +17,6 @@ class TestCreateCaptcha:
         assert result['audio'].startswith('data:audio/wav;base64,')
 
     def test_the_stored_code_is_accepted_by_decode_captcha(self, app, redis_double):
-        """The round trip both functions exist for.
-
-        Fails if create_captcha stops storing the code, or stores it under a
-        different key than decode_captcha reads.
-        """
         result = create_captcha()
         stored = redis_double.get('captcha_' + result['uuid'])
 
@@ -28,15 +26,7 @@ class TestCreateCaptcha:
             'a solved captcha must not be replayable'
 
     def test_the_requested_length_is_honoured(self, app, redis_double):
-        """Asserts on redis_double's stored state rather than round-tripping
-        through decode_captcha.
-
-        A considered choice, not laziness: create_captcha never exposes the
-        code anywhere else (it only returns image/audio/uuid), so the stored
-        Redis value is the only observable evidence of the code's length --
-        there is no round trip available that would prove the same thing
-        without re-deriving the code from the double.
-        """
+        """The code is read from Redis because `create_captcha` returns only the picture, the sound and the uuid."""
         result = create_captcha(length=6)
         assert len(redis_double.get('captcha_' + result['uuid'])) == 6
 
@@ -45,23 +35,9 @@ class TestCreateCaptcha:
 
 
 class TestDecodeCaptcha:
-    """Also see tests/test_fixture_proofs.py for the case-insensitive /
-    consumed-on-use / malformed-uuid-guard proofs this class deliberately
-    does not repeat.
-
-    What this class does NOT attempt: proving decode_captcha's get-and-delete
-    is atomic under real concurrency. decode_captcha now uses a single
-    GETDEL command specifically so that no client-side test can observe two
-    separate round trips to race -- the atomicity guarantee comes from
-    Redis's (and fakeredis's) single-command execution model, not from
-    anything assertable here. A test that tried to demonstrate the race
-    empirically would need two real callers against a real, shared Redis
-    with a deliberately reintroduced delay between GET and DELETE to force
-    the window open, run over many trials for a statistical signal -- i.e.
-    it would be inherently non-deterministic, exactly the kind of flaky test
-    this suite avoids. What IS pinned below, deterministically: the key is
-    gone after exactly one call, on both the success and failure paths, so a
-    solved or failed captcha cannot be replayed or retried.
+    """Each captcha can be tried once: the key goes with the first attempt, right or wrong.
+    tests/test_fixture_proofs.py covers case, reuse and malformed uuids. That two callers at once cannot both use a
+    captcha rests on Redis's atomic GETDEL and has no test here.
     """
 
     def test_a_wrong_code_is_rejected(self, app, redis_double):
@@ -74,17 +50,11 @@ class TestDecodeCaptcha:
         assert decode_captcha('c' * 24, 'wxyz') is False
 
     def test_a_none_uuid_is_rejected_without_raising(self, app, redis_double):
-        """The except TypeError arm: re.fullmatch(None) raises."""
         assert decode_captcha(None, 'wxyz') is False
 
     def test_a_none_code_against_a_live_captcha_is_rejected_without_raising(self, app, redis_double):
-        """Regression guard: CaptchaField.post_validate passes self.data as
-        code, which WTForms leaves as None when the captcha field is omitted
-        from the submitted form. Without the `code is not None` guard,
-        `code.lower()` raises AttributeError instead of failing validation
-        cleanly -- distinct from the None-uuid case above, which is caught by
-        the regex guard before any Redis lookup happens; this one requires a
-        live, stored code so the code.lower() call is actually reached.
+        """WTForms leaves the field's data as None when the form omits it. The captcha must exist here, or the code
+        would never be compared.
         """
         redis_double.set('captcha_' + 'd' * 24, 'WXYZ')
         assert decode_captcha('d' * 24, None) is False
@@ -93,9 +63,10 @@ class TestDecodeCaptcha:
 
 
 class TestGetRedisConnection:
+    """get_redis_connection, for each form of connection string."""
+
     def test_a_tcp_connection_string_is_parsed(self, app):
-        """redis.Redis does not connect until a command is issued, so this
-        builds a client without touching the network."""
+        """No server is needed: `redis.Redis` connects only when a command is issued."""
         client = get_redis_connection('redis://localhost:6379/2')
         assert isinstance(client, redis.Redis)
         assert client.connection_pool.connection_kwargs['db'] == 2
@@ -110,11 +81,9 @@ class TestGetRedisConnection:
 
 
 class TestPublishSseEvent:
-    def test_publishes_to_the_named_channel(self, app, redis_double):
-        """Fails if the key or value is dropped on the way to publish().
+    """publish_sse_event."""
 
-        Uses a real subscriber on the double rather than asserting a call.
-        """
+    def test_publishes_to_the_named_channel(self, app, redis_double):
         pubsub = redis_double.pubsub()
         pubsub.subscribe('notifications:7')
         pubsub.get_message(timeout=1)          # the subscribe confirmation

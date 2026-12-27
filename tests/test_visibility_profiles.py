@@ -1,3 +1,6 @@
+"""Followers-only content on profiles, bookmarks, alerts, read and hidden posts, and the API's lists of a person's
+content: only the author and accepted followers see it. Also what a profile shows of a private community.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -35,6 +38,7 @@ from tests.test_visibility_single_object import client_as
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """The visibility world on an instance open to guests, with the alpha API on."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -49,7 +53,7 @@ def world(app, db_session, monkeypatch):
 
 
 def as_viewer(app, viewer):
-    """Request context with `viewer` logged in (None = anonymous)."""
+    """A pushed request context with `viewer` logged in (None: anonymous). The caller pops it."""
     g.pop('_login_user', None)
     ctx = app.test_request_context('/')
     ctx.push()
@@ -59,6 +63,7 @@ def as_viewer(app, viewer):
 
 
 def profile(app, w, viewer):
+    """The ids that the author's profile lists for `viewer`: posts, replies, and both kinds in the overview."""
     ctx = as_viewer(app, viewer)
     try:
         posts = [p.id for p in _get_user_posts(w.author, 1).items]
@@ -89,7 +94,7 @@ def test_profile_shows_followers_only_to_follower_and_author(app, world, who):
 
 
 def test_profile_hides_followers_only_from_an_admin_too(app, world):
-    """D19: an administrator is not an accepted follower, so the profile gives them what it gives a stranger."""
+    """An administrator is not an accepted follower, so the profile gives them what it gives a stranger."""
     w = world
     admin = make_user(w.stranger.instance, 'ada', local=True)
     db.session.commit()
@@ -102,8 +107,7 @@ def test_profile_hides_followers_only_from_an_admin_too(app, world):
 
 @pytest.mark.parametrize('who, shown', [('follower', True), ('stranger', False)])
 def test_alerts_page_lists_a_subscription_to_a_followers_only_object_only_to_a_viewer(app, world, who, shown):
-    """The viewer subscribed before they could (or could no longer) see the object: the alerts page follows the
-    predicate, not the subscription."""
+    """The viewer may have subscribed when they could see the object. The alerts page follows what they may see now."""
     w = world
     viewer = getattr(w, who)
     make_notification_subscription(viewer, w.post.id, NOTIF_POST)
@@ -133,6 +137,7 @@ def test_profile_rss_shows_neither(app, world):
 
 
 def captured_posts(app, viewer, url):
+    """The ids of the posts a page passes to its template."""
     client = client_as(app, viewer)
     with patch('app.user.routes.render_template', return_value=app.response_class('rendered')) as render:
         assert client.get(url).status_code == 200
@@ -189,6 +194,8 @@ def w_id(user):
 
 
 class V:
+    """The author whose content is asked for, and the member who asks."""
+
     def __init__(self, author, who):
         self.author, self.who = author, who
 
@@ -238,9 +245,8 @@ def test_api_post_list_by_person_obeys_the_predicate(app, world, path):
         assert (w.post.id in ids) is shown
 
 
-# --- D5 / D10 (residuals WP-D): private communities and community-less rows on a profile ---------
-
 def _private_community_with_public_post(w):
+    """Move the public post and its reply into a private community the author is a member of."""
     private = make_community('hush')
     private.private = True
     w.public_post.community_id = private.id

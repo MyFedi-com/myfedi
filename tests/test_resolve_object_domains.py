@@ -1,7 +1,5 @@
-"""resolve_object resolves a local handle or URL on the domain its host names, and never fetches it (residual R1).
-
-It used to strip `@SERVER_NAME` from a handle and look the bare name up on every domain, so with a `bob` on both
-the primary domain and the onion, `@bob@SERVER_NAME` could answer with the onion's bob. A miss is a miss: nothing is fetched.
+"""resolve_object resolves a local handle or URL on the domain its host names, and never fetches it: with a `bob` on
+both the primary domain and the onion, each handle must answer with its own domain's bob.
 """
 import pytest
 
@@ -21,6 +19,7 @@ def two_bobs(app, two_domains):
 
 
 def _resolved(caller, query):
+    """The id of the person resolve_object answers with."""
     return get_resolve_object(None, {'q': query}, user_id=caller.id)['person']['person']['id']
 
 
@@ -34,7 +33,7 @@ def _resolved(caller, query):
     (f'https://{ONION}/u/bob@{FIRST}', 'first'),
 ])
 def test_each_handle_resolves_to_its_own_domains_account(app, two_bobs, no_http, query, whose):
-    """Asked on the onion, where both bobs are shown. Off the onion its bob is not found (follow-up F6)."""
+    """Asked on the onion, where both bobs are shown. Off the onion its bob is not found."""
     caller, first_bob, onion_bob = two_bobs
     with onion_request(app):
         assert _resolved(caller, query) == {'first': first_bob, 'onion': onion_bob}[whose].id
@@ -55,8 +54,8 @@ def test_a_miss_is_a_miss(app, two_bobs, no_http, query):
 
 
 def test_a_foreign_host_that_ends_like_ours_is_not_ours(app, two_bobs, no_http):
-    """`@bob@nottest.piefed.local` ends with SERVER_NAME; the old suffix test took it for the primary domain's bob. It is a
-    remote handle, so it is looked for over there (refused here by the recording fixture)."""
+    """`@bob@nottest.piefed.local` ends with SERVER_NAME but is a remote handle, so it is looked for over there (refused
+    here by the recording fixture)."""
     caller, first_bob, onion_bob = two_bobs
     with pytest.raises(Exception, match=f'fetched https://not{FIRST}/'):
         get_resolve_object(None, {'q': f'@bob@not{FIRST}'}, user_id=caller.id)

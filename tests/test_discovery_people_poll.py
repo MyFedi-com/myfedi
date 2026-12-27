@@ -1,5 +1,6 @@
-"""Pixelfed seeding (spec 2026-10-29 §3.6): a seeded account's Atom feed fills in what its Follow cannot, posts made
-before the Follow and any a delivery lost. Pixelfed's outbox has no items, so the channel sync's outbox poll cannot."""
+"""A seeded Pixelfed account's Atom feed fills in what its Follow cannot: posts made before the Follow and any that a
+delivery lost. Pixelfed's outbox has no items, so the channel sync's outbox poll cannot do this.
+"""
 import httpx
 import pytest
 
@@ -16,12 +17,14 @@ TARGET = f'https://{HOST}/users/erin'
 
 
 def atom(*ids):
+    """An Atom feed listing these post ids."""
     entries = ''.join(f'<entry><id>{i}</id><title>t</title></entry>' for i in ids)
     return f'<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'.encode()
 
 
 @pytest.fixture
 def row(db_session):
+    """A seeded account whose last poll failed, so a test can see the error cleared."""
     erin = make_user(make_instance(HOST, software='pixelfed'), 'erin')
     row = DiscoveryPersonSync(user_id=erin.id, follow_target=TARGET, last_error='an old error')
     db.session.add(row)
@@ -31,7 +34,9 @@ def row(db_session):
 
 @pytest.fixture
 def net(monkeypatch):
-    """The feed each URL answers (status, body), and the post URLs resolved."""
+    """Stands in for the network: `feeds` maps a URL to its (status, body), `known` holds posts already here, `asked`
+    and `resolved` record what was fetched.
+    """
     log = {'feeds': {}, 'asked': [], 'resolved': [], 'known': set()}
 
     def fetch(url, max_bytes, headers=None, max_seconds=None):
@@ -165,20 +170,20 @@ def test_queueing_one_poll_outside_debug_sends_it_to_celery(row, monkeypatch, ap
     assert queued == [[row.user_id]]
 
 
-# --- fetch_post: a listed post is filed in microblogs as the inbox files a Note (§3.6) ---
-
 NOTE = {'id': f'https://{HOST}/p/erin/1', 'type': 'Note', 'attributedTo': TARGET, 'content': '<p>hi</p>',
         'to': ['https://www.w3.org/ns/activitystreams#Public'], 'published': '2026-10-29T00:00:00Z'}
 
 
 @pytest.fixture
 def filed(monkeypatch):
+    """The arguments of each post handed over for filing; nothing is created."""
     calls = []
     monkeypatch.setattr(people, 'create_resolved_object', lambda *args: calls.append(args))
     return calls
 
 
 def test_a_top_level_note_is_created_in_microblogs(db_session, monkeypatch, filed):
+    """A post the feed lists is filed in microblogs, as the inbox files a Note."""
     microblogs = object()
     monkeypatch.setattr(people, 'remote_object_to_json', lambda url, retry_delay: dict(NOTE))
     monkeypatch.setattr(people, 'find_microblogging_community', lambda domain=None: microblogs)

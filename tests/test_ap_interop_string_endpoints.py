@@ -1,12 +1,11 @@
-"""Interop C1 item 4 (docs/superpowers/specs/2026-10-11-ap-interop-c1-design.md): a string `endpoints`.
+"""An actor whose `endpoints` is a URI naming a document, which ActivityPub allows, instead of an inline object.
 
-ActivityPub lets `endpoints` be a URI naming a document instead of an inline object. shared_inbox_of returned
-None for it, so such an actor was always delivered to at its own inbox. It now fetches the document -- only on
-the actor's own host, capped, once, never retried -- and uses its `sharedInbox` only when that is on the actor's
-host too. Any failure is None, and every caller falls back to the actor's own inbox exactly as before.
+shared_inbox_of fetches the document only on the actor's own host, once and capped in size, and uses its `sharedInbox`
+only when that is on the actor's host too, or on a listed hosted-blog platform. Any failure is None, and every caller
+falls back to the actor's own inbox.
 
-No route is registered for the cases that must NOT fetch: block_outbound_http (tests/conftest.py) refuses any
-unmocked request, so a fetch there fails the test.
+Cases that must not fetch register no route: block_outbound_http (tests/conftest.py) refuses any unmocked request, so
+a fetch there fails the test.
 """
 import httpx
 import pytest
@@ -96,8 +95,9 @@ def test_a_transport_error_is_not_retried(app, http_mock):
 
 @pytest.mark.parametrize('status', [301, 302, 307, 308])
 def test_a_redirect_is_not_followed(app, http_mock, status):
-    """fetch_object_capped never follows a redirect, so the document cannot come from the host it points at. No
-    route serves elsewhere.example: following the redirect would fail the test."""
+    """The document cannot come from the host a redirect points at. No route serves elsewhere.example: following the
+    redirect would fail the test.
+    """
     route = http_mock.get(ENDPOINTS).respond(status, headers={'Location': 'https://elsewhere.example/endpoints'})
 
     assert shared_inbox_of(_actor()) is None
@@ -119,8 +119,9 @@ def test_userinfo_on_the_actors_own_host_is_still_that_host(app, http_mock):
 
 
 def test_a_port_on_the_actors_own_host_is_that_host(app, http_mock):
-    """Hosts are compared, not authorities (D21): a port and a capital do not make another host. The fetch goes to
-    the port named."""
+    """Hosts are compared, not authorities: a port and a capital do not make another host. The fetch goes to the port
+    named.
+    """
     route = http_mock.get(f'https://{PEER}:8443/endpoints').respond(200, json={'sharedInbox': SHARED})
 
     assert shared_inbox_of(_actor('https://PEER.example:8443/endpoints')) == SHARED
@@ -148,7 +149,7 @@ def test_a_person_whose_endpoints_fetch_fails_gets_its_own_inbox(app, db_session
 
 
 def test_a_refresh_uses_the_fetched_shared_inbox(app, db_session, http_mock):
-    """Task 3's delivery_inbox_of goes through shared_inbox_of, so the refresh tasks get the fetch too."""
+    """delivery_inbox_of goes through shared_inbox_of, so the refresh tasks get the fetch too."""
     user = _remote_user('wakko')
     user.ap_inbox_url = f'https://{PEER}/u/wakko/inbox'
     db.session.commit()

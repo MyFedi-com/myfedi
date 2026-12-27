@@ -1,5 +1,6 @@
-"""Galleries in microblogs (spec 2026-10-30 §2.1, G1): `?content_type=galleries` lists a community's image posts, from
-any platform, and microblogs offers the filter beside Posts, Comments and Events."""
+"""`?content_type=galleries` lists a community's image posts, from any platform. The microblogs community offers it as
+a filter in its navigation, and other communities do not.
+"""
 import re
 
 import pytest
@@ -14,6 +15,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def microblogs(community_show_env):
+    """community_show_env with its community turned into the microblogs one."""
     client, community, author = community_show_env
     community.kind = COMMUNITY_KIND_MICROBLOGS
     db.session.commit()

@@ -1,6 +1,6 @@
-"""A community wiki revision asked for by an id that is not a number (fuzz-routes finding, 2026-11-13): the
-revision_id path segment had no int converter, so 'fuzzmember' reached the integer column and PostgreSQL refused it,
-a 500. A revision id is a number; anything else is no revision, a 404."""
+"""A community wiki revision asked for by an id that is not a number is a 404. Without an int converter on the
+revision_id path segment the text would reach the integer column, and PostgreSQL's refusal is a 500.
+"""
 import pytest
 
 from app import db

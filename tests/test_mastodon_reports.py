@@ -51,7 +51,7 @@ def test_a_reported_status_is_a_report_on_its_post(world):
     assert body['id'] == str(report.id) and body['category'] == 'spam' and body['comment'] == 'Selling things'
     assert body['status_ids'] == [ids.status_id(world['post'])] and body['action_taken'] is False
     assert body['target_account']['id'] == str(world['author'].id) and body['forwarded'] is False
-    # the fixed shape every other Mastodon entity has (app.mastodon.entities.timestamp), not isoformat's
+    # The fixed shape every other Mastodon entity has (app.mastodon.entities.timestamp), not isoformat's.
     assert body['created_at'] == report.created_at.strftime('%Y-%m-%dT%H:%M:%S.000Z')
     assert re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.000Z', body['created_at'])
 
@@ -78,12 +78,12 @@ def test_an_account_reported_without_a_status_is_a_report_on_the_person(world):
 
 
 @pytest.mark.parametrize('body, status', [
-    ({}, 422),                                                    # no account
-    ({'account_id': '999999999'}, 404),                           # nobody
-    ({'account_id': 'x'}, 404),                                   # not an id
-    ({'account_id': 'SELF'}, 422),                                # oneself
-    ({'account_id': 'AUTHOR', 'status_ids': 'POST'}, 422),        # not a list
-    ({'account_id': 'AUTHOR', 'category': 'nonsense'}, 422),      # no such category
+    ({}, 422),
+    ({'account_id': '999999999'}, 404),
+    ({'account_id': 'x'}, 404),
+    ({'account_id': 'SELF'}, 422),
+    ({'account_id': 'AUTHOR', 'status_ids': 'POST'}, 422),
+    ({'account_id': 'AUTHOR', 'category': 'nonsense'}, 422),
 ], ids=['no-account', 'nobody', 'not-an-id', 'oneself', 'not-a-list', 'category'])
 def test_what_cannot_be_reported_is_refused_and_reports_nothing(world, body, status):
     names = {'SELF': str(world['me'].id), 'AUTHOR': str(world['author'].id), 'POST': ids.status_id(world['post'])}
@@ -104,7 +104,7 @@ def test_a_report_needs_a_token_that_may_write(world, app):
 
 
 def test_a_refusal_of_the_shared_report_is_a_422(world):
-    world['author'].reports = -1   # its moderators already assessed the person
+    world['author'].reports = -1   # the value a moderator's assessment leaves
     db.session.commit()
     response = _send(world, '/api/v1/reports', {'account_id': str(world['author'].id)})
     assert response.status_code == 422 and response.get_json()['error'] == 'already_assessed'
@@ -134,8 +134,9 @@ def test_a_report_named_in_the_query_string_as_pixeldroid_sends_it(world):
 
 
 def test_statuses_not_the_accounts_are_left_out_as_mastodon_leaves_them(world):
-    """Mastodon's report keeps the target account's own statuses among those named, and drops the rest: with none
-    left, it is a report of the account."""
+    """Mastodon keeps the target account's own statuses among those named and drops the rest. With none left, it is a
+    report of the account.
+    """
     other = make_user(None, 'someoneelse', local=True)
     theirs = make_post(world['post'].community, other, ap_id=f'https://test.piefed.local/post/r{next(_SERIAL)}')
     db.session.commit()

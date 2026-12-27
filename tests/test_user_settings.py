@@ -1,16 +1,7 @@
-"""The settings page, and the four "block something" forms behind it.
+"""The settings page, the daily usage limit it keeps in cookies, and the forms that block a user, a community, a domain
+or an instance (app/user/routes.py).
 
-Sub-project 81, slice C. Three defects, all measured:
-
-* a corrupt `max_hours_restriction_date` cookie was
-  `ValueError: Invalid isoformat string` (D1051) and a corrupt
-  `max_hours_per_day` cookie was `ValueError: invalid literal for int()`
-  (D1052) -- both 500s on the settings page, from cookies this application
-  sets to expire in 2099, so one bad value locked the account out of its own
-  settings for good;
-* typing this instance's own domain into the "block instance" box blocked it,
-  hiding every local post, comment and community from the caller (D1053) --
-  D1035's shape at the other end of the same feature.
+`env` gives a client signed in as `viewer`, `viewer` itself and a second account, `other`.
 """
 import re
 from datetime import datetime, timedelta
@@ -28,14 +19,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -48,6 +39,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -62,7 +54,7 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     viewer = make_user(local, 'viewer', local=True)
     other = make_user(local, 'other', local=True)
     db.session.add(Language(code='en', name='English'))
@@ -74,8 +66,7 @@ def env(app, db_session):
 
 
 def settings_payload(token, **overrides):
-    """Every field the form refuses without. `theme` is fed from
-    `theme_list()`, and `accept_private_messages` coerces to int."""
+    """A complete submission of the settings form: every field it refuses to do without, with `overrides` on top."""
     data = {'theme': 'piefed', 'interface_language': 'en',
             'default_sort': 'hot', 'default_comment_sort': 'hot',
             'default_filter': 'subscribed', 'font': '',
@@ -91,16 +82,12 @@ def settings_payload(token, **overrides):
 
 
 def save_settings(app, client, **overrides):
+    """Posts the settings form; returns the response and the `render_template` mock."""
     token = csrf(app, client)
     with patch('app.user.routes.render_template', return_value='rendered') as render:
         response = client.post('/user/settings',
                                data=settings_payload(token, **overrides))
     return response, render
-
-
-# --------------------------------------------------------------------------
-# The settings form
-# --------------------------------------------------------------------------
 
 
 def test_the_settings_form_opens_on_the_stored_values(app, env):
@@ -139,7 +126,7 @@ def test_saving_the_settings(app, env):
 
 
 def test_instance_details_are_off_until_enabled(app, env):
-    """Plain community names (spec 2026-11-19): the setting is off by default, opens on its stored value and saves."""
+    """Communities go by their plain names until a member asks for the instance details."""
     client, viewer, other = env
     assert viewer.show_instance_details is False
 
@@ -158,9 +145,7 @@ def test_instance_details_are_off_until_enabled(app, env):
 
 
 def test_the_page_length_is_capped_by_the_instance(app, env):
-    """`if current_user.page_length > current_app.config['PAGE_LENGTH']` --
-    the preference may shorten the page, never lengthen it past what the
-    instance is willing to render."""
+    """The preference may shorten the page, never lengthen it past what the instance is willing to render."""
     client, viewer, other = env
 
     save_settings(app, client, page_length='9999')
@@ -170,8 +155,7 @@ def test_the_page_length_is_capped_by_the_instance(app, env):
 
 
 def test_turning_off_indexing_rewrites_the_existing_posts(app, env):
-    """`propagate_indexable` -- the setting is stored on every post as well as
-    on the account, because that is the column the search index reads."""
+    """The setting is stored on every post as well as on the account."""
     from tests.factories import make_post
 
     client, viewer, other = env
@@ -192,9 +176,7 @@ def test_turning_off_indexing_rewrites_the_existing_posts(app, env):
 
 
 def test_leaving_indexing_alone_does_not_rewrite_the_posts(app, env):
-    """The other side of `propagate_indexable`: an UPDATE over every post the
-    account has ever made is not something a save should do when the setting
-    has not changed."""
+    """An UPDATE over every post the account has ever made must wait for a change of the setting."""
     client, viewer, other = env
     viewer.indexable = False
     db.session.commit()
@@ -208,8 +190,6 @@ def test_leaving_indexing_alone_does_not_rewrite_the_posts(app, env):
 
 
 def test_the_interface_language_is_remembered_in_the_session(app, env):
-    """`session['ui_language']` is what the next request reads before the
-    database is touched."""
     client, viewer, other = env
 
     save_settings(app, client, interface_language='fr')
@@ -219,9 +199,9 @@ def test_the_interface_language_is_remembered_in_the_session(app, env):
 
 
 def test_federating_votes_is_stored_inverted(app, env):
-    """The form asks "federate votes"; the column stores "vote privately".
-    Both directions, because an inversion that went one way only would look
-    right half the time."""
+    """The form asks "federate votes" and the column stores "vote privately". Both directions, because an inversion that
+    went one way only would look right half the time.
+    """
     client, viewer, other = env
     # One token for both saves: `generate_csrf` caches in `g`, so a second
     # call inside a fresh request context does not re-populate the session and
@@ -257,8 +237,7 @@ def test_changing_the_content_languages_clears_the_filter_cache(app, env):
     ('low_bandwidth', 'low_bandwidth_mode', '1'),
 ])
 def test_the_display_settings_are_cookies(app, env, cookie, value, expected):
-    """Compaction and low-bandwidth mode are stored in cookies rather than on
-    the account, because the same account can be read on two devices."""
+    """Cookies rather than columns, because one account can be read on two devices."""
     client, viewer, other = env
     payload = {value: 'y'} if value == 'low_bandwidth_mode' else {value: expected}
 
@@ -276,11 +255,6 @@ def test_a_deleted_account_has_no_settings_page(app, env):
     response = client.get('/user/settings')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1051, D1052 -- the daily usage limit
-# --------------------------------------------------------------------------
 
 
 def test_setting_a_daily_limit(app, env):
@@ -305,8 +279,7 @@ def test_clearing_the_daily_limit_clears_its_cookies(app, env):
 
 
 def test_a_limit_with_a_restriction_cannot_be_changed_early(app, env):
-    """The whole point of the feature: an account that asked to be held to a
-    limit for a month cannot raise it the next day."""
+    """An account that asked to be held to a limit for a month cannot raise it the next day."""
     client, viewer, other = env
     client.set_cookie('max_hours_per_day', '2', domain='test.piefed.local')
     client.set_cookie('max_hours_restriction_date',
@@ -335,9 +308,8 @@ def test_a_limit_can_be_changed_once_the_restriction_has_passed(app, env):
 
 
 def test_a_corrupt_restriction_date_is_not_a_500(app, env):
-    """D1051. `datetime.fromisoformat(restriction_cookie)` on a cookie this
-    application sets to expire in 2099. Measured:
-    `ValueError: Invalid isoformat string: 'not-a-date'`."""
+    """The cookie expires in 2099, so one unreadable value would lock the member out of saving these settings for good.
+    """
     client, viewer, other = env
     client.set_cookie('max_hours_per_day', '3', domain='test.piefed.local')
     client.set_cookie('max_hours_restriction_date', 'not-a-date',
@@ -351,10 +323,7 @@ def test_a_corrupt_restriction_date_is_not_a_500(app, env):
 
 
 def test_a_corrupt_hours_cookie_is_not_a_500(app, env):
-    """D1052. `int(current_max_hours)`, reached only when the restriction
-    cookie is also present -- which is why the first probe, with one cookie,
-    answered 302 and told us nothing. Measured with both:
-    `ValueError: invalid literal for int() with base 10: 'abc'`."""
+    """The hours are parsed only when the restriction cookie is there too, so the test sets both."""
     client, viewer, other = env
     client.set_cookie('max_hours_per_day', 'abc', domain='test.piefed.local')
     client.set_cookie('max_hours_restriction_date',
@@ -364,9 +333,8 @@ def test_a_corrupt_hours_cookie_is_not_a_500(app, env):
     response, _render = save_settings(app, client, max_hours_per_day='5')
 
     assert response.status_code == 302
-    # And the unreadable value is treated as NO limit rather than as some
-    # limit: a cookie nobody can parse must not be able to hold the account to
-    # a restriction it cannot see.
+    # An unreadable value counts as no limit: a cookie nobody can parse must not hold the account to a restriction it
+    # cannot see.
     cookies = ' '.join(response.headers.getlist('Set-Cookie'))
     assert 'max_hours_per_day=5' in cookies
 
@@ -375,8 +343,6 @@ def test_a_corrupt_hours_cookie_is_not_a_500(app, env):
     ('1day', 1), ('1month', 28), ('2months', 55),
 ])
 def test_the_restriction_periods(app, env, setting, days):
-    """`_calculate_future_date` has an arm per period, and the month arms do
-    their own calendar arithmetic rather than using a library."""
     from app.user.routes import _calculate_future_date
 
     future = _calculate_future_date(setting)
@@ -385,8 +351,6 @@ def test_the_restriction_periods(app, env, setting, days):
 
 
 def test_a_december_restriction_rolls_into_next_year(app, env):
-    """`if current_date.month == 12:` -- the one-month arm adds to the month
-    number, so December is the case that needs the year."""
     from app.user import routes
 
     with patch.object(routes, 'datetime') as fake:
@@ -406,9 +370,9 @@ def test_a_december_restriction_rolls_into_next_year(app, env):
     (datetime(2026, 3, 15, 9, 30), '2months', datetime(2026, 5, 15, 9, 30)),
 ])
 def test_a_month_restriction_from_a_long_month_ends_on_the_target_months_last_day(app, env, now, setting, expected):
-    """Adding to the month number alone asked for 31 November on 31 October -- `ValueError: day 31 must be in range
-    1..30` -- so saving a restriction failed on the last days of long months. The day is clamped to the target month's
-    length instead."""
+    """There is no 31 November: the day is cut to the target month's length, so a restriction can be saved on the last
+    days of a long month.
+    """
     from app.user import routes
 
     with patch.object(routes, 'datetime') as fake:
@@ -417,8 +381,6 @@ def test_a_month_restriction_from_a_long_month_ends_on_the_target_months_last_da
 
 
 def test_a_november_two_month_restriction_rolls_over(app, env):
-    """The two-month arm wraps by subtracting twelve, which is a different
-    calculation from the one-month arm's."""
     from app.user import routes
 
     with patch.object(routes, 'datetime') as fake:
@@ -426,11 +388,6 @@ def test_a_november_two_month_restriction_rolls_over(app, env):
         future = routes._calculate_future_date('2months')
 
     assert (future.year, future.month) == (2027, 1)
-
-
-# --------------------------------------------------------------------------
-# Blocking, from the settings page
-# --------------------------------------------------------------------------
 
 
 def test_blocking_a_local_user_by_name(app, env):
@@ -525,9 +482,7 @@ def test_blocking_an_unknown_community_says_so(app, env):
 
 
 def test_blocking_a_remote_community_by_handle(app, env):
-    """The `!name@host` arm goes through `search_for_community(...,
-    allow_fetch=False)`, which looks locally rather than fetching -- a block
-    box must not be a way to make the server fetch arbitrary actors."""
+    """Looked up without fetching: a block form must not be a way to make this server fetch any actor."""
     client, viewer, other = env
     remote = make_community('remote', host='other.example')
     remote.ap_id = 'remote@other.example'
@@ -565,8 +520,7 @@ def test_blocking_a_domain(app, env):
 @pytest.mark.parametrize('typed', ['https://example.com', 'http://example.com',
                                    'example.com/'])
 def test_a_domain_is_normalised_before_it_is_blocked(app, env, typed):
-    """People paste URLs. The scheme and the trailing slash are stripped, and
-    the result is lower-cased, so the same site does not become three rows."""
+    """People paste URLs, and one site must not become three rows."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -580,8 +534,9 @@ def test_a_domain_is_normalised_before_it_is_blocked(app, env, typed):
 
 @pytest.mark.parametrize('typed', ['[0:0::1]', 'https://[::1]/', '0:0:0:0:0:0:0:1'])
 def test_an_ipv6_domain_is_stored_in_one_form(app, env, typed):
-    """An IPv6 literal is filed under canonical_host's spelling, the one domain_from_url gives a link to it, so the
-    block reaches its posts whatever spelling was typed (owner ruling 2026-10-14)."""
+    """canonical_host's spelling, the one domain_from_url gives a link, so the block reaches its posts however it was
+    typed.
+    """
     client, viewer, other = env
     db.session.add(Domain(name='::1'))
     db.session.commit()
@@ -617,9 +572,7 @@ def test_blocking_a_domain_twice_says_so(app, env):
 
 
 def test_you_cannot_block_your_own_domain_from_the_settings(app, env):
-    """D581 residue, fixed (owner ruling): the settings page refuses this
-    instance's own domain, as `block_domain` and the instance form do, rather
-    than creating a row for it and hiding every local link."""
+    """It would hide every local link from the caller."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -669,9 +622,7 @@ def test_blocking_an_unknown_instance_says_so(app, env):
 
 
 def test_you_cannot_block_your_own_instance_from_the_settings(app, env):
-    """D1053. Instance 1 is this server, so blocking it hides every local
-    post, comment and community from the caller, with no obvious way back --
-    D1035's shape at the other end of the same feature."""
+    """It would hide every local post, comment and community from the caller, with no obvious way back."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -690,9 +641,7 @@ def test_you_cannot_block_your_own_instance_from_the_settings(app, env):
 
 
 def test_a_failure_to_block_an_instance_is_reported(app, env):
-    """`except Exception as e: flash(...)` -- the block goes through a shared
-    helper that federates, and a failure there must not be a 500 on the
-    settings page."""
+    """The shared helper does the blocking, and a failure there must not be a 500 on the settings page."""
     client, viewer, other = env
     make_instance('other.example', software='piefed')
     db.session.commit()
@@ -714,8 +663,7 @@ def test_a_failure_to_block_an_instance_is_reported(app, env):
 
 
 def test_a_restriction_set_when_there_was_no_limit_before(app, env):
-    """The `else` arm of the restriction logic: no current limit, so there is
-    nothing to be restricted BY, and setting one starts the clock."""
+    """With no limit to be held to, setting one starts the clock."""
     client, viewer, other = env
 
     response, _render = save_settings(app, client, max_hours_per_day='4',
@@ -727,8 +675,7 @@ def test_a_restriction_set_when_there_was_no_limit_before(app, env):
 
 
 def test_an_unknown_restriction_period_is_now(app, env):
-    """`_calculate_future_date`'s fall-through: a value that is not one of the
-    three periods returns the current time, so nothing is restricted."""
+    """An unknown period restricts nothing."""
     from app.user.routes import _calculate_future_date
 
     before = datetime.now()
@@ -738,9 +685,6 @@ def test_an_unknown_restriction_period_is_now(app, env):
 
 
 def test_a_mixed_protocol_instance_opens_most_compact(app, env):
-    """`if request.cookies.get('compact_level') is None and
-    HTTP_PROTOCOL == 'mixed'` -- an instance serving both protocols defaults
-    new visitors to the lightest rendering."""
     client, viewer, other = env
     app.config['HTTP_PROTOCOL'] = 'mixed'
     try:
@@ -754,9 +698,6 @@ def test_a_mixed_protocol_instance_opens_most_compact(app, env):
 
 
 def test_blocking_a_remote_user_by_handle(app, env):
-    """The `'@' in username` arm resolves through `find_actor_or_create`, and
-    the `isinstance` check below it is what stops a community handle typed
-    into the user box becoming a UserBlock on a Community id."""
     client, viewer, other = env
     remote = make_user(make_instance('other.example', software='piefed'),
                        'remote')
@@ -774,9 +715,7 @@ def test_blocking_a_remote_user_by_handle(app, env):
 
 
 def test_a_community_typed_into_the_user_box_is_refused(app, env):
-    """`if user_to_block and not isinstance(user_to_block, User)` --
-    `find_actor_or_create` answers Communities and Feeds as well as Users, and
-    their ids share no namespace with each other."""
+    """`find_actor_or_create` also answers communities and feeds, whose ids would be taken for a user's."""
     client, viewer, other = env
     community = make_community('general')
     db.session.commit()
@@ -797,7 +736,7 @@ def test_a_community_typed_into_the_user_box_is_refused(app, env):
 
 
 def test_a_user_typed_into_the_community_box_is_refused(app, env):
-    """The same check on the community form, which has its own copy."""
+    """The community form has a check of its own."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -843,8 +782,7 @@ def test_blocking_a_community_twice_says_so(app, env):
     ('instance', 'user/block_instance.html'),
 ])
 def test_each_block_form_renders(app, env, path, template):
-    """Four forms, four GET arms. Each renders its own template, and a copied
-    route that rendered a sibling's would look identical from the outside."""
+    """A copied route that rendered another form's template would look right from its status alone."""
     client, viewer, other = env
 
     with patch('app.user.routes.render_template',
@@ -856,8 +794,7 @@ def test_each_block_form_renders(app, env, path, template):
 
 
 def test_the_microblog_feed_is_microblog_posts_only_until_changed(app, env):
-    """The microblog feed setting (app.microblog_feed): its default, the three choices it saves, and the form opening
-    on the stored one."""
+    """Its default, the three choices it saves, and the form opening on the stored one."""
     client, viewer, other = env
     assert viewer.microblog_feed == 'microblog'
     token = csrf(app, client)
@@ -890,7 +827,7 @@ def test_a_microblog_feed_outside_the_choices_is_refused(app, env, value):
 
 
 def test_the_settings_pages_buttons_wrap_inside_the_page(app, env, monkeypatch):
-    """The row of settings pages grew past the width of the page: it wraps instead of running over its border."""
+    """The row of buttons is wider than a narrow page, so it must wrap rather than run over the border."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the template calls form.csrf_token()
     client, _viewer, _other = env
     body = client.get('/user/settings').get_data(as_text=True)

@@ -1,6 +1,6 @@
-"""Notifications in PeerTube's API (plan W2.2a; spec 2026-11-09-peertube-login-design §3, ruling P3): only the four
-kinds with a truthful PeerTube type, about videos where a video is the subject; read and read-all; the unread total
-the app's badge reads."""
+"""Notifications in PeerTube's API: only the kinds that have a truthful PeerTube type, and only about videos where a
+video is the subject. Also marking them read, and the unread total that the app's badge reads.
+"""
 import uuid
 
 import pytest

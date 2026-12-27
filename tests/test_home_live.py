@@ -1,4 +1,4 @@
-"""Home Live (spec Amendment A): the home feed source, the newer-than cursor, the fragment and the page."""
+"""Home Live: the home feed source, the newer-than cursor, the fragment and the page."""
 import re
 from datetime import timedelta
 from types import SimpleNamespace
@@ -214,8 +214,8 @@ class TestHomeLivePage:
         assert '/home/live/' not in home.client.get('/home/new/all').get_data(as_text=True)
 
     def test_the_button_groups_wrap_instead_of_overlapping(self, home):
-        # With Live and Moderating both shown, the two nowrap button groups are wider than half the
-        # pane each; at xl their columns size to content so the row wraps rather than overlapping.
+        # With Live and Moderating both shown, the two nowrap button groups are wider than half the pane each. At xl
+        # their columns size to content, so the row wraps rather than overlapping.
         login(home.client, home.reader)
         html = home.client.get('/home/new/all').get_data(as_text=True)
 

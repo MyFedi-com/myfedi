@@ -1,14 +1,6 @@
-"""Round 238: the newsletter (now a message on /admin/messaging), and the instance chooser's hide flag.
-
-Two admin surfaces in `app/admin/routes.py` with no rows.
-
-A message to all members mails every subscriber -- `newsletter == True`, not banned, local. A mistake here is not a broken page: it is mail to tens of thousands of
-strangers, or a test send that goes to all of them instead of to the admin.
-
-`/admin/instance/<id>/edit` reads and writes a `hide` column in `instance_chooser`, a table
-with no model, through raw SQL -- and only for instances whose software is `piefed`. Both
-statements were uncovered, so nothing said which instances they apply to or that the write
-reaches the right row.
+"""Two admin pages. A message to all members (/admin/messaging), unless it is a service notice, mails every local,
+verified, unbanned account that takes the newsletter, and a mistake would mail strangers, or send a test to everybody.
+The form for another instance also sets whether the instance chooser hides it.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,7 +25,7 @@ def env(app, api_baseline):
     admin.private_key = 'x'
     admin.email = 'admin@test.piefed.local'
     grant_permissions(admin, *INSTANCE_SETTINGS)
-    # `/admin/instance/<id>/edit` is gated on a DIFFERENT permission from the newsletter.
+    # the instance form needs a different permission from the messages
     grant_permissions(admin, *COMMUNITY_ADMINISTRATION)
     db.session.commit()
     client = app.test_client()
@@ -65,30 +57,24 @@ def a_subscriber(env, name, email):
     return user
 
 
-# --------------------------------------------------------------------------
-# /admin/messaging: a message to every member, which replaced /admin/newsletter
-# --------------------------------------------------------------------------
-
-
 class TestSendingANewsletter:
 
+    """A message to all members who take the newsletter, sent from /admin/messaging."""
     def _post(self, env, button='send_now', **fields):
+        """Submit the message form. Returns the response and the mails it would have sent."""
         data = {'subject': 'Hello', 'body': 'plain *words*', 'audience': 'all', button: 'y',
                 'csrf_token': csrf(env.app, env.client)}
         data.update(fields)
         sent = []
-        # `mail_one` calls the `send_email` bound in `app.messaging.messages`.
+        # `mail_one` calls the `send_email` bound in app.messaging.messages
         with patch('app.messaging.messages.send_email',
                    side_effect=lambda subject, **kwargs: sent.append(dict(kwargs, subject=subject))):
             response = env.client.post('/admin/messaging/new', data=data)
         return response, sent
 
     def test_a_real_send_reaches_every_subscriber_once(self, env):
-        """Each address appears exactly once, and the subject and both bodies are the admin's.
-
-        `User.newsletter` DEFAULTS to True, so every local account the fixtures made is
-        already a subscriber -- the assertions name the two seeded here and count their
-        appearances rather than comparing the whole list.
+        """`User.newsletter` defaults to True, so the fixtures' own accounts are subscribers too. The two made here are
+        counted by address, not by the length of the list.
         """
         first = a_subscriber(env, 'readerone', 'one@example.com')
         second = a_subscriber(env, 'readertwo', 'two@example.com')
@@ -104,8 +90,7 @@ class TestSendingANewsletter:
         assert all('plain *words*' in call['text_body'] for call in sent)
 
     def test_a_test_send_is_one_email_to_the_admin(self, env):
-        """Two subscribers are seeded so that 'one email' is a claim about the test send and not about the list being
-        short."""
+        """Two subscribers exist, so one mail is not simply a short list."""
         a_subscriber(env, 'readerone', 'one@example.com')
         a_subscriber(env, 'readertwo', 'two@example.com')
 
@@ -116,8 +101,6 @@ class TestSendingANewsletter:
         assert sent[0]['recipients'] == [env.admin.email]
 
     def test_a_banned_subscriber_is_not_mailed(self, env):
-        """`banned == False`. A banned account is one this instance has decided not to
-        deal with, and a newsletter is this instance initiating contact."""
         kept = a_subscriber(env, 'readerone', 'one@example.com')
         banned = a_subscriber(env, 'troublemaker', 'banned@example.com')
         banned.banned = True
@@ -130,8 +113,7 @@ class TestSendingANewsletter:
         assert banned.email not in addresses
 
     def test_an_account_that_did_not_subscribe_is_not_mailed(self, env):
-        """`newsletter == True`. The column is the consent, so this is the row that says
-        mail goes only to accounts that asked for it (messaging spec MS4)."""
+        """The column is the member's consent."""
         subscribed = a_subscriber(env, 'readerone', 'one@example.com')
         other = make_user(env.baseline.instance_local, 'quiet', local=True)
         other.email = 'quiet@example.com'
@@ -146,9 +128,7 @@ class TestSendingANewsletter:
         assert other.email not in addresses
 
     def test_a_remote_account_is_not_mailed(self, env):
-        """`ap_id == None`. A remote account's email column holds whatever its own
-        instance gave us, and mailing it would be this instance sending to somebody else's
-        users."""
+        """A remote account's email column holds what its own instance sent us. Its members are not ours to mail."""
         peer = make_instance('mailpeer.example')
         remote = make_user(peer, 'faraway')
         remote.email = 'faraway@mailpeer.example'
@@ -164,8 +144,6 @@ class TestSendingANewsletter:
         assert remote.email not in addresses
 
     def test_an_empty_form_sends_nothing(self, env):
-        """`form.validate_on_submit()`. Subject and body are `DataRequired`, so a
-        half-filled form re-renders the page rather than mailing an empty message."""
         a_subscriber(env, 'readerone', 'one@example.com')
 
         response, sent = self._post(env, subject='')
@@ -186,16 +164,9 @@ class TestSendingANewsletter:
             assert client.get(path).status_code == 302
 
 
-# --------------------------------------------------------------------------
-# instance_chooser's hide column
-# --------------------------------------------------------------------------
-
-
 class TestHidingAnInstanceFromTheChooser:
-    """`instance_chooser` is a table with no model -- the instance chooser's own listing --
-    and the admin's instance form reads and writes its `hide` column through raw SQL. Both
-    statements are guarded by `instance.software == 'piefed'`, because only PieFed
-    instances are in that table.
+    """The instance chooser's table has no model, so the instance form reads and writes its `hide` column with SQL.
+    Only PieFed instances are in that table.
     """
 
     @pytest.fixture
@@ -242,8 +213,7 @@ class TestHidingAnInstanceFromTheChooser:
         response = seeded.client.get(f'/admin/instance/{seeded.piefed.id}/edit')
 
         assert response.status_code == 200
-        # The page carries several checkboxes, so the assertion names THIS one's input tag:
-        # a bare `'checked' in body` is true of a form that never read the stored value.
+        # the page has several checkboxes, so this looks at the input tag of one
         assert self._hide_checkbox_is_ticked(response)
 
         db.session.execute(
@@ -255,17 +225,14 @@ class TestHidingAnInstanceFromTheChooser:
             seeded.client.get(f'/admin/instance/{seeded.piefed.id}/edit'))
 
     def test_saving_the_form_writes_the_flag(self, seeded):
-        """The UPDATE names the row by DOMAIN, not by instance id -- the two tables are
-        joined by that string -- so this row asserts the flag on the right domain and that
-        the other instance is untouched."""
+        """The update finds the row by domain, not by the instance's id."""
         response = self._edit(seeded, seeded.piefed, hide='y')
 
         assert response.status_code == 302
         assert self._hide_flag(seeded.piefed.domain) is True
 
     def test_clearing_it_writes_false(self, seeded):
-        """The other value. A checkbox that is absent from the POST is False, so this is
-        also the row that shows the write happens at all when nothing is ticked."""
+        """An unticked checkbox is absent from the form, and must still be written."""
         db.session.execute(
             db.text('UPDATE instance_chooser SET hide = true WHERE domain = :d'),
             {'d': seeded.piefed.domain})
@@ -276,10 +243,7 @@ class TestHidingAnInstanceFromTheChooser:
         assert self._hide_flag(seeded.piefed.domain) is False
 
     def test_a_non_piefed_instance_is_left_out_of_the_chooser_table(self, seeded):
-        """`if instance.software == 'piefed'`. The route goes further than the two SQL
-        guards: it `del form.hide` for a non-PieFed instance, so the field does not exist to
-        submit. A Lemmy instance has no row in `instance_chooser` either, and editing one
-        must still save everything else."""
+        """The form has no `hide` field for such an instance, and saving it must still store everything else."""
         response = self._edit(seeded, seeded.lemmy, hide='y', admin_note='a note')
 
         assert response.status_code == 302

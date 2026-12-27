@@ -1,3 +1,6 @@
+"""get_community (app/api/alpha/utils/community.py): by id, by name, and how it shows whether the reader is
+subscribed.
+"""
 import pytest
 from app import db
 
@@ -8,12 +11,6 @@ def test_api_get_community(app, api_baseline):
 
     community = api_baseline.community1
 
-    # Calling with data={} triggers the "no id or name supplied" validation path.
-    # (The original version of this test called get_community(None, None); data=None
-    # makes `'id' not in data` raise TypeError before the function's own validation
-    # runs, and asserted a message ('missing parameters for community') that
-    # get_community has never produced -- it raises 'id or name required'. Both are
-    # fixed here to exercise, and assert on, the real validation path.)
     with pytest.raises(Exception) as ex:
         get_community(None, {})
     assert str(ex.value) == 'id or name required'

@@ -1,28 +1,5 @@
-"""Model methods nothing calls, and whether they would work if something did.
-
-D1365. A sweep of `app/models.py` for methods with no reference anywhere in `app/`
-(python or templates) found twelve. Four of them could not have run at all:
-
-  * `PostReply.child_replies` read `db.session(PostReply)` -- calling the scoped
-    session rather than `db.session.query(...)`, which is what `has_replies` two
-    lines below does with the same filter. Repaired, because the method has an
-    obvious meaning and a correct sibling to copy.
-  * `User.expires_soon`, `User.is_expired` and `User.expired_ages_ago` each read
-    `self.expires`. `User` has no such column -- the only `expires` in the file
-    belongs to the commented-out `IngressQueue` model -- so all three raised
-    `AttributeError`, and all three date from the initial commit. Deleted, because
-    there was no caller to preserve and nothing to point them at; repairing them
-    would have meant inventing semantics.
-
-This file covers the repaired one and asserts the deleted three are gone, so that
-re-adding a method reading a column that does not exist has to be deliberate.
-
-The other eight (`Site.active_now`, `User.get_by_email`, `Post.get_by_slug`,
-`Community.has_followers_from_domain`, `Feed.has_followers_from_domain`,
-`Instance.post_replies_count`, `Instance.votes_are_public`,
-`Post.post_reply_count_recalculate`) are uncalled but WORK, so they are left alone --
-`has_followers_from_domain` and `post_reply_count_recalculate` are covered here too,
-since they are the two whose queries could rot unnoticed.
+"""Model methods that little or nothing in the app calls, so a query in one could break unnoticed; methods that must
+stay removed; and a scan for model code that reads an attribute its class does not have.
 """
 import pytest
 from flask import g
@@ -33,6 +10,7 @@ from app.models import Community, Feed, Post, PostReply, Site, User, utcnow
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The API baseline with its first post and reply, loaded in this session."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -44,6 +22,7 @@ def env(app, api_baseline):
 
 
 def a_reply(env, parent=None, deleted=False, body='a child'):
+    """A reply on the baseline post, under `parent` when one is given."""
     reply = PostReply(user_id=env.baseline.user2.id, post_id=env.post.id,
                       community_id=env.post.community_id, body=body,
                       body_html=f'<p>{body}</p>', posted_at=utcnow(),
@@ -55,7 +34,7 @@ def a_reply(env, parent=None, deleted=False, body='a child'):
 
 
 class TestChildReplies:
-    """The repair. Every assertion here failed with `TypeError` before it."""
+    """`PostReply.child_replies`."""
 
     def test_a_reply_with_no_children(self, env):
         assert env.reply.child_replies() == []
@@ -73,16 +52,14 @@ class TestChildReplies:
             sorted(child.id for child in children)
 
     def test_only_direct_children(self, env):
-        """`parent_id`, not `root_id`: a grandchild belongs to its own parent."""
+        """It goes by `parent_id`, not `root_id`."""
         child = a_reply(env, parent=env.reply)
         a_reply(env, parent=child, body='a grandchild')
 
         assert [reply.id for reply in env.reply.child_replies()] == [child.id]
 
     def test_a_deleted_child_is_included(self, env):
-        """`child_replies` does not filter on `deleted`, unlike `has_replies`,
-        which takes an `include_deleted` argument. Asserted rather than assumed,
-        since the two methods are neighbours and read almost the same query."""
+        """Unlike `has_replies`, which leaves deleted ones out unless asked."""
         child = a_reply(env, parent=env.reply, deleted=True)
 
         assert [reply.id for reply in env.reply.child_replies()] == [child.id]
@@ -95,7 +72,7 @@ class TestChildReplies:
 
 
 class TestHasReplies:
-    """`child_replies`' neighbour, for the contrast the test above describes."""
+    """`PostReply.has_replies`, the near twin of `child_replies`."""
 
     def test_no_replies(self, env):
         assert env.reply.has_replies() is False
@@ -117,7 +94,7 @@ class TestHasReplies:
 
 
 class TestTheDeletedExpiryMethods:
-    """Three methods that read `User.expires`, a column this model does not have."""
+    """`User` has no `expires` column, so methods that read one could never have run."""
 
     @pytest.mark.parametrize('name', ['expires_soon', 'is_expired',
                                       'expired_ages_ago'])
@@ -127,24 +104,16 @@ class TestTheDeletedExpiryMethods:
             'on this model; if it has been restored it needs one.')
 
     def test_the_model_still_has_no_expires_column(self):
-        """The reason they could not work. If an `expires` column is ever added,
-        this fails and whoever added it can decide what the three methods should
-        have meant."""
+        """If the column is ever added, whoever adds it can decide what the three methods should mean."""
         assert 'expires' not in {column.name for column in User.__table__.columns}
 
 
 class TestTheUncalledMethodsThatDoWork:
-    """Two of the eight left alone, chosen because their queries are the ones that
-    could rot without anybody noticing."""
+    """Methods whose queries could break without anybody noticing."""
 
     def test_post_reply_count_recalculate_counts_live_replies(self, env):
-        """Asserted on the COLUMN, read back after a commit.
-
-        The first version of this test asserted `env.post.post_reply_count` and
-        passed against the defect: that name is not a column on Post, so the method
-        set a stray Python attribute and the test read the same stray attribute
-        back. `reply_count` is Post's column, and a refresh is what proves the
-        recount reached it.
+        """Asserted on the column after a refresh: a recount stored under a name that is no column would only set a
+        Python attribute, and reading that back would prove nothing.
         """
         a_reply(env)
         a_reply(env, deleted=True)
@@ -189,10 +158,6 @@ class TestTheUncalledMethodsThatDoWork:
         assert community.has_followers_from_domain('banned.test') is False
 
     def test_a_feeds_banned_member_does_not_count_as_a_follower(self, env):
-        """`FeedMember.is_banned == False` in `has_followers_from_domain`, which the
-        Community version of this test already covers for its own method. Its mutant
-        survived the first pass -- the feed tests for the other method are about
-        `following_instances`, and these two filters are separate code."""
         from tests.factories import (make_feed, make_feed_member, make_instance,
                                      make_user)
 
@@ -207,7 +172,6 @@ class TestTheUncalledMethodsThatDoWork:
         assert feed.has_followers_from_domain('bannedfollower.test') is False
 
     def test_a_feeds_followers_from_a_domain(self, env):
-        """The Feed copy of the same method, separate and byte-identical."""
         from tests.factories import (make_feed, make_feed_member, make_instance,
                                      make_user)
 
@@ -215,26 +179,16 @@ class TestTheUncalledMethodsThatDoWork:
         member = make_user(instance, 'feedfan')
         feed = make_feed(env.baseline.instance_local, 'followedfeed')
         db.session.commit()
-        make_feed_member(member, feed)  # (user, feed), not (feed, user)
+        make_feed_member(member, feed)
 
         assert feed.has_followers_from_domain('feedfollowers.test') is True
         assert feed.has_followers_from_domain('nobody.test') is False
 
 
 class TestAPropertyForTheWholeSweep:
-    """What found these: a method nothing calls is never executed, so an attribute
-    that does not exist sits there until somebody wires it up.
-
-    The scan reads every `self.<name>` inside a model class and every
-    `<ModelClass>.<name>` anywhere in `app/models.py`, and asks the REAL class
-    whether it has that attribute. Runtime `hasattr` rather than a parse of the class
-    body, because a relationship can arrive by `backref` from the other side
-    (`Conversation.members`) and an attribute can be inherited from a mixin
-    (`User.is_authenticated` from Flask-Login's `UserMixin`) -- both legitimate, and
-    both invisible to an AST-only view.
-
-    It catches exactly what this round repaired: `self.expires` on a model with no
-    such column, and `FeedMember.community_id` on a model whose column is `feed_id`.
+    """A method nothing calls is never run, so a wrong attribute name in it stays hidden. The scan reads every
+    `self.<name>` in a model class and every `<Model>.<name>` in app/models.py and asks the real class for it. It uses
+    `hasattr`, not the parsed class body, because an attribute may come from a `backref` or a mixin.
     """
 
     def test_no_model_code_reads_an_attribute_the_class_does_not_have(self, app):
@@ -272,12 +226,11 @@ class TestAPropertyForTheWholeSweep:
 
 
 class TestTheFeedsQueriesThatCouldNotRun:
-    """`Feed.following_instances` and `Feed.has_followers_from_domain`, both of which
-    filtered `FeedMember.community_id`. Only the Community versions have callers, so
-    neither AttributeError had ever been raised."""
+    """`Feed.following_instances`: the servers that members of a feed are on."""
 
     def a_feed_with_a_member(self, env, domain='feedinstances.test',
                              dormant=False, banned=False):
+        """A feed with one member on `domain`, and that member's instance."""
         from tests.factories import (make_feed, make_feed_member, make_instance,
                                      make_user)
 
@@ -316,8 +269,7 @@ class TestTheFeedsQueriesThatCouldNotRun:
         assert feed.following_instances() == []
 
     def test_following_instances_excludes_this_instance(self, env):
-        """`Instance.id != 1`: a feed's local members are not somewhere to federate
-        to."""
+        """A feed's local members are not somewhere to federate to."""
         from tests.factories import make_feed, make_feed_member, make_user
 
         local_member = make_user(env.baseline.instance_local, 'localfeedfan',
@@ -330,9 +282,6 @@ class TestTheFeedsQueriesThatCouldNotRun:
         assert [found.id for found in feed.following_instances()] == []
 
     def test_another_feeds_members_are_not_included(self, env):
-        """What the wrong column cost: `community_id` on a table that has none. Had
-        it been a real column the filter would have matched the wrong rows, which is
-        why this asserts the scoping rather than only that the query runs."""
         feed, instance = self.a_feed_with_a_member(env, domain='mine.test')
         other, other_instance = self.a_feed_with_a_member(env, domain='theirs.test')
 

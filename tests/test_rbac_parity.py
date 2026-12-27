@@ -1,8 +1,7 @@
-"""RBAC parity: the table as a whole.
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md, build step 1. tests/rbac_parity.py explains the table and
-runs a row; the rows live in one module per area (tests/test_rbac_parity_*.py), because a module runs on one
-xdist worker (tests/conftest.py worker_group) and the whole table on one worker is a long serial tail.
+"""The RBAC parity table as a whole: its rows are unique, and each allows someone and refuses someone.
+tests/rbac_parity.py explains the table and runs a row. The rows live in one module for each area
+(tests/test_rbac_parity_*.py), because a module runs on one xdist worker and the whole table on one worker would take
+long.
 """
 from tests.test_rbac_parity_admin import ROWS as ADMIN
 from tests.test_rbac_parity_community import ROWS as COMMUNITY

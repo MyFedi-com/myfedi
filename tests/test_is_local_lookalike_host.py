@@ -1,5 +1,6 @@
-"""is_local() compares a whole authority: SERVER_URL followed by '/', or nothing. A lookalike host that merely starts
-with this instance's name (https://test.piefed.local.evil.com) is remote."""
+"""A host that only starts with this site's name, such as https://test.piefed.local.evil.com, is remote. `is_local()`
+compares the whole host.
+"""
 import pytest
 from flask import current_app
 

@@ -1,11 +1,12 @@
 """The deleted-report filter (app.models._without_deleted_reports) must not ride along on loaded objects.
 
-It adds `with_loader_criteria(Report, ...)` to every ORM select. Propagated to loaders (SQLAlchemy's default), the option
-was kept in each loaded object's state, holding the Report mapper, so no loaded object could be pickled: every
-`cache.memoize` that returns model objects failed to store its result in Redis, missed every time, and logged a
-traceback for each miss. The test suite's NullCache never pickles, so only these tests see it.
+It adds `with_loader_criteria(Report, ...)` to ORM selects. Propagated to loaders (SQLAlchemy's default), the option
+stays in each loaded object's state holding the Report mapper, and no loaded object can be pickled: every
+`cache.memoize` that returns model objects then fails to store its result in Redis. The suite's NullCache never pickles,
+so the rest of it would not notice.
 
-pickle.loads here only reads back what the same test just pickled: the round trip the cache makes, no outside data."""
+pickle.loads here only reads back what the same test just pickled.
+"""
 import pickle
 
 import pytest

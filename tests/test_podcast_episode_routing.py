@@ -1,5 +1,6 @@
-"""Interop D24 (spec D4): a Castopod episode Note is a post in the podcast's community, not in
-`microblogs`; the episode audio (WP-C, C1) keeps arriving."""
+"""Where a Castopod podcast's Notes are filed: an episode goes to the podcast's own community, not to `microblogs`,
+whether it arrives in the inbox or is resolved through the API.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -27,7 +28,7 @@ def world(app, db_session):
     seed_community_owner('local.example')   # instance 1 and user 1, which the microblogs community needs
     make_site()
     peer_instance(PEER)
-    # no rssFeed: credits (a later task) fetch nothing here
+    # no rssFeed, so no credits are fetched
     podcast = actor_json_to_model(peer_actor_json('Person', name='mypodcast', server=PEER,
                                                   fields={'type': 'Podcast', 'name': 'My Podcast'}),
                                   'mypodcast', PEER)
@@ -176,8 +177,6 @@ def test_the_api_does_not_file_an_object_the_inbox_would_not_into_microblogs(wor
 
     assert Post.query.count() == 0
 
-
-# ---- D3: a podcast owns its community; a restricted or private twin still takes its episodes -------------------
 
 @pytest.mark.parametrize('restriction', ['restricted_to_mods', 'private'])
 def test_a_podcast_posts_its_episode_into_its_restricted_community(world, restriction):

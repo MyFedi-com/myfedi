@@ -1,9 +1,8 @@
-"""Markdown and post links are saved canonical (onion storefront spec §3.5; final review Important 2).
+"""Markdown and post links are saved canonical.
 
-`canonicalise_links` makes stored HTML canonical, but the Markdown a body is rendered from is stored and federated
-too (`source.content`, which Lemmy and PieFed prefer), and so is `post.url`. A link an onion visitor pastes, or one
-the onion UI showed them, names the onion host. `canonicalise_text` rebases such URLs onto the canonical origin
-before they are saved; foreign hosts, the canonical host itself and plain text are left alone.
+The Markdown a body is rendered from is stored and federated too (`source.content`), and so is `post.url`. A link an
+onion visitor pastes names the onion host, so `canonicalise_text` moves such URLs onto the canonical origin before they
+are saved. Foreign hosts, the canonical host and plain text are left alone.
 """
 import contextvars
 import json
@@ -37,7 +36,7 @@ pytestmark = pytest.mark.usefixtures('site')
     ('(http://abc.onion/post/1), http://abc.onion/u/a;', f'(https://{CANONICAL}/post/1), https://{CANONICAL}/u/a;'),
     ('http://abc.onion', f'https://{CANONICAL}'),
     ('link:http://abc.onion/x', f'link:https://{CANONICAL}/x'),
-    # a bare host ends at whatever follows it (final re-review M-1)
+    # a bare host ends at whatever follows it
     ('[http://abc.onion](http://abc.onion)', f'[https://{CANONICAL}](https://{CANONICAL})'),
     ('~~http://abc.onion~~', f'~~https://{CANONICAL}~~'),
     ('_http://abc.onion_', f'_https://{CANONICAL}_'),
@@ -49,13 +48,13 @@ pytestmark = pytest.mark.usefixtures('site')
 ])
 def test_canonicalise_text_rebases_our_other_hosts(app, storefront_presentation_onion, text, saved):
     assert canonicalise_text(text) == saved
-    assert canonicalise_text(saved) is saved   # idempotent: what was saved is saved again unchanged
+    assert canonicalise_text(saved) is saved   # saving again what was saved changes nothing
 
 
 @pytest.mark.parametrize('text', [
     'no links here, just abc.onion in words',
     'https://example.com/abc.onion/x and https://notabc.onion/x and https://abc.onion.example/x',
-    f'http://{CANONICAL}/post/1 and //{CANONICAL}/x',   # the canonical host is left as written (clearnet unchanged)
+    f'http://{CANONICAL}/post/1 and //{CANONICAL}/x',   # the canonical host is left as written
     f'[http://{CANONICAL}](http://{CANONICAL}), ~~http://{CANONICAL}~~ _http://{CANONICAL}_',
     'ftp://abc.onion/x xhttps://abc.onion/x mailto:me@abc.onion',
     'https:\\\\abc.onion/x',                             # a backslash URL names no host we can trust
@@ -71,7 +70,7 @@ def test_canonicalise_text_leaves_the_rest_alone(app, storefront_presentation_on
     ('https://ex.com/?u=http://abc.onion/x', f'https://ex.com/?u=https://{CANONICAL}/x'),
 ])
 def test_canonicalise_text_rewrites_our_urls_in_code_and_in_foreign_urls(app, storefront_presentation_onion, text, saved):
-    # documented choice: the privacy invariant (nothing stored names the onion) beats fidelity
+    # Deliberate, even where it changes a quoted command: nothing stored may name the onion.
     assert canonicalise_text(text) == saved
 
 
@@ -88,7 +87,7 @@ def test_canonicalise_text_rewrites_our_urls_in_code_and_in_foreign_urls(app, st
 ])
 def test_canonicalise_links_rewrites_our_urls_inside_a_foreign_url_too(app, storefront_presentation_onion, html, saved):
     assert canonicalise_links(html) == saved
-    assert canonicalise_links(saved) == saved   # idempotent
+    assert canonicalise_links(saved) == saved
 
 
 @pytest.mark.parametrize('html', [
@@ -105,7 +104,7 @@ def test_canonicalise_text_passes_none(app, storefront_presentation_onion):
 
 
 def test_canonicalise_text_outside_an_app_passes_the_text_through(app, storefront_presentation_onion):
-    # no app context (a fuzz campaign): no registry to read, so nothing to rebase. An empty context has none pushed
+    # With no app context, as in a fuzz campaign, there is no list of domains to read. A new Context has none pushed.
     text = 'see http://abc.onion/post/1'
     assert contextvars.Context().run(canonicalise_text, text) is text
 
@@ -117,7 +116,6 @@ def test_canonicalise_links_outside_an_app_passes_the_html_through(app, storefro
 
 
 def test_canonicalise_text_with_no_other_host_reads_no_text(app):
-    # only SERVER_NAME is ours: there is nothing to move, whatever the text says
     text = 'see http://abc.onion/post/1'
     assert canonicalise_text(text) is text
 
@@ -129,7 +127,7 @@ def test_rendered_markdown_names_no_other_host_even_in_its_text(app, storefront_
 
 
 def test_rendered_markdown_in_a_test_env_reads_no_domains():
-    # test_env runs without an app (the fuzz targets): the registered domains are not read
+    # test_env runs without an app, so the registered domains cannot be read
     assert 'abc.onion' in markdown_to_html('see http://abc.onion/post/1', test_env={'fn_string': 'fn-test'})
 
 
@@ -137,8 +135,6 @@ def test_saved_markdown_is_canonical(app, storefront_presentation_onion):
     assert piefed_markdown_to_lemmy_markdown('a\r\nsee http://abc.onion/post/1') == \
         f'a  \r\nsee https://{CANONICAL}/post/1'
 
-
-# --- through the API, on the onion --------------------------------------------------------------------------------
 
 PASTED = 'see http://abc.onion/post/1 and [this](//abc.onion/c/x)'
 STORED = f'see https://{CANONICAL}/post/1 and [this](https://{CANONICAL}/c/x)'
@@ -150,6 +146,7 @@ def auth(user):
 
 @pytest.fixture
 def env(app, storefront_presentation_onion, api_baseline, monkeypatch):
+    """A client, a community, its author, a post and the API baseline, with the alpha API on."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -168,6 +165,7 @@ def env(app, storefront_presentation_onion, api_baseline, monkeypatch):
 
 
 def on_onion(client, method, path, user, body):
+    """Call the alpha API on the onion as `user` and return the JSON."""
     # the pasted link is not fetched
     with patch('app.shared.post.opengraph_parse', return_value=None), \
             patch('app.shared.post.is_image_url', return_value=False):
@@ -177,6 +175,7 @@ def on_onion(client, method, path, user, body):
 
 
 def assert_canonical(post):
+    """What is stored is canonical, and so is what a peer is sent."""
     assert post.body == STORED
     assert post.url == f'https://{CANONICAL}/post/1'
     assert ONION not in json.dumps(post_to_page(post))
@@ -223,8 +222,6 @@ def test_private_message_edited_on_the_onion_is_canonical(env):
              {'private_message_id': message_id, 'content': PASTED + '!'})
     assert db.session.get(ChatMessage, message_id).body == STORED + '!'
 
-
-# --- the other saves that store Markdown -------------------------------------------------------------------------
 
 @pytest.mark.parametrize('from_scratch', [True, False])   # the API create and the API edit
 def test_community_rules_and_description_saved_through_the_api_are_canonical(app, storefront_presentation_onion, db_session, monkeypatch,

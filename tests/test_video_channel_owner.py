@@ -1,6 +1,6 @@
-"""A video_channel community's Group names its owner Person in `attributedTo` (spec 2026-10-14 §6.2, §10 A11).
-PeerTube refuses to subscribe to a Group without one: `Cannot find account attributed to video channel`. Every other
-community keeps the moderators collection URL there, which Lemmy and mbin read; `moderators` keeps it for all."""
+"""A video_channel community's Group names its owner Person in `attributedTo`, because PeerTube refuses to subscribe to
+a Group without one. Every other community keeps its moderators collection's URL there, which Lemmy and mbin read.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -18,6 +18,7 @@ MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' /
 
 
 def _community(kind=None, owned=True):
+    """A local community of `kind`, with or without an owner."""
     make_site()
     make_instance('test.piefed.local')   # id 1, the local instance
     owner = make_user(None, 'alice', local=True)
@@ -79,7 +80,7 @@ def test_the_migration_adds_the_column_and_reverses(app, db_session):
 
 
 def test_only_a_video_channel_looks_its_owner_up(app, db_session):
-    """community_actor_data serves every community's Group; the owner row is read only when it is used."""
+    """community_actor_data serves every community's Group, so the owner is read only when it is used."""
     from unittest.mock import patch
     from app.models import User
     _, community = _community(COMMUNITY_KIND_DISCUSSION)

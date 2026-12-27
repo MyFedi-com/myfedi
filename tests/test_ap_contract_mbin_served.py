@@ -1,16 +1,14 @@
-"""What an Mbin server fetches from us, it can read (spec 2026-12-11-federation-interop-contracts-design.md §4, for
-Mbin 1.11.2; rules in tests/mbin_inbox.py and tests/fixtures/ap_contracts/mbin.json).
+"""What an Mbin 1.11.2 server fetches from us, it can read (rules in tests/mbin_inbox.py and
+tests/fixtures/ap_contracts/mbin.json).
 
-Mbin signs every fetch with its instance key (Service/ActivityPub/ApHttpClient.php:678-714), so each document is
-fetched signed, with secure mode off and on. What it fetches:
-- a person, when an activity names one it does not hold, and the WebFinger answer for them on the actor's own host:
-  creating a user takes the handle `preferredUsername@host` (APM:321-336, 348-354), and WebFinger answering
-  2xx with a `subject` and `links` (Webfinger/WebFinger.php:40-95);
-- our instance actor, which Mbin stores as a user of type Application (Entity/User.php:89-98);
-- a community, and the collections its Group names: `attributedTo` (the moderators, read inline: strings only,
-  APM:787-854), `featured` (APM:859-945) and `followers` (`totalItems`, APM:481-490, 729-739);
-- a post or comment it does not hold, fetched when a reply, a vote or a boost names it (ChainActivityHandler.php:
-  58-150), read as a Create's object would be."""
+Mbin signs every fetch with its instance key, so each document is fetched signed, with secure mode off and
+on:
+- a person it does not hold, and their WebFinger answer on the actor's own host;
+- our instance actor, which Mbin stores as a user of type Application;
+- a community, and the collections its Group names: `attributedTo` (the moderators), `featured` and
+  `followers`;
+- a post or comment that a reply, a vote or a boost names.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -65,7 +63,7 @@ def test_mbin_stores_our_actors(app, world, path, kind, form):
 
 @pytest.mark.parametrize('form', FORMS)
 def test_mbin_finds_a_person_by_webfinger_on_their_host(app, world, form):
-    """APM:353-354, 321-336: `preferredUsername` at the host of the actor's id, asked as `acct:`."""
+    """Creating a user, Mbin asks for `preferredUsername` at the host of the actor's id, as `acct:`."""
     person = _fetch(app, '/u/alice', form, world.signer)
     host = SERVER.removeprefix('https://')
     answer = _fetch(app, f'/.well-known/webfinger?resource=acct:{person["preferredUsername"]}@{host}', form,
@@ -81,13 +79,13 @@ def test_mbin_reads_our_communitys_collections(app, world, form):
     moderators = _fetch(app, group['attributedTo'].removeprefix(SERVER), form, world.signer)
     items = moderators.get('orderedItems', moderators.get('items'))
     assert check(moderators, 'Collection', contract('mbin')) == ([], [])
-    # only strings count (APM:819-838): an empty list would take every moderator away
+    # Only strings count: an empty list would take every moderator away.
     assert items and all(isinstance(item, str) for item in items), items
     assert f'{SERVER}/u/alice' in items
     featured = _fetch(app, group['featured'].removeprefix(SERVER), form, world.signer)
     assert check(featured, 'Collection', contract('mbin')) == ([], [])
     followers = _fetch(app, group['followers'].removeprefix(SERVER), form, world.signer)
-    assert isinstance(followers.get('totalItems'), int)   # APM:733
+    assert isinstance(followers.get('totalItems'), int)
 
 
 @pytest.mark.parametrize('form', FORMS)

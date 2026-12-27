@@ -1,6 +1,6 @@
-"""Pixelfed's direct messages for its official app (plan W1.4b1; spec 2026-11-10-pixelfed-app-design §6, rulings
-2026-11-11): `/api/v1.1/direct/conversations` and `/api/v1.1/direct/unread_count` in Pixelfed's shapes, on PieFed's
-conversations and chat messages, through the web chat's own send. One-to-one and, until W1.4b2, text only."""
+"""Pixelfed's direct messages for its official app, `/api/v1.1/direct/*`, on PieFed's conversations and chat messages
+and through the web chat's own send. Conversations are one-to-one; a message is text, photos or both.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +17,9 @@ BASE = '/api/v1.1/direct'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Three people with tokens: me and friend, who follow each other, and a stranger. The accounts are old enough and
+    verified, so they may send messages.
+    """
     registered, _secret = tokens.register_app('Pixelfed', ['https://app.example/cb'], 'read write', None)
     me, friend, stranger = (make_user(None, name, local=True) for name in ('dmme', 'dmfriend', 'dmstranger'))
     for person in (me, friend, stranger):
@@ -45,6 +48,7 @@ def _post(world, path, who='me', **body):
 
 
 def _start(world, who='me', to='friend'):
+    """The conversation of `who` with `to`, as the API answers it."""
     response = _post(world, '/conversations', who, recipient_ids=[str(world[to].id)])
     assert response.status_code in (200, 201), response.get_json()
     return response.get_json()
@@ -96,7 +100,7 @@ def test_messages_page_back_by_max_id_and_poll_by_min_id(world):
 def test_the_inbox_lists_conversations_with_their_last_message_and_unread(world):
     conversation = _start(world)
     _say(world, conversation, 'are you there')
-    _start(world, to='stranger')   # no message yet: listed nowhere, as Pixelfed's
+    _start(world, to='stranger')  # no message yet, so not listed
     theirs = _get(world, '/conversations', who='friend').get_json()
     assert [c['id'] for c in theirs['data']] == [conversation['id']] and theirs['meta']['filter'] == 'primary'
     listed = theirs['data'][0]
@@ -220,17 +224,19 @@ def test_an_empty_or_overlong_message_is_refused(world, body):
 
 
 def _upload(person, name):
+    """A picture that `person` uploaded, which they may attach to a message."""
     picture = make_file(file_path=f'app/static/media/posts/aa/{name}.png',
                         source_url=f'https://test.piefed.local/static/media/posts/aa/{name}.png')
-    picture.file_name = f'{name}.png'   # an upload of theirs, as the shared upload writes one (wrote_its_source)
+    picture.file_name = f'{name}.png'  # named as the shared upload names one, so it counts as this person's upload
     db.session.execute(user_file.insert().values(user_id=person.id, file_id=picture.id))
     db.session.commit()
     return picture
 
 
 def test_a_message_carries_photos_its_sender_uploaded(world):
-    """W1.4b2: media_ids name the sender's own uploads (through /api/v2/media), up to four, in order; a message may be
-    photos alone. Its type is Pixelfed's: photo for one, photos for more."""
+    """media_ids name the sender's own uploads, in order, and a message may be photos alone. Pixelfed's type is
+    `photo` for one and `photos` for more.
+    """
     conversation = _start(world)
     first, second = _upload(world['me'], 'dmone'), _upload(world['me'], 'dmtwo')
     one = _post(world, f"/conversations/{conversation['id']}/messages", media_ids=[str(first.id)]).get_json()
@@ -320,8 +326,9 @@ def test_a_local_only_account_cannot_message_a_remote_one(world, monkeypatch):
 
 
 def test_the_people_to_message_first_are_those_who_follow_back(world):
-    """The app's New message screen lists `compose/mutuals` (Pixelfed's FollowerService::getMutualsWithProfiles):
-    whom the viewer follows and who follow them, ten at a time, by `cursor` (the last one's id)."""
+    """The app's New message screen lists people whom the viewer follows and who follow them, ten at a time; `cursor`
+    is the last one's id.
+    """
     more = [make_user(None, f'dmmutual{n}', local=True) for n in range(11)]
     for other in more:
         make_follow(world['me'], other)
@@ -341,8 +348,9 @@ def _lookup(world, query, **extra):
 
 
 def test_looking_someone_up_by_name_finds_them_as_pixelfed_wraps_them(world):
-    """The app's New message search (Pixelfed's composeLookup): up to eight accounts by name, each wrapped as
-    {local, id, name, privacy, avatar, account}; with `_pe` the accounts themselves."""
+    """The app's New message search wants each account wrapped in a short row; with `_pe` it wants the accounts
+    themselves.
+    """
     found = _lookup(world, 'dmfri').get_json()
     assert [(row['name'], row['local'], row['id']) for row in found] == [('dmfriend', True, str(world['friend'].id))]
     assert found[0]['account']['username'] == 'dmfriend' and found[0]['privacy'] is True
@@ -361,8 +369,9 @@ def test_a_lookup_needs_two_to_fifty_characters(world, query):
 
 
 def test_a_message_read_since_is_not_called_edited(world):
-    """ChatMessage.edited_at moves on any change of the row (onupdate), its read flag's too, so PieFed cannot tell an
-    edit from a reading: no message says it was edited."""
+    """ChatMessage.edited_at moves on any change of the row, its read flag's too, so PieFed cannot tell an edit from a
+    reading: no message says it was edited.
+    """
     conversation = _start(world)
     sent = _say(world, conversation, 'just once', who='friend')
     stored = db.session.get(ChatMessage, int(sent['id']))

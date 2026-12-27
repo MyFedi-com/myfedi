@@ -1,6 +1,6 @@
-"""Phase S6 of the security track: secure mode. With Site.require_signed_fetch on, an ActivityPub GET or HEAD that
-no stored actor validly signed gets 401. The instance actor, WebFinger and NodeInfo stay open; HTML is never
-affected. Spec: "Secure mode". Review Focus 4.
+"""Secure mode: with Site.require_signed_fetch on, an ActivityPub GET or HEAD that no known actor validly signed gets
+401. The instance actor, WebFinger, NodeInfo and the site root stay open, an actor's own document is served in minimal
+form, an owner's bearer token opens their own outbox, and HTML is never affected.
 """
 import importlib.util
 import json
@@ -29,8 +29,6 @@ MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' /
 UA = 'Test (+https://peer2.example)'
 
 
-# --- the exemption and the refusal, unit level ---
-
 @pytest.mark.parametrize('path, exempt', [
     ('/actor', True), ('/actor/outbox', True), ('/actor/inbox', True),
     ('/.well-known/webfinger', True), ('/.well-known/nodeinfo', True),
@@ -48,24 +46,13 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
     assert SIGNED_FETCH_EXEMPT_PREFIXES == ('/actor', '/.well-known/', '/nodeinfo/')
     assert SIGNED_FETCH_EXEMPT_EXACT == ('/',)
     assert SIGNED_FETCH_AP_ONLY_PREFIXES == ('/activities/', '/quote_boost_auth')
-    # R-SECUREACTORS: answered unsigned, but only in minimal form
     assert MINIMAL_ACTOR_ENDPOINTS == ('activitypub.user_profile', 'activitypub.community_profile',
                                        'activitypub.feed_profile')
-    # ...keeping only these endpoints: the shared inbox, and the OAuth endpoints a C2S client needs (C2S spec §1)
-    # and uploadMedia, where the owner's client sends a picture (C2S stage 20), and proxyUrl, where it opens what an
-    # address names (C2S stage 26)
     assert MINIMAL_ACTOR_ENDPOINT_NAMES == ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint',
                                             'uploadMedia', 'proxyUrl')
-    # alsoKnownAs: account aliases, published so another server will move an account here (Mastodon's Move check
-    # fetches the target unsigned first). outbox: Lemmy cannot parse a Person or Group without one
-    # followers: its address only, for a C2S client's followers-only post; the collection stays refused unsigned
-    # liked: its address only, where the person's C2S client reads their likes with their token (C2S stage 3)
-    # notifications: likewise, where it reads their notifications (C2S stage 5); communities and communityDirectory,
-    # where it reads the communities they joined and the ones this server knows (C2S stage 6); conversations, where it
-    # reads their direct messages (C2S stage 11); blocked, where it reads whom they block (C2S stage 12); the
-    # timelines and Tube's lists, where it reads those (C2S stage 16); person, where it reads a person (C2S stage 19);
-    # tagPosts, where it reads a tag's posts (C2S stage 26); its blocks of communities, servers and websites, whom it
-    # mutes and its keyword filters (C2S stage 27); its feeds, the feed directory and the topics (C2S stage 29)
+    # alsoKnownAs: Mastodon's Move check fetches the target unsigned first. outbox: Lemmy cannot parse a Person or
+    # Group without one. The collections are named so that a client can find them; reading them still needs a
+    # signature or the owner's token.
     assert MINIMAL_ACTOR_FIELDS == ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers',
                                     'following', 'liked', 'notifications', 'communities', 'communityDirectory',
                                     'conversations', 'blocked', 'person', 'followingTimeline', 'localTimeline',
@@ -73,7 +60,6 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                     'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'tagPosts',
                                     'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
                                     'feeds', 'feedDirectory', 'topics', 'publicKey', 'alsoKnownAs')
-    # read unsigned with a Bearer token, by its owner only (C2S spec §3)
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
                                      'activitypub.user_communities', 'activitypub.user_community_directory',
@@ -130,10 +116,9 @@ def test_a_request_with_no_site_loaded_is_not_refused(app):
         assert signed_fetch_refusal() is None
 
 
-# --- through the real request hook ---
-
 @pytest.fixture
 def secure_post(app, db_session, monkeypatch):
+    """Secure mode on, with a local post and the calls its views delegate to."""
     calls = _double_the_delegates(monkeypatch)
     community, author, post = seed_local_post()
     db.session.get(Site, 1).require_signed_fetch = True
@@ -160,8 +145,9 @@ def test_secure_mode_serves_a_signer_stored_here(app, secure_post):
 
 
 def test_secure_mode_refuses_a_signer_never_seen_here(app, secure_post):
-    """An account on a server this instance has never met: nothing is fetched (only a known server's own actor is
-    ever learned, tests/test_ap_security_instance_signers.py), so the signature is as good as none."""
+    """Nothing is fetched for an account on a server this instance has never met (only a known server's own actor is
+    ever learned, tests/test_ap_security_instance_signers.py), so the signature is as good as none.
+    """
     private_key, _public = a_keypair()
     ghost = SimpleNamespace(private_key=private_key, ap_profile_id='https://unknown.example/users/ghost')
 
@@ -182,7 +168,7 @@ def test_secure_mode_leaves_nodeinfo_open(app, secure_post):
 @pytest.mark.parametrize('path', ['/actor', '/actor/outbox', '/.well-known/webfinger?resource=acct:{server}@{server}',
                                   '/.well-known/nodeinfo', '/nodeinfo/2.0', '/'])
 def test_secure_mode_leaves_every_exempt_route_open_end_to_end(app, secure_post, path):
-    """P13: a peer must reach the instance actor, WebFinger and NodeInfo unsigned, or it can never learn a key."""
+    """A peer must reach the instance actor, WebFinger and NodeInfo unsigned, or it can never learn a key."""
     server = app.config['SERVER_NAME']
 
     response = ap_get(app, path.format(server=server))
@@ -193,8 +179,9 @@ def test_secure_mode_leaves_every_exempt_route_open_end_to_end(app, secure_post,
 
 
 def test_secure_mode_serves_the_site_root_unsigned(app, secure_post):
-    """A site-wide ban's Block names the site root as its target; Lemmy fetches it unsigned to check the ban and
-    refused every such Block while the root answered an empty 401. The root names itself, with the instance's key."""
+    """A site-wide ban's Block names the site root as its target. Lemmy fetches it unsigned to check the ban, and
+    refuses the Block if it cannot read it.
+    """
     root, actor = ap_get(app, '/'), ap_get(app, '/actor')
 
     assert root.status_code == 200
@@ -213,8 +200,6 @@ def test_with_secure_mode_off_an_unsigned_fetch_is_served(app, db_session, monke
 
     assert ap_get(app, f'/post/{post.id}').status_code == 200
 
-
-# --- the migration ---
 
 def _load_migration():
     spec = importlib.util.spec_from_file_location('require_signed_fetch_migration', MIGRATION)
@@ -238,7 +223,7 @@ def test_require_signed_fetch_is_not_null_and_defaults_to_false(app):
 def test_downgrade_then_upgrade_restores_the_column_off(app, db_session):
     make_site()
     db.session.commit()
-    db.session.close()    # nothing of the session's may still hold a lock on site
+    db.session.close()  # nothing of the session's may still hold a lock on site
     migration = _load_migration()
     assert migration.down_revision == 'e5c1d8a2b7f9'
 
@@ -255,8 +240,6 @@ def test_downgrade_then_upgrade_restores_the_column_off(app, db_session):
         finally:
             transaction.rollback()
 
-
-# --- R-SECURECACHE: a signed answer must not reach an unsigned requester through a shared cache ---
 
 def _signed_get(app, path, signer):
     """Production's signer adds and signs its Accept header (AP_FETCH_ACCEPT), so the header is sent as signed."""
@@ -280,7 +263,7 @@ def test_under_secure_mode_a_signed_answer_is_private_and_varies_on_the_signatur
 
     assert response.status_code == 200
     assert _privately_cached(response)
-    assert 'max-age=' in response.headers['Cache-Control']    # the signer's own cache may still keep it
+    assert 'max-age=' in response.headers['Cache-Control']  # the signer's own cache may still keep it
 
 
 @pytest.mark.parametrize('suffix', ['', '/replies'])
@@ -304,6 +287,7 @@ def test_secure_mode_leaves_the_exempt_routes_publicly_cacheable(app, secure_pos
 
 @pytest.fixture
 def secure_activity(app, db_session, redis_double):
+    """Secure mode on, with one logged public activity of ours; gives its path."""
     make_site()
     activity_id = f"https://{app.config['SERVER_NAME']}/activities/create/pub"
     make_activitypub_log(activity_id, direction='out', activity_type='Create',
@@ -333,17 +317,14 @@ def test_secure_mode_serves_a_signed_activity_privately(app, secure_activity):
 
 
 
-# --- R-SECUREACTORS: an unsigned fetch of a user, community or feed actor gets its keys, not a 401 ---
-
 MINIMAL_ACTOR_KEYS = {'@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                       'endpoints', 'publicKey'}
 
 
 def _minimal_keys(kind: str) -> set:
-    """A person's minimal document also names its liked collection (C2S stage 3), its notifications (stage 5) and its
-    community reads (stage 6) its conversations (stage 11), its blocks (stage 12), its timelines and Tube's lists
-    (stage 16), its person read (stage 19), its saves (stage 22), its search (stage 23), its tag read (stage 26), its
-    blocks, mutes and filters (stage 27), its feed and topic reads (stage 29); a community or feed has none."""
+    """A person's minimal document also names the collections their own client reads with a token; a community or feed
+    has none of these.
+    """
     return MINIMAL_ACTOR_KEYS | ({'liked', 'notifications', 'communities', 'communityDirectory', 'conversations',
                                   'blocked', 'followingTimeline', 'localTimeline', 'federatedTimeline',
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
@@ -383,8 +364,8 @@ def test_an_unsigned_fetch_of_an_actor_gets_a_minimal_document(app, secure_actor
     server = app.config['SERVER_URL']
     shared = {'sharedInbox': f'{server}/inbox'}
     oauth = {'oauthAuthorizationEndpoint': f'{server}/oauth/authorize', 'oauthTokenEndpoint': f'{server}/oauth/token'}
-    # a person keeps the OAuth endpoints a C2S client signs in with before it has any token (C2S spec §1), and where
-    # it uploads a picture (C2S stage 20) and opens what an address names (C2S stage 26)
+    # a person keeps the endpoints a client needs: to sign in before it has any token, to upload, and to open an
+    # address
     upload = {'uploadMedia': f"{document['id']}/media", 'proxyUrl': f"{document['id']}/proxy"}
     assert document['endpoints'] == (shared | oauth | upload if kind == 'user' else shared)
     assert document['publicKey']['owner'] == document['id']
@@ -443,7 +424,7 @@ def test_a_minimal_document_omits_endpoints_the_actor_does_not_have(app):
 
 
 # Lemmy (0.19 and 1.0) refuses to parse a Person or Group missing any of these, and so drops every activity whose
-# signer's key it fetched in minimal form: a minimal document that lacked outbox stopped all delivery to Lemmy peers.
+# signer's key it fetched in minimal form.
 LEMMY_REQUIRED_ACTOR_FIELDS = {'type', 'id', 'preferredUsername', 'inbox', 'outbox', 'publicKey'}
 
 
@@ -462,8 +443,6 @@ def test_the_minimal_documents_outbox_itself_stays_refused_unsigned(app, secure_
 
     assert ap_get(app, outbox.removeprefix(app.config['SERVER_URL'])).status_code == 401
 
-
-# --- R-SECUREACTORS (b): a cavage (request-target) covers the query string ---
 
 PAGED = '/c/books/outbox?page=1'
 
@@ -507,8 +486,6 @@ def test_this_instance_signs_the_query_of_a_get(app, secure_post):
         assert client.get('/c/books/outbox?page=2', headers=headers).status_code == 401
 
 
-# --- R-SECUREACTORS (d): the admin help text says what secure mode asks of peers and what stays open ---
-
 def test_the_admin_help_text_describes_secure_mode(app):
     with app.test_request_context('/admin/misc'):
         description = str(FederationForm(meta={'csrf': False}).require_signed_fetch.description)
@@ -519,8 +496,6 @@ def test_the_admin_help_text_describes_secure_mode(app):
     assert 'web pages, through the API and in RSS feeds' in description
     assert "or with their server's own actor on a server this instance federates with" in description
 
-
-# --- a C2S client reading its own outbox with a Bearer token (C2S spec 2026-12-18 §3) ---
 
 @pytest.fixture
 def secure_outbox(app, api_baseline, monkeypatch):

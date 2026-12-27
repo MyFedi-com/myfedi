@@ -1,29 +1,8 @@
-"""Round 272: six task handlers that must report their own failure.
+"""Background tasks and one memoized check that must raise their own failure, so that a half-done job is not reported as
+finished: `instance_banned`, `new_instance_profile_task`, `get_nodebb_replies_in_background`, `make_image_sizes_async`,
+`retrieve_mods_and_backfill` and `process_delete_request`.
 
-Every one of these is the same three lines --
-
-    except Exception:
-        session.rollback()
-        raise
-
--- at the bottom of something that runs on a task-local session. They are grouped here because the
-DECISION is the same one six times, and it is not the rollback: fact 1039 records that
-`session.rollback()` before `finally: session.close()` cannot be distinguished, because closing a
-SQLAlchemy session releases its transaction. The `raise` is what every row below asserts, and it is
-what stops a half-done job being reported as a finished one:
-
-    instance_banned                a federation gate. It is MEMOIZED, so a swallowed failure would
-                                   cache "not banned" for 150 seconds.
-    new_instance_profile_task      the software and version this instance records about a peer.
-    get_nodebb_replies_in_background   a fetch loop whose inner failures are already handled, so
-                                   anything reaching the outer handler is not a peer's fault.
-    make_image_sizes_async         resizes an image and rewrites the File row that names it.
-    retrieve_mods_and_backfill     creates the community's moderators and its first posts.
-    process_delete_request         an account deleting itself, which purges content.
-
-Also here: `make_image_sizes_async`'s `else: PNG` format fallback, and the SECOND copy of
-`retrieve_mods_and_backfill`'s `except IntegrityError` -- the one in the `attributedTo` branch, which
-round 268 fixed and covered only in the collection branch.
+The rollback before each raise is not tested: closing the session ends its transaction anyway.
 """
 from unittest.mock import patch
 
@@ -38,12 +17,8 @@ from tests.factories import (make_community, make_community_member, make_instanc
 
 
 def _session_whose_get_raises(message):
-    """A task session whose `get` raises, and which otherwise delegates.
-
-    Several of these tasks wrap every fetch in a bare `except:`, so a fetch failure is swallowed by
-    design and cannot reach the outer handler. The row-lookup at the top of the `try` is inside the
-    outer handler and inside no inner one, which makes it the one place a failure can be injected
-    without rewriting what the task does.
+    """A task session whose `get` raises, and which otherwise delegates. Several of these tasks swallow every fetch
+    failure, so the row lookup at the top is where a failure can still reach the outer handler.
     """
     class GetRaises:
         def __init__(self, inner):
@@ -75,20 +50,12 @@ def env(app, api_baseline):
                            baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# A federation gate that must not cache a failure
-# --------------------------------------------------------------------------
-
-
 class TestWhenTheBanListCannotBeRead:
+    """`instance_banned`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`instance_banned` gates inbound activity processing AND outbound delivery, and it is
-        memoized for 150 seconds. Swallowing a failure here would answer "not banned" and CACHE
-        that answer -- so every peer would be federated with for the next two and a half minutes,
-        including the banned ones. The comment above it records the shape: one malformed wildcard
-        entry in the admin's blocklist box used to raise `re.PatternError` out of this function, and
-        it re-raises deliberately.
+        """The answer is memoized and gates both inbound and outbound federation. A swallowed failure would cache "not
+        banned" for every peer.
         """
         from app.utils import instance_banned
 
@@ -97,42 +64,32 @@ class TestWhenTheBanListCannotBeRead:
                 instance_banned('probe-unique-1.example')
 
     def test_a_working_read_still_answers(self, env):
-        """The control, and the reason the row above is about the RAISE: a function that answered
-        False on failure would look identical from the caller's side on the happy path."""
+        """The control: an unknown host is not banned."""
         from app.utils import instance_banned
 
         assert instance_banned('probe-unique-2.example') is False
 
 
-# --------------------------------------------------------------------------
-# What this instance records about a peer
-# --------------------------------------------------------------------------
-
-
 class TestWhenAPeersProfileCannotBeRecorded:
+    """`new_instance_profile_task`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`new_instance_profile_task` writes `Instance.software` and `Instance.version`, which
-        decide which ActivityPub dialect this instance speaks to that peer. Its two INNER handlers
-        already swallow every fetch failure and `return`, so anything reaching the outer one is a
-        local fault -- and celery must record it rather than log a success.
+        """Failed fetches are handled inside the task, so what reaches the outer handler is a local fault that Celery
+        must record.
         """
         from app.activitypub.util import new_instance_profile_task
 
         peer = make_instance('profileless.example')
         db.session.commit()
 
-        # The two inner handlers are bare `except:` around the fetches, so a fetch failure cannot
-        # reach the outer one. The injection has to be something the outer try covers and they do
-        # not: the session lookup itself.
+        # The fetches have handlers of their own, so the failure is injected at the row lookup.
         with patch('app.activitypub.util.get_task_session',
                    return_value=_session_whose_get_raises('the worker broke')):
             with pytest.raises(RuntimeError, match='the worker broke'):
                 new_instance_profile_task(peer.id)
 
     def test_a_peer_that_answers_nothing_is_not_an_error(self, env):
-        """The inner handlers, for contrast: a peer that does not answer is ordinary, so the task
-        returns quietly and the row keeps whatever it held."""
+        """A peer that does not answer is ordinary. The row keeps what it held."""
         import httpx
 
         from app.activitypub.util import new_instance_profile_task
@@ -150,13 +107,10 @@ class TestWhenAPeersProfileCannotBeRecorded:
 
 
 class TestWhenTheNodebbReplyFetchFails:
+    """`get_nodebb_replies_in_background`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`get_nodebb_replies_in_background` already catches and LOGS a failure per reply -- the
-        docstring records that one failing reply used to abandon the rest -- so the outer handler
-        only fires for something else entirely. It also uses `db.session.remove()` rather than
-        `close()`, because it runs on the request-scoped session.
-        """
+        """Failures of single replies are caught and logged inside the loop, so only something else gets this far."""
         from app.activitypub.util import get_nodebb_replies_in_background
 
         with patch('app.activitypub.util.db.session.get',
@@ -166,8 +120,7 @@ class TestWhenTheNodebbReplyFetchFails:
                                                  env.community.id)
 
     def test_one_reply_that_cannot_be_resolved_is_only_logged(self, env):
-        """D1340's repair, as the control: the inner handler is what lets the loop continue, so an
-        unresolvable reply must NOT reach the outer one."""
+        """The control: the loop goes on after a reply that cannot be resolved."""
         from app.activitypub.util import get_nodebb_replies_in_background
 
         resolved = []
@@ -185,12 +138,10 @@ class TestWhenTheNodebbReplyFetchFails:
 
 
 class TestWhenAnAccountDeletingItselfFails:
+    """`process_delete_request`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`process_delete_request` purges content and sets `deleted`, in that order, on ONE
-        session. A failure between them is a half-deleted account -- and the re-raise is what has
-        celery retry it rather than logging the delete as done.
-        """
+        """A failure part way must not leave a half-deleted account behind a delete that was reported as done."""
         from app.activitypub.routes import process_delete_request
 
         remote = make_user(env.baseline.instance_remote, 'selfdeleter')
@@ -209,8 +160,7 @@ class TestWhenAnAccountDeletingItselfFails:
         assert db.session.get(User, remote.id).deleted is False
 
     def test_a_delete_naming_an_unknown_account_is_not_an_error(self, env):
-        """`if user:` -- a Delete for somebody this instance never had is nothing to do, and must
-        not be an exception a worker retries for ever. Nor is anyone created or deleted for it."""
+        """Nothing to do, so not an error. Nobody is created or deleted for it."""
         from app.activitypub.routes import process_delete_request
 
         before = [(user.id, user.deleted) for user in User.query.order_by(User.id)]
@@ -221,17 +171,15 @@ class TestWhenAnAccountDeletingItselfFails:
 
 
 class TestWhenTheBackfillFails:
+    """`retrieve_mods_and_backfill`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`retrieve_mods_and_backfill` creates the community's moderators and its first posts. The
-        re-raise is what stops a community being left created-but-empty with a success in the log --
-        which is the failure D1259 and D1260 were both instances of.
-        """
+        """Swallowing the error would leave the community created but empty, with a success in the log."""
         from app.community.backfill import retrieve_mods_and_backfill
 
-        # PERM-5: the moderators collection is read only from the community's own host
+        # the moderators are read only from the community's own host
         env.community.ap_profile_id = 'https://peer.example/c/x'
-        env.community.ap_id = 'x@peer.example'   # a remote community: a local one is never backfilled (plan C4)
+        env.community.ap_id = 'x@peer.example'  # a remote community: a local one is never backfilled
         env.community.ap_moderators_url = 'https://peer.example/c/x/moderators'
         db.session.commit()
 
@@ -242,23 +190,21 @@ class TestWhenTheBackfillFails:
                 retrieve_mods_and_backfill(env.community.id, 'peer.example', 'x')
 
     def test_a_racing_membership_in_the_attributed_to_branch_is_caught(self, env):
-        """The SECOND `except IntegrityError`, in the `attributedTo` branch. Round 268 fixed the
-        class both handlers name and covered only the collection branch; this is the other copy, and
-        a fix applied to one says nothing about the other.
+        """The branch that reads `attributedTo` has its own copy of the handler; tests/test_coverage_tail_268.py covers
+        the one for a moderators collection.
 
-        Same technique as that round: the failure is injected at the session the task fetched, and
-        only for a commit with a pending `CommunityMember`.
+        The failure is injected through a proxy session, at the first commit with a pending `CommunityMember`.
         """
         from app.community.backfill import retrieve_mods_and_backfill
         from app.utils import get_task_session
 
-        peer = make_instance('peer.example')   # a moderator is a user on the community's own server
+        peer = make_instance('peer.example')  # a moderator is a user on the community's own server
         first = make_user(peer, 'attrmod1')
         second = make_user(peer, 'attrmod2')
         db.session.commit()
-        # PERM-5: attributedTo moderators must be on the community's own host
+        # `attributedTo` moderators must be on the community's own host
         env.community.ap_profile_id = 'https://peer.example/c/x'
-        env.community.ap_id = 'x@peer.example'   # a remote community: a local one is never backfilled (plan C4)
+        env.community.ap_id = 'x@peer.example'  # a remote community: a local one is never backfilled
         env.community.ap_moderators_url = None
         db.session.commit()
         actors = iter([first, second])
@@ -301,10 +247,11 @@ class TestWhenTheBackfillFails:
 
 
 class TestWhenAnImageResizeFails:
+    """`make_image_sizes_async`."""
 
     def test_the_error_reaches_the_caller(self, env):
-        """`make_image_sizes_async` rewrites the `File` row that names the resized files, so a
-        failure between the write and the commit is a row pointing at files that were never made.
+        """The task writes the `File` row that names the resized files, so a hidden failure could leave it naming files
+        that were never made.
         """
         from app.shared.post_images import make_image_sizes_async
         from app.models import File
@@ -313,8 +260,7 @@ class TestWhenAnImageResizeFails:
         db.session.add(image)
         db.session.commit()
 
-        # `get_request` here is wrapped in its own bare `except: pass`, so the injection goes at the
-        # session lookup, which only the outer handler covers.
+        # The fetch has a handler of its own, so the failure is injected at the session lookup.
         with patch('app.shared.post_images.get_task_session',
                    return_value=_session_whose_get_raises('the resize broke')):
             with pytest.raises(RuntimeError, match='the resize broke'):

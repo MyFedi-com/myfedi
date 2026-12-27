@@ -1,4 +1,6 @@
-"""Admin -> Payments -> Codes (paid membership plan phase 2, G6): the default gift, gift codes, members' referral codes."""
+"""Admin -> Payments -> Codes: the default referral benefit, gift and discount codes, codes made for one member, and
+members' referral codes.
+"""
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -53,7 +55,7 @@ def admin(env):
 
 def csrf(env):
     with env.app.test_request_context():
-        g.pop('csrf_token', None)   # flask_wtf keeps the token on g, which outlives a request made before this one
+        g.pop('csrf_token', None)   # flask_wtf keeps the token on g, which outlives an earlier request
         token = generate_csrf()
         raw = flask_session['csrf_token']
     with env.client.session_transaction() as session:
@@ -92,9 +94,10 @@ class TestThePage:
 
 
 class TestTheDefaultBenefit:
-    """Saving it is tested in tests/test_referral_benefits.py (plan 2026-11-16 R3); a one-off is no tier to give."""
+    """The benefit a referral code gives when it has none of its own."""
 
     def test_a_one_off_is_no_gift(self, env, admin):
+        """A one-off payment has no period to give away."""
         post(env, '/admin/payments/codes/default', benefit=f'gift:{env.tip.id}')
         assert not get_setting(REFERRAL_BENEFIT_SETTING)
 
@@ -151,7 +154,7 @@ class TestChangingACode:
         generate_code(member)
         db.session.commit()
         row = PromoCode.query.filter_by(owner_id=member.id).one()
-        # Its choices are what the owner's domain has on offer: a tier whose provider is usable (plan 2026-11-16 R2)
+        # The choices are what the referrer's domain has on offer, and a tier counts only if its provider is usable.
         with patch('app.payments.adapters.btcpay_adapter.BtcpayAdapter.available', return_value=True):
             post(env, f'/admin/payments/codes/{row.id}', benefit=f'gift:{env.knight.id}', periods=12, active='y')
         assert db.session.get(PromoCode, row.id).periods == 12
@@ -179,7 +182,7 @@ class TestTheEditPage:
 
 
 class TestDiscountCodes:
-    """Plan phase 3 D7: percent or an amount off a first payment, for one offer or any."""
+    """A percentage or an amount off a first payment, for one offer or any."""
 
     def test_percent_off_any_offer(self, env, admin):
         post(env, '/admin/payments/codes/add', kind='percent', percent=20, offer_id=0, code='spring-twenty')
@@ -223,8 +226,9 @@ class TestDiscountCodes:
 
 
 class TestACodeForAMember:
-    """A gift or discount code made for one member to hand out (owner 2026-11-16): not a referral, so no referral row
-    and none of the member's caps; it is listed on their referral page (see tests/test_assigned_codes.py)."""
+    """A gift or discount code made for one member to hand out. It is not a referral, so it makes no referral row and
+    none of the member's caps apply. Their referral page lists it (tests/test_assigned_codes.py).
+    """
 
     def test_making_one_names_the_member(self, env, admin):
         member = somebody(env, 'Handout')
@@ -293,7 +297,7 @@ class TestACodeForAMember:
 
 
 class TestAGiftCountsInUnits:
-    """Owner 2026-11-17: each gift of a free period is a number of the tier's billing periods, not days."""
+    """A gift's length is a number of the tier's billing periods, not days."""
 
     def test_the_forms_ask_for_a_number_of_units(self, env, admin):
         body = env.client.get('/admin/payments/codes').get_data(as_text=True)
@@ -308,7 +312,7 @@ class TestAGiftCountsInUnits:
 
 
 class TestDeletingACode:
-    """Owner 2026-11-19: an admin can delete a gift code, made for a member or for nobody."""
+    """An admin can delete a gift code, whether it was made for a member or for nobody."""
 
     @pytest.fixture
     def code(self, env):

@@ -1,30 +1,7 @@
-"""A user's keyword content filters, on a post and on a reply.
+"""A user's keyword filters, on a post's title and on a reply's body.
 
-`Post.blocked_by_content_filter` is the live one: `app/api/alpha/views.py` and the
-three post-teaser templates call it, and it answers the filter's NAME when the
-content matches so the template can say which filter hid it.
-
-`PostReply.blocked_by_content_filter` had no callers until R168 wired it up (see
-tests/test_reply_content_filters.py). D1364 found it disagreeing with
-the live one four ways, and because nothing calls it the disagreement could be settled
-by making it match rather than left as a product question:
-
-    filter {'spoilers': ['ass']}, content 'a classic passage'
-        post  False        tokenizes on \\w+ and matches whole words
-        reply 'spoilers'   matched any substring, so that filter hid every reply
-                           containing "class" or "passage"
-    keyword 'Ass'
-        post  'spoilers'   lowercases each keyword
-        reply False        did not, so a filter typed with a capital did nothing
-    the viewer is the author
-        post  False        exempts your own content
-        reply n/a          took no user_id, so your own reply could be hidden
-    body is NULL
-        reply AttributeError: 'NoneType' object has no attribute 'lower'
-
-The last one is why this mattered beyond tidiness: `PostReply.body` is nullable and a
-peer's `source.content` of null lands there (D1333), so wiring reply filtering up
-would have crashed the page for every filtering user who met one.
+`blocked_by_content_filter` is written twice, on Post and on PostReply. Both answer the name of the filter that
+matched, so the page can say which one hid the content, or False. The two must agree: one filter, one meaning.
 """
 import pytest
 from flask import g
@@ -74,13 +51,13 @@ class TestWhatAFilterMatches:
     @pytest.mark.parametrize('content', ['a classic passage', 'classic', 'passage',
                                          'assorted', 'brass'])
     def test_a_substring_is_not(self, env, content):
-        """The divergence that hid every reply containing "class"."""
+        """A filter on "ass" must not hide every text with "class" or "passage" in it."""
         assert post_says(env, content) is False
         assert reply_says(env, content) is False
 
     @pytest.mark.parametrize('content', ['the red wedding scene', 'RED WEDDING!', 'red wedding'])
     def test_a_phrase_keyword_matches_the_whole_phrase(self, env, content):
-        """v1.9.3 let a keyword of several words match; it still matches only whole words."""
+        """A keyword may be several words. It matches as a whole phrase only."""
         filters = {'spoilers': ['Red Wedding']}
 
         assert post_says(env, content, filters) == 'spoilers'
@@ -100,20 +77,17 @@ class TestWhatAFilterMatches:
         assert post_says(env, 'aXb', filters) is False
 
     def test_punctuation_does_not_hide_a_match(self, env):
-        """`\\w+` splits on it, so the word is still a token."""
         assert post_says(env, 'what an (ass).') == 'spoilers'
         assert reply_says(env, 'what an (ass).') == 'spoilers'
 
     def test_an_uppercase_keyword_still_matches(self, env):
-        """The reply side never lowercased the keyword, so a filter typed
-        "Spoiler" silently did nothing."""
         filters = {'spoilers': ['Ass']}
 
         assert post_says(env, 'ass', filters) == 'spoilers'
         assert reply_says(env, 'ass', filters) == 'spoilers'
 
     def test_the_name_of_the_matching_filter_comes_back(self, env):
-        """Not True: the template shows which filter hid the content."""
+        """The template shows which filter hid the content."""
         filters = {'sport': ['football'], 'spoilers': ['ending']}
 
         assert post_says(env, 'the ending', filters) == 'spoilers'
@@ -132,9 +106,6 @@ class TestWhatAFilterMatches:
 
 
 class TestYourOwnContent:
-    """`if self.user_id == user_id: return False`. The reply version had no
-    user_id parameter, so your own reply could be hidden from you."""
-
     def test_your_own_post_is_never_hidden(self, env):
         assert post_says(env, 'ass', viewer=env.post.user_id) is False
 
@@ -146,18 +117,14 @@ class TestYourOwnContent:
         assert reply_says(env, 'ass', viewer=env.viewer) == 'spoilers'
 
     def test_an_anonymous_viewer_sees_the_filter_applied(self, env):
-        """`current_user.get_id()` is None for an anonymous reader, and a template
-        passes that straight in. No author id matches None, so filtering applies --
-        which is right, since an anonymous reader has no filters of their own and any
-        that reach here came from somewhere else."""
         assert post_says(env, 'ass', viewer=None) == 'spoilers'
         assert reply_says(env, 'ass', viewer=None) == 'spoilers'
 
 
 class TestAReplyWithNoBody:
-    """`PostReply.body` is nullable, and a peer's `source.content` of null lands
-    there (D1333). This was `AttributeError: 'NoneType' object has no attribute
-    'lower'`."""
+    """`PostReply.body` is nullable, and a peer that sends a null `source.content` leaves it so. One such reply must
+    not crash the page of everybody who filters.
+    """
 
     def test_a_null_body_is_not_filtered(self, env):
         assert reply_says(env, None) is False
@@ -175,8 +142,7 @@ class TestThePostSideHasNoNullToWorryAbout:
 
 
 class TestTheTwoAgree:
-    """The property, and the point of the round: one filter, one meaning, whichever
-    kind of content it is applied to."""
+    """The same content and filters get the same answer from a post and from a reply."""
 
     CONTENT = ['ass', 'ASS', 'a classic passage', 'assorted', 'what an (ass).',
                'nothing here', '', 'ass ass ass', 'Ass']
@@ -190,7 +156,7 @@ class TestTheTwoAgree:
 
 
 class TestLanguageVariants:
-    """S2: a keyword in any language version of the content filters it."""
+    """A viewer may be shown another language version of the content, so a keyword in any version filters it."""
 
     def test_a_keyword_only_in_a_variant_title_filters_the_post(self, env):
         env.post.language_variants = {'fr': {'title': 'un ass', 'body_html': '<p>x</p>', 'cw': None}}

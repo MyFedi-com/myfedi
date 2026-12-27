@@ -1,10 +1,10 @@
-"""The onion media cache fill: a streamed, SSRF-guarded fetch (onion media proxy spec 2026-10-19, section 3.3).
+"""The onion media cache fill: a streamed, SSRF-guarded fetch.
 
 The remote servers are an httpx.MockTransport put in place of `app.httpx_client`, the pinned client `fill` sends
 through, so no test reaches the network. Host names under `.example` resolve to a public address through a stubbed
-`socket.getaddrinfo`, so `is_invalid_get_request_uri` runs its real checks (DEBUG off) without a DNS lookup. A refused
-hop is proven refused before connecting: the mock transport never sees its request. Redis is the `onion_redis`
-fakeredis. Free disk space is a stubbed `shutil.disk_usage`, plenty unless a test says otherwise.
+`socket.getaddrinfo`, so `is_invalid_get_request_uri` runs its real checks without a DNS lookup. A refused hop is
+refused before connecting: the mock transport never sees its request. Free disk space is a stubbed
+`shutil.disk_usage`, plenty unless a test says otherwise.
 """
 import hashlib
 import socket
@@ -30,7 +30,8 @@ _real_getaddrinfo = socket.getaddrinfo
 
 
 class Remote:
-    """The remote web: url -> httpx.Response, and every request the transport saw."""
+    """The remote web: `routes` maps a URL to its httpx.Response (404 if absent), and `seen` holds every request sent.
+    """
 
     def __init__(self):
         self.routes = {}
@@ -50,7 +51,8 @@ class Remote:
 
 def free_disk(monkeypatch, *free):
     """`shutil.disk_usage` answers each of `free` in turn as the free bytes, then the last one again. Returns the
-    paths it was asked about."""
+    paths it was asked about.
+    """
     asked = []
 
     def disk_usage(path):
@@ -61,14 +63,17 @@ def free_disk(monkeypatch, *free):
 
 
 def image(body=PNG, content_type='image/png', **headers):
+    """A 200 answer with a media type and a body."""
     return httpx.Response(200, headers={'Content-Type': content_type, **headers}, content=body)
 
 
 def moved(location, status=301):
+    """A redirect to `location`."""
     return httpx.Response(status, headers={'Location': location})
 
 
 def leftovers(tmp_path):
+    """The files in the cache directory, `.tmp-` ones included."""
     return sorted(path.name for path in tmp_path.iterdir())
 
 
@@ -97,7 +102,7 @@ def test_image_fills_and_names_by_type(remote, tmp_path):
 
 
 def test_fill_sends_through_the_pinned_client(app):
-    """Production sends through app.httpx_client, built with pinned_transport; the tests replace exactly it."""
+    """The other tests replace app.httpx_client, so this one pins that the real one is built with pinned_transport."""
     pool = app_pkg.httpx_client._transport._pool
     assert isinstance(pool._network_backend, PinnedNetworkBackend)
 
@@ -118,7 +123,7 @@ def test_redirect_hops_are_followed_and_checked(remote, tmp_path):
     remote.routes[hops[5]] = image()
     remote.seen.clear()
     assert fill(other, max_seconds=15) is None
-    assert remote.urls() == [other] + hops[:5]       # hop 5 was never sent
+    assert remote.urls() == [other] + hops[:5]
     assert is_dead(other)
     assert leftovers(tmp_path) == [cache_name(REMOTE, 'image/png')]
 
@@ -129,7 +134,7 @@ def test_redirect_to_private_address_refused(remote, tmp_path, target):
     remote.routes[REMOTE] = moved(target)
     remote.routes[target] = image()
     assert fill(REMOTE, max_seconds=15) is None
-    assert remote.urls() == [REMOTE]                 # the refused hop was never sent
+    assert remote.urls() == [REMOTE]
     assert leftovers(tmp_path) == []
     assert cached_file(REMOTE) is None
     assert is_dead(REMOTE)
@@ -175,7 +180,7 @@ def test_av_cap_and_cache_cap(remote, tmp_path):
     set_setting('onion_media_av_max_bytes', 1000)
     video = 'https://media.example/v.mp4'
     remote.routes[video] = image(body=b'v' * 900, content_type='video/mp4')
-    assert fill(video, max_seconds=15).name.endswith('.mp4')     # under the av cap
+    assert fill(video, max_seconds=15).name.endswith('.mp4')
 
     set_setting('onion_media_cache_bytes', 800)                  # one file larger than the whole cache
     big = 'https://media.example/big.mp4'
@@ -187,7 +192,8 @@ def test_av_cap_and_cache_cap(remote, tmp_path):
 
 def test_an_image_url_has_the_image_cap_whatever_type_it_answers(remote, tmp_path):
     """The background fill holds the audio/video slot only for a URL that does not look like an image, so a URL that
-    does is held to the image cap even when it answers video."""
+    does is held to the image cap even when it answers with a video.
+    """
     set_setting('onion_media_image_max_bytes', 1000)
     big = 'https://media.example/x.jpg'
     remote.routes[big] = image(body=b'v' * 1001, content_type='video/mp4')
@@ -199,7 +205,7 @@ def test_an_image_url_has_the_image_cap_whatever_type_it_answers(remote, tmp_pat
     assert leftovers(tmp_path) == [cache_name(small, 'video/mp4')]
     video = 'https://media.example/z.mp4'
     remote.routes[video] = image(body=b'v' * 1001, content_type='video/mp4')
-    assert fill(video, max_seconds=15) is not None             # a video URL keeps the audio/video cap
+    assert fill(video, max_seconds=15) is not None
 
 @pytest.mark.parametrize('encoding', ['gzip', 'br', 'identity, gzip'])
 def test_compressed_body_refused(remote, tmp_path, encoding):
@@ -236,7 +242,7 @@ def test_transport_error_and_deadline_fail(remote, tmp_path, monkeypatch):
 
     def slow_body():
         for _ in range(4):
-            clock[0] += 6                            # each chunk takes 6 s: the third passes the 15 s deadline
+            clock[0] += 6                            # the third chunk passes the 15 s deadline
             yield b'x'
 
     slow = 'https://media.example/slow.png'
@@ -248,8 +254,9 @@ def test_transport_error_and_deadline_fail(remote, tmp_path, monkeypatch):
 
 
 def test_a_body_under_the_throughput_floor_is_refused_and_a_fast_one_passes(remote, tmp_path, monkeypatch):
-    """After 20 s of body transfer a body averaging under 64 KiB/s is refused. The clock is the fill's own
-    `monotonic`, moved 10 s by each chunk, so nothing sleeps."""
+    """After 20 s of body transfer, a body averaging under 64 KiB/s is refused. The clock is the fill's own
+    `monotonic`, moved 10 s by each chunk, so nothing sleeps.
+    """
     clock = [0.0]
     monkeypatch.setattr('app.onion_media_fill.monotonic', lambda: clock[0])
 
@@ -276,7 +283,7 @@ def test_a_body_under_the_throughput_floor_is_refused_and_a_fast_one_passes(remo
 
 
 def test_a_body_fast_at_first_then_trickling_is_refused_at_the_first_slow_window(remote, tmp_path, monkeypatch):
-    """Front-loading does not buy a trickle: after 20 s each 10 s window must bring 64 KiB/s on its own."""
+    """A fast start does not buy a trickle: after 20 s each 10 s window must bring 64 KiB/s on its own."""
     clock = [0.0]
     monkeypatch.setattr('app.onion_media_fill.monotonic', lambda: clock[0])
     sent = []
@@ -363,8 +370,9 @@ def test_redis_failure_does_not_raise(remote, monkeypatch):
 
 
 def test_a_fill_is_refused_without_a_request_while_the_disk_is_nearly_full(remote, tmp_path, monkeypatch):
-    """Postgres shares the disk, so a fill never takes it under 20 GiB free. That is a local condition, not the
-    URL's: the URL is not remembered as dead."""
+    """Postgres shares the disk, so a fill never takes it under the reserve. That is a local condition, so the URL is
+    not remembered as dead.
+    """
     assert DISK_RESERVE == 20 * GIB
     asked = free_disk(monkeypatch, 20 * GIB - 1)
     remote.routes[REMOTE] = image()
@@ -378,7 +386,7 @@ def test_a_fill_is_refused_without_a_request_while_the_disk_is_nearly_full(remot
 
 
 def test_the_disk_reserve_is_configurable_for_a_cache_on_its_own_volume(remote, app, monkeypatch):
-    """A cache on its own small volume shares it with nothing, so MEDIA_PROXY_DISK_RESERVE replaces the 20 GiB."""
+    """A cache on its own small volume shares it with nothing, so MEDIA_PROXY_DISK_RESERVE replaces the default."""
     monkeypatch.setitem(app.config, 'MEDIA_PROXY_DISK_RESERVE', 256 * 1024 ** 2)
     free_disk(monkeypatch, 256 * 1024 ** 2 - 1)
     remote.routes[REMOTE] = image()
@@ -388,6 +396,7 @@ def test_the_disk_reserve_is_configurable_for_a_cache_on_its_own_volume(remote, 
 
 
 def chunked(count, size=60):
+    """A video answer streamed in `count` chunks of `size` bytes."""
     return httpx.Response(200, headers={'Content-Type': 'video/mp4'}, content=iter([b'x' * size] * count))
 
 
@@ -415,7 +424,7 @@ def test_a_stored_file_adds_its_size_to_the_byte_counter(remote, onion_redis):
 
 
 def test_a_fill_is_refused_once_the_byte_counter_passes_the_cache_cap(remote, tmp_path, onion_redis, monkeypatch):
-    """Eviction runs every 15 minutes; between runs the byte counter holds the cache to 1.1 x its cap."""
+    """Between eviction runs the byte counter holds the cache to 1.1 times its cap."""
     set_setting('onion_media_cache_bytes', 1000)
     onion_redis.set(BYTES_KEY, 1101)
     remote.routes[REMOTE] = image()

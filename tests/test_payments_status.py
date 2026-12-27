@@ -53,7 +53,7 @@ class TestWhatItSays:
             'Furcas', 'paid_until', NOW + timedelta(days=10), NOW - timedelta(days=20))
 
     def test_a_reward_period_says_free_until_when(self, member):
-        """Organizer reward D4: nothing was paid for it, so not 'paid until'."""
+        """Nothing was paid for it, so it does not say 'paid until'."""
         row = holds(member, an_offer(), current_period_end=NOW + timedelta(days=10))
         row.provider_kind = 'reward'
         db.session.commit()
@@ -99,7 +99,8 @@ class TestWhatItSays:
         assert (status_of(member).title, status_of(member).state) == ('Now', 'paid_until')
 
     def test_one_that_ended_later_doesnt_displace_one_held(self, member):
-        """Rows come in the order they were made: one made after what is held, and since ended, is passed over."""
+        """Rows come in the order they were made, so one made after what is held, and since ended, must be passed over.
+        """
         holds(member, an_offer('Now'), reference='r1', renews_at=NOW)
         holds(member, an_offer('Brief'), reference='r2', status='ended', created=NOW, ended_at=NOW)
         assert (status_of(member).title, status_of(member).state) == ('Now', 'renews')
@@ -137,7 +138,7 @@ class TestTheFilter:
         remote = make_user(make_instance('remote.example'), 'remote')
         offer = an_offer()
         holds(active, offer, reference='r1', renews_at=NOW)
-        holds(active, offer, reference='r0', status='ended', ended_at=NOW)   # an earlier one, which doesn't make it lapsed
+        holds(active, offer, reference='r0', status='ended', ended_at=NOW)   # an earlier one doesn't make it lapsed
         holds(lapsed, offer, reference='r2', status='ended', ended_at=NOW)
         holds(mismatch, offer, reference='r3', status='mismatch')
         return {'active': active, 'lapsed': lapsed, 'never': never, 'mismatch': mismatch, 'remote': remote}

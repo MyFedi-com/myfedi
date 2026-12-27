@@ -1,4 +1,4 @@
-"""Relay data (spec: Data) and the relay context new_post reads."""
+"""The Relay row, its link from the posts that came through it, and the relay context new_post reads."""
 import pytest
 
 from app import db

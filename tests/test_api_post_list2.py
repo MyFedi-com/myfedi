@@ -1,20 +1,6 @@
-"""The post API's other listing: `get_post_list2`, the keyset-paginated one
-behind `/post/list2`.
-
-Sub-project 84, slice N. Three defects of its own, all measured first, on top
-of the four it shares with `get_post_list` and was fixed for in slice M:
-
-* every one of its ELEVEN `Top*` sorts read `order_by(desc(a, desc(b)))` --
-  one call to `desc()` with two arguments, which is
-  `TypeError: desc() takes 1 positional argument but 2 were given`. Sorting
-  this listing by score, in any window, was a 500 (D1231);
-* the search was applied TWICE, and the second time by title alone: the first
-  pass reads the full-text vector, the second ANDed `Post.title.ilike(...)`
-  onto it, so a word that appears in a post's body and not in its title found
-  nothing here while the same search through `get_post_list` found the post
-  (D1232);
-* `limit` was never clamped to PAGE_LENGTH, so a caller naming `limit=100000`
-  had every one of those rows built into Post objects and rendered (D1233).
+"""`get_post_list2`, the keyset-paged post listing behind `/post/list2`. It shares its filters with `get_post_list`
+(test_api_post_list.py) but pages by an opaque cursor, leaves out polls and events, and lists under Active only posts
+with replies.
 """
 import pytest
 from flask import current_app, g
@@ -44,8 +30,7 @@ def names(res):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """The same world slice M builds for `get_post_list`, so the two listings
-    can be asked the same question."""
+    """The same world as `env` in test_api_post_list.py, so the two listings can be asked the same questions."""
     from datetime import timedelta
     from types import SimpleNamespace
 
@@ -56,7 +41,7 @@ def env(app, api_baseline):
     community = make_community('probeland')
     community.show_all = True
     author = make_user(api_baseline.instance_local, 'writer', local=True)
-    author.profile_community_posts = author.profile_comments = True   # shows everything on its profile (spec 2026-11-26-profile-privacy)
+    author.profile_community_posts = author.profile_comments = True  # shows everything on its profile
     make_community_member(author, community)
     posts = []
     now = utcnow()
@@ -73,11 +58,13 @@ def env(app, api_baseline):
 
 
 class TestSorts:
-    """D1231. Each of these was `TypeError: desc() takes 1 positional argument
-    but 2 were given` -- the whole Top family, in every window."""
+    """Each sort's window and order, and the NOT NULL sort columns that keyset paging relies on."""
 
     @pytest.fixture
     def spread(self, env):
+        """Eleven posts, one for each Top window. Dates, ranks and creation order all differ, so no sort can pass for
+        another.
+        """
         from datetime import timedelta
         now = utcnow()
         ages = [timedelta(minutes=30), timedelta(hours=3), timedelta(hours=9),
@@ -143,16 +130,9 @@ class TestSorts:
         assert len(res['posts']) == 1
 
     def test_a_post_cannot_have_no_last_active_any_more(self, spread):
-        """D1243 was that `Post.last_active` had no default of any kind, so it
-        was the one column in this ORDER BY that really could be NULL -- and a
-        keyset page is `WHERE (sort columns) < (the last row's values)`, in which
-        a NULL makes the predicate NULL rather than true. The row then appears on
-        NO page of that sort while still being counted in the total.
-
-        Migration c4f1a9d7e2b8 took the possibility away rather than leaving the
-        Active arm to filter it out: the column is NOT NULL and defaults to the
-        post's own time. This test used to write the NULL it is now asserting
-        cannot exist."""
+        """A keyset page asks for `(sort columns) < (the last row's values)`, so a post with a NULL sort column would be
+        on no page of that sort. The database refuses the NULL instead.
+        """
         from sqlalchemy.exc import IntegrityError
 
         spread.posts[0].last_active = None
@@ -169,9 +149,6 @@ class TestSorts:
         db.session.rollback()
 
     def test_every_post_with_replies_reaches_the_active_sort(self, spread):
-        """The other half of the repair. A post with replies whose last_active
-        had never been written was dropped from every page of Active; now there
-        is no such post, so the sort returns all of them."""
         for post in spread.posts:
             post.reply_count = 1
         db.session.commit()
@@ -181,11 +158,9 @@ class TestSorts:
     @pytest.mark.parametrize('sort', ['Hot', 'Top', 'New', 'Active', 'Scaled',
                                       'Old'])
     def test_no_sort_warns_about_a_nullable_column(self, spread, sort):
-        """The burn-down's own assertion, and what pins `nullable=False` on the
-        MODEL: the database constraint stops the NULL, but sqlakeyset reads
-        `column.nullable` off the SQLAlchemy column, so a model that still
-        claimed the column was nullable would go on warning -- 199 warnings, one
-        per page built in the suite."""
+        """sqlakeyset reads `column.nullable` from the model, so this pins `nullable=False` there as well as in the
+        database.
+        """
         import warnings
 
         with warnings.catch_warnings(record=True) as caught:
@@ -197,10 +172,7 @@ class TestSorts:
 
     @pytest.mark.parametrize('sort', ['Hot', 'New', 'Active'])
     def test_nor_does_a_community_page_that_orders_by_sticky(self, spread, sort):
-        """`sticky` and `instance_sticky` only enter the ORDER BY for a
-        community-scoped list with stickies left in -- which is why the sorts
-        above cannot pin them, and a mutant restoring their nullability survived
-        against that test alone."""
+        """The sticky columns enter the ORDER BY only for a listing narrowed to a community."""
         import warnings
 
         with warnings.catch_warnings(record=True) as caught:
@@ -212,11 +184,7 @@ class TestSorts:
         assert omitted == []
 
     def test_a_raw_insert_gets_the_same_defaults(self, spread):
-        """The schema carries the defaults too, not just the model. A NOT NULL
-        column with no SERVER default makes every INSERT that omits it fail, and
-        a raw `INSERT INTO post` -- in a migration, a test, a psql session --
-        does not run the ORM's Python-side defaults. One test in the suite does
-        exactly that and broke until the migration set them."""
+        """The schema carries the defaults too: a raw INSERT, as in a migration, does not run the ORM's defaults."""
         from sqlalchemy import text
 
         db.session.execute(text(
@@ -251,9 +219,6 @@ class TestSorts:
         assert post.ranking_scaled == 0
 
     def test_the_old_sort(self, spread):
-        """'Old' is named only in this function's FIRST copy of the sort
-        chain; the second copy has no arm for it, so the ordering it leaves
-        behind is the one that runs."""
         res = get_post_list2(None, {'sort': 'Old', 'limit': 50,
                                     'ignore_sticky': True})
         assert res['posts'][0]['post']['title'] == 'age10'
@@ -275,14 +240,13 @@ class TestSorts:
 
 
 class TestSearch:
+    """The full-text and URL searches."""
     def test_a_word_in_the_body_is_found(self, env):
-        """D1232. The query was applied twice, the second time by TITLE alone,
-        so a full-text match in the body was ANDed away."""
+        """A match in the body alone is enough, and both listings agree on it."""
         env.posts[0].body = 'a needle in here'
         env.posts[0].indexable = True
         db.session.commit()
         assert names(get_post_list2(None, {'q': 'needle'})) == ['first']
-        # and the other listing agrees, which is the point
         assert names(get_post_list(None, {'q': 'needle'})) == ['first']
 
     def test_a_word_in_the_title_is_found(self, env):
@@ -304,9 +268,9 @@ class TestSearch:
 
 
 class TestPaging:
+    """The opaque cursor and the page length."""
     def test_the_page_cursor_walks_the_listing(self, env):
-        """Keyset pagination: `next_page` is an opaque bookmark, not a
-        number, and it is handed back as `page_cursor`."""
+        """`next_page` is an opaque bookmark, handed back as `page_cursor`."""
         first = get_post_list2(None, {'limit': 2})
         assert len(first['posts']) == 2
         assert first['next_page'] is not None
@@ -318,10 +282,9 @@ class TestPaging:
 
     @pytest.mark.parametrize('cursor', ['garbage', '>s:foo~i:42', '1.5'])
     def test_a_cursor_that_does_not_parse_is_a_refusal(self, env, cursor):
-        """D895 follow-up (owner ruling 2026-09-30). A bookmark the caller made
-        up is invalid input, so it is raised as the API's own refusal type -- a
-        bare Exception, answered 400 -- rather than as the pagination library's
-        error, which D895 now answers as an internal 500."""
+        """A made-up bookmark is the caller's mistake: a plain Exception answers 400, where the pagination library's own
+        error would be a 500.
+        """
         with pytest.raises(Exception) as refused:
             get_post_list2(None, {'limit': 2, 'page_cursor': cursor})
 
@@ -336,12 +299,12 @@ class TestPaging:
 
     def test_a_limit_beyond_the_configured_page_length_is_clamped(
             self, env, monkeypatch):
-        """D1233. This function had no clamp at all."""
         monkeypatch.setitem(current_app.config, 'PAGE_LENGTH', 2)
         assert len(get_post_list2(None, {'limit': 500})['posts']) == 2
 
 
 class TestTypes:
+    """What `type_` lists, and who may ask for it."""
     def test_the_default_listing(self, env):
         assert names(get_post_list2(None, {})) == ['first', 'second', 'third']
 
@@ -382,6 +345,7 @@ class TestTypes:
 
 
 class TestNarrowing:
+    """Listings narrowed to a community, a person, a feed or a topic."""
     def test_one_community_by_id(self, env):
         other = make_community('elsewhere')
         other.show_all = True
@@ -392,9 +356,8 @@ class TestNarrowing:
             ['first', 'second', 'third']
 
     def test_one_community_by_bare_name(self, env):
-        # A second community that also asks to be seen: without it, a
-        # community_name that was ignored altogether would fall through to the
-        # front-page listing and answer with the same three posts.
+        # A second community on the front page: without it, a `community_name` that was ignored would answer with the
+        # same three posts.
         other = make_community('elsewhere')
         other.show_all = True
         other_post = make_post(other, env.author,
@@ -457,12 +420,10 @@ class TestNarrowing:
             get_post_list2(None, {'feed_id': MISSING})
 
     def test_an_instance_sticky_does_not_lead_a_feed_listing(self, env):
-        """A feed is not the front page. Every other narrowing branch turns
-        `segregate_instance_stickies` off, and the feed branch had that line
-        only in an unreachable duplicate of itself."""
+        """Instance stickies go first on the front page only, not in a feed."""
         feed = make_local_feed('newsfeed', public=True)
         make_feed_item(feed, env.community)
-        env.posts[2].instance_sticky = True   # 'third', the oldest
+        env.posts[2].instance_sticky = True  # the oldest
         db.session.commit()
         res = get_post_list2(None, {'feed_id': feed.id, 'sort': 'New'})
         assert res['posts'][0]['post']['title'] == 'first'
@@ -505,6 +466,7 @@ class TestNarrowing:
 
 
 class TestPrivateCommunities:
+    """A private community's posts reach its members only."""
     @pytest.fixture
     def private(self, env):
         env.community.private = True
@@ -534,6 +496,7 @@ class TestPrivateCommunities:
 
 
 class TestBlocks:
+    """What the reader blocked, or filtered out by language or keyword, is left out."""
     def test_a_person_you_blocked_is_left_out(self, env):
         make_user_block(env.reader, env.author)
         assert get_post_list2(token(env.reader), {})['posts'] == []
@@ -578,6 +541,7 @@ class TestBlocks:
 
 
 class TestContentSettings:
+    """The reader's content settings, and what the request's `nsfw` says over them."""
     def test_a_bot_is_left_out_when_you_hide_bots(self, env):
         env.posts[0].from_bot = True
         env.reader.ignore_bots = 1
@@ -666,6 +630,7 @@ class TestContentSettings:
 
 
 class TestLikedAndSaved:
+    """The `liked_only` and `saved_only` listings."""
     def test_only_what_you_upvoted(self, env):
         make_post_vote(env.reader, env.posts[0], 1)
         assert names(get_post_list2(token(env.reader),
@@ -686,6 +651,7 @@ class TestLikedAndSaved:
 
 
 class TestWhatIsLeftOut:
+    """Polls, events, deleted posts, posts in review and low scores."""
     def test_a_poll_is_not_listed(self, env):
         env.posts[0].type = POST_TYPE_POLL
         db.session.commit()
@@ -713,6 +679,7 @@ class TestWhatIsLeftOut:
 
 
 class TestReaderState:
+    """What each listed post says of the reader: their vote, bookmark and subscription."""
     def test_your_own_vote_comes_back_with_the_post(self, env):
         make_post_vote(env.reader, env.posts[0], 1)
         res = get_post_list2(token(env.reader), {})

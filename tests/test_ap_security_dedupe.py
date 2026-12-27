@@ -1,4 +1,6 @@
-"""S2.4: an activity id is remembered only once its signature has verified, for ACTIVITY_DEDUPE_SECONDS."""
+"""An activity id is remembered only once its signature has verified, for ACTIVITY_DEDUPE_SECONDS, and is forgotten if
+the activity is never handed on.
+"""
 import json
 from types import SimpleNamespace
 
@@ -15,6 +17,7 @@ from tests.factories import a_keypair, inbox_activity, signed_inbox_post
 
 @pytest.fixture
 def dispatched(app, monkeypatch):
+    """The calls that reach process_inbox_request, which is replaced; ActivityPub logging is on."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     monkeypatch.setitem(app.config, 'DEBUG', True)
     calls = []
@@ -32,7 +35,7 @@ def test_a_forged_request_reusing_a_genuine_id_does_not_suppress_it(app, signing
     with app.test_client() as client:
         forged = client.post('/inbox', data=body, content_type='application/activity+json',
                              headers={'Host': app.config['SERVER_NAME'], **unsigned_but_precheck_clean_headers(body)})
-        assert redis_double.keys() == []   # the forgery left no dedupe key
+        assert redis_double.keys() == []
         genuine = signed_inbox_post(client, activity, signing_peer)
     assert forged.status_code == 400
     assert genuine.status_code == 200
@@ -48,8 +51,9 @@ def test_a_verified_id_is_remembered_for_the_window(app, signing_peer, redis_dou
 
 def test_a_redelivery_verified_while_the_first_was_in_flight_is_dropped(app, signing_peer, redis_double,
                                                                         dispatched, monkeypatch):
-    """The early exists() check missed it (the first delivery had not been verified yet); the post-verification
-    set(nx=True) is what catches it."""
+    """The early exists() check misses it, as the first delivery had not been verified yet. The set(nx=True) after
+    verification is what catches it.
+    """
     activity = inbox_activity(signing_peer)
     redis_double.set(activity_dedupe_key(activity['id'], activity['actor']), 1)
     monkeypatch.setattr(redis_double, 'exists', lambda *keys: 0)
@@ -83,8 +87,6 @@ def test_one_host_claiming_anothers_id_does_not_suppress_it(app, redis_double):
     assert claim_activity(shared_id, 'https://b.example/u/genuine')
     assert not claim_activity(shared_id, 'https://b.example/u/genuine')
 
-
-# --- R-DEDUPEUNDO: a claim whose activity was never handed on is released ---
 
 class _Unreachable(Exception):
     pass

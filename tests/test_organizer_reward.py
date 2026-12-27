@@ -1,4 +1,6 @@
-"""Organizer referral reward (spec 2026-12-17-organizer-referral-reward-design.md OR1-OR12; plan P1)."""
+"""The organizer reward's rules in app/organizer_reward.py: its settings, who has the larger code quota, who counts as
+a paying referred member, and which subscription a reward period follows.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -19,6 +21,9 @@ from tests.factories import make_user
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A member, two organizer tiers (monthly and yearly), a cheaper tier and a one-off offer. The reward is off until
+    `reward_for` names its offers.
+    """
     g.admin_ids = []
     db.session.get(Site, 1).private_instance = False
     organizer = Offer(provider_kind='btcpay', kind='subscription', title='Organizer', offer_group='tiers',
@@ -37,10 +42,12 @@ def env(app, api_baseline):
 
 
 def reward_for(*offers):
+    """Turn the reward on for these offers."""
     set_setting(OFFERS_SETTING, [offer.id for offer in offers])
 
 
 def holds(user, offer, provider='btcpay', status='active', ends_in_days=30, reference=None):
+    """Give `user` a subscription to `offer` prepaid to `ends_in_days` from now."""
     row = MemberSubscription(user_id=user.id, offer_id=offer.id, provider_kind=provider,
                              provider_reference=reference or f'{provider}:{user.id}:{offer.id}:{status}',
                              status=status, current_period_end=utcnow() + timedelta(days=ends_in_days))
@@ -126,8 +133,6 @@ class TestQualifyingForTheQuota:
         assert qualifies_for_quota(None) is False
 
 
-# --- The count of paying referred members (D2, OR4, OR5) ---
-
 def referred(env, name, referrer=None, code='code-1'):
     """A member `referrer` (default env.member) referred, with a code of theirs."""
     user = make_user(env.baseline.instance_local, name, local=True)
@@ -137,7 +142,9 @@ def referred(env, name, referrer=None, code='code-1'):
 
 
 def renewing(user, offer, provider='stripe', paid=True, ends_in_days=None, reference=None, paid_before_minutes=0):
-    """A subscription that renews by itself: no current_period_end; paid for when a settled payment exists."""
+    """A subscription that renews by itself: it has no current_period_end, and counts as paid for when a settled
+    payment exists.
+    """
     row = MemberSubscription(user_id=user.id, offer_id=offer.id if offer else None, provider_kind=provider,
                              provider_reference=reference or f'{provider}:renewing:{user.id}', status='active',
                              current_period_end=None, created_at=utcnow(),
@@ -190,8 +197,9 @@ class TestPayingReferrals:
         assert paying_referrals(env.member) == 0
 
     def test_a_refunded_prepaid_one_stops_counting_at_its_cancelled_end(self, env):
-        """A refund leaves a prepaid row active with `ends_at` at its month's end (payments B6): it counts until then,
-        not until the period it was paid for would have ended (security review 2026-12-17)."""
+        """A refund leaves a prepaid row active with `ends_at` at its month's end. It counts until then, not until the
+        end of the period it was paid for.
+        """
         row = holds(referred(env, 'a'), env.basic, ends_in_days=300)
         row.ends_at = utcnow() - timedelta(minutes=1)
         db.session.commit()
@@ -205,7 +213,7 @@ class TestPayingReferrals:
         assert paying_referrals(env.member) == 0
 
     def test_a_renewing_one_with_no_settled_payment_does_not_count(self, env):
-        renewing(referred(env, 'a'), env.basic, paid=False)   # a deferred first charge (PM8)
+        renewing(referred(env, 'a'), env.basic, paid=False)   # a deferred first charge
         assert paying_referrals(env.member) == 0
 
     def test_a_payment_from_before_the_subscription_began_does_not_count(self, env):
@@ -250,7 +258,7 @@ class TestPayingReferrals:
         assert paying_referrals(None) == 0
 
     def test_the_rule_for_renewing_ones_is_the_one_holding_uses(self, env):
-        """The SQL's answer for each renewing row is `_paid_for`'s, migrated rows (no offer) included."""
+        """The SQL's answer for each renewing row must be `_paid_for`'s, for migrated rows (no offer) too."""
         cases = [('paid', {}), ('unpaid', {'paid': False}), ('early', {'paid_before_minutes': 24 * 60}),
                  ('migrated', {'offer': None}), ('migrated_unpaid', {'offer': None, 'paid': False})]
         for name, values in cases:
@@ -301,11 +309,8 @@ class TestPayingReferralsForMany:
         assert len(seen) == 1
 
 
-# --------------------------------------------------------------------------
-# P2: who is granted a reward period, and of what (D4, OR3, OR7, OR9, OR12)
-# --------------------------------------------------------------------------
-
 def paying_referred(env, count, referrer=None):
+    """Give `referrer` (default env.member) `count` paying referred members."""
     for number in range(count):
         holds(referred(env, f'payer{number}', referrer=referrer), env.basic)
 
@@ -364,7 +369,7 @@ class TestTheRewardedSubscription:
         assert rewarded_subscription(env.member).id == row.id
 
     def test_an_unpaid_renewing_one_holds_nothing_yet(self, env):
-        """A deferred first charge counts for nothing until paid (PM8), as held_until has it."""
+        """A deferred first charge counts for nothing until it is paid, as in held_until."""
         reward_for(env.organizer, env.yearly)
         held = holds(env.member, env.organizer, ends_in_days=10, reference='short')
         row = renewing(env.member, env.yearly, paid=False)
@@ -373,8 +378,8 @@ class TestTheRewardedSubscription:
         assert rewarded_subscription(env.member).id == held.id
 
     def test_one_that_holds_nothing_is_never_it(self, env):
-        """Paid or a gift (D1): a deferred first charge never paid is not, nor is a period already past its end that the
-        sweep has yet to end (security review 2026-12-17)."""
+        """Neither a deferred first charge never paid, nor a period past its end that the daily sweep has yet to end.
+        """
         reward_for(env.organizer)
         row = renewing(env.member, env.organizer, paid=False)
         row.renews_at = utcnow() + timedelta(days=90)
@@ -384,8 +389,9 @@ class TestTheRewardedSubscription:
         assert rewarded_subscription(env.member) is None
 
     def test_a_cancelled_end_caps_what_is_held(self, env):
-        """A refund leaves a prepaid row active with `ends_at` at its month's end (payments B6), and the sweep ends it
-        then: what it holds runs out at `ends_at`, not at the period it was paid for (security review 2026-12-17)."""
+        """A refund leaves a prepaid row active with `ends_at` at its month's end, and the sweep ends it then. What it
+        holds runs out at `ends_at`, not at the end of the period it was paid for.
+        """
         reward_for(env.organizer, env.yearly)
         refunded = holds(env.member, env.yearly, ends_in_days=300, reference='refunded')
         refunded.ends_at = utcnow() + timedelta(days=5)
@@ -398,13 +404,15 @@ class TestTheRewardedSubscription:
         assert rewarded_subscription(env.member) is None
 
     def test_a_paid_renewing_one_with_no_date_yet_holds_nothing_known(self, env):
-        """Its paid-through date not yet known (webhooks arrive in any order): held_until counts nothing for it either."""
+        """Webhooks arrive in any order, so its paid-through date may not be known yet. held_until counts nothing for
+        it either.
+        """
         reward_for(env.organizer)
         renewing(env.member, env.organizer)
         assert rewarded_subscription(env.member) is None
 
     def test_a_later_period_of_a_tier_that_does_not_qualify_means_none(self, env):
-        """OR7: a member who moved to a tier that does not qualify gets no further reward period."""
+        """A member who moved to a tier that does not qualify gets no further reward period."""
         reward_for(env.organizer)
         holds(env.member, env.organizer, provider='reward', ends_in_days=3, reference='last')
         holds(env.member, env.basic, ends_in_days=40, reference='moved')
@@ -436,7 +444,6 @@ class TestQualifyingForTheReward:
         assert qualifies_for_reward(env.member) is True
 
     def test_a_member_on_a_gift_qualifies(self, env):
-        """OR9."""
         reward_for(env.organizer)
         set_setting(THRESHOLD_SETTING, 1)
         holds(env.member, env.organizer, provider='gift')

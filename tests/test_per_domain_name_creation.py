@@ -1,8 +1,7 @@
-"""A local name is unique per domain at creation, through every path (plan C1 task 5).
-
-`bob` on the primary domain and `bob` on the onion are two accounts: a name another domain holds no longer refuses a
-creation, and a name the same domain holds still does. Feed names are per domain too (per-domain feeds, task 9).
-Every test asserts the effect, the second row existing or the refusal happening, not a mock of the check."""
+"""A local name is unique per domain at creation, through every path. `bob` on the primary domain and `bob` on the onion
+are two accounts: a name another domain holds does not refuse a creation, and a name the same domain holds does. Feed
+names are per domain too. No test mocks the check: most assert the second row existing or the refusal happening.
+"""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -34,6 +33,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def _admin(app, domains):
+    """A client logged in as an administrator who may add users, and its CSRF token."""
     default, onion = domains
     instance = db.session.get(Instance, 1)
     make_user(instance, 'founder', local=True)
@@ -70,10 +70,6 @@ def _registration_error(app, name):
         return str(error)
     return None
 
-
-# --------------------------------------------------------------------------
-# accounts
-# --------------------------------------------------------------------------
 
 def test_an_admin_can_add_an_onion_bob_when_first_has_one(app, per_domain_creation_domains):
     default, onion = per_domain_creation_domains
@@ -156,10 +152,6 @@ def test_oauth_and_ldap_names_are_checked_on_the_primary_domain(app, two_domains
     assert not can_be_a_local_user_name('yakko')
 
 
-# --------------------------------------------------------------------------
-# communities
-# --------------------------------------------------------------------------
-
 def test_a_community_name_on_one_domain_does_not_block_the_other(app, db_session, per_domain_creation_domains):
     default, onion = per_domain_creation_domains
     make_user(db.session.get(Instance, 1), 'founder', local=True)
@@ -209,8 +201,7 @@ def _community_form(app, user, url, domain):
 
 
 def test_the_add_community_form_checks_the_domain_it_is_on(app, two_domains):
-    """Owner 2026-11-19: the community is made where the form is, so its name is checked there, not on the
-    creator's home domain."""
+    """The community is made where the form is, so its name is checked there, not on the creator's home domain."""
     first, onion = two_domains.domains
     two_domains.local_community('pets', first)
     two_domains.local_user('wakko', first)
@@ -237,10 +228,6 @@ def test_a_moved_community_url_is_checked_on_the_primary_domain(app, two_domains
             form.validate_new_url(form.new_url)
 
 
-# --------------------------------------------------------------------------
-# feeds
-# --------------------------------------------------------------------------
-
 def _feed_form(app, user, url):
     data = MultiDict({'title': 'A feed', 'url': url, 'communities': 'pets@elsewhere.example', 'public': 'y'})
     with app.test_request_context('/', method='POST', data=data):
@@ -252,7 +239,6 @@ def _feed_form(app, user, url):
 
 
 def test_a_feed_name_is_per_domain(app, two_domains):
-    """Per-domain feeds (task 9) made feed names unique per domain, as user and community names already were."""
     first, onion = two_domains.domains
     owner = two_domains.local_user('feedowner', onion)
     # a row with no domain stamped on it is the primary domain's
@@ -278,10 +264,6 @@ def test_a_feed_url_is_checked_against_names_on_the_owners_home_domain(app, two_
     assert _feed_form(app, owner, 'yakko') == (False, ['This name is in use already.'])
     assert _feed_form(app, owner, 'toys') == (False, ['A community with this url already exists.'])
 
-
-# --------------------------------------------------------------------------
-# every new local row has a domain
-# --------------------------------------------------------------------------
 
 def test_a_new_local_row_never_has_a_null_domain(app, per_domain_creation_domains):
     default, onion = per_domain_creation_domains

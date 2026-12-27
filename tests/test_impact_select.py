@@ -1,5 +1,6 @@
 """tests/impact_select.py: which test modules a change selects. Every case is a small real git repository with a map
-written by hand, since what matters is what a given diff and a given recording select together."""
+written by hand, since what matters is what a given diff and a given recording select together.
+"""
 import json
 import os
 import runpy
@@ -128,8 +129,6 @@ def checkout(tmp_path, monkeypatch):
     return made
 
 
-# --- functions --------------------------------------------------------------------------------------------------------
-
 def test_no_change_selects_nothing(checkout):
     assert checkout.chosen() == set()
 
@@ -212,8 +211,6 @@ def test_a_caller_keeping_a_result_in_a_global_is_followed(checkout):
     checkout.edit('app/memo.py', 'return 1', 'return 2')
     assert checkout.chosen(base=base, tree=base) == {LIB, OTHER}
 
-
-# --- module level -----------------------------------------------------------------------------------------------------
 
 def test_a_constant_selects_the_functions_that_mention_it(checkout):
     checkout.edit('app/lib.py', 'LIMIT = 5', 'LIMIT = 6')
@@ -311,8 +308,6 @@ def test_what_code_mentions():
     assert told['origins'] == {'d': 'a.b:c', 'e': 'e'}
 
 
-# --- imports ----------------------------------------------------------------------------------------------------------
-
 def test_a_name_imported_from_elsewhere_selects_the_functions_of_that_file_using_it(checkout):
     """`page` reads the same, and may do something else."""
     checkout.edit('app/routes.py', "render('page.html')", "render('page.html', LIMIT)")
@@ -382,8 +377,6 @@ def test_an_import_that_may_fail_is_a_statement(checkout):
 def test_relative_imports(path, module, name):
     assert impact.absolute(path, module) == name
 
-
-# --- inventories, guards and test files -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('old, new', [
     ("@bp.route('/a')", "@bp.route('/b')"),
@@ -459,8 +452,6 @@ def test_a_module_that_starts_programs_is_always_selected_unless_they_are_harmle
     assert dict(selection.why) == {'starts other programs': {SWEEP}}
 
 
-# --- templates --------------------------------------------------------------------------------------------------------
-
 def test_a_template_selects_the_modules_that_rendered_it(checkout):
     checkout.edit('app/templates/part.html', 'part', 'parts')
     assert checkout.chosen() == {PAGE}
@@ -479,8 +470,6 @@ def test_a_template_newer_than_the_map_goes_by_who_names_it(checkout):
     checkout.edit('app/templates/new.html', 'new', 'newer')
     assert checkout.chosen(base=base) == {PAGE}
 
-
-# --- a map older than BASE --------------------------------------------------------------------------------------------
 
 def test_a_caller_newer_than_the_map_is_followed(checkout):
     checkout.edit('app/routes.py', "render('page.html')", "render('page.html', other())")
@@ -525,8 +514,6 @@ def test_a_function_newer_than_the_map_is_followed_through_its_callers(checkout)
     assert checkout.chosen(base=base) == {LIB}
 
 
-# --- everything -------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('path', ['migrations/versions/a.py', 'config.py', 'pyfedi.py', 'tests/conftest.py',
                                   'requirements.lock', 'requirements-test.txt', 'Dockerfile', 'compose.test.yaml',
                                   'pytest.ini', 'scripts/run_tests.sh', 'app/__init__.py', 'app/extensions.py'])
@@ -563,8 +550,6 @@ def test_a_template_that_is_not_html(checkout):
     checkout.edit('app/templates/map.xml', 'x', 'y')
     assert checkout.chosen(base=base, tree=base) == {PAGE}
 
-
-# --- the cache of outlines --------------------------------------------------------------------------------------------
 
 def test_outlines_are_kept_and_reused(checkout, tmp_path_factory):
     cache = tmp_path_factory.mktemp('cache') / 'deep' / 'outlines.json'
@@ -603,8 +588,6 @@ def test_a_damaged_or_foreign_cache_is_ignored(checkout, tmp_path_factory, damag
     repository.close()
     assert cache.read_text() == damage
 
-
-# --- the command ------------------------------------------------------------------------------------------------------
 
 def recorded(directory, records, failed=(), short=()):
     """A run's recording: every module passed its two tests, but for those that failed and those cut short."""
@@ -703,7 +686,8 @@ def test_a_function_newer_than_some_records_is_followed_for_those_alone(checkout
 
 
 def test_a_test_module_changed_since_it_last_ran_is_selected(checkout):
-    """Its record is of another module: say it was changed on `main` meanwhile, and only CI ran it."""
+    """Its record is of an older version of the module, as when it was changed on `main` meanwhile and only CI ran it.
+    """
     checkout.edit(OTHER, 'other()', 'other() or 1')
     base = checkout.commit()
     selection = checkout.selection(base=base)

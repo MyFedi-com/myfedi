@@ -1,24 +1,7 @@
-"""app/tag/routes.py -- the tag cloud, and the last function in the module.
+"""The tag cloud of a community, topic or feed (`tag_cloud` in app/tag/routes.py): which tags are in it, their counts
+and relationships, whose cloud a reader may see, paging, and what the template is given.
 
-MEASUREMENT BASIS. The module stood at 81.714% on the full-suite --cov=app run
-at 3dab9dc41, with all 42 remaining missing statements in `tag_cloud`. This
-round closes the package: app/tag/__init__.py is already at 100.
-
-Five defects are pinned here and repaired together:
-
-  P1  `int(request.args.get('page', 1))` -- a crafted page was a 500, the third
-      time this shape has appeared in this file's neighbourhood.
-  P2  the if/elif chain over `type` has no else, so a category the route does
-      not understand rendered an empty cloud with a 200 instead of a 404.
-  P3  the counting query filtered only Post.deleted, so the cloud offered tags
-      whose posts the tag page will not show -- click one, get nothing.
-  P4  the community branch appended the id with no check, so the tag cloud of a
-      banned OR a private community was served to anyone holding the id.
-  P5  the co-occurrence subquery had the same gaps, so relationship weights
-      were computed over posts the cloud no longer counts.
-
-Facts 292 and 322 apply: render_template is patched for anything that renders,
-and one request per test.
+render_template is patched, so the assertions are on its arguments.
 """
 import pytest
 from unittest.mock import patch
@@ -37,6 +20,9 @@ def login(client, user):
 
 
 def _seed():
+    """An open instance with two ordinary users, alice and bob. Id 1 goes to another user, because id 1 is always an
+    admin.
+    """
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
     assert burn.id == 1
@@ -56,9 +42,7 @@ def _tag(name='solarstorm', banned=False):
 
 
 def _tagged(tag, community, author, title, **kwargs):
-    """A post carrying `tag`. Several tags on one post is the shape the
-    co-occurrence block exists for, so `tag` may be a list.
-    """
+    """A post carrying `tag`, which may be a list of tags. Keyword arguments set columns on the post."""
     post = make_post(community, author,
                      ap_id=f'https://test.piefed.local/post/{title.replace(" ", "")}',
                      title=title)
@@ -78,16 +62,9 @@ def _counts(render):
     return {entry['text']: entry['numPosts'] for entry in render.call_args.kwargs['tags_data']}
 
 
-# --------------------------------------------------------------------------
-# P1: a crafted page
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize('page', ['abc', '', '1.5'])
 def test_a_page_that_is_not_a_number_reads_as_the_first_page(app, db_session, page):
-    """PROBE k6 exception: ValueError invalid literal for int() with base 10:
-    'abc'. Every other function in this module reads page through type=int.
-    """
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -101,19 +78,9 @@ def test_a_page_that_is_not_a_number_reads_as_the_first_page(app, db_session, pa
     assert _names(render) == ['solarstorm']
 
 
-# --------------------------------------------------------------------------
-# P2: a category the route does not understand
-# --------------------------------------------------------------------------
-
 
 def test_a_category_that_is_not_a_category_is_a_404(app, db_session):
-    """Before the repair the chain simply fell through:
-
-        PROBE k9 status: 200
-        PROBE k9 title: Nonsense tags
-
-    -- a page that looks like a real, empty cloud.
-    """
+    """Otherwise it would look like a real, empty cloud."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     client = app.test_client()
@@ -125,10 +92,7 @@ def test_a_category_that_is_not_a_category_is_a_404(app, db_session):
 
 @pytest.mark.parametrize('category', ['community', 'topic', 'feed'])
 def test_each_category_the_route_does_understand_still_renders(app, db_session, category):
-    """The inversion: a repair that aborted on everything would pass the row
-    above. Each of the three builds its own subject, so none of them is
-    accidentally reaching the new else.
-    """
+    """The positive control: refusing every category would pass the test above."""
     from tests.factories import make_feed_item, make_local_feed
     from app.models import Topic
     instance, alice, bob = _seed()
@@ -168,10 +132,6 @@ def test_a_category_id_naming_nothing_is_a_404(app, db_session, category):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# P3: tags whose posts the tag page will not show
-# --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize('column, value', [
     ('status', 0),
@@ -179,11 +139,7 @@ def test_a_category_id_naming_nothing_is_a_404(app, db_session, category):
     ('deleted', True),
 ])
 def test_the_cloud_does_not_offer_a_tag_that_leads_nowhere(app, db_session, column, value):
-    """PROBE p3 tags: ['microtag', 'reviewingtag'] -- both counted, and
-    show_tag shows neither, so clicking either in the cloud reached an empty
-    page. The cloud is a navigation surface; a tag it offers has to go
-    somewhere.
-    """
+    """The tag page hides these posts, so a tag with no others would open an empty page."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     shown = _tag('shown')
@@ -199,9 +155,7 @@ def test_the_cloud_does_not_offer_a_tag_that_leads_nowhere(app, db_session, colu
 
 
 def test_the_count_beside_a_tag_counts_only_the_posts_it_can_reach(app, db_session):
-    """numPosts is the size the word is drawn at, so a count inflated by posts
-    the tag page hides is wrong even when the tag itself belongs in the cloud.
-    """
+    """numPosts is the size the word is drawn at."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     tag = _tag()
@@ -233,16 +187,8 @@ def test_a_banned_tag_is_not_in_the_cloud(app, db_session):
     assert _names(render) == ['goodtag']
 
 
-# --------------------------------------------------------------------------
-# P4: whose cloud it is
-# --------------------------------------------------------------------------
-
 
 def test_a_banned_communitys_tag_cloud_is_empty(app, db_session):
-    """PROBE p2 tags: ['solarstorm'] for a community with banned = True. The
-    topic branch filters `banned is false` in its own SQL; the community branch
-    appended the id with no check at all.
-    """
     instance, alice, bob = _seed()
     tag = _tag()
     banned = make_community('bannedcomm')
@@ -258,11 +204,7 @@ def test_a_banned_communitys_tag_cloud_is_empty(app, db_session):
 
 
 def test_an_anonymous_reader_gets_no_cloud_for_a_private_community(app, db_session):
-    """PROBE p1 tags: ['solarstorm'] for a community with private = True. A
-    private community's tag cloud is a list of what its members are talking
-    about, and it was served to anyone holding the id -- D828 one function
-    along.
-    """
+    """The cloud would tell anyone with the id what the members are talking about."""
     instance, alice, bob = _seed()
     tag = _tag()
     private = make_community('privatecomm')
@@ -301,15 +243,8 @@ def test_a_private_communitys_cloud_belongs_to_its_members(app, db_session, a_me
     assert _names(render) == expected
 
 
-# --------------------------------------------------------------------------
-# P5: the relationships
-# --------------------------------------------------------------------------
-
 
 def test_two_tags_on_one_post_are_related_in_both_directions(app, db_session):
-    """PROBE p6 relationships: {2: {1: 1}, 1: {2: 1}}. The block is what the
-    cloud draws its links from.
-    """
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     alpha = _tag('alpha')
@@ -325,10 +260,7 @@ def test_two_tags_on_one_post_are_related_in_both_directions(app, db_session):
 
 
 def test_tags_that_never_share_a_post_are_not_related(app, db_session):
-    """`if cooccurrence_counts:` from the other side -- a tag with no
-    neighbours is absent from the mapping rather than present with an empty
-    one.
-    """
+    """A tag with no neighbours is absent from the mapping, not present with an empty one."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     alpha = _tag('alpha')
@@ -350,10 +282,7 @@ def test_tags_that_never_share_a_post_are_not_related(app, db_session):
 ])
 def test_a_post_the_cloud_does_not_count_does_not_relate_its_tags(app, db_session,
                                                                   column, value):
-    """P5: the subquery answers the same question as the counting query, so it
-    has to apply the same filters. Both tags are in the cloud on their own
-    merits; only the post joining them is hidden.
-    """
+    """Both tags are in the cloud through posts of their own. Only the post that joins them is hidden."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     alpha = _tag('alpha')
@@ -371,7 +300,6 @@ def test_a_post_the_cloud_does_not_count_does_not_relate_its_tags(app, db_sessio
 
 
 def test_the_empty_cloud_has_no_relationships_to_compute(app, db_session):
-    """`if tag_ids:` -- the guard in front of the whole block."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     client = app.test_client()
@@ -383,10 +311,6 @@ def test_the_empty_cloud_has_no_relationships_to_compute(app, db_session):
     assert render.call_args.kwargs['tags_data'] == []
     assert render.call_args.kwargs['tag_relationships'] == {}
 
-
-# --------------------------------------------------------------------------
-# The three categories, the paging, and what the template is handed
-# --------------------------------------------------------------------------
 
 
 def _topic(name='fediverse', parent=None, show_posts_in_children=False):
@@ -428,8 +352,6 @@ def test_a_topics_cloud_follows_the_tree_only_when_asked(app, db_session,
 
 
 def test_a_topics_cloud_leaves_out_a_banned_community(app, db_session):
-    """The topic branch's own SQL filters `banned is false`, and it is the
-    reason the community branch's missing check was visible as an asymmetry."""
     instance, alice, bob = _seed()
     topic = _topic()
     good = _in_topic(topic, 'goodcomm')
@@ -504,9 +426,7 @@ def test_the_cloud_stops_at_fifty_tags(app, db_session):
 
 
 def test_the_list_view_is_paged_and_its_links_keep_the_category(app, db_session):
-    """R1: the links deliberately carry view=list, because paging a word cloud
-    is not a meaningful gesture. What they must not lose is which cloud this is.
-    """
+    """Only the list is paged, so the links carry view=list. They must still name the same cloud."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     for index in range(51):
@@ -540,9 +460,6 @@ def test_a_cloud_that_fits_on_one_page_offers_no_links(app, db_session):
 
 @pytest.mark.parametrize('view', ['cloud', 'list', None])
 def test_the_requested_view_is_handed_to_the_template(app, db_session, view):
-    """`view` decides which of the two renderings the template draws, and it
-    defaults to the cloud.
-    """
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     _tagged(_tag(), community, alice, 'a post')
@@ -557,9 +474,7 @@ def test_the_requested_view_is_handed_to_the_template(app, db_session, view):
 
 @pytest.mark.parametrize('category', ['community', 'topic', 'feed'])
 def test_the_subject_of_the_cloud_is_named_for_the_template(app, db_session, category):
-    """community, topic and feed are three kwargs of which exactly one is ever
-    set; the template uses whichever it finds to write the heading.
-    """
+    """Exactly one of the community, topic and feed arguments is set. The template takes its heading from that one."""
     from tests.factories import make_feed_item, make_local_feed
     instance, alice, bob = _seed()
     community = make_community('microblogs')
@@ -600,17 +515,10 @@ def test_a_private_instance_refuses_an_anonymous_reader_the_cloud(app, db_sessio
     assert '/auth/login' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# Three rows the mutation pass asked for
-# --------------------------------------------------------------------------
-
 
 def test_the_cloud_draws_the_tags_lowercase_name(app, db_session):
-    """Tag.name is the lowercase form and Tag.display_as keeps the capitals.
-    Every other row here uses a tag whose two forms are identical, so the
-    mutant swapping them survived. The cloud currently draws `name`; whether a
-    word cloud should show #SolarStorm rather than #solarstorm is a display
-    decision, registered rather than changed under cover of a coverage round.
+    """`Tag.name` is the lowercase form and `Tag.display_as` keeps the capitals. This is the only test here whose tag
+    has two different forms.
     """
     instance, alice, bob = _seed()
     community = make_community('microblogs')
@@ -626,15 +534,8 @@ def test_the_cloud_draws_the_tags_lowercase_name(app, db_session):
 
 
 def test_a_private_community_in_a_topic_does_not_relate_its_tags(app, db_session):
-    """The readability term inside the co-occurrence subquery, which needs a
-    cloud spanning MORE THAN ONE community to be load-bearing: with a single
-    private community the main query already returns nothing, tag_ids is empty,
-    and the block never runs -- which is why the mutant dropping it survived.
-
-    A topic's cloud spans every community in the topic, and the topic SQL
-    filters only `banned is false`, so a private one is in community_ids. Both
-    tags earn their place in the cloud from the public community; only the post
-    joining them is out of reach.
+    """This needs a cloud of more than one community: with a single private one there are no tags, and nothing is
+    related anyway. Both tags are in the cloud through the public community.
     """
     instance, alice, bob = _seed()
     topic = _topic()
@@ -657,10 +558,8 @@ def test_a_private_community_in_a_topic_does_not_relate_its_tags(app, db_session
 
 
 def test_a_tag_that_is_not_in_the_cloud_is_not_related_to_one_that_is(app, db_session):
-    """`post_tag.c.tag_id.in_(tag_ids)` -- the co-occurrence query counts only
-    the cloud's OWN tags, so a tag excluded from the cloud cannot appear in the
-    relationship map and be drawn as a link to nothing. A banned tag is the
-    reachable way to be excluded while still sharing a post.
+    """Otherwise the cloud would draw a link to a tag that is not there. A banned tag can share a post and still be left
+    out.
     """
     instance, alice, bob = _seed()
     community = make_community('microblogs')
@@ -677,22 +576,8 @@ def test_a_tag_that_is_not_in_the_cloud_is_not_related_to_one_that_is(app, db_se
 
 
 def test_a_topics_cloud_draws_relationships_at_all(app, db_session):
-    """P6. `community_ids` for a topic came from `db.session.execute(...)
-    .scalars()`, which is a ONE-SHOT cursor, and this function reads it twice:
-    once for the counting query and again for the co-occurrence subquery. The
-    second read got an exhausted iterator and rendered an empty IN, so a
-    topic's cloud never drew a single link -- while the community and feed
-    clouds, which build real lists, drew them correctly.
-
-    Measured before the repair, same data, all three category types:
-
-        DBG topic rel     {}
-        DBG community rel {2: {1: 1}, 1: {2: 1}}
-        DBG feed rel      {2: {1: 1}, 1: {2: 1}}
-
-    Found because a mutant that dropped the readability term from the subquery
-    would not die: the term could not matter in the only branch where the
-    subquery could see more than one community.
+    """The topic's community ids are read twice, for the counts and for the relationships, so they must be a list and
+    not a query result that can be read once.
     """
     instance, alice, bob = _seed()
     topic = _topic()

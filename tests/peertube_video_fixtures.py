@@ -1,5 +1,5 @@
-"""Fixtures for the tests of what a local video channel sends PeerTube: a ready video, its followers on a PeerTube,
-a Mastodon and a Lemmy instance, and a `sent` recorder for the signed requests."""
+"""Helpers for the tests of what a local video channel sends PeerTube: a remote instance with a user, the recorder of
+what was sent, and `.example` hosts that resolve without a network (an autouse fixture, for a module importing it)."""
 import copy
 import socket
 import uuid
@@ -30,13 +30,14 @@ def _example_hosts_resolve_without_a_resolver(monkeypatch):
 
 
 class Sent(dict):
-    """The last (body, key_id) per inbox, plus every call in order, so a duplicate send to one inbox shows."""
+    """The last (body, key_id) per inbox, plus every call in order (`calls`), so a duplicate send to one inbox shows."""
     def __init__(self):
         super().__init__()
         self.calls = []
 
 
 def _remote(domain, software, name):
+    """An instance running `software` with an inbox, and one of its users."""
     instance = make_instance(domain, software=software)
     instance.inbox = f'https://{domain}/inbox'
     user = make_user(instance, name)

@@ -14,7 +14,7 @@ from tests.factories import make_community, make_community_member, make_post, ma
 
 
 def members_of(*community_ids):
-    """Restrictions as Restrictions answers them, belonging to `community_ids`' private communities."""
+    """A viewer's restrictions, as a member of the private communities `community_ids`."""
     return SimpleNamespace(private_community_ids=list(community_ids))
 
 
@@ -27,7 +27,7 @@ def world(app, api_baseline):
 
 
 def refused(call, *args) -> str | None:
-    """The text `call(*args)` refuses with, or None; a refusal is always a bare Exception."""
+    """The text that `call(*args)` refuses with, or None."""
     try:
         call(*args)
     except Exception as e:

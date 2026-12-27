@@ -1,6 +1,5 @@
-"""RBAC build step 4: the permission catalogue, and every role migrated onto it keeping what it can do today.
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md: Permission catalogue (note 1), Seeded roles, RB2, RB5, RB7.
+"""The permission catalogue (app/permissions.py), and the migrations that moved every role onto it and then onto
+per-domain limits, keeping what each role could do.
 """
 import pytest
 from alembic.migration import MigrationContext
@@ -23,10 +22,6 @@ pytestmark = pytest.mark.usefixtures('site')
 LEGACY_STAFF = ('approve registrations', 'ban users', 'administer all communities', 'manage users')
 
 
-# --------------------------------------------------------------------------
-# The catalogue
-# --------------------------------------------------------------------------
-
 def test_the_catalogue_names_each_permission_once_and_says_what_it_guards():
     assert len(ROLE_PERMISSIONS) == len(set(ROLE_PERMISSIONS)) == len(BY_NAME)
     assert all(permission.guards and permission.group for permission in CATALOGUE)
@@ -48,13 +43,9 @@ def test_the_catalogue_flags_scopable_and_instance_only_as_the_spec_does():
 
 
 def test_change_user_roles_is_no_permission_any_more():
-    """RB5: roles and grants are Admin's alone, so no role can be given them."""
+    """Roles and grants are Admin's alone, so no role can be given them."""
     assert 'change user roles' not in ROLE_PERMISSIONS
 
-
-# --------------------------------------------------------------------------
-# The migration
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def people(db_session):
@@ -72,6 +63,9 @@ def _held(role_id):
 
 
 def _role(name, *permissions, built_in=False):
+    """The id of a new role whose permissions are inserted with SQL, so that names no longer in the catalogue can be
+    used too.
+    """
     role = Role(name=name, built_in=built_in)
     db.session.add(role)
     db.session.flush()
@@ -82,7 +76,7 @@ def _role(name, *permissions, built_in=False):
 
 
 def _migrate(old_shape):
-    """Downgrade to the eight legacy permissions, let `old_shape()` write rows in them, and upgrade again."""
+    """Downgrade to the legacy permissions, let `old_shape()` write rows in them, and upgrade again."""
     migration = load_migration('c5f9e3b7a2d1_split_permissions.py')
     later = load_migration('d6a1f4c8e2b3_permission_scope.py')
     latest = load_migration('e4c8a1d7f3b6_split_moderation_permissions.py')
@@ -106,7 +100,7 @@ def _migrate(old_shape):
 
 
 def test_the_default_staff_role_becomes_exactly_the_seeded_one(people):
-    """An upgraded instance and a new one agree on what Staff may do, permission for permission."""
+    """An upgraded instance and a new one agree on what Staff may do."""
     db.session.add(SiteDomain(domain='first.split.example', scheme='https', federates=True, is_primary=True))
     db.session.commit()
     try:
@@ -132,18 +126,17 @@ def test_each_role_gains_what_its_legacy_permissions_were_split_into(people):
         assert _held(ids['communities']) == {
             'moderate all communities', 'remove and restore content', 'turn comments off', 'manage topics',
             'manage blocklists', 'view vote analytics', 'manage media', 'manage remote instances',
-            'administer communities pages'}   # not the narrowed one (note 4)
+            'administer communities pages'}
         assert _held(ids['settings']) == {
             'change instance settings', 'manage domains', 'masquerade', 'send newsletter', 'manage remote instances',
             'edit domain branding'}
-        # not `read private messages`: other people's conversations were an admin's alone on the web, and the API's
-        # report lists ask `administer all users` themselves
+        # not `read private messages`: on the web, other people's conversations are an admin's alone
         assert _held(ids['users']) == {'administer all users', 'manage media'}
         assert _held(ids['banners']) == {'ban users', 'manage blocklists'}
-        assert _held(ids['roles']) == {'edit cms pages'}   # RB5
-        # only the role named Staff passed is_staff(); a renamed one never did, so gains nothing for it
+        assert _held(ids['roles']) == {'edit cms pages'}
+        # only the role named Staff passed is_staff(), so a renamed one gains nothing for it
         assert _held(ids['renamed_staff']) == {'approve registrations'}
-        assert _held(ids['admin']) == set()   # holds them all without rows
+        assert _held(ids['admin']) == set()   # an admin holds them all without rows
         assert set().union(*map(_held, ids.values())) <= set(ROLE_PERMISSIONS)
         db.session.commit()
     finally:
@@ -181,10 +174,6 @@ def test_the_downgrade_gives_back_administer_all_communities_and_drops_the_rest(
         db.session.rollback()
 
 
-# --------------------------------------------------------------------------
-# RB5: the permissions page is Admin's alone
-# --------------------------------------------------------------------------
-
 def test_holding_every_permission_does_not_open_the_permissions_page(app, people):
     editor = make_user(people, 'everything', local=True)
     editor.verified = True
@@ -216,11 +205,9 @@ def test_with_no_admin_role_an_admin_only_page_names_nobody(people):
     assert roles_with(None) == ''
 
 
-# --------------------------------------------------------------------------
-# d6a1f4c8e2b3: a permission says which domains it reaches, and a grant only who holds the role
-# --------------------------------------------------------------------------
-
 def _downgrade_to_grant_scope(fill):
+    """Downgrade to when a grant, not a permission, named its domain; let `fill()` write rows there, and upgrade again.
+    """
     migration = load_migration('d6a1f4c8e2b3_permission_scope.py')
     configs = DomainConfigMigrations()   # it reads site_domain's registration column
     db.session.commit()
@@ -250,11 +237,11 @@ def test_the_upgrade_limits_staff_to_the_primary_domain_and_gives_it_user_admini
         _downgrade_to_grant_scope(lambda: None)
         assert _limits(staff, 'moderate all communities') == [default_id]
         assert _limits(staff, 'administer all users') == [default_id]
-        assert _limits(staff, 'manage topics') == []   # instance-only: untouched
+        assert _limits(staff, 'manage topics') == []
         wide = db.session.execute(text('SELECT permission, all_domains FROM role_permission WHERE role_id = :r'),
                                   {'r': staff}).all()
         assert dict(wide) == {'moderate all communities': False, 'administer all users': False, 'manage topics': True}
-        assert _limits(other, 'moderate all communities') == []   # another role is not Staff
+        assert _limits(other, 'moderate all communities') == []
         db.session.commit()
     finally:
         db.session.rollback()
@@ -271,7 +258,7 @@ def test_without_a_default_row_staff_is_left_alone(people):
 
 
 def test_a_role_granted_on_a_domain_becomes_a_role_limited_to_it(people):
-    """Nobody gains or loses anything: the holder on X keeps X, under a role of its own."""
+    """Nobody gains or loses anything: whoever held the role on one domain keeps it there, under a role of its own."""
     shop = SiteDomain(domain='shop.split.example', scheme='https', federates=False)
     db.session.add(shop)
     db.session.commit()
@@ -316,7 +303,7 @@ def test_the_registration_setting_merges_into_closed_and_the_downgrade_cannot_wi
             migration.downgrade()
             db.session.execute(text("UPDATE site_domain SET registration = 'staff' WHERE id = :i"), {'i': shop_id})
             assert _held(limited) == set()   # dropped, rather than become an instance-wide permission
-            assert _held(staff) == {'ban users'}   # Staff gets its old reach back
+            assert _held(staff) == {'ban users'}
             migration.upgrade()
             assert db.session.execute(text('SELECT registration FROM site_domain WHERE id = :i'),
                                       {'i': shop_id}).scalar() == 'closed'
@@ -328,7 +315,7 @@ def test_the_registration_setting_merges_into_closed_and_the_downgrade_cannot_wi
 
 @pytest.mark.parametrize('held_before', [True, False], ids=['held it before', 'gained it'])
 def test_the_downgrade_takes_staffs_user_administration_only_if_the_upgrade_gave_it(people, held_before):
-    """Found on a copy of production, whose Staff already held `administer all users`."""
+    """A Staff role may have held `administer all users` before the upgrade."""
     db.session.add(SiteDomain(domain='first.split.example', scheme='https', federates=True, is_primary=True))
     db.session.commit()
     migration = load_migration('d6a1f4c8e2b3_permission_scope.py')

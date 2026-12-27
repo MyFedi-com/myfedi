@@ -1,13 +1,7 @@
-"""Property check for modern UI token sets (app/tokens; modern UI spec §5.2; plan P0 task 6).
+"""Property check for modern UI token sets (app/tokens).
 
-A token set is JSON from whoever owns a domain, community or profile, so every byte of it is hostile.
-
-* token_set: random bytes as a submitted set. Loading never raises; a set that loads parses with no failures, every
-  colour pair meets its WCAG threshold in both schemes, and the compiled stylesheet holds only lines of the shape the
-  compiler writes: custom properties with hex colours, numbers, px lengths and the fixed font stacks. No byte of the
-  input reaches it.
-
-No app context, no database.
+A token set is JSON from whoever owns a domain, community or profile, so every byte of it is hostile. No app context
+and no database.
 """
 import re
 
@@ -25,6 +19,10 @@ LINE = re.compile(r'^(?:@layer tokens\.(?:default|domain|context|user) \{|\s*:ro
 
 
 def check_token_set(data: bytes) -> None:
+    """A set that loads meets its WCAG contrasts and compiles only to lines of the compiler's own shape.
+
+    So no byte of the input reaches the stylesheet except as a hex colour, a number or a length.
+    """
     loaded, failures = load(data[:MAX_INPUT])
     if loaded is None:
         assert failures

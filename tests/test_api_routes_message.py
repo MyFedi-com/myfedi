@@ -1,8 +1,4 @@
-"""The alpha API over HTTP: private messages and uploads.
-
-Sub-project 85, slice G -- the thirteen private-message routes and the four
-upload routes, driven through the test client with the API switched on.
-"""
+"""The alpha API over HTTP: the private-message and upload routes, driven through the test client."""
 import io
 
 import pytest
@@ -26,6 +22,7 @@ def auth(user):
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """The API switched on, and one message from `sender` to `recipient`."""
     from types import SimpleNamespace
 
     g.admin_ids = [api_baseline.user1.id]
@@ -35,8 +32,7 @@ def env(app, api_baseline, monkeypatch):
     recipient = api_baseline.user3
     for who in (sender, recipient):
         who.private_key, who.public_key = a_keypair()
-        # Old enough to send: a fresh account is refused with "likely because
-        # your account is too new".
+        # Old enough to send: a new account's messages are refused.
         who.created = utcnow() - timedelta(days=30)
     db.session.commit()
     conversation = make_conversation(sender, recipient)
@@ -51,6 +47,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 class TestReadingMessages:
+    """The listing and one conversation."""
     def test_the_listing(self, env):
         response = env.client.get('/api/alpha/private_message/list',
                                   headers=auth(env.recipient),
@@ -72,6 +69,7 @@ class TestReadingMessages:
 
 
 class TestWritingMessages:
+    """Sending, editing, marking read, deleting and leaving."""
     def test_writing_one(self, env):
         response = env.client.post('/api/alpha/private_message',
                                    headers=auth(env.sender),
@@ -118,6 +116,7 @@ class TestWritingMessages:
 
 
 class TestReportingMessages:
+    """Filing, listing and resolving reports of a message and of a conversation."""
     def test_reporting_a_message(self, env):
         response = env.client.post('/api/alpha/private_message/report',
                                    headers=auth(env.recipient),
@@ -166,10 +165,7 @@ class TestReportingMessages:
                         headers=auth(env.recipient),
                         json={'private_message_id': env.message.id,
                               'reason': 'spam'})
-        # Both kinds of report carry `type=REPORT_TYPE_MESSAGE` and the
-        # conversation's id; which MESSAGE was reported is recorded only in
-        # `targets` (app/api/alpha/utils/private_message.py). This test makes
-        # one report, so there is one row.
+        # Both kinds of report have `REPORT_TYPE_MESSAGE` and the conversation's id. Only `targets` names the message.
         report = Report.query.one()
         response = env.client.put(
             '/api/alpha/private_message/report/resolve',
@@ -196,7 +192,7 @@ class TestReportingMessages:
 
 
 class TestUploads:
-    """The three upload routes and the delete, which all reach S3."""
+    """The three upload routes and the delete, only as far as their refusals: nothing here reaches storage."""
 
     @pytest.mark.parametrize('path', ['/api/alpha/upload/image',
                                       '/api/alpha/upload/community_image',

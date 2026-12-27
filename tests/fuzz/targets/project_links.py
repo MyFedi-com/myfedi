@@ -1,11 +1,5 @@
 """Property checks for the source, bug report and get-involved links an admin sets (app/project_links.py).
 
-* project_links_url: random text through is_web_url. No exception; a True answer is an http or https URL with a host
-  and no white space, as urlsplit reads it.
-* project_links_footer: random text as the two footer links, through footer_invitation over the upstream message. No
-  exception; the result is Markup, and its only elements are the message's own two links: no text of a link becomes
-  markup.
-
 No database and no network.
 """
 from urllib.parse import urlsplit
@@ -23,6 +17,7 @@ INVITATION = Markup('Please <a href="https://codeberg.org/rimu/pyfedi/issues">re
 
 
 def check_project_links_url(data: bytes) -> None:
+    """A link that is accepted is http(s), with a host and no white space."""
     value = _text(data[:MAX_INPUT])
     if is_web_url(value):
         parts = urlsplit(value)
@@ -31,6 +26,7 @@ def check_project_links_url(data: bytes) -> None:
 
 
 def check_project_links_footer(data: bytes) -> None:
+    """Whatever the links hold, the footer keeps just its own two <a href> elements: no link text becomes markup."""
     bugs, involved = (_text(field) for field in _fields(data[:MAX_INPUT], 2))
     written = footer_invitation(INVITATION, ProjectLinks(UPSTREAM_SOURCE, bugs, involved))
     assert isinstance(written, Markup)

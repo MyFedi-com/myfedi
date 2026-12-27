@@ -1,7 +1,8 @@
-"""Follow-up F2: a link to a post on one of our own domains opens the local post on the domain the viewer is browsing.
+"""A link to a post on one of our own domains opens the local post on the domain the viewer is browsing.
 
-Our own hosts are never fetched over HTTP. The viewer is held to what the post page itself enforces (not the peer
-gate), and a post the viewer may not open gets the same "not found" answer as one that does not exist."""
+Our own hosts are never fetched over HTTP. The viewer is held to what the post page itself enforces (not the peer gate),
+and a post the viewer may not open gets the same "not found" answer as one that does not exist.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -184,8 +185,6 @@ def test_staff_and_the_author_may_open_what_is_hidden_from_others(app, local_onl
 
     assert response.status_code == 302
 
-
-# ---- the discovery video result ---------------------------------------------------------------
 
 def _video(app, client, url, host=None):
     base_url = f'http://{host}' if host else None

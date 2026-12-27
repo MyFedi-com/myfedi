@@ -1,8 +1,9 @@
-"""Stored IPs never reveal onion use (onion unlinkability spec 2026-10-26, goals 2 and 2a).
+"""Stored IPs never reveal onion use.
 
-- An onion request never rewrites a clearnet account's `ip_address` or `ip_address_country`, nor an instance's address.
-- An account whose home domain is the onion always stores `169.254.88.88` and no country, wherever and however it
-  acts, and is never sent to ipinfo or to the ban-check servers.
+- An onion request never rewrites a clearnet account's `ip_address` or `ip_address_country`, nor an instance's
+  address.
+- An account whose home domain is the onion always stores the sentinel `ONION_ACCOUNT_IP` and no country, wherever and
+  however it acts, and its address is never sent to ipinfo or to the ban-check servers.
 """
 import importlib.util
 import itertools
@@ -41,6 +42,7 @@ MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' /
 
 
 def account(two, domain, name, ip=CLEARNET_IP, country='NZ'):
+    """An account homed on `domain`, able to log in and post, with a stored IP and country."""
     user = two.local_user(name, domain)
     user.set_password(PASSWORD)
     user.private_key = 'test-key-not-a-real-pem'
@@ -78,6 +80,7 @@ WORLD = {}
 
 
 def refreshed(user):
+    """The account as stored now."""
     db.session.expire_all()
     return db.session.get(User, user.id)
 
@@ -158,7 +161,7 @@ def test_a_legacy_onion_account_is_overwritten_by_every_writer(app, onion_unlink
             action(user)
         user = refreshed(user)
         assert user.ip_address == ONION_ACCOUNT_IP, action.__name__
-        if action not in (a_post, a_reply):   # a post or reply never writes the country; the migration clears legacy ones
+        if action not in (a_post, a_reply):   # a post or reply never writes the country
             assert user.ip_address_country is None, action.__name__
 
 
@@ -205,6 +208,7 @@ def ban(user):
 
 
 def banned_login_over_the_clearnet(app, user, how):
+    """A banned `user` tries to log in from CLEARNET_IP, on the web or through the API."""
     with primary_request(app):
         if how == 'web':
             handle_banned_user(user, CLEARNET_IP)
@@ -257,6 +261,7 @@ def test_the_audit_helpers_by_account_and_request(app, onion_unlinkable_ip_world
 
 
 def load_migration():
+    """The migration as a module, loaded by path because its file name is not importable."""
     spec = importlib.util.spec_from_file_location('onion_account_ips_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -1,6 +1,7 @@
-"""Ruling R7's featured hashtags and featured accounts federated both ways (spec 2026-11-30-peertube-pixelfed-completion
-§14.6, app.activitypub.featured_collections), shown on the web profile, managed from the web, and a person's followed
-hashtags in their web home feed when they ask for it (User.home_followed_tags)."""
+"""Featured hashtags and featured accounts, federated both ways (app.activitypub.featured_collections), shown on the web
+profile and managed from the web; and a person's followed hashtags in their web home feed when they ask for it
+(User.home_followed_tags).
+"""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -29,6 +30,7 @@ PEER = 'peer.example'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local members with keys, an allowed hashtag and a banned one."""
     me = make_user(None, 'fedme', local=True, with_keys=True)
     friend = make_user(None, 'fedfriend', local=True, with_keys=True)
     friend.ap_profile_id = friend.public_url()   # as a local account has it
@@ -37,8 +39,6 @@ def world(app, api_baseline):
     db.session.commit()
     return SimpleNamespace(me=me, friend=friend, pie=pie, banned=banned, client=app.test_client())
 
-
-# outbound ------------------------------------------------------------------------------------------------------------
 
 def test_the_actor_names_both_collections_with_their_terms(world):
     document = world.client.get(f'/u/{world.me.user_name}', headers=AP).get_json()
@@ -83,13 +83,13 @@ def test_the_collections_redirect_a_browser_and_refuse_nobody(world):
     assert world.client.get(f'/u/{world.me.user_name}/endorsements', headers=AP).status_code == 410
 
 
-# inbound -------------------------------------------------------------------------------------------------------------
-
 def _peer():
+    """The peer's instance, made the first time."""
     return Instance.query.filter_by(domain=PEER).first() or seed_community_owner(PEER)
 
 
 def _remote(name='wakko'):
+    """A person on the peer."""
     user = make_user(_peer(), name)
     user.ap_public_url = user.ap_profile_id = f'https://{PEER}/u/{name}'
     db.session.commit()
@@ -97,6 +97,7 @@ def _remote(name='wakko'):
 
 
 def _document(name='wakko', **fields):
+    """That person's actor document, with `fields` added."""
     return dict({'type': 'Person', 'id': f'https://{PEER}/u/{name}', 'preferredUsername': name,
                  'publicKey': {'publicKeyPem': '-----BEGIN PUBLIC KEY-----x'}}, **fields)
 
@@ -228,8 +229,6 @@ def test_a_local_actor_is_never_read(world):
     assert len(featured.featured_tags_of(world.me.id)) == 1
 
 
-# the web -------------------------------------------------------------------------------------------------------------
-
 def test_a_hashtag_is_followed_and_featured_from_its_page(app, world):
     client = logged_in(app, world.me)
     page = client.get('/tag/pie').get_data(as_text=True)
@@ -297,8 +296,6 @@ def test_an_endorsement_of_nobody_or_a_banned_account_is_404(app, world):
     for user_id in (world.friend.id, 999999):
         assert client.post(f'/user/{user_id}/endorse', data={'csrf_token': csrf(app, client)}).status_code == 404
 
-
-# the home feed setting -----------------------------------------------------------------------------------------------
 
 def test_followed_hashtags_join_the_web_home_only_when_asked(app, world):
     community = make_community('fedelsewhere')

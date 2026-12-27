@@ -1,26 +1,8 @@
-"""What the community and admin forms refuse.
+"""What the community and admin forms refuse, and the message that comes with each refusal.
 
-Sub-project 102 -- the `validate` and `validate_*` methods in
-`app/community/forms.py` and `app/admin/forms.py`. These are the last thing
-between a form submission and a database write, and several of them are the
-only place a site-wide setting is enforced: whether NSFW posts are allowed,
-whether images may be posted to local communities, whether a name is already
-taken.
-
-They are exercised with formdata inside a request context rather than through
-a route, for the reason `tests/test_feed_forms.py` gives: the routes drag in
-everything other sub-projects already cover, and what is under test here is
-the refusal itself and the message that comes with it.
-
-One defect: `CreateImageForm.validate` read `request.files['image_file']`,
-and `EditImageForm` overrides that field to `Optional()` while inheriting the
-method -- so every edit of an image post that KEPT its existing image was
-`werkzeug.exceptions.BadRequestKeyError: 400` (D1293).
-
-Otherwise: every refusal these tests reach both returns False AND says
-why -- a validator that returned False silently would leave the submitter with
-a form that refuses and explains nothing, which is the shape D1001 had before
-it was fixed (it appended the complaint and returned True).
+These forms (app/community/forms.py and app/admin/forms.py) are the last check before a database write, and for some
+site-wide settings the only one. They are filled inside a request context and not through a route. A refusal must both
+answer False and say why, as a silent one would leave the submitter with nothing to correct.
 """
 import io
 from datetime import timedelta
@@ -53,6 +35,7 @@ def a_png():
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A site that allows everything, with a community and a member of it. Tests turn one setting off at a time."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -73,11 +56,8 @@ def errors(field):
     return [str(error) for error in (field.errors or [])]
 
 
-# --------------------------------------------------------------------------
-# looking a remote community up
-# --------------------------------------------------------------------------
-
 class TestSearchingForARemoteCommunity:
+    """SearchRemoteCommunity: a URL or a `!name@host` handle."""
     def form(self, app, address):
         with app.test_request_context('/', method='POST'):
             form = SearchRemoteCommunity(
@@ -85,9 +65,6 @@ class TestSearchingForARemoteCommunity:
             return form, form.validate()
 
     def test_an_address_that_is_only_space(self, env):
-        """`DataRequired()` refuses it before the form's own `validate` runs,
-        which is why the `Address is required.` arm that used to sit there was
-        unreachable and is gone."""
         form, valid = self.form(env.app, '   ')
         assert valid is False
         assert 'This field is required.' in errors(form.address)
@@ -108,11 +85,8 @@ class TestSearchingForARemoteCommunity:
         assert errors(form.address)
 
 
-# --------------------------------------------------------------------------
-# what a post may say
-# --------------------------------------------------------------------------
-
 class TestWhatAPostMaySay:
+    """The rules all post forms share, through CreateDiscussionForm."""
     def a_form(self, env, **overrides):
         data = {'title': 'a title', 'body': '', 'notify_author': 'y',
                 'language_id': '1', 'timezone': 'UTC',
@@ -167,11 +141,8 @@ class TestWhatAPostMaySay:
         assert valid is True
 
 
-# --------------------------------------------------------------------------
-# an image post
-# --------------------------------------------------------------------------
-
 class TestAnImagePost:
+    """CreateImageForm: the local image setting and the size limit."""
     def a_form(self, env, filename='photo.png', content=None, **overrides):
         data = {'title': 'a title', 'body': '', 'language_id': '1',
                 'timezone': 'UTC', 'communities': str(env.community.id)}
@@ -191,8 +162,6 @@ class TestAnImagePost:
         assert valid is True
 
     def test_one_a_local_community_does_not(self, env):
-        """D1001's site. The complaint used to be appended and True returned
-        anyway, so the setting recorded an objection and accepted the image."""
         g.site.allow_local_image_posts = False
         db.session.commit()
         form, valid = self.a_form(env)
@@ -240,8 +209,7 @@ class TestAnImagePost:
 
 
 class TestEditingAnImagePost:
-    """`EditImageForm` carries its own copy of the same check, and an edit may
-    leave the image alone -- the field is optional here."""
+    """EditImageForm inherits the same `validate`, but an edit may leave the image alone."""
 
     def a_form(self, env, with_image=True):
         data = {'title': 'a title', 'body': '', 'language_id': '1',
@@ -262,11 +230,7 @@ class TestEditingAnImagePost:
         assert valid is True
 
     def test_an_edit_that_leaves_it_alone(self, env):
-        """D1293. The inherited `validate` read
-        `request.files['image_file']`, which is a
-        `werkzeug.exceptions.BadRequestKeyError: 400` when the field is absent
-        -- and it is absent on every edit that keeps the existing image, which
-        is what the Optional() on this form's field is for."""
+        """The field is absent from `request.files` then, and reading it by key would answer 400."""
         form, valid = self.a_form(env, with_image=False)
         assert valid is True
 
@@ -280,6 +244,9 @@ class TestEditingAnImagePost:
 
 
 class TestTheFourChanFilter:
+    """The optional filter that reads an image's text and refuses a 4chan screenshot. An image it cannot read is let
+    through.
+    """
     def a_form(self, env, text):
         data = {'title': 'a title', 'body': '', 'language_id': '1',
                 'timezone': 'UTC', 'communities': str(env.community.id),
@@ -369,11 +336,8 @@ class TestTheFourChanFilter:
         assert read.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# the admin forms
-# --------------------------------------------------------------------------
-
 class TestEditingACommunityAsAnAdmin:
+    """EditCommunityForm's URL."""
     def form(self, env, url):
         with env.app.test_request_context('/', method='POST'):
             form = EditCommunityForm(formdata=MultiDict({
@@ -386,21 +350,18 @@ class TestEditingACommunityAsAnAdmin:
             return form, form.validate()
 
     def test_a_url_that_is_only_space(self, env):
-        """As above: `DataRequired()` gets there first, so the form's own
-        `Url is required.` arm was unreachable and is gone."""
         form, valid = self.form(env, '   ')
         assert valid is False
         assert 'This field is required.' in errors(form.url)
 
     def test_a_url_with_a_dash_in_it_is_allowed(self, env):
-        """PeerTube and NodeBB both use dashes, so the check that refused them
-        is commented out in the form -- pinned so that uncommenting it is a
-        decision rather than an accident."""
+        """PeerTube and NodeBB use dashes, so this form allows them where the form for a new community does not."""
         form, valid = self.form(env, 'some-community')
         assert valid is True
 
 
 class TestAddingAnAccountAsAnAdmin:
+    """AddUserForm."""
     def form(self, env, **overrides):
         data = {'user_name': 'newcomer', 'email': 'newcomer@example.test',
                 'password': 'a-good-password', 'password2': 'a-good-password',
@@ -453,8 +414,7 @@ class TestAddingAnAccountAsAnAdmin:
             errors(form.email)
 
     def test_a_user_name_with_an_at_sign_in_it(self, env):
-        """A local account whose name contains @ would be indistinguishable
-        from a remote handle."""
+        """It would look like a remote account's handle."""
         form, valid = self.form(env, user_name='someone@elsewhere')
         assert valid is False
         assert 'User names cannot contain @.' in errors(form.user_name)
@@ -465,15 +425,13 @@ class TestAddingAnAccountAsAnAdmin:
         assert errors(form.user_name)
 
     def test_an_account_with_no_password_at_all(self, env):
-        """The field carries DataRequired(), so an admin creating an account
-        must set a password -- which is why the `if not password.data:
-        return` that used to open `validate_password` was unreachable."""
         form, valid = self.form(env, password='', password2='')
         assert valid is False
         assert 'This field is required.' in errors(form.password)
 
 
 class TestMovingACommunity:
+    """MoveCommunityForm."""
     def form(self, env, new_url):
         with env.app.test_request_context('/', method='POST'):
             form = MoveCommunityForm(formdata=MultiDict({
@@ -496,6 +454,7 @@ class TestMovingACommunity:
 
 
 class TestACmsPage:
+    """CmsPageForm."""
     def form(self, env, url, original_page=None):
         with env.app.test_request_context('/', method='POST'):
             form = CmsPageForm(original_page=original_page,

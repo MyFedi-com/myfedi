@@ -1,6 +1,7 @@
-"""v1.9.3's smaller inbox rules (app/activitypub/routes.py): an Announced Lock, Unlock or Restore vouched for only by
-the content's own community, an account Move only from the account itself, and a private message's Markdown source
-and its owner on an update."""
+"""v1.9.3's smaller inbox rules in app/activitypub/routes.py: only the content's own community may vouch for a Lock,
+Unlock or Restore, only the account itself may announce its Move, and a private message keeps its Markdown source and
+its owner on an update.
+"""
 from datetime import timedelta
 
 import pytest
@@ -19,8 +20,6 @@ from tests.test_inbox_dispatch_preamble import dispatch
 def last_log():
     return ActivityPubLog.query.order_by(ActivityPubLog.id.desc()).first()
 
-
-# ----- Announced by a different community -----
 
 @pytest.fixture
 def two_communities(app, db_session, monkeypatch):
@@ -48,7 +47,7 @@ def two_communities(app, db_session, monkeypatch):
 
 
 def announced(world, inner):
-    """The inner id is on its actor's host, as Lemmy and Mbin send it: the Group vouches for no other shape (audit F1)."""
+    """The inner id is on its actor's host, as Lemmy and Mbin send it. A Group vouches for no other shape."""
     inner = {'id': f'https://peer.example/activities/{inner["type"].lower()}/1', 'actor': world.mod.ap_profile_id,
              **inner}
     return inbox_activity(world.announcer, activity_type='Announce', object=inner)
@@ -103,8 +102,6 @@ def test_an_announced_account_move_is_refused(two_communities, monkeypatch):
     assert calls['process_account_move'] == []
 
 
-# ----- account Move -----
-
 def test_a_move_to_itself_or_to_nowhere_is_refused(app, accounts, monkeypatch):  # noqa: F811
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     old, new, fan = accounts
@@ -129,7 +126,7 @@ def test_a_move_from_a_local_account_is_refused(app, accounts, monkeypatch):  # 
 
 
 def test_a_remote_targets_single_alias_is_read_as_a_list(app, accounts, monkeypatch):  # noqa: F811
-    """A remote target's actor document may give `alsoKnownAs` as one string rather than a list."""
+    """A remote actor document may give `alsoKnownAs` as one string instead of a list."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     old, new, fan = accounts
     target = make_user(old.instance, 'wakko_two')
@@ -143,10 +140,9 @@ def test_a_remote_targets_single_alias_is_read_as_a_list(app, accounts, monkeypa
     assert follows(fan, target) is not None
 
 
-# ----- a private message's Markdown source, and its owner on an update -----
-
 @pytest.fixture
 def chat(app, db_session, monkeypatch):
+    """A remote sender and a local recipient who may exchange messages, with the live events replaced."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, sender, recipient = seed_chat_pair()
     sender.created = utcnow() - timedelta(days=2)

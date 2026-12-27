@@ -1,9 +1,8 @@
-"""Interop C1 item 7 (spec 2026-10-11): `/u/<name>/outbox` lists the user's own posts and comments, newest first,
-as the Create activities the community outbox already wraps them in, 50 to a page.
+"""`/u/<name>/outbox`: the user's own posts and comments as Create activities, newest first, paged.
 
-Only what a logged-out viewer could see is listed: public, not deleted, published, and not in a private or
-local-only community. Private messages are ChatMessage rows, a separate table, so they can never appear. The gates
-are item 6's: a deleted user is 410, a banned, unknown or remote one 404.
+Only what a logged-out viewer could see is listed: public, not deleted, published, and not in a private or local-only
+community. Private messages are ChatMessage rows, a separate table. A deleted user is 410, a banned, unknown or remote
+one 404.
 """
 import re
 from datetime import timedelta
@@ -26,8 +25,7 @@ OUTBOX = f'{SERVER}/u/alice/outbox'
 
 
 def _world():
-    """Alice's microblog feed carries all she does, so every row these tests write is the outbox's to judge
-    (test_microblog_feed.py covers the narrower settings)."""
+    """alice's microblog feed carries all she does, so every row a test writes is the outbox's to judge."""
     seed_actors()
     alice = make_user(None, 'alice', local=True)
     alice.microblog_feed = 'all'
@@ -35,6 +33,7 @@ def _world():
 
 
 def _post(community, author, minutes_ago, **columns):
+    """A local post by `author`, `minutes_ago` old, with `columns` set on the row."""
     post = make_post(community, author, None)
     post.ap_id = f'{SERVER}/post/{post.id}'
     post.posted_at = utcnow() - timedelta(minutes=minutes_ago)
@@ -45,6 +44,7 @@ def _post(community, author, minutes_ago, **columns):
 
 
 def _reply(post, author, minutes_ago, **columns):
+    """A local comment by `author`, `minutes_ago` old, with `columns` set on the row."""
     reply = make_post_reply(post, author)
     reply.ap_id = f'{SERVER}/comment/{reply.id}'
     reply.posted_at = utcnow() - timedelta(minutes=minutes_ago)
@@ -127,7 +127,7 @@ EXCLUDED = {
         _someone_elses_post(_hidden_community('local_only')), author, 5).ap_id,
     'comment under a deleted post': lambda author, community: _reply(
         _someone_elses_post(community, deleted=True), author, 5).ap_id,
-    # Beyond the brief: a logged-out viewer is answered 404 for these too (show_post, the comment page)
+    # A logged-out viewer is answered 404 for these too, by the post and comment pages.
     'post in a banned community': lambda author, community: _post(_hidden_community('banned'), author, 5).ap_id,
     'comment in a banned community': lambda author, community: _reply(
         _someone_elses_post(_hidden_community('banned')), author, 5).ap_id,
@@ -205,8 +205,9 @@ def test_an_unknown_or_remote_user_outbox_is_not_served(app, db_session, path):
 
 @pytest.mark.parametrize('page', ['²', '1234567890123456', '99999999999999999999999'])
 def test_a_malformed_page_is_a_400(app, db_session, page):
-    """Every local user's outbox now reaches the database, so a page that could make it raise is refused first:
-    a non-ASCII digit, or more than 15 digits, which could overflow OFFSET."""
+    """Refused before int() sees it: a non-ASCII digit, which can make int() raise, or more than 15 digits, so int()
+    is never given a huge string.
+    """
     author, community = _world()
     _post(community, author, 5)
 
@@ -215,7 +216,6 @@ def test_a_malformed_page_is_a_400(app, db_session, page):
 
 @pytest.mark.parametrize('page', ['2', '999999999999999'])
 def test_a_page_past_the_end_is_empty_and_loads_nothing(app, db_session, monkeypatch, page):
-    """No page query is made for it: OFFSET is never past the rows there are."""
     author, community = _world()
     _post(community, author, 5)
 
@@ -251,8 +251,9 @@ def _statements_for(app, path):
 
 
 def test_a_page_costs_the_same_queries_however_much_the_user_has_written(app, db_session, monkeypatch):
-    """The page query is bounded: LIMIT/OFFSET over one union, then one load per kind. Page 1 shows the same two
-    objects both times; only the older history behind it grows."""
+    """The page query is bounded. Page 1 shows the same two objects both times; only the older history behind it
+    grows.
+    """
     monkeypatch.setattr(activitypub_routes, 'OUTBOX_PAGE_SIZE', 2)
     author, community = _world()
     author_id, community_id = author.id, community.id
@@ -267,7 +268,7 @@ def test_a_page_costs_the_same_queries_however_much_the_user_has_written(app, db
                 _post(community, author, start + i)
 
     write(4, 0)
-    _statements_for(app, '/u/alice/outbox?page=1')    # warms the per-process caches (admin ids, settings rows)
+    _statements_for(app, '/u/alice/outbox?page=1')  # warms the per-process caches (admin ids, settings rows)
     small = _statements_for(app, '/u/alice/outbox?page=1')
     write(20, 100)
     large = _statements_for(app, '/u/alice/outbox?page=1')
@@ -282,9 +283,9 @@ def _blocking(author):
 
 
 def test_an_instance_the_user_blocked_reads_the_outbox(app, db_session):
-    """The outbox refused a blocked instance only because the user's posts and comments did, one at a time (D194);
-    with that refusal gone (v1.8.10, 449ffac0d) so is this one, and the outbox varies on Accept, and on Authorization
-    since its owner reads it widened with a token (C2S, spec 2026-12-18-c2s-api-design §3), never on who asks."""
+    """A user's block of an instance hides neither their posts nor their outbox. The outbox varies on Accept, and on
+    Authorization because its owner reads it widened with a token, never on who asks.
+    """
     author, community = _world()
     shown = _post(community, author, 5)
     _blocking(author)
@@ -297,12 +298,11 @@ def test_an_instance_the_user_blocked_reads_the_outbox(app, db_session):
                                                                               'Accept-Encoding']
 
 
-# --- Task 10 review ---
-
 @pytest.mark.parametrize('post_in_hidden', [True, False], ids=['post-hidden', 'comment-row-hidden'])
 def test_a_comment_is_judged_by_its_posts_community(app, db_session, post_in_hidden):
-    """Task 10 review M2. Every view route judges a comment by post.community; the outbox joined the comment's own
-    community_id. Post.move_to keeps the two equal, so this pins the structure, not a live leak."""
+    """Every view judges a comment by post.community, so the outbox must not use the comment's own community_id.
+    Post.move_to keeps the two equal, so this pins the structure, not a live leak.
+    """
     author, community = _world()
     hidden = _hidden_community('private')
     post = _someone_elses_post(hidden if post_in_hidden else community)
@@ -314,8 +314,9 @@ def test_a_comment_is_judged_by_its_posts_community(app, db_session, post_in_hid
 
 
 def test_a_row_purged_between_the_page_and_its_load_is_left_out(app, db_session, monkeypatch):
-    """Task 10 review M3. The page's rows are chosen in one query and loaded in two more; a hard purge in between
-    made posts[row.id] a KeyError and the page a 500."""
+    """The page's rows are chosen in one query and loaded in two more. A hard purge in between must not raise
+    KeyError.
+    """
     author, community = _world()
     post = _post(community, author, 10)
     _reply(post, author, 5)
@@ -329,9 +330,9 @@ def test_a_row_purged_between_the_page_and_its_load_is_left_out(app, db_session,
 
 
 def test_a_create_id_is_the_same_on_every_request_and_in_the_community_outbox(app, db_session):
-    """Task 10 review M4. A local object has no stored Create id, and each request minted a new random one: the same
-    item had a new id on every poll, and another on the root than on ?page=1. It is now derived from the object, in
-    the community outbox's shape (create_activity_of serves both)."""
+    """A local object has no stored Create id, so the id is derived from the object. A random one would give the same
+    item a new id on every poll. create_activity_of serves both outboxes.
+    """
     author, community = _world()
     post = _post(community, author, 10)
     reply = _reply(post, author, 5)
@@ -355,11 +356,6 @@ def test_a_stored_create_id_is_still_used(app, db_session):
 
     assert [item['id'] for item in ap_get(app, '/u/alice/outbox').json['orderedItems']] == \
         ['https://elsewhere.example/activities/create/1']
-
-
-# --------------------------------------------------------------------------
-# The microblog feed setting (app.microblog_feed, spec 2026-11-21-microblog-feed-setting)
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('feed, listed', [('microblog', ('note',)), ('community', ('page', 'note')),

@@ -1,28 +1,5 @@
-"""Marking a comment as the answer to a question, from the web.
-
-`post_reply_choose_answer` and `post_reply_unchoose_answer` in
-`app/post/routes.py`. Neither had been requested by a test.
-
-D1357 is D1127's repair on the two siblings it missed. `post_set_ai`, thirty lines
-above these, reads `db.session.get(Post, post_id) or abort(404)` for exactly this
-reason; these two read `db.session.get(PostReply, post_reply_id)` and then
-dereferenced it. The order of the disjuncts is what hid it: an anonymous caller is
-refused by `current_user.is_authenticated` before anything is read, and a logged-in
-non-moderator is refused by the reads themselves raising -- but an ADMIN or a
-MODERATOR passes on the FIRST disjunct, so the None travelled into
-`choose_answer`, where `post_reply.answer = True` was
-
-    AttributeError: 'NoneType' object has no attribute 'answer'
-    app/shared/reply.py:593
-
--- a 500 for a reply id that does not exist. Measured with `api_baseline`'s user1,
-who is an admin.
-
-Who may choose: fixed (owner ruling). The rule was `post_reply.user_id ==
-current_user.id`, which let the REPLY'S OWN AUTHOR mark their comment as the
-accepted answer to somebody else's question while the asker could not. Now the
-post's author or `can_moderate(community, user)` may, enforced once in
-`choose_answer`/`unchoose_answer` (app/shared/reply.py) for web and API alike.
+"""Marking a comment as the answer to a question, and unmarking it, from the web (app/post/routes.py). The question's
+author and the community's moderators may; the comment's own author may not.
 """
 import pytest
 from flask import g
@@ -33,6 +10,7 @@ from app.models import Community, CommunityMember, Post, PostReply, Site, User, 
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The baseline users, a client, and `post(path)`, which posts with a valid CSRF token."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -46,7 +24,7 @@ def env(app, api_baseline):
 
 
 def csrf(app, client):
-    """Both routes are login_required (v1.9.3), and the app's login_required checks a POST's CSRF token itself."""
+    """Both routes are login_required, which checks a POST's CSRF token itself."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -70,10 +48,8 @@ def logout(client):
 
 
 def a_question_and_answer(env, asker=None, answerer=None):
-    """A post by one user with a reply by another, in a local community.
-
-    The two must be different people: the whole question this route answers is
-    whose permission it is, and a post and reply by the same user cannot show it.
+    """A post by one user with a reply by another, in a local community. They must be different people, or a test
+    could not show whose permission counts.
     """
     baseline = env.baseline
     asker = asker or baseline.user2
@@ -105,14 +81,10 @@ def a_moderator(env, community_id):
 
 
 class TestAReplyIdThatDoesNotExist:
-    """D1357. The 404 has to come from the route, because by the time
-    `choose_answer` has it there is nothing to check: that function assigns to
-    `post_reply.answer` on its first line.
-    """
+    """A signed-in caller gets a 404, whatever they may do elsewhere."""
 
     @pytest.mark.parametrize('path', ['choose_answer', 'unchoose_answer'])
     def test_an_admin_gets_a_404(self, env, path):
-        """An admin passes the first disjunct, so nothing else stopped the None."""
         assert env.baseline.user1.is_admin() is True
         login(env.client, env.baseline.user1)
 
@@ -132,8 +104,6 @@ class TestAReplyIdThatDoesNotExist:
 
     @pytest.mark.parametrize('path', ['choose_answer', 'unchoose_answer'])
     def test_an_ordinary_user_gets_a_404_rather_than_a_500(self, env, path):
-        """Before the repair this raised out of the ROUTE rather than out of
-        `choose_answer`, on `post_reply.user_id`."""
         login(env.client, env.baseline.user3)
 
         response = env.post(f'/post_reply/999999/{path}')
@@ -142,9 +112,7 @@ class TestAReplyIdThatDoesNotExist:
 
     @pytest.mark.parametrize('path', ['choose_answer', 'unchoose_answer'])
     def test_an_anonymous_caller_is_sent_to_log_in_first(self, env, path):
-        """v1.9.3 made both routes login_required, so an anonymous caller is sent
-        to log in before any row is read: a reply that does not exist and one
-        that does get the same answer."""
+        """The login check comes before any row is read, so the answer does not tell whether the reply exists."""
         logout(env.client)
 
         response = env.post(f'/post_reply/999999/{path}')
@@ -153,7 +121,7 @@ class TestAReplyIdThatDoesNotExist:
 
 
 class TestWhoMayChooseAnAnswer:
-    """The post's author or `can_moderate` (owner ruling)."""
+    """The post's author, or anyone who can moderate the community."""
 
     def test_an_anonymous_caller_is_refused(self, env):
         post, reply = a_question_and_answer(env)
@@ -197,9 +165,7 @@ class TestWhoMayChooseAnAnswer:
         assert reply.answer is True
 
     def test_the_replys_own_author_is_refused(self, env):
-        """Fixed (owner ruling). The person who WROTE the comment could mark it
-        as the accepted answer to somebody else's question; the choice belongs
-        to the asker and the community's moderators."""
+        """Otherwise anyone could mark their own comment as the accepted answer to somebody else's question."""
         post, reply = a_question_and_answer(env)
         assert reply.user_id != post.user_id
         login(env.client, db.session.get(User, reply.user_id))
@@ -211,8 +177,6 @@ class TestWhoMayChooseAnAnswer:
         assert reply.answer is False
 
     def test_the_asker_may(self, env):
-        """Fixed (owner ruling). The person whose question it is had no say
-        unless they happened to moderate; the post's author now may choose."""
         post, reply = a_question_and_answer(env)
         login(env.client, db.session.get(User, post.user_id))
 
@@ -224,6 +188,7 @@ class TestWhoMayChooseAnAnswer:
 
 
 class TestUnchoosing:
+    """The same people may take the mark off again."""
     def test_an_admin_may_unchoose(self, env):
         post, reply = a_question_and_answer(env)
         reply.answer = True
@@ -261,7 +226,6 @@ class TestUnchoosing:
         assert reply.answer is False
 
     def test_the_replys_own_author_may_not(self, env):
-        """Fixed (owner ruling), the unchoose half of the same rule."""
         post, reply = a_question_and_answer(env)
         reply.answer = True
         db.session.commit()
@@ -274,7 +238,7 @@ class TestUnchoosing:
         assert reply.answer is True
 
     def test_unchoosing_something_that_was_never_chosen(self, env):
-        """Idempotent, and asserted because nothing checks the current value."""
+        """Nothing checks the current value, so this must simply succeed."""
         post, reply = a_question_and_answer(env)
         login(env.client, env.baseline.user1)
 
@@ -286,6 +250,7 @@ class TestUnchoosing:
 
 
 class TestWhatChoosingSends:
+    """The notification to the author of the chosen comment."""
     def test_the_replys_author_is_notified(self, env):
         from app.models import Notification
 

@@ -1,37 +1,9 @@
-"""The dillo theme's `render_video` teaser must survive a NULL `post.url`.
+"""The dillo theme's own `render_video` teaser macro must survive a video post whose url is NULL: `None.endswith`
+raises, and the whole listing would answer 500, not just that teaser. Such posts exist, because clearing a post's url
+does not reset its type.
 
-`app/templates/themes/dillo/post/post_teaser/_macros.html` is the only theme
-override of `post/post_teaser/_macros.html` in `app/templates/themes/` (nothing
-else under that tree calls a method on `post.url` at all), and its
-`render_video` macro opened with
-
-    {% if post.url.endswith('.mp4') or post.url.endswith('.webm') -%}
-
-where the main theme's counterpart (`app/templates/post/post_teaser/_macros.html`)
-guards the same chain with `{% if post.url -%}` first. `None.endswith` raises
-`AttributeError`, which Jinja does not swallow: the whole listing 500s, not just
-the one teaser.
-
-A VIDEO post with a NULL url is producible today. `app/activitypub/util.py`'s
-microblog branch writes `post.url = None` for a peer-supplied link it cannot
-parse, and `update_post_from_activity`'s Links section stores `None` rather than
-`''` when an Update removes a url (tests/test_post_url_cleared_by_update.py) --
-neither of which resets `post.type`, so a post that was VIDEO stays VIDEO. Local
-editing reaches the same shape: `app/shared/post.py` leaves `post.url` alone when
-the submitted url is empty.
-
-Why this file drives `/home/<sort>/<view_filter>` and not `/c/<name>`:
-`app/utils.py`'s theme-aware `render_template` only swaps the TOP-LEVEL template
-for a themed copy, and dillo ships `index.html` but no `community/community.html`.
-Jinja's `{% include %}`/`{% from %}` take a literal loader path, so the base
-`community/community.html` imports the base macros no matter what theme is set --
-`/c/<name>` cannot reach dillo's macros. dillo's own `index.html` includes
-`themes/dillo/post/_post_teaser.html` explicitly, which is the reachable route.
-`/post/<id>` is not usable here at all: `app/templates/base.html:1` calls
-`csrf_token()` and TestConfig disables CSRF.
-
-`test_the_page_really_rendered_the_dillo_theme` is what stops the other two from
-passing vacuously against the main theme's already-correct macro.
+The tests use `/home/<sort>/<view_filter>` because dillo's own `index.html` includes dillo's teasers. `/c/<name>` cannot
+reach them: dillo has no community template, and the base one imports the base macros by a literal path.
 """
 
 import pytest
@@ -47,16 +19,7 @@ MP4 = 'https://vid.example/clip.mp4'
 
 @pytest.fixture
 def dillo_listing(db_session):
-    """A dillo-themed viewer and two VIDEO posts: one with a url, one without.
-
-    `User.theme` is read first by `app.utils.current_theme()`, ahead of
-    `Site.default_theme`, so setting it on the viewer selects the theme without
-    touching the shared Site row.
-
-    Both posts are ordinary published posts in a community with `show_all` at its
-    default, which is what `get_deduped_post_ids`' "All" view
-    (`community_ids=[-1]`) selects on.
-    """
+    """A viewer on the dillo theme and two video posts, one with a url and one without."""
     make_instance('test.piefed.local', software='piefed')
     author = make_user(make_instance('vid.example'), 'dillovidauthor')
     viewer = make_user(None, 'dilloviewer', local=True)
@@ -89,11 +52,8 @@ def _body(app, viewer):
 
 
 def test_the_page_really_rendered_the_dillo_theme(app, dillo_listing):
-    """Without this, both tests below would pass against the main theme.
-
-    `themes/dillo/styles.css` is emitted by `themes/dillo/base.html` only, so its
-    presence proves `current_theme()` resolved to dillo and the themed
-    `index.html` -- and therefore the themed `render_video` -- is what ran.
+    """`themes/dillo/styles.css` comes only from dillo's base template. Without this check the other two tests could
+    pass against the main theme's macro.
     """
     viewer, _with_url, _without_url = dillo_listing
 
@@ -101,9 +61,7 @@ def test_the_page_really_rendered_the_dillo_theme(app, dillo_listing):
 
 
 def test_a_video_post_with_no_url_does_not_break_the_listing(app, dillo_listing):
-    """The crash. Pre-fix this raises AttributeError out of the macro and the
-    whole page 500s, taking the other post with it -- hence the assertion that
-    the sibling post is still listed, not merely that the response was 200."""
+    """The post with a url is asserted too, because a crash takes the whole listing down."""
     viewer, with_url, without_url = dillo_listing
 
     body = _body(app, viewer)
@@ -113,9 +71,7 @@ def test_a_video_post_with_no_url_does_not_break_the_listing(app, dillo_listing)
 
 
 def test_an_ordinary_video_post_still_renders_its_player(app, dillo_listing):
-    """The over-correction guard: a guard placed too wide (or wrapping the wrong
-    span) silently drops the player for every video post, and the test above
-    would still pass."""
+    """A guard placed too wide would drop the player from every video post, and the test above would still pass."""
     viewer, _with_url, _without_url = dillo_listing
 
     body = _body(app, viewer)

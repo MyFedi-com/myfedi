@@ -1,28 +1,19 @@
 """Enforce per-module coverage floors.
 
-coverage.py's own fail_under is a single global number, so the campaign's
-per-module ratchet has to be implemented. Floors live in coverage_floors.ini and
-only ever rise; a module with no floor is ignored, so unfinished modules block
-nobody.
+coverage.py's fail_under is one global number, so the per-module ratchet is here. Floors live in coverage_floors.ini
+and only ever rise; a module with no floor is ignored.
 
 Usage, after a run that wrote coverage.json:
 
     python tests/check_coverage_floors.py coverage.json coverage_floors.ini
 
-This script FAILS CLOSED. A missing, unreadable, section-less or empty floors
-file is an error (exit 2), not "0 floors, all met" -- `rm coverage_floors.ini`,
-a merge that drops the [floors] section, or a typo in a CI path must never
-produce a green ratchet. That is the one thing this script exists to prevent.
+This script FAILS CLOSED: a missing, unreadable, section-less or empty floors file is an error (exit 2), not "0
+floors, all met".
 
-It also prints the coverage report's path and modification time on every run,
-because coverage.json is gitignored and therefore persists in the working tree.
-A pytest run that fails to start writes no report, so the previous run's file is
-still sitting there and the ratchet would happily pass against it. The printed
-timestamp makes that visible; chaining the two commands with `&&` (see
-tests/README.md) is what actually prevents it.
+It prints the report's path and modification time, because a pytest run that fails to start leaves the previous run's
+coverage.json behind. Chain the two commands with `&&` so the ratchet never judges a stale report.
 
-Exit codes: 0 all floors met, 1 at least one floor violated, 2 the check could
-not be performed.
+Exit codes: 0 all floors met, 1 at least one floor violated, 2 the check could not be performed.
 """
 
 import configparser
@@ -39,10 +30,8 @@ class FloorsFileError(Exception):
 def read_floors(path):
     """Read module -> minimum percentage from an ini file's [floors] section.
 
-    Raises FloorsFileError instead of returning an empty mapping, because an
-    empty mapping means "every floor passes". configparser.read() in particular
-    ignores a nonexistent path and returns silently, which is why the file is
-    opened explicitly here.
+    Raises FloorsFileError rather than return an empty mapping, which would mean "every floor passes". The file is
+    opened explicitly because configparser.read() ignores a path that does not exist.
     """
     parser = configparser.ConfigParser()
     try:
@@ -65,8 +54,7 @@ def read_floors(path):
 def violations(coverage_data, floors):
     """Return (module, actual, floor) for every module below its floor.
 
-    A floored module missing from the report counts as 0.0 rather than passing:
-    a rename or an import failure would otherwise satisfy the ratchet silently.
+    A floored module missing from the report counts as 0: a rename or an import failure would otherwise pass unseen.
     """
     files = coverage_data.get('files', {})
     found = []

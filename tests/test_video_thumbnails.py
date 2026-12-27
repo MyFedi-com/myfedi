@@ -1,8 +1,8 @@
-"""A picture for a video post that came without one (spec 2026-12-12-video-post-thumbnails-design.md).
+"""A picture for a video post that came without one.
 
-A YouTube link gets img.youtube.com's thumbnail, a link straight to a video file a frame of its head taken by the real
-ffmpeg from the tiny fixtures in tests/fixtures/media, served by respx. The resizer (make_image_sizes_async) is
-recorded, not run: what is asserted is the picture it is asked to copy and what is kept when it did or did not.
+A YouTube link gets img.youtube.com's thumbnail. A link straight to a video file gets a frame of its head, taken by the
+real ffmpeg from the fixtures in tests/fixtures/media, which respx serves. The resizer (make_image_sizes_async) is
+recorded and not run, so the tests assert the picture it is asked to copy and what is kept afterwards.
 """
 import os
 import re
@@ -62,6 +62,7 @@ def env(media_probe_env, monkeypatch):
 
 
 def video_post(env, url=CLIP, **columns):
+    """A remote video post without a picture."""
     post = make_post(env.chan, env.mod, ap_id=f'https://peer.example/post/{next(_SERIAL)}', title='A clip')
     post.type, post.url = POST_TYPE_VIDEO, url
     for name, value in columns.items():
@@ -81,9 +82,6 @@ def files_on_disk():
 
 def serve_clip(http_mock, fixture='video_h264.mp4', status=206):
     return http_mock.get(CLIP).respond(status, content=fixture_bytes(fixture), headers={'Content-Type': 'video/mp4'})
-
-
-# ---------------------------------------------------------------- which posts want one
 
 
 @pytest.mark.parametrize('url, expected', [
@@ -118,6 +116,7 @@ def test_what_does_not_want_one(env, columns):
 
 
 def with_picture(env, url=CLIP, **picture_columns):
+    """A video post that has a picture, the peer's own unless `picture_columns` say otherwise."""
     picture = File(**{'source_url': 'https://peer.example/picture.jpg', **picture_columns})
     db.session.add(picture)
     return video_post(env, url=url, image=picture)
@@ -154,9 +153,6 @@ def test_nothing_is_queued_while_remote_images_are_not_copied(env):
     set_setting('cache_remote_images_locally', False)
     queue_video_thumbnail(video_post(env))
     assert env.tasks == []
-
-
-# ---------------------------------------------------------------- a YouTube video
 
 
 def test_a_youtube_video_gets_its_thumbnail_copied_at_an_uploads_sizes(env):
@@ -222,9 +218,6 @@ def test_a_task_that_fails_rolls_back_and_raises(env, monkeypatch):
         video_thumbnail(False, post.id)
 
 
-# ---------------------------------------------------------------- a video file
-
-
 def test_a_video_file_gets_a_frame_of_its_head(env, http_mock):
     route = serve_clip(http_mock)
     post = video_post(env)
@@ -239,7 +232,9 @@ def test_a_video_file_gets_a_frame_of_its_head(env, http_mock):
 
 
 def test_a_peers_video_whose_colour_labels_are_reserved_gets_a_frame(env, http_mock):
-    """A Mastodon mp4 labelled with colour values the standard reserves, which ffmpeg 7.1 refuses as it is."""
+    """ffmpeg 7.1 refuses, as it is, an mp4 labelled with colour values the standard reserves. Mastodon sends such
+    files.
+    """
     serve_clip(http_mock, 'video_reserved_colour.mp4')
     post = video_post(env)
     assert video_thumbnail(False, post.id) is True
@@ -302,7 +297,7 @@ def test_a_file_that_cannot_be_fetched_gives_no_picture(env, http_mock, answer):
 
 def test_a_file_on_a_host_we_may_not_ask_is_not_fetched(env, http_mock):
     post = video_post(env, url='https://files.local/clip.mp4')
-    assert video_thumbnail(False, post.id) is False   # http_mock has no route: a request would fail the test
+    assert video_thumbnail(False, post.id) is False  # http_mock has no route: a request would fail the test
 
 
 def test_with_s3_the_frame_goes_to_the_bucket(env, media_probe_s3, http_mock):
@@ -327,8 +322,9 @@ def test_a_frame_the_bucket_refuses_gives_no_picture_and_leaves_nothing(env, htt
 
 
 def serve_ranges(http_mock, fixture, tail_answer=None):
-    """CLIP as a server that honours Range answers it; `tail_answer`, when given, answers every request after the
-    first instead."""
+    """Serve CLIP as a server that honours Range does. `tail_answer`, when given, answers every request after the
+    first.
+    """
     data, calls = fixture_bytes(fixture), []
 
     def answer(request):
@@ -344,7 +340,9 @@ def serve_ranges(http_mock, fixture, tail_answer=None):
 
 
 def test_a_file_with_its_index_at_the_end_gets_its_end_fetched_too(env, http_mock, monkeypatch):
-    """video_720p.mp4 keeps its moov at its end, as a file not made for streaming does: the head alone cannot be read."""
+    """video_720p.mp4 keeps its moov at its end, as a file not made for streaming does, so the head alone cannot be
+    read.
+    """
     monkeypatch.setattr(media_tasks, 'MEDIA_MAX_BYTES', 12000)
     data, calls = serve_ranges(http_mock, 'video_720p.mp4')
     assert data.find(b'moov') > 12000 and len(data) - 12000 > 12000   # the index is past the head, with a gap between
@@ -374,8 +372,9 @@ def test_an_end_that_cannot_be_had_gives_no_picture(env, http_mock, monkeypatch,
 
 
 def test_a_length_no_file_has_fetches_no_end(env, http_mock, monkeypatch):
-    """A peer's Content-Range total of more than 18 digits would fail to parse or to be sought: the head is all there
-    is, and the post simply gets no picture."""
+    """A Content-Range total of more than 18 digits would fail to parse or to be sought. The head is then all there is,
+    and the post gets no picture.
+    """
     monkeypatch.setattr(media_tasks, 'MEDIA_MAX_BYTES', 12000)
     data, calls = fixture_bytes('video_720p.mp4'), []
 
@@ -387,9 +386,6 @@ def test_a_length_no_file_has_fetches_no_end(env, http_mock, monkeypatch):
     post = video_post(env)
     assert video_thumbnail(False, post.id) is False
     assert calls == ['bytes=0-11999'] and reread(post.id).image is None and files_on_disk() == []
-
-
-# ---------------------------------------------------------------- a peer's picture, and a Loops video file
 
 
 def test_a_peers_picture_is_copied_at_a_videos_sizes(env):
@@ -440,9 +436,6 @@ def test_a_loops_file_with_no_frame_is_marked_and_not_tried_again(env, http_mock
     assert not wants_video_thumbnail(reread(post.id))
 
 
-# ---------------------------------------------------------------- the backfill command
-
-
 def test_the_command_gives_each_video_post_without_a_picture_one(env, http_mock):
     serve_clip(http_mock)
     first = video_post(env, url=WATCH)
@@ -483,11 +476,9 @@ def test_the_command_fetches_nothing_while_remote_images_are_not_copied(env):
     assert reread(post.id).image is None and env.resized == []
 
 
-# ---------------------------------------------------------------- where it is queued
-
-
 @pytest.fixture
 def queued(monkeypatch):
+    """The posts queued for a thumbnail, from the inbox or from a local save."""
     calls = []
     monkeypatch.setattr(activitypub_util, 'queue_video_thumbnail', lambda post: calls.append(post.id))
     monkeypatch.setattr(post_module, 'queue_video_thumbnail', lambda post: calls.append(post.id))
@@ -496,6 +487,7 @@ def queued(monkeypatch):
 
 @pytest.fixture
 def peer(app, db_session, site):
+    """A remote community and a remote author in it."""
     instance = make_instance('peer.example')
     make_user(instance, 'community_owner')
     community = make_community(host='peer.example')
@@ -508,6 +500,7 @@ def peer(app, db_session, site):
 
 
 def _create(obj):
+    """A Create from the peer's author, with `obj` as its object."""
     return {'id': obj['id'] + '/create', 'type': 'Create', 'to': ['https://www.w3.org/ns/activitystreams#Public'],
             'object': {'attributedTo': 'https://peer.example/u/clipper', 'cc': [],
                        'to': ['https://www.w3.org/ns/activitystreams#Public'], 'published': '2026-01-01T00:00:00Z',

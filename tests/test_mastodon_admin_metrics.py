@@ -1,5 +1,6 @@
 """Mastodon's admin dashboard (app.mastodon.admin_metrics) and the trends (app.mastodon.trends, app.reads.trends),
-computed from PieFed's rows, each within what the person asking may see (owner instruction 2026-11-30)."""
+computed from PieFed's rows, each within what the person asking may see.
+"""
 import uuid
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -65,8 +66,9 @@ def _call(world, path, body=None, token=None, method='post'):
 
 
 def _today():
-    """Today on the clock the rows are stamped with (app.utils.utcnow, naive UTC). `date.today()` is the machine's
-    local day, which on a host west of UTC ends the window a day before rows made this evening."""
+    """Today on the clock the rows are stamped with (app.utils.utcnow, naive UTC). `date.today()` is the machine's local
+    day, which west of UTC would end the window a day before rows made this evening.
+    """
     return utcnow().date().isoformat()
 
 
@@ -80,14 +82,12 @@ def _measures(world, *keys, token=None, **extra):
     return {entry['key']: entry for entry in response.get_json()}
 
 
-# Measures -------------------------------------------------------------------------------------------------------------
-
 def test_new_and_active_users_count_the_local_accounts(world):
     measured = _measures(world, 'new_users', 'active_users')
     users = measured['new_users']
     assert int(users['total']) >= 3 and len(users['data']) == 3
-    # Each account falls in the bucket of the day it was made, read from the row: a test run across midnight puts
-    # them in yesterday's bucket, not today's, and the buckets still add up to the total
+    # Each account falls in the bucket of the day it was made, read from the row: in a test run across midnight that is
+    # not today's.
     by_day = {day['date']: int(day['value']) for day in users['data']}
     assert sum(by_day.values()) == int(users['total'])
     assert by_day[world.fan.created.strftime('%Y-%m-%dT00:00:00.000Z')] >= 1
@@ -96,14 +96,15 @@ def test_new_and_active_users_count_the_local_accounts(world):
 
 
 def test_interactions_count_votes_comments_and_boosts(world):
-    before = int(_measures(world, 'interactions')['interactions']['total'])   # the baseline's own
+    """The baseline has interactions of its own, hence the difference. An author's own vote is not counted."""
+    before = int(_measures(world, 'interactions')['interactions']['total'])
     post = _post(world, world.author)
     db.session.add_all([PostVote(user_id=world.fan.id, author_id=world.author.id, post_id=post.id, effect=1),
                         PostVote(user_id=world.staffer.id, author_id=world.author.id, post_id=post.id, effect=-1),
                         PostBoost(user_id=world.fan.id, post_id=post.id)])
     db.session.commit()
     make_post_reply(post, world.fan)
-    assert int(_measures(world, 'interactions')['interactions']['total']) - before == 3   # not the author's own vote
+    assert int(_measures(world, 'interactions')['interactions']['total']) - before == 3
 
 
 def test_reports_opened_and_resolved(world):
@@ -202,8 +203,6 @@ def test_the_dashboard_needs_a_role_reaching_it(world):
     assert _call(world, '/api/v1/admin/measures', _window(keys=['new_users']), token).get_json() == []
 
 
-# Dimensions -----------------------------------------------------------------------------------------------------------
-
 def test_dimensions(world):
     _post(world, world.author, world.pie)
     make_post(world.community, world.stranger, ap_id='https://far.example.test/p/2').language_id = world.english.id
@@ -236,8 +235,6 @@ def test_a_language_name_unknown_here_is_its_code(world):
     assert {'key': 'zz', 'human_key': 'zz', 'value': '1'} in found
 
 
-# Retention ------------------------------------------------------------------------------------------------------------
-
 def test_retention_by_day_and_by_month(world):
     old = make_user(None, 'dmold', local=True)
     old.created = utcnow() - timedelta(days=2)
@@ -248,7 +245,7 @@ def test_retention_by_day_and_by_month(world):
     first = days[0]
     assert first['data'][0]['value'] == '1' and first['data'][0]['rate'] == 1.0
     assert first['data'][1]['value'] == '0'
-    assert days[1]['data'][0]['rate'] == 0.0   # nobody joined that day
+    assert days[1]['data'][0]['rate'] == 0.0
     months = _call(world, '/api/v1/admin/retention', {'start_at': (utcnow().date() - timedelta(days=40)).isoformat(),
                                                       'end_at': _today(), 'frequency': 'month'}).get_json()
     assert all(cohort['frequency'] == 'month' for cohort in months) and len(months) in (2, 3)
@@ -270,8 +267,6 @@ def test_reports_measures_of_a_person_seeing_no_queue(world, monkeypatch):
     monkeypatch.setattr(shared_admin, 'reports', lambda actor, status='open': None)
     assert _measures(world, 'opened_reports') == {}
 
-
-# Trends ---------------------------------------------------------------------------------------------------------------
 
 def test_the_trends_are_the_weeks_readable_posts(world):
     one = _post(world, world.author, world.pie, url='https://news.example.test/a')

@@ -1,20 +1,5 @@
-"""Round 243: the un-moderated escalation, an Accept this instance sends, and the site dict.
-
-Three clusters in `app/activitypub/util.py`.
-
-    4152-4166   a reported COMMENT in a local community nobody moderates escalates to the
-                site admins. The post branch above it has rows; the reply branch's
-                escalation did not.
-    4182-4205   `process_quote_boost` -- when a peer asks to quote one of our posts, this
-                instance signs an Accept and sends it back. It is an outbound activity
-                signed with a local user's key, so who it goes to and who signs it are the
-                two things worth pinning.
-    4527-4560   the site dict's language and custom-emoji lists, which every peer and every
-                client reads.
-
-The escalation matters because `un_moderated` is the flag that says nobody is watching a
-community: without it a report there is filed and notified to an empty list of moderators,
-and nothing else happens.
+"""Three parts of app/activitypub/util.py: a reported comment in a community that nobody moderates, which goes to the
+admins, the Accept sent to a peer that asks to quote a post, and the languages and emojis of the /api/v3/site document.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -39,15 +24,9 @@ def env(app, api_baseline):
     return SimpleNamespace(app=app, site=g.site, baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# A report in a community nobody moderates
-# --------------------------------------------------------------------------
-
-
 class TestReportingACommentNobodyModerates:
-    """`un_moderated` marks a local community with no active moderators. A comment reported
-    there notifies the SITE admins as well, because the moderator loop above has nobody to
-    notify.
+    """`un_moderated` marks a community whose moderators are all inactive. Without the admins, nobody would see a
+    report there.
     """
 
     @pytest.fixture
@@ -78,9 +57,7 @@ class TestReportingACommentNobodyModerates:
                               {'summary': 'spam'}, db.session)
 
     def test_the_admins_are_told_about_a_comment_nobody_moderates(self, seeded):
-        """The escalation. The subtype is `comment_reported`, not `user_reported` -- D1392
-        fixed that mislabelling here, and the row pins it, because the notification template
-        renders a different block per subtype."""
+        """The template shows a different block for each subtype."""
         assert self._report(seeded) is True
 
         notification = Notification.query.filter_by(user_id=seeded.admin.id).one()
@@ -89,8 +66,7 @@ class TestReportingACommentNobodyModerates:
         assert notification.url.startswith('/admin/report')
 
     def test_the_admin_notification_counter_goes_up(self, seeded):
-        """`admin.unread_notifications += 1`. The badge is what an admin actually sees, so
-        a notification row without the counter is a report nobody notices."""
+        """The badge is what an admin sees first."""
         before = seeded.admin.unread_notifications or 0
 
         self._report(seeded)
@@ -99,9 +75,7 @@ class TestReportingACommentNobodyModerates:
         assert seeded.admin.unread_notifications == before + 1
 
     def test_a_moderated_community_does_not_escalate(self, seeded):
-        """The `and un_moderated` half. A community with moderators has already been
-        notified through the loop above, and telling the admins as well would make every
-        report a site-wide alert."""
+        """Its moderators were told already. Telling the admins too would make every report a site-wide alert."""
         seeded.community.un_moderated = False
         db.session.commit()
 
@@ -110,9 +84,7 @@ class TestReportingACommentNobodyModerates:
         assert Notification.query.filter_by(user_id=seeded.admin.id).count() == 0
 
     def test_a_remote_community_does_not_escalate(self, seeded):
-        """The `is_local()` half. A remote community's moderators are on its own instance;
-        escalating to OUR admins would make them responsible for content they do not
-        host."""
+        """A remote community's moderators are on its own instance."""
         seeded.community.ap_id = 'quietland@remote.test'
         seeded.community.ap_profile_id = 'https://remote.test/c/quietland'
         db.session.commit()
@@ -122,8 +94,7 @@ class TestReportingACommentNobodyModerates:
         assert Notification.query.filter_by(user_id=seeded.admin.id).count() == 0
 
     def test_the_report_is_filed_and_counted_either_way(self, seeded):
-        """The lines below the escalation. `reported.reports += 1` is what the moderation
-        UI sorts on, so it must happen whether or not anybody was notified."""
+        """The report itself does not depend on who was notified."""
         seeded.community.un_moderated = False
         db.session.commit()
 
@@ -134,8 +105,7 @@ class TestReportingACommentNobodyModerates:
         assert Report.query.filter_by(suspect_post_reply_id=seeded.reply.id).count() == 1
 
     def test_a_comment_exempt_from_reports_records_nothing(self, seeded):
-        """`reports == -1` marks a target as exempt. The caller must not log a success
-        either, which is what the False return is for (D1401)."""
+        """`reports == -1` exempts a comment. The False tells the caller not to log a success."""
         seeded.reply.reports = -1
         db.session.commit()
 
@@ -143,15 +113,9 @@ class TestReportingACommentNobodyModerates:
         assert Report.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# Accepting a quote request
-# --------------------------------------------------------------------------
-
-
 class TestAcceptingAQuoteRequest:
-    """FEP-044f: a peer that wants to quote one of our posts sends a QuoteRequest, and this
-    instance answers with a signed Accept. The Accept is an outbound, signed activity, so
-    the rows pin who signs it, where it goes, and when none is sent at all.
+    """FEP-044f: a peer that wants to quote a post here sends a QuoteRequest, and this instance answers with an Accept
+    signed by the post's author.
     """
 
     @pytest.fixture
@@ -183,6 +147,7 @@ class TestAcceptingAQuoteRequest:
                 'instrument': {'id': 'https://quoter.example/p/9'}}
 
     def _boost(self, seeded, post_ap=None):
+        """Process the request. Returns the calls that would have sent an Accept."""
         sent = []
         with patch('app.activitypub.util.find_actor_or_create_cached',
                    return_value=seeded.quoter), \
@@ -194,9 +159,9 @@ class TestAcceptingAQuoteRequest:
         return sent
 
     def test_an_accept_is_sent_to_the_quoters_inbox_signed_by_the_author(self, seeded):
-        """Three claims in one row, because they are one decision: the Accept goes to the
-        quoter's INSTANCE inbox, it is signed with the quoted post's author's private key,
-        and the key is theirs rather than the instance's."""
+        """It goes to the inbox of the quoter's instance, signed with the key of the post's author and not the
+        instance's.
+        """
         sent = self._boost(seeded)
 
         assert len(sent) == 1
@@ -205,8 +170,7 @@ class TestAcceptingAQuoteRequest:
         assert args[2] == 'a private key'
 
     def test_the_accept_names_the_request_it_answers(self, seeded):
-        """`"object": core_activity`. An Accept that did not carry the original activity
-        would leave the peer unable to tell which request was granted."""
+        """Without the request in it, the peer could not tell what was granted."""
         args, _kwargs = self._boost(seeded)[0]
         accept = args[1]
 
@@ -216,16 +180,14 @@ class TestAcceptingAQuoteRequest:
         assert accept['to'] == seeded.quoter.ap_profile_id
 
     def test_the_accept_carries_a_stamped_authorisation_url(self, seeded):
-        """`result` is the FEP-044f authorisation link, and it is built by percent-encoding
-        a stamp -- so it must be a URL on THIS instance rather than the peer's."""
+        """`result` is where the quote can be verified, so it must be on this instance."""
         args, _kwargs = self._boost(seeded)[0]
 
         assert args[1]['result'].startswith(
             f"{seeded.app.config['SERVER_URL']}/quote_boost_auth?stamp=")
 
     def test_a_quote_of_a_reply_is_answered_too(self, seeded):
-        """`Post.get_by_ap_id` then `PostReply.get_by_ap_id`: the thing being quoted may be
-        a comment, and the second lookup is what finds it."""
+        """The quoted object may be a comment."""
         reply = make_post_reply(seeded.post, seeded.author, body='a quoted comment')
         reply.ap_id = 'https://test.piefed.local/comment/1'
         db.session.commit()
@@ -235,13 +197,11 @@ class TestAcceptingAQuoteRequest:
         assert len(sent) == 1
 
     def test_nothing_is_sent_for_a_post_this_instance_does_not_have(self, seeded):
-        """Both lookups miss. The id comes from the peer, so this is the ordinary case of a
-        QuoteRequest naming something we never stored."""
+        """The id comes from the peer, so it may name anything."""
         assert self._boost(seeded, post_ap='https://quoter.example/p/nothing') == []
 
     def test_nothing_is_sent_for_a_remote_authors_post(self, seeded):
-        """`post.author.is_local()`. Only the author can grant a quote of their own post,
-        so a post this instance merely mirrors is not ours to accept."""
+        """Only the author can allow a quote. A post that this instance merely holds a copy of is not ours to accept."""
         seeded.author.ap_id = 'quotedauthor@remote.test'
         seeded.author.ap_profile_id = 'https://remote.test/u/quotedauthor'
         db.session.commit()
@@ -249,24 +209,14 @@ class TestAcceptingAQuoteRequest:
         assert self._boost(seeded) == []
 
     def test_nothing_is_sent_when_the_quoters_instance_has_no_inbox(self, seeded):
-        """`if to and to.instance.inbox`. An Instance row with no inbox is a peer this
-        instance has never successfully fetched, and `send_post_request(None, ...)` would
-        be a request to nowhere."""
         seeded.peer.inbox = None
         db.session.commit()
 
         assert self._boost(seeded) == []
 
 
-# --------------------------------------------------------------------------
-# The site dict's languages and emojis
-# --------------------------------------------------------------------------
-
-
 class TestWhatTheSiteDictPublishes:
-    """`lemmy_site_data()` builds the `/api/v3/site` payload every Lemmy-compatible client
-    reads. Two of its lists had no rows.
-    """
+    """`lemmy_site_data()` builds the /api/v3/site document that Lemmy-compatible clients read."""
 
     @pytest.fixture
     def seeded(self, env):
@@ -278,17 +228,14 @@ class TestWhatTheSiteDictPublishes:
         return env
 
     def _dict(self):
-        """`lemmy_site_data()` -- the `/api/v3/site` payload, which is what a Lemmy client
-        reads to learn this instance's languages and emojis."""
         from app.activitypub.util import lemmy_site_data
         from app.storefront import primary_domain
 
         return lemmy_site_data(primary_domain())
 
     def test_every_language_is_listed_but_only_two_are_discussion_languages(self, seeded):
-        """`all_languages` is the whole table; `discussion_languages` is hardcoded to
-        `und` and `en` with a comment saying it should be an admin setting. The row pins
-        both, so the day it becomes a setting this says what changed."""
+        """The discussion languages are fixed in the code to undetermined and English, until there is an admin setting.
+        """
         data = self._dict()
 
         codes = {entry['code'] for entry in data['all_languages']}
@@ -301,8 +248,7 @@ class TestWhatTheSiteDictPublishes:
         assert french.id not in discussion
 
     def test_a_local_emoji_is_published_with_its_shortcode_and_keywords(self, seeded):
-        """The colons come off the token, and the space-separated aliases become one
-        keyword object each -- which is the shape clients read."""
+        """The shortcode loses the token's colons, and each alias becomes a keyword object."""
         db.session.add(Emoji(token=':partyparrot:', url='https://test.piefed.local/e.png',
                              category='fun', aliases='party parrot', instance_id=1))
         db.session.commit()
@@ -318,8 +264,7 @@ class TestWhatTheSiteDictPublishes:
         assert {keyword['custom_emoji_id'] for keyword in entry['keywords']} == {entry['custom_emoji']['id']}
 
     def test_an_emoji_with_no_aliases_or_category_still_publishes(self, seeded):
-        """Both `if`s. `category` is rendered as an empty string rather than None, and
-        `None.split()` would be an AttributeError on a field an admin need not fill in."""
+        """Neither field is required of an admin."""
         db.session.add(Emoji(token=':plain:', url='https://test.piefed.local/p.png',
                              instance_id=1))
         db.session.commit()
@@ -331,8 +276,7 @@ class TestWhatTheSiteDictPublishes:
         assert entry['custom_emoji']['category'] == ''
 
     def test_a_remote_emoji_is_not_published_as_ours(self, seeded):
-        """`filter_by(instance_id=1)`. Emojis arrive from peers with their posts, and
-        publishing them in our own site dict would claim somebody else's."""
+        """Emojis also arrive from peers, with their posts."""
         peer = make_instance('emoji.example')
         db.session.commit()
         db.session.add(Emoji(token=':theirs:', url='https://emoji.example/e.png',

@@ -1,5 +1,6 @@
-"""ALLOWED_PRIVATE_NETWORKS (spec 2026-10-14 §10 A5): the interop harness's containers talk over a podman network
-of private addresses, which the SSRF guard refuses. An operator-listed network is admitted; nothing else changes."""
+"""ALLOWED_PRIVATE_NETWORKS admits private networks that the operator lists, which the SSRF guard otherwise refuses.
+The interop harness needs it: its containers talk over a network of private addresses.
+"""
 import ipaddress
 
 import pytest

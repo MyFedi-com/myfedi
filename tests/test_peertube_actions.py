@@ -1,6 +1,7 @@
-"""Rating and commenting in PeerTube's API (plan W2.2a; spec 2026-11-09-peertube-login-design §3): a like is an
-upvote and a dislike a downvote, set as a state; a comment and a reply go through the shared reply code and answer
-200 {comment}, as the official app requires; a person deletes only their own."""
+"""Rating and commenting in PeerTube's API. A like is an upvote and a dislike a downvote, set as a state; a comment and
+a reply go through the shared reply code and answer 200 {comment}, as the official app requires; a person deletes only
+their own. Also the person's own videos and the report of a video, as the P2Play app asks for them.
+"""
 import uuid
 
 import pytest
@@ -166,8 +167,6 @@ def test_a_refused_delete_is_a_400(world, monkeypatch):
     response = _call(world, 'delete', f"/api/v1/videos/{world['post'].id}/comments/{made['id']}")
     assert response.status_code == 400 and 'cannot be deleted' in response.get_json()['detail']
 
-
-# P2Play (harness ruling H2, 2026-11-12): its "My videos" and its report of a video
 
 def test_my_videos_lists_the_persons_own_videos_only(world):
     own = make_post(world['post'].community, world['person'], ap_id=f'{world["post"].ap_id}-own', title='Mine')

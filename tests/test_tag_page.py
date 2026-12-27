@@ -1,31 +1,8 @@
-"""app/tag/routes.py -- the hashtag page at /tag/<tag> and its RSS feed.
+"""The hashtag page at /tag/<tag> and its RSS feed (`show_tag` and `show_tag_rss` in app/tag/routes.py).
 
-MEASUREMENT BASIS. The module stood at 11.517% on the full-suite --cov=app run
-at cadf06a86, carrying 209 missing statements and 106 missing arcs. This round
-takes the two reading surfaces -- `show_tag` and `show_tag_rss`, 90 of those
-statements; sub-projects 67 and 68 take the rest and close the package.
-
-Three defects are pinned here and repaired together:
-
-  P1  both pagination links were built with `tag=tag`, and `tag` had been
-      rebound to the Tag ROW at :32, so the URL builder wrote Flask-SQLAlchemy's
-      repr into the path: /tag/%3CTag%201%3E?page=2. A tag with more than 100
-      posts was readable only to its first page.
-  P2  the RSS feed carried no `Post.private == False`, so it published the
-      ingested microblogs its own HTML page hides.
-  P3  `description` and `og_image` were assigned None and immediately tested,
-      leaving four lines no test could reach -- the residue of the copy from
-      show_community_rss, where both names have sources.
-
-Fact 292 applies: render_template is patched for anything that renders, and the
-site fixture supplies g.site. Both routes are GET-only, so fact 293's CSRF
-token does not arise here.
-
-Fact 322 was found by this round and governs two of its rows: conftest's `app`
-fixture holds a session-scoped app context, so `g` outlives a request and
-flask_login answers a SECOND request in the same test as the FIRST request's
-user -- even from a new test_client with no cookies. The logged-in and
-anonymous halves of the moderation-ids pair are therefore two tests, not one.
+render_template is patched wherever the page's arguments are what matters. A test sends requests as one user only: the
+`app` fixture's context outlives a request, and Flask-Login keeps answering as the first one's user, even from a new
+client.
 """
 import pytest
 from unittest.mock import patch
@@ -44,11 +21,8 @@ def login(client, user):
 
 
 def _seed():
-    """Two local users and an open instance.
-
-    Site.private_instance defaults True and show_tag is decorated with
-    login_required_if_private_instance, so an anonymous row would otherwise
-    measure the decorator instead of the view.
+    """An open instance with two ordinary users, alice and bob. Id 1 goes to another user, because id 1 is always an
+    admin.
     """
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
@@ -69,11 +43,7 @@ def _tag(name='solarstorm', banned=False):
 
 
 def _tagged(tag, community, author, title, **kwargs):
-    """A post carrying `tag`, published and past review.
-
-    make_post leaves status at the column default, which is already past
-    POST_STATUS_REVIEWING; anything else a row needs is set by keyword.
-    """
+    """A post carrying `tag`. Keyword arguments set columns on the post."""
     post = make_post(community, author,
                      ap_id=f'https://test.piefed.local/post/{title.replace(" ", "")}',
                      title=title)
@@ -88,20 +58,9 @@ def _titles(render):
     return [post.title for post in render.call_args.kwargs['posts'].items]
 
 
-# --------------------------------------------------------------------------
-# P1: the pagination links named the row, not the tag
-# --------------------------------------------------------------------------
-
 
 def test_the_next_link_addresses_the_tag_by_name(app, db_session):
-    """Before the repair:
-
-        PROBE k1 next_url: /tag/%3CTag%201%3E?page=2&category=
-
-    `tag` is the Tag row from :32 by the time url_for sees it, and the URL
-    builder has nothing but str() for a model. The link renders, resolves to no
-    tag, and 404s -- so page 2 of a busy tag does not exist.
-    """
+    """In the route `tag` becomes the Tag row, whose str() in a URL would lead to no tag."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -117,13 +76,11 @@ def test_the_next_link_addresses_the_tag_by_name(app, db_session):
 
 
 def test_the_next_link_is_a_page_that_can_be_fetched(app, db_session):
-    """The inversion of the row above: a repair that wrote any other string
-    would pass an assertion about the prefix alone, so the link is followed.
-    """
+    """Follows the link, because a prefix alone does not prove that it works."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
-    for index in range(51):   # v1.8.10 lists 50 a page
+    for index in range(51):   # a page holds 50
         _tagged(tag, community, alice, f'post {index}')
     client = app.test_client()
 
@@ -151,22 +108,9 @@ def test_the_previous_link_addresses_the_tag_by_name(app, db_session):
     assert render.call_args.kwargs['prev_url'].startswith('/tag/solarstorm?')
 
 
-# --------------------------------------------------------------------------
-# P2: the feed published what the page hides
-# --------------------------------------------------------------------------
-
 
 def test_an_ingested_microblog_is_not_published_in_the_tags_feed(app, db_session):
-    """Post.private is the microblog marker (tests/factories.py:294) and its
-    job is to keep ingested microblogs off the discovery surfaces. show_tag
-    filters it at :38; the feed of the same page did not:
-
-        PROBE k5 show_tag posts: 0
-        PROBE k8 body has entry: True
-
-    show_domain_rss, the closest sibling, filters both halves
-    (app/domain/routes.py:128-130).
-    """
+    """`Post.private` marks a microblog, and the feed leaves those out as the classic tag page does."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -181,9 +125,7 @@ def test_an_ingested_microblog_is_not_published_in_the_tags_feed(app, db_session
 
 
 def test_an_ordinary_post_is_still_published_in_the_tags_feed(app, db_session):
-    """The inversion: a repair that filtered everything would pass the row
-    above.
-    """
+    """The control: a feed that left out everything would pass the test above."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -196,10 +138,6 @@ def test_an_ordinary_post_is_still_published_in_the_tags_feed(app, db_session):
     assert b'<title>an article</title>' in response.data
 
 
-# --------------------------------------------------------------------------
-# show_tag: the lookup and the gate
-# --------------------------------------------------------------------------
-
 
 def test_a_tag_nobody_has_used_is_a_404(app, db_session):
     instance, alice, bob = _seed()
@@ -211,8 +149,8 @@ def test_a_tag_nobody_has_used_is_a_404(app, db_session):
 
 
 def test_the_tag_in_the_url_is_matched_without_regard_to_case(app, db_session):
-    """Tag.name is the lowercase form and display_as keeps the capitals, so a
-    link written #SolarStorm has to reach the same row as #solarstorm.
+    """`Tag.name` is the lowercase form and `Tag.display_as` keeps the capitals, so #SolarStorm and #solarstorm are one
+    row.
     """
     instance, alice, bob = _seed()
     tag = _tag('SolarStorm')
@@ -226,9 +164,6 @@ def test_the_tag_in_the_url_is_matched_without_regard_to_case(app, db_session):
 
 
 def test_a_private_instance_refuses_an_anonymous_reader(app, db_session):
-    """The decorator this module leans on, measured rather than assumed: it is
-    the reason every other row here opens the instance first.
-    """
     instance, alice, bob = _seed()
     site = db.session.get(Site, 1)
     site.private_instance = True
@@ -241,10 +176,6 @@ def test_a_private_instance_refuses_an_anonymous_reader(app, db_session):
     assert response.status_code == 302
     assert '/auth/login' in response.headers['Location']
 
-
-# --------------------------------------------------------------------------
-# show_tag: whose posts appear
-# --------------------------------------------------------------------------
 
 
 def test_an_anonymous_reader_is_not_shown_posts_from_bots(app, db_session):
@@ -305,10 +236,7 @@ def test_a_banned_community_hides_its_posts_from_the_tag(app, db_session):
     ('private', True),
 ])
 def test_a_post_that_is_not_publicly_readable_is_left_out(app, db_session, column, value):
-    """The three columns in the base filter, one row each, with a readable post
-    beside each one so a filter that stopped working returns the other rather
-    than nothing.
-    """
+    """A readable post sits beside each hidden one, so an empty page cannot pass."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -323,10 +251,7 @@ def test_a_post_that_is_not_publicly_readable_is_left_out(app, db_session, colum
 
 
 def test_a_logged_in_readers_own_blocks_apply(app, db_session):
-    """Four reader-scoped filters in one row -- blocked domains, blocked
-    instances, blocked communities and blocked users -- each with something to
-    exclude and the good post left standing.
-    """
+    """Blocked domains, instances, communities and users: one post for each, and one that none of them hides."""
     from app.models import Domain
     from tests.factories import (make_community_block, make_domain, make_domain_block,
                                  make_instance_block, make_user_block)
@@ -355,15 +280,8 @@ def test_a_logged_in_readers_own_blocks_apply(app, db_session):
 
 
 def test_a_post_with_no_instance_recorded_survives_an_instance_block(app, db_session):
-    """`or_(Post.instance_id.not_in(instance_ids), Post.instance_id == None)` --
-    the NULL half, which SQL's `NOT IN` cannot answer on its own: a row whose
-    instance_id is NULL tests neither in nor not-in and disappears.
-
-    The domain half of the same pair is pinned by the row above, where the good
-    post has no domain_id at all. The instance half needs its own row because
-    make_post always records one (`instance_id=user.instance_id`), and
-    Post.instance_id is nullable -- so the mutant dropping this half survived a
-    suite that never built a post without it.
+    """SQL's NOT IN is not true for NULL, so the query has to let these posts through itself. make_post always records
+    an instance, so the test clears it.
     """
     from tests.factories import make_instance_block
     instance, alice, bob = _seed()
@@ -383,9 +301,7 @@ def test_a_post_with_no_instance_recorded_survives_an_instance_block(app, db_ses
 
 
 def test_a_reader_who_has_blocked_nothing_sees_everything(app, db_session):
-    """The other side of the four `if <ids>:` guards above: with no blocks at
-    all, none of the four narrowing filters is applied.
-    """
+    """The control for the blocks test: the same posts, with no blocks."""
     from tests.factories import make_domain
     instance, alice, bob = _seed()
     peer = make_instance('remote.example', software='lemmy')
@@ -454,9 +370,6 @@ def test_an_anonymous_reader_never_sees_a_private_community(app, db_session):
 ])
 def test_the_readers_content_filters_are_handed_to_the_template(app, db_session,
                                                                 logged_in, expected):
-    """content_filters is what the template dims a post with; an anonymous
-    reader has none, and the empty dict is the branch that says so.
-    """
     from app.models import Filter
     instance, alice, bob = _seed()
     db.session.add(Filter(title='Spoilers', user_id=alice.id, filter_posts=True,
@@ -474,10 +387,6 @@ def test_the_readers_content_filters_are_handed_to_the_template(app, db_session,
 
     assert dict(render.call_args.kwargs['content_filters']) == expected
 
-
-# --------------------------------------------------------------------------
-# show_tag: the three categories
-# --------------------------------------------------------------------------
 
 
 def test_a_community_category_narrows_the_tag_to_that_community(app, db_session):
@@ -596,11 +505,7 @@ def test_a_feed_category_naming_no_feed_is_a_404(app, db_session):
     'category=nonsense&category_id=1',
 ])
 def test_a_category_without_its_partner_narrows_nothing(app, db_session, query):
-    """`category and category == '<name>' and category_id` is three operands,
-    and a request carrying only one of them falls through every arm to the
-    unfiltered page. Registered as R3: it is the answer a crafted query string
-    gets, not one the UI can produce.
-    """
+    """Only a hand-written query string does this. It gets the unfiltered page."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -615,10 +520,6 @@ def test_a_category_without_its_partner_narrows_nothing(app, db_session, query):
     assert response.status_code == 200
     assert sorted(_titles(render)) == ['first post', 'second post']
 
-
-# --------------------------------------------------------------------------
-# show_tag: what the template is handed
-# --------------------------------------------------------------------------
 
 
 def test_the_page_offers_no_links_when_everything_fits_on_it(app, db_session):
@@ -636,8 +537,8 @@ def test_the_page_offers_no_links_when_everything_fits_on_it(app, db_session):
 
 
 def test_the_feed_address_and_its_name_name_the_tag_and_the_site(app, db_session):
-    """rss_feed uses Tag.name, the lowercase form the route matches;
-    rss_feed_name uses display_as, the form with the capitals in it.
+    """The address uses `Tag.name`, the form the route matches. The name uses `Tag.display_as`, which keeps the
+    capitals.
     """
     instance, alice, bob = _seed()
     _tag('SolarStorm')
@@ -667,9 +568,7 @@ def test_the_inoculation_block_appears_only_when_the_site_asks_for_it(app, db_se
 
 
 def test_a_moderators_communities_are_named_for_the_template(app, db_session):
-    """moderated_community_ids is what the page uses to decide whether to offer
-    moderation controls on a post.
-    """
+    """The page offers moderation controls on posts in these communities."""
     from tests.factories import make_community_member
     instance, alice, bob = _seed()
     _tag()
@@ -685,19 +584,7 @@ def test_a_moderators_communities_are_named_for_the_template(app, db_session):
 
 
 def test_an_anonymous_reader_moderates_nothing(app, db_session):
-    """The other arm of moderating_communities_ids' own guard: get_id() answers
-    None for an anonymous reader and the helper returns [] without a query.
-
-    THIS IS A SEPARATE TEST ON PURPOSE. The two requests cannot share one,
-    because tests/conftest.py's `app` fixture holds a session-scoped app
-    context: Flask reuses an already-pushed context rather than making a new
-    one per request, so `g` outlives the request, and flask_login caches the
-    authenticated user in `g._login_user`. A second request in the same test --
-    even from a brand new test_client with no cookies -- reads that cache and
-    is answered as the user the FIRST request logged in. Measured: the
-    anonymous half returned the moderator's [1] until `del g._login_user`
-    preceded it. Fact 322.
-    """
+    """Separate from the test above because one test can only have one user (see the file header)."""
     from tests.factories import make_community_member
     instance, alice, bob = _seed()
     _tag()
@@ -710,10 +597,6 @@ def test_an_anonymous_reader_moderates_nothing(app, db_session):
 
     assert render.call_args.kwargs['moderated_community_ids'] == []
 
-
-# --------------------------------------------------------------------------
-# show_tag_rss
-# --------------------------------------------------------------------------
 
 
 def test_the_feed_of_a_tag_nobody_has_used_is_a_404(app, db_session):
@@ -730,8 +613,6 @@ def test_the_feed_is_served_as_rss_and_names_the_tag(app, db_session):
     _tag('SolarStorm')
     client = app.test_client()
 
-    # The mixed-case spelling is the one a link in a post carries, and the
-    # lookup lowercases it -- as the HTML page's does.
     response = client.get('/tag/SolarStorm/feed')
 
     assert response.status_code == 200
@@ -765,8 +646,8 @@ def test_the_feed_leaves_out_bots_banned_communities_and_deleted_posts(app, db_s
 
 
 def test_a_reader_who_reads_bots_is_served_them_in_the_feed(app, db_session):
-    """The feed reads its ?token= account's ignore_bots setting. A logged-in session is not that account: an RSS
-    view reads as the token's user or as an anonymous reader (as_rss_reader), who is not served bots.
+    """The feed reads the `ignore_bots` setting of its ?token= account. A logged-in session is not that account: without
+    a token the feed is an anonymous reader's, who is not served bots.
     """
     instance, alice, bob = _seed()
     alice.ignore_bots = 0
@@ -787,9 +668,7 @@ def test_a_reader_who_reads_bots_is_served_them_in_the_feed(app, db_session):
     (None, b'/post/'),
 ])
 def test_each_entry_links_to_the_posts_own_address(app, db_session, slug, expected):
-    """Post.slug is set by new_post() and is None for anything that predates it
-    or whose title would not slugify, so both arms are reachable.
-    """
+    """A post without a slug is linked by its id."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -808,12 +687,7 @@ def test_each_entry_links_to_the_posts_own_address(app, db_session, slug, expect
     (None, False),
 ])
 def test_an_entry_encloses_a_file_but_not_a_web_page(app, db_session, url, enclosed):
-    """`if type and not type.startswith('text/')` -- four rows, because a URL
-    with no mimetype, a URL with no extension to guess one from, and a URL
-    whose mimetype is text/html reach the same answer by different halves of
-    the guard. The extensionless one is what makes `type and` load-bearing:
-    without it, `None.startswith` is an AttributeError and a 500.
-    """
+    """A URL whose path names no type must not fail the feed."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -822,7 +696,7 @@ def test_an_entry_encloses_a_file_but_not_a_web_page(app, db_session, url, enclo
 
     response = client.get('/tag/solarstorm/feed')
 
-    # v1.8.10's RSSFeed carries the url as media:content, typed when the path names a type: a file's is not text/
+    # the URL is carried as media:content, typed when its path names a type
     assert (b'type="image/' in response.data) is enclosed
 
 
@@ -838,10 +712,6 @@ def test_the_feed_carries_at_most_twenty_entries(app, db_session):
 
     assert response.data.count(b'<item>') == 20
 
-
-# --------------------------------------------------------------------------
-# Ordering, and the values the two surfaces put in front of a reader
-# --------------------------------------------------------------------------
 
 
 def test_the_page_shows_the_newest_post_first(app, db_session):
@@ -862,16 +732,7 @@ def test_the_page_shows_the_newest_post_first(app, db_session):
 
 
 def test_the_feed_is_built_from_the_newest_posts_and_prints_them_oldest_first(app, db_session):
-    """Two facts in one row, because they are the same mechanism seen twice.
-
-    The QUERY takes the newest twenty (`desc(Post.posted_at)` then `limit(20)`),
-    which is why post 00 through post 04 are absent from a tag with 25 posts.
-    The OUTPUT then prints them oldest-first, because feedgen's add_entry()
-    prepends by default, so the last entry added -- the oldest of the twenty --
-    ends up at the top of the channel. Every RSS route in this repo shares the
-    shape. Readers sort by pubDate, so it is registered as observed behaviour
-    rather than repaired here.
-    """
+    """The feed takes the newest twenty posts and lists them newest first."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -883,14 +744,11 @@ def test_the_feed_is_built_from_the_newest_posts_and_prints_them_oldest_first(ap
 
     assert b'<title>post 00</title>' not in response.data
     assert b'<title>post 24</title>' in response.data
-    assert response.data.index(b'post 24') < response.data.index(b'post 05')   # newest first since v1.8.10
+    assert response.data.index(b'post 24') < response.data.index(b'post 05')
 
 
 def test_the_page_is_titled_by_the_tag_and_asks_for_no_category(app, db_session):
-    """`title` and `category` are what the template puts in the heading and in
-    the category chooser's selected state; a request naming no category has to
-    arrive with the empty string rather than a guess.
-    """
+    """With no category in the request, the category chooser gets an empty string."""
     instance, alice, bob = _seed()
     _tag('SolarStorm')
     client = app.test_client()
@@ -908,9 +766,6 @@ def test_the_page_is_titled_by_the_tag_and_asks_for_no_category(app, db_session)
     (None, b'/static/images/apple-touch-icon.png'),
 ])
 def test_the_feeds_logo_is_the_sites_own_when_it_has_one(app, db_session, logo_152, expected):
-    """A conditional expression inside an f-string: both arms sit on one line,
-    so branch coverage cannot tell them apart and only an assertion can.
-    """
     instance, alice, bob = _seed()
     site = db.session.get(Site, 1)
     site.logo_152 = logo_152
@@ -924,14 +779,8 @@ def test_the_feeds_logo_is_the_sites_own_when_it_has_one(app, db_session, logo_1
 
 
 def test_each_entry_carries_the_posts_body_author_and_address(app, db_session):
-    """The two values an RSS reader renders as the article itself. `guid` is
-    the post's ap_id, which is what makes an entry the same entry across polls.
-
-    `fe.author(name=...)` is deliberately NOT asserted: RSS 2.0's <author> is an
-    email address, so feedgen drops a name-only author from the output
-    entirely. Nothing this route does with the author is observable to a
-    subscriber, and the mutation pass records that rather than pretending an
-    assertion exists.
+    """The guid is the post's ap_id, which is how a reader knows an entry it has already seen. The author is not
+    checked.
     """
     instance, alice, bob = _seed()
     tag = _tag()
@@ -947,15 +796,7 @@ def test_each_entry_carries_the_posts_body_author_and_address(app, db_session):
 
 
 def test_the_previous_link_is_absent_on_the_first_page_however_it_is_asked_for(app, db_session):
-    """EQUIVALENCE PROOF for `posts.has_prev and page != 1`.
-
-    The second conjunct cannot change the answer: `has_prev` is False exactly
-    when the paginator is on its first page, and the paginator's page is the
-    `page` argument. A request for page 0 or a negative page is clamped by
-    paginate(error_out=False) to the first page, so `has_prev` is False there
-    too, and the mutant that drops `and page != 1` answers None on every row
-    this route can reach. Registered with the mutation pass rather than fixed.
-    """
+    """A page number below 1 is read as the first page."""
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -974,7 +815,7 @@ def test_the_previous_link_is_absent_on_the_first_page_however_it_is_asked_for(a
     (0, ['own post', 'reposted post']),
 ])
 def test_a_reader_sees_reposters_only_when_they_have_asked_to(app, db_session, ignore_reposters, expected):
-    """v1.8.10's reposter filter, on the tag page and on the tag cloud's post list (/tags/posts/<id>)."""
+    """On the tag page and on the tag cloud's post list (/tags/posts/<id>)."""
     instance, alice, bob = _seed()
     alice.ignore_reposters = ignore_reposters
     db.session.commit()
@@ -996,7 +837,7 @@ def test_a_reader_sees_reposters_only_when_they_have_asked_to(app, db_session, i
 
 
 def test_the_feed_can_be_narrowed_to_one_language(app, db_session):
-    """v1.8.10's ?lang= on a tag's feed: a post's language_code(), 'en' for one with no language."""
+    """A post with no language counts as English."""
     instance, alice, bob = _seed()
     french = Language(code='fr', name='French')
     db.session.add(french)
@@ -1014,10 +855,6 @@ def test_the_feed_can_be_narrowed_to_one_language(app, db_session):
     assert b'french post' in whole_feed and b'english post' in whole_feed
 
 
-# --------------------------------------------------------------------------
-# the canonical link: one page per tag, not one per sort and filter option
-# --------------------------------------------------------------------------
-
 
 def _canonical(render):
     from urllib.parse import urlsplit
@@ -1028,8 +865,7 @@ def _canonical(render):
 
 @pytest.mark.parametrize('query', ['', '?sort=new', '?sort=top&category=x&category_id=3', '?page=1&sort=hot'])
 def test_every_option_of_a_tags_first_page_names_the_bare_tag_as_canonical(app, db_session, query):
-    """Search engines filed /tag/<name>?sort=... as duplicates without a user-selected canonical: the page named
-    none, so each sort and category option looked like another copy of it."""
+    """Otherwise search engines file each sort and category option as another copy of the page."""
     instance, alice, bob = _seed()
     _tag()
     client = app.test_client()
@@ -1049,8 +885,9 @@ def test_a_sister_domain_names_the_default_domain_s_tag_page(app, db_session):
 
 
 def _sister_request_canonical(app, path, module):
-    """The canonical a listing names when a sister domain serves it: the default domain's page (owner ruling
-    2026-12-20), so search engines index one copy instead of one per domain."""
+    """The canonical a listing names when a sister domain serves it. It should be the default domain's page, so that
+    search engines index one copy instead of one per domain.
+    """
     from app import cache
     from app.models import SiteDomain
     from app.storefront import clear_domain_cache
@@ -1075,7 +912,6 @@ def test_a_later_page_of_a_tag_keeps_its_page_in_the_canonical(app, db_session):
 
 
 def test_the_canonical_uses_the_tags_lowercase_name(app, db_session):
-    """/tag/SolarStorm and /tag/solarstorm are the same page, so they name the same canonical."""
     instance, alice, bob = _seed()
     _tag('SolarStorm')
     client = app.test_client()
@@ -1098,7 +934,7 @@ def test_a_tag_with_a_space_is_escaped_in_the_canonical(app, db_session):
 
 
 def test_the_tag_page_writes_the_canonical_link(app, db_session):
-    """Not patched: the page itself carries <link rel="canonical">."""
+    """The template is not patched here: the page itself carries the link."""
     instance, alice, bob = _seed()
     _tag()
     client = app.test_client()

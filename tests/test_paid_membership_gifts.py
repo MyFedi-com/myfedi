@@ -1,4 +1,4 @@
-"""Gift codes (spec 2026-11-15-paid-membership-design.md PM3, PM6, PM8; plan phase 2, G1-G7)."""
+"""Gift codes: finding one, the free period it starts, and the 'gift' provider that holds that period."""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -103,7 +103,7 @@ class TestAGift:
         assert (use.promo_code_id, use.user_id, use.subscription_id) == (code.id, env.member.id, subscription.id)
 
     def test_it_starts_when_what_is_held_ends(self, env):
-        """PM8: we never short anybody."""
+        """A gift never overlaps time the member has already paid for."""
         paid = held(env, env.member, ends_in_days=20)
         subscription = start_gift(env.member, a_code(env, periods=1))
         assert subscription.current_period_end == paid.current_period_end + timedelta(days=30)
@@ -125,7 +125,7 @@ class TestAGift:
         assert len(gifts_of(env.member)) == 1
 
     def test_its_end_is_mentioned_once_a_day_beforehand(self, env):
-        """A gift is prepaid-like (G3): the member is told before it runs out, as for a paid period."""
+        """A gift ends like a prepaid period, so the member is told before it runs out."""
         subscription = start_gift(env.member, a_code(env))
         subscription.current_period_end = utcnow() + timedelta(days=3)   # three days of its month left
         db.session.commit()
@@ -200,7 +200,7 @@ class TestEdges:
 
 
 class TestAGiftIsWholePeriods:
-    """Owner 2026-11-17: a gift is a number of its tier's billing periods, each what one payment buys."""
+    """A gift is a number of its tier's billing periods, each as long as one payment buys."""
 
     def test_months_are_thirty_days_each(self, env):
         before = utcnow()

@@ -1,13 +1,13 @@
-"""Icon-only links and buttons have a name, and icon glyphs are not read out (WCAG 4.1.2, 1.1.1).
+r"""Icon-only links and buttons have a name, and icon glyphs are not read out (WCAG 4.1.2, 1.1.1).
 
 Icons are a font: each `.fe-*::before` puts one private-use character on the page. Browsers expose that character as
-text, so an icon-only link was named with an unpronounceable symbol (and automated checks passed it). Now:
+text, so without a name of its own an icon-only link is named with an unpronounceable symbol. The rules:
 
   * every glyph's `content` has an empty alternative text, `content: "\\e91e" / ""`, after the plain declaration,
     which a browser without the syntax keeps;
   * every link or button whose content is only icons carries `aria-label` (or is hidden as a duplicate);
-  * links inside the teasers' `aria-hidden` thumbnails are out of the tab order, and the thumbnail that holds the
-    teaser's only link to the article is no longer hidden.
+  * links inside the teasers' `aria-hidden` thumbnails are out of the tab order, and a thumbnail that holds the
+    teaser's only link to the article is not hidden.
 """
 import re
 from pathlib import Path
@@ -109,8 +109,9 @@ def test_the_people_page_avatar_link_is_a_hidden_duplicate_of_the_name():
 
 @pytest.mark.parametrize('template', sorted(TEMPLATES.rglob('*.html')), ids=lambda p: str(p.relative_to(TEMPLATES)))
 def test_a_hidden_link_is_not_focusable(template):
-    """A link marked aria-hidden, or straight inside an element that is, still takes focus unless taken out of the
-    tab order: a keyboard user lands on something a screen reader says nothing about."""
+    """A link marked aria-hidden, or straight inside an element that is, still takes focus unless taken out of the tab
+    order: a keyboard user would land on something a screen reader says nothing about.
+    """
     source = re.sub(r'<!--.*?-->', '', template.read_text(errors='replace'), flags=re.S)
     for opening in re.findall(r'<a\b[^>]*aria-hidden="true"[^>]*>', source):
         assert 'tabindex="-1"' in opening, opening

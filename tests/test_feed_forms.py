@@ -1,12 +1,7 @@
-"""app/feed/forms.py -- AddCopyFeedForm, EditFeedForm and SearchRemoteFeed.
+"""app/feed/forms.py: AddCopyFeedForm and EditFeedForm.
 
-MEASUREMENT BASIS. Before this file existed the module carried 20 missing
-statements and 14 missing arcs on the full-suite --cov=app run at 97a56e713.
-
-The forms are exercised with formdata inside a request context rather than
-through a route: apply_feed_url_rules reads current_user, so the private-url
-arms need someone logged in, and the route path would drag in everything
-sub-projects 52-54 already cover.
+The forms are given their data inside a request context instead of through a route, because only the validation is under
+test. Someone is signed in, because apply_feed_url_rules reads current_user for a private feed's url.
 """
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -20,6 +15,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def _seed():
+    """The local instance with its first user, and a member to own the feed."""
     instance = make_instance('test.piefed.local', software='piefed')
     burn = make_user(instance, 'burnseat', local=True)
     assert burn.id == 1
@@ -28,6 +24,7 @@ def _seed():
 
 
 def _form_data(**overrides):
+    """The fields of a valid public feed, with `overrides`; None leaves a field out."""
     data = {'title': 'A feed', 'url': 'afeed', 'description': '',
             'communities': 'somecommunity@remote.example', 'public': 'y'}
     data.update(overrides)
@@ -35,37 +32,21 @@ def _form_data(**overrides):
 
 
 def test_the_create_form_rejects_an_absent_url_field(app, db_session):
-    """Was a PIN; INVERTED once AddCopyFeedForm gained EditFeedForm's guard.
-
-    ORIGINAL PINNED CLAIM, now false: ":30 calls .strip() on url.data, which is
-    None whenever the input is absent or disabled -- not '' (fact 293)", so a
-    POST without the field was a 500 on /feed/new and /feed/<id>/copy.
-
-    EditFeedForm.validate has guarded this since before the campaign started;
-    its twin did not. The error message is asserted, not merely the False:
-    a guard that returned False silently would leave the user with a form that
-    refuses and says nothing.
+    """A form without the field has None for a url, not ''. The message is checked too, because a refusal without one
+    tells the user nothing.
     """
     instance, owner = _seed()
 
     with web_ctx(app, owner):
         form = AddCopyFeedForm(formdata=_form_data(url=None))
-        # parent_feed_id is a SelectField whose choices the ROUTES assign
-        # (feeds_for_form); a form built directly has none, and wtforms raises
-        # 'Choices cannot be None.' from super().validate() before the code
-        # under test runs.
+        # The routes assign these choices, and wtforms raises without them.
         form.parent_feed_id.choices = [(0, 'None')]
         assert form.validate() is False
         assert 'Url is required.' in [str(e) for e in form.url.errors]
 
 
 def _validate(app, user, **overrides):
-    """Build AddCopyFeedForm with formdata and run its validate().
-
-    The SelectField's choices are assigned here for the reason the first test
-    records: the routes assign them, and wtforms raises 'Choices cannot be
-    None.' out of super().validate() without them.
-    """
+    """Build AddCopyFeedForm from the data and validate it; returns the answer and the form."""
     with web_ctx(app, user):
         form = AddCopyFeedForm(formdata=_form_data(**overrides))
         form.parent_feed_id.choices = [(0, 'None')]
@@ -74,7 +55,6 @@ def _validate(app, user, **overrides):
 
 
 def test_an_empty_url_is_refused(app, db_session):
-    """:30-32's other half: the field is present and blank."""
     instance, owner = _seed()
     valid, form = _validate(app, owner, url='   ')
     assert valid is False
@@ -82,8 +62,7 @@ def test_an_empty_url_is_refused(app, db_session):
 
 
 def test_a_url_the_rules_reject_is_refused(app, db_session):
-    """:34-35. apply_feed_url_rules owns the character rules; this asserts the
-    form honours its answer rather than re-implementing it."""
+    """The character rules are apply_feed_url_rules's; this shows that the form follows its answer."""
     instance, owner = _seed()
     valid, form = _validate(app, owner, url='has-a-hyphen')
     assert valid is False
@@ -91,10 +70,7 @@ def test_a_url_the_rules_reject_is_refused(app, db_session):
 
 
 def test_a_url_that_collides_with_a_local_community_is_refused(app, db_session):
-    """:36-40. A LOCAL community only: ap_id must be None, so a remote
-    community of the same name is not a collision -- which the second half of
-    this test asserts, because without it the filter is free.
-    """
+    """A remote community of the same name is no collision."""
     instance, owner = _seed()
     make_community(name='taken', host='test.piefed.local')
     remote = make_community(name='remotetaken', host='remote.example')
@@ -114,12 +90,7 @@ def test_a_url_that_collides_with_a_local_community_is_refused(app, db_session):
     (True, 'This name was used in the past and cannot be reused.'),
 ])
 def test_a_url_that_collides_with_a_user_is_refused(app, db_session, deleted, expected):
-    """:41-48. Two messages, and the deleted one is the stricter claim: the
-    name cannot be reused at all.
-
-    The comparison is case-insensitive on both sides, so the url here differs
-    in case from the user name -- without that, the func.lower() pair is free.
-    """
+    """The url differs in case from the user's name, because the comparison ignores case."""
     instance, owner = _seed()
     clash = make_user(instance, 'TakenName', local=True)
     clash.deleted = deleted
@@ -131,10 +102,9 @@ def test_a_url_that_collides_with_a_user_is_refused(app, db_session, deleted, ex
 
 
 def test_a_url_that_names_an_existing_feed_once_normalised_is_refused(app, db_session):
-    """D681, fixed. The form compared the url as typed against `Feed.name`,
-    but `make_feed` stores it slugified, so 'afeed_' passed validation and
-    then collided with 'afeed' at the unique index: an IntegrityError 500.
-    The form now checks the name the feed would actually be stored under."""
+    """A feed is stored under its slugified name, so 'afeed_' would meet 'afeed' at the unique index. The form has to
+    check the name that would be stored.
+    """
     instance, owner = _seed()
     make_local_feed('afeed', public=True)
 
@@ -144,9 +114,7 @@ def test_a_url_that_names_an_existing_feed_once_normalised_is_refused(app, db_se
 
 
 def test_communities_must_carry_a_host(app, db_session):
-    """:50-58. Every non-blank line needs an '@'; blank lines are skipped by
-    the `continue` at :53, which the second row exercises with a trailing
-    newline the first would fail on."""
+    """Blank lines are skipped."""
     instance, owner = _seed()
 
     valid, form = _validate(app, owner, communities='justaname')
@@ -159,9 +127,7 @@ def test_communities_must_carry_a_host(app, db_session):
 
 
 def test_a_private_feed_url_gets_the_owner_appended_by_the_rules(app, db_session):
-    """apply_feed_url_rules rewrites url.data in place for a private feed, and
-    the form is where that happens -- which is why feed_copy's own append made
-    the suffix appear twice (D716)."""
+    """The rules rewrite the form's own url, so a route that adds the owner must not add it twice."""
     instance, owner = _seed()
 
     valid, form = _validate(app, owner, url='privateone', public=None)
@@ -170,9 +136,6 @@ def test_a_private_feed_url_gets_the_owner_appended_by_the_rules(app, db_session
 
 
 def test_the_create_form_refuses_a_missing_title(app, db_session):
-    """:28-29, super().validate()'s False arm. title carries DataRequired, so
-    a form without it never reaches this class's own checks -- which is what
-    the arm is for."""
     instance, owner = _seed()
     valid, form = _validate(app, owner, title=None)
     assert valid is False
@@ -181,8 +144,7 @@ def test_the_create_form_refuses_a_missing_title(app, db_session):
 
 
 def _validate_edit(app, user, **overrides):
-    """EditFeedForm's twin of _validate. Its `public` field has no default,
-    unlike AddCopyFeedForm's, so the rows below pass it explicitly."""
+    """The same for EditFeedForm. Its `public` field has no default, so the data always carries it."""
     with web_ctx(app, user):
         form = EditFeedForm(formdata=_form_data(**overrides))
         form.parent_feed_id.choices = [(0, 'None')]
@@ -191,13 +153,7 @@ def _validate_edit(app, user, **overrides):
 
 
 def test_the_edit_form_accepts_an_absent_url(app, db_session):
-    """:85's guard, and the reason it exists: the route disables the url input
-    once a feed has subscribers (app/feed/routes.py:157-158), so the field is
-    absent from the POST and url.data is None.
-
-    This is the guard AddCopyFeedForm was missing (D733), asserted here as the
-    behaviour the other form now matches.
-    """
+    """The route disables the url input once a feed has subscribers, so the browser does not send it."""
     instance, owner = _seed()
     valid, form = _validate_edit(app, owner, url=None)
     assert valid is True
@@ -205,9 +161,7 @@ def test_the_edit_form_accepts_an_absent_url(app, db_session):
 
 
 def test_the_edit_form_refuses_a_blank_url(app, db_session):
-    """:86-88. Present and blank is a different case from absent. D740, fixed
-    (owner ruling): it gets the same message as AddCopyFeedForm's, 'Url is
-    required.', where the edit form used to say 'This field is required.'."""
+    """Present and blank is a different case from absent."""
     instance, owner = _seed()
     valid, form = _validate_edit(app, owner, url='  ')
     assert valid is False
@@ -215,7 +169,6 @@ def test_the_edit_form_refuses_a_blank_url(app, db_session):
 
 
 def test_the_edit_form_applies_the_url_rules(app, db_session):
-    """:90-91."""
     instance, owner = _seed()
     valid, form = _validate_edit(app, owner, url='has-a-hyphen')
     assert valid is False
@@ -223,7 +176,6 @@ def test_the_edit_form_applies_the_url_rules(app, db_session):
 
 
 def test_the_edit_form_refuses_a_missing_title(app, db_session):
-    """:83-84, super().validate()'s False arm in this twin."""
     instance, owner = _seed()
     valid, form = _validate_edit(app, owner, title=None)
     assert valid is False
@@ -231,8 +183,6 @@ def test_the_edit_form_refuses_a_missing_title(app, db_session):
 
 
 def test_the_edit_form_checks_every_community_line(app, db_session):
-    """:93-101, the same loop AddCopyFeedForm carries, in its own copy -- blank
-    lines skipped, a line without a host refused."""
     instance, owner = _seed()
 
     valid, form = _validate_edit(app, owner, communities='justaname')

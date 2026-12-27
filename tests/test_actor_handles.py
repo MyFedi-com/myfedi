@@ -1,33 +1,6 @@
-"""`name@server` wherever a caller can send one.
-
-Sub-project 90 -- a sweep, not a module. `normalise_actor_string` turns a
-handle into a pair, and seven other places did the same job themselves with
-`name, domain = something.split('@')`. Every one of them is handed its string
-by a query parameter:
-
-* `/api/alpha/post/list?community_name=`  (two sites, listing and lookup)
-* `/api/alpha/post/list2?community_name=` (the same two, duplicated)
-* `/api/alpha/user?username=`
-* `/api/alpha/resolve_object?q=`
-* `community_view(str)` and `get_comm_flair_list(str)`
-
-Two defects:
-
-* the helper itself read `actor[0]` before checking the string had one, so
-  `''` was `IndexError: string index out of range`, and it read `parts[1]`
-  after splitting, so `evil@attacker.test@victim.test` answered
-  `('evil', 'attacker.test')` -- a lookup against a server the caller never
-  named, with the rest of the handle silently dropped (D1274);
-* the seven copies raised `ValueError: too many values to unpack (expected
-  2)` out of the request. The alpha API's error handler turns an exception
-  into a 400 carrying its message, so the caller was answered with a Python
-  internal rather than with "that is not a handle" (D1275).
-
-All seven now go through the one helper. Five refuse with `invalid_request`;
-the two in the listing blocks of `get_post_list` and `get_post_list2` need no
-refusal of their own, because the lookup block above each one has already
-made it, and ('', '') simply matches nothing.
-"""
+"""`name@server` handles in the alpha API: `normalise_actor_string` turns one into a pair, and the post listings, user
+lookup, resolve_object and view helpers go through it. A string that is not a handle gives ('', ''), which they refuse
+with an error of the API's own instead of a Python error."""
 import pytest
 from flask import current_app, g
 
@@ -66,7 +39,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 class TestTheHelperItself:
-    """D1274."""
+    """`normalise_actor_string` itself."""
 
     @pytest.mark.parametrize('handle,expected', [
         ('someone@remote.test', ('someone', 'remote.test')),
@@ -84,7 +57,7 @@ class TestTheHelperItself:
         assert normalise_actor_string(handle) == ('', '')
 
     def test_an_empty_string(self):
-        """`actor[0]` was `IndexError: string index out of range`."""
+        """There is no first character to look at for a marker."""
         assert normalise_actor_string('') == ('', '')
 
     def test_none(self):
@@ -94,13 +67,11 @@ class TestTheHelperItself:
         assert normalise_actor_string('@') == ('', '')
 
     def test_a_marker_followed_by_nothing_but_a_domain(self):
-        """The marker is stripped first, so this is the one shape that
-        reaches the `not parts[0]` check with an empty name."""
+        """The marker is stripped first, so this is the one shape that reaches the check of an empty name."""
         assert normalise_actor_string('!@remote.test') == ('', '')
 
     def test_a_third_part_is_not_quietly_dropped(self):
-        """`parts[1]` answered ('evil', 'attacker.test') and threw the rest
-        away, so a handle naming one server was looked up against another."""
+        """Dropping it would look a handle naming one server up against another."""
         assert normalise_actor_string(
             'evil@attacker.test@victim.test') == ('', '')
 
@@ -110,8 +81,7 @@ class TestTheHelperItself:
 
 
 class TestTheCommunityNameOnAPostListing:
-    """D1275. Two sites in `get_post_list`, and two more in the duplicated
-    `get_post_list2` beside it."""
+    """`?community_name=` on post/list, and on post/list2, which has its own copy of the check."""
 
     @pytest.mark.parametrize('handle', ['a@b@c', 'onlyname@', '@onlydomain',
                                         '@', 'a@b@'])
@@ -138,7 +108,7 @@ class TestTheCommunityNameOnAPostListing:
         assert response.json['message'] == 'invalid_request'
 
     def test_no_python_internals_reach_the_caller(self, env):
-        """The message used to be `too many values to unpack (expected 2)`."""
+        """The API answers an exception with its message, so an unhandled one would show."""
         response = env.client.get('/api/alpha/post/list?community_name=a@b@c')
         assert 'unpack' not in response.json['message']
 
@@ -154,8 +124,7 @@ class TestTheCommunityNameOnAPostListing:
         assert response.status_code == 200
 
     def test_a_community_nobody_hosts_is_not_an_invalid_request(self, env):
-        """A well-formed handle for a community that does not exist is a
-        different answer from a handle that is not one."""
+        """It is well formed, so its answer differs from that of a string that is no handle."""
         response = env.client.get(
             '/api/alpha/post/list?community_name=nosuch@nowhere.test')
         assert response.json.get('message') != 'invalid_request'
@@ -199,8 +168,7 @@ class TestResolvingAnObjectByHandle:
 
 
 class TestTheViewHelpersTakenDirectly:
-    """`community_view` and `get_comm_flair_list` accept a handle as a
-    string, and both split it themselves."""
+    """`community_view` and `get_comm_flair_list`, which take a handle as a string."""
 
     @pytest.mark.parametrize('handle', ['a@b@c', 'onlyname@', '@onlydomain',
                                         '@', 'a@b@'])
@@ -236,8 +204,7 @@ class TestTheViewHelpersTakenDirectly:
 
 
 class TestASearchForAKindOfThingThatIsNotOne:
-    """Not a handle defect -- the arc this covers came uncovered when the two
-    redundant guards above were removed, and the floor is a ratchet."""
+    """`get_search` with a type it does not know, or none."""
 
     def test_a_type_nobody_offers_finds_nothing(self, env):
         from app.api.alpha.utils.misc import get_search

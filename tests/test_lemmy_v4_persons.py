@@ -1,5 +1,6 @@
-"""People, search, resolving an object and the instances known, in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design
-§3): over alpha's handlers and v3's resolve, each answer lemmy-js-client 1.0's type; a feed is a multi-community."""
+"""People, search, resolving an object and the known instances in Lemmy 1.0's API, each answered in lemmy-js-client
+1.0's type. A PieFed feed is a multi-community here.
+"""
 import uuid
 
 import pytest
@@ -13,8 +14,11 @@ from tests.lemmy_v4_client import call, refused
 
 @pytest.fixture
 def world(lemmy_v4):
+    """The shared world with something of each kind to find: a person who moderates a community, their post and
+    comment, and one public and one private feed.
+    """
     author, community = make_user(None, 'lemmyfourauthor', local=True), make_community('lemmyfourpeople')
-    author.profile_community_posts = author.profile_comments = True   # shows everything on its profile
+    author.profile_community_posts = author.profile_comments = True  # their profile shows everything
     make_community_member(author, community, is_moderator=True)
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex[:10]}',
                      title='Searchable fourpost')

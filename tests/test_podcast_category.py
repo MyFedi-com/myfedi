@@ -1,4 +1,6 @@
-"""Spec §3.3, §10 A17.5: a podcast's Apple Podcasts category."""
+"""A community's Apple Podcasts category: the web forms, the API, the shared functions behind both, and the migration
+that adds the column.
+"""
 import importlib.util
 import io
 from datetime import timedelta
@@ -122,6 +124,7 @@ def auth(user):
 
 @pytest.fixture
 def api(app, api_baseline, monkeypatch):
+    """An API client, a community, its moderator (who owns it) and an account that may create communities."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')

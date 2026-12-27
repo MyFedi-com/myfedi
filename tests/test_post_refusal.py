@@ -1,5 +1,6 @@
-"""Follow-up F2 fix round, item 4: the post page's refusals are decided in one place, `post_refusal`, which `show_post`
-and a link to a post both ask, so they cannot drift."""
+"""`post_refusal`, the one place that decides whether a reader may open a post's page. `show_post` and a link to a post
+both ask it, so they can't disagree.
+"""
 import pytest
 from flask import current_app
 from flask_login import login_user
@@ -15,6 +16,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def refusal(app, world, change=None, viewer=True, monkeypatch=None, **config):
+    """Make a post, apply `change` to it, and answer `(post_refusal, deleted_post_state)` for a signed-in reader, or an
+    anonymous one with `viewer=False`. `config` overrides app settings and needs `monkeypatch`.
+    """
     post = _post(app, world.clearnet, world.bob)
     if change:
         change(post)

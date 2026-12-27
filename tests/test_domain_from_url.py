@@ -1,11 +1,5 @@
-"""domain_from_url (app/utils.py:1442-1457) decides which Domain row a post is
-attributed to. Domain carries `banned` (site-wide admin ban) and is the target
-of DomainBlock (per-user block), so a defect here is a blocking defect.
-
-Before the fix in this commit, line 1443 read
-`urlparse(url.lower().replace('www.', ''))` -- a blanket replacement over the
-whole URL string, before parsing, removing every occurrence rather than a
-leading host label. `awww.evil.example` was recorded as `aevil.example`.
+"""domain_from_url decides which Domain row a post is attributed to. That row carries the site-wide ban and is what a
+user's own block points at, so a wrong name means a ban or block that misses, or that hits another site.
 """
 from app import db
 from app.utils import domain_from_url, domain_refused
@@ -14,16 +8,14 @@ from tests.factories import make_domain
 
 
 class TestHostIsNotMangled:
-    """Mutation that fails these: restoring `.replace('www.', '')` on the whole
-    URL string at app/utils.py:1443."""
+    """Only a leading `www.` label may go, never the same letters elsewhere in the host."""
 
     def test_an_interior_www_is_not_stripped(self, app, db_session):
         domain = domain_from_url('https://awww.evil.example/post/1')
         assert domain.name == 'awww.evil.example'
 
     def test_two_distinct_hosts_do_not_collide(self, app, db_session):
-        """The sharp one. Pre-fix both mangle to `aevil.example` and share one
-        row, so banning either bans both."""
+        """If both became `aevil.example` they would share one row, and banning either would ban both."""
         first = domain_from_url('https://awww.evil.example/a')
         second = domain_from_url('https://aevil.example/a')
         assert first.id != second.id
@@ -31,8 +23,7 @@ class TestHostIsNotMangled:
 
 
 class TestLeadingWwwIsStripped:
-    """The intended normalization, which the fix must preserve. Mutation that
-    fails these: deleting the `startswith('www.')` strip."""
+    """A site with and without `www.` is one site."""
 
     def test_a_leading_www_is_removed(self, app, db_session):
         domain = domain_from_url('https://www.example.com/a')
@@ -45,7 +36,7 @@ class TestLeadingWwwIsStripped:
 
 
 class TestYoutubeAlias:
-    """Mutation that fails this: deleting the `youtu.be` alias."""
+    """The short links of YouTube belong to youtube.com."""
 
     def test_youtu_be_is_recorded_as_youtube_com(self, app, db_session):
         domain = domain_from_url('https://youtu.be/dQw4w9WgXcQ')
@@ -53,9 +44,7 @@ class TestYoutubeAlias:
 
 
 class TestCreateFlag:
-    """Mutation that fails the first: changing `if create and domain is None`
-    to `if domain is None`. Mutation that fails the second: dropping the
-    `create` guard entirely."""
+    """`create=False` only looks a domain up."""
 
     def test_create_false_returns_none_when_no_row_exists(self, app, db_session):
         assert domain_from_url('https://never-seen.example/a', create=False) is None
@@ -70,8 +59,7 @@ class TestCreateFlag:
 
 
 class TestUnparseable:
-    """Mutation that fails these: deleting the `parsed_url.hostname` guard, so
-    the function raises or records an empty name instead of returning None."""
+    """A url with no host gives None rather than an error or a row with an empty name."""
 
     def test_a_url_with_no_host_returns_none(self, app, db_session):
         assert domain_from_url('not-a-url', create=False) is None
@@ -81,9 +69,9 @@ class TestUnparseable:
 
 
 class TestIpv6Literals:
-    """Owner ruling 2026-10-13: an IPv6 literal is filed under ipaddress's compressed form, without brackets as
-    urlparse gives every host, so the spellings a browser reads as one address share one row and one ban.
-    Mutation that fails these: dropping canonical_host from domain_name_from_url."""
+    """An IPv6 literal is filed under ipaddress's compressed form, without brackets as urlparse gives every host, so the
+    spellings a browser reads as one address share one row and one ban.
+    """
 
     def test_spellings_of_one_address_share_one_row(self, app, db_session):
         rows = [domain_from_url(url) for url in
@@ -102,8 +90,9 @@ class TestIpv6Literals:
 
 
 class TestTrailingDot:
-    """`banned.example.` is `banned.example` written as a fully qualified name: a browser opens the same site, so a
-    link spelled that way is filed under the same row and held to the same ban."""
+    """`banned.example.` is `banned.example` written as a fully qualified name. A browser opens the same site, so a link
+    spelled that way is filed under the same row and held to the same ban.
+    """
 
     def test_a_trailing_dot_is_not_part_of_the_name(self, app, db_session):
         assert domain_name_from_url('https://example.com./a') == 'example.com'
@@ -127,6 +116,7 @@ class TestTrailingDot:
 
 
 class TestCanonicalHost:
+    """canonical_host gives the spellings of one IPv6 address one form, and leaves everything else alone."""
     def test_ipv6_literals_with_or_without_brackets(self):
         assert canonical_host('[0:0::1]') == canonical_host('0:0:0:0:0:0:0:1') == '::1'
         assert canonical_host('[::FFFF:7F00:1]') == canonical_host('::ffff:127.0.0.1')

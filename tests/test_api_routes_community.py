@@ -1,9 +1,5 @@
-"""The alpha API over HTTP: communities and feeds.
-
-Sub-project 85, slice C -- the seventeen community routes and the four feed
-routes slice B did not reach, driven through the test client with the API
-switched on so that each route's body runs and every response is validated
-against the schema its route declares.
+"""The alpha API over HTTP: the community routes, and the feed routes that write. They are driven through the test
+client, so each route's body runs and its response is validated against the schema it declares.
 """
 from datetime import timedelta
 
@@ -28,8 +24,9 @@ def auth(user):
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
-    """A local community `probeland` that `moderator` moderates, a post in it,
-    and the API switched on."""
+    """The API switched on, and a local community `probeland` that `moderator` owns. `target` is a member and wrote the
+    post in it; `stranger` is neither.
+    """
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -61,6 +58,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 class TestReadingCommunities:
+    """The listing and one community."""
     def test_the_listing(self, env):
         response = env.client.get('/api/alpha/community/list')
         assert response.status_code == 200
@@ -87,6 +85,7 @@ class TestReadingCommunities:
 
 
 class TestJoiningAndLeaving:
+    """Joining, leaving, blocking and subscribing, and who may not join."""
     def test_joining(self, env):
         response = env.client.post('/api/alpha/community/follow',
                                    headers=auth(env.stranger),
@@ -98,8 +97,7 @@ class TestJoiningAndLeaving:
             community_id=env.community.id).count() == 1
 
     def test_joining_is_refused_to_a_user_banned_from_the_whole_instance(self, env):
-        """D995, owner ruling: the API's follow gate read only CommunityBan
-        rows, so an instance-banned user could join."""
+        """The instance ban counts, not only a ban from the community."""
         db.session.add(InstanceBan(user_id=env.stranger.id,
                                    instance_id=env.community.instance_id))
         db.session.commit()
@@ -123,7 +121,7 @@ class TestJoiningAndLeaving:
         assert response.get_json()['message'] == 'community not found'
 
     def test_joining_a_community_deleted_on_its_home_server_is_refused(self, env):
-        """Interop C1 item 10: a remote Group verified deleted at its origin is read-only, joins included."""
+        """A remote community known to be deleted at its origin is read-only, and joining is refused too."""
         gone = make_community('gonegroup', host='peer.example')
         gone.ap_id = 'gonegroup@peer.example'
         gone.ap_deleted_at = utcnow()
@@ -184,6 +182,7 @@ class TestJoiningAndLeaving:
 
 
 class TestWritingCommunities:
+    """Creating, editing and deleting, and who may create."""
     def test_creating_one(self, env):
         maker = env.admin
         maker.private_key, maker.public_key = a_keypair()
@@ -196,13 +195,13 @@ class TestWritingCommunities:
         assert Community.query.filter_by(name='newland').count() == 1
 
     def _aged(self, who):
+        """Give `who` keys and an account old enough to make a community."""
         who.private_key, who.public_key = a_keypair()
         who.created = utcnow() - timedelta(days=2)
         db.session.commit()
 
     def test_creation_kept_to_admins_refuses_anyone_else(self, env):
-        """The bug: the web's create page refused a non-admin on a site that keeps community creation to its admins,
-        and every API made the community anyway."""
+        """The site's setting binds the API as it does the web's create page."""
         self._aged(env.stranger)
         db.session.get(Site, 1).community_creation_admin_only = True
         db.session.commit()
@@ -217,7 +216,7 @@ class TestWritingCommunities:
         assert response.status_code == 200
 
     def test_an_account_a_day_old_makes_no_community(self, env):
-        """The bug's twin: the web's create page asks for an account older than a day, which no API asked."""
+        """As on the web's create page."""
         env.stranger.private_key, env.stranger.public_key = a_keypair()
         env.stranger.created = utcnow()
         db.session.commit()
@@ -266,6 +265,7 @@ class TestWritingCommunities:
 
 
 class TestModerating:
+    """Moderators, bans and marking a post NSFW."""
     def test_adding_and_removing_a_moderator(self, env):
         for added in (True, False):
             response = env.client.post('/api/alpha/community/mod',
@@ -324,6 +324,7 @@ class TestModerating:
 
 
 class TestFlair:
+    """A community's post flair."""
     def test_creating_flair(self, env):
         response = env.client.post('/api/alpha/community/flair',
                                    headers=auth(env.moderator),
@@ -360,6 +361,7 @@ class TestFlair:
 
 
 class TestFeeds:
+    """Creating, following, editing and deleting a feed."""
     def test_creating_a_feed(self, env):
         response = env.client.post('/api/alpha/feed',
                                    headers=auth(env.moderator),

@@ -1,3 +1,4 @@
+"""The visibility an ingested post or reply is stored with, and that an Update cannot widen it."""
 import pytest
 from flask import current_app
 
@@ -48,7 +49,7 @@ def test_unlisted_reply_stores_unlisted(db_session, author):
 
 
 def test_update_cannot_widen_visibility(db_session, author):
-    """Review focus 2: a hostile Update re-addressed to Public leaves visibility alone."""
+    """A hostile Update addressed to Public leaves the visibility alone."""
     make_site()
     post = create_post(False, make_community(), note_activity([FOLLOWERS], [PUBLIC]), author)
     assert post.visibility == 'unlisted'
@@ -61,7 +62,7 @@ def test_update_cannot_widen_visibility(db_session, author):
 
 
 def test_reply_update_cannot_widen_visibility(db_session, author):
-    """Deferred from Task 2: an Update re-addressed to Public leaves a followers-only reply alone."""
+    """As for a post: an Update addressed to Public changes nothing."""
     make_site()
     community = make_community()
     parent = make_post(community, author, 'https://m.example/users/alice/statuses/9')

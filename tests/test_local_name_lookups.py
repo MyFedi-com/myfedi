@@ -1,15 +1,10 @@
-"""No bare-name lookup of a local user or community is left unscoped (plan C1, task 4).
+"""No lookup of a local user or community by its bare name is left without a domain. Local names are unique only per
+domain, so a lookup by name alone finds whichever row the database returns first. Every local lookup goes through
+app/local_names.py (`split_local_name` and `local_named`).
 
-Local names are unique per domain (spec 2026-10-19 §3.1): `bob` on the primary domain and `bob` on the onion are two
-accounts, so a lookup by name alone finds whichever row the database returns first. Every local lookup goes through
-`app/local_names.py` (`split_local_name` + `local_named`). This sweep finds the spellings of a name lookup that
-bypass it: `User.user_name ==`, `func.lower(User.user_name)`, `Community.name ==`, `func.lower(Community.name)`, and a
-`filter_by(` that names `user_name=` or `name=` together with `ap_id=None`.
-
-A site that legitimately looks up a name on any domain is in ALLOWED with a one-line reason: a remote-row lookup, a
-lookup keyed by `ap_profile_id`, or one scoped by `ap_domain`. Never add a bare-name local lookup here to make the sweep pass; move it onto `local_named`.
-
-Feed names stay unique across the site (plan C1 ruling), so a `filter_by` on a Feed query is not a finding.
+This sweep finds the spellings that bypass it, by AST; the last test shows each. ALLOWED holds the sites that rightly
+look a name up on any domain, with a reason. Never add a local lookup there to make the sweep pass: move it onto
+`local_named`. Feed names are unique across the site, so a query of Feed is no finding.
 """
 import ast
 
@@ -65,6 +60,7 @@ def _is_feed_query(receiver) -> bool:
 
 
 def _finding(node) -> bool:
+    """Whether an AST node is one of the spellings that look a user or community up by name."""
     if isinstance(node, ast.Compare):
         sides = [node.left, *node.comparators]
         return any(isinstance(op, ast.Eq) for op in node.ops) and any(_is_name_column(side) for side in sides)
@@ -87,7 +83,7 @@ def name_lookups() -> list[tuple[str, str, int]]:
     found = []
     for path, _source, tree in app_trees():
         relative = str(path.relative_to(APP.parent))
-        if relative == 'app/local_names.py':   # the one place a local name is looked up
+        if relative == 'app/local_names.py':  # the one place that may look a local name up
             continue
 
         def visit(node, scope):
@@ -111,7 +107,7 @@ def test_no_bare_name_lookup_is_left_unscoped():
 
 
 def test_every_allowed_site_is_still_there():
-    """An entry outlives its site only by mistake: a site moved onto `local_named` takes its entry out."""
+    """A site that moved onto `local_named` must take its entry out, or the entry would excuse a new mistake there."""
     present = {(path, scope) for path, scope, _line in name_lookups()}
     assert sorted(set(ALLOWED) - present) == []
 

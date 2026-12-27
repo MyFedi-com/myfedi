@@ -17,10 +17,6 @@ from tests.test_shared_feed_lifecycle import _remote_feed, _seed as _lifecycle_s
 pytestmark = pytest.mark.usefixtures('site')
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# AddCopyFeedForm: the blocklist name clash
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_a_url_that_is_a_local_blocklists_name_is_refused(app, db_session):
     instance, owner = _form_seed()
     db.session.add(Blocklist(title='Spam sources', machine_name='spamlist', user_id=owner.id))
@@ -44,12 +40,9 @@ def test_a_remote_blocklist_of_the_same_name_is_no_clash(app, db_session):
     assert valid is True
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# subscribe_feed: new-post notifications for a feed
-# ----------------------------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def feed_world(app, db_session):
+    """A reader, and an owner's public feed. User 1 is taken by another account."""
     instance = make_instance('test.piefed.local', software='piefed')
     assert make_user(instance, 'burnseat', local=True).id == 1
     reader = make_user(instance, 'reader', local=True)
@@ -107,8 +100,9 @@ def test_the_web_arm_toggles_and_renders_the_toggle(app, feed_world):
 @pytest.mark.parametrize('subscribe, message', [(False, 'A subscription for this feed did not exist.'),
                                                 (True, 'A subscription for this feed already existed.')])
 def test_the_web_arm_flashes_what_the_api_raises(app, feed_world, subscribe, message):
-    """Reached only by a caller that passes `subscribe` past the toggle: the web arm decides it from the current
-    state, so this drives the two answers through a feed whose notify_new_posts says the opposite."""
+    """A feed that answers the opposite of the real state drives the web's toggle into each refusal, which it otherwise
+    avoids.
+    """
     if subscribe:
         db.session.add(NotificationSubscription(name='x', user_id=feed_world.reader.id, entity_id=feed_world.feed.id,
                                                 type=NOTIF_FEED))
@@ -120,10 +114,6 @@ def test_the_web_arm_flashes_what_the_api_raises(app, feed_world, subscribe, mes
             subscribe_feed(feed_world.feed.id, None, SRC_WEB)
     flash.assert_called_once_with(message)
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# join_feed: debug-mode subscription and a failed undo
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_in_debug_the_remote_collections_communities_are_joined_inline(app, db_session, monkeypatch):
     s = _lifecycle_seed()

@@ -1,10 +1,9 @@
-"""One way of saying who may register, and one of who may read (spec 2026-11-20-multitenant-domain-config MT6, MT7).
+"""One way of saying who may register, and one of who may read.
 
 Each domain has a registration mode (Open, RequireApplication, Closed, ReferralCode) and a private instance switch; a
 sister's blank one is the default domain's. Whether a domain's members pay is its own, never inherited, and a paid
 domain's registration mode still applies: closed, nobody new joins while its members go on paying. Migration
-f5b1d8e3a7c9 writes out each domain's behaviour from the columns a sister had before (`registration`,
-`login_required`).
+f5b1d8e3a7c9 writes out each domain's behaviour from the older columns (`registration`, `login_required`).
 """
 import pytest
 from alembic.migration import MigrationContext
@@ -26,6 +25,7 @@ MIGRATION = 'f5b1d8e3a7c9_domain_config_one_registration.py'
 
 @pytest.fixture
 def sister(app, site):
+    """A sister domain beside the primary one, with nothing of its own set."""
     db.session.add(SiteDomain(domain=app.config['SERVER_NAME'], scheme='https', federates=True, is_primary=True))
     db.session.add(SiteDomain(domain='sister.example', scheme='https', federates=False))
     db.session.commit()
@@ -35,17 +35,16 @@ def sister(app, site):
 
 
 def info(row):
+    """The memoised view of a domain's row, as a request reads it."""
     return domain_by_id(row.id)
 
 
 def change(row, **values):
+    """Set columns on a configuration row and commit, which also clears the memoised domains."""
     for name, value in values.items():
         setattr(row, name, value)
     db.session.commit()
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Who may register
 
 def test_a_sisters_blank_mode_is_the_default_domains_and_its_own_is_its_own(sister):
     change(default_config(), registration_mode='RequireApplication')
@@ -58,16 +57,17 @@ def test_a_sisters_blank_mode_is_the_default_domains_and_its_own_is_its_own(sist
 @pytest.mark.parametrize('mode, paid, public, advertised, open_, listed_open', [
     ('Open', False, True, 'Open', True, True),
     ('RequireApplication', False, True, 'RequireApplication', True, True),
-    ('ReferralCode', False, True, 'RequireApplication', False, False),   # RC6: offered as an application
+    ('ReferralCode', False, True, 'RequireApplication', False, False),  # offered as an application
     ('Closed', False, False, 'Closed', False, False),
-    ('Open', True, False, 'Closed', False, True),                       # paid: only /register, which leads to paying
+    ('Open', True, False, 'Closed', False, True),  # paid: only /register, which leads to paying
     ('RequireApplication', True, False, 'Closed', False, True),
-    ('ReferralCode', True, False, 'RequireApplication', False, True),    # M4: a paid domain takes a code or the fee
+    ('ReferralCode', True, False, 'RequireApplication', False, True),  # a paid domain takes a code or the fee
     ('Closed', True, False, 'Closed', False, False),
 ])
 def test_what_a_domain_offers(sister, mode, paid, public, advertised, open_, listed_open):
-    """`listed_open` is NodeInfo's, what directories show: a paid domain open to anyone who pays is open there, though
-    clients, which cannot take the fee, are told it is closed (owner ruling 2026-12-21)."""
+    """`listed_open` is NodeInfo's, what directories show. A paid domain open to anyone who pays is open there, though
+    clients, which cannot take the fee, are told it is closed.
+    """
     change(sister, registration_mode=mode, paid_membership=paid)
     domain = info(sister)
     assert (paid_registration(domain), public_registration_open(domain)) == (paid, public)
@@ -94,15 +94,12 @@ def test_paying_begins_once_and_ends_with_its_date(sister):
     db.session.commit()
     since = sister.paid_since
     assert since is not None and since <= utcnow()
-    sister.set_paid_membership(True)   # saving again keeps the date (plan M2)
+    sister.set_paid_membership(True)  # saving again keeps the date
     assert sister.paid_since == since
     sister.set_paid_membership(False)
     db.session.commit()
     assert (sister.paid_membership, sister.paid_since) == (False, None)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Who may read
 
 def test_a_new_domain_is_readable_without_login_whatever_the_default_domain_says(app, sister):
     assert sister.private_instance is None and effective(sister)['private_instance'] is False   # the default domain's
@@ -126,7 +123,7 @@ def test_a_sisters_blank_login_is_the_default_domains(app, sister):
 
 def test_a_federating_domain_cannot_be_made_private_by_inheriting(app, site, admin_domain_branding_admin,
                                                                    admin_domain_branding_domains):
-    """MT7: a federating sister left to the default domain's login is refused when that would require it."""
+    """A federating sister left to the default domain's login is refused when that would require it."""
     from tests.test_admin_misc_tenant import post
     default_config().private_instance = True
     db.session.commit()
@@ -143,9 +140,6 @@ def test_a_federating_domain_cannot_be_made_private_by_inheriting(app, site, adm
     db.session.expire_all()
     assert db.session.get(SiteDomain, fed.id).private_instance is False
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The domains page
 
 def test_the_domains_page_shows_each_domains_mode_and_whether_its_members_pay(site, admin_domain_branding_admin,
                                                                              admin_domain_branding_domains):
@@ -168,9 +162,6 @@ def test_a_site_with_no_domain_rows_shows_the_default_domains_mode(app, site):
     assert '<td>RequireApplication</td>' in body
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Migration f5b1d8e3a7c9
-
 @pytest.fixture
 def before(app, site):
     """The schema before the migration: the default domain's row in referral-code mode and paid, and a sister for each
@@ -186,7 +177,7 @@ def before(app, site):
             connection.execute(text("UPDATE domain_config SET registration = 'paid' WHERE site_domain_id IS NULL"))
             for name, values in {
                     'opened': "'closed', NULL, NULL, NULL",            # a code opened it: referral mode, codes on
-                    'refusing': "'closed', NULL, false, NULL",         # RC11a: codes off
+                    'refusing': "'closed', NULL, false, NULL",  # codes off
                     'own-open': "'closed', 'Open', NULL, NULL",        # its own mode was not referral codes
                     'paid': "'paid', NULL, NULL, true",
                     'anyone': "'anyone', 'Open', NULL, NULL",
@@ -207,6 +198,7 @@ def before(app, site):
 
 
 def rows(connection, *columns):
+    """The named columns of every configuration row, by the first label of the domain's name."""
     names = ', '.join(f'c.{column}' for column in columns)
     return {row[0]: tuple(row[1:]) for row in connection.execute(text(
         f"SELECT coalesce(split_part(d.domain, '.', 1), 'first'), {names} FROM domain_config c "

@@ -1,5 +1,6 @@
-"""Images in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): an upload, the admin media page's list and
-deletion, and the health check, each answer lemmy-js-client 1.0's type."""
+"""Images in Lemmy 1.0's API: an upload, the admin media page's list and deletion, and the health check, each answered
+in lemmy-js-client 1.0's type.
+"""
 from unittest.mock import patch
 
 from app import db
@@ -10,6 +11,7 @@ from tests.lemmy_v4_client import bearer, call, refused
 
 
 def _upload(person, name='cat.png'):
+    """A stored image that belongs to `person`."""
     stored = File(file_name=name, source_url=f'https://test.piefed.local/static/media/{name}')
     db.session.add(stored)
     db.session.commit()

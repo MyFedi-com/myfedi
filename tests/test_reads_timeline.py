@@ -1,8 +1,8 @@
-"""Microblog mode's timelines (modern UI plan P2 task 2): app/reads/timeline.py.
+"""Microblog mode's timelines (app/reads/timeline.py): Following, Local and Federated, their live updates, quiet
+friends, self-threads and a reply's ancestors.
 
-Each source and its filters: who the viewer follows, visibility, blocks, mutes, the lens (microblogs communities only,
-Group posts only as boosts), paging across equal times, folding a page's replies, quiet friends, self-threads, and a
-reply's ancestors."""
+Only posts in microblogs communities are listed; a post in another group arrives only as a boost.
+"""
 from datetime import timedelta
 
 import pytest
@@ -19,6 +19,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session):
+    """A viewer who follows a remote friend and a local neighbour, a stranger they do not follow, a microblogs community
+    and a group. `note` makes a post, in the microblogs community by default.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     remote = make_instance('remote.example', software='mastodon')
     make_user(local, 'founder', local=True)
@@ -60,6 +63,7 @@ def boost(person, post, minutes_ago):
 
 
 class TestFollowing:
+    """Posts, boosts and replies of the people the viewer follows, and the viewer's own posts."""
     def test_followed_peoples_and_own_microblog_posts_newest_first(self, world):
         note = world['note']
         mine = note(world['viewer'], 1)
@@ -134,8 +138,7 @@ class TestFollowing:
 
     @pytest.mark.parametrize('root_state', ['followers_only', 'deleted', 'blocked_author', 'reviewing'])
     def test_a_reply_never_shows_a_root_the_viewer_may_not_see(self, world, root_state):
-        """Security review, 2026-11-30: the conversation entry shows its root, so the root must pass the viewer's
-        listing, not only the reply."""
+        """The entry of a reply shows the post it answers, so that post must pass the viewer's rules too."""
         root = world['note'](world['stranger'], 60)
         make_post_reply(root, world['friend'], 'replying to something you may not see')
         assert ids(timeline.following(world['viewer'])) == [('reply', root.id)]   # visible, it shows
@@ -204,6 +207,7 @@ class TestFollowing:
 
 
 class TestCursor:
+    """The cursor of a page, "time.kind.id". Anything malformed is the newest page."""
     @pytest.mark.parametrize('raw', [None, '', 'x', '1.2', '1.2.3.4', '-1.0.1', '1.9.1', '1.0.0', '1.0.2147483648',
                                      '٣.0.1', '1e5.0.1', str(2 ** 63) + '.0.1', '1' * 25 + '.0.1'])
     def test_anything_else_is_the_newest_page(self, raw):
@@ -216,6 +220,7 @@ class TestCursor:
 
 
 class TestPublic:
+    """The Local and Federated timelines."""
     def test_local_is_this_sites_people_and_federated_everyone(self, world):
         note = world['note']
         neighbours = note(world['neighbour'], 1)
@@ -244,6 +249,7 @@ class TestPublic:
 
 
 class TestQuietFriends:
+    """Followed people who post now and then."""
     def test_people_who_post_now_and_then_newest_first(self, world):
         note = world['note']
         for minutes in (1, 2, 3, 4):   # four this month: not quiet
@@ -266,6 +272,7 @@ class TestQuietFriends:
 
 
 class TestThreads:
+    """The length of an author's thread of replies to their own post."""
     def test_a_self_thread_counts_the_authors_chain(self, world):
         post = world['note'](world['friend'], 30)
         other = world['note'](world['neighbour'], 30)
@@ -283,7 +290,9 @@ class TestThreads:
 
 
 class TestAncestors:
+    """The replies above a reply, from its stored path or by walking the parents."""
     def chain(self, world):
+        """Three nested replies with their paths."""
         post = world['note'](world['stranger'], 30)
         top = make_post_reply(post, world['friend'], 'top')
         middle = make_post_reply(post, world['neighbour'], 'middle')
@@ -323,7 +332,9 @@ class TestAncestors:
 
 
 class TestSecurityReview:
-    """The P2 security review's findings 4, 5, 6 and 8 (2026-11-30)."""
+    """What a viewer may not see must not show in a count, in the ancestors or as a boost, and the rows read are
+    bounded.
+    """
 
     def test_a_thread_counts_only_what_the_viewer_may_see(self, world):
         post = world['note'](world['stranger'], 30)
@@ -377,8 +388,9 @@ class TestSecurityReview:
 
 
 class TestLive:
-    """timeline.live: the posts a Live fragment found (app.community.live, app.main.routes) that a tab's page would
-    list, so what arrives live meets every rule the page does (Microblog mode Live, spec 2026-11-29 modern UI §4.2)."""
+    """timeline.live: the posts a Live update found that the tab's page would list, so that what arrives live meets
+    every rule of the page.
+    """
 
     def test_only_the_posts_asked_about(self, world):
         asked = world['note'](world['stranger'], 2)
@@ -423,8 +435,9 @@ class TestLive:
 
 
 class TestLiveFollowing:
-    """timeline.live_following: what Following's Live brings, posts and replies newer than a cursor of the newest of
-    each the viewer was shown, through the page's own queries; and following_cursor, where it starts."""
+    """timeline.live_following: the posts and replies that are newer than a cursor of the newest of each that the viewer
+    was shown. following_cursor is where it starts.
+    """
 
     SINCE = timedelta(hours=1)
 
@@ -539,8 +552,7 @@ class TestLiveFollowing:
 
 
 class TestBlockedFollowed:
-    """An author or booster the viewer blocked, or whose instance they blocked, is left out even though they are
-    followed (the Mastodon home timeline's open item, 2026-12-02)."""
+    """An author or booster on a server that the viewer blocked is left out, even though the viewer follows them."""
 
     def test_a_boost_by_a_followed_person_on_a_blocked_instance_is_left_out(self, world):
         group_post = world['note'](world['neighbour'], 60, community=world['group'])   # a local author

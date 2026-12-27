@@ -1,21 +1,7 @@
-"""app/plugins -- the loader, the hook registry, and the example plugin.
+"""app/plugins: the loader, the hook registry and the example plugin.
 
-MEASUREMENT BASIS. On the full-suite --cov=app run at f3b915ebf the package
-carried 71 missing statements and 39 missing arcs: `__init__.py` at 43.59,
-`example_plugin/__init__.py` at 47.368, `hooks.py` at 80.282.
-
-One defect is pinned here:
-
-  P1  `int(os.environ.get('FLASK_DEBUG', '0'))`, in nine places, raises for
-      FLASK_DEBUG=true -- and because hook registration runs while a plugin is
-      being IMPORTED, load_plugins' `except Exception` swallows it and every
-      plugin silently fails to load.
-
-THE HOOK REGISTRY IS GLOBAL MUTABLE STATE. `_hooks` and `_plugin_hooks` live in
-app/plugins/hooks.py and survive between tests, so every test here runs inside
-the `clean_hooks` fixture rather than calling clear_hooks() by hand -- a
-forgotten call leaks handlers into whatever runs next, including the real
-example plugin's, which the app registers at import.
+The registries are module globals that survive between tests, so every test here takes `clean_hooks` or
+`clean_registry`, which empty them and put the application's own entries back afterwards.
 """
 import os
 
@@ -27,12 +13,7 @@ from app.plugins import hooks
 
 @pytest.fixture
 def clean_hooks():
-    """An empty registry for the test, and the app's own hooks restored after.
-
-    A plugin registers its handlers when it is imported, and other tests in
-    this suite fire hooks -- so the fixture saves what was there, clears, and
-    puts it back.
-    """
+    """An empty hook registry for the test, and the app's own hooks restored after."""
     saved_hooks = {name: list(handlers) for name, handlers in hooks._hooks.items()}
     saved_plugin_hooks = {plugin: {hook: list(names) for hook, names in registered.items()}
                           for plugin, registered in hooks._plugin_hooks.items()}
@@ -43,21 +24,10 @@ def clean_hooks():
     hooks._plugin_hooks.update(saved_plugin_hooks)
 
 
-# --------------------------------------------------------------------------
-# P1: FLASK_DEBUG
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('value', ['1', 'true', 'True', 'yes', 'TRUE'])
 def test_a_debug_flag_in_any_common_spelling_registers_a_hook(app, clean_hooks, value):
-    """Before the repair, anything but a number raised:
-
-        PROBE g1 registration exception: ValueError invalid literal for int()
-        with base 10: 'true'
-
-    -- and registration happens while a plugin is being imported, so
-    load_plugins caught it, logged `Failed to load plugin`, and moved on. The
-    system did not crash; every plugin simply was not there.
+    """Registration happens while a plugin is being imported, so an exception from reading the flag would make
+    load_plugins skip every plugin, with only a log line to say so.
     """
     with patch.dict(os.environ, {'FLASK_DEBUG': value}):
         @hooks.hook('pinned_hook')
@@ -69,9 +39,7 @@ def test_a_debug_flag_in_any_common_spelling_registers_a_hook(app, clean_hooks, 
 
 @pytest.mark.parametrize('value', ['0', '', 'false', 'no', 'nonsense'])
 def test_a_flag_that_is_not_set_leaves_the_logging_off(app, clean_hooks, value):
-    """The other half: everything else reads as off, including a value nobody
-    defined -- which is what the old `int()` would have raised on.
-    """
+    """A value nobody defined reads as off; it must not raise."""
     from app.plugins.hooks import debug_logging_enabled
 
     with patch.dict(os.environ, {'FLASK_DEBUG': value}):
@@ -93,10 +61,7 @@ def test_the_flag_is_off_when_it_is_not_set_at_all(app, clean_hooks):
 
 
 def test_a_plugin_loads_with_the_flag_in_a_word(app, clean_registry, example_dir):
-    """P1's real consequence, end to end: the example plugin is imported by
-    load_plugins, and before the repair that import raised inside the loader's
-    own exception handler.
-    """
+    """The same through the loader, whose exception handler would hide a failure to read the flag."""
     from app import plugins
 
     with patch.dict(os.environ, {'FLASK_DEBUG': 'true'}):
@@ -106,16 +71,8 @@ def test_a_plugin_loads_with_the_flag_in_a_word(app, clean_registry, example_dir
     assert loaded['example_plugin']['info']['name'] == 'Example Plugin'
 
 
-# --------------------------------------------------------------------------
-# The hook registry
-# --------------------------------------------------------------------------
-
-
 def test_handlers_run_in_alphabetical_order_by_function_name(app, clean_hooks):
-    """The docstring promises alphabetical order, and the registry is a list in
-    registration order -- so the fixture registers them backwards and the
-    result records the order they actually ran in.
-    """
+    """The handlers are registered in reverse, so registration order cannot pass."""
     order = []
 
     @hooks.hook('ordered')
@@ -135,10 +92,6 @@ def test_handlers_run_in_alphabetical_order_by_function_name(app, clean_hooks):
 
 
 def test_each_handler_receives_what_the_last_one_returned(app, clean_hooks):
-    """The chain is a fold, not a broadcast: the second handler sees the first
-    one's OUTPUT. A fixture whose handlers ignore their argument could not tell
-    the two apart.
-    """
     @hooks.hook('chained')
     def a_first(data):
         return data + '-first'
@@ -164,18 +117,14 @@ def test_keyword_arguments_reach_every_handler(app, clean_hooks):
 
 
 def test_firing_a_hook_nobody_registered_returns_the_data_unchanged(app, clean_hooks):
-    """The early return, and the reason every fire_hook call site can be
-    unconditional: a site with no plugins installed still works.
-    """
+    """So a call site can fire its hook without asking whether any plugin is installed."""
     assert hooks.fire_hook('nobody_listens', {'title': 'x'}) == {'title': 'x'}
     assert hooks.fire_hook('nobody_listens') is None
 
 
 def test_a_handler_that_raises_is_isolated_and_logged(app, clean_hooks, caplog):
-    """D811, fixed (owner ruling 2026-09-30): isolation is the point of a plugin
-    system, so a raising handler still does not stop the chain -- the value
-    carries on from the last handler that worked -- but the failure is logged
-    with its traceback, so an operator can tell a plugin failed.
+    """One failing plugin must not stop the others: the value carries on from the last handler that worked, and the
+    log tells the operator which one failed.
     """
     @hooks.hook('explosive')
     def a_first(data):
@@ -197,11 +146,7 @@ def test_a_handler_that_raises_is_isolated_and_logged(app, clean_hooks, caplog):
 
 
 def test_a_handler_that_returns_nothing_leaves_the_data_unchanged(app, clean_hooks):
-    """D811, fixed (owner ruling 2026-09-30). `result = handler(result, ...)`
-    used to take whatever came back, so one handler forgetting to return handed
-    None to every later handler and to the caller. A None return now leaves
-    the data as it was.
-    """
+    """A handler that forgets to return must not hand None to every later handler and to the caller."""
     seen = []
 
     @hooks.hook('forgetful')
@@ -218,10 +163,7 @@ def test_a_handler_that_returns_nothing_leaves_the_data_unchanged(app, clean_hoo
 
 
 def test_the_decorator_returns_a_wrapper_that_still_calls_the_function(app, clean_hooks):
-    """`@hook` registers the original and returns a functools.wraps wrapper, so
-    the decorated name is callable in the plugin's own module and keeps its
-    name -- which is what the alphabetical sort and the plugin registry read.
-    """
+    """The decorated name stays callable in the plugin's own module and keeps its name."""
     @hooks.hook('wrapped')
     def handler(data):
         return data.upper()
@@ -232,10 +174,7 @@ def test_the_decorator_returns_a_wrapper_that_still_calls_the_function(app, clea
 
 
 def test_a_hook_registered_from_a_plugin_module_is_attributed_to_it(app, clean_hooks):
-    """The attribution reads `func.__module__` and takes the third segment of
-    `app.plugins.<name>`, so the test has to give the function that module --
-    which is what importlib does for a real plugin.
-    """
+    """The plugin's name is read from the function's `__module__`, so the test sets the one a real plugin would have."""
     def handler(data):
         return data
 
@@ -249,10 +188,7 @@ def test_a_hook_registered_from_a_plugin_module_is_attributed_to_it(app, clean_h
                                          'app.pluginsmore.thing'])
 def test_a_hook_registered_from_anywhere_else_is_attributed_to_nobody(app, clean_hooks,
                                                                       module_name):
-    """Four ways to fail the attribution test -- the wrong package, the package
-    itself with no plugin segment, no module at all, and a name that merely
-    starts with the same letters. The hook still registers either way.
-    """
+    """The last name merely starts with the same letters. The hook registers all the same."""
     def handler(data):
         return data
 
@@ -264,10 +200,6 @@ def test_a_hook_registered_from_anywhere_else_is_attributed_to_nobody(app, clean
 
 
 def test_a_plugin_registering_several_hooks_is_recorded_once(app, clean_hooks):
-    """register_plugin_hook builds a two-level dictionary, and both levels have
-    a "create it if missing" branch -- so the fixture registers two hooks for
-    one plugin and two handlers for one of them.
-    """
     hooks.register_plugin_hook('a_plugin', 'first_hook', 'one')
     hooks.register_plugin_hook('a_plugin', 'first_hook', 'two')
     hooks.register_plugin_hook('a_plugin', 'second_hook', 'three')
@@ -280,9 +212,7 @@ def test_a_plugin_registering_several_hooks_is_recorded_once(app, clean_hooks):
 
 
 def test_the_registries_are_handed_out_as_copies(app, clean_hooks):
-    """get_plugin_hooks copies, so a caller mutating what it gets back cannot
-    corrupt the registry -- which matters because these are module globals.
-    """
+    """A caller that changes what it gets back must not change the registry."""
     hooks.register_plugin_hook('a_plugin', 'a_hook', 'one')
 
     handed_out = hooks.get_plugin_hooks()
@@ -315,18 +245,10 @@ def test_clearing_empties_both_registries(app, clean_hooks):
     assert hooks.get_plugin_hooks() == {}
 
 
-# --------------------------------------------------------------------------
-# The loader
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def clean_registry(clean_hooks):
-    """An empty plugin registry as well as an empty hook registry.
-
-    `_loaded_plugins` is the other module global, and load_plugins ADDS to it
-    rather than replacing it -- so a test that loads from a temporary directory
-    would otherwise leave its plugins visible to everything after it.
+    """The app.plugins module with no plugins loaded and no hooks, both restored after. load_plugins adds to the
+    registry, so a test's plugins would otherwise stay visible to later tests.
     """
     from app import plugins
     saved = dict(plugins._loaded_plugins)
@@ -338,9 +260,8 @@ def clean_registry(clean_hooks):
 
 @pytest.fixture
 def example_dir(tmp_path):
-    """A plugins directory holding a copy of the example under a name the loader
-    takes. In the tree it is `_example_plugin`, which the loader skips: it is
-    the file plugin authors copy from, not a plugin any instance should run.
+    """A plugins directory holding the example plugin under a name the loader takes. In the tree its folder starts
+    with an underscore, which the loader skips: it is there for authors to copy, not to run.
     """
     import shutil
     from pathlib import Path
@@ -352,6 +273,7 @@ def example_dir(tmp_path):
 
 
 def _write_plugin(directory, name, body):
+    """Make a plugin folder whose `__init__.py` is `body`."""
     plugin_dir = directory / name
     plugin_dir.mkdir()
     (plugin_dir / '__init__.py').write_text(body)
@@ -368,7 +290,7 @@ def test_the_loader_finds_the_example_plugin_and_reads_its_metadata(app, clean_r
     assert info['name'] == 'Example Plugin'
     assert info['license'] == 'AGPL-3.0'
     assert loaded['example_plugin']['path'].endswith('example_plugin')
-    # and the copy's metadata is the file in the tree's, which the loader no longer reads
+    # the example in the tree is the source of that copy
     from app.plugins import _example_plugin
     assert _example_plugin.plugin_info() == info
 
@@ -380,15 +302,10 @@ def test_a_missing_plugins_directory_is_reported_and_empty(app, clean_registry, 
 
 
 def test_files_and_underscored_directories_are_not_plugins(app, clean_registry, tmp_path):
-    """Two of the loader's three skips: anything that is not a directory, and
-    any directory whose name starts with an underscore -- which is what keeps
-    __pycache__ out.
-    """
+    """The underscore rule is also what keeps __pycache__ out."""
     plugins = clean_registry
     (tmp_path / 'notaplugin.py').write_text('raise RuntimeError("should not run")')
-    # a PERFECTLY GOOD plugin in an underscored directory: if it raised, the
-    # loader's own exception handler would skip it for the wrong reason and the
-    # underscore check would be load-bearing for nothing
+    # A working plugin: one that raised would be skipped by the loader's exception handler instead
     _write_plugin(tmp_path, '_private', 'def plugin_info():\n    return {"name": "Private"}\n')
     _write_plugin(tmp_path, 'real_plugin', 'def plugin_info():\n    return {"name": "Real"}\n')
 
@@ -398,9 +315,6 @@ def test_files_and_underscored_directories_are_not_plugins(app, clean_registry, 
 
 
 def test_a_directory_without_an_init_is_not_a_plugin(app, clean_registry, tmp_path):
-    """The third skip. The directory exists and is not underscored, so only the
-    missing __init__.py stops it.
-    """
     plugins = clean_registry
     (tmp_path / 'empty_plugin').mkdir()
 
@@ -408,9 +322,7 @@ def test_a_directory_without_an_init_is_not_a_plugin(app, clean_registry, tmp_pa
 
 
 def test_a_plugin_that_raises_on_import_is_logged_and_skipped(app, clean_registry, tmp_path):
-    """The loader's own isolation: one bad plugin must not stop the others, and
-    the fixture proves it by putting a good one beside the bad one.
-    """
+    """One bad plugin must not stop the good one beside it."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'broken_plugin', 'raise RuntimeError("bad plugin")')
     _write_plugin(tmp_path, 'good_plugin', 'def plugin_info():\n    return {"name": "Good"}\n')
@@ -421,9 +333,7 @@ def test_a_plugin_that_raises_on_import_is_logged_and_skipped(app, clean_registr
 
 
 def test_a_plugin_with_no_metadata_still_loads(app, clean_registry, tmp_path):
-    """`if hasattr(plugin_module, 'plugin_info')` -- the metadata is optional,
-    and a plugin without it gets an empty dict rather than an error.
-    """
+    """`plugin_info` is optional."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'bare_plugin', 'VALUE = 1\n')
 
@@ -440,10 +350,7 @@ def test_asking_about_a_plugin_that_is_not_loaded_gives_nothing(app, clean_regis
 
 
 def test_the_loaded_plugin_list_is_handed_out_as_a_copy(app, clean_registry, tmp_path):
-    """D812, fixed: get_loaded_plugins copied but load_plugins handed out the
-    module global itself, so a caller could edit the registry through it. Both
-    now hand out a copy.
-    """
+    """Neither load_plugins nor get_loaded_plugins may let a caller edit the registry."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'a_plugin', 'def plugin_info():\n    return {"name": "A"}\n')
     returned = plugins.load_plugins(str(tmp_path))
@@ -457,10 +364,6 @@ def test_the_loaded_plugin_list_is_handed_out_as_a_copy(app, clean_registry, tmp
 
 
 def test_loading_twice_accumulates_rather_than_replacing(app, clean_registry, tmp_path):
-    """The registry is added to, never reset, so a second directory's plugins
-    join the first's. D812 registered this beside the shared-object return; it
-    is kept as the registry's intended behaviour, and the returned copy shows it.
-    """
     plugins = clean_registry
     first = tmp_path / 'first'
     second = tmp_path / 'second'
@@ -475,11 +378,6 @@ def test_loading_twice_accumulates_rather_than_replacing(app, clean_registry, tm
     assert sorted(loaded) == ['one_plugin', 'two_plugin']
 
 
-# --------------------------------------------------------------------------
-# reload_plugin
-# --------------------------------------------------------------------------
-
-
 def test_reloading_a_plugin_that_was_never_loaded_answers_false(app, clean_registry):
     plugins = clean_registry
 
@@ -487,9 +385,6 @@ def test_reloading_a_plugin_that_was_never_loaded_answers_false(app, clean_regis
 
 
 def test_reloading_picks_up_the_new_code_and_the_new_metadata(app, clean_registry, tmp_path):
-    """The point of the function: the file is rewritten between the two calls
-    and the reloaded module carries the new value.
-    """
     plugins = clean_registry
     plugin_dir = _write_plugin(tmp_path, 'changing_plugin',
                                'VALUE = "before"\n'
@@ -507,10 +402,7 @@ def test_reloading_picks_up_the_new_code_and_the_new_metadata(app, clean_registr
 
 
 def test_reloading_replaces_a_plugins_hooks_rather_than_doubling_them(app, clean_registry, tmp_path):
-    """The cleanup exists because the reloaded module registers its hooks
-    again. Without it the handler would run twice, so the assertion counts
-    handlers rather than merely checking one is present.
-    """
+    """The reloaded module registers its hooks again, so without a cleanup each handler would run twice."""
     plugins = clean_registry
     body = ('from app.plugins.hooks import hook\n'
             '@hook("reloaded_hook")\n'
@@ -530,10 +422,7 @@ def test_reloading_replaces_a_plugins_hooks_rather_than_doubling_them(app, clean
 def test_reloading_a_plugin_whose_last_hook_goes_removes_the_hook_entirely(app,
                                                                            clean_registry,
                                                                            tmp_path):
-    """`if not _hooks[hook_name]: del _hooks[hook_name]` -- the empty-list
-    cleanup, which only shows when the plugin being reloaded was the hook's
-    ONLY registrant and the new version drops it.
-    """
+    """The plugin is the hook's only registrant and its new version drops it."""
     plugins = clean_registry
     plugin_dir = _write_plugin(tmp_path, 'shrinking_plugin',
                                'from app.plugins.hooks import hook\n'
@@ -550,10 +439,7 @@ def test_reloading_a_plugin_whose_last_hook_goes_removes_the_hook_entirely(app,
 
 
 def test_another_plugins_handler_survives_a_reload(app, clean_registry, tmp_path):
-    """The cleanup filters by module name, so a hook two plugins share must
-    keep the other plugin's handler -- which is the whole reason it filters
-    rather than clearing the list.
-    """
+    """The cleanup must remove only the reloaded plugin's handlers from a shared hook."""
     plugins = clean_registry
     shared = ('from app.plugins.hooks import hook\n'
               '@hook("shared_hook")\n'
@@ -572,9 +458,8 @@ def test_another_plugins_handler_survives_a_reload(app, clean_registry, tmp_path
 def test_a_reload_that_fails_answers_false_and_does_not_restore_the_plugin(app,
                                                                            clean_registry,
                                                                            tmp_path):
-    """The reload removes the plugin from the registry BEFORE re-importing it,
-    so a plugin that has become unimportable is gone rather than stale -- which
-    the assertion on get_plugin_info records.
+    """The plugin leaves the registry before it is imported again, so one that no longer imports is gone rather than
+    stale.
     """
     plugins = clean_registry
     plugin_dir = _write_plugin(tmp_path, 'doomed_plugin',
@@ -588,9 +473,6 @@ def test_a_reload_that_fails_answers_false_and_does_not_restore_the_plugin(app,
 
 
 def test_a_reload_whose_file_has_vanished_answers_false(app, clean_registry, tmp_path):
-    """The `spec is None or spec.loader is None` guard: with the file gone,
-    spec_from_file_location cannot build a loader.
-    """
     plugins = clean_registry
     plugin_dir = _write_plugin(tmp_path, 'vanishing_plugin', 'VALUE = 1\n')
     plugins.load_plugins(str(tmp_path))
@@ -600,16 +482,9 @@ def test_a_reload_whose_file_has_vanished_answers_false(app, clean_registry, tmp
     assert plugins.reload_plugin('vanishing_plugin') is False
 
 
-# --------------------------------------------------------------------------
-# The example plugin
-# --------------------------------------------------------------------------
-
-
 def test_the_default_load_skips_the_example_plugin(app, clean_registry):
-    """The example ships in the tree but runs on no instance: it listed itself
-    on every admin home page and, under FLASK_DEBUG, printed user names, post
-    titles and webhook payloads to the log. Its folder starts with `_`, which
-    the loader skips.
+    """The example must run on no instance: under FLASK_DEBUG it prints user names, post titles and webhook payloads
+    to the log.
     """
     plugins = clean_registry
 
@@ -621,12 +496,9 @@ def test_the_default_load_skips_the_example_plugin(app, clean_registry):
 
 
 def test_the_example_plugin_registers_every_hook_it_documents(app, clean_registry, example_dir):
-    """The file plugin authors copy from, so its handlers are named here: a
-    hook quietly dropped from it is a hook no new plugin knows about.
-    """
+    """Plugin authors copy this file, so a hook dropped from it is a hook no new plugin knows about."""
     from app import plugins
 
-    # loaded the way the application loads a plugin, from its folder
     plugins.load_plugins(example_dir)
 
     assert hooks.get_registered_hooks() == {
@@ -643,12 +515,7 @@ def test_the_example_plugin_registers_every_hook_it_documents(app, clean_registr
 
 @pytest.mark.parametrize('flag', ['1', '0'])
 def test_every_example_handler_returns_what_it_was_given(app, clean_hooks, flag):
-    """The handlers are pass-throughs that print under FLASK_DEBUG, so both
-    settings are rows: with the flag on, the print statements run and the value
-    still comes back unchanged; with it off, nothing is printed and the value
-    still comes back unchanged. A handler that swallowed its argument would
-    break every plugin chained after it.
-    """
+    """Under FLASK_DEBUG the handlers also print. One that swallowed its argument would break every plugin after it."""
     from types import SimpleNamespace
     from app.plugins import _example_plugin as example_plugin
 
@@ -671,10 +538,7 @@ def test_every_example_handler_returns_what_it_was_given(app, clean_hooks, flag)
 
 
 def test_the_after_post_handler_tolerates_being_given_nothing(app, clean_hooks):
-    """`if debug_logging_enabled() and post_data:` and then
-    `if hasattr(post_data, "title")` -- three ways through, and the two false
-    arms are what stop a hook firing on a failed create from raising.
-    """
+    """Neither no data nor data without a title may raise, with printing on."""
     from app.plugins import _example_plugin as example_plugin
 
     with patch.dict(os.environ, {'FLASK_DEBUG': '1'}):
@@ -684,10 +548,7 @@ def test_the_after_post_handler_tolerates_being_given_nothing(app, clean_hooks):
 
 
 def test_a_plugin_spec_that_cannot_be_built_is_skipped(app, clean_registry, tmp_path):
-    """`if spec is None or spec.loader is None` in the loader. importlib is
-    patched because no file this test can write produces a None spec -- the
-    guard exists for import machinery that refuses, not for bad Python.
-    """
+    """importlib is patched because no file a test can write gives a None spec."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'unspeccable_plugin', 'VALUE = 1\n')
 
@@ -696,7 +557,7 @@ def test_a_plugin_spec_that_cannot_be_built_is_skipped(app, clean_registry, tmp_
 
 
 def test_a_reload_whose_spec_cannot_be_built_answers_false(app, clean_registry, tmp_path):
-    """The same guard in reload_plugin, which has its own copy."""
+    """reload_plugin has its own copy of the loader's guard."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'unspeccable_plugin', 'VALUE = 1\n')
     plugins.load_plugins(str(tmp_path))
@@ -707,15 +568,8 @@ def test_a_reload_whose_spec_cannot_be_built_answers_false(app, clean_registry, 
 
 def test_a_reload_skips_a_recorded_hook_that_is_no_longer_registered(app, clean_registry,
                                                                      tmp_path):
-    """THE PACKAGE'S LAST ARC: `if hook_name in _hooks:` false, inside the
-    reload's cleanup loop.
-
-    The two registries can disagree -- `_plugin_hooks` remembers what a plugin
-    registered, `_hooks` holds what is currently registered -- and anything
-    that empties the second without the first leaves a name the cleanup has to
-    skip. `clear_hooks` empties both, so the disagreement is built directly:
-    the plugin is loaded, its handler is removed from `_hooks` alone, and the
-    reload then walks a recorded hook that is not there.
+    """`_plugin_hooks` remembers what a plugin registered and `_hooks` holds what is registered now. Nothing public
+    makes them disagree, so the test removes the handler from `_hooks` directly.
     """
     plugins = clean_registry
     body = ('from app.plugins.hooks import hook\n'
@@ -733,13 +587,8 @@ def test_a_reload_skips_a_recorded_hook_that_is_no_longer_registered(app, clean_
 
 
 def test_a_hook_registers_even_when_its_attribution_fails(app, clean_hooks):
-    """`except Exception` around the plugin-name detection.
-
-    Reached by making the ATTRIBUTION raise rather than the module read: a
-    callable whose `__module__` raises dies in `functools.wraps` a few lines
-    later, outside the try, so it cannot reach this arm. What can is the
-    registration call the try wraps -- and the point of the handler is that a
-    hook still registers when only its bookkeeping failed.
+    """Only the bookkeeping fails here. The registration call is made to raise because a callable whose `__module__`
+    raises would fail later, in `functools.wraps`.
     """
     with patch('app.plugins.hooks.register_plugin_hook',
                side_effect=RuntimeError('registry unavailable')):
@@ -753,24 +602,13 @@ def test_a_hook_registers_even_when_its_attribution_fails(app, clean_hooks):
     assert hooks.get_plugin_hooks() == {}
 
 
-# --------------------------------------------------------------------------
-# Rows added to close mutation survivors
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('value, logs', [
     ('1', True), ('true', True), ('True', True), ('YES', True), ('on', True),
     ('0', False), ('false', False), ('nonsense', False), ('', False),
 ])
 def test_the_debug_flag_decides_whether_registration_is_logged(app, clean_hooks, caplog,
                                                                value, logs):
-    """What the flag actually CONTROLS is the logging, and the rows above only
-    asserted that registration still happens -- which it does either way, so
-    every mutant narrowing the accepted spellings survived behind them.
-
-    `.lower()` is what makes 'True' and 'YES' work, and the two lists here are
-    what keep it and the set's four members load-bearing.
-    """
+    """The logging is all the flag controls: the hook registers either way."""
     caplog.set_level('INFO', logger='app.plugins.hooks')
 
     with patch.dict(os.environ, {'FLASK_DEBUG': value}):
@@ -783,11 +621,7 @@ def test_the_debug_flag_decides_whether_registration_is_logged(app, clean_hooks,
 
 
 def test_the_loader_says_which_plugin_has_no_init_file(app, clean_registry, tmp_path, caplog):
-    """The skip and the message are one decision: without the guard the loader
-    would reach spec_from_file_location for a file that is not there and report
-    a failed IMPORT rather than a missing __init__.py, which is a different
-    thing for whoever reads the log.
-    """
+    """Without the check the log would report a failed import, which sends the reader looking in the wrong place."""
     plugins = clean_registry
     caplog.set_level('WARNING', logger='app.plugins')
     (tmp_path / 'empty_plugin').mkdir()
@@ -799,10 +633,7 @@ def test_the_loader_says_which_plugin_has_no_init_file(app, clean_registry, tmp_
 
 
 def test_the_loader_says_when_a_spec_cannot_be_built(app, clean_registry, tmp_path, caplog):
-    """Same shape: both paths end in "this plugin did not load", and only the
-    message says whether the import machinery refused or the plugin's own code
-    raised.
-    """
+    """Only the message tells whether the import machinery refused or the plugin's own code raised."""
     plugins = clean_registry
     caplog.set_level('ERROR', logger='app.plugins')
     _write_plugin(tmp_path, 'unspeccable_plugin', 'VALUE = 1\n')
@@ -816,10 +647,7 @@ def test_the_loader_says_when_a_spec_cannot_be_built(app, clean_registry, tmp_pa
 
 def test_a_reload_whose_spec_cannot_be_built_says_nothing_about_a_failure(app, clean_registry,
                                                                           tmp_path, caplog):
-    """reload_plugin's copy of the same guard: it returns False WITHOUT logging
-    an error, because nothing went wrong in the plugin -- and dropping the
-    guard turns that into a logged failure.
-    """
+    """Nothing went wrong in the plugin's code, so no failure is logged."""
     plugins = clean_registry
     _write_plugin(tmp_path, 'unspeccable_plugin', 'VALUE = 1\n')
     plugins.load_plugins(str(tmp_path))
@@ -832,42 +660,24 @@ def test_a_reload_whose_spec_cannot_be_built_says_nothing_about_a_failure(app, c
 
 
 def test_four_guards_in_this_package_are_belt_and_braces(app, clean_registry, tmp_path):
-    """THE ROUND'S FOUR EQUIVALENT MUTANTS, PROVED TOGETHER.
-
-    Each of these guards has a second line of defence that produces the same
-    OBSERVABLE answer, so no fixture can tell the two programs apart:
-
-    1. `module_name.count('.') >= 2` beside `startswith('app.plugins.')` --
-       the shortest string passing the first test is `'app.plugins.'`, which
-       already contains two dots, so the second can never be the one that
-       refuses.
-    2. `not plugin_dir.is_dir()` beside the underscore test -- a path that is
-       not a directory cannot contain an `__init__.py`, so the check below
-       skips it anyway.
-    3. `if plugin_name not in _loaded_plugins: return False` in reload_plugin --
-       without it the next line raises KeyError, which the function's own
-       `except Exception` turns into the same `False`.
-    4. `debug_logging_enabled() and post_data` in the example plugin's
-       after-create handler -- with the flag on and no data, the `hasattr`
-       below is false and nothing is printed either way.
-
-    Asserted as the behaviour each guard is there to produce, so the rows still
-    fail if a second line of defence is ever removed.
+    """Each of these guards has a second line of defence with the same visible result, so removing one alone changes
+    nothing. The behaviour is asserted for the last three, so losing both is caught. For the name check only the reason
+    it is redundant is asserted.
     """
     plugins = clean_registry
 
-    # 1: a module name with the prefix always has the dots
+    # The name check: a module name with the prefix always has the two dots
     assert 'app.plugins.'.count('.') == 2
 
-    # 2: a file is skipped, and it has no __init__.py to be found either way
+    # The directory check: a file has no __init__.py either
     (tmp_path / 'notaplugin.py').write_text('VALUE = 1\n')
     assert plugins.load_plugins(str(tmp_path)) == {}
     assert not (tmp_path / 'notaplugin.py' / '__init__.py').exists()
 
-    # 3: reloading something absent is False, by the guard or by the handler
+    # The not-loaded check in reload_plugin: its exception handler also answers False
     assert plugins.reload_plugin('never_loaded') is False
 
-    # 4: the after-create handler tolerates no data with the flag on
+    # The no-data check in the example's after-create handler: None has no title either
     from app.plugins import _example_plugin as example_plugin
     with patch.dict(os.environ, {'FLASK_DEBUG': '1'}):
         assert example_plugin.example_after_post_creation(None) is None

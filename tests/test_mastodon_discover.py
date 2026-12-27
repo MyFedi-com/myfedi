@@ -1,5 +1,6 @@
-"""Finding people and things: the profile directory (the web's people page's list), suggestions, hashtags (neither
-followed nor featured here), featured tags, the link timeline, and oEmbed for a post's link."""
+"""Finding people and things: the profile directory (the web's people page's list), suggestions, hashtags followed and
+featured, the link timeline, and oEmbed for a post's link.
+"""
 from datetime import timedelta
 from itertools import count
 
@@ -61,7 +62,7 @@ def test_nobody_is_suggested_and_dismissing_one_is_so_already(world):
 
 
 def test_a_hashtag_is_followed_and_featured(world):
-    """R7 (tests/test_mastodon_featured.py has the rest): followed and featured, a banned or unknown one 404."""
+    """A banned or unknown one is a 404. The rest is in tests/test_mastodon_featured.py."""
     tag = Tag(name='fedi', display_as='Fedi')
     db.session.add_all([tag, Tag(name='gone', banned=True)])
     db.session.commit()

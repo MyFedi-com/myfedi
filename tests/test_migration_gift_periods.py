@@ -1,4 +1,4 @@
-"""Migration c6f1b4e8a2d5: a gift's days become a number of its tier's billing periods, rounded up (owner 2026-11-17)."""
+"""Migration c6f1b4e8a2d5: a gift's days become a number of its tier's billing periods, rounded up."""
 import importlib.util
 import json
 from pathlib import Path
@@ -23,6 +23,7 @@ def load():
 
 @pytest.fixture
 def world(app, db_session):
+    """The database as it was before the migration, with a monthly and a yearly offer. Rolled back after."""
     month = Offer(provider_kind='btcpay', kind='subscription', title='Month', offer_group='tiers', amount_minor=500,
                   currency='usd', interval='month')
     year = Offer(provider_kind='btcpay', kind='subscription', title='Year', offer_group='tiers', amount_minor=5000,
@@ -51,6 +52,7 @@ def periods(name):
 
 
 def setting(name, value=None, write=False):
+    """The setting's stored value, or with `write` store this one."""
     if write:
         db.session.execute(text('DELETE FROM settings WHERE name = :n'), {'n': name})
         db.session.execute(text('INSERT INTO settings (name, value) VALUES (:n, :v)'), {'n': name, 'v': json.dumps(value)})

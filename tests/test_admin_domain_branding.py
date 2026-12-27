@@ -1,19 +1,9 @@
-"""Admins edit each domain's branding on the Site page with the domain picked (project 4, Task 5; spec §3.4, §3.5;
-spec 2026-11-20-multitenant-domain-config MT4).
+"""Admins edit each domain's branding on the Site page with that domain picked (`/admin/site?domain=<id>`).
 
-`/admin/site?domain=<id>` edits that domain's `DomainConfig` row: a sister's own row, or the default domain's row for the
-default domain. The old `/admin/domains/<id>/branding` address opens it. A sister's blank field inherits the default
-domain's value again.
+Covers who may edit, setting and clearing each field, logo uploads, which old logo files a save may remove, off-site
+references (refused on an onion domain, a warning elsewhere) and NUL bytes. A blank field inherits the default domain's.
 
-A logo upload makes the files the site logo upload makes (`save_logo_upload`), the 192 and 512 pixel manifest icons
-included. Replacing or clearing a domain's logo removes only files that domain's own upload wrote: never a file another
-domain's row names, the default domain's included, or the form names.
-
-Off-site references: a save of the onion's branding with one is refused, naming it, and writes nothing; anywhere else,
-the default domain included, the save goes ahead with a warning naming each one.
-
-Each test runs in a scratch directory holding its own `app/static/media` (and the real templates, for the themes), so
-what an upload writes and what a guard removes is only ever this test's."""
+Each test runs in a scratch directory with its own `app/static/media`, so uploads and removals touch only its files."""
 import io
 import os
 from pathlib import Path
@@ -54,6 +44,7 @@ def png(width=200, height=200) -> bytes:
 
 
 def save(admin, domain, logo=None, **fields):
+    """Post the Site page for `domain` as `admin` (client, token). Text fields default to TEXT_FIELDS."""
     client, token = admin
     data = dict(TEXT_FIELDS, csrf_token=token, submit='Save')
     data.update(fields)
@@ -63,11 +54,13 @@ def save(admin, domain, logo=None, **fields):
 
 
 def flashes(admin) -> list:
+    """The flashed messages, taken out of the session so the next call sees only new ones."""
     with admin[0].session_transaction() as session:
         return session.pop('_flashes', [])
 
 
 def own_row(domain) -> DomainConfig | None:
+    """The domain's stored config row, read afresh, or None when it has none."""
     db.session.expire_all()
     return own_config(domain.id)
 
@@ -87,9 +80,6 @@ def write_media(media, *names):
     for name in names:
         (media / name).write_bytes(b'already here')
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Who may, and which domain
 
 def test_non_admin_is_turned_away(app, admin_domain_branding_domains):
     ordinary = make_user(admin_domain_branding_domains['instance'], 'ordinary', local=True)
@@ -133,9 +123,6 @@ def test_the_domains_page_links_each_sister_to_its_branding(admin_domain_brandin
     assert f"/admin/site?domain={admin_domain_branding_domains['first'].id}" not in body
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Setting and clearing
-
 def test_admin_sets_and_clears_each_field(app, admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
     shop = admin_domain_branding_domains['shop']
     response = save(admin_domain_branding_admin, shop, logo=(io.BytesIO(png()), 'shop.png'))
@@ -144,17 +131,15 @@ def test_admin_sets_and_clears_each_field(app, admin_domain_branding_admin, admi
     row = own_row(shop)
     assert (row.name, row.description, row.default_theme, row.additional_css) == \
         ('Shop Branded', 'The shop tagline', 'forest', '.shop-own { color: teal; }')
-    # each Markdown source is written with the HTML made from it, never one without the other
     assert (row.sidebar, row.sidebar_html) == ('The shop *sidebar*', '<p>The shop <em>sidebar</em></p>\n')
     assert (row.about, row.about_html) == ('The shop *about*', '<p>The shop <em>about</em></p>\n')
     logos = {field: getattr(row, field) for field in LOGO_FIELDS}
     assert all(path.startswith('/static/media/logo_') for path in logos.values()), logos
-    assert {Path(path).name for path in logos.values()} == media_files(admin_domain_branding_media)   # the original is not kept
+    assert {Path(path).name for path in logos.values()} == media_files(admin_domain_branding_media)
     branding = branding_for(shop)
     assert (branding.name, branding.logo_180, branding.sidebar_html) == \
         ('Shop Branded', logos['logo_180'], row.sidebar_html)
 
-    # A form showing the domain's own values
     body = admin_domain_branding_admin[0].get(f'/admin/site?domain={shop.id}').get_data(as_text=True)
     assert 'Shop Branded' in body and 'The shop *sidebar*' in body and logos['logo'] in body
 
@@ -163,9 +148,9 @@ def test_admin_sets_and_clears_each_field(app, admin_domain_branding_admin, admi
     row = own_row(shop)
     assert all(getattr(row, field) == '' for field in list(TEXT_FIELDS) + list(LOGO_FIELDS))
     assert (row.sidebar_html, row.about_html) == ('', '')
-    assert media_files(admin_domain_branding_media) == set()   # the domain's own logo files are gone with its logo
+    assert media_files(admin_domain_branding_media) == set()
     site = db.session.get(Site, 1)
-    assert branding_for(shop) == branding_for(admin_domain_branding_domains['first'])   # inherits every field again
+    assert branding_for(shop) == branding_for(admin_domain_branding_domains['first'])
     assert branding_for(shop).name == site.name
 
 
@@ -212,7 +197,7 @@ def test_saved_branding_shows_on_next_load(app, admin_domain_branding_admin, adm
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     clear_domain_cache()
     shop = admin_domain_branding_domains['shop']
-    about = page(app, '/about')   # memoised now
+    about = page(app, '/about')  # the first load fills the memo
     assert 'The First Site' in about and 'Shop Branded' not in about
     assert save(admin_domain_branding_admin, shop).status_code == 302
     about = page(app, '/about')
@@ -222,9 +207,6 @@ def test_saved_branding_shows_on_next_load(app, admin_domain_branding_admin, adm
     save(admin_domain_branding_admin, shop, name='')
     assert 'About The First Site' in page(app, '/about')
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Uploads
 
 @pytest.mark.parametrize('logo', [
     pytest.param(lambda: (io.BytesIO(b'just text'), 'notes.txt'), id='not an image type'),
@@ -287,9 +269,8 @@ def test_a_small_png_upload_is_its_own_logo(admin_domain_branding_admin, admin_d
 
 
 def test_an_svg_upload_keeps_no_sized_copies_and_the_manifest_falls_back(app, admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
-    """As the site logo upload does: an SVG is the logo itself, with no PNG copies, and the manifest never names an
-    SVG as a PNG icon. A domain's own logo is never shown beside the default domain's icons, so it falls back to
-    PieFed's."""
+    """An SVG is the logo itself, with no PNG copies, and the manifest never names an SVG as a PNG icon. A domain's own
+    logo is never shown beside the default domain's icons, so it falls back to PieFed's."""
     set_setting('logo_192', '/static/media/site_192.png')
     set_setting('logo_512', '/static/media/site_512.png')
     shop = admin_domain_branding_domains['shop']
@@ -301,7 +282,6 @@ def test_an_svg_upload_keeps_no_sized_copies_and_the_manifest_falls_back(app, ad
     assert media_files(admin_domain_branding_media) == {Path(row.logo).name}
     assert manifest_icons(app) == {'192x192': ('/static/images/piefed_logo_icon_t_192.png', 'image/png'),
                                    '512x512': ('/static/images/piefed_logo_icon_t_512.png', 'image/png')}
-    # nor are the page's icons the default domain's: they are PieFed's, as the manifest's are
     site = db.session.get(Site, 1)
     site.logo_32 = '/static/media/site_32.png'
     db.session.commit()
@@ -318,9 +298,6 @@ def test_a_domain_with_no_logo_of_its_own_has_the_default_domains_icons(app, adm
     assert manifest_icons(app) == {'192x192': ('/static/media/site_192.png', 'image/png'),
                                    '512x512': ('/static/media/site_512.png', 'image/png')}
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Removing replaced logo files: only this domain's own upload's
 
 def own_logo(domain, **paths):
     """`domain`'s row naming these logo paths, as a past upload (or a hand edit of the row) left it."""
@@ -341,8 +318,8 @@ def test_replacing_a_logo_removes_the_domains_previous_files(admin_domain_brandi
 
 
 def test_logo_replace_never_deletes_site_logo_files(admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
-    """Review Focus 1: the domain's row names the files Site's logo and icon settings name (it was inheriting them, or
-    a hand edit copied them). Replacing the domain's logo leaves every one of them."""
+    """The domain's row names the files the site's own logo and icon settings name (a hand edit copied them). Replacing
+    the domain's logo leaves every one of them."""
     site = db.session.get(Site, 1)
     names = {field: f'logo_SiteA_{field[5:] or "100"}.png' for field in LOGO_FIELDS}
     write_media(admin_domain_branding_media, *names.values())
@@ -433,7 +410,7 @@ def test_deleting_a_domain_removes_its_logo_files(admin_domain_branding_admin, a
     db.session.commit()
     assert delete_domain(admin_domain_branding_admin, admin_domain_branding_domains['shop']).status_code == 302
     assert db.session.get(SiteDomain, admin_domain_branding_domains['shop'].id) is None
-    assert media_files(admin_domain_branding_media) == onions | {'logo_Site1.png'}   # the other domain's and Site's stay
+    assert media_files(admin_domain_branding_media) == onions | {'logo_Site1.png'}
 
 
 def test_deleting_a_domain_never_removes_a_file_something_else_names(admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
@@ -462,9 +439,6 @@ def test_a_previous_file_already_gone_is_no_error(admin_domain_branding_admin, a
     assert media_files(admin_domain_branding_media) == set()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Off-site references (spec §3.4)
-
 OFFSITE = [
     pytest.param({'additional_css': f'a {{ background: url({ELSEWHERE}/a.png) }}'}, 'additional_css',
                  f'{ELSEWHERE}/a.png', id='css'),
@@ -486,7 +460,7 @@ def test_onion_offsite_refused(admin_domain_branding_admin, admin_domain_brandin
     response = save(admin_domain_branding_admin, admin_domain_branding_domains['onion'], logo=(io.BytesIO(png()), 'onion.png'), **fields)
     assert response.status_code == 200
     assert reference in response.get_data(as_text=True)
-    assert own_row(admin_domain_branding_domains['onion']) is None   # nothing written: no row, no logo files
+    assert own_row(admin_domain_branding_domains['onion']) is None
     assert media_files(admin_domain_branding_media) == set()
 
 
@@ -574,7 +548,7 @@ def test_site_settings_offsite_warns(admin_domain_branding_admin, admin_domain_b
             'sidebar': f'![s]({ELSEWHERE}/s.png)', 'legal_information': '', 'tos_url': '', 'announcement': '',
             'contact_email': 'admin@example.org', 'submit': 'Save', 'csrf_token': token, 'logo': (b'', '')})
     assert response.status_code == 302
-    assert db.session.get(Site, 1).sidebar == f'![s]({ELSEWHERE}/s.png)'   # saved
+    assert db.session.get(Site, 1).sidebar == f'![s]({ELSEWHERE}/s.png)'
     [warning] = [message for category, message in flashes(admin_domain_branding_admin) if category == 'warning']
     assert f'{ELSEWHERE}/s.png' in warning and f'{ELSEWHERE}/b.png' in warning
 
@@ -588,7 +562,7 @@ def test_a_site_tagline_offsite_warns(admin_domain_branding_admin, admin_domain_
             'legal_information': '', 'tos_url': '', 'announcement': '', 'contact_email': 'admin@example.org',
             'submit': 'Save', 'csrf_token': token, 'logo': (b'', '')})
     assert response.status_code == 302
-    assert db.session.get(Site, 1).description == f'Hi <img src="{ELSEWHERE}/t.png">'   # saved, as written
+    assert db.session.get(Site, 1).description == f'Hi <img src="{ELSEWHERE}/t.png">'
     [warning] = [message for category, message in flashes(admin_domain_branding_admin) if category == 'warning']
     assert f'{ELSEWHERE}/t.png' in warning
 
@@ -661,7 +635,7 @@ def test_an_image_that_cannot_be_written_as_png_is_400_on_a_domain(admin_domain_
     row = own_row(shop)
     assert row.name == 'Shop Branded'
     assert {field: getattr(row, field) for field in LOGO_FIELDS} == before
-    assert media_files(admin_domain_branding_media) == files   # nothing of the refused upload is left
+    assert media_files(admin_domain_branding_media) == files
 
 
 def test_an_image_that_cannot_be_written_as_png_is_400_on_the_site(admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media):
@@ -683,8 +657,7 @@ def test_an_image_that_cannot_be_written_as_png_is_400_on_the_site(admin_domain_
     assert media_files(admin_domain_branding_media) == {'logo_Keep1.png'}
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# A NUL byte, which PostgreSQL cannot store in text, is invalid client input: a form error, never a 500
+# PostgreSQL cannot store a NUL byte in text, so an unchecked one would be a 500.
 
 NUL = 'before\x00after'
 SITE_PROFILE = {'name': 'The First Site', 'description': '', 'about': '', 'sidebar': '', 'legal_information': '',
@@ -695,7 +668,7 @@ SITE_PROFILE = {'name': 'The First Site', 'description': '', 'about': '', 'sideb
 def test_a_nul_byte_in_a_branding_field_is_a_form_error(admin_domain_branding_admin, admin_domain_branding_domains, field):
     response = save(admin_domain_branding_admin, admin_domain_branding_domains['shop'], **{field: NUL})
     assert response.status_code == 200
-    assert own_row(admin_domain_branding_domains['shop']) is None   # nothing written
+    assert own_row(admin_domain_branding_domains['shop']) is None
 
 
 @pytest.mark.parametrize('field', ['name', 'description', 'sidebar', 'about'])
@@ -707,7 +680,7 @@ def test_a_nul_byte_in_the_site_profile_is_a_form_error(admin_domain_branding_ad
                                data={**SITE_PROFILE, field: NUL, 'csrf_token': token, 'logo': (b'', '')})
     assert response.status_code == 200
     assert '\x00' not in (getattr(db.session.get(Site, 1), field) or '')
-    assert [category for category, _message in flashes(admin_domain_branding_admin)] == []   # not saved
+    assert [category for category, _message in flashes(admin_domain_branding_admin)] == []
 
 
 def test_a_nul_byte_in_the_site_css_is_a_form_error(site_admin, admin_domain_branding_domains):
@@ -716,9 +689,6 @@ def test_a_nul_byte_in_the_site_css_is_a_form_error(site_admin, admin_domain_bra
     assert '\x00' not in (db.session.get(Site, 1).additional_css or '')
     assert flashes(site_admin) == []
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# An upload's files are only ever its own: a base name no file has, and a failed upload removes only what it wrote
 
 def drawn(*names):
     """`gibberish` drawing these five-character names, in order."""

@@ -1,5 +1,7 @@
-"""Modern UI P4: profile customization. The profile helpers (app/profiles.py), the actor document and the Person
-`Update` a profile change sends (tasks 1-2)."""
+"""Profile customization: a profile's look, fields, pins and featured items (app/profiles.py), the routes and pages that
+edit them, the actor document and `Update` that tell other servers, remote people's pins, and the check that a profile's
+links point back to it.
+"""
 from itertools import count
 from unittest.mock import patch
 
@@ -20,6 +22,7 @@ _SERIAL = count()
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A local owner with one accepted and one pending remote follower, and a community."""
     owner = make_user(None, 'owner', local=True, with_keys=True)
     far = make_instance('far.example')
     far.inbox = 'https://far.example/inbox'
@@ -35,6 +38,7 @@ def world(app, api_baseline):
 
 
 def a_post(world, **columns):
+    """A post by the owner in the community, with `columns` set on it."""
     post = make_post(world['community'], world['owner'], f"https://test.piefed.local/post/{next(_SERIAL)}")
     for name, value in columns.items():
         setattr(post, name, value)
@@ -43,6 +47,7 @@ def a_post(world, **columns):
 
 
 class TestStyle:
+    """How a profile looks: its layout, avatar shape, image focus and banner text."""
     def test_defaults_and_defensive_reading(self, world):
         owner = world['owner']
         assert profiles.style_of(owner) == profiles.DEFAULT_STYLE
@@ -75,6 +80,7 @@ class TestStyle:
 
 
 class TestFields:
+    """A profile field's value, as a link or as escaped text."""
     @pytest.mark.parametrize('value, link', [
         ('[my shop](https://shop.example/ana)', ('https://shop.example/ana', 'my shop')),
         ('https://anaruiz.example/', ('https://anaruiz.example/', 'anaruiz.example')),
@@ -94,6 +100,7 @@ class TestFields:
 
 
 class TestActorDocument:
+    """What the Person document says about a customized profile."""
     def test_fields_featured_and_a_silenced_person(self, world):
         owner = world['owner']
         owner.extra_fields.append(UserExtraField(label='Site', text='https://owner.example', position=1))
@@ -116,7 +123,9 @@ class TestActorDocument:
 
 
 class TestPersonUpdate:
+    """The `Update` sent to followers' servers when a profile changes."""
     def sent(self, world):
+        """Send the owner's `Update` and answer {inbox: activity}."""
         with patch.object(people, 'send_post_request') as send:
             people.update_person(send_async=False, user_id=world['owner'].id)
         return {call.args[0]: call.args[1] for call in send.call_args_list}
@@ -168,7 +177,7 @@ class TestPersonUpdate:
         assert [call.args for call in links.call_args_list] == [(world['owner'],)]   # its links checked again too
 
     def test_the_update_is_queued_once_per_gap_with_the_latest_state(self, world, app, monkeypatch):
-        """Security review: pinning in a loop sends one Update after the gap, not one each."""
+        """Pinning in a loop must send one Update after the gap, not one each."""
         import app as app_package
         owner = world['owner']
         app_package.redis_client.delete(f'profile-update:{owner.id}')
@@ -189,6 +198,7 @@ class TestPersonUpdate:
 
 
 class TestPins:
+    """Which posts can be pinned, who sees a pin, and their order."""
     def test_what_may_be_pinned(self, world):
         owner = world['owner']
         assert profiles.pinnable(a_post(world), owner)
@@ -208,7 +218,7 @@ class TestPins:
         assert not profiles.pinnable(a_post(world), owner)
         world['community'].local_only, world['community'].banned = False, True
         db.session.commit()
-        assert not profiles.pinnable(a_post(world), owner)   # security review: a banned community's post
+        assert not profiles.pinnable(a_post(world), owner)   # a banned community's post
 
     def test_pins_shown_to_a_viewer_in_order(self, world):
         owner = world['owner']
@@ -230,6 +240,7 @@ class TestPins:
 
 
 class TestFeatures:
+    """The featured items as a viewer sees them."""
     def test_shown_items_leave_out_what_the_viewer_may_not_see(self, world, app):
         from app.models import Feed
         owner = world['owner']
@@ -255,6 +266,7 @@ class TestFeatures:
 
 
 def signed_in(app, user):
+    """A client signed in as `user`, and a CSRF token for it."""
     from flask import g
     from tests.conftest import forget_login
     from tests.test_admin_site_profile import csrf, login
@@ -270,8 +282,10 @@ AP = {'Accept': 'application/activity+json'}
 
 
 class TestPinRoutes:
+    """The routes that pin, unpin and reorder, and the `featured` collection."""
     @pytest.fixture(autouse=True)
     def quiet(self, world):
+        """The modern UI, with the federation of profile changes replaced by a spy."""
         from tests.test_modern_ui import configure
         world['owner'].verified = True
         db.session.commit()
@@ -355,13 +369,16 @@ class TestPinRoutes:
 
 
 class TestRemotePins:
+    """A remote person's pins, read from their `featured` collection."""
     def person(self, world):
+        """A remote person on the same server as the collection's url."""
         remote = make_user(world['far'], 'farposter')
         remote.ap_profile_id = 'https://far.example/u/farposter'
         db.session.commit()
         return remote
 
     def answer(self, body, status=200):
+        """A stand-in for the response of `get_request`."""
         class Answer:
             status_code = status
 
@@ -420,7 +437,9 @@ class TestRemotePins:
 
 
 class TestLinkVerification:
+    """A link is verified when the page it names links back with rel="me"."""
     def page(self, html, status=200, content_type='text/html; charset=utf-8'):
+        """A stand-in for a fetched web page."""
         class Answer:
             status_code = status
             headers = {'content-type': content_type}
@@ -502,7 +521,7 @@ class TestLinkVerification:
             app_package.redis_client.delete(f"profile-links:{world['owner'].id}")
             assert people.queue_link_check(world['owner']) is True
             assert people.queue_link_check(world['owner']) is False
-        assert select.call_count == 1   # a remote person's, once a day: TestRemotePeoplesLinks (P8)
+        assert select.call_count == 1   # a remote person's is queued once a day: TestRemotePeoplesLinks
 
     def test_queued_without_redis_too(self, world, monkeypatch):
         import app as app_package
@@ -524,7 +543,7 @@ class TestLinkVerification:
         db.session.commit()
         with patch('app.shared.tasks.task_selector') as select:
             people.recheck_profile_links()
-        # a remote person's links are rechecked too since P8, in a budget of their own
+        # a remote person's links are rechecked too, in a budget of their own
         assert [call.kwargs['user_id'] for call in select.call_args_list] == [owner.id, remote.id]
         monkeypatch.setattr(people, 'RECHECK_DAILY', 0)
         with patch('app.shared.tasks.task_selector') as select:
@@ -533,7 +552,9 @@ class TestLinkVerification:
 
 
 class TestVerifiedLinksShowTheirAddress:
-    """Security review (P4): only a link whose visible text is its own address may be verified."""
+    """Only a link whose visible text is its own address may be verified, or a verified mark could vouch for a disguised
+    link.
+    """
 
     @pytest.mark.parametrize('value, shown', [
         ('https://owner.example/', True), ('[owner.example](https://owner.example)', True),
@@ -556,8 +577,10 @@ class TestVerifiedLinksShowTheirAddress:
 
 
 class TestEditingAndShowing:
+    """The profile edit page, the featured items' routes, and the profile page that shows it all."""
     @pytest.fixture(autouse=True)
     def modern(self, world):
+        """The modern UI and a verified owner, with federation switched off."""
         from tests.test_modern_ui import configure
         owner = world['owner']
         owner.verified, owner.email = True, 'owner@example.com'
@@ -567,6 +590,7 @@ class TestEditingAndShowing:
             yield
 
     def profile_form(self, owner, **overrides):
+        """The edit page's form, with `overrides` on top."""
         data = {'email': owner.email, 'password': '', 'title': 'Owner', 'about': 'my bio', 'timezone': 'Europe/London',
                 'extra_label_1': 'Town', 'extra_text_1': 'Valencia', 'extra_label_2': '', 'extra_text_2': '',
                 'extra_label_3': 'Site', 'extra_text_3': 'https://owner.example', 'extra_label_4': '', 'extra_text_4': '',
@@ -664,7 +688,7 @@ class TestEditingAndShowing:
         from datetime import datetime
         owner = world['owner']
         owner.about_html = '<p>bio</p>'
-        owner.profile_community_posts = True   # their posts in communities on their profile (profile privacy)
+        owner.profile_community_posts = True   # show their posts in communities on their profile
         owner.cover = File(source_url='https://cdn.example/banner.jpg')
         owner.created = datetime(2020, 1, 1)
         profiles.with_style(owner, avatar_shape='square', banner_focus=[10, 90], banner_alt='A workbench', layout='media')
@@ -692,7 +716,7 @@ class TestEditingAndShowing:
 
 
 class TestFeatureNamesConfirmNothing:
-    """Security review (P4): adding a featured item by name, or listing it, never reveals a private community or feed."""
+    """Adding a featured item by name, or listing it, never reveals a private community or feed."""
 
     def test_a_private_community_or_feed_cannot_be_added_by_name(self, app, world):
         from app.models import Feed
@@ -734,7 +758,9 @@ class TestFeatureNamesConfirmNothing:
 
 
 class TestSecurityReviewP4:
-    """The P4 security review (2026-12-01): stale verification, bad ports, the recheck order, the caps."""
+    """Cases an attacker would try: a link edited while it is being checked, bad ports, near-matching addresses, and
+    pins in banned communities. Also the order of the daily recheck.
+    """
 
     def test_an_edit_during_the_check_earns_no_mark(self, world):
         from sqlalchemy import update
@@ -815,9 +841,10 @@ class TestSecurityReviewP4:
 
 
 class TestRemotePeoplesLinks:
-    """P8 task 3: a remote person's field links are checked by this site too."""
+    """A remote person's field links are checked by this site too."""
 
     def remote(self, world):
+        """A remote person with both of their addresses set."""
         person = make_user(world['far'], 'farauthor')
         person.ap_profile_id = 'https://far.example/users/farauthor'
         person.ap_public_url = 'https://far.example/@farauthor'
@@ -897,6 +924,7 @@ class TestRemotePeoplesLinks:
 
 
 class TestRemoteFieldsOnIngest:
+    """What `received_fields` answers for a refreshed actor."""
     def test_a_refreshed_actor_with_a_new_link_is_queued(self, world, app):
         from app.activitypub import util as ap_util
         person = TestRemotePeoplesLinks().remote(world)
@@ -906,7 +934,7 @@ class TestRemoteFieldsOnIngest:
 
 
 def test_only_the_first_four_fields_are_fetched(world):
-    """Automated review of P8: a remote server sending many fields asks for at most FIELDS_MAX fetches."""
+    """A remote server that sends many fields must not cause as many fetches."""
     person = TestRemotePeoplesLinks().remote(world)
     for number in range(10):
         person.extra_fields.append(UserExtraField(label=f'f{number}', text=f'https://s{number}.example',
@@ -921,7 +949,9 @@ def test_only_the_first_four_fields_are_fetched(world):
 
 
 class TestRemoteLinksAfterTheReview:
-    """The P8 review: remote people's links on arrival are budgeted per server, on the web's ports, and reach /@name."""
+    """The limits on checking remote people's links as they arrive: a budget for each server, the web's own ports only,
+    and their /@name page counted as an address.
+    """
 
     def test_a_servers_daily_budget(self, world, monkeypatch):
         import app as app_package

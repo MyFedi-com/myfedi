@@ -1,15 +1,9 @@
-"""`flask process_email_bounces` (app/cli.py), run by email_notifs.sh: it reads every message in the bounce inbox
-(IMAP or POP3), counts each address the first text part names as one bounce for the accounts with that address,
-deletes every message it read, and turns an account's email off once it has bounced often enough.
+"""`flask process_email_bounces` (app/cli.py), run by email_notifs.sh. It reads every message in the bounce inbox (IMAP
+or POP3), counts one bounce for each account whose address the first text part of a multipart message names, deletes
+every message it read, and turns an account's email off once it has bounced often enough.
 
-The messages below are shaped like real non-delivery reports. RFC 3464 (Delivery Status Notifications) defines
-`multipart/report; report-type=delivery-status`: a human-readable first part, then `message/delivery-status`, then
-the returned message or its headers. Postfix's bounce(8) writes the first part as text/plain naming the recipient in
-angle brackets; Microsoft Exchange / Office 365 write it as multipart/alternative (text/plain and text/html). The
-server's fake connections stand in for imaplib.IMAP4_SSL and poplib.POP3; nothing leaves the test.
-
-Threshold (owner decision, 2026-12-12): each run adds one to `bounces` while it is at most 2, and turns email off
-once it is above 2 -- so the 4th bounce turns it off.
+The messages are shaped like real non-delivery reports: RFC 3464's `multipart/report`, whose readable first part
+Postfix writes as text/plain and Exchange as multipart/alternative.
 """
 from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
@@ -26,8 +20,9 @@ SERVER = 'test.piefed.local'   # tests/conftest.py's SERVER_NAME
 
 
 def postfix_dsn(recipient: str, *, reporting_mta: str = f'mail.{SERVER}') -> bytes:
-    """A Postfix bounce, as bounce(8) writes one: the human part names the reporting host and the failed recipient,
-    then the RFC 3464 §2.1 delivery-status part, then the returned message's headers."""
+    """A Postfix bounce: the readable part names the reporting host and the failed recipient, then come the
+    delivery-status part and the returned message's headers.
+    """
     return f"""From: MAILER-DAEMON@{reporting_mta} (Mail Delivery System)
 To: noreply@{SERVER}
 Subject: Undelivered Mail Returned to Sender
@@ -143,7 +138,9 @@ def deeply_nested(recipient: str) -> bytes:
 
 
 class FakeIMAP:
-    """imaplib.IMAP4_SSL's calls the command makes, over a list of raw messages."""
+    """The imaplib.IMAP4_SSL calls the command makes, over the raw messages in `inbox`. `refuse` makes the login fail;
+    `instances` holds each connection made.
+    """
     instances = []
 
     def __init__(self, host, port):
@@ -184,8 +181,9 @@ class FakeIMAP:
 
 
 class FakePOP3:
-    """poplib.POP3's calls the command makes. retr hands back the message as lines without their CRLF, as poplib
-    does."""
+    """The poplib.POP3 calls the command makes, over the raw messages in `inbox`. Like poplib, retr returns the message
+    as lines without their line endings.
+    """
     instances = []
 
     def __init__(self, host, port):
@@ -216,6 +214,7 @@ class FakePOP3:
 
 @pytest.fixture
 def bounces(app, db_session, monkeypatch):
+    """Two local accounts that want email, and a command connected to empty fake inboxes."""
     instance = make_instance(SERVER, software='piefed')
     make_user(instance, 'founder', local=True)
     alice = make_user(instance, 'alice', local=True)
@@ -244,6 +243,7 @@ def run(app):
 
 
 def state(user):
+    """(bounces, newsletter, email_unread) as stored."""
     user = db.session.get(User, user.id)
     return user.bounces, user.newsletter, user.email_unread
 
@@ -258,7 +258,7 @@ def test_a_postfix_bounce_counts_once_for_the_recipient_and_is_deleted(app, boun
 
     assert result.exit_code == 0, result.output
     assert state(alice) == (1, True, True)
-    assert state(bob) == (0, True, True)   # an account no bounce names is untouched
+    assert state(bob) == (0, True, True)
     imap, = FakeIMAP.instances
     assert (imap.host, imap.port) == ('imap.example', 993)
     assert imap.calls == [('login', 'bounces', 'secret'), ('select', 'Inbox'), ('search', 'ALL'),
@@ -267,8 +267,9 @@ def test_a_postfix_bounce_counts_once_for_the_recipient_and_is_deleted(app, boun
 
 
 def test_the_servers_own_addresses_in_a_bounce_are_not_counted(app, bounces):
-    """The report names its reporting host (MAILER-DAEMON@mail.<server>) and our own sender; neither is a member.
-    An upper-case copy of the server name is skipped too."""
+    """A report names its reporting host and our own sender, in any case; neither counts, even for an account with such
+    an address.
+    """
     alice, bob = bounces
     bob.email = f'postmaster@{SERVER}'
     db.session.commit()
@@ -311,7 +312,7 @@ def test_an_empty_inbox_expunges_nothing(app, bounces):
 
 
 def test_two_bounces_for_one_address_in_one_run_count_once(app, bounces):
-    """Addresses are collected in a set per run, so a burst of bounces for one digest is one bounce."""
+    """A burst of reports about one mailing is one bounce."""
     alice, bob = bounces
     FakeIMAP.inbox = [postfix_dsn(alice.email), exchange_ndr(alice.email), postfix_dsn(bob.email)]
 
@@ -324,20 +325,20 @@ def test_two_bounces_for_one_address_in_one_run_count_once(app, bounces):
 
 
 def test_a_bounce_naming_the_address_in_other_case_counts_for_the_account(app, bounces):
-    """Mail systems may echo a recipient in another case (RFC 5321 §2.4: domains are case-insensitive, and receivers
-    commonly fold the local part too). Sign-in and every other address lookup compare case-insensitively; so does this."""
+    """Mail systems may echo a recipient in another case, and sign-in compares addresses without case too."""
     alice, bob = bounces
     FakeIMAP.inbox = [postfix_dsn('Alice@EXAMPLE.net'), postfix_dsn('alice@example.NET')]
 
     run(app)
 
-    assert state(alice) == (1, True, True)   # the two spellings are one address: one bounce this run
+    assert state(alice) == (1, True, True)  # two spellings of one address are one bounce
     assert state(bob) == (0, True, True)
 
 
 def test_email_is_turned_off_at_the_fourth_bounce(app, bounces):
-    """Runs 1-3 count 1, 2, 3; the 4th finds 3 > 2 and turns newsletter and digest email off, leaving the count at 3
-    (owner decision, 2026-12-12)."""
+    """The owner's threshold: a run that finds more than 2 turns off the newsletter and the unread-notifications email
+    instead of counting further.
+    """
     alice, bob = bounces
     seen = []
     for _ in range(4):
@@ -392,7 +393,7 @@ def test_no_bounce_host_or_an_unknown_type_connects_to_nothing(app, bounces, mon
 
 
 def test_a_refused_login_fails_the_job_and_changes_no_account(app, bounces):
-    """The error reaches email_notifs.sh (whose trap carries on with the next job); nothing is counted or logged."""
+    """The error must reach email_notifs.sh, which carries on with the next job."""
     alice, bob = bounces
     FakeIMAP.refuse = True
     FakeIMAP.inbox = [postfix_dsn(alice.email)]
@@ -406,7 +407,7 @@ def test_a_refused_login_fails_the_job_and_changes_no_account(app, bounces):
 
 
 def test_a_stored_count_carries_on_from_where_it_was(app, bounces):
-    """The job never resets a count: an account at 2 goes to 3, and its email stays on until the next bounce."""
+    """The job never resets a count."""
     alice, bob = bounces
     alice.bounces = 2
     db.session.commit()

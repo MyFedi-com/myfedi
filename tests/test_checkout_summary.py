@@ -1,5 +1,6 @@
-"""Before paying, a summary of what it costs and covers, with a notice of a held code that lapsed and its dates
-(plan 2026-11-16-referral-gifts-admins-checkout.md, X4-X6)."""
+"""The summary shown before paying: what it costs, what period it covers, any discount, and why a held code no longer
+applies. The payment providers are stand-ins.
+"""
 import json
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -31,6 +32,9 @@ STRIPE_URL = 'https://checkout.stripe.example/s'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A site that takes BTCPay and Stripe, with a prepaid, a renewing and a one-off offer, yesterday's bitcoin rate
+    and a member.
+    """
     monkeypatch.setitem(current_app.config, 'PAYMENT_SECRETS_KEY', Fernet.generate_key().decode())
     monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
     g.admin_ids = []
@@ -61,6 +65,7 @@ def login(env):
 
 
 def checkout(env, offer, held=None):
+    """Post the checkout form for `offer`, with `held` as the discount code already in the session."""
     with env.app.test_request_context():
         g.pop('csrf_token', None)
         token = generate_csrf()
@@ -73,11 +78,13 @@ def checkout(env, offer, held=None):
 
 
 def rows(answer) -> dict:
+    """The summary table as {heading: text}."""
     page = BeautifulSoup(answer.get_data(as_text=True), 'html.parser')
     return {row.th.get_text(strip=True): row.td.get_text(' ', strip=True) for row in page.select('main table tr')}
 
 
 def notice(answer) -> str:
+    """The warning about a lapsed code, or ''."""
     alert = BeautifulSoup(answer.get_data(as_text=True), 'html.parser').select_one('main .alert-warning')
     return alert.get_text(' ', strip=True) if alert else ''
 
@@ -88,6 +95,7 @@ def pay_link(answer) -> str:
 
 @pytest.fixture
 def btcpay():
+    """A BTCPay server that answers every invoice request with `inv1`."""
     with respx.mock(assert_all_called=False) as router:
         router.post(INVOICES).mock(return_value=httpx.Response(200, json={'id': 'inv1'}))
         yield router
@@ -95,11 +103,13 @@ def btcpay():
 
 @pytest.fixture
 def stripe():
+    """Stripe's checkout, answering STRIPE_URL."""
     with patch('app.payments.adapters.stripe_adapter.StripeAdapter.checkout', return_value=STRIPE_URL) as made:
         yield made
 
 
 class TestTheSummary:
+    """The table, for each kind of offer and with a code that works."""
     def test_a_prepaid_period_says_from_when_to_when_in_bitcoin(self, env, btcpay):
         login(env)
         answer = checkout(env, env.prepaid)
@@ -175,6 +185,8 @@ def test_a_bitcoin_summary_with_no_invoice_recorded_shows_no_bitcoin(env):
 
 
 class TestALapsedCode:
+    """A code the session still holds but that takes nothing off: the notice says why, with a date where there is one.
+    """
     def code(self, **values):
         row = PromoCode(code='spring-twenty', kind='percent', percent=20, **values)
         db.session.add(row)

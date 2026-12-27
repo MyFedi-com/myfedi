@@ -14,7 +14,7 @@ def user_moderation_env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     viewer = make_user(local, 'viewer', local=True)
     target = make_user(local, 'target', local=True)
     db.session.commit()

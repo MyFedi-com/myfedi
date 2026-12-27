@@ -1,6 +1,6 @@
-"""Favourite emoji and the emoji search (spec 2026-12-10-favourite-emoji): up to 20 favourites a member keeps in
-settings, shown first in the reaction picker, and one search of every custom emoji the site knows, used by the picker
-and the settings page alike."""
+"""Favourite emoji and the emoji search: a member keeps up to 20 favourites in settings, shown first in the reaction
+picker, and the picker and the settings page share one search of the custom emoji the site knows.
+"""
 import pytest
 from bs4 import BeautifulSoup
 from flask import g
@@ -28,6 +28,9 @@ def png(host, name):
 
 @pytest.fixture
 def world(app, db_session):
+    """Custom emoji of this site, a peer and a trusted instance (one without an image, one with an alias, one with a
+    category), and a verified local member.
+    """
     forget_emoji()
     ours = make_instance(app.config['SERVER_NAME'], software='piefed')   # row 1: this site's
     assert ours.id == 1
@@ -61,6 +64,7 @@ def tokens(found):
 
 
 def client_as(app, user):
+    """A client signed in as `user`, whoever was signed in before."""
     forget_login()
     g.pop('_login_user', None)
     client = app.test_client()
@@ -72,9 +76,8 @@ def soup(response):
     return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
 
 
-# --- search -------------------------------------------------------------------------------------------------------
-
 class TestSearchTerms:
+    """How a query is split into terms, and how a token ranks for one."""
     @pytest.mark.parametrize('query, terms', [
         (':BlobCat:', ['blobcat']), ('blob cat', ['blob', 'cat']), ('blob_cat-x', ['blob', 'cat', 'x']),
         ('  ', []), (None, []), ('::', []), ('a' * 60, ['a' * 48]),
@@ -91,6 +94,7 @@ class TestSearchTerms:
 
 
 class TestSearch:
+    """Which emoji a search finds, and in what order."""
     def test_nothing_without_terms(self, world):
         assert search_emoji('') == [] and search_emoji(':') == []
 
@@ -146,9 +150,8 @@ class TestSearch:
         assert len(search_emoji('many', limit=3)) == 3
 
 
-# --- the list -----------------------------------------------------------------------------------------------------
-
 class TestFavourites:
+    """Adding, ordering and removing a member's favourites."""
     def test_add_in_order_and_refusals(self, world):
         member, emoji = world['member'], world['emoji']
         assert add_favourite(member.id, emoji[':catjam:'].id) == 'added'
@@ -204,9 +207,8 @@ class TestFavourites:
         assert UserFavouriteEmoji.query.count() == 0
 
 
-# --- the settings page ----------------------------------------------------------------------------------------------
-
 class TestSettingsPage:
+    """The settings page: the list, the search box and the form behind their buttons."""
     def test_empty_list_and_the_search_box(self, app, world):
         page = soup(client_as(app, world['member']).get('/user/settings/emoji'))
         assert 'You have no favourite emoji yet' in page.text
@@ -244,6 +246,7 @@ class TestSettingsPage:
         assert 'Favourites full' in page.text and page.find('button', value='add') is None
 
     def post(self, app, user, follow=True, **form):
+        """Submit the page's form as `user`, with a CSRF token."""
         client = client_as(app, user)
         g.pop('csrf_token', None)
         form['csrf_token'] = csrf(app, client)
@@ -296,8 +299,6 @@ class TestSettingsPage:
         assert page.find('a', href='/user/settings/emoji')
 
 
-# --- the picker -----------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def post(world):
     community = make_community('woodworking')
@@ -305,6 +306,7 @@ def post(world):
 
 
 class TestPicker:
+    """The favourites and the search box in the reaction picker, in the classic and the modern interface."""
     def test_classic_shows_favourites_first_the_standard_set_and_the_search(self, app, world, post):
         member, emoji = world['member'], world['emoji']
         add_favourite(member.id, emoji[':catjam:'].id)
@@ -316,7 +318,7 @@ class TestPicker:
         assert [b['data-emoji'] for b in favourites.find_all('button')] == [':catjam:']
         assert page.find('input', id='emoji_picker_search')['data-url'] == '/emoji/search'
         assert page.find('div', attrs={'data-category': 'search'}) is not None
-        assert ':blobcat:' not in page.text   # every other custom emoji is found by search, not listed
+        assert ':blobcat:' not in page.text  # every other custom emoji is found by search, not listed
 
     def test_classic_without_favourites_opens_on_popular(self, app, world, post):
         page = soup(client_as(app, world['member']).get(f'/comment/{post.id}/emoji_list'))
@@ -337,7 +339,7 @@ class TestPicker:
         assert box['hx-get'] == '/emoji/search' and box['form'] == f'm-emoji-search-post-{post.id}'
         assert page.find(id=box['form']) is None    # owned by no form: Enter sends nothing
         favourites = page.find('div', class_='m-emoji-favourites')
-        assert favourites['hx-target'] == 'this'   # regression: it inherited the form's target and replaced the picker
+        assert favourites['hx-target'] == 'this'  # else it uses the form's and replaces the picker
         assert favourites.find_previous_sibling('div', class_='m-emoji-search-results')
         assert favourites.find_next_sibling('div', attrs={'aria-label': 'Popular emoji'})
         assert inherited_targets(page) == []
@@ -360,6 +362,7 @@ class TestPicker:
 
 
 class TestSearchRoute:
+    """/emoji/search, which both pickers call."""
     def test_classic_results(self, app, world):
         page = soup(client_as(app, world['member']).get('/emoji/search?q=blobcat'))
         buttons = page.find_all('button', class_='emoji-item')
@@ -387,8 +390,6 @@ class TestSearchRoute:
         assert client_as(app, world['member']).get('/emoji/search?q=cat').status_code == 302
 
 
-# --- reactions ------------------------------------------------------------------------------------------------------
-
 def test_a_local_reaction_with_another_servers_emoji_shows_its_image(world, post):
     db.session.add(PostVote(user_id=world['member'].id, post_id=post.id, author_id=post.user_id, effect=1.0,
                             emoji=':catjam:'))
@@ -398,6 +399,7 @@ def test_a_local_reaction_with_another_servers_emoji_shows_its_image(world, post
 
 
 def _react(user, post, emoji=':catjam:'):
+    """Store the user's reaction and return the reactions the post then shows."""
     db.session.add(PostVote(user_id=user.id, post_id=post.id, author_id=post.user_id, effect=1.0, emoji=emoji))
     db.session.commit()
     post.update_reaction_cache()
@@ -405,7 +407,9 @@ def _react(user, post, emoji=':catjam:'):
 
 
 def test_a_remote_reaction_never_takes_a_third_servers_image(world, post):
-    """Security review: only a hosted domain's member picks from search; a remote reactor's :catjam: is theirs."""
+    """Only a member here picks from the search. A remote reactor's :catjam: is their own server's, whose image is not
+    known.
+    """
     remote = make_user(make_instance('elsewhere.example'), 'remote_reactor')
     assert _react(remote, post) == [(':catjam:', '')]
 

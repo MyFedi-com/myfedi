@@ -1,4 +1,6 @@
-"""C1: a Castopod episode announcement Note gets its audio from the PodcastEpisode object it links to."""
+"""A Castopod episode is announced by a Note that links to a PodcastEpisode object. The post gets its audio and cover
+from that object.
+"""
 import httpx
 
 from app.constants import AP_FETCH_ACCEPT
@@ -114,7 +116,7 @@ CDN_AUDIO = 'https://cdn.op3.example/e/peer.example/media/ep1.mp3'
 
 
 def test_audio_on_another_https_host_is_accepted(db_session, http_mock):
-    """R-b: we store a url for the browser and never fetch the audio, so a CDN, S3 or OP3 prefix is fine."""
+    """We store a URL for the browser and never fetch the audio, so a CDN or an analytics prefix is fine."""
     episode = _episode()
     episode['audio']['url']['href'] = CDN_AUDIO
     http_mock.get(EPISODE).respond(200, json=episode)
@@ -189,9 +191,7 @@ def test_a_link_to_another_host_is_not_an_episode():
 
 
 def test_a_link_urlparse_refuses_is_not_an_episode():
-    """An unbalanced IPv6 bracket in the link made urlparse raise ValueError out of castopod_episode_url, and
-    the Note was lost with it. A link that does not parse names no episode. Found by the ap_media_urls fuzz
-    target."""
+    """urlparse raises ValueError on an unbalanced IPv6 bracket, which must not lose the whole Note."""
     from app.activitypub.castopod_episodes import castopod_episode_url
     note = {'type': 'Note', 'content': f'<a href="https://[{PEER}/@mypodcast/episodes/ep-1">Episode</a>'}
 
@@ -205,8 +205,9 @@ def test_an_ordinary_note_is_never_fetched(db_session, http_mock):
 
 
 def test_an_unauthorised_episode_fetch_is_signed(db_session, http_mock):
-    """The origin refuses the unsigned GET with 401; the second GET carries an HTTP signature and its episode is
-    used. Driven through the real signer and http_mock: nothing in the fetch path is patched."""
+    """The origin refuses the unsigned GET with 401, and the second GET carries an HTTP signature. The real signer
+    runs: nothing in the fetch path is patched.
+    """
     route = http_mock.get(EPISODE).mock(side_effect=[httpx.Response(401), httpx.Response(200, json=_episode())])
     http_mock.get(COVER).respond(404)
 
@@ -253,11 +254,12 @@ def test_an_update_that_no_longer_links_the_episode_drops_the_audio(db_session, 
 
 
 class TestABackfilledEpisodeIsEnrichedOnTheBackgroundQueue:
-    """A backfilled episode still needs its audio and credits, or it has no player, but its two remote fetches go to
-    the `background` queue so a backfill never queues ahead of the instance's inbox (the primary domain: 36% of a ~17,000-task
-    backlog on the default queue)."""
+    """A backfilled episode needs its audio and credits too, or it has no player. Its two remote fetches go to the
+    `background` queue, so that a backfill never delays the instance's inbox.
+    """
 
     def _record(self, monkeypatch):
+        """The two enrichment tasks as (task, args, queue), recorded instead of queued."""
         from app.activitypub import util as ap_util
         from app.discovery import credits
         calls = []

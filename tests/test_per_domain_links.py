@@ -1,4 +1,4 @@
-"""A link to a local account or community names its domain when that is not the storefront's (spec 2026-10-19 §3.2)."""
+"""A link to a local account or community names its domain when that is not the storefront's."""
 import pytest
 
 from app.models import User
@@ -64,8 +64,9 @@ def test_only_an_exact_profile_path_is_qualified(app, two_domains):
 
 
 def test_a_stored_link_moves_only_its_host_and_is_qualified_on_render(app, two_domains):
-    """Important 4 (ruling 2026-10-20): canonicalising never writes `name@<onion>` into stored content, which
-    federates; it moves the host alone. A bare path names the primary domain's account wherever it was typed."""
+    """Canonicalising never writes `name@<onion>` into stored content, which federates; it moves the host alone. A bare
+    path names the primary domain's account wherever it was typed.
+    """
     with primary_request(app):
         out = canonicalise_links(f'<a href="http://{ONION}/u/bob">b</a><a href="https://{FIRST}/u/bob">b</a>')
     assert out == f'<a href="https://{FIRST}/u/bob">b</a><a href="https://{FIRST}/u/bob">b</a>'

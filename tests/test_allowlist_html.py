@@ -304,51 +304,24 @@ class TestAllowlistHtml(unittest.TestCase):
 
 
 def href_of(result: str) -> str:
-    """The href BeautifulSoup reads back out of allowlist_html's own output.
+    """The href a parser reads back out of allowlist_html's output.
 
-    Asserting on the parsed attribute rather than on a substring of the markup
-    matters here: the whole point of these tests is that a value can *look*
-    harmless in the raw string and still be a javascript: URL once a browser has
-    normalised it, so a substring assertion would be testing the wrong thing.
-    """
+    Parsed, not matched as a substring: a value can look harmless in the raw markup and still be a script URL."""
     anchor = BeautifulSoup(result, 'html.parser').find('a')
     assert anchor is not None, f'no anchor survived: {result!r}'
     return anchor.get('href')
 
 
 class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
-    """Padded and case-varied script URLs must not survive the allowlist.
+    """Padded and case-varied script URLs must not survive the allowlist, which cleans every remote post, comment,
+    profile field and community description.
 
-    allowlist_html is the sanitisation boundary for every remote post, comment,
-    profile field and community description, so an href it leaves intact is an
-    href a browser will follow on click.
+    A browser normalises a URL before it reads the scheme (https://url.spec.whatwg.org/#concept-basic-url-parser): it
+    strips leading and trailing control characters and spaces, removes tabs and newlines from anywhere inside, and
+    lowercases the scheme. Other spellings come from the OWASP XSS Filter Evasion Cheat Sheet."""
 
-    The expectations come from the WHATWG URL Standard's basic URL parser
-    (https://url.spec.whatwg.org/#concept-basic-url-parser), which normalises a
-    URL BEFORE reading its scheme:
-
-    * step 1 -- "remove any leading and trailing C0 control or space from
-      input"; a C0 control or space is U+0000 to U+001F, or U+0020.
-    * step 2 -- "remove all ASCII tab or newline from input", from anywhere in
-      it; an ASCII tab or newline is U+0009, U+000A or U+000D.
-    * scheme start state / scheme state -- a scheme is an ASCII alpha followed
-      by ASCII alphanumerics, '+', '-' and '.', terminated by ':', and it is
-      ASCII-lowercased before it is compared to anything.
-
-    Additional spellings are taken from the OWASP XSS Filter Evasion Cheat
-    Sheet's "Embedded tab", "Embedded newline", "Embedded carriage return" and
-    case-variation entries.
-
-    BUG (fixed here): the previous implementation asked
-    furl(tag['href']).scheme == 'javascript'. furl performs none of the
-    normalisation above, so every padded spelling below was returned intact,
-    with rel/target added as though it were an ordinary safe link -- stored XSS
-    reachable from any federating instance.
-    """
-
-    # (id, href as it appears in the source HTML). The entity spellings are
-    # written as entities on purpose: that is how they arrive over the wire, and
-    # the HTML parser is what turns them into the raw control character.
+    # (id, href). The entities are deliberate: that is how they arrive, and the HTML parser turns them into the
+    # character.
     BLOCKED = [
         ('plain', 'javascript:alert(1)'),
         ('uppercase', 'JAVASCRIPT:alert(1)'),
@@ -381,12 +354,7 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
         'vb&#9;script:msgbox(1)',
     ])
     def test_a_vbscript_url_is_blanked(self, href):
-        """A deliberate widening beyond the reported javascript: defect.
-
-        vbscript: executes script in the same way javascript: does wherever it
-        is still supported, and there is no legitimate use of it in federated
-        content. It was NOT blocked before this change.
-        """
+        """vbscript: runs script wherever it is still supported, and federated content has no legitimate use for it."""
         result = allowlist_html(f'<a href="{href}">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == '', f'vbscript: URL survived: {result!r}'
 
@@ -399,15 +367,8 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
         'data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Lz48L3N2Zz4=',
     ])
     def test_a_data_url_is_blanked(self, href):
-        """A deliberate widening beyond the reported javascript: defect.
-
-        A data:text/html or data:image/svg+xml href navigated to from a link
-        executes script in a document the attacker wrote. Browsers now block
-        top-level navigation to data: URLs, so this is defence in depth rather
-        than a live hole -- but the anchor href is not a place PieFed has any
-        reason to carry a data: URL, so it is blanked. Note the scope: this
-        applies to <a href> only. img/@src is untouched by this change.
-        """
+        """A data: document linked to can run script its author wrote. Browsers now block such navigation, so this is
+        defence in depth. It covers <a href> only; a data: URL in src is allowed."""
         result = allowlist_html(f'<a href="{href}">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == '', f'data: URL survived: {result!r}'
 
@@ -431,17 +392,8 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
     @pytest.mark.parametrize('href', [h for _, h in LEGACY_SCRIPT_SCHEMES],
                              ids=[i for i, _ in LEGACY_SCRIPT_SCHEMES])
     def test_a_legacy_script_url_is_blanked(self, href):
-        """livescript: (Netscape 4) and mocha: (Netscape 2/3) were the other two
-        spellings of "execute this as script in the current origin".
-
-        Neither is executed by any current browser, so this is not a live hole.
-        It is here because UNSAFE_URL_SCHEMES is a BLOCKLIST, and the whole
-        weakness of a blocklist is the entry nobody thought of -- which these
-        two were. The same WHATWG normalisation tricks that defeated the
-        original javascript: check are exercised against them, so the entries
-        are covered by the same decision procedure rather than by a bare
-        equality test.
-        """
+        """livescript: and mocha: are old Netscape spellings of javascript:. No current browser runs them; they are here
+        because a blocklist is only as good as the entries somebody remembered."""
         result = allowlist_html(f'<a href="{href}">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == '', f'legacy script URL survived: {result!r}'
 
@@ -466,14 +418,7 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
         'mocha-latte.html',
     ])
     def test_an_ordinary_href_is_preserved_byte_for_byte(self, href):
-        """A fix that blanks legitimate hrefs is worse than the bug it fixes.
-
-        The value is kept as it arrived, not as the WHATWG parser normalises it:
-        normalisation is used to DECIDE, not to rewrite. Every browser applies
-        the same normalisation itself when it follows the link, so rewriting
-        would change stored content for no gain, and 'javascriptic' shows why
-        the decision has to be a scheme comparison rather than a prefix test.
-        """
+        """The last entries only begin with an unsafe name, which is why whole schemes are compared and not prefixes."""
         result = allowlist_html(f'<a href="{href}">ok</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == html_module.unescape(href)
 
@@ -484,15 +429,8 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
         '\x01https://example.com/',
     ])
     def test_an_accepted_href_is_not_rewritten_to_its_normalised_form(self, href):
-        """Normalisation DECIDES the scheme; it must not rewrite what is stored.
-
-        Added after a discrimination run: mutating the fix to store the
-        normalised value instead of the original left the whole suite green,
-        which meant the "decide, do not rewrite" decision was undocumented by
-        any test. It is documented by this one. A browser applies the same
-        normalisation itself when it follows the link, so rewriting would edit
-        stored federated content for no gain.
-        """
+        """Normalising decides the scheme and must not change what is stored: a browser does the same when it follows
+        the link."""
         result = allowlist_html(f'<a href="{href}">ok</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == href
 
@@ -501,8 +439,7 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
         assert href_of(result) == '#fn-1-fn-test'
 
     def test_a_blanked_anchor_keeps_its_text_and_its_rel(self):
-        """Blanking the href is the pre-existing treatment for a rejected URL,
-        and it is kept: the link text stays visible and the anchor goes nowhere."""
+        """The link text stays visible and the anchor goes nowhere."""
         result = allowlist_html('<a href=" javascript:alert(1)">click me</a>',
                                 test_env={'fn_string': 'fn-test'})
         assert 'click me' in result
@@ -518,32 +455,15 @@ class TestAnchorSchemeIsDecidedTheWayABrowserDecidesIt:
 
 
 def src_of(result: str, tag_name: str = 'img') -> str:
-    """The src BeautifulSoup reads back out of allowlist_html's own output.
-
-    Parsed attribute, not a substring, for the same reason href_of is: the
-    point of these tests is that a value can look harmless in the raw markup
-    and still name a script scheme once a browser has normalised it.
-    """
+    """The src a parser reads back out of allowlist_html's output, for the reason href_of gives."""
     tag = BeautifulSoup(result, 'html.parser').find(tag_name)
     assert tag is not None, f'no <{tag_name}> survived: {result!r}'
     return tag.get('src')
 
 
 class TestSrcSchemeIsFilteredTheSameWayHrefIs:
-    """`src` was on allowed_attrs for every element and scheme-checked nowhere.
-
-    UNSAFE_URL_SCHEMES was read from exactly one place, the `tag.name == 'a'`
-    branch, so `<img src="javascript:alert(1)">` survived allowlist_html
-    verbatim. That was safe only because no current browser executes a
-    javascript: URL in img/@src -- an argument about browser behaviour, not
-    about filtering. allowed_tags has no iframe/object/embed/svg, so src is
-    loadable on img, video and source and nowhere else; all three are checked.
-
-    The check is the same has_unsafe_url_scheme used for href, with the same
-    WHATWG normalisation. Deliberately one implementation, not two: two
-    implementations of one control is what produced the back()/referrer()
-    divergence earlier on this branch.
-    """
+    """`src` gets the same scheme check as `href`. It loads something on img, video and source; no current browser runs
+    a script URL there, but the filter should not depend on that."""
 
     SCRIPT_SCHEMES = [
         ('javascript_plain', 'javascript:alert(1)'),
@@ -577,14 +497,7 @@ class TestSrcSchemeIsFilteredTheSameWayHrefIs:
 
     @pytest.mark.parametrize('src', LEGITIMATE)
     def test_a_legitimate_src_is_preserved_byte_for_byte(self, src):
-        """A fix that blanks legitimate images is worse than the bug it fixes.
-
-        As with href, the value is kept exactly as it arrived: normalisation
-        DECIDES, it does not rewrite. The last three entries are the near
-        misses -- a path segment or query value spelt 'javascript:' inside an
-        https URL, and a scheme that merely starts with 'javascript' -- which
-        are why the decision has to be a whole-scheme comparison.
-        """
+        """The last three only mention the scheme, in a path or a query, or start with its name."""
         result = allowlist_html(f'<img src="{src}">', test_env={'fn_string': 'fn-test'})
         assert src_of(result) == src
 
@@ -595,17 +508,7 @@ class TestSrcSchemeIsFilteredTheSameWayHrefIs:
         '\x01https://example.com/cat.png',
     ])
     def test_an_accepted_src_is_not_rewritten_to_its_normalised_form(self, src):
-        """Normalisation DECIDES the scheme; it must not rewrite what is stored.
-
-        The href path has the same pin, added there after a discrimination run
-        showed the "decide, do not rewrite" decision was documented by nothing.
-        This class needed its own: a break that stored the normalised src
-        instead of the original was caught by only ONE incidental case (the
-        leading-space data: URL below) before this test existed, which is a
-        vacuous proof by any other name. A browser applies the same
-        normalisation itself when it loads the image, so rewriting would edit
-        stored federated content for no gain.
-        """
+        """Normalising decides the scheme and must not change what is stored."""
         result = allowlist_html(f'<img src="{src}">', test_env={'fn_string': 'fn-test'})
         assert src_of(result) == src
 
@@ -621,44 +524,18 @@ class TestSrcSchemeIsFilteredTheSameWayHrefIs:
 
     @pytest.mark.parametrize('src', DATA_IMAGES)
     def test_a_data_url_in_src_is_PERMITTED(self, src):
-        """DECISION, pinned here so it cannot be changed silently: `data:` is
-        blocked in href and PERMITTED in src.
-
-        The two are not the same control. A data: href is a document the
-        attacker wrote, navigated to as a top-level page -- that is why it is
-        blanked. A data: src is decoded as an image (or as media, for
-        video/source): browsers render an <img> from a data: URL in a
-        non-scripted context, so even data:image/svg+xml cannot run script
-        there, and data:text/html in an <img> is not a document at all, it is
-        simply a decode failure.
-
-        Against that inertness stands a real cost: inline data: images are an
-        ordinary, widely-used way to embed a small image in Markdown or HTML,
-        and this function is the sanitisation boundary for every federated
-        post, comment, profile field and community description. Blanking them
-        would silently destroy legitimate remote content. PieFed already takes
-        that position elsewhere in this same module -- sanitize_svg_bytes
-        passes keep_data_url_mime_types for image/jpeg|png|gif|webp|avif, so a
-        data: image URL is content the project deliberately preserves.
-
-        If a future change wants data: gone from src as well, it must delete
-        this test and say why, rather than discover the breakage in production.
-        """
+        """`data:` is blocked in href and allowed in src, on purpose. An image or media element never runs script from a
+        data: URL, and small inline images are ordinary content that blanking would destroy. sanitize_svg_bytes keeps
+        them too."""
         result = allowlist_html(f'<img src="{src}">', test_env={'fn_string': 'fn-test'})
         assert src_of(result) == src
 
     def test_a_data_url_is_still_blanked_in_href(self):
-        """The href and src decisions really are different, and both are live.
-
-        Without this, a mutation that dropped 'data' from UNSAFE_URL_SCHEMES
-        entirely would satisfy every src test above.
-        """
+        """Without this, dropping `data` from UNSAFE_URL_SCHEMES would still pass every src test above."""
         result = allowlist_html('<a href="data:text/html,x">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == ''
 
     def test_an_img_keeps_its_other_attributes_when_src_is_blanked(self):
-        """Blanking mirrors the anchor treatment: the element stays, its URL
-        goes nowhere. Nothing else about the element changes."""
         result = allowlist_html('<img src="javascript:alert(1)" alt="a cat" class="x">',
                                 test_env={'fn_string': 'fn-test'})
         img = BeautifulSoup(result, 'html.parser').find('img')
@@ -677,37 +554,22 @@ class TestSrcSchemeIsFilteredTheSameWayHrefIs:
         assert src_of(result) == ''
 
     def test_an_mp4_img_still_becomes_a_video_with_a_working_source(self):
-        """The <img src="...mp4"> -> <video><source> rewrite runs before the
-        attribute filter, so the src the check sees is the one the rewrite
-        produced. It must survive."""
+        """The rewrite of an mp4 <img> into a <video> runs before the attribute filter, so the filter sees the src it
+        made."""
         result = allowlist_html('<img src="https://example.com/clip.mp4" />',
                                 test_env={'fn_string': 'fn-test'})
         assert src_of(result, 'source') == 'https://example.com/clip.mp4'
 
     def test_a_src_on_a_non_media_element_is_also_checked(self):
-        """src is on allowed_attrs for EVERY element, not only the three where
-        it is loadable, so the check is applied wherever the attribute survives.
-        Inert on a <p> today, but the inertness is the browser's doing and this
-        function should not depend on it."""
+        """`src` is allowed on every element, so it is checked on every element."""
         result = allowlist_html('<p src="javascript:alert(1)">x</p>',
                                 test_env={'fn_string': 'fn-test'})
         assert src_of(result, 'p') == ''
 
 
 class TestDegenerateAngleBrackets:
-    """Angle-bracket content that names no tag must be treated as text.
-
-    BUG (fixed here): app.utils.escape_non_html_brackets did
-    tag_content[1:].split()[0] once it saw a leading slash. For '</>' that is
-    ''.split(), which is [], so a three-character string raised IndexError --
-    an unhandled 500 on the ingest path for every federated post, comment and
-    profile, and for any local user who typed it into a comment box.
-    escape_non_html_angle_brackets had the same bug plus one more case: it had
-    no empty-content guard at all, so markdown_to_html('< >') raised too.
-
-    The IndexError was found by the fuzz campaign in tests/fuzz/ at execution
-    236; the minimised artifact is tests/fuzz/corpus/allowlist_html/empty_closing_tag.
-    """
+    """Angle brackets that name no tag must be treated as text: typed into a comment or sent by a peer, they must not
+    raise."""
 
     DEGENERATE = ['</>', '<>', '< >', '</ >', '< / >', '<//>', '< />', '<\t>', '<  />', '</\t>',
                   '</  >', '<\x0b>']
@@ -732,39 +594,19 @@ class TestDegenerateAngleBrackets:
     @pytest.mark.parametrize('text,tag', [('<p>ok</p>', 'p'), ('<strong>ok</strong>', 'strong'),
                                           ('<br/>', 'br'), ('<em>ok</em>', 'em')])
     def test_real_tags_are_still_recognised(self, text, tag):
-        """The guard must not turn well-formed markup into escaped text."""
         result = allowlist_html(text, test_env={'fn_string': 'fn-test'})
         assert BeautifulSoup(result, 'html.parser').find(tag) is not None, result
 
 
 class TestAMalformedHrefDoesNotDestroyTheDocument:
-    """furl refuses to parse some URLs, and it refuses by raising ValueError.
+    """furl raises ValueError for some URLs, and one such link must not take the whole document with it.
 
-    BUG (fixed here): allowlist_html called furl(tag['href']) unguarded, purely
-    to read .host for the instance_domains comparison. A remote instance
-    controls the content, so a single anchor with an unparseable authority made
-    the WHOLE document raise out of the sanitisation boundary -- an unhandled
-    500 on the federated ingest path, and on any local user who typed such a
-    link into a comment box.
+    A URL whose host cannot be parsed is not one of our instances, so it is left alone like any other remote link. It is
+    not blanked: the scheme test has already passed by then."""
 
-    A URL whose host furl cannot parse simply has no host, so it cannot be one
-    of our instances. It is treated as remote and left alone, which is what this
-    function already does with every other href it has no reason to rewrite.
-    Blanking it would be wrong: an unparseable authority is not a script URL,
-    and the scheme test has already run and passed by this point.
-
-    Found by probing rather than by the fuzz campaign: reaching it needs the
-    literal '<a href=' structure wrapped around a specific malformed authority.
-    The two reported vectors were 'http://[' and 'http://[::1'; probing furl
-    directly turned up four distinct refusal classes, all ValueError, listed in
-    MALFORMED below.
-    """
-
-    # Every one of these raised ValueError out of allowlist_html before the fix.
-    # Grouped by the refusal furl reports, because they are four different code
-    # paths inside furl and only the first is about IPv6 at all.
+    # Grouped by the reason furl gives, as each is a different code path inside it.
     MALFORMED = [
-        # "Invalid IPv6 URL" -- an unterminated or misplaced bracket
+        # an unterminated or misplaced bracket
         'http://[',
         'http://[::1',
         'http://[:80',
@@ -775,37 +617,29 @@ class TestAMalformedHrefDoesNotDestroyTheDocument:
         'http://a[b]c/',
         'http://[[]]/',
         'ftp://[',
-        # "... does not appear to be an IPv4 or IPv6 address" -- bracketed, but
-        # not an address
+        # bracketed, but not an address
         'http://[]',
         'http://[]:80',
         'http://[zzz]',
         'http://[1:2:3:4:5:6:7:8:9]',
-        # "Invalid port ..." -- nothing to do with the host
+        # an invalid port
         'http://example.com:notaport/',
         'http://example.com:99999999999/',
-        # "Invalid host ..." -- characters furl will not accept in a host
+        # characters furl will not accept in a host
         'http://%zz/',
-        # UnicodeEncodeError out of the idna codec -- a lone surrogate in the
-        # host. Found by probing furl with 200,000 random short strings and then
-        # targeted ones; it is the only non-"ValueError" spelling that turned up,
-        # and it is caught anyway because UnicodeEncodeError IS a ValueError.
-        # Reachable: json.loads turns a "\\ud800" escape in remote actor or
-        # object JSON into exactly this string.
+        # A lone surrogate, which a JSON escape from a peer can produce. It raises UnicodeEncodeError, a kind of
+        # ValueError.
         'http://\ud800/',
         'http://\udfff.example.com/',
     ]
 
     @pytest.mark.parametrize('href', MALFORMED)
     def test_the_href_is_left_alone(self, href):
-        """Left alone, not blanked. An unparseable authority is not a script
-        URL, and the scheme test has already passed by the time furl is asked."""
         result = allowlist_html(f'<a href="{href}">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == href
 
     @pytest.mark.parametrize('href', MALFORMED)
     def test_the_rest_of_the_document_still_renders(self, href):
-        """The point of the defect: one bad anchor took the whole post with it."""
         html = f'<p>before</p><a href="{href}">x</a><p>after</p>'
         result = allowlist_html(html, test_env={'fn_string': 'fn-test'})
         assert 'before' in result and 'after' in result
@@ -824,17 +658,7 @@ class TestAMalformedHrefDoesNotDestroyTheDocument:
         'jav\tascript://[',
     ])
     def test_an_unsafe_scheme_is_still_blanked_when_the_host_is_unparseable(self, href):
-        """A hostile scheme wins over an unparseable host: these are blanked,
-        not left alone.
-
-        The scheme test also runs BEFORE furl is asked for a host, so a hostile
-        href never reaches furl or rewrite_href. That ORDERING is defence in
-        depth and this suite cannot observe it: allowlist_html sets
-        instance_domains to [] under test_env, so the host comparison is always
-        False and swapping the two tests changes no outcome here. Confirmed by
-        mutation, not assumed -- see the f5_scheme_test_after_host row in the
-        task report. What this test does pin is the outcome: unsafe scheme plus
-        unparseable host is blanked."""
+        """A script scheme is blanked whatever its host looks like."""
         result = allowlist_html(f'<a href="{href}">x</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == ''
 
@@ -846,21 +670,15 @@ class TestAMalformedHrefDoesNotDestroyTheDocument:
         'https://example.com:8443/',
     ])
     def test_a_well_formed_authority_is_still_parsed_and_kept(self, href):
-        """The guard must swallow furl's refusal, not furl's answer: a URL furl
-        parses fine must still reach the instance_domains comparison."""
+        """The guard must catch furl's refusal without losing its answer."""
         result = allowlist_html(f'<a href="{href}">ok</a>', test_env={'fn_string': 'fn-test'})
         assert href_of(result) == href
 
 
 class TestUrlHost:
-    """url_host must swallow furl's REFUSAL without swallowing its ANSWER.
-
-    Tested directly because allowlist_html cannot reach the difference: it sets
-    instance_domains to [] under test_env, so `host in instance_domains` is
-    False whatever the host is, and a url_host that always returned None would
-    leave the whole suite green. That is not hypothetical -- mutating url_host
-    to `return None` unconditionally passed 829 tests before this class existed.
-    """
+    """url_host turns furl's refusal into None and passes on its answer. Tested directly, because under test_env
+    allowlist_html has no instance domains to compare a host with, so a url_host that always answered None would go
+    unnoticed there."""
 
     @pytest.mark.parametrize('url,host', [
         ('https://example.com/path', 'example.com'),
@@ -879,15 +697,13 @@ class TestUrlHost:
     @pytest.mark.parametrize('url', ['mailto:someone@example.com', '/relative/path',
                                      'relative.html', '#fragment', ''])
     def test_a_url_with_no_authority_has_no_host(self, url):
-        """None here is furl's own answer, not the guard's -- the caller has
-        always handled it, which is why None is the right thing to return for a
-        refusal too."""
         assert url_host(url) is None
 
 
 
 class Pump(str):
-    """A pump shape, 64 KiB of it, that remembers how to be built at another size."""
+    """A repeated string of a given size that remembers its unit and suffix, so it can be built again at another
+    size."""
 
     def __new__(cls, unit, size, suffix):
         text = super().__new__(cls, (unit * (size // len(unit) + 1))[:size - len(suffix)] + suffix)
@@ -896,8 +712,8 @@ class Pump(str):
 
 
 def assert_linear(test, texts, function):
-    """Each text, a pump shape, goes through `function` at 16 KiB and at 64 KiB, and the time grows about 4 times,
-    not 16: hours on the regexes these tests replaced. Sizes are compared, not a clock, so load cannot fail it."""
+    """Times `function` on each pump shape at 16 KiB and at 64 KiB: linear work grows about 4 times, quadratic work 16.
+    Sizes are compared with each other, not with a clock, so a busy machine cannot fail it."""
     for text in texts:
         assert grows_linearly(function, lambda size: pump(text.unit, size, text.suffix), small=16 * 1024), \
             f'{text[:40]!r}... grows faster than its size'
@@ -908,8 +724,8 @@ def pump(unit: str, size: int = 64 * 1024, suffix: str = '') -> str:
 
 
 class TestAllowlistRegexesAreLinear:
-    """Each lazy regex allowlist_html runs over every remote body, rewritten so a line or a document of unclosed
-    openers is read once, and held by a differential test to the matches the old regex made."""
+    """The regexes allowlist_html runs over every remote body read text full of unclosed openers in linear time. Each is
+    also compared with the simple lazy regex it stands for, on random and fuzz-corpus texts."""
 
     @staticmethod
     def assert_same_subs(old, new_sub, fragments, target='redos_allowlist_html', count=4000, longest=16):
@@ -967,9 +783,9 @@ class TestAllowlistRegexesAreLinear:
             assert shown(text) == text
 
     def test_unclosed_empty_anchors_are_read_in_linear_time(self):
-        """fuzz: redos_allowlist_html/empty_anchor_one_close_pump. The one '</a>' at the end closes the whole line
-        for the link stash, so only the empty-anchor regex sees openers with no end, and BeautifulSoup builds one
-        element rather than thousands."""
+        """fuzz: redos_allowlist_html/empty_anchor_one_close_pump. The one '</a>' at the end closes the whole line for
+        the link stash, so only the empty-anchor regex sees openers with no end, and BeautifulSoup builds one element,
+        not thousands."""
         assert_linear(self, [pump('<a href="', suffix='</a>')],
                       lambda text: allowlist_html(text, test_env={'fn_string': 'fn-test'}))
 

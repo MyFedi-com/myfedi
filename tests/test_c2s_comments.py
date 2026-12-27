@@ -1,5 +1,6 @@
-"""The C2S comment read, stage 7 (spec docs/superpowers/specs/2026-12-20-c2s-comments-read-design.md §5): the owner
-reads a post's comments as this server shows them, threaded, oldest first."""
+"""The C2S comment read: the owner of a token reads a post's comments as this server shows them, threaded and oldest
+first.
+"""
 from itertools import count
 
 import pytest
@@ -19,6 +20,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A post by `other` in a community, and tokens for `me` with and without the scope this read needs."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'threadme', local=True, with_keys=True)
     other = make_user(None, 'threadother', local=True, with_keys=True)
@@ -34,6 +36,7 @@ def world(app, api_baseline):
 
 
 def _comment(world, parent=None, author=None, **columns):
+    """A stored comment on the post, under `parent` if one is given."""
     reply = make_post_reply(world['post'], author or world['other'], body=f'comment {next(_SERIAL)}')
     reply.ap_id = f'https://test.piefed.local/comment/th{reply.id}'
     if parent is not None:
@@ -61,7 +64,7 @@ def _path(world, post=None, query='') -> str:
 
 
 def _thread(world, post=None) -> list[str]:
-    """The ids of every comment the collection lists, page after page."""
+    """The ids of every comment in the collection, page after page."""
     seen, query = [], '?page=1'
     while True:
         response = _get(world, _path(world, post, query), world['statuses'])
@@ -73,13 +76,10 @@ def _thread(world, post=None) -> list[str]:
         query = page['next'].replace(_address(world, post), '')
 
 
-# ------------------------------------------------------------------------------------------------------------- C1
-
-
 def test_a_listed_post_or_comment_names_its_posts_comments_and_the_term_is_defined(world):
     comment = _comment(world)
     assert readers_create(world['post'], world['me'])['object']['comments'] == _address(world)
-    assert readers_create(comment, world['me'])['object']['comments'] == _address(world)   # its post's
+    assert readers_create(comment, world['me'])['object']['comments'] == _address(world)
     assert 'comments' not in readers_create(world['post'])['object']
     page = _get(world, f"/u/{world['me'].user_name}/communities/{world['community'].id}?page=true",
                 world['statuses']).get_json()
@@ -94,10 +94,7 @@ def test_the_owners_outbox_names_comments_and_the_public_one_does_not(world):
     assert own['orderedItems'][0]['object']['comments'] == _address(world, mine)
     assert any(isinstance(part, dict) and 'comments' in part for part in own['@context'])
     public = _get(world, f"/u/{world['me'].user_name}/outbox?page=1").get_json()
-    assert 'comments' not in str(public)   # readers_create without an owner names none (the first test)
-
-
-# ------------------------------------------------------------------------------------------------------------- C2
+    assert 'comments' not in str(public)
 
 
 def test_depth_first_each_level_oldest_first_in_numbered_pages(world, monkeypatch):
@@ -123,9 +120,6 @@ def test_depth_first_each_level_oldest_first_in_numbered_pages(world, monkeypatc
         assert _get(world, _path(world, query=f'?page={bad}'), world['statuses']).status_code == 400
 
 
-# ------------------------------------------------------------------------------------------------------------- C3
-
-
 def test_deleted_blocked_and_unviewable_comments_go_with_everything_below_them(world):
     kept = _comment(world)
     deleted = _comment(world, deleted=True)
@@ -133,15 +127,12 @@ def test_deleted_blocked_and_unviewable_comments_go_with_everything_below_them(w
     stranger = make_user(None, 'threadstranger', local=True)
     blocked = _comment(world, author=stranger)
     _comment(world, parent=blocked)
-    hidden = _comment(world, visibility=VISIBILITY_FOLLOWERS)   # followers-only, and the owner follows nobody
+    hidden = _comment(world, visibility=VISIBILITY_FOLLOWERS)  # the owner does not follow the author
     _comment(world, parent=hidden)
     db.session.add(UserBlock(blocker_id=world['me'].id, blocked_id=stranger.id))
     db.session.commit()
     cache.delete_memoized(blocked_users, world['me'].id)
     assert _thread(world) == [kept.ap_id]
-
-
-# ------------------------------------------------------------------------------------------------------------- C4
 
 
 def test_a_post_they_may_not_open_or_that_does_not_exist_is_404(world):
@@ -157,14 +148,12 @@ def test_a_post_they_may_not_open_or_that_does_not_exist_is_404(world):
 
 
 def test_a_remote_posts_comments_are_this_servers(world):
+    """A remote post's comments come from this server's copy, not from the post's own server."""
     remote = make_user(make_instance('remote.example'), 'threadremote', local=False)
     post = make_post(world['community'], remote, ap_id='https://remote.example/post/1')
     world['post'] = post
     comment = _comment(world, author=remote)
     assert _thread(world, post) == [comment.ap_id]
-
-
-# ------------------------------------------------------------------------------------------------------------- C5
 
 
 def test_who_may_read(world):

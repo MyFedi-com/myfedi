@@ -1,5 +1,6 @@
-"""Writing a status from a Mastodon app (plan W1.3; ruling M4): a reply is a comment, a status naming a community is a
-post there, any other a post in the person's microblogs. Edit, delete and source too."""
+"""Writing a status from a Mastodon app: a reply is a comment, a status naming a community is a post there, and any
+other is a post in the person's microblogs. Edit, delete and source too.
+"""
 from itertools import count
 
 import pytest
@@ -113,6 +114,7 @@ def test_what_cannot_be_posted_is_refused(world, body):
 
 
 def test_a_repeat_with_the_same_idempotency_key_makes_one_status(world, monkeypatch):
+    """Once that status is deleted the key is free again."""
     monkeypatch.setitem(world['flask'].extensions['cache'], cache, SimpleCache())
     headers = {'Idempotency-Key': 'abc-123'}
     first = _send(world, json={'status': 'Once only.'}, headers=headers).get_json()
@@ -121,7 +123,7 @@ def test_a_repeat_with_the_same_idempotency_key_makes_one_status(world, monkeypa
     other_key = _send(world, json={'status': 'Once only.'}, headers={'Idempotency-Key': 'other'}).get_json()
     assert other_key['id'] != first['id']
     _send(world, method='delete', path=f"/api/v1/statuses/{first['id']}")
-    remade = _send(world, json={'status': 'Once only.'}, headers=headers).get_json()   # its status is gone: anew
+    remade = _send(world, json={'status': 'Once only.'}, headers=headers).get_json()
     assert remade['id'] not in (first['id'], other_key['id'])
 
 
@@ -209,7 +211,7 @@ def test_a_fault_is_logged_and_its_text_never_sent(world, monkeypatch):
 
 
 def test_a_duplicate_reply_is_refused_with_its_reason_not_a_fault(world):
-    """new_reply's own refusal (PostReplyValidationError) is a refusal, as the alpha API answers it."""
+    """new_reply raises PostReplyValidationError, which is a refusal, as the alpha API answers it."""
     post = make_post(world['cooking'], world['other'], ap_id=f'https://test.piefed.local/post/c{next(_SERIAL)}')
     body = {'status': 'Same words', 'in_reply_to_id': ids.status_id(post)}
     assert _send(world, json=body).status_code == 200
@@ -218,9 +220,9 @@ def test_a_duplicate_reply_is_refused_with_its_reason_not_a_fault(world):
 
 
 def test_an_edit_changes_its_pictures_alt_text(world):
-    """Mastodon 4.1's media_attributes[] on an edit (Ice Cubes sends it from 4.1 on, to change a picture's
-    description while editing): applied to the person's own uploads, as PUT /api/v1/media/:id does; anyone else's
-    upload is left alone. It was ignored, and the new description lost."""
+    """Mastodon 4.1's media_attributes[] on an edit, which Ice Cubes sends to change a picture's description. It applies
+    to the person's own uploads, as PUT /api/v1/media/:id does, and leaves anyone else's alone.
+    """
     post = _made(_send(world, json={'status': 'Look at this.'}))
     mine, theirs = make_file(source_url='https://cdn.example/mine.png'), make_file(source_url='https://cdn.example/t.png')
     mine.file_name, theirs.file_name = 'mine.png', 't.png'   # uploads, as the shared upload writes them
@@ -246,7 +248,7 @@ def test_an_edit_changes_its_pictures_alt_text(world):
 
 
 def test_a_plain_status_is_filed_in_the_authors_home_domains_microblogs(world, monkeypatch):
-    """Spec 2026-12-09-per-domain-microblogs-design.md PM3: the author's home domain's community, not the primary's."""
+    """The author's home domain's community, not the primary domain's."""
     asked, real = [], compose.find_microblogging_community
 
     def recording(domain=None):

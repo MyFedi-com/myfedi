@@ -40,6 +40,7 @@ PAGES = {
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world`, with the forms' tokens rendered."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # classic's forms render their own token
     return build_world()
 
@@ -52,7 +53,7 @@ def actions(soup) -> set:
     for form in main.find_all('form'):
         address = urlsplit(form.get('action') or '').path
         if address in ('/user/connect_oauth', SETTINGS + '/emoji'):
-            address = ''   # the page itself, said or left out
+            address = ''
         hidden = tuple(sorted((i['name'], i.get('value') or '') for i in form.find_all('input', type='hidden')
                               if i['name'] != 'csrf_token'))
         found.add((address, hidden))
@@ -63,12 +64,14 @@ def actions(soup) -> set:
 
 
 def fields(soup) -> set:
+    """The names of the page's fields."""
     main = soup.find('main', class_='main_pane') or soup.find('main', id='m-main')
     return {c['name'] for c in main.find_all(['input', 'select', 'textarea'])
             if c.get('name') and c.get('type') != 'submit'} - {'csrf_token'}
 
 
 def links(soup) -> set:
+    """Where the page's own links go, without its navigation."""
     main = soup.find('main', class_='main_pane') or soup.find('main', id='m-main')
     skip = main.find_all('nav') + main.find_all(class_='d-md-block')
     return {a['href'] for a in main.find_all('a', href=True)
@@ -76,6 +79,7 @@ def links(soup) -> set:
 
 
 def both(app, path, user):
+    """(classic, modern) parsed pages at `path` for `user`, who must be let in by both."""
     configure(default_ui='classic', offer_modern_ui=True)
     response, classic = fetch(app, path, user)
     assert response.status_code == 200
@@ -86,6 +90,7 @@ def both(app, path, user):
 
 
 def same(classic, modern):
+    """Fail unless the modern page has classic's actions and fields, and at least its links."""
     assert actions(classic) == actions(modern)
     assert fields(classic) == fields(modern)
     assert links(classic) <= links(modern)
@@ -98,6 +103,7 @@ def showing(monkeypatch, module, **changes):
 
 
 class TestEveryTab:
+    """What holds for every tab of the settings."""
     @pytest.mark.parametrize('path', PAGES)
     def test_it_is_in_the_shared_full_width_frame(self, app, world, path):
         response, soup = fetch(app, path.format(link=world['member'].link()), world['member'])
@@ -138,8 +144,10 @@ class TestEveryTab:
 
 
 class TestBlocksAndFilters:
+    """The tab of blocked people, communities, flairs, sites and servers, and of keyword filters."""
     @pytest.fixture
     def blocking(self, world):
+        """One of everything a member can block or filter."""
         member = world['member']
         other = make_user(make_instance('peer.example'), 'pest')
         community = make_community('noise')
@@ -197,6 +205,7 @@ class TestBlocksAndFilters:
 
 
 class TestSecurity:
+    """Passkeys and two-factor authentication."""
     def test_it_offers_all_that_classic_does(self, app, world):
         member = world['member']
         secret = UserTotpSecret(user_id=member.id, created_at=WHEN, last_used_at=WHEN)
@@ -221,6 +230,7 @@ class TestSecurity:
 
 
 class TestAppsAndCodes:
+    """Authorised apps, app passwords, aliases, sign-in services and favourite emoji."""
     def test_apps(self, app, world, monkeypatch):
         client = SimpleNamespace(id=7, name='Tusky', website='https://tusky.example')
         plain = SimpleNamespace(id=8, name='AntennaPod', website=None)
@@ -254,7 +264,7 @@ class TestAppsAndCodes:
 
     def test_emoji(self, app, world, monkeypatch):
         a, b, c = (SimpleNamespace(id=n, token=f':e{n}:', url=f'/static/{n}.png', instance_id=1) for n in (1, 2, 3))
-        for most in (20, 2):   # room for more, and full
+        for most in (20, 2):
             with monkeypatch.context() as patched:
                 showing(patched, emoji_routes, favourites=[a, b], favourite_ids={1, 2}, results=[a, c], query='e', most=most)
                 classic, modern = both(app, f'{SETTINGS}/emoji?q=e', world['member'])
@@ -266,6 +276,7 @@ class TestAppsAndCodes:
 
 
 class TestReferrals:
+    """The referrals tab, for the member's own code and for codes they were given."""
     OWN = {'own': True, 'link': 'https://a.example/register?code=X', 'qr_svg': '<svg></svg>', 'domain': 'a.example', 'uses': 1,
            'lifetime': 2, 'per_code': 5, 'per_user': 9, 'code_left': 4, 'lifetime_left': None, 'paying': 1, 'paying_goal': 3,
            'free_until': WHEN, 'exempt': False, 'charges': False, 'gives': None, 'assigned': []}
@@ -289,7 +300,9 @@ class TestReferrals:
 
 
 class TestSubscription:
+    """The subscription tab, for each kind and state of subscription."""
     def subscription(self, **changes):
+        """A subscription as the page's route gives it; `changes` replaces any of it."""
         return SimpleNamespace(**{'id': 3, 'offer_id': 1, 'provider_kind': 'stripe', 'ends_at': None, 'current_period_end': None,
                                   'renews_at': None, **changes})
 
@@ -312,7 +325,9 @@ class TestSubscription:
 
 
 class TestConnections:
+    """The connections tab, for each service and state."""
     def connection(self, **changes):
+        """A connection as the page's route gives it; `changes` replaces any of it."""
         return SimpleNamespace(**{'id': 5, 'service': 'bluesky', 'variant': 'oauth', 'remote_name': 'ana.example', 'state': 'ok',
                                   'remote_id': 'did:plc:abc', 'slot_state': None, 'is_identity': False, 'last_error': None,
                                   'reauth_at': None, 'default_on': True, 'import_own': False, 'account': None, **changes})

@@ -1,5 +1,4 @@
-"""Content settings that decide what the server stores, on a site with more than one domain (spec
-2026-11-20-multitenant-domain-config, the storage rule).
+"""Content settings that decide what the server stores, on a site with more than one domain.
 
 What one copy of the server stores serves every domain, so for what is stored the most permissive domain's value
 decides: an NSFW community is taken in when any domain shows NSFW, an incoming reply is dropped by a filter only when
@@ -52,9 +51,6 @@ def settings(domain=None, **values):
     db.session.commit()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The readers
-
 def test_here_is_the_request_domains_and_outside_a_request_the_default_domains(app, sister):
     settings(enable_nsfw=False)
     settings(sister, enable_nsfw=True)
@@ -97,9 +93,6 @@ def test_with_no_sister_the_default_domain_decides_alone(app, db_session):
     assert every_domains('enable_nsfw') == [True]
     assert any_domain('enable_nsfw') is True and every_domain('enable_chan_image_filter') is False
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What is stored: NSFW and NSFL communities, feeds and podcasts
 
 def test_a_sensitive_community_is_taken_in_when_a_sister_shows_nsfw(app, sister, site):
     peer_instance(PEER)
@@ -144,7 +137,7 @@ def test_an_nsfl_community_is_not_backfilled_when_no_domain_shows_nsfl(env, sist
 
 @pytest.mark.parametrize('shown', [True, False])
 def test_a_local_communitys_nsfw_follows_its_own_domain_not_the_first(app, sister, shown):
-    """R203 on a sister: a pushed document for a sister's community is held to the sister's switches."""
+    """A pushed document for a sister's community is held to the sister's switches."""
     seed_community_owner(PEER)
     make_site()
     settings(enable_nsfw=not shown, enable_nsfl=not shown)
@@ -162,9 +155,6 @@ def test_a_local_communitys_nsfw_follows_its_own_domain_not_the_first(app, siste
     community = db.session.get(Community, community_id)
     assert (community.nsfw, community.nsfl) == (shown, shown)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Filters: an incoming reply against every domain, a local one against its own domain
 
 GIF = 'https://giphy.test/a.gif'
 
@@ -196,6 +186,7 @@ def test_a_local_reply_is_held_to_the_filter_of_the_domain_it_is_written_on(mode
 
 
 def chan_upload():
+    """An upload whose content does not matter, because the tests patch the image reader and the OCR."""
     upload = BytesIO(b'not really a png')
     return SimpleNamespace(filename='screenshot.png', seek=upload.seek, read=upload.read)
 
@@ -212,9 +203,6 @@ def test_an_upload_is_read_for_chan_screenshots_on_a_domain_that_asks_for_it(app
             assert is_chan_screenshot(chan_upload()) is False
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Joining: the referrers a domain declines registration from are its own
-
 def test_each_domain_declines_the_referrers_it_names(app, sister):
     settings(auto_decline_referrers='spam.example')
     settings(sister, auto_decline_referrers='other.example\n\nmore.example')
@@ -225,9 +213,6 @@ def test_each_domain_declines_the_referrers_it_names(app, sister):
     with request_on(app, sister):
         assert blocked_referrers() == ['spam.example']   # blank: the default domain's
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Votes: a peer's downvote is stored while any domain counts downvotes
 
 def test_a_peers_downvote_is_stored_while_a_sister_counts_downvotes(app, sister):
     from app.utils import can_downvote

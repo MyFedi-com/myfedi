@@ -1,6 +1,6 @@
-"""A private feed answers a reader who may not read it exactly as a feed nobody holds (plan F4, task 7; the oracle parked
-in Task 4's review): the same status and the same body, for a page, an ActivityPub client, RSS and the API. Its owner and
-its members still open it."""
+"""A private feed answers a reader who may not read it exactly as a feed nobody holds: the same status and the same
+body, for a page, an ActivityPub client, RSS and the API. Its owner and its members still open it.
+"""
 import pytest
 
 from app import db
@@ -36,6 +36,7 @@ def secret(three_domains):
 
 
 def same(hidden, missing):
+    """`hidden`, the answer for the private feed, is the 404 a missing feed gets, but for the name in the body."""
     assert hidden.status_code == 404
     assert answer(hidden) == (missing.status_code, missing.get_data().replace(b'nosuchfeed', b'secretfeed'))
 
@@ -59,8 +60,9 @@ def test_its_owner_and_its_members_still_open_it(app, secret, who):
 
 
 def test_the_api_answers_a_reader_who_is_not_its_owner_as_for_a_missing_feed(app, secret, monkeypatch):
-    """The API shows a private feed to its owner alone (`feed_view`), so a member is refused there too, now with the
-    missing feed's answer rather than `access_denied`."""
+    """The API shows a private feed to its owner alone, so a member is refused there too, with the missing feed's
+    answer.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     feed, owner, member, stranger = secret
     missing = call(app, stranger, 'GET', '/api/alpha/feed?id=2147483000')
@@ -81,8 +83,7 @@ def test_the_api_answers_a_reader_who_is_not_its_owner_as_for_a_missing_feed(app
 ])
 def test_a_feed_action_answers_a_stranger_of_a_private_feed_as_for_a_missing_one(app, secret, monkeypatch, method,
                                                                                    path, body):
-    """Review I2: following a private feed answered `access_denied` and editing one `incorrect_login`, where an id
-    nobody holds answers its own not-found text: which ids were private feeds showed."""
+    """An error text of its own would show which ids are private feeds."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     feed, owner, member, stranger = secret
     hidden = call(app, stranger, method, path, {**body, 'feed_id': feed.id})
@@ -107,8 +108,7 @@ def test_a_member_thrown_out_of_a_private_feed_may_still_leave_it_and_a_stranger
 
 
 def test_turning_on_a_private_feeds_notifications_answers_a_stranger_as_a_missing_feed(app, secret):
-    """Review I3: a stranger got the toggle (200) for a private feed and 404 for an id nobody holds, and the
-    subscription it made was real."""
+    """And no subscription is made, which would tell the stranger about each new post."""
     feed, owner, member, stranger = secret
     client = app.test_client()
     login(client, stranger, FIRST)
@@ -140,8 +140,9 @@ def test_a_subscriber_who_may_no_longer_read_a_private_feed_is_not_notified(app,
 
 
 def test_a_reader_who_may_no_longer_read_a_feed_can_still_turn_its_notifications_off(app, secret):
-    """Review m3: a subscription made while the feed was public, or while its holder was a member, outlives that. The
-    toggle removes it, and does not 404; a stranger with no subscription still gets the missing feed's answer."""
+    """A subscription made while the feed was public, or while its holder was a member, outlives that. The toggle
+    removes it, and does not 404; a stranger with no subscription still gets the missing feed's answer.
+    """
     feed, owner, member, stranger = secret
     banned = FeedMember.query.filter_by(feed_id=feed.id, user_id=member.id).one()
     banned.is_banned = True

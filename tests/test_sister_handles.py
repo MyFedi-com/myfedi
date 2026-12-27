@@ -1,8 +1,8 @@
-"""A sister's names resolve on the sister, and our own domains pass the allowlist (plan C4 task 4).
+"""Names and URLs of the domains we host resolve to our own rows, and pass the instance allowlist and ban list.
 
-The primary domain (SERVER_NAME) and shop.example share one database and each has its own `den` (C1). A name written without a
-host means the domain acting, a URL means the domain it is on, and a host of ours never needs the instance allowlist
-or ban list to be let through: only remote hosts do. No test here may reach the HTTP layer.
+The primary domain (SERVER_NAME) and shop.example share one database, and each has its own community `den`. A name
+without a host means the acting domain, and a URL means the domain it is on. All but one of the tests also assert that
+nothing reached the HTTP layer.
 """
 import pytest
 from flask import current_app, g
@@ -82,7 +82,7 @@ def test_a_remote_host_off_the_allowlist_is_still_refused(hosted_url_lookup_env,
 
 
 def test_our_own_domains_pass_the_ban_list_check(hosted_url_lookup_env, hosted_url_lookup_wire):
-    """An instance row for our own host on the ban list (a mistake, or a stale import) never cuts us off from ourselves."""
+    """Our own host on the ban list, by mistake or from a stale import, never cuts us off from ourselves."""
     db.session.add(BannedInstances(domain=SHOP))
     db.session.commit()
     assert validate_remote_actor(f'https://{SHOP}/u/alice') is True
@@ -93,13 +93,10 @@ def test_our_own_domains_pass_the_ban_list_check(hosted_url_lookup_env, hosted_u
     assert search_for_community('!x@peer.example') is None
 
 
-# -- one rule for "this server is ours" in the allowlist and ban gates (C4 final review P2, P3) -----------------------
-
 @pytest.mark.parametrize('url', [f'https://evil.example@{SHOP}/u/alice', f'https://x:y@{SHOP}/u/alice',
                                  f'https://evil.example@{SERVER}/u/alice'])
 def test_a_url_with_userinfo_gets_no_exemption_from_the_allowlist(hosted_url_lookup_env, hosted_url_lookup_wire, url):
-    """The exemption reads the authority as named, not the host httpx would connect to: userinfo never counts, so a
-    closed allowlist refuses the authority as it refuses any other it does not list."""
+    """The exemption reads the authority as written, not the host httpx would connect to."""
     set_setting('use_allowlist', True)
     assert validate_remote_actor(url) is False
     assert hosted_url_lookup_wire.calls.call_count == 0
@@ -114,7 +111,7 @@ def test_a_community_server_that_is_no_authority_gets_no_exemption(hosted_url_lo
 
 @pytest.mark.parametrize('server', [SHOP, f'{SHOP}:443', f'{SHOP}:80', SHOP.upper()])
 def test_our_host_on_a_port_it_answers_is_exempt(hosted_url_lookup_env, hosted_url_lookup_wire, server):
-    """The egress port rule: a domain naming no port is ours with none, 80 or 443."""
+    """A domain that names no port is ours with none, 80 or 443."""
     set_setting('use_allowlist', True)
     assert validate_remote_actor(f'https://{server}/u/alice') is True
     assert search_for_community(f'!den@{server}') is hosted_url_lookup_env.shop_den
@@ -122,8 +119,7 @@ def test_our_host_on_a_port_it_answers_is_exempt(hosted_url_lookup_env, hosted_u
 
 
 def test_a_port_none_of_our_domains_names_is_not_ours_to_the_allowlist(hosted_url_lookup_env, hosted_url_lookup_wire):
-    """Controller ruling: shop.example:8443 is not exempt, so a closed allowlist refuses it like any remote server,
-    and nothing is fetched (a hostile handle cannot make us fetch our own host on a port it chose)."""
+    """Otherwise a hostile handle could make us fetch our own host on a port it chose."""
     set_setting('use_allowlist', True)
     assert validate_remote_actor(f'https://{SHOP}:8443/u/alice') is False
     assert search_for_community(f'!den@{SHOP}:8443') is None
@@ -143,7 +139,7 @@ def test_a_port_none_of_our_domains_names_is_on_the_ban_list_like_any_server(hos
 
 
 def test_a_domain_with_an_explicit_port_is_exempt_only_on_that_port(hosted_url_lookup_env, hosted_url_lookup_wire, app, monkeypatch):
-    """SERVER_NAME is the one authority that may carry a port (a dev install on host:port)."""
+    """SERVER_NAME is the one authority that may carry a port, as on a development install."""
     monkeypatch.setitem(app.config, 'SERVER_NAME', f'{SERVER}:8443')
     clear_domain_cache()
     set_setting('use_allowlist', True)
@@ -179,8 +175,9 @@ def test_a_banned_remote_feed_host_is_still_refused(hosted_url_lookup_env, hoste
 
 @pytest.mark.parametrize('server', [f'{SHOP}#x', f'{SHOP}/x', f'{SHOP}?x', f'{SHOP}\\x', f'{SERVER}#x'])
 def test_a_handle_whose_server_is_no_authority_is_never_fetched(hosted_url_lookup_env, hosted_url_lookup_wire, server):
-    """httpx reads https://shop.example#x/.well-known/webfinger as a GET of shop.example's root, which no discovery
-    guard knows as WebFinger: a server with a path, query or fragment character names no host, and is not looked up."""
+    """httpx reads https://shop.example#x/.well-known/webfinger as a GET of shop.example's root, so a server containing
+    a path, query or fragment character must not be looked up.
+    """
     assert search_for_community(f'!den@{server}') is None
     assert search_for_feed(f'~reads@{server}', signed_in=True) is None
     assert find_actor_or_create(f'@alice@{server}') is None

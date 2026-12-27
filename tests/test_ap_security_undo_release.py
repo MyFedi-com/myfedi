@@ -1,12 +1,11 @@
-"""R-UNDORELEASE (spec §6.4, amendment A14): an accepted Undo releases the dedupe claim of the activity it undoes.
+"""An accepted Undo releases the dedupe claim of the activity it undoes.
 
-PeerTube reuses activity ids: a re-subscribe after an unsubscribe sends a Follow with the first one's id, and a
-like after an Undo(Like) reuses `.../likes/<videoId>`. The inbox remembers every verified id for
-ACTIVITY_DEDUPE_SECONDS, so the second activity was dropped as already seen: the resubscription stayed pending
-forever and the re-like was lost.
+PeerTube reuses activity ids: a re-subscribe after an unsubscribe sends a Follow with the first one's id, and a like
+after an Undo(Like) reuses `.../likes/<videoId>`. The inbox remembers every verified id for ACTIVITY_DEDUPE_SECONDS,
+so without the release the second activity is dropped as already seen.
 
-Each test here goes through the real /inbox route with a real HTTP signature (DEBUG makes the dispatch inline),
-because the claim is taken by the route and released by the dispatcher: neither half alone shows the defect.
+Most tests go through the real /inbox route with a real HTTP signature (DEBUG makes the dispatch inline), because the
+route takes the claim and the dispatcher releases it.
 """
 import base64
 import contextlib
@@ -35,12 +34,13 @@ DUPLICATE = 'Already aware of this activity'   # the start of both messages: bef
 
 @pytest.fixture
 def inline(app, monkeypatch, redis_double):
+    """Inline dispatch, a signing clock and a lock that works without Lua; gives the bodies sent back."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     monkeypatch.setitem(app.config, 'DEBUG', True)   # signing to test.piefed.local needs DEBUG; dispatch is inline
-    # fakeredis has no Lua, so a lock cannot be released (tests/conftest.py redis_double's CAVEAT)
+    # fakeredis has no Lua, so a lock cannot be released
     monkeypatch.setattr(redis_double, 'lock', lambda *a, **kw: contextlib.nullcontext())
-    # Each signed request is one second later than the one before, so a resent activity carries a newer Date, as
-    # it does from PeerTube; a test that needs a given Date passes `at` to _post
+    # Each signed request is one second later than the one before, so a resent activity carries a newer Date, as it
+    # does from PeerTube; a test that needs a given Date passes `at` to _post.
     CLOCK['next'] = int(time.time()) - 1800
     monkeypatch.setattr('app.activitypub.signature.http_date', _clock_date)
     sends = []
@@ -119,9 +119,6 @@ def _member(community, user):
     return CommunityMember.query.filter_by(community_id=community.id, user_id=user.id).first()
 
 
-# --- the defect: a reused id after an accepted Undo ---
-
-
 def test_a_community_resubscribe_reusing_the_follow_id_is_accepted_again(app, inline, scene):
     community, _, _, carol, _ = scene
     follow = _follow(carol, community.ap_profile_id)
@@ -196,9 +193,6 @@ def test_a_revote_reusing_the_vote_id_is_recorded_again(app, inline, scene, kind
     assert PostVote.query.filter_by(user_id=carol.id, post_id=post.id).count() == 1
 
 
-# --- what must still be dropped ---
-
-
 def test_a_replay_of_the_follow_with_no_undo_between_is_still_dropped(app, inline, scene):
     community, _, _, carol, _ = scene
     follow = _follow(carol, community.ap_profile_id)
@@ -211,8 +205,9 @@ def test_a_replay_of_the_follow_with_no_undo_between_is_still_dropped(app, inlin
 
 
 def test_an_undo_whose_inner_actor_differs_releases_nothing(app, inline, scene, redis_double):
-    """mallory signs an Undo naming carol's Follow; mallory's own membership is what the handler removes, but carol's
-    claim stays, so a replay of carol's Follow is still dropped."""
+    """What the handler removes is mallory's own membership; carol's claim stays, so a replay of carol's Follow is
+    still dropped.
+    """
     community, _, _, carol, mallory = scene
     carols = _follow(carol, community.ap_profile_id)
     _post(app, carols, carol)
@@ -314,16 +309,13 @@ def test_the_undos_own_claim_is_kept(app, inline, scene, redis_double):
     assert _last_log().exception_message.startswith(DUPLICATE)
 
 
-# --- release_undone_activity's own conditions ---
-
-
 ACTOR = 'https://peer.example/u/carol'
 FOLLOW_ID = f'{ACTOR}/follows/7'
 FOLLOW = ('Follow',)
 
 
 def _accepted(redis_double, activity_id=FOLLOW_ID, kind='Follow', actor=ACTOR):
-    """As if PieFed had accepted `activity_id` as a `kind` from `actor`: its claim and its acceptance marker."""
+    """As if `activity_id` had been accepted as a `kind` from `actor`: its claim and its acceptance marker."""
     redis_double.set(activity_dedupe_key(activity_id, actor), 1)
     mark_accepted({'id': activity_id, 'type': kind, 'actor': actor}, announced=False)
 
@@ -406,8 +398,9 @@ def test_mark_accepted(app, redis_double, activity, marked):
 
 
 def test_an_undo_naming_a_prior_create_releases_nothing(app, inline, scene, redis_double):
-    """The security review's case: carol's Undo really removes her membership, but its embedded "Follow" carries
-    the id of an earlier Create of hers. That Create's claim stays, so its replay is still dropped."""
+    """carol's Undo really removes her membership, but its embedded "Follow" carries the id of an earlier Create of
+    hers. That Create's claim stays, so its replay is still dropped.
+    """
     community, _, _, carol, _ = scene
     _post(app, _follow(carol, community.ap_profile_id), carol)
     create_id = f'{carol.ap_profile_id}/activities/create/1'
@@ -422,9 +415,6 @@ def test_an_undo_naming_a_prior_create_releases_nothing(app, inline, scene, redi
     _post(app, {'id': create_id, 'type': 'Create', 'actor': carol.ap_profile_id,
                 'object': {'id': f'{carol.ap_profile_id}/notes/1', 'type': 'Note'}}, carol)
     assert _last_log().exception_message.startswith(DUPLICATE)
-
-
-# --- gap 1: PeerTube reuses the Undo id too (`<id>/undo`), so every cycle repeats both ids ---
 
 
 def test_three_community_follow_cycles_reusing_both_ids_all_take_effect(app, inline, scene):
@@ -483,9 +473,6 @@ def test_a_follow_that_was_never_undone_releases_no_undo(app, redis_double):
     mark_accepted({'id': f'{ACTOR}/follows/8', 'type': 'Follow', 'actor': ACTOR}, announced=False)
 
     assert redis_double.exists(activity_dedupe_key(f'{ACTOR}/undo', ACTOR)) == 1
-
-
-# --- gap 4: PeerTube sends Undo(X) and the new X at once; a reused-id X landing first is parked, not lost ---
 
 
 def test_a_follow_reusing_the_id_that_lands_before_its_undo_takes_effect_after_it(app, inline, scene, redis_double):
@@ -662,9 +649,6 @@ def test_a_parked_body_not_matching_the_undone_activity_is_discarded(app, redis_
     assert redis_double.exists(deferred_key(FOLLOW_ID, ACTOR)) == 0
 
 
-# --- round 3, I1: only a newer, HTTP-signed copy is parked ---
-
-
 def test_an_ld_only_duplicate_is_not_parked(app, inline, scene, redis_double, no_network_ld_signing):
     """Anyone holding an LD-signed copy of carol's Follow could deliver it; it must never be parked to reverse her
     next Undo."""
@@ -760,9 +744,6 @@ def test_http_date_seconds(value, expected, monkeypatch):
         time.tzset()
 
 
-# --- round 3, I2: the per-host cap is a fixed window ---
-
-
 def test_a_park_does_not_extend_the_hosts_window(app, inline, scene, redis_double):
     """A host that keeps parking must not keep its counter alive: the window ends on time while traffic goes on."""
     community, _, _, carol, _ = scene
@@ -792,9 +773,6 @@ def test_the_hosts_window_starts_again_after_it_ends(app, inline, scene, redis_d
     assert redis_double.exists(deferred_key(follow['id'], carol.ap_profile_id)) == 1
     assert redis_double.get(counter) == '1'
     assert 50 < redis_double.ttl(counter) <= 60
-
-
-# --- round 3, M1: check-then-delete is decided by the delete ---
 
 
 def _parked_follow(redis_double, signed_at=10):
@@ -844,13 +822,8 @@ def test_a_recorded_undo_already_taken_is_not_released_again(app, redis_double, 
     assert redis_double.exists(activity_dedupe_key(f'{ACTOR}/undo', ACTOR)) == 1
 
 
-# --- round 3, M3: a vote is marked accepted only when it made or changed a vote ---
-
-
 def test_a_second_like_changes_nothing_and_is_not_marked(app, inline, scene, redis_double):
-    """A second upvote, under another id, used to go through Post.vote's toggle and take the first back; since
-    federation contracts §6 it changes nothing (only an Undo takes a vote back). It made no vote, so it is not
-    marked."""
+    """Only an Undo takes a vote back, so a second upvote under another id makes no vote and is not marked."""
     _, _, post, carol, _ = scene
     _post(app, _like(carol, post), carol)
     second = dict(_like(carol, post), id=f'{carol.ap_profile_id}/likes/second')
@@ -883,9 +856,6 @@ def test_a_like_that_turns_a_downvote_up_is_marked(app, inline, scene, redis_dou
     assert redis_double.get(activity_accepted_key(like['id'], carol.ap_profile_id)) == f'Like|{carol.ap_profile_id}'
 
 
-# --- round 3, M4: the cap covers everything stored ---
-
-
 def test_a_duplicate_whose_stored_blob_exceeds_8_kib_is_not_parked(app, inline, scene, redis_double):
     """A 6 KB body is under the cap alone, but base64 and the headers make what would be stored larger than 8 KiB."""
     community, _, _, carol, _ = scene
@@ -906,9 +876,6 @@ def test_every_stored_blob_is_within_the_cap(app, inline, scene, redis_double):
     _post(app, follow, carol)
 
     assert len(redis_double.get(deferred_key(follow['id'], carol.ap_profile_id))) <= DEFERRED_MAX_BYTES
-
-
-# --- round 3, M6: what a re-run answers is logged; it does not touch the sender's address ---
 
 
 def _parked_for_rerun(app, carol, follow, redis_double):
@@ -945,9 +912,6 @@ def test_a_rerun_does_not_touch_the_instances_ip_address(app, inline, scene, red
     db.session.expire_all()
     assert db.session.get(type(carol.instance), carol.instance_id).ip_address == '203.0.113.9'
     assert not (_last_log().exception_message or '').startswith('Parked request')
-
-
-# --- round 3, M2: EmojiReact, the third vote type an Undo arm undoes ---
 
 
 def _react(sender, post, emoji='🎉'):
@@ -997,7 +961,7 @@ class _RecordedTask:
 
 @pytest.mark.parametrize('debug, how', [(True, 'direct'), (False, 'delay')])
 def test_the_parked_request_is_run_in_line_in_debug_and_queued_otherwise(app, redis_double, monkeypatch, debug, how):
-    """The pattern of the inbox's other tasks: a debug server has no worker, so it runs the re-run itself."""
+    """A debug server has no worker, so it runs the re-run itself."""
     _accepted(redis_double)
     parked = _parked_follow(redis_double)
     task = _RecordedTask()
@@ -1012,10 +976,8 @@ def test_the_parked_request_is_run_in_line_in_debug_and_queued_otherwise(app, re
     assert task.calls == [(how, parked)]
 
 
-# --- audit F3: an Undo naming the undone activity by its id alone ---
-# AS2 Vocabulary lets an activity's `object` be a URI, and AP §6.10/§7.12 define Undo over "a previous activity" in
-# either form. No recording of such an Undo from a real peer is in this repo, so these bodies are the AS2 shape:
-# the embedded Undo PieFed's other tests send, with the inner activity replaced by its id.
+# An Undo may name the undone activity by its id alone: AS2 lets an activity's `object` be a URI. These bodies are
+# that shape, not recordings from a real peer.
 
 
 def _undo_by_id(sender, undone, suffix='/undo'):
@@ -1072,7 +1034,7 @@ def test_an_undo_naming_a_reaction_by_its_id_takes_back_that_reaction(app, inlin
 
 
 def test_an_undo_by_id_releases_the_claim_so_the_id_can_be_reused(app, inline, scene):
-    """The resolved activity goes through the arm as if embedded, R-UNDORELEASE included."""
+    """The resolved activity goes through the same code as an embedded one, the release of its claim included."""
     _, _, post, carol, _ = scene
     vote = _like(carol, post)
     _post(app, vote, carol)

@@ -10,9 +10,7 @@ class TestGalleryThumbnail(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Five generated images of different sizes, aspect ratios and colours. v1.8.10 loaded photographs from
-        testing_data/sample_pics, which is not in the repository, after a chdir("..") out of it -- which moved the
-        whole test worker's working directory."""
+        """Five generated images of different sizes, aspect ratios and colours, so the tests need no sample files."""
         sizes = [(1600, 1200), (1200, 1600), (800, 800), (2000, 600), (640, 480)]
         colours = [(200, 30, 30), (30, 200, 30), (30, 30, 200), (200, 200, 30), (30, 200, 200)]
         cls.images = [Image.new('RGB', size, colour) for size, colour in zip(sizes, colours)]

@@ -1,8 +1,8 @@
 """The URL campaign checks that reach the domain registry never read the database.
 
-tests/fuzz/campaign.py build_test_app builds an app with no database, so a check that touches one is a harness bug.
-is_safe_redirect_target and process_webfinger_request ask the registry (app.storefront.domain_rows, a SiteDomain
-read); the checks stub it, so a campaign on a fresh, unmigrated database still runs."""
+A campaign runs in an app without a database, so a check that touches one is a harness bug. is_safe_redirect_target and
+process_webfinger_request ask the registry (app.storefront.domain_rows, a SiteDomain read), which the checks stub.
+"""
 import pytest
 
 from app import db, storefront
@@ -22,7 +22,7 @@ def no_database(app, monkeypatch):
 
 
 def test_redirect_targets_never_reads_the_database(app, no_database):
-    # A host that is not SERVER_NAME is the one the registry is asked about.
+    # The registry is asked only about a host that is not SERVER_NAME.
     check_redirect_targets(b'\x00https://other.example/x')
 
 

@@ -1,11 +1,8 @@
-"""PERM-3 residue B, owner ruling: posts and replies backfilled from a community's
-outbox by retrieve_mods_and_backfill (app/community/util.py) pass the same author
-gates as an inbound Create -- can_create_post for a post, can_create_post_reply for
-a reply, which between them carry the instance ban and allowlist and the community
-ban. A refused one is skipped and logged; the rest of the outbox is still read.
+"""What `retrieve_mods_and_backfill` (app/community/backfill.py) accepts from a remote community's collections. A
+backfilled post or reply passes the same author checks as one that is delivered, and its author's own server must answer
+for it. One that is refused is skipped, and the rest is still read.
 
-Drives the real task, doubling only the network (remote_object_to_json) and actor
-resolution (find_actor_or_create), as tests/test_backfill_reply_visibility.py does.
+The real task runs. Only the network (`remote_object_to_json`) and actor lookup (`find_actor_or_create`) are replaced.
 """
 import pytest
 
@@ -19,7 +16,7 @@ REPLIES = 'https://remote.example/posts/1/replies'
 
 
 def a_remote_user(instance, name):
-    """make_user leaves ap_domain empty, which instance_banned refuses outright."""
+    """A remote user with `ap_domain` set. make_user leaves it empty, which `instance_banned` refuses outright."""
     user = make_user(instance, name)
     user.ap_domain = instance.domain
     db.session.commit()
@@ -28,11 +25,12 @@ def a_remote_user(instance, name):
 
 @pytest.fixture
 def env(app, db_session):
+    """A remote community with only an outbox, its instance, and alice, a remote user who may post."""
     make_site()
     instance = make_instance('remote.example')
     alice = a_remote_user(instance, 'alice')  # user 1, whom make_community names as owner
     community = make_community('microblogs', host='remote.example')
-    community.ap_id = 'microblogs@remote.example'   # a remote community: a local one is never backfilled (plan C4)
+    community.ap_id = 'microblogs@remote.example'  # a local community is never backfilled
     community.ap_moderators_url = None
     community.ap_outbox_url = OUTBOX
     community.ap_featured_url = None
@@ -42,6 +40,7 @@ def env(app, db_session):
 
 
 def an_announce(number, author, replies=None):
+    """An outbox entry announcing a post by `author`, optionally with a `replies` collection."""
     note = {'id': f'https://remote.example/posts/{number}', 'type': 'Note',
             'attributedTo': author.ap_profile_id, 'content': f'<p>post {number}</p>',
             'to': ['https://www.w3.org/ns/activitystreams#Public'],
@@ -54,6 +53,7 @@ def an_announce(number, author, replies=None):
 
 
 def run_backfill(community, answers, authors, monkeypatch):
+    """Run the backfill with `answers` as the network (URL to document) and `authors` as the known actors."""
     monkeypatch.setattr('app.community.backfill.remote_object_to_json', lambda uri, *a, **k: answers.get(uri))
     monkeypatch.setattr('app.community.backfill.find_actor_or_create',
                         lambda uri, *a, **k: authors.get(uri))
@@ -88,12 +88,12 @@ def test_a_post_from_a_banned_instance_is_skipped(env, monkeypatch):
 
 
 def test_a_reply_from_a_banned_instance_is_skipped(env, monkeypatch, caplog):
-    """An instance ban rather than ban_comments, which new_reply already refuses."""
+    """The author's instance is banned, because `new_reply` already refuses someone with only `ban_comments`."""
     community, instance, author = env
     gagged = a_remote_user(make_instance('banned.example'), 'mallory')
     db.session.add(BannedInstances(domain='banned.example'))
     db.session.commit()
-    # each comment on its author's own server, which answers for it, so the instance ban is what refuses mallory's
+    # Each comment is on its author's own server, so only the instance ban can refuse mallory's.
     comments = [{'id': f'https://{who.ap_domain}/comments/{name}', 'type': 'Note',
                  'attributedTo': who.ap_profile_id, 'content': f'<p>from {name}</p>',
                  'inReplyTo': 'https://remote.example/posts/1',
@@ -110,22 +110,20 @@ def test_a_reply_from_a_banned_instance_is_skipped(env, monkeypatch, caplog):
     assert 'https://banned.example/comments/mallory' in caplog.text
 
 
-# -- whose word a backfilled post or comment is: its author's server's, never the community's server's alone --------
-
 def a_comment(comment_id, author, content='<p>a comment</p>'):
     return {'id': comment_id, 'type': 'Note', 'attributedTo': author.ap_profile_id, 'content': content,
             'inReplyTo': 'https://remote.example/posts/1', 'to': ['https://www.w3.org/ns/activitystreams#Public']}
 
 
 def test_a_comment_claiming_one_of_our_members_is_not_stored(env, monkeypatch):
-    """A comment's author is only taken from the server of the comment's id. Listed by the community's server under
-    its own address, a comment naming our member names someone that server cannot speak for; served from our own
-    address, it is a row here already, as a backfilled post by a member is."""
+    """A comment's author is taken only from the server of the comment's id. The community's server cannot speak for our
+    member, and a comment under our own address would already be stored here.
+    """
     community, instance, alice = env
     member = make_user(None, 'ourmember', local=True)
     member.ap_profile_id = 'https://test.piefed.local/u/ourmember'
     db.session.commit()
-    # one who may reply there, so that no other gate stands in for the one under test
+    # Let the member reply there, so that no other check hides the one under test.
     monkeypatch.setattr('app.community.backfill.can_create_post_reply', lambda *a, **k: True)
     ours = a_comment('https://test.piefed.local/comment/1', member)
     claimed = a_comment('https://remote.example/comments/forged', member)
@@ -150,8 +148,9 @@ def test_a_post_naming_an_author_on_another_server_is_not_stored(env, monkeypatc
 
 
 def test_a_post_from_another_server_is_stored_as_that_server_serves_it(env, monkeypatch):
-    """A Lemmy community lists posts made on other servers; each is read again from its own id, and the copy its
-    own server answers with is the one stored, not the one the community's server listed."""
+    """A community lists posts made on other servers. Each is read again from its own id, and that copy is stored, not
+    the one listed.
+    """
     community, instance, alice = env
     bob = a_remote_user(make_instance('other.example'), 'bob')
     listed = an_announce(1, bob)
@@ -182,8 +181,6 @@ def test_a_post_its_own_server_does_not_answer_for_is_not_stored(env, monkeypatc
 
     assert Post.query.count() == 0
 
-
-# -- what a community's featured collection may pin --------------------------------------------------------------------
 
 FEATURED = 'https://remote.example/c/microblogs/featured'
 

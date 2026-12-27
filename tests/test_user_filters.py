@@ -1,17 +1,7 @@
-"""Keyword filters, user notes, and the remote-follow redirect.
+"""Three things a member sets for themselves: keyword filters and content preferences (/user/settings/filters), private
+notes about other accounts, and the page that sends a visitor to their own instance to follow somebody.
 
-Sub-project 81, slice E. One defect, measured:
-
-* `RemoteFollowForm.instance_url` was validated only for length, and the route
-  interpolates it straight into the redirect target -- so
-  `evil.example/x?a=` produced
-  `https://evil.example/x?a=/@author@test.piefed.local` and the route
-  redirected there (D1064). The value is also stored in a cookie that expires
-  in 2099 and pre-fills the form afterwards, so one bad value persists.
-
-The three filter routes that take an id already check ownership
-(`current_user.id != content_filter.user_id: abort(401)`), and the rows below
-pin that rather than report it.
+A filter's id is in the URL, so the filter tests also ask for somebody else's.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -27,14 +17,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -47,6 +37,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -56,12 +47,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public instance: a client signed in as `viewer`, then `viewer` and `other`. Both have the `ap_profile_id` that
+    registration sets and /u/<name> is looked up by.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     viewer = make_user(local, 'viewer', local=True)
     other = make_user(local, 'other', local=True)
     db.session.commit()
@@ -83,16 +77,12 @@ def a_filter(user, title='Politics', keywords='election\nballot', **columns):
 
 
 def filter_payload(token, **overrides):
+    """A complete submission of the filter form."""
     data = {'title': 'Politics', 'keywords': 'election\nballot',
             'filter_home': 'y', 'filter_posts': 'y', 'hide_type': '0',
             'expire_after': '', 'submit': 'Save', 'csrf_token': token}
     data.update(overrides)
     return data
-
-
-# --------------------------------------------------------------------------
-# The filter list
-# --------------------------------------------------------------------------
 
 
 def test_the_filter_list_shows_your_filters(app, env):
@@ -117,11 +107,6 @@ def test_the_filter_list_shows_nobody_elses(app, env):
         client.get('/user/settings/filters')
 
     assert [f.title for f in render.call_args.kwargs['filters']] == ['Mine']
-
-
-# --------------------------------------------------------------------------
-# Adding, editing and deleting a filter
-# --------------------------------------------------------------------------
 
 
 def test_adding_a_filter(app, env):
@@ -151,8 +136,7 @@ def test_a_filter_can_expire(app, env):
 
 
 def test_adding_a_filter_clears_the_filter_caches(app, env):
-    """The filters are memoized per user in four places, and a new filter that
-    does not clear them does nothing until the cache expires."""
+    """The filters are memoized per user, so a new one would do nothing until the caches expired."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -203,8 +187,6 @@ def test_the_edit_form_opens_on_the_stored_filter(app, env):
 
 
 def test_you_cannot_edit_somebody_elses_filter(app, env):
-    """A filter is keyed by id in the URL and belongs to one account; without
-    the ownership check this is an ordinary IDOR on another person's settings."""
     client, viewer, other = env
     theirs = a_filter(other, title='Theirs')
     token = csrf(app, client)
@@ -260,8 +242,7 @@ def test_deleting_an_unknown_filter_is_a_404(app, env):
 
 
 def test_deleting_a_filter_is_not_a_get(app, env):
-    """The route is POST-only, which is what keeps a forged `<img>` from
-    deleting somebody's filters."""
+    """A GET would let a forged `<img>` delete somebody's filters."""
     client, viewer, other = env
     content_filter = a_filter(viewer)
 
@@ -269,11 +250,6 @@ def test_deleting_a_filter_is_not_a_get(app, env):
 
     assert response.status_code == 405
     assert Filter.query.count() == 1
-
-
-# --------------------------------------------------------------------------
-# User notes
-# --------------------------------------------------------------------------
 
 
 def test_writing_a_note_about_somebody(app, env):
@@ -304,8 +280,7 @@ def test_the_note_form_opens_on_the_stored_note(app, env):
 
 
 def test_a_note_can_be_applied_to_every_account_with_that_name(app, env):
-    """The same handle exists on many instances, and a note about a person is
-    usually about all of them."""
+    """The same person often has the same name on several instances."""
     client, viewer, other = env
     remote = make_user(make_instance('other.example', software='piefed'),
                        'other')
@@ -367,12 +342,8 @@ def test_a_note_returns_to_where_it_came_from(app, env):
 
 
 def test_a_note_cannot_be_used_to_send_somebody_off_site(app, env):
-    """The `return_to` comes from a query parameter, and `safe_redirect_target`
-    REPLACES an unsafe candidate with the default rather than raising -- so the
-    `if return_to.startswith('http'): abort(401)` below it can never fire, and
-    is registered as dead code (D1066). What protects the visitor is the
-    replacement, which this row asserts: the save lands on the profile, not on
-    the attacker's site."""
+    """`safe_redirect_target` replaces an unsafe `return_to` rather than refusing it, so the save lands on the profile.
+    """
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -384,12 +355,8 @@ def test_a_note_cannot_be_used_to_send_somebody_off_site(app, env):
     assert response.headers['Location'] == '/u/other'
 
 
-# --------------------------------------------------------------------------
-# D1064 -- the remote-follow redirect
-# --------------------------------------------------------------------------
-
-
 def follow_payload(token, **overrides):
+    """A complete submission of the remote-follow form."""
     data = {'instance_url': 'mastodon.social', 'instance_type': 'mastodon',
             'submit': 'View profile on remote instance', 'csrf_token': token}
     data.update(overrides)
@@ -403,8 +370,7 @@ def follow_payload(token, **overrides):
     ('pixelfed', 'https://mastodon.social/i/results?q=viewer@test.piefed.local'),
 ])
 def test_each_remote_software_gets_its_own_url(app, env, kind, expected):
-    """Four arms building four different URL shapes; a row for one says
-    nothing about the others."""
+    """Each software has its own shape of URL."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -416,7 +382,7 @@ def test_each_remote_software_gets_its_own_url(app, env, kind, expected):
 
 
 def test_lemmy_cannot_follow_a_profile(app, env):
-    """The one arm that refuses rather than redirecting."""
+    """The one software that is refused rather than redirected to."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -462,11 +428,9 @@ def test_the_remembered_instance_pre_fills_the_form(app, env):
     'evil.example/..',
 ])
 def test_the_remote_instance_must_be_a_hostname(app, env, typed):
-    """D1064. The value is interpolated straight into the redirect target, so
-    anything carrying a path, a query or an authority sends the visitor
-    somewhere else entirely. Measured: `evil.example/x?a=` produced
-    `https://evil.example/x?a=/@author@test.piefed.local` and the route
-    redirected there."""
+    """The value goes straight into the redirect target, so a path, a query or userinfo in it would send the visitor
+    somewhere else.
+    """
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -480,8 +444,7 @@ def test_the_remote_instance_must_be_a_hostname(app, env, typed):
 
 
 def test_a_hostname_with_a_port_is_allowed(app, env):
-    """Development and self-hosted instances run on ports; refusing them would
-    be a refusal of the ordinary case for those users."""
+    """Development and self-hosted instances run on ports."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -494,9 +457,7 @@ def test_a_hostname_with_a_port_is_allowed(app, env):
 
 
 def test_a_remote_account_has_no_remote_follow_page(app, env):
-    """`if user and user.is_local()` -- this page exists to send somebody to
-    the instance that hosts the account, and a remote account is already
-    there."""
+    """The page sends a visitor to the instance that hosts them, and works only for accounts hosted here."""
     client, viewer, other = env
     make_user(make_instance('other.example', software='piefed'),
                        'remote')
@@ -507,12 +468,8 @@ def test_a_remote_account_has_no_remote_follow_page(app, env):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# The content-filter preferences on the same page
-# --------------------------------------------------------------------------
-
-
 def preferences_payload(token, **overrides):
+    """A complete submission of the content-preferences form."""
     data = {'ignore_bots': '0', 'hide_nsfw': '1', 'hide_nsfl': '1',
             'hide_gen_ai': '2', 'reply_collapse_threshold': '-10',
             'reply_hide_threshold': '-20', 'community_keyword_filter': '',
@@ -559,9 +516,8 @@ def test_the_preferences_open_on_the_stored_values(app, env):
 
 
 def test_a_restricted_country_forces_adult_content_hidden(app, env):
-    """`if current_user.ip_address_country and user_in_restricted_country(...)`
-    -- the preference is overridden after it is read, so the account cannot
-    turn it off from a country whose law forbids it."""
+    """The submitted preference is overridden, so an account cannot turn it off from a country whose law forbids that.
+    """
     client, viewer, other = env
     viewer.ip_address_country = 'GB'
     db.session.commit()
@@ -579,8 +535,7 @@ def test_a_restricted_country_forces_adult_content_hidden(app, env):
 
 
 def test_a_restricted_country_says_why(app, env):
-    """The flash fires on the SUBMITTED values, before the override, so
-    somebody who tried to turn it off is told why it did not take."""
+    """Somebody who tried to turn it off is told why it did not take."""
     client, viewer, other = env
     viewer.ip_address_country = 'GB'
     db.session.commit()
@@ -597,8 +552,7 @@ def test_a_restricted_country_says_why(app, env):
 
 
 def test_an_unrestricted_country_leaves_the_choice_alone(app, env):
-    """The other side of both conditions, which an override that fired
-    unconditionally would pass."""
+    """An override that always applied would pass the two tests above."""
     client, viewer, other = env
     token = csrf(app, client)
 
@@ -617,8 +571,7 @@ def test_an_unrestricted_country_leaves_the_choice_alone(app, env):
 
 
 def test_the_filters_page_lists_every_kind_of_block(app, env):
-    """Five separate queries feed the page, and a copied one that read the
-    wrong table would still render something."""
+    """Each kind has a query of its own, and one that read the wrong table would still render something."""
     from app.models import (Community, CommunityBlock, CommunityFlair,
                             CommunityFlairBlock, Domain, DomainBlock,
                             InstanceBlock, UserBlock)
@@ -685,7 +638,7 @@ def test_a_deleted_account_is_not_listed_as_blocked(app, env):
 
 
 def test_a_note_about_a_remote_account(app, env):
-    """`if '@' in actor` -- the handle arm of the note route's lookup."""
+    """The account is named by its handle, name@host."""
     client, viewer, other = env
     remote = make_user(make_instance('other.example', software='piefed'),
                        'remote')
@@ -703,9 +656,7 @@ def test_a_note_about_a_remote_account(app, env):
 
 
 def test_a_restricted_country_says_nothing_when_nothing_was_attempted(app, env):
-    """`(form.hide_nsfw.data != 1 or form.hide_nsfl.data != 1) and ...` -- the
-    message explains why a CHANGE did not take, so somebody in a restricted
-    country who leaves both settings hidden should not be told anything."""
+    """The message explains why a change did not take, so somebody who leaves both settings hidden is not shown it."""
     client, viewer, other = env
     viewer.ip_address_country = 'GB'
     db.session.commit()

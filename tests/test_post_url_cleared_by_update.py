@@ -1,35 +1,5 @@
-"""What `update_post_from_activity` stores when a peer's Update removes the url.
-
-The Links section's "no url in this Update" arm (`app/activitypub/util.py`, the
-`else` of `if new_url:`) used to store `''`. It now stores `None`, matching the
-column (`Post.url` is nullable with no default), matching the other
-peer-supplied write in the same function (the microblog branch, ~line 2902,
-which stores None for exactly this reason), and matching every post that has
-never had a url.
-
-The audit behind the change, since "align a sentinel" is the kind of edit that
-quietly breaks a render path:
-
-- Every `post.url` method call in the templates (`.endswith`, `.startswith`,
-  `.replace`, `in`) sits behind a truthiness guard -- `{% if post.url %}` or
-  `and post.url` -- which cannot tell `''` from `None`. There used to be one
-  exception: the dillo theme's `render_video` macro
-  (`app/templates/themes/dillo/post/post_teaser/_macros.html`) omitted the
-  `{% if post.url %}` its main-theme counterpart
-  (`app/templates/post/post_teaser/_macros.html:367`) has. That gap is now
-  closed and `tests/test_dillo_video_teaser.py` is its regression suite. It was
-  never reachable from HERE in any case: the macro runs only for
-  `post.type == POST_TYPE_VIDEO`, and this branch sets POST_TYPE_ARTICLE on the
-  line above.
-- Every bare `{{ post.url }}` interpolation is gated on
-  `post.type == POST_TYPE_LINK`/`VIDEO`/`IMAGE`, likewise excluded by the
-  POST_TYPE_ARTICLE on the preceding line.
-- Every Python consumer reads it for truth (`if post.url:`). The three that do
-  not -- `app/shared/tasks/pages.py:179` and `:319`, `app/post/routes.py:1027`
-  -- are all gated on POST_TYPE_LINK/VIDEO too.
-
-Two behaviours are pinned below, and only the second discriminates a fix that
-merely swapped the literal for a differently-wrong one.
+"""What `update_post_from_activity` stores when a peer's Update removes a post's url: None, as for a post that never had
+one. A stored `''` would differ from the None that the next Update works out, and would run the url-change arm again.
 """
 
 import pytest
@@ -72,12 +42,7 @@ def linked_post(db_session):
 
 
 def test_an_update_that_removes_the_url_stores_none(app, db_session, linked_post):
-    """A post whose url was removed is indistinguishable from one that never had one.
-
-    `make_post` leaves `url` at NULL, so `never_had_one.url` is the column's own
-    "no url" and this asserts equality with it rather than restating the
-    literal.
-    """
+    """Compared with a post that never had a url, rather than with a literal."""
     never_had_one = make_post(linked_post.community, linked_post.author,
                               'https://urlclear.example/notes/2', title='no url here')
     assert never_had_one.url is None
@@ -91,16 +56,8 @@ def test_an_update_that_removes_the_url_stores_none(app, db_session, linked_post
 
 def test_a_repeated_url_removing_update_does_not_re_enter_the_branch(
         app, db_session, linked_post):
-    """The arm is idempotent, which `''` did not make it.
-
-    `new_url` is initialised to None for every non-Event type, so a stored `''`
-    made `old_url != new_url` true again on the NEXT Update and re-ran this
-    whole arm: `post.image_id = None`, `calculate_cross_posts(delete_only=True)`,
-    and the deletion of the old File row at the end of the function.
-
-    Giving the post an image between the two Updates is what makes that
-    observable. With `None` stored the second Update skips the arm and the image
-    survives; with `''` it is cleared and its File row deleted.
+    """The url-change arm clears the post's image and deletes its File row. The post gets an image between the two
+    Updates, so running the arm a second time would show.
     """
     _update(linked_post, 'https://urlclear.example/activities/1')
     assert db.session.query(Post).filter_by(ap_id=AP_ID).one().url is None

@@ -1,12 +1,6 @@
 """Property checks for what a Mastodon app sends the streaming server (app/mastodon/streaming/channels.py).
 
-* streaming_message: random text as a WebSocket message, through parse_message. No exception but Refused; an answer
-  is None or (subscribe or unsubscribe, a Subscription of a known stream whose tag is lower case and non-empty and whose
-  list is a positive id).
-* streaming_sse: random text split into an SSE path and its tag, list and only_media, through sse_subscription. No
-  exception but Refused (400 or 404); an answer is one of the operations' streams.
-
-No database and no network.
+Refused is the one exception allowed out. No database and no network.
 """
 from app.mastodon.streaming.channels import MAX_LIST_ID, SSE_PATHS, STREAMS, Refused, Subscription, parse_message, \
     sse_subscription
@@ -17,6 +11,7 @@ MAX_INPUT = 4096
 
 
 def _well_formed(subscription: Subscription) -> None:
+    """Assert a subscription's parameter is of the kind its stream takes."""
     kind = STREAMS[subscription.name]
     if kind.param == 'tag':
         assert subscription.param and subscription.param == subscription.param.lower(), subscription
@@ -27,6 +22,7 @@ def _well_formed(subscription: Subscription) -> None:
 
 
 def check_streaming_message(data: bytes) -> None:
+    """A WebSocket message is ignored, refused, or gives one well-formed subscription."""
     try:
         answer = parse_message(_text(data[:MAX_INPUT]))
     except Refused as refused:
@@ -39,6 +35,7 @@ def check_streaming_message(data: bytes) -> None:
 
 
 def check_streaming_sse(data: bytes) -> None:
+    """An SSE path and its query give one well-formed subscription, or are refused with a 400 or 404."""
     path, tag, list_id, media = (_text(field) for field in _fields(data[:MAX_INPUT], 4))
     try:
         subscription = sse_subscription(path, {'tag': tag, 'list': list_id, 'only_media': media})

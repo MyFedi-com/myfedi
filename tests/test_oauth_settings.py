@@ -1,5 +1,4 @@
-"""The settings page listing the apps a person has authorised, each with a button that ends its access (plan W0.2
-step 7; spec docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.1)."""
+"""The settings page listing the apps a person has authorised, each with a button that ends its access."""
 from datetime import datetime
 
 import pytest
@@ -15,6 +14,7 @@ PAGE = '/user/settings/apps'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two registered apps, a signed-in person and somebody else; no tokens yet."""
     tusky, _secret = tokens.register_app('Tusky', ['https://tusky.example/cb'], 'read write follow push',
                                          'https://tusky.app')
     phanpy, _secret = tokens.register_app('Phanpy', ['https://phanpy.example/cb'], 'read', None)

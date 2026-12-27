@@ -1,24 +1,6 @@
-"""Turning another instance's Create activity into a Post row.
-
-Sub-project 103 -- `new_post` in `app/models.py`. This is where a post that
-arrives over ActivityPub becomes a row: the title, the body, the attachments,
-the tags, the licence, the language, and which of five post types it is. Every
-value in it is JSON somebody else sent, and a raise here means the post never
-arrives at all.
-
-Six defects, measured first, all of them a key read without a membership test
-(D1294):
-
-* the attachment loop checks `'type' in ...attachment[0]` in its condition and
-  then reads `attachment['type']` for EVERY entry, so a list whose second
-  entry was shaped differently was a `KeyError`;
-* the `Document` and `Audio` branches read `attachment['url']` outright, while
-  the `Link` branch beside them tests for both `href` and `url`;
-* `json_tag['type']` was a `KeyError` for a tag with none, and
-  `TypeError: string indices must be integers` for a tag that was a string;
-* `json_tag['name']` a `KeyError` for a Hashtag with none;
-* `licence['name']` a `KeyError`;
-* and `language['identifier']` a `KeyError`.
+"""new_post (app/shared/new_content.py), which turns another instance's Create into a Post: its title, body,
+attachments, tags, licence and language, and which type of post it is. Every value is JSON somebody else sent, so a
+missing key or a value of the wrong kind must cost only that part. If new_post raised, the post would never arrive.
 """
 import warnings
 from unittest.mock import patch
@@ -43,6 +25,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A local community and a remote author who has joined it, with image hashing off."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -60,28 +43,29 @@ def env(app, api_baseline, monkeypatch):
 
 
 def an_activity(**object_overrides):
+    """A public Create of a Page, with these fields of the object changed."""
     obj = {'id': 'https://remote.test/p/1', 'type': 'Page', 'name': 'a post',
            'attributedTo': AUTHOR, 'to': [PUBLIC],
            'published': '2026-01-01T00:00:00Z'}
     obj.update(object_overrides)
-    # `to` on the ACTIVITY is what decides whether a microblog post is
-    # private; the copy on the object is not read for that.
+    # The activity's own `to` decides whether a microblog post is private, not the object's copy.
     return {'id': 'https://remote.test/c/1', 'type': 'Create', 'to': [PUBLIC],
             'object': obj}
 
 
 def an_image_head(http_mock, url='https://example.test/photo.png'):
-    """`is_image_url` asks the url what it is before deciding."""
+    """is_image_url asks the URL what it is before deciding."""
     http_mock.head(url).mock(return_value=httpx.Response(
         200, headers={'content-type': 'image/png'}))
 
 
 def new(env, **overrides):
+    """The Post made from an_activity with these overrides."""
     return new_post(env.author, env.community, an_activity(**overrides))
 
 
 class TestAttachmentsThatAreNotWhatTheyClaim:
-    """D1294. Each of these arrives from a peer and used to stop the post."""
+    """A malformed attachment is passed over, and the post is still made."""
 
     def test_a_second_attachment_with_no_type(self, env, http_mock):
         http_mock.head('https://example.test/a.html').mock(
@@ -114,8 +98,7 @@ class TestAttachmentsThatAreNotWhatTheyClaim:
         assert post.url is None
 
     def test_a_gup_pe_attachment_given_as_one_object(self, env, http_mock):
-        """a.gup.pe sends `attachment` as a single object rather than a
-        list."""
+        """a.gup.pe sends `attachment` as a single object, not a list."""
         an_image_head(http_mock)
         post = new(env, attachment={'type': 'Document',
                                     'url': 'https://example.test/photo.png'})
@@ -161,9 +144,7 @@ class TestWhereTheUrlComesFrom:
         assert post.image.alt_text == 'a photograph'
 
     def test_alt_text_longer_than_the_column_is_cut_to_it(self, env, http_mock):
-        """File.alt_text is varchar(1500). A Mastodon post with 4,600 characters of alt text was a
-        StringDataRightTruncation at the next flush, which rolled the session back and lost the post (prod,
-        2026-10-19)."""
+        """File.alt_text holds 1500 characters. A longer value would fail at the next flush and lose the whole post."""
         an_image_head(http_mock)
         post = new(env, attachment=[{'type': 'Document', 'url': 'https://example.test/photo.png',
                                      'name': 'a' * 4600}])
@@ -190,8 +171,7 @@ class TestWhereTheUrlComesFrom:
         assert post.title == 'Episode 1'
 
     def test_a_url_urlparse_cannot_read_is_dropped_not_refused(self, env):
-        """Refusing the peer's whole post would hand peers a way to make this
-        instance drop content."""
+        """Refusing the whole post would give peers a way to make this instance drop content."""
         post = new(env, attachment=[{'type': 'Link',
                                      'href': 'https://[::1/broken'}])
         assert post is not None
@@ -260,10 +240,6 @@ class TestWhichKindOfPostItIs:
         assert post.image is None
 
     def test_a_pixelfed_uno_post(self, env, http_mock):
-        """D478 residue, fixed (owner ruling): new_post's pixelfed classifier
-        is the same host_of(url) in {'pixelfed.social', 'pixelfed.uno'} test as
-        edit_post's two (f525c8f41). It tested `startswith('pixelfed.uno')` --
-        with no scheme -- so an https pixelfed.uno link was never an image."""
         http_mock.head('https://pixelfed.uno/p/someone/1').mock(
             return_value=httpx.Response(200,
                                         headers={'content-type': 'text/html'}))
@@ -328,12 +304,9 @@ class TestTheTagsAPeerSends:
         assert [tag.name for tag in post.tags] == ['news']
 
     def test_hashtags_on_an_autoflushing_session_raise_no_warning(self, env):
-        """A Celery task's session (app.utils.get_task_session) autoflushes, so
-        the lookup of the second hashtag flushed the post while it was still
-        out of the session. The first tag already existed, so its `posts`
-        backref held the unsaved post: SAWarning "Object of type <Post> not in
-        session, add operation along 'Tag.posts' won't proceed" on every such
-        post. Both tags must still be linked once the post is saved."""
+        """A Celery task's session autoflushes, so looking up the second hashtag could flush the first Tag's `posts`
+        backref while the post is still out of the session. SQLAlchemy then warns and leaves the link out.
+        """
         db.session.add(Tag(name='news', display_as='news', post_count=1))
         db.session.commit()
         session = db.session()
@@ -351,9 +324,9 @@ class TestTheTagsAPeerSends:
 
     @pytest.mark.parametrize('autoflush', [False, True])
     def test_two_spellings_of_a_new_hashtag_make_one_tag(self, env, autoflush):
-        """No lookup in the loop flushes, so the second spelling cannot find
-        the Tag the first one made: it is skipped by name, not made twice
-        (Tag.name is indexed but not unique)."""
+        """No lookup in the loop flushes, so the second spelling cannot find the Tag the first one made. Tag.name is not
+        unique, so nothing else would stop a second row.
+        """
         session = db.session()
         before, session.autoflush = session.autoflush, autoflush
         try:
@@ -433,9 +406,7 @@ class TestTheLicenceAndTheLanguage:
         assert post.language_id is None
 
     def test_an_empty_content_map(self, env):
-        """Fixed alongside D255/D272. `next(iter({}))` raised StopIteration
-        and lost the post; an empty map now names no language, like an
-        absent one, so the site language applies."""
+        """It names no language, like an absent one, so the site's applies."""
         post = new(env, contentMap={})
         assert post is not None
         assert post.language_id == site_language_id()
@@ -499,8 +470,6 @@ class TestAMicroblogPost:
         assert post.microblog is True
 
     def test_a_null_name_is_treated_like_a_missing_one(self, env):
-        """D258, fixed. `"name": null` skipped the microblog branch and
-        `None.strip()` raised; it now means the same as no name at all."""
         post = new(env, name=None, type='Note',
                    content='<p>something worth reading</p>')
         assert post.title
@@ -552,7 +521,7 @@ class TestAPostThatArrivesPinned:
         assert new(env, stickied=True).sticky is False
 
     def test_nor_when_the_community_passed_it_on(self, env):
-        """Every accepted post is announced, as its author's server wrote it."""
+        """A community announces every accepted post as its author's server wrote it."""
         self.hosted_at(env, make_instance('community.test'))
         assert new(env, stickied=True).sticky is False
 

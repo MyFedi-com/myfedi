@@ -1,5 +1,4 @@
-"""Admin -> Payments -> Codes: the organizer reward's settings (spec 2026-12-17-organizer-referral-reward-design.md D1;
-plan P1 task 4)."""
+"""Admin -> Payments -> Codes: the organizer reward's settings, and its warning about a price that invites abuse."""
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +21,7 @@ PATH = '/admin/payments/codes/organizer'
 
 @pytest.fixture
 def env(app, api_baseline):
+    """Two active tiers, one no longer sold, a one-off and a complimentary offer."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     organizer = Offer(provider_kind='btcpay', kind='subscription', title='Organizer', offer_group='tiers',
@@ -41,17 +41,20 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def admin(env):
+    """The signed-in manager of monetization that most tests act as."""
     user = somebody(env, 'treasurer', 'manage monetization')
     login(env.client, user)
     return user
 
 
 def save(env, offers=(), threshold_value='10', quota='110', lifetime='110'):
+    """Post the reward's form with these offers and numbers."""
     return post(env, PATH, offers=[str(offer.id) for offer in offers], threshold=threshold_value, code_quota=quota,
                 lifetime_cap=lifetime, save_organizer='Save')
 
 
 def section(env):
+    """The reward's form on the Codes page."""
     page = BeautifulSoup(env.client.get('/admin/payments/codes').get_data(as_text=True), 'html.parser')
     return page.find('form', attrs={'action': PATH})
 
@@ -99,7 +102,7 @@ class TestSaving:
         assert get_setting(OFFERS_SETTING) == [env.organizer.id]
 
     def test_a_qualifying_tier_no_longer_sold_is_kept_on_save(self, env, admin):
-        """A tier taken off sale still qualifies its members (OR1), so saving the rest keeps it (code review)."""
+        """A tier taken off sale still qualifies its members, so saving the rest must keep it."""
         set_setting(OFFERS_SETTING, [env.retired.id, env.organizer.id])
         form = section(env)
         option = form.find('select', attrs={'name': 'offers'}).find('option', attrs={'value': str(env.retired.id)})
@@ -161,11 +164,11 @@ class TestSaving:
 
 
 class TestTiersGivingARole:
-    """A manager may not make a tier that gives a role they could not attach qualify, nor stop one qualifying (T6,
-    as every other route that reaches a tier; security review 2026-12-17)."""
+    """A manager may not make a tier that gives a role they could not attach qualify, nor stop one qualifying."""
 
     @pytest.fixture
     def locked(self, env):
+        """The yearly tier, giving a role that only an admin may attach."""
         helper = Role(name='Helper')
         helper.permissions.append(RolePermission(permission='administer all users', all_domains=True))
         db.session.add(helper)
@@ -196,17 +199,15 @@ class TestTiersGivingARole:
         assert reward_offers() == [locked.id]
 
 
-# --------------------------------------------------------------------------
-# P2 task 7: the price warning (D6)
-# --------------------------------------------------------------------------
-
 def warning_of(env):
+    """The price warning's text, or None."""
     page = BeautifulSoup(env.client.get('/admin/payments/codes').get_data(as_text=True), 'html.parser')
     found = page.find(class_='organizer-price-warning')
     return ' '.join(found.get_text(' ').split()) if found else None
 
 
 def an_offer(title, amount, interval='month', currency='usd', provider='stripe', **values):
+    """A tier for sale, `amount` in minor units."""
     offer = Offer(provider_kind=provider, kind='subscription', title=title, offer_group='tiers', amount_minor=amount,
                   currency=currency, interval=interval, **values)
     db.session.add(offer)
@@ -215,8 +216,10 @@ def an_offer(title, amount, interval='month', currency='usd', provider='stripe',
 
 
 class TestThePriceWarning:
-    """A member could refer accounts they pay for themselves: T referred members at the cheapest price should cost more
-    than the free tier is worth. Compared a month at a time, a year counting as twelve; one currency at a time."""
+    """A member could refer accounts they pay for themselves, so the referred members needed, at the cheapest price,
+    should cost more than the free tier is worth. Prices are compared by the month, a year counting as twelve, and one
+    currency at a time.
+    """
 
     def chosen(self, env, offers, needed):
         set_setting(OFFERS_SETTING, [offer.id for offer in offers])

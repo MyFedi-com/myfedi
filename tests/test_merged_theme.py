@@ -1,4 +1,4 @@
-"""A merged community page's theme and post chooser (modern UI plan P7; spec §7.1, MU17, MU18)."""
+"""A merged community page's theme and its post chooser."""
 import pytest
 from bs4 import BeautifulSoup
 
@@ -22,6 +22,7 @@ def client(app):
 
 @pytest.fixture
 def memes(app, world):  # noqa: F811
+    """Two remote communities of one name on the modern UI, which its page merges."""
     configure(default_ui='modern')
     first = remote_community('memes', 'a.example', subscribers=2)
     second = remote_community('memes', 'b.example', subscribers=1)
@@ -29,6 +30,7 @@ def memes(app, world):  # noqa: F811
 
 
 def admin_of(app):
+    """User 1, made able to sign in."""
     from app.models import User
     admin = db.session.get(User, 1)
     admin.verified, admin.private_key = True, 'a key'
@@ -65,7 +67,7 @@ class TestTheChoice:
             choose([first, second], str(second.id))
             db.session.commit()
             third = remote_community('memes', 'c.example')
-            assert theme_owner(first, [first, third]) == first.id   # second is not among this reader's members
+            assert theme_owner(first, [first, third]) == first.id   # second is not merged for this reader
 
     def test_only_members_and_the_two_words(self, app, memes):
         first, second = memes
@@ -169,7 +171,7 @@ class TestTheChooser:
 
 
 class TestSecurityReviewP7:
-    """The P7 security review (2026-12-01)."""
+    """A choice an admin cannot see is kept, and nobody is offered a community they may not post in."""
 
     def test_a_choice_another_admin_cannot_see_is_kept(self, app, client, memes):
         from tests.test_plain_names import block_instance
@@ -191,7 +193,7 @@ class TestSecurityReviewP7:
 
     def test_the_chooser_is_not_worked_out_for_one_who_may_not_post(self, app, client, memes):
         from unittest.mock import patch
-        memes[0].restricted_to_mods = True   # the page's own community: only its moderators post, so may_post is false
+        memes[0].restricted_to_mods = True   # only its moderators post, so may_post is false
         db.session.commit()
         with patch('app.merged_theme.postable') as postable_called:
             client.get('/c/memes')
@@ -202,5 +204,5 @@ class TestSecurityReviewP7:
         first, second = memes
         db.session.add(CommunityBan(user_id=world.id, community_id=second.id))
         db.session.commit()
-        with patch('app.utils.communities_banned_from', return_value=[]):   # the memoized list not yet told
+        with patch('app.utils.communities_banned_from', return_value=[]):   # the memoized list does not know yet
             assert postable([first, second], world) == [first]

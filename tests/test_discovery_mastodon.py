@@ -1,4 +1,4 @@
-"""Interop D24: Mastodon people from the top joinmastodon servers' opt-in profile directories."""
+"""Mastodon people from the opt-in profile directories of joinmastodon's busiest servers."""
 import json
 import logging
 from pathlib import Path
@@ -45,7 +45,8 @@ def test_an_account_uri_on_another_host_is_not_trusted(app):
 
 def test_an_account_uri_with_a_backslash_in_its_authority_is_not_trusted(app):
     """urlparse reads mastodon.example after the '@' of 'evil.example\\@mastodon.example'; a browser reads a backslash
-    as a slash and visits evil.example. The directory row's uri was kept as the entry's actor_url."""
+    as a slash and visits evil.example.
+    """
     entry = account_to_entry({'username': 'ann', 'discoverable': True,
                               'uri': 'https://evil.example\\@mastodon.example/users/ann'}, 'mastodon.example')
 
@@ -54,7 +55,7 @@ def test_an_account_uri_with_a_backslash_in_its_authority_is_not_trusted(app):
 
 
 def test_malformed_account_rows_are_skipped_and_good_rows_kept(app, http_mock):
-    """Review focus 1: no single malformed row aborts the source."""
+    """No single malformed row may abort the source."""
     good = {'username': 'ann', 'discoverable': True, 'uri': 'https://mastodon.example/users/ann'}
     rows = [None, 'ann', 7, {'username': 'x', 'discoverable': True, 'uri': 42},
             {'username': 'x', 'discoverable': True, 'uri': 'https://[::1/x'},
@@ -67,8 +68,8 @@ def test_malformed_account_rows_are_skipped_and_good_rows_kept(app, http_mock):
     entries = fetch_mastodon_people(nobody_excluded)
 
     actor_urls = [e['actor_url'] for e in entries]
-    # unusable uris fall back to the canonical one on the directory's own host; bad usernames and
-    # non-discoverable rows are dropped
+    # An unusable uri falls back to the canonical one on the directory's own host; bad usernames and people who are not
+    # discoverable are dropped.
     assert actor_urls == ['https://mastodon.example/users/x'] * 3 + ['https://mastodon.example/users/ann']
 
 
@@ -117,7 +118,7 @@ def test_a_directory_answer_that_is_not_a_list_is_logged_and_skipped(app, http_m
 
 
 def test_malformed_server_rows_are_ignored(app):
-    """Review focus 1: a directory of servers is third-party data like any other."""
+    """The list of servers is third-party data like any other."""
     rows = [None, {'domain': 'evil.example/path'}, {'domain': 42}, {'domain': 'ok.example', 'last_week_users': 'x'},
             {'domain': 'Big.Example ', 'last_week_users': 9}]
 

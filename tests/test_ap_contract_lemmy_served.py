@@ -1,11 +1,11 @@
-"""Every document we serve over ActivityPub GET parses as the type Lemmy reads it into (spec
-2026-12-11-federation-interop-contracts-design.md §4). The contract is Lemmy 0.19's own serde types
-(tests/fixtures/ap_contracts/lemmy.json, read from its source by interop/rust_models.py); tests/ap_peer_contract.py
-applies serde's rules. A refusal is a document Lemmy drops, and every activity that needed it (ims INC-2026-011: the
-secure-mode actor without `outbox`); a loss is a field it silently drops.
+"""Each ActivityPub document in `SERVED` parses as the type Lemmy reads it into. `NOT_HERE` lists every other
+ActivityPub GET route, with why Lemmy never parses it or which test checks it.
 
-Each document is checked in each form we serve it: in the open, and under secure mode both to an unsigned fetch (the
-minimal actor document, or a refusal) and to a signed one."""
+The contract is Lemmy 0.19's own serde types (tests/fixtures/ap_contracts/lemmy.json, read from its source by
+interop/rust_models.py), applied by tests/ap_peer_contract.py. A refusal is a document Lemmy drops, with every activity
+that needed it; a loss is a field it silently drops. Each document is checked signed and unsigned, with secure mode on
+and off.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -21,8 +21,8 @@ from tests.test_ap_content_objects import AP_ACCEPT
 SERVER = 'https://test.piefed.local'
 UA = 'Lemmy/0.19.22; +https://peer2.example'
 
-# Every other ActivityPub GET route, and why Lemmy 0.19 never parses it as one of its types, or which part of the
-# spec checks it next. A route in neither table fails test_every_activitypub_get_route_is_accounted_for.
+# Every other ActivityPub GET route, and why Lemmy 0.19 never parses it as one of its types, or which test
+# checks it. A route in neither table fails test_every_activitypub_get_route_is_accounted_for.
 NOT_HERE = {
     '/c/<community_name>/p/<int:post_id>/<slug>': 'the same Page as /post/<id>, under its slug',
     '/post/<int:post_id>/': 'the same Page as /post/<id>',
@@ -129,6 +129,7 @@ def test_every_activitypub_get_route_is_accounted_for(app):
 
 @pytest.fixture
 def world(app, db_session):
+    """Local content by alice and bob, and `signer`, a Lemmy user to whom the private message is addressed."""
     seed_actors()
     alice = make_user(None, 'alice', local=True, with_keys=True)
     bob = make_user(None, 'bob', local=True, with_keys=True)
@@ -153,6 +154,7 @@ def world(app, db_session):
 
 
 def _get(app, path, signer=None):
+    """GET `path` with Lemmy's User-Agent, signed by `signer` when given."""
     headers = signed_get_headers(path, signer) if signer else {'Accept': AP_ACCEPT}
     headers['User-Agent'] = UA
     with app.test_client() as client:
@@ -160,6 +162,7 @@ def _get(app, path, signer=None):
 
 
 def _secure(on: bool):
+    """Turn secure mode (signed fetches only) on or off."""
     db.session.get(Site, 1).require_signed_fetch = on
     db.session.commit()
 

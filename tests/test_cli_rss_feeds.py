@@ -1,10 +1,7 @@
-"""`flask rss-feeds` (app/cli.py), which send-queue runs each minute when RSS_FEEDS is set: each due feed is fetched
-(following one redirect), skipped when the server says or shows nothing changed (304, or the same ETag), and each new
-item becomes a link post by the feed_bot account. A feed's first fetch only records the items it already has, so a
-new feed does not flood its community. Audit 2026-12-12, M10: none of this was exercised.
-
-The fixtures are an RSS 2.0 channel shaped like a typical blog's (guid, link, pubDate, description with HTML) and an
-Atom 1.0 feed (RFC 4287). No request leaves the test: get_request is replaced.
+"""`flask rss-feeds` (app/cli.py), which send-queue runs each minute when RSS_FEEDS is set. Each due feed is fetched,
+following one redirect, and skipped when nothing changed (304, or the same ETag); each new item becomes a link post by
+the feed_bot account. A feed's first fetch only records the items it already has, so a new feed does not flood its
+community.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -20,8 +17,7 @@ from tests.factories import make_community, make_instance, make_site, make_user
 
 
 def rss(*items):
-    """An RSS 2.0 channel; each item is (guid or None, link or None, title or None, description). Links are
-    XML-escaped (a query's & is &amp; in the document), as a feed writer does."""
+    """An RSS 2.0 channel; each item is (guid or None, link or None, title or None, description)."""
     body = ''.join(
         '<item>'
         + (f'<title>{title}</title>' if title else '')
@@ -64,6 +60,9 @@ def response(status=200, content=b'', **headers):
 
 @pytest.fixture
 def feeds(app, db_session, monkeypatch):
+    """A community with one due feed. `serve` queues the answers to the next fetches, an exception among them being
+    raised; `fetched` lists the urls asked for.
+    """
     instance = make_instance('test.piefed.local', software='piefed')
     make_site()
     if SiteDomain.query.filter_by(is_primary=True).first() is None:
@@ -103,6 +102,7 @@ def feed_row(feeds):
 
 
 def guids(feeds):
+    """Each recorded item as (its key, whether it was posted)."""
     return sorted((item.guid, item.post_id is not None) for item in RssFeedItem.query.filter_by(feed_id=feeds.feed.id))
 
 
@@ -118,7 +118,7 @@ def test_the_first_fetch_records_the_items_without_posting_and_makes_the_feed_bo
     assert bot.bot and bot.verified and not bot.searchable and not bot.newsletter
     assert bot.ap_profile_id == 'https://test.piefed.local/u/feed_bot'
     row = feed_row(feeds)
-    assert row.etag == '"5f2"'   # the weak prefix is dropped
+    assert row.etag == '"5f2"'
     assert row.last_modified == 'Sat, 12 Dec 2026 06:00:00 GMT'
     assert row.next_check > utcnow() + timedelta(minutes=59) and row.error_count == 0
 
@@ -134,15 +134,16 @@ def test_a_new_item_becomes_a_link_post_and_known_items_are_skipped(app, feeds, 
     post = Post.query.one()
     assert post.community_id == feeds.community.id and post.type == POST_TYPE_LINK
     assert post.title == 'Second'
-    assert post.url == 'https://blog.example/second?page=2'   # tracking parameters stripped
+    assert post.url == 'https://blog.example/second?page=2'  # tracking parameters are stripped
     assert post.body == 'The second post.'
     assert post.author.user_name == 'feed_bot'
     assert guids(feeds) == [(OLD[0], False), (NEW[0], True)]
 
 
 def test_an_atom_feed_and_items_identified_by_link_or_by_hash(app, feeds, pages):
-    """Atom entries are keyed by their id; an RSS item without a guid by its link; one with neither by a sha256 of its
-    title, date and description."""
+    """What tells a known item from a new one: an Atom entry's id, an RSS item's guid, else its link, else a sha256 of
+    its title, date and description.
+    """
     feeds.serve(response(200, rss((None, 'https://blog.example/only-link', 'Linked', 'x'),
                                   (None, None, 'Bare', 'no link at all'))))
     run(app)
@@ -220,9 +221,9 @@ def test_a_redirect_to_not_modified_or_to_an_error(app, feeds, after, errors):
 @pytest.mark.parametrize('stored, served', [('"5f2"', '"5f2"'), ('"5f2-gzip"', '"5f2-gzip"'), ('W/"5f2"', '"5f2"-br'),
                                             ('"5f2"-deflate', 'W/"5f2"')])
 def test_an_unchanged_etag_is_skipped_though_the_server_sent_a_body(app, feeds, stored, served):
-    """Some servers never answer 304: the same ETag means no change, and the body is not read. The comparison drops a
-    weak prefix and a compression suffix written after the closing quote; Apache's mod_deflate writes its suffix
-    inside the quotes ("5f2-gzip"), which is compared as it is."""
+    """Some servers never answer 304. The comparison drops a weak prefix and a compression suffix after the closing
+    quote; the suffix Apache's mod_deflate writes inside the quotes is compared as it is.
+    """
     feeds.feed.etag = stored
     feeds.feed.error_count = 2
     db.session.commit()
@@ -265,7 +266,7 @@ def test_a_fetch_that_raises_counts_an_error(app, feeds):
 
 
 def test_an_item_that_cannot_be_posted_is_recorded_and_the_rest_go_on(app, feeds, pages, monkeypatch):
-    """A refused item is remembered without a post (so it is not retried every minute) and the next item still posts."""
+    """A refused item is remembered without a post, so it is not tried again every minute."""
     feeds.serve(response(200, rss(OLD)), response(200, rss(NEW, ('urn:3', 'https://blog.example/third', 'Third', 'x'),
                                                            OLD)))
     run(app)
@@ -320,7 +321,7 @@ def test_send_queue_runs_the_feeds_only_when_rss_feeds_is_set(app, feeds, monkey
 
 
 def test_a_make_post_that_returns_the_post_alone_is_recorded_too(app, feeds, monkeypatch):
-    """make_post answers (user id, post) for the API; a bare post is accepted as well."""
+    """make_post answers (user id, post) for the API; the command accepts a bare post as well."""
     feeds.serve(response(200, rss(OLD)), response(200, rss(NEW, OLD)))
     run(app)
     feed_row(feeds).next_check = utcnow() - timedelta(minutes=1)

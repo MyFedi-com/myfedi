@@ -1,14 +1,5 @@
-"""The alpha API over HTTP: the site, search, feeds, topics and the
-registration queue.
-
-Sub-project 85, slice B -- fifteen routes of `app/api/alpha/routes.py`, driven
-through the test client with the API switched on, so that each route's body
-runs: the Authorization header is read, the utils function is called, and the
-RESPONSE IS VALIDATED AGAINST ITS OWN SCHEMA. That last step is what these
-tests are for. The utils functions already have their own coverage; what no
-test reached until now is whether what they return is what the schema the
-route declares says they return -- and the first thing this slice found was a
-route whose schema rejected its own answer (D1250).
+"""The alpha API over HTTP: the site, search, feeds, topics and the registration queue. The util functions have their
+own tests; these drive the routes, so that each answer is also validated against the schema its route declares.
 """
 import pytest
 from flask import current_app, g
@@ -39,6 +30,7 @@ def auth(user):
 
 
 class TestTheSite:
+    """The site, its version, its federated instances and blocking one."""
     def test_the_site(self, env):
         response = env.client.get('/api/alpha/site')
         assert response.status_code == 200
@@ -88,6 +80,7 @@ class TestTheSite:
 
 
 class TestTheInstanceChooser:
+    """The chooser, whose own switch is on here."""
     def test_the_chooser(self, env):
         set_setting('enable_instance_chooser', True)
         response = env.client.get('/api/alpha/site/instance_chooser')
@@ -95,9 +88,7 @@ class TestTheInstanceChooser:
         assert 'elevator_pitch' in response.get_json()
 
     def test_the_chooser_when_this_instance_has_no_language(self, env):
-        """D1250. The schema declared `language` required and not nullable, so
-        the endpoint answered 400 for an instance that had never chosen one --
-        which is the only kind the chooser exists to introduce."""
+        """`language` may be null: an instance that never chose one must still be answered."""
         set_setting('enable_instance_chooser', True)
         env.site.language_id = None
         db.session.commit()
@@ -113,6 +104,7 @@ class TestTheInstanceChooser:
 
 
 class TestSearch:
+    """Search, resolving an address, completions and the modlog."""
     def test_a_search(self, env):
         response = env.client.get('/api/alpha/search',
                                   query_string={'q': 'nothing',
@@ -125,8 +117,7 @@ class TestSearch:
         assert response.status_code == 400
 
     def test_resolving_something_this_instance_does_not_know(self, env, http_mock):
-        # The remote answers 404. Unmocked, the fetch raised respx's own error,
-        # which D895 now answers as an internal 500 rather than a 400.
+        # The remote answers 404. Unmocked, the fetch would raise respx's own error, which answers as an internal 500.
         http_mock.get('https://far.test/p/1').respond(404)
         response = env.client.get('/api/alpha/resolve_object',
                                   headers=auth(env.reader),
@@ -141,7 +132,7 @@ class TestSearch:
         assert response.get_json() == {'result': []}
 
     def test_suggesting_completions_without_a_query_is_refused_not_an_error(self, env):
-        # q was optional in the schema, so a request without it raised KeyError: an internal 500
+        """`q` is required by the schema, so its absence is a 400 and not a KeyError."""
         response = env.client.get('/api/alpha/suggest_completion', headers=auth(env.reader))
         assert response.status_code == 400
         assert 'q' in str(response.get_json())
@@ -153,15 +144,14 @@ class TestSearch:
 
 
 class TestFeedsAndTopics:
+    """The feed and topic listings, and one feed."""
     def test_the_feed_listing(self, env):
         response = env.client.get('/api/alpha/feed/list')
         assert response.status_code == 200
         assert 'feeds' in response.get_json()
 
     def test_one_feed(self, env):
-        # `user_id` and `ap_domain` as the product sets them
-        # (app/shared/feed.py): the factory leaves both null, and FeedView
-        # declares them non-nullable.
+        # `user_id` and `ap_domain` as the product sets them. The factory leaves both null, and FeedView refuses null.
         from tests.factories import make_local_feed
         feed = make_local_feed('newsfeed', public=True)
         feed.user_id = env.admin.id
@@ -184,6 +174,7 @@ class TestFeedsAndTopics:
 
 
 class TestTheRegistrationQueue:
+    """The list of people waiting for approval, and approving one."""
     @pytest.fixture
     def applicant(self, env):
         from tests.factories import make_user, make_user_registration
@@ -196,6 +187,7 @@ class TestTheRegistrationQueue:
 
     @pytest.fixture
     def applicant_with_no_address(self, env):
+        """One whose address was never recorded."""
         from tests.factories import make_user, make_user_registration
         who = make_user(env.baseline.instance_local, 'anonymous', local=True)
         who.verified = True
@@ -206,10 +198,9 @@ class TestTheRegistrationQueue:
 
     def test_an_applicant_whose_address_was_never_recorded(
             self, env, applicant_with_no_address):
-        """D1251. The schema declares `ip_address` required AND nullable, and
-        the view omitted the key rather than sending null -- so ONE such
-        applicant made the whole queue a 400, and the admin could not see any
-        of it."""
+        """The schema requires the key and allows null. Leaving it out would fail the whole queue for one such
+        applicant.
+        """
         response = env.client.get(
             '/api/alpha/admin/registration_application/list',
             headers=auth(env.admin),
@@ -234,8 +225,7 @@ class TestTheRegistrationQueue:
         assert response.status_code == 400
 
     def test_an_administrator_approves_an_application(self, env, applicant):
-        # The request names the APPLICANT, not the application
-        # (RegistrationApproveRequest.user_id).
+        # The request names the applicant, not the application.
         response = env.client.put(
             '/api/alpha/admin/registration_application/approve',
             headers=auth(env.admin),

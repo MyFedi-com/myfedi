@@ -1,12 +1,6 @@
-"""D775 (owner ruling): all inbox processing fetches without retrying; retry is for housekeeping Celery tasks only.
-
-C1 residual R1 fix round 1. remote_object_to_json retries a transport error after sleeping 3 s, which its
-housekeeping callers keep. The inbox-processing callers -- resolve_remote_post (an Announce of a URL; nodebb
-replies), process_microblog_announce and the relays' process_relayed_announce -- pass retry_delay=0.
-
-Relay detection (detect_relay, _lists_us_as_follower) is reached from the admin relay page and the relay CLI
-(add_relay, retry_relay) and from inbox signature verification (_relay_key). No housekeeping task calls it, so it
-never retries.
+"""Fetches made while processing the inbox, and while detecting a relay, are not retried. `remote_object_to_json` sleeps
+for some seconds and tries again after a transport error, which suits housekeeping tasks but would hold up an inbox
+worker or an admin's page.
 """
 from unittest.mock import Mock
 
@@ -49,9 +43,6 @@ def make_relay():
     return relay
 
 
-# --- inbox processing --------------------------------------------------------
-
-
 def test_resolve_remote_post_fetches_once(app, db_session, http_mock, sleeps):
     seed_community_owner('remote.test')   # the Instance and User make_community's columns name
     community = make_community('cats', host='remote.test')
@@ -84,11 +75,7 @@ def test_process_relayed_announce_fetches_once(app, db_session, redis_double, ht
     sleeps.assert_not_called()
 
 
-# --- relay detection -----------------------------------------------------------
-
-
 def test_adding_a_relay_fetches_its_actor_once(app, db_session, http_mock, sleeps, monkeypatch):
-    """add_relay: the admin relay page (and the relay CLI)."""
     route = http_mock.get(RELAY_ACTOR).mock(side_effect=refused())
     monkeypatch.setattr(subscribe, 'send_relay_follow', lambda relay: None)
 
@@ -101,7 +88,6 @@ def test_adding_a_relay_fetches_its_actor_once(app, db_session, http_mock, sleep
 
 
 def test_retrying_a_relay_asks_each_url_once(app, db_session, http_mock, sleeps, monkeypatch):
-    """retry_relay: the admin relay page (and the relay CLI). detect_relay, then _lists_us_as_follower."""
     relay = make_relay()
     relay.state = RELAY_PENDING
     db.session.commit()
@@ -111,13 +97,13 @@ def test_retrying_a_relay_asks_each_url_once(app, db_session, http_mock, sleeps,
     with app.test_request_context():
         subscribe.retry_relay(relay)
 
-    assert route.call_count == 2   # once for detect_relay, once for _lists_us_as_follower
+    assert route.call_count == 2  # detect_relay, then _lists_us_as_follower
     assert relay.actor_id == RELAY_ACTOR   # a failed fetch does not erase what is known
     sleeps.assert_not_called()
 
 
 def test_an_inbox_key_refetch_fetches_the_relay_actor_once(app, db_session, http_mock, sleeps):
-    """_relay_key: signature verification on the relay inbox."""
+    """The key is fetched while the signature of a relay's delivery is verified."""
     relay = make_relay()
     route = http_mock.get(RELAY_ACTOR).mock(side_effect=refused())
 
@@ -132,7 +118,7 @@ FEED = 'https://remote.test/f/news'
 
 
 def test_an_inbox_feed_actor_asks_for_its_owners_once(app, db_session, http_mock, sleeps):
-    """find_actor_or_create meeting a Feed on the inbox reaches actor_json_to_model's owners fetch (review I1)."""
+    """A feed seen for the first time makes `actor_json_to_model` fetch its owners."""
     make_instance('remote.test')
     http_mock.get(FEED).respond(200, json={'id': FEED, 'type': 'Feed', 'preferredUsername': 'news',
                                            'inbox': f'{FEED}/inbox', 'attributedTo': f'{FEED}/owners',

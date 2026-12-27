@@ -1,33 +1,12 @@
-"""Property checks for the NNTP bridge (tier T5, app/nntp/nntpserver.py and app/nntp/server.py).
+"""Property checks for the NNTP bridge (app/nntp/), which anyone who can open the port reaches before any login.
 
-Everything an NNTP client sends reaches NNTPConnectionHandler: the command lines, an article's lines after POST,
-the AUTHINFO user and passphrase, the date and time of NEWNEWS/NEWGROUPS, the ranges of OVER/HDR/LISTGROUP and the
-message-ids of ARTICLE/HEAD/BODY/HDR. The server is reachable by anyone who can open the port, before any login.
-What the handler sends back is partly a peer's text too: a remote post's title, its author's name and its body.
+For every input the handler must not raise, must return when the client closes, and must send exactly one well-formed
+reply per command, so that a client stays in step. A peer's title, author or body cannot end a reply early or forge
+the next. A command's work is bounded by the group's size, not by the numbers the client names.
 
-Properties, for every input:
-
-* the handler never dies with an exception, and returns when the client closes the connection;
-* every command line gets exactly one well-formed NNTP reply -- a status line with a three-digit code, and for a
-  multi-line reply a block closed by "." (read as a client reads it, dropping the stuffed dot) -- so a client
-  reading the replies in order stays in step with the commands it sent;
-* an article the server takes after POST is exactly the lines the client sent, blank lines included, each
-  without its CRLF or bare LF and its stuffed dot;
-* no line sent holds a CR or an LF of its own, and a reply carrying an article (HEAD, BODY, ARTICLE, OVER, HDR)
-  carries exactly that article's header lines, body lines and overview fields, whatever its title, author or body
-  say: a peer's text cannot end a reply early or forge the next one;
-* the work a command does is bounded by the selected group, not by the numbers the client names (each command looks
-  up at most one article more than the largest group holds), and the bytes buffered for one line stay bounded;
-* a line that is not UTF-8, or longer than the protocol's line limit, gets an error reply or a clean close.
-
-No database and no network. The handler is the production PieFedNNTPConnectionHandler, driven over a fake socket
-against _StubServer, which serves three in-memory groups the way PieFedNNTPServer serves communities: articles by
-number within the selected group (through the same thread-local community id), by message-id across all groups,
-NNTPArticleNotFound for anything else, and a group list that, after a login, leaves out a community the user is
-banned from -- as PieFedNNTPServer._groups_for_user does.
-
-The pure helpers -- parse_datetime, parse_range, _parse_message_id, _sanitize_group_name -- have targets of their
-own, because a malformed argument is far likelier to reach their edge cases there than through a whole session.
+The handler is the production one, driven over a fake socket (_Socket) against an in-memory server (_StubServer). The
+pure helpers have targets of their own, because malformed arguments reach their edge cases more easily there. No
+database and no network.
 """
 
 import contextlib
@@ -45,27 +24,23 @@ from app.nntp.server import (OVERVIEW_FMT, PieFedNNTPConnectionHandler, _article
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.signatures import _fields, _text
 
-# The largest client stream a check sends. A session longer than this is the same commands again.
+# A longer session is the same commands again.
 MAX_STREAM = 16 * 1024
-# The largest argument a helper check reads.
 MAX_ARGUMENT = 512
 
 _UTC = datetime.timezone.utc
 
-
-# ---------------------------------------------------------------------------
-# parse_datetime: NEWNEWS and NEWGROUPS
-# ---------------------------------------------------------------------------
 
 _STRICT_DATE = re.compile(r'[0-9]{6}(?:[0-9]{2})?')
 _STRICT_TIME = re.compile(r'[0-9]{6}')
 
 
 def check_datetime(data: bytes) -> None:
-    """parse_datetime, with a time and with the date and time run together (the DATE reply's form): it gives an
-    aware UTC datetime or raises ValueError or TypeError, the two its callers are written to refuse. What it gives
-    prints back through format_datetime to the same datetime; and for an RFC 3977 date (yyyymmdd, or yymmdd read
-    with years before 70 as 20xx) and hhmmss time it is exactly the date and time written."""
+    """parse_datetime gives an aware UTC datetime or one of the two exceptions its callers catch.
+
+    The input is read as separate fields and run together, the DATE reply's form. An RFC 3977 date and time must be
+    read as exactly what is written.
+    """
     date_field, time_field = _fields(data, 2)
     date_str, time_str = _text(date_field[:MAX_ARGUMENT]), _text(time_field[:MAX_ARGUMENT])
     for args in ((date_str, time_str), (date_str + time_str,)):
@@ -83,7 +58,7 @@ def check_datetime(data: bytes) -> None:
     if len(date_str) == 6:
         year += 2000 if year < 70 else 1900
     elif year < 100:
-        return   # a four-digit year below 100 is read as a two-digit one; no client writes one
+        return  # a four-digit year below 100 is read as a two-digit one; no client writes one
     try:
         expected = datetime.datetime(year, int(date_str[-4:-2]), int(date_str[-2:]), int(time_str[:2]),
                                      int(time_str[2:4]), int(time_str[4:]), tzinfo=_UTC)
@@ -93,22 +68,18 @@ def check_datetime(data: bytes) -> None:
         f'parse_datetime({date_str!r}, {time_str!r}) is not {expected!r}')
 
 
-# ---------------------------------------------------------------------------
-# parse_range: OVER, HDR and LISTGROUP
-# ---------------------------------------------------------------------------
-
-_STRICT_RANGE = re.compile(r'([0-9]{1,16})(?:(-)([0-9]{1,16})?)?')   # RFC 3977 §4.1: article-number = 1*16DIGIT
+_STRICT_RANGE = re.compile(r'([0-9]{1,16})(?:(-)([0-9]{1,16})?)?')  # RFC 3977 §4.1: article-number = 1*16DIGIT
 
 
-# Water marks numbers_in_group is held to: an empty group, a small one, a large community.
+# (low, high): an empty group, a small one, a large community
 _WATER_MARKS = ((0, 0), (1, 3), (1, 10 ** 6))
 
 
 def check_range(data: bytes) -> None:
-    """parse_range never raises and gives None or (int, int-or-None). An RFC 3977 range -- n, n- or n-m in ASCII
-    digits, at most 16 of them -- is read as (n, n), (n, None) and (n, m), and anything else as None.
-    numbers_in_group, which the range commands loop over, gives exactly the numbers of that range the group's water
-    marks hold, never 0 (RFC 3977 §6: article numbers start at 1), so never more than the group holds."""
+    """parse_range accepts exactly RFC 3977's ranges, and numbers_in_group never gives more than the group holds.
+
+    Article numbers start at 1, so 0 is never given.
+    """
     text = _text(data[:MAX_ARGUMENT])
     parsed = parse_range(text)
     assert parsed is None or (
@@ -126,7 +97,7 @@ def check_range(data: bytes) -> None:
                 assert list(numbers) == [n for n in range(first, last + 1) if max(low, 1) <= n <= high], (
                     f'{text!r} in {low}..{high} gave {numbers!r}')
     strict = _STRICT_RANGE.fullmatch(text)
-    if strict is None:   # a sign, a 17th digit, a non-ASCII digit, a space: no range, which the commands answer 501
+    if strict is None:  # a sign, a 17th digit, a non-ASCII digit, a space: the commands answer 501
         assert parsed is None, f'parse_range({text!r}) gave {parsed!r} for no RFC 3977 range'
         return
     low = int(strict.group(1))
@@ -137,19 +108,12 @@ def check_range(data: bytes) -> None:
     assert parsed == expected, f'parse_range({text!r}) gave {parsed!r}, not {expected!r}'
 
 
-# ---------------------------------------------------------------------------
-# Message-ids and group names
-# ---------------------------------------------------------------------------
-
 _GROUP_NAME_CHARS = re.compile(r'[a-z0-9._-]*')
 _STRICT_MESSAGE_ID = re.compile(r'<(post|reply)-([0-9]{1,9})@[a-z0-9.-]+>')
 
 
 def check_names(data: bytes) -> None:
-    """_parse_message_id gives (kind, id) or raises ValueError, the one exception every caller catches; what it
-    gives is post or reply and an int, and the message-id this server writes for that pair parses back to it. A
-    message-id this server writes is read as written. _sanitize_group_name gives only [a-z0-9._-], one character
-    per character of the lower-cased name, its dot-separated labels reversed."""
+    """Message-ids this server writes parse back, others raise ValueError, and group names hold only [a-z0-9._-]."""
     text = _text(data[:MAX_ARGUMENT])
     try:
         kind, ident = _parse_message_id(text)
@@ -170,25 +134,23 @@ def check_names(data: bytes) -> None:
     assert name == '.'.join(reversed(clean.split('.'))), f'_sanitize_group_name({text!r}) gave {name!r}'
 
 
-# ---------------------------------------------------------------------------
-# The connection handler, over a fake socket, against a stub server
-# ---------------------------------------------------------------------------
-
 _DOMAIN = 'stub.example'
 _EPOCH = datetime.datetime(2026, 1, 1, tzinfo=_UTC)
 _USER, _PASSWORD = 'alice', 'secret word'
-# recv sizes the fake socket hands over, by the config byte: one byte at a time up to more than one line limit.
+# recv sizes the fake socket hands over, picked by the config byte
 _CHUNKS = (1, 2, 7, 64, 512, _MAXLINE + 1, 4 * _MAXLINE)
-# RFC 5536 §3.1: the headers every article carries.
+# RFC 5536 §3.1
 _MANDATORY_HEADERS = frozenset({'Date', 'From', 'Message-ID', 'Newsgroups', 'Path', 'Subject'})
 
-# The handler buffers at most one read past a line limit before refusing the line.
+# The handler buffers at most one read past the line limit before refusing the line.
 MAX_BUFFERED = 2 * (_MAXLINE + 1)
 
 
 class _OverBudget(BaseException):
-    """A command looked up more articles than its group holds. BaseException because hdr() swallows Exception
-    around an article lookup with a bare except; the flag on the stub records it even then."""
+    """A command looked up more articles than its group holds.
+
+    BaseException, because hdr() catches Exception around a lookup; the flag on the stub records it even then.
+    """
 
 
 class _Spinning(BaseException):
@@ -196,6 +158,7 @@ class _Spinning(BaseException):
 
 
 def _info(number, kind, ident, subject, from_, references=''):
+    """One article's index entry; its body text is the stub's."""
     body_text = f'{kind} {ident}'
     return ArticleInfo(number=number, subject=subject, from_=from_, date=_EPOCH,
                        message_id=_make_message_id(kind, ident, _DOMAIN), references=references,
@@ -204,8 +167,7 @@ def _info(number, kind, ident, subject, from_, references=''):
 
 
 def _stub_headers(ident):
-    """An article's headers as app.nntp.server._article_headers writes them, less Archived-At: OVER must then send
-    an empty field for a header LIST OVERVIEW.FMT names and the article lacks."""
+    """The production headers less Archived-At, so OVER must send an empty field for a header the article lacks."""
     headers = _article_headers('a.example', f'https://{_DOMAIN}/post/{ident}', _DOMAIN)
     del headers['Archived-At']
     return headers
@@ -228,7 +190,7 @@ class _Group:
 
 
 class _Articles:
-    """PieFedNNTPServer.articles: IndexArticleDict over the thread-local community's index."""
+    """PieFedNNTPServer.articles: by number in the thread-local community, by message-id across all of them."""
 
     def __init__(self, server):
         self._server = server
@@ -246,7 +208,7 @@ class _Articles:
                     return group.articles[key]
             raise NNTPArticleNotFound(str(key))
         if not isinstance(key, str):
-            # IndexArticleDict reads a non-str key as a message-id and _parse_message_id calls .strip() on it.
+            # As in production, where _parse_message_id calls .strip() on any key that is not an int.
             raise AttributeError(f'{type(key).__name__!r} object has no attribute strip')
         for group in server.all_groups.values():
             for info in group.articles.values():
@@ -256,9 +218,9 @@ class _Articles:
 
 
 class _StubServer:
-    """The NNTPServer interface the handler reads, served from memory."""
+    """The NNTPServer interface the handler reads, served from memory. Counts article lookups against a limit."""
 
-    overview_format = OVERVIEW_FMT   # PieFedNNTPServer's
+    overview_format = OVERVIEW_FMT
     ssl_context = None
     debugging = False
     help = None
@@ -333,7 +295,7 @@ class _Socket:
             return b''
         count = min(self._chunk, size)
         piece, self._stream = self._stream[:count], self._stream[count:]
-        if self.handler is not None:   # _getline appends the piece to its buffer straight away
+        if self.handler is not None:  # _getline appends the piece to its buffer straight away
             self.max_buffered = max(self.max_buffered, len(self.handler._buffer) + len(piece))
         return piece
 
@@ -342,8 +304,7 @@ class _Socket:
 
 
 class _Handler(PieFedNNTPConnectionHandler):
-    """The production handler; setup() only lets the fake socket see its buffer, _getline() starts each line's
-    article-lookup count afresh."""
+    """The production handler, with its buffer visible to the fake socket and lookups counted per line."""
 
     def setup(self):
         self.request.handler = self
@@ -354,6 +315,9 @@ class _Handler(PieFedNNTPConnectionHandler):
 
 
 def _groups_and_bodies(subject='Hello', from_=f'alice@{_DOMAIN}', body='Line one\n.dotted\n\nlast line'):
+    """Three groups: one with three articles, the first as given, one empty, and one the user is banned from after
+    login.
+    """
     first = _info(1, 'post', 1, subject, from_)
     a_infos = [first,
                _info(2, 'reply', 2, 'Re: Hello', f'bob@{_DOMAIN}', references=first.message_id),
@@ -368,6 +332,7 @@ def _groups_and_bodies(subject='Hello', from_=f'alice@{_DOMAIN}', body='Line one
 
 
 def _server_config(config: bytes):
+    """(auth, can_post, subscriptions, recv size) from the input's config field."""
     flags = config[0] if config else 0
     auth = NNTPAuthSetting.REQUIRED if flags & 1 else NNTPAuthSetting.NOAUTH
     can_post = (NNTPPostSetting.NOPOST, NNTPPostSetting.POST,
@@ -379,7 +344,7 @@ def _server_config(config: bytes):
 
 
 def _run_session(config: bytes, stream: bytes, groups, bodies):
-    """Drive one connection to its end. Returns (server, socket); raises AssertionError if the handler raised."""
+    """Drive one connection to its end and return (server, socket). Asserts the session properties, not the replies."""
     auth, can_post, subscriptions, chunk = _server_config(config)
     server = _StubServer(auth, can_post, subscriptions, groups, bodies)
     sock = _Socket(stream, chunk)
@@ -406,14 +371,14 @@ _MULTILINE = frozenset({'100', '101', '215', '220', '221', '222', '224', '225', 
 
 
 def _client_lines(stream: bytes) -> list[bytes]:
-    """The lines the client sent, each without its LF and one CR before it. The last piece has no LF: the
-    connection closed in the middle of it, so it is never a command."""
+    """The lines the client sent, without their line ends. An unfinished last line is no command, so it is dropped."""
     pieces = stream.split(b'\n')
     pieces.pop()
     return [piece[:-1] if piece.endswith(b'\r') else piece for piece in pieces]
 
 
 def _sent_lines(sent: bytes) -> deque:
+    """The reply stream's lines, each asserted to hold no CR or LF of its own."""
     assert sent.endswith(b'\r\n'), f'the reply stream does not end with CRLF: {bytes(sent[-40:])!r}'
     lines = bytes(sent).split(b'\r\n')
     lines.pop()
@@ -423,7 +388,10 @@ def _sent_lines(sent: bytes) -> deque:
 
 
 class _Replies:
-    """Reads the reply stream in step with the commands, and checks each reply that carries an article."""
+    """Reads the reply stream in step with the commands, and checks each reply that carries an article.
+
+    Call status() once per command, then block() and check_block() for a multi-line reply.
+    """
 
     def __init__(self, sent: bytes, groups, bodies):
         self.queue = _sent_lines(sent)
@@ -444,7 +412,7 @@ class _Replies:
             if line == '.':
                 return lines
             if line.startswith('.'):
-                line = line[1:]   # RFC 3977 3.1.1: the client drops the first '.' of every other line that has one
+                line = line[1:]  # RFC 3977 §3.1.1: the client drops the first '.' of every other line that has one
             lines.append(line)
 
     def next_is(self, code) -> bool:
@@ -468,8 +436,7 @@ class _Replies:
         expected = self.bodies[info.message_id].split('\n')
         assert len(lines) == len(expected), f'{command!r} sent {len(lines)} body lines, not {len(expected)}'
         for sent, written in zip(lines, expected):
-            # Exactly the line written, indentation and trailing spaces included; only a CR at its end is dropped
-            # and one inside it sent as a space, since a line sent cannot hold one.
+            # Exactly the line written, spaces included; a CR at its end is dropped and one inside it sent as a space.
             written = written.rstrip('\r').replace('\r', ' ')
             assert sent == written, f'{command!r} sent body line {sent!r} for {written!r}'
 
@@ -490,8 +457,8 @@ class _Replies:
                 fields = line.split('\t')
                 info = self.infos.get(fields[4]) if len(fields) > 4 else None
                 assert info is not None and fields[0] == str(info.number), f'{command!r} sent overview {line!r}'
-                # RFC 3977 §8.3.2: exactly the fields LIST OVERVIEW.FMT names, each past the seventh `Name: value`
-                # for its `Name:full`, or empty when the article has no such header
+                # RFC 3977 §8.3.2: exactly the fields LIST OVERVIEW.FMT names, `Name: value` past the seventh, or empty
+                # when the article has no such header
                 expected = 1 + len(_StubServer.overview_format)
                 assert len(fields) == expected, f'{command!r} sent {len(fields)} overview fields, not {expected}'
                 for entry, field in zip(_StubServer.overview_format[len(_DEFAULT_OVERVIEW_FMT):], fields[8:]):
@@ -502,7 +469,7 @@ class _Replies:
         elif code == '225':
             for line in lines:
                 assert re.fullmatch(r'[0-9]+(?: .*)?', line, re.S), f'{command!r} sent header line {line!r}'
-        elif code == '211':   # LISTGROUP
+        elif code == '211':  # LISTGROUP
             for line in lines:
                 assert re.fullmatch(r'[0-9]+', line), f'{command!r} sent {line!r}, not an article number'
         elif code == '230':
@@ -511,8 +478,10 @@ class _Replies:
 
 
 def _check_conversation(config: bytes, stream: bytes, sent: bytes, groups, bodies, posted) -> None:
-    """Walk the client's lines and the replies together; every command line gets its one reply, and every article
-    the server takes (240) is exactly the lines the client sent, blank ones included, without their stuffed dots."""
+    """Walk the client's lines and the replies together: one reply per command.
+
+    An article the server takes (240) is exactly the lines sent, without their stuffed dots.
+    """
     _auth, can_post, _subscriptions, _chunk = _server_config(config)
     replies = _Replies(sent, groups, bodies)
     greeting = replies.status('(connect)')
@@ -525,7 +494,7 @@ def _check_conversation(config: bytes, stream: bytes, sent: bytes, groups, bodie
             raw.decode('utf-8')
         except UnicodeDecodeError:
             return True
-        return len(raw) >= _MAXLINE   # with its CR the line may pass the limit
+        return len(raw) >= _MAXLINE  # with its CR the line may pass the limit
 
     while lines:
         raw = lines.popleft()
@@ -552,7 +521,7 @@ def _check_conversation(config: bytes, stream: bytes, sent: bytes, groups, bodie
             article = []
             while True:
                 if not lines:
-                    closed = True   # the client closed in the middle of the article: nothing more is owed
+                    closed = True  # the client closed in the middle of the article: nothing more is owed
                     break
                 raw = lines.popleft()
                 if malformed(raw) and replies.next_is('205'):
@@ -574,25 +543,28 @@ def _check_conversation(config: bytes, stream: bytes, sent: bytes, groups, bodie
 
 
 def session_replies(stream: bytes, config: bytes = b'\x00\x05', **article) -> list[str]:
-    """The lines the handler sends for one connection carrying `stream`, without their CRLF -- for the regression
-    tests in tests/test_nntpserver.py. config is check_handler's config field; `article` overrides article 1's
-    subject, from_ or body. The session properties (no exception, a return on close, bounded lookups and buffer)
-    are asserted on the way; the conversation is not."""
+    """The lines the handler sends for one connection carrying `stream`, for tests/test_nntpserver.py.
+
+    `config` is check_handler's config field; `article` overrides article 1's subject, from_ or body. The session
+    properties are asserted on the way; the conversation is not.
+    """
     groups, bodies = _groups_and_bodies(**article)
     _server, sock = _run_session(config, stream, groups, bodies)
     return bytes(sock.sent).decode('utf-8').split('\r\n')[:-1]
 
 
 def session_posts(stream: bytes, config: bytes = b'\x02\x05') -> list[str]:
-    """The articles the server is handed for one connection carrying `stream` (posting allowed without a login, by
-    default), as the text server.post receives -- for the regression tests in tests/test_nntpserver.py."""
+    """The articles the server is handed for one connection, for tests/test_nntpserver.py.
+
+    By default posting is allowed without a login.
+    """
     groups, bodies = _groups_and_bodies()
     server, _sock = _run_session(config, stream, groups, bodies)
     return [text for _token, text in server.posted]
 
 
 def check_handler(data: bytes) -> None:
-    """A whole connection: the input's command lines against three in-memory groups. See the module docstring."""
+    """A whole connection: the input's command lines against the stub's groups."""
     config, stream = _fields(data, 2)
     stream = stream[:MAX_STREAM]
     groups, bodies = _groups_and_bodies()
@@ -600,7 +572,7 @@ def check_handler(data: bytes) -> None:
     _check_conversation(config, stream, bytes(sock.sent), groups, bodies, server.posted)
 
 
-# The commands of check_article_framing: every reply that carries article 1, which the input writes.
+# Every command whose reply carries article 1, which the input writes
 _FRAMING_SCRIPT = (
     'MODE READER\r\n'
     'GROUP a.example\r\n'
@@ -616,8 +588,7 @@ _FRAMING_SCRIPT = (
 
 
 def check_article_framing(data: bytes) -> None:
-    """A peer's title, author name and body, written by the input into article 1, through every reply that
-    carries them: framing, header and body line counts and overview fields stay exactly the article's."""
+    """A peer's title, author name and body cannot break the framing of any reply that carries them."""
     config, subject, from_, body = _fields(data, 4)
     groups, bodies = _groups_and_bodies(_text(subject[:MAX_ARGUMENT]), _text(from_[:MAX_ARGUMENT]),
                                         _text(body[:MAX_STREAM]))

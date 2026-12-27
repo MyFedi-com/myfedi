@@ -1,9 +1,7 @@
-"""The docker compose stacks run background work in its own Celery worker.
-
-On the primary domain one worker took `celery,background,send` with four slots. A discovery sync queued hundreds of
-backfills on `background`, they held the slots, and the instance's inbox (`process_inbox_request` on `celery`)
-fell ~17,000 tasks behind. Every queue that `CELERY_ROUTES` names must still be consumed, and `background`
-must never share a worker with `celery`."""
+"""The Celery workers of the docker compose stacks. Every queue that `CELERY_ROUTES` names must be consumed, and
+`background` must never share a worker with `celery`: a burst of slow background work would hold every slot and leave
+the instance's inbox waiting.
+"""
 import pathlib
 import re
 
@@ -17,17 +15,20 @@ ENTRYPOINT = ROOT / 'scripts' / 'entrypoint_celery.sh'
 
 
 def _routed_queues():
+    """Every queue named in `CELERY_ROUTES`, read from the source, and `celery`, the default one."""
     source = (ROOT / 'app' / '__init__.py').read_text()
     return set(re.findall(r"\{'queue': '([a-z_]+)'\}", source)) | {'celery'}
 
 
 def _default(variable):
+    """The value the entrypoint script uses when `variable` is not set."""
     match = re.search(r'\$\{' + variable + r':-([^}]+)\}', ENTRYPOINT.read_text())
     assert match, f'{variable} has no default in entrypoint_celery.sh'
     return match.group(1)
 
 
 def _workers(compose_file):
+    """The queues each Celery service of a compose file consumes, by service name."""
     services = yaml.safe_load((ROOT / compose_file).read_text())['services']
     workers = {}
     for name, service in services.items():
@@ -57,8 +58,9 @@ def test_the_entrypoint_takes_its_queues_and_concurrency_from_the_environment():
 
 
 def test_the_entrypoint_prefetches_one_task_and_recycles_children():
-    """Owner sizing (4 vCPU / 8 GiB): a slot holds one task at a time, so a slow inbox task cannot hoard a backlog
-    behind it, and a child is replaced after a bounded number of tasks so a leak cannot grow without limit."""
+    """With one task per slot, a slow inbox task cannot hold a backlog behind it. Replacing a child after a bounded
+    number of tasks bounds any memory leak.
+    """
     text = ENTRYPOINT.read_text()
     assert '--prefetch-multiplier="${CELERY_PREFETCH_MULTIPLIER:-' in text
     assert '--max-tasks-per-child="${CELERY_MAX_TASKS_PER_CHILD:-' in text
@@ -69,8 +71,9 @@ def test_the_entrypoint_prefetches_one_task_and_recycles_children():
 
 @pytest.mark.parametrize('compose_file', ['compose.yaml', 'compose.dev.yaml'])
 def test_video_copies_have_a_worker_of_their_own_with_as_many_slots_as_copies_made_at_once(compose_file):
-    """A copy of another server's video (spec 2026-12-22-c2s-video-copies-design V4) holds a slot for its fetch and
-    its transcode, up to about an hour: on the background worker two of them took every slot it had."""
+    """A copy of another server's video holds a slot for its fetch and its transcode, up to about an hour, so two of
+    them on the background worker would take every slot it has.
+    """
     services = yaml.safe_load((ROOT / compose_file).read_text())['services']
     copying = [name for name, queues in _workers(compose_file).items() if 'video_copies' in queues]
     assert copying == ['celery_video_copies']

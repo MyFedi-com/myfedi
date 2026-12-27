@@ -1,6 +1,7 @@
-"""What the route gate cannot see (follow-up F6, re-review N6 to N9): ids in a form field or query string, a community's
-banned list, and the unread-notifications email. Off the onion an onion row answers as one nobody holds there too, and
-no `Location` header spells its name."""
+"""Ids the route gate cannot see: in a form field or query string, in a community's banned list, and in the
+unread-notifications email. Off the onion an onion row answers as one nobody holds there too, and no `Location` header
+spells its name.
+"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -23,15 +24,15 @@ NOBODY = 2 ** 30
 
 
 def same(found, absent):
+    """Assert that two responses match in status, `Location` and body."""
     assert (found.status_code, found.headers.get('Location'), found.get_data()) == \
         (absent.status_code, absent.headers.get('Location'), absent.get_data()), \
         (found.status_code, found.headers.get('Location'), absent.status_code, absent.headers.get('Location'))
 
 
-# --- N7: form-field community ids -------------------------------------------------------------------------------
-
 @pytest.fixture
 def feed(onion_hidden_on_clearnet_onion):
+    """first_bob's own feed, holding the onion's art community and the primary domain's."""
     feed = Feed(user_id=onion_hidden_on_clearnet_onion.first_bob.id, title='Mine', name='mine', machine_name='mine', public=True)
     db.session.add(feed)
     db.session.commit()
@@ -79,8 +80,6 @@ def test_on_the_onion_the_submit_redirects_to_it(app, feed):
     assert response.status_code == 307 and response.headers['Location'].endswith('/community/art/join_then_add')
 
 
-# --- N8: /search?community= ---------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('signed_in', [False, True])
 def test_a_search_in_an_onion_community_answers_as_one_in_a_community_nobody_holds(app, onion_hidden_on_clearnet_onion, signed_in):
     def ask(path):
@@ -89,13 +88,12 @@ def test_a_search_in_an_onion_community_answers_as_one_in_a_community_nobody_hol
     assert found.status_code == absent.status_code
     equal(normalised(found, ONION_ART), normalised(absent, f'nope@{ONION}'))
     found, absent = ask(f'/search?community_id={onion_hidden_on_clearnet_onion.onion_art.id}'), ask(f'/search?community_id={NOBODY}')
-    assert found.status_code == absent.status_code == 200   # the landing page, never a server error (round 3)
+    assert found.status_code == absent.status_code == 200   # the landing page, never a server error
     equal(normalised(found, '\x00'), normalised(absent, '\x00'))   # the page does not echo the id
 
 
 def test_a_logged_out_search_on_the_onion_answers_its_community_as_one_nobody_holds(app, onion_hidden_on_clearnet_onion):
-    """m7: a logged-out reader is not shown local-only communities (C2), so on the onion too a held name or id must
-    answer as one nobody holds."""
+    """A logged-out reader is not shown local-only communities, on the onion either."""
     found, absent = get(app, f'/search?community={ONION_ART}', host=ONION), \
         get(app, f'/search?community=nope@{ONION}', host=ONION)
     assert found.status_code == absent.status_code
@@ -107,15 +105,15 @@ def test_a_logged_out_search_on_the_onion_answers_its_community_as_one_nobody_ho
 
 
 def equal(found, absent):
+    """Assert two bodies are equal, showing only the text around the first difference."""
     at = next((i for i, (a, b) in enumerate(zip(found, absent)) if a != b), min(len(found), len(absent)))
     assert found == absent, (found[at - 100:at + 60], absent[at - 100:at + 60])
 
 
 def normalised(response, term):
+    """The body of `response` without its per-request values or the search term it echoes."""
     return strip_volatile(response.get_data(), term)
 
-
-# --- N6: the community's banned list on its moderation page --------------------------------------------------------
 
 def test_a_communitys_banned_list_on_its_page_names_no_onion_account_on_the_default_domain(app, onion_hidden_on_clearnet_onion):
     db.session.add(CommunityBan(community_id=onion_hidden_on_clearnet_onion.first_art.id, user_id=onion_hidden_on_clearnet_onion.onion_bob.id, banned_by=onion_hidden_on_clearnet_onion.admin.id,
@@ -127,8 +125,6 @@ def test_a_communitys_banned_list_on_its_page_names_no_onion_account_on_the_defa
     on_onion = get(app, f'/community/art@{FIRST}/moderate/subscribers', host=ONION, user=onion_hidden_on_clearnet_onion.admin)
     assert 'bob' in on_onion.get_data(as_text=True)
 
-
-# --- N9: the unread-notifications email --------------------------------------------------------------------------
 
 def test_the_unread_email_of_a_default_domain_account_leaves_out_onion_items(app, onion_hidden_on_clearnet_onion):
     bob = onion_hidden_on_clearnet_onion.first_bob
@@ -165,7 +161,7 @@ def test_an_unread_email_with_only_onion_items_is_not_sent_off_the_onion(app, on
         cli.register(current_app)
         current_app.test_cli_runner().invoke(args=['send_missed_notifs'])
     assert sent == {}
-    # N3 (re-review 3): not settled, so a visible notification before the next login still gets its email
+    # not settled, so a visible notification before the next login still gets its email
     db.session.add(Notification(user_id=bob.id, title='FIRSTTITLE', url=f'/post/{onion_hidden_on_clearnet_onion.first_post.id}',
                                 notif_type=NOTIF_POST, created_at=utcnow() - timedelta(minutes=5),
                                 targets={'post_id': onion_hidden_on_clearnet_onion.first_post.id}))

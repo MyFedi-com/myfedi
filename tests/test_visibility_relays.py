@@ -1,6 +1,7 @@
-"""D3 (residuals WP-D): no activity about a followers-only object is relayed to a community's followers -- Like,
-Dislike, Delete, Flag, Move, Undo-Delete, Undo-vote, poll vote and answer-chosen -- as process_new_content already
-refuses to relay its Create. Each arm still does its local work; a public object is still relayed."""
+"""No activity about a followers-only object is relayed to a community's followers: Like, Dislike, Delete, Flag, Move,
+Undo of a Delete or a vote, a poll vote, a chosen answer, or an Update. Each still does its local work, and a public
+object is still relayed.
+"""
 import contextlib
 from unittest.mock import patch
 
@@ -22,6 +23,8 @@ VISIBILITIES = [('public', 1), ('unlisted', 1), ('followers', 0)]
 
 
 class _LockOnlyRedis:
+    """Stands in for `app.redis_client`, since fakeredis cannot release a lock."""
+
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -34,6 +37,9 @@ class _LockOnlyRedis:
 
 @pytest.fixture
 def scene(app, db_session, monkeypatch):
+    """A remote author's post in a remote community, a second community to move it to, and a recorder of what is
+    relayed.
+    """
     make_site()
     instance = make_instance('peer.example')
     make_user(instance, 'community_owner')
@@ -133,11 +139,11 @@ def test_an_answer_chosen(scene, visibility, relays, monkeypatch):
     assert len(scene.announced) == relays
 
 
-# --- process_new_content: the post-Update, new-reply and reply-Update arms (Task 11) ---------------------------
-# The new-post arm is pinned in test_visibility_end_to_end.py. An edit or a reply to followers-only content is
-# stored and notified, never forwarded to the community's followers; the same arm still forwards a public one.
+# A new post is covered in test_visibility_end_to_end.py. An edit or a reply to followers-only content is stored and
+# notified, never forwarded.
 
 def _content(url, kind, to, cc, **extra):
+    """An activity of `kind` by alice about the object at `url`."""
     activity = note_activity(to, cc)
     activity['type'] = kind
     activity['id'] = f'{url}/activity'
@@ -147,6 +153,7 @@ def _content(url, kind, to, cc, **extra):
 
 @contextlib.contextmanager
 def _relay_spy():
+    """Run process_new_content with its permission checks open and its updates stubbed. Yields the mock of the relay."""
     with patch('app.activitypub.routes.can_create_post', return_value=True), \
             patch('app.activitypub.routes.can_create_post_reply', return_value=True), \
             patch('app.activitypub.routes.update_post_from_activity'), \

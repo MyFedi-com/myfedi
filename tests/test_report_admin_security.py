@@ -1,11 +1,12 @@
-"""The admin report queue's writes keep the hierarchy, and a deleted report is kept (security review 2026-12-01).
+"""The admin report queue's writes keep the hierarchy, and a deleted report is kept.
 
 - Nobody resolves, ignores, reopens, takes on or deletes a report about themselves, nor one about an account they may
-  not act on (app/permissions.py's may_act_on_user with 'administer all users'): the web queue (whose resolve and
-  ignore lacked it before this branch) and every API alike.
-- A report is never deleted outright: it is marked deleted (`report.deleted_at`, `deleted_by`), every list and count
+  not act on (app/permissions.py's may_act_on_user with 'administer all users'), in the web queue or the Mastodon,
+  PeerTube and Pixelfed APIs.
+- Deleting a report only marks it deleted (`report.deleted_at`, `deleted_by`): every list and count
   leaves it out, and an instance-wide 'administer all users' holder still finds it (the queue's Deleted filter).
-  Only such a holder deletes one."""
+  Only such a holder deletes one.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -38,6 +39,8 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer holding only 'administer all users', an admin above them, a member and a reporter. `headers(person)`
+    gives a bearer token with every admin scope."""
     staff = _role('Staff', 'administer all users')
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], SCOPES, None)
@@ -63,13 +66,12 @@ def _report(world, about, status=REPORT_STATE_NEW):
 
 
 def _status(report_id):
+    """The report's row, reread, deleted ones included."""
     db.session.expire_all()
     row = db.session.execute(db.select(Report).execution_options(include_deleted_reports=True)
                              .where(Report.id == report_id)).scalar_one_or_none()
     return row
 
-
-# The shared rule ---------------------------------------------------------------------------------------------------
 
 def test_the_rule_refuses_oneself_and_those_above(world):
     assert shared_report.admin_refusal(world.staffer, _report(world, world.staffer)) is not None
@@ -81,8 +83,6 @@ def test_the_rule_refuses_oneself_and_those_above(world):
     assert shared_report.admin_refusal(world.staffer, community_report) is None
 
 
-# Mastodon ----------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('change', ['resolve', 'reopen', 'assign_to_self'])
 def test_mastodon_refuses_a_report_about_oneself_or_above(world, change):
     status = REPORT_STATE_RESOLVED if change == 'reopen' else REPORT_STATE_NEW
@@ -93,8 +93,6 @@ def test_mastodon_refuses_a_report_about_oneself_or_above(world, change):
         assert response.status_code == 403
         assert _status(report.id).status == status and _status(report.id).assigned_account_id is None
 
-
-# PeerTube ----------------------------------------------------------------------------------------------------------
 
 def test_peertube_refuses_deleting_a_report_about_oneself(world):
     report = _report(world, world.staffer)
@@ -148,9 +146,8 @@ def test_the_instance_wide_admin_deletes_and_the_evidence_survives(world):
     assert world.client.delete(f'/api/v1/abuses/{report_id}', headers=world.headers(world.staffer)).status_code == 404
 
 
-# The web queue ------------------------------------------------------------------------------------------------------
-
 def _logged_in(app, user):
+    """A client signed in as `user`, with a valid form token in `client.csrf`."""
     client = app.test_client()
     with app.test_request_context():
         g.pop('csrf_token', None)
@@ -165,7 +162,6 @@ def _logged_in(app, user):
 
 @pytest.mark.parametrize('action', ['resolve', 'ignore', 'assign', 'delete'])
 def test_the_web_queue_refuses_a_report_about_oneself(world, action):
-    """Pre-existing for resolve and ignore: the queue checked only that the report was in the person's scope."""
     report = _report(world, world.staffer)
     client = _logged_in(world.app, world.staffer)
     client.post(f'/admin/report/{report.id}/{action}', data={'csrf_token': client.csrf})
@@ -202,8 +198,6 @@ def test_the_instance_wide_admin_finds_deleted_reports_in_the_queue(world):
     g.pop('_login_user', None)
     assert b'evidence' not in _logged_in(world.app, scoped).get('/admin/reports?status=deleted').data
 
-
-# The migration -----------------------------------------------------------------------------------------------------
 
 def test_the_migration_adds_and_removes_the_deleted_state(world):
     migration = load_revision('*_report_soft_delete.py')

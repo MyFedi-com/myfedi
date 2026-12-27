@@ -1,18 +1,8 @@
-"""What deleting a Post removes from this instance's object storage.
+"""What deleting a Post removes from this instance's object storage: the mirrored video named by `Post.url` and the
+archived reply tree named by `Post.archived`.
 
-`Post.delete_dependencies` in `app/models.py` has two S3 branches: the mirrored
-video named by `Post.url`, and the archived reply tree named by `Post.archived`.
-
-D1343. The video branch passed `self.url` -- the whole `https://...` -- to
-`delete_from_s3`, which uses its argument as an object KEY. No object has a key
-that begins `https://`, so `delete_objects` was asked for something that cannot
-exist and every mirrored video stayed in the bucket for good.
-
-Fixing the key alone would have been worse than the leak. `Post.url` is written
-by a peer for anything federated in, AND it is shared by design: cross-posts are
-found by url equality (`Post.cross_posts`), so up to ten Post rows name one
-video. Measured: two posts in the same community with the same url are two rows,
-so deleting one of them would have taken the file the other still plays.
+delete_from_s3 takes object keys, not URLs. `Post.url` can be written by a peer, and cross-posts share one url, so a
+file goes only when it is ours and no other row names it.
 """
 import os
 
@@ -26,6 +16,7 @@ from app.models import File, Post, Site
 
 @pytest.fixture
 def env(app, api_baseline, tmp_path, monkeypatch):
+    """The baseline data on an instance that stores files in S3 behind cdn.example."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -37,7 +28,7 @@ def env(app, api_baseline, tmp_path, monkeypatch):
 
 @pytest.fixture
 def deleted_keys(monkeypatch):
-    """Every key handed to `delete_from_s3`, by either arm of the DEBUG split."""
+    """Every key handed to `delete_from_s3`, called directly or through `.delay`."""
     seen = []
     monkeypatch.setattr(
         'app.shared.tasks.s3.delete_from_s3',
@@ -57,9 +48,8 @@ def a_video_post(baseline, url, **columns):
 
 
 class TestTheMirroredVideo:
+    """The video named by `Post.url`."""
     def test_the_key_and_not_the_url_reaches_the_task(self, env, deleted_keys):
-        """The whole of the leak: `['https://cdn.example/posts/aa/bb/clip_longname.mp4']`
-        was measured going to `delete_objects` as a key."""
         post = a_video_post(env.baseline, 'https://cdn.example/posts/aa/bb/clip_longname.mp4')
 
         post.delete_dependencies()
@@ -76,8 +66,6 @@ class TestTheMirroredVideo:
         assert deleted_keys == []
 
     def test_the_last_row_naming_it_does_delete_it(self, env, deleted_keys):
-        """The other side of the cross-post rule: once nothing else points at the
-        object, the file goes. Otherwise the fix for one leak would be another."""
         url = 'https://cdn.example/posts/aa/bb/clip_longname.mp4'
         first = a_video_post(env.baseline, url)
         second = a_video_post(env.baseline, url)
@@ -114,9 +102,7 @@ class TestTheMirroredVideo:
         assert deleted_keys == []
 
     def test_a_post_that_is_not_a_video(self, env, deleted_keys):
-        """The branch is `type == POST_TYPE_VIDEO`: an image post whose url
-        happens to be in the bucket is not the video mirror, and its File row is
-        what owns anything there."""
+        """Anything stored for another kind of post belongs to its File row."""
         post = a_video_post(env.baseline, 'https://cdn.example/posts/aa/bb/clip_longname.mp4')
         post.type = POST_TYPE_VIDEO + 1
         db.session.commit()
@@ -135,9 +121,8 @@ class TestTheMirroredVideo:
 
 
 class TestTheArchivedReplyTree:
-    """`archived` is written by `archive_post` in `app/shared/archive.py` and by nothing
-    else, so unlike `url` it is never a peer's string. It goes through the same
-    helper anyway: one reading of what an S3 URL of ours is, rather than six.
+    """The archive named by `Post.archived`: an S3 URL or a path on disk. Our own code writes it, but it goes through
+    the same check as `url`.
     """
 
     def test_an_archive_in_s3(self, env, deleted_keys):

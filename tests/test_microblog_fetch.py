@@ -1,4 +1,4 @@
-"""Fetching a local microblogs post returns the same Note send_post pushes (spec §4.1, amended §10 A1)."""
+"""Fetching a local microblogs post returns the Note that send_post pushes. A poll there is not a Note."""
 from app import db
 from app.activitypub.routes import former_type_of_post
 from app.activitypub.util import create_activity_of, post_to_page
@@ -9,6 +9,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def _post(community_name='microblogs'):
+    """A titled local post, in the microblogs community unless another is named."""
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True)
     post = make_post(make_community(community_name, kind=COMMUNITY_KIND_MICROBLOGS if community_name == 'microblogs' else None), alice, ap_id='https://test.piefed.local/post/1', title='Hello')
@@ -51,8 +52,9 @@ def test_outbox_create_wraps_the_note(db_session):
 
 
 def test_followers_only_microblog_fetch_matches_push_addressing(db_session):
-    """post_ap serves a followers-only post to an entitled signer as addressed_as_pushed(post_to_page(post), post);
-    the signer check itself is covered by tests/test_ap_security_entitlement.py, so this pins the document."""
+    """post_ap serves an entitled signer this same document. The check of the signer is tested in
+    tests/test_ap_security_entitlement.py.
+    """
     from app.activitypub.routes import addressed_as_pushed
     from app.activitypub.serializers import microblog_note
     post = _post()

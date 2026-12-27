@@ -23,12 +23,15 @@ from tests.test_media_upload import csrf, login, remove_stored_media
 
 @pytest.fixture
 def media_upload_env(app, db_session, monkeypatch):
+    """A video channel, a podcast and a discussion community, with `mod` moderating all three and `stranger` a member of
+    each. `probes` lists the posts queued for probing, and `client_for(user)` logs in: (client, CSRF token).
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the templates render form.csrf_token()
     site = db.session.get(Site, 1)
     site.private_instance = False
     local = make_instance('test.piefed.local', software='piefed')
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1   # user 1 is the admin
+    assert founder.id == 1  # user 1 passes every permission check
     mod = make_user(local, 'mod', local=True)
     stranger = make_user(local, 'stranger', local=True)
     for user in (mod, stranger):
@@ -52,8 +55,8 @@ def media_upload_env(app, db_session, monkeypatch):
     monkeypatch.setattr('app.shared.post.queue_probe', probes.append)
 
     def client_for(user):
-        # The test's app context outlives a request, and with it flask_login's cached `g._login_user`: drop it, or
-        # every request is answered for whoever asked first
+        # The test's app context outlives a request, and with it flask_login's cached `g._login_user`: unless it is
+        # dropped, every request is answered for whoever asked first
         g.pop('_login_user', None)
         client = app.test_client()
         login(client, user)

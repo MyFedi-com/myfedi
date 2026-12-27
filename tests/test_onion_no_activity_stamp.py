@@ -1,4 +1,4 @@
-"""Onion traffic leaves no activity stamp (onion unlinkability spec 2026-10-26, goal 3).
+"""Onion traffic leaves no activity stamp.
 
 An onion request, or an onion login, never moves a clearnet account's `last_seen` or `email_unread_sent`. A clearnet
 request still does. The clock is frozen, so "unchanged" cannot be a coincidence of timing.
@@ -32,6 +32,7 @@ def frozen_clock():
 
 
 def sleepy_account(world, domain=None, name='sleeper'):
+    """An account last seen long ago that has had its unread email, so either stamp moving shows."""
     user = account(world, domain or world.domains[0], name)
     user.last_seen = LONG_AGO
     user.email_unread_sent = True
@@ -76,6 +77,7 @@ ACTIONS = [web_login, oauth_login, api_login, a_post, a_reply, vote_on_post, vot
 
 @pytest.fixture
 def stampable(onion_unlinkable_ip_world):
+    """The world, with a reply to vote on and a post for the acting user to own."""
     WORLD['reply'] = make_post_reply(WORLD['post'], onion_unlinkable_ip_world.local_user('replied', onion_unlinkable_ip_world.domains[0]))
     WORLD['own_post'] = make_post(WORLD['post'].community, onion_unlinkable_ip_world.local_user('poster', onion_unlinkable_ip_world.domains[0]),
                                       'https://elsewhere.example/p/2')
@@ -83,6 +85,7 @@ def stampable(onion_unlinkable_ip_world):
 
 
 def stamps(user):
+    """The account's `last_seen` and `email_unread_sent` as stored."""
     user = refreshed(user)
     return user.last_seen, user.email_unread_sent
 
@@ -111,7 +114,7 @@ def test_vote_and_api_writers_leave_email_unread_sent_as_before(app, stampable, 
     with primary_request(app), patch('app.shared.post.ip_address', return_value=CLEARNET_IP), \
             patch('app.shared.reply.ip_address', return_value=CLEARNET_IP):
         action(user)
-    assert stamps(user)[1] is True, action.__name__   # only the request hook ever cleared it
+    assert stamps(user)[1] is True, action.__name__   # only the request hook clears it
 
 
 def test_onion_login_leaves_last_seen_unchanged(app, stampable):

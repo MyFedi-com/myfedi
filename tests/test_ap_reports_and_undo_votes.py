@@ -1,27 +1,7 @@
-"""A peer taking a vote back, and a peer reporting something to us.
+"""A peer taking a vote back (`undo_vote`), and a peer reporting an account, a post or a comment (`process_report`).
 
-Sub-project 109 -- `undo_vote` and `process_report` in
-`app/activitypub/util.py`. Both run off an activity that arrived in the inbox:
-the first adjusts a score and somebody's reputation, the second files a Report
-row and notifies whoever is responsible for the content.
-
-One defect:
-
-    'reporter_user_name': user.ap_id if user.ap_id else user.name,
-
-`User` has no `name` -- the column is `user_name`, and the two branches above
-this one spell it correctly. A reporter with no `ap_id`, which is what a local
-actor is, was an `AttributeError` here and the report was never filed (D1300).
-Its only protection was the invariant that the inbox's actor is always remote,
-which nothing states.
-
-Also guarded: `session.get(Instance, user.instance_id).domain` at three sites,
-read without checking the row is there.
-
-`undo_vote` carries a comment worth keeping in mind while reading the tests:
-Lemmy sends `Like` for an upvote and `Dislike` for a downvote, but undoes BOTH
-with `Undo Like` -- so which counter comes down is decided by the stored vote's
-own effect, not by the activity.
+Lemmy sends `Like` for an upvote and `Dislike` for a downvote, but undoes both with `Undo Like`. So the stored vote's
+effect decides which counter comes down, not the activity.
 """
 from unittest.mock import patch
 
@@ -42,6 +22,7 @@ from tests.factories import (make_community, make_community_member, make_post,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A local author's post and reply in a local community, and a remote voter who also acts as the reporter."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -58,7 +39,7 @@ def env(app, api_baseline):
     post = make_post(community, author, ap_id='https://test.piefed.local/p/1')
     db.session.commit()
     reply = make_post_reply(post, author, body='a reply')
-    # `find_liked_object` reads the ap_id, and the factory leaves it unset.
+    # `find_liked_object` looks a reply up by `ap_id`, which the factory leaves unset.
     reply.ap_id = 'https://test.piefed.local/comment/1'
     db.session.commit()
     return SimpleNamespace(community=community, author=author, voter=voter,
@@ -70,11 +51,8 @@ def reputation_of(user_id):
     return db.session.get(User, user_id).reputation
 
 
-# --------------------------------------------------------------------------
-# taking a vote back
-# --------------------------------------------------------------------------
-
 class TestUndoingAVoteOnAPost:
+    """The counters, the author's reputation and the vote row, for a post."""
     def test_an_upvote_is_taken_off_the_up_count(self, env):
         env.post.up_votes = 5
         env.post.score = 5
@@ -88,8 +66,7 @@ class TestUndoingAVoteOnAPost:
         assert post.score == 4
 
     def test_a_downvote_comes_off_the_down_count(self, env):
-        """Lemmy undoes a downvote with `Undo Like` too, so the stored vote's
-        own effect is what decides which counter moves."""
+        """Lemmy undoes a downvote with `Undo Like` too."""
         env.post.down_votes = 3
         env.post.score = -3
         make_post_vote(env.voter, env.post, -1)
@@ -139,6 +116,7 @@ class TestUndoingAVoteOnAPost:
 
 
 class TestUndoingAVoteOnAReply:
+    """The same for a reply."""
     def test_an_upvote_is_taken_off(self, env):
         env.reply.up_votes = 4
         env.reply.score = 4
@@ -182,14 +160,13 @@ class TestUndoingAVoteOnAReply:
 
 
 class TestUndoingAVoteOnSomethingElse:
+    """The id in the Undo names no post or reply here."""
     def test_an_id_that_names_nothing_here(self, env):
         assert undo_vote(None, None, 'https://remote.test/p/999',
                          env.voter) is None
 
     def test_no_id_at_all(self, env):
-        """D1301. `'/comment/' in ap_id` was `TypeError: argument of type
-        'NoneType' is not iterable`, and the id is whatever the peer put in
-        `object.object` on its Undo."""
+        """The id is whatever the peer put in the Undo."""
         assert undo_vote(None, None, None, env.voter) is None
 
     def test_an_id_that_is_an_object_rather_than_a_string(self, env):
@@ -197,11 +174,8 @@ class TestUndoingAVoteOnSomethingElse:
                          env.voter) is None
 
 
-# --------------------------------------------------------------------------
-# a report arriving from a peer
-# --------------------------------------------------------------------------
-
 def a_flag(summary='spam', **overrides):
+    """A Flag as a peer sends it. Pass `summary=None` to leave the summary out."""
     activity = {'id': 'https://remote.test/activities/flag/1', 'type': 'Flag',
                 'actor': 'https://remote.test/u/faraway',
                 'object': 'https://test.piefed.local/p/1'}
@@ -212,6 +186,7 @@ def a_flag(summary='spam', **overrides):
 
 
 class TestReportingAnAccount:
+    """A report about an account: the Report row, who is notified, and the count on the account."""
     def test_a_report_is_filed(self, env):
         process_report(env.voter, env.author, a_flag(), db.session)
         report = Report.query.filter_by(suspect_user_id=env.author.id).one()
@@ -229,7 +204,7 @@ class TestReportingAnAccount:
     def test_the_admins_are_told(self, env):
         admin = env.baseline.user1
         g.admin_ids = [admin.id]
-        with patch.object(g, 'admin_ids', [admin.id], create=True):   # whom recipients_for reads as the admins
+        with patch.object(g, 'admin_ids', [admin.id], create=True):  # whom recipients_for reads as the admins
             process_report(env.voter, env.author, a_flag(), db.session)
         assert Notification.query.filter_by(user_id=admin.id,
                                             notif_type=NOTIF_REPORT).count() == 1
@@ -242,17 +217,18 @@ class TestReportingAnAccount:
         assert db.session.get(User, env.author.id).reports == 1
 
     def test_an_account_whose_reports_have_been_dismissed_for_good(self, env):
-        """-1 means "stop telling me about this one"."""
+        """-1 means the account is exempt from reports."""
         env.author.reports = -1
         db.session.commit()
         process_report(env.voter, env.author, a_flag(), db.session)
         assert Report.query.filter_by(suspect_user_id=env.author.id).count() == 0
 
     def test_an_instance_row_that_is_gone(self, env):
-        """A foreign key stops the row being deleted while an account points
-        at it, so the absence is simulated at the session rather than in the
-        database -- which is the only way this arm can be reached at all."""
+        """A foreign key stops the row from being deleted while an account points at it, so its absence is simulated
+        at the session.
+        """
         class _WithoutInstances:
+            """A session that finds no Instance."""
             def __init__(self, real):
                 self._real = real
 
@@ -271,13 +247,14 @@ class TestReportingAnAccount:
 
 
 class TestWhatTheFlagSays:
+    """Which part of the Flag becomes the reason."""
     def test_a_summary_is_the_reason(self, env):
         process_report(env.voter, env.author, a_flag(summary='harassment'),
                        db.session)
         assert Report.query.one().reasons == 'harassment'
 
     def test_peertube_sends_content_instead(self, env):
-        """A Flag from PeerTube carries no summary."""
+        """PeerTube gives the reason in `content`."""
         process_report(env.voter, env.author,
                        a_flag(summary=None, content='nudity'), db.session)
         assert Report.query.one().reasons == 'nudity'
@@ -294,6 +271,9 @@ class TestWhatTheFlagSays:
 
 
 class TestReportingAPost:
+    """A report about a post. The community's moderators are notified, and the admins too when a local community has
+    none active.
+    """
     def test_a_report_is_filed_against_the_post_and_its_author(self, env):
         process_report(env.voter, env.post, a_flag(), db.session)
         report = Report.query.filter_by(suspect_post_id=env.post.id).one()
@@ -322,7 +302,7 @@ class TestReportingAPost:
         admin = env.baseline.user1
         env.community.un_moderated = True
         db.session.commit()
-        with patch.object(g, 'admin_ids', [admin.id], create=True):   # whom recipients_for reads as the admins
+        with patch.object(g, 'admin_ids', [admin.id], create=True):  # whom recipients_for reads as the admins
             process_report(env.voter, env.post, a_flag(), db.session)
         assert Notification.query.filter_by(user_id=admin.id).count() >= 1
 
@@ -330,7 +310,7 @@ class TestReportingAPost:
         admin = env.baseline.user1
         env.community.un_moderated = False
         db.session.commit()
-        with patch.object(g, 'admin_ids', [admin.id], create=True):   # whom recipients_for reads as the admins
+        with patch.object(g, 'admin_ids', [admin.id], create=True):  # whom recipients_for reads as the admins
             process_report(env.voter, env.post, a_flag(), db.session)
         assert Notification.query.filter_by(user_id=admin.id).count() == 0
 
@@ -349,6 +329,7 @@ class TestReportingAPost:
 
 
 class TestReportingAComment:
+    """A report about a comment, handled as one about a post."""
     def test_a_report_is_filed_against_the_comment_and_its_post(self, env):
         process_report(env.voter, env.reply, a_flag(), db.session)
         report = Report.query.filter_by(
@@ -362,9 +343,7 @@ class TestReportingAComment:
         assert Report.query.one().targets['orig_comment_body'] == 'a reply'
 
     def test_a_local_reporter_is_named_by_their_user_name(self, env):
-        """D1300. `user.ap_id if user.ap_id else user.name` -- `User` has no
-        `name`, so this was an AttributeError and the report was never filed.
-        The account and post branches above spell it `user_name`."""
+        """A local account has no `ap_id`, so its handle has to come from elsewhere."""
         local = env.baseline.user3
         assert local.ap_id is None
         process_report(local, env.reply, a_flag(), db.session)
@@ -399,12 +378,13 @@ class TestReportingAComment:
 
 
 class TestAnUndoHoldsTheVoteLock:
-    """Post.vote and PostReply.vote read and change a user's vote under `lock:post:<id>` or `lock:post_reply:<id>`.
-    An Undo took the vote back without it, so a Like and its Undo handled at once could interleave: the Undo deleted
-    the row the Like had read, and the Like failed with ObjectDeletedError (seen in production on a PostReplyVote)."""
+    """Post.vote and PostReply.vote read and change a user's vote under `lock:post:<id>` or `lock:post_reply:<id>`. An
+    Undo that did not take the same lock could delete the row that a Like handled at the same moment had just read.
+    """
 
     @pytest.fixture
     def locks(self, monkeypatch):
+        """The locks held each time a vote was read, one list per read."""
         held, seen = [], []
 
         class Lock:
@@ -423,7 +403,7 @@ class TestAnUndoHoldsTheVoteLock:
             def lock(self, name, **kwargs):
                 return Lock(name)
 
-            def set(self, *args, **kwargs):   # mark_site_active: new content stamps the site's ETag clock
+            def set(self, *args, **kwargs):  # mark_site_active calls this
                 return True
 
             def get(self, *args, **kwargs):

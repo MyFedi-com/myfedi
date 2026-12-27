@@ -1,8 +1,5 @@
-"""The alpha API over HTTP: comments.
-
-Sub-project 85, slice E -- the seventeen comment routes, driven through the
-test client with the API switched on, so that each route's body runs and every
-response is validated against the schema its route declares.
+"""The alpha API over HTTP: the comment routes. They are driven through the test client, so each route's body runs and
+its response is validated against the schema it declares.
 """
 import pytest
 from flask import current_app, g
@@ -24,6 +21,9 @@ def auth(user):
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """The API switched on, and a post with one comment, both by `author`, in a community that `moderator` moderates.
+    `reader` is in neither.
+    """
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -56,6 +56,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 class TestReadingComments:
+    """The listing, one comment, and who voted."""
     def test_the_listing(self, env):
         response = env.client.get('/api/alpha/comment/list',
                                   query_string={'post_id': env.post.id})
@@ -84,6 +85,7 @@ class TestReadingComments:
 
 
 class TestVotingAndSaving:
+    """A reader's own marks on a comment: vote, bookmark, subscription and read."""
     def test_voting(self, env):
         response = env.client.post('/api/alpha/comment/like',
                                    headers=auth(env.reader),
@@ -119,10 +121,8 @@ class TestVotingAndSaving:
                 user_id=env.reader.id, entity_id=env.reply.id, type=NOTIF_REPLY).count() == int(subscribe)
 
     def test_marking_as_read(self, env):
-        # `comment_reply_id`, not `comment_id`: three of the seventeen
-        # comment routes name it that way (MarkCommentAsReadRequest,
-        # MarkCommentAsAnswerRequest, MarkCommentAsDistinguishedRequest).
-        # What is marked is the reader's notification about the comment.
+        # Three comment routes, this one included, name the comment `comment_reply_id`. What is marked is the reader's
+        # notification about it.
         notification = Notification(title='a reply', url=f'/post/{env.post.id}#comment_{env.reply.id}',
                                     user_id=env.reader.id, author_id=env.author.id)
         db.session.add(notification)
@@ -138,6 +138,7 @@ class TestVotingAndSaving:
 
 
 class TestWritingComments:
+    """Writing, editing and deleting."""
     def test_writing_one(self, env):
         response = env.client.post('/api/alpha/comment',
                                    headers=auth(env.author),
@@ -178,6 +179,7 @@ class TestWritingComments:
 
 
 class TestReporting:
+    """Filing, listing and resolving a report."""
     def test_reporting_a_comment(self, env):
         response = env.client.post('/api/alpha/comment/report',
                                    headers=auth(env.reader),
@@ -211,6 +213,7 @@ class TestReporting:
 
 
 class TestModeratingComments:
+    """Removing, answering, distinguishing and locking."""
     def test_removing_and_restoring(self, env):
         for removed in (True, False):
             response = env.client.post('/api/alpha/comment/remove',
@@ -231,8 +234,7 @@ class TestModeratingComments:
         assert db.session.get(PostReply, env.reply.id).answer is True
 
     def test_the_replys_own_author_may_not_mark_it_as_the_answer(self, env):
-        """Fixed (owner ruling): the post's author or a moderator chooses the
-        answer, not the person who wrote the comment."""
+        """The post's author or a moderator chooses the answer, not the person who wrote the comment."""
         env.post.question_answer = True
         readers_comment = make_post_reply(env.post, env.reader, body='an answer')
         readers_comment.path = [0, readers_comment.id]

@@ -1,7 +1,7 @@
 """/donate is a CMS page like any other, and any CMS page can be linked from the header and the footer.
 
-Spec docs/superpowers/specs/2026-11-05-cms-donate-page-design.md. What a donor needs in order to pay or to stop paying
-lives at /donations, in code, so that an admin deleting the CMS page cannot leave anybody unable to cancel.
+What a donor needs in order to pay or to stop paying lives at /donations, in code, so that an admin deleting the CMS
+page cannot leave anybody unable to cancel.
 """
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -32,6 +32,7 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def stripe_configured(monkeypatch):
+    """Stripe set up, with one plan on offer."""
     monkeypatch.setitem(current_app.config, 'STRIPE_SECRET_KEY', 'sk_test')
     db.session.add(Offer(provider_kind='stripe', kind='subscription', title='A small amount', offer_group='tiers',
                          provider_price_id='price_small'))
@@ -52,6 +53,7 @@ def a_page(url='/donate', title='Donate', **flags):
 
 
 def donate(member):
+    """Give `member` an active donation."""
     db.session.add(MemberSubscription(user_id=member.id, provider_kind='stripe', provider_reference='sub_1',
                                       status='active'))
     member.donor_until = DONOR_WHILE_SUBSCRIBED
@@ -67,6 +69,7 @@ def footer_of(body):
 
 
 class TestTheDonatePage:
+    """The page as served, and its sidebar."""
     def test_it_is_served_from_its_page(self, env):
         a_page(title='Give us money')
         response = env.client.get('/donate')
@@ -100,6 +103,7 @@ class TestTheDonatePage:
 
 
 class TestTheSeed:
+    """The page a new install gets. Its HTML is stored beside its Markdown, so the two must be kept in step."""
     def test_the_stored_html_is_what_saving_the_body_in_the_editor_makes(self, app):
         with app.test_request_context():
             assert markdown_to_html(DONATE_BODY, a_target='') == DONATE_BODY_HTML
@@ -119,6 +123,7 @@ class TestTheSeed:
 
 
 def load_migration():
+    """The migration that seeds the page, as a module."""
     path = next(Path(__file__).parent.parent.glob('migrations/versions/*_cms_nav_links_and_donate_page.py'))
     spec = spec_from_file_location('cms_nav_migration', path)
     migration = module_from_spec(spec)
@@ -177,6 +182,7 @@ class TestTheMigration:
 
 
 class TestInitDb:
+    """`flask init-db`, over a stand-in database because it drops every table."""
     def test_a_new_install_gets_the_page(self, app, db_session):
         cli.register(app)
         fake_db = MagicMock()
@@ -193,6 +199,7 @@ class TestInitDb:
 
 
 class TestTheLinks:
+    """Header and footer links to CMS pages."""
     def test_an_opted_in_page_is_linked_by_its_title_and_url(self, env):
         a_page(url='/rules', title='House rules', in_header=True, in_footer=True)
         body = env.client.get('/keyboard_shortcuts').get_data(as_text=True)
@@ -254,7 +261,7 @@ class TestThePlans:
     """/donations is the code's page: plans for a member, and the way to stop paying."""
 
     def test_a_member_is_offered_the_plans_and_upstreams_project_links(self, env, stripe_configured):
-        """Upstream's page, with its Support PieFed development section (owner, plan 2026-11-16 DM2)."""
+        """The page keeps upstream's Support PieFed development section (the owner's choice)."""
         sign_in(env.client, env.member)
         response = env.client.get('/donations')
         assert response.status_code == 200

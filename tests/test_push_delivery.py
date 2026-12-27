@@ -1,5 +1,6 @@
-"""Web Push delivery (owner ruling 2026-11-09; app/push_delivery.py): a new notification is pushed to its person's
-subscriptions that want it, from a clearnet token alone; a push service's 404 or 410 forgets the subscription."""
+"""Web Push delivery (app/push_delivery.py): a new notification is pushed to its person's subscriptions that want it,
+only for a token issued on a clearnet domain. A push service's 404 or 410 forgets the subscription.
+"""
 import json
 import logging
 from unittest.mock import patch
@@ -29,6 +30,7 @@ def no_task_inside_the_commit(monkeypatch):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A person with a Mastodon app's token and a push subscription, and a reply to their post to be notified about."""
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read push', None)
     me, other = make_user(None, 'pushed', local=True), make_user(None, 'pushauthor', local=True)
     access, _refresh = tokens.issue_token(registered, me, 'read push')
@@ -45,6 +47,7 @@ def world(app, api_baseline):
 
 
 def _notification(world, kind=NOTIF_REPLY, user=None, author=None):
+    """Store a notification, by default to the subscribed person about the other's reply."""
     row = Notification(title='Someone replied to you', url='/x', user_id=(user or world['me']).id,
                        author_id=(author or world['other']).id, notif_type=kind, targets=world['targets'])
     db.session.add(row)
@@ -53,6 +56,7 @@ def _notification(world, kind=NOTIF_REPLY, user=None, author=None):
 
 
 def _sent(world, *rows, status=201):
+    """Deliver `rows` with the push service answering `status`, and answer the spy on the sender."""
     with patch.object(delivery.webpush, 'send', return_value=status) as send:
         delivery.deliver([row.id for row in rows])
     return send
@@ -62,7 +66,7 @@ def test_a_new_notification_of_a_subscribed_person_is_queued_after_the_commit(wo
     with patch.object(delivery, 'queue_push') as queued:
         mine = _notification(world)
         _notification(world, user=world['other'], author=world['me'])   # nobody subscribed
-        ban = _notification(world, kind=NOTIF_BAN)   # no Mastodon form: queued too, for a `piefed` subscription (W4)
+        ban = _notification(world, kind=NOTIF_BAN)   # no Mastodon form: queued too, for a `piefed` subscription
     assert [call.args[0] for call in queued.call_args_list] == [[mine.id], [ban.id]]
 
 

@@ -1,6 +1,6 @@
-"""A community's wiki pages, title, description and rules are for its own moderators (spec 2026-11-03-rbac-design.md,
-follow-up 2, owner ruling 2026-11-05). Instance roles, the built-in Admin included, lose them and keep the
-administrative settings and removal. For an abandoned community, an admin appoints a moderator first.
+"""A community's wiki pages, title, description and rules are for its own moderators. Instance roles, the built-in
+Admin included, cannot change them, except a wiki page open to every member, but keep the administrative settings and
+removal. For an abandoned community, an admin appoints a moderator first.
 """
 import pytest
 from flask import g, session
@@ -15,6 +15,9 @@ from tests.factories import (bearer, grant_permission, make_admin, make_communit
 
 @pytest.fixture
 def s(db_session):
+    """`s.voter` has no place in the community yet; each test gives them a role. `s.wiki` is a page only moderators may
+    edit.
+    """
     s = seed_post_context(community_name='textroom')
     s.community.title = 'The moderators wrote this'
     s.community.description = 'Their description'
@@ -56,7 +59,9 @@ UNCHANGED = ('The moderators wrote this', 'Their description', 'Their rules')
 
 @pytest.fixture(params=['admin', 'holder'])
 def instance_role(request, s):
-    """An account with instance-wide reach over communities and no place in this one."""
+    """An account with instance-wide reach over communities and no place in this one, as an admin and as a holder of
+    the permissions.
+    """
     if request.param == 'admin':
         make_admin(s.voter)
     else:
@@ -65,8 +70,6 @@ def instance_role(request, s):
             grant_permission(s.voter, permission)
     return s.voter
 
-
-# Wiki pages
 
 def test_an_instance_role_may_not_edit_a_wiki_page(app, s, instance_role):
     assert s.wiki.can_edit(instance_role, s.community) is False
@@ -120,7 +123,7 @@ def test_the_page_option_says_who_it_lets_edit(app, s):
 
 
 def test_an_instance_role_may_still_delete_a_wiki_page(app, s, instance_role):
-    """Removal stays."""
+    """Removal stays with instance roles."""
     client = logged_in(app, instance_role)
     page_id = s.wiki.id
 
@@ -135,8 +138,6 @@ def test_the_wiki_list_offers_an_instance_role_delete_and_not_edit(app, s, insta
     assert f'/moderate/wiki/{s.wiki.id}/delete' in page
     assert f'/moderate/wiki/{s.wiki.id}/edit' not in page
 
-
-# The moderators' edit page
 
 def edit_payload(app, client, s, **overrides):
     form = {'title': s.community.title, 'description': s.community.description, 'topic': '-1',
@@ -167,7 +168,7 @@ def test_the_edit_page_shows_an_instance_role_the_text_as_read_only(app, s, inst
 
 
 def test_a_community_with_no_description_is_no_change_of_text(app, s, instance_role):
-    """A stored None is not told apart from what the API reads back: the holder is changing no text."""
+    """The API reads a stored None back as empty text, which must not count as changing it."""
     g.site = s.site
     g.admin_ids = []
     s.community.description = None
@@ -202,8 +203,6 @@ def test_an_admin_who_moderates_the_community_may_change_its_text(app, s):
     assert stored()[0] == 'Rewritten'
 
 
-# The admin area's edit page
-
 def admin_payload(app, client, s, **overrides):
     form = {'title': s.community.title, 'url': s.community.name, 'description': s.community.description,
             'rules': s.community.rules, 'topic': '-1', 'default_layout': '', 'posting_warning': '',
@@ -231,8 +230,6 @@ def test_the_admin_page_shows_an_instance_role_the_text_as_read_only(app, s, ins
     assert 'disabled' in title_input
     assert 'moderators can change this.' in page
 
-
-# The API
 
 @pytest.mark.parametrize('field', ['title', 'description', 'rules'])
 def test_the_api_refuses_an_instance_role_changing_the_text(app, s, instance_role, field):

@@ -1,13 +1,8 @@
-"""The admin audit (app.admin.audit, usability D7 and D12).
-
-D12: each save of the Federation page deleted every block and allow and inserted the textarea's lines again, so every
-block lost its reason, who made it and when, and a domain taken off the list stayed blocked in the memoised answer
-until it expired. Now a save changes only what the text changed, a line may carry its reason after `#`, and the page
-shows the reasons back.
-
-D7: settings and federation changes were never logged. Now each domain blocked, unblocked, allowed or disallowed is a
-modlog entry, and each save of the Site profile, Misc, Instance chooser and Federation pages (and closing the
-instance) writes one entry naming each value that changed, old → new. All are for admins only.
+"""The admin audit (app.admin.audit): what a save of an admin page changes, and the modlog entries it writes.
+A save of the Federation page changes only what the text changed, and a line may carry its reason after `#`. Each domain
+blocked, unblocked, allowed or disallowed is an entry, and each save of a settings page writes one entry naming each
+value that changed, old → new. Instance edits, registration decisions and CMS pages are logged too. All are for admins
+only.
 """
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -61,10 +56,6 @@ def _block(domain, reason=None, initiator='earlier', created_at=EARLIER):
     return row
 
 
-# --------------------------------------------------------------------------
-# The list text
-# --------------------------------------------------------------------------
-
 def test_parse_list_normalises_and_keeps_reasons():
     text = 'Spam.EXAMPLE  # spam waves\n\n  https://Bad.example/inbox \nquiet.example #\nspam.example # again\n' \
            + 'long.example # ' + 'x' * 300
@@ -92,10 +83,6 @@ def test_the_page_shows_each_block_with_its_reason(admin):
     assert form.allowlist.data == 'friend.example'
     assert 'A reason can follow a #' in form.blocklist.description
 
-
-# --------------------------------------------------------------------------
-# D12: a save changes only what the text changed
-# --------------------------------------------------------------------------
 
 def test_a_save_keeps_each_unchanged_block_as_it_was(admin):
     kept = _block('kept.example', reason='spam', initiator='alice')
@@ -139,7 +126,7 @@ def test_a_reason_can_be_cleared(admin):
 
 def test_a_domain_taken_off_the_blocklist_is_no_longer_blocked_at_once(admin):
     _block('pardoned.example')
-    assert instance_banned('pardoned.example') is True   # memoised now
+    assert instance_banned('pardoned.example') is True  # memoised now, so the save has to clear it
 
     _save_federation(admin, blocklist='')
 
@@ -157,7 +144,7 @@ def test_duplicate_rows_are_folded_into_one(admin):
 
 
 def test_subscription_blocks_are_left_to_the_subscription(admin):
-    """Only the admin's own blocks are in the textarea: a block from a subscription is neither kept nor logged here."""
+    """Only the admin's own blocks are in the textarea."""
     from app.models import DefederationSubscription
     subscription = DefederationSubscription(domain='lists.example')
     db.session.add(subscription)
@@ -196,10 +183,6 @@ def test_the_sync_functions_report_what_they_did(admin):
     assert sync_allowlist('', admin.user) == ([], ['c.example'])
 
 
-# --------------------------------------------------------------------------
-# D7: settings changes, old → new
-# --------------------------------------------------------------------------
-
 def test_setting_changes_names_each_value_that_differs():
     before = {('site', 'registration_mode'): 'Open', ('setting', 'was_unset'): None, ('site', 'updated'): 1, ('setting', 'use_allowlist'): False,
               ('default domain', 'sidebar'): 'x' * 61, ('site', 'private_key'): 'old', ('domain sister.example', 'name'): 'A',
@@ -208,7 +191,7 @@ def test_setting_changes_names_each_value_that_differs():
              ('default domain', 'sidebar'): 'short', ('site', 'private_key'): 'new', ('domain sister.example', 'name'): '',
              ('federation', 'defederation subscriptions'): ['lists.example'], ('setting', 'unchanged'): 'same',
              ('setting', 'brand_new'): 'value'}
-    assert setting_changes(before, after) == [   # in (where, name) order
+    assert setting_changes(before, after) == [
         'sidebar changed',
         'domain sister.example name: A → (blank)',
         'defederation subscriptions: [] → ["lists.example"]',
@@ -272,10 +255,6 @@ def test_the_entries_are_admin_only_even_with_a_public_modlog(admin):
         assert action in ModLog.admin_only_actions and action in ModLog.action_map
 
 
-# --------------------------------------------------------------------------
-# D7: each settings page logs its save
-# --------------------------------------------------------------------------
-
 def test_a_site_profile_save_is_logged(admin_site_profile_admin_client):
     from tests.test_admin_site_profile import _post
     client, token = admin_site_profile_admin_client
@@ -329,10 +308,6 @@ def test_closing_the_instance_is_logged(app, db_session, redis_double):
     assert 'announcement: (blank) → we are closing' in entry.reason.split('; ')
 
 
-# --------------------------------------------------------------------------
-# D7: instance edits, registration decisions and CMS pages
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def staff(admin):
     from tests.factories import grant_permission
@@ -370,7 +345,7 @@ def _applicant(name):
     from app.models import UserRegistration
     from app.models import Instance
     from tests.factories import make_user
-    local = Instance.query.filter_by(domain='test.piefed.local').one()   # the fixture's
+    local = Instance.query.filter_by(domain='test.piefed.local').one()
     user = make_user(local, name, local=True)
     user.verified = False
     db.session.add(UserRegistration(user_id=user.id, answer='because', status=0))

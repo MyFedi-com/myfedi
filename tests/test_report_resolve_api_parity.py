@@ -1,8 +1,10 @@
-"""The APIs' report resolve does what the web's report queues do (spec 2026-11-30-peertube-pixelfed-completion §14.12):
-alpha's post, comment and private-message report resolve, which Lemmy v3 and v4 call, set the report's status
-directly, so they wrote no modlog entry, and reopening an ignored report did not lift the ignore the queue's Ignore put
-on its suspect. They now go through `app.shared.report` (`resolve_report`, `reopen_report`), and a moderator may not
-act on a report about themselves or someone above them (`moderator_refusal`), in the web's community queue too."""
+"""The APIs' report resolve does what the web's report queues do.
+
+Alpha's post, comment and private-message report resolve, which Lemmy v3 and v4 call, go through `app.shared.report`
+(`resolve_report`, `reopen_report`): they write the queue's modlog entry, and reopening an ignored report lifts the
+ignore on its suspect. A moderator may not act on a report about themselves or someone above them (`moderator_refusal`),
+in the web's community queue too.
+"""
 import uuid
 
 import pytest
@@ -27,6 +29,7 @@ def _bearer(user) -> dict:
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A community with an owner and a moderator, and an author and a reporter outside its staff."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     owner, moderator = make_user(None, 'rpowner', local=True), make_user(None, 'rpmoderator', local=True)
@@ -70,6 +73,7 @@ def _resolve(world, surface, kind, report_id, resolved, actor):
 
 
 def _suspect(report: Report):
+    """The reported post or reply, reread."""
     db.session.expire_all()
     if report.suspect_post_reply_id:
         return db.session.get(PostReply, report.suspect_post_reply_id)
@@ -83,6 +87,7 @@ def _error(response) -> str:
 
 
 def _queue(app, action: str, community_id: int, report_id: int) -> str:
+    """The URL of the web community queue's `action` on a report."""
     with app.test_request_context():
         return url_for(f'community.community_moderate_report_{action}', community_id=community_id,
                        report_id=report_id)
@@ -91,8 +96,6 @@ def _queue(app, action: str, community_id: int, report_id: int) -> str:
 def _logged(action: str) -> list[ModLog]:
     return ModLog.query.filter_by(action=action).all()
 
-
-# resolving writes the queue's modlog entry
 
 @pytest.mark.parametrize('surface', SURFACES)
 @pytest.mark.parametrize('kind', KINDS)
@@ -128,8 +131,6 @@ def test_resolving_an_ignored_report_resolves_it_as_the_web_queue_does(world, ki
     assert len(_logged('resolve_report')) == 1
 
 
-# reopening lifts the ignore
-
 @pytest.mark.parametrize('surface', SURFACES)
 @pytest.mark.parametrize('kind', KINDS)
 def test_reopening_an_ignored_report_lifts_the_ignore(world, surface, kind):
@@ -151,8 +152,6 @@ def test_reopening_an_open_report_changes_and_logs_nothing(world, kind):
     assert db.session.get(Report, escalated.id).status == REPORT_STATE_ESCALATED   # still the admins'
     assert _logged('reopen_report') == []
 
-
-# the hierarchy
 
 @pytest.mark.parametrize('surface', SURFACES)
 @pytest.mark.parametrize('kind', KINDS)
@@ -241,8 +240,6 @@ def test_the_web_queue_lets_an_owner_act_on_a_moderators_report(world, action, s
     db.session.expire_all()
     assert db.session.get(Report, report.id).status == status
 
-
-# private messages: the admin queue's resolve and reopen
 
 def _message_report(world, suspect_user=None, status=REPORT_STATE_NEW) -> Report:
     sender, recipient = world['author'], world['reporter']

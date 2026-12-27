@@ -1,8 +1,9 @@
-"""What each federating domain serves, Mbin 1.11.2 can read (spec 2026-12-11-federation-interop-contracts-design.md
-§4.2, for Mbin): the C3 golden world (accounts and communities with avatars, banners and profile fields) on the
-primary domain and a sister, as tests/test_ap_contract_lemmy_domains.py checks it for Lemmy. Mbin reads an `icon` or
-`image` only as an image object or a list of them (APM:442-469), a `url` only as a string or a list (APM:1343-1374),
-and the flags (`discoverable`, `indexable`, `manuallyApprovesFollowers`, `sensitive`) only as booleans."""
+"""What each hosted domain serves, Mbin 1.11.2 can read: the golden world on the primary domain and a sister, as
+tests/test_ap_contract_lemmy_domains.py checks it for Lemmy. The post and the comment are the sister's only.
+
+Mbin reads an `icon` or `image` only as an image object or a list of them, a `url` only as a string or a list, and the
+flags (`discoverable`, `indexable`, `manuallyApprovesFollowers`, `sensitive`) only as booleans.
+"""
 import pytest
 
 from app import db

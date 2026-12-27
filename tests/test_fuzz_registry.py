@@ -1,23 +1,11 @@
 """The fuzz registry's completeness gate.
 
-tests/fuzz/surfaces.py says which production functions are external input
-entry points; tests.fuzz.targets.REGISTRY says which fuzz targets exist;
-tests/fuzz/corpus/ holds what each target replays. Each of those can drift from
-the others without anything failing -- a renamed function leaves the manifest
-describing code that is gone, a surface module nobody wired in is a set of
-targets nothing runs, a corpus directory whose target was renamed is replayed by
-nobody -- so this file ties them together.
+tests/fuzz/surfaces.py says which production functions are external input entry points, tests.fuzz.targets.REGISTRY says
+which fuzz targets exist, and tests/fuzz/corpus/ holds what each target replays. Any of them can drift from the others
+without a failure of its own, so this file ties them together. It also checks the campaign that reads the registry.
 
-Also checked here, because the replay and the campaign are only as good as the
-registry they read: the campaign's TARGETS IS the registry, and its argv puts
-the defaults where an explicit flag can override them.
-
-run_campaign itself is never imported here or by any collected test: importing
-it means importing atheris and entering atheris.instrument_imports() inside the
-coverage run. Its plain-Python half is tests.fuzz.campaign, which is what these
-tests exercise; run_campaign.py is only read as source, and
-test_no_collected_test_imports_run_campaign_or_instruments keeps it that way
-for every other test module too.
+No collected test may import run_campaign, as that enters atheris.instrument_imports() inside the coverage run. Its
+plain-Python half is tests.fuzz.campaign, which is tested here; run_campaign.py is only read as source.
 """
 
 import ast
@@ -39,9 +27,9 @@ RUN_CAMPAIGN = TESTS_ROOT / 'fuzz' / 'run_campaign.py'
 
 
 def resolve(dotted: str):
-    """Import the longest importable module prefix of `dotted`, then walk the
-    rest as attributes. 'app.utils.allowlist_html' and
-    'app.activitypub.signature.HttpSignature.parse_signature' both resolve."""
+    """The object a dotted name points at: the longest importable module prefix is imported, and the rest are
+    attributes, so a method resolves as well as a function.
+    """
     parts = dotted.split('.')
     for split in range(len(parts), 0, -1):
         try:
@@ -84,26 +72,21 @@ def test_every_target_is_registered_under_its_own_name(name):
 
 @pytest.mark.parametrize('name', sorted(REGISTRY))
 def test_every_target_has_a_seeded_corpus(name):
-    """A target whose corpus directory vanished would otherwise silently stop
-    being replayed, since parametrize over an empty glob collects nothing.
-
-    (Moved here from tests/test_utils_fuzz_corpus.py with the registry.)"""
+    """A target without a corpus would silently stop being replayed, as an empty glob collects no test."""
     directory = CORPUS_ROOT / name
     assert directory.is_dir(), f'{directory} is missing'
     assert any(p.is_file() for p in directory.iterdir()), f'{directory} is empty'
 
 
 def test_every_corpus_directory_belongs_to_a_target():
-    """An orphaned corpus -- its target renamed or deleted -- is replayed by
-    nobody, so the reproducers in it stop pinning anything."""
+    """Nobody replays the corpus of a target that was renamed or deleted."""
     directories = {p.name for p in CORPUS_ROOT.iterdir() if p.is_dir()}
     assert directories - set(REGISTRY) == set()
 
 
 def test_every_surface_module_is_registered():
-    """A module in tests/fuzz/targets/ that SURFACE_MODULES does not list
-    contributes nothing to REGISTRY, so its targets would never replay or run.
-    Underscore modules (the Target record) are not surface modules."""
+    """The targets of a module that SURFACE_MODULES leaves out would never run. A module with an underscore is a helper.
+    """
     on_disk = {info.name for info in pkgutil.iter_modules(targets_package.__path__)
                if not info.name.startswith('_')}
     registered = {module.__name__.rpartition('.')[2] for module in SURFACE_MODULES}
@@ -123,12 +106,9 @@ def _is_instrument_imports_block(node) -> bool:
 
 
 def test_run_campaign_takes_its_targets_from_the_campaign_module():
-    """Read as source, not imported (see the module docstring). TARGETS must be
-    bound in exactly one place in run_campaign.py: imported from
-    tests.fuzz.campaign inside an atheris.instrument_imports() block. Inside,
-    because that import is what gets the checked functions instrumented; from
-    campaign, because that is the name test_the_campaign_targets_are_the_registry
-    proves is REGISTRY. A hand-maintained dict or a second binding fails."""
+    """TARGETS must be bound once, by an import from tests.fuzz.campaign inside an instrument_imports() block, as that
+    import is what gets the checked functions instrumented.
+    """
     tree = ast.parse(RUN_CAMPAIGN.read_text())
     bindings = []
     for node in ast.walk(tree):
@@ -150,16 +130,14 @@ def test_run_campaign_takes_its_targets_from_the_campaign_module():
         'atheris.instrument_imports()')
 
 
-# Calls that install atheris instrumentation or start libFuzzer. FuzzedDataProvider
-# is deliberately not here: tests/test_link_parsers_fuzz.py uses it as a plain
-# bytes decoder, which instruments nothing.
+# Calls that install atheris instrumentation or start libFuzzer. FuzzedDataProvider is not one: it only decodes bytes.
 INSTRUMENTING_CALLS = {'instrument_imports', 'instrument_all', 'Fuzz'}
 
 
 def instrumentation_violations(source: str) -> list[str]:
-    """What in `source` imports tests.fuzz.run_campaign or calls an
-    INSTRUMENTING_CALLS function. Parsed, so a docstring or a command line that
-    merely names run_campaign (tests/test_fuzz_smoke.py has both) is not one."""
+    """What in `source` imports tests.fuzz.run_campaign or calls an INSTRUMENTING_CALLS function. The source is parsed,
+    so a docstring or a command line that only names run_campaign does not count.
+    """
     found = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -179,9 +157,9 @@ def instrumentation_violations(source: str) -> list[str]:
 
 
 def could_instrument(source: str) -> bool:
-    """Whether `source` names anything instrumentation_violations looks for. Parsing every collected module took
-    11s alone and passed the 60s timeout under load; a module that never spells these names cannot import or call
-    them, so only the rest are parsed."""
+    """A cheap test on the text, so that only the few modules that name one of these is parsed. Parsing them all takes
+    long enough to reach the test timeout on a loaded machine.
+    """
     return 'run_campaign' in source or any(name in source for name in INSTRUMENTING_CALLS)
 
 
@@ -189,10 +167,7 @@ COLLECTED_MODULES = sorted([*TESTS_ROOT.rglob('test_*.py'), *TESTS_ROOT.rglob('c
 
 
 def test_no_collected_test_imports_run_campaign_or_instruments():
-    """atheris instrumentation and coverage.py must never meet in the suite.
-    Nothing collected may import run_campaign (whose import enters
-    instrument_imports()) or call instrument_imports(), instrument_all() or
-    Fuzz() itself; the campaign's testable logic is in tests.fuzz.campaign."""
+    """atheris instrumentation and coverage.py must never meet in the suite."""
     violations = {str(path.relative_to(TESTS_ROOT)): found
                   for path in COLLECTED_MODULES
                   if could_instrument(source := path.read_text())
@@ -234,8 +209,9 @@ def test_a_duplicate_target_name_is_refused():
 
 
 class TestCampaignArgv:
-    """campaign.campaign_argv: the corpus layout, the -timeout default for
-    budgeted targets, and an explicit flag beating a default."""
+    """campaign.campaign_argv: the corpus layout, the -timeout default for budgeted targets, and an explicit flag
+    beating a default. And select_target, which reads the target's name.
+    """
 
     @staticmethod
     def _target(budget_ms=None):
@@ -274,8 +250,7 @@ class TestCampaignArgv:
 
 
 def test_build_test_app_uses_the_test_config():
-    """needs_app campaigns run inside this app; it must be the suite's TestConfig
-    app (TESTING, the test SERVER_NAME), not a production-configured one."""
+    """A campaign that needs an app runs inside this one, which must not be configured for production."""
     application = campaign.build_test_app()
     assert application.config['TESTING'] is True
     assert application.config['SERVER_NAME'] == 'test.piefed.local'

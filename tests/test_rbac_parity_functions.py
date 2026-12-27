@@ -42,7 +42,7 @@ FUNCTIONS = [
         setup=recent_accounts),
     Row('target.user.can_send_pm_to.new_sender_writes_to', '-DAAA', call(lambda w, u: w.owner.can_send_pm_to(u)),
         setup=recent_owner),
-    # fn.wiki.can_edit.mods_only: its moderators' alone now, a row nobody passes (follow-up 2), so it is pinned in
+    # fn.wiki.can_edit.mods_only: only its moderators may, a row nobody in the table passes. See
     # tests/test_community_text.py.
     Row('fn.can_moderate', '-DAAA', call(lambda w, u: can_moderate(w.community, u))),
     Row('fn.can_create_post_reply.banned_from_community', '-DDAA',
@@ -64,7 +64,7 @@ FUNCTIONS = [
         call(lambda w, u: w.reply.id in [r['comment'].id for r in post_replies(w.post, 'hot', u)]),
         setup=low_reply),
     Row('fn.site.admins', '-DDAA', call(lambda w, u: u.id in [a.id for a in Site.admins()])),
-    # Site.staff() went in step 8; the list it fed (/about, the API's site admins) is the listed roles' holders
+    # the holders of the roles listed on /about
     Row('fn.site.staff', '-DADD', call(lambda w, u: u.id in [a.id for a in Site.listed_role_holders()])),
     Row('target.api.user_view.is_admin', '-DDAA', call(lambda w, u: user_view(u, variant=2)['is_admin'])),
     Row('fn.feed_open_to.private', '-DDAA', call(lambda w, u: _feed_open_to(w.feed, u.id))),
@@ -122,9 +122,8 @@ API = [
                 'Insufficient permissions')),
     Row('api.reply.like_list', '-DAAA',
         refuses(lambda w, u: get_reply_like_list(bearer(u), {'comment_id': w.reply.id}), 'Not a moderator')),
-    # A public feed: an admin may edit someone else's (D697). This row was the world's private feed until O5 (owner
-    # ruling 2026-11-03) made that the owner's alone, admins included -- a row nobody passes, so it is pinned in
-    # tests/test_api_feeds.py (test_an_admin_may_not_edit_somebody_elses_private_feed) instead.
+    # A public feed: an admin may edit someone else's. A private one is its owner's alone, a row nobody in the table
+    # passes: see test_an_admin_may_not_edit_somebody_elses_private_feed in tests/test_api_feeds.py.
     Row('api.feed.put.public', '-DDAA',
         call(lambda w, u: (quietly(put_feed, bearer(u), {'feed_id': w.feed.id, 'title': 'edited'}),
                            db.session.get(Feed, w.feed.id).title == 'edited')[1]),
@@ -137,7 +136,7 @@ API = [
     # this entry names no community or account, so no domain: only `view modlog` on all domains reaches it
     Row('api.modlog.private_entries', '-DDAA',
         call(lambda w, u: 'the parity entry' in str(get_modlog(bearer(u), {}))), setup=modlog_entry),
-    # Staff's `ban users` is limited to the primary domain, so it may not ban someone who holds a role (RB6)
+    # Staff's `ban users` is limited to the primary domain, so it may not ban someone who holds a role
     Row('target.api.user_ban.by_staff', '-ADDD',
         refuses(lambda w, u: post_user_ban(bearer(w.staff2), {'person_id': u.id, 'reason': 'parity'}),
                 'cannot_ban_admin'), setup=staff2),

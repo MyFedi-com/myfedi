@@ -1,4 +1,4 @@
-"""C4: the inbox sends media objects through process_new_content."""
+"""The inbox sends Audio, Document, Image and Video objects to create_post and update_post_from_activity."""
 import pytest
 
 from app import db
@@ -15,6 +15,7 @@ def create_activity(actor, obj, *, activity_type='Create', **outer):
 
 @pytest.fixture
 def peer(app, db_session, monkeypatch):
+    """A peer's community and author, with the inbox's own lookups and domain check stubbed."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = seed_community_owner('peer.example')
     community = make_community(host='peer.example')
@@ -66,7 +67,7 @@ def test_a_media_reply_still_goes_down_the_reply_path(peer, monkeypatch):
 
 @pytest.mark.parametrize('kind, announced', [('Video', 0), ('Page', 1), ('Note', 1), ('Audio', 1)])
 def test_an_update_of_a_stored_video_is_not_re_announced(peer, monkeypatch, kind, announced):
-    """PeerTube sends an Update for every view-count change; the old Video arm never announced them."""
+    """PeerTube sends an Update for every change of the view count."""
     _, community, author = peer
     post = make_post(community, author, f'https://peer.example/m/{kind}-stored')
     db.session.commit()

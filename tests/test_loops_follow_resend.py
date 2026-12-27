@@ -1,7 +1,7 @@
-"""U1 (Loops spike 2026-10-30, ruling L3, spec 2026-10-30 §3.4): Loops v1.0.0-beta.15 drops the first activity from an
-actor it has not stored yet (the new Profile is made without `status`, so `status !== 1` returns early), so a user's
-first Follow of a Loops account stayed pending. PieFed re-sends that Follow once, five minutes later, if it is still
-pending; for no other software."""
+"""A Follow of a Loops account is sent once more after five minutes if it is still pending. Some Loops versions drop
+the first activity from an actor they have not stored yet, so a user's first Follow would stay pending. No other
+software gets a second Follow.
+"""
 import pytest
 
 from app import db
@@ -77,7 +77,7 @@ def test_a_still_pending_follow_is_sent_again_under_the_same_id(db_session, http
 def test_an_answered_follow_is_not_sent_again(db_session, http_mock, is_accepted):
     s, target, request = _pending(is_accepted)
 
-    resend_pending_follow(target.id, s.user.id, str(request.uuid))   # http_mock would fail on any request
+    resend_pending_follow(target.id, s.user.id, str(request.uuid))  # http_mock fails on any request
 
 
 def test_an_unfollowed_account_is_not_sent_again(db_session, http_mock):

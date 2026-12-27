@@ -1,21 +1,8 @@
-"""The rest of `app/post/routes.py`: votes, bookmarks, emoji, reminders, and
-the small actions a post page offers.
+"""The small actions of app/post/routes.py: oEmbed, the options menu, distinguishing a comment, sharing, poll votes,
+translation, votes and emoji, bookmarks, notifications, reminders, moderation toggles, image blocking, re-fetching a
+remote post, and the preview endpoint.
 
-Sub-project 82, slice F -- the last of the module, which is why its floor is
-taken in this round. Six defects, all measured:
-
-* `/post/<id>/oembed` -- what a chat client or a link preview fetches, and so
-  the widest audience any of these routes has -- carried a PRIVATE community's
-  post title and its author's name to anyone (D1119);
-* `post_reply_distinguish` marked a comment as speaking for the moderators of
-  a community its author does not moderate (D1120), D1077's twelfth site;
-* `ShareMastodonForm.domain` went straight into the host part of a redirect,
-  so anything typed became the destination (D1121);
-* a poll vote with nothing ticked was `int(None)` (D1122);
-* `post_options` never made the private-community check its comment-level twin
-  got in slice A (D1123);
-* the three translate routes hand back the text they translate, and send it to
-  the configured endpoint, without asking whose community it is (D1124).
+Many tests patch what a route calls, such as a shared function or render_template, and check what it was passed.
 """
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -44,14 +31,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance of that domain, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Facts 355, 515."""
+    """A CSRF token for this client, its raw value stored in the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -64,6 +51,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -73,12 +61,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public site with one post in one community: (signed-out client, community, post, moderator, author,
+    outsider).
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check, so nobody the tests act as may be it
     mod = make_user(local, 'mod', local=True, with_keys=True)
     mod.verified = True
     author = make_user(local, 'author', local=True, with_keys=True)
@@ -100,7 +91,7 @@ def env(app, db_session):
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """Fact 501."""
+    """A comment with rendered HTML and any other column set."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -110,6 +101,7 @@ def a_reply(post, user, body='a reply', **columns):
 
 
 def private_place(app, name='secret'):
+    """A private community with one member and one post by that member."""
     community = make_community(name)
     community.private = True
     db.session.commit()
@@ -126,11 +118,6 @@ def private_place(app, name='secret'):
     return community, post, member
 
 
-# --------------------------------------------------------------------------
-# D1119 -- the oembed document
-# --------------------------------------------------------------------------
-
-
 def test_the_oembed_document(app, env):
     anon, community, post, mod, author, outsider = env
 
@@ -145,9 +132,7 @@ def test_the_oembed_document(app, env):
 
 
 def test_the_oembed_of_a_post_its_author_deleted_carries_the_placeholder_title(app, env):
-    """D1085 residue, fixed (owner ruling): the page shows 'deleted by author'
-    for such a post, and its oEmbed -- what a link preview shows -- now does
-    too instead of the original title."""
+    """The post page shows 'deleted by author' for such a post, and so must a link preview."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = author.id
@@ -161,7 +146,7 @@ def test_the_oembed_of_a_post_its_author_deleted_carries_the_placeholder_title(a
 
 
 def test_a_moderator_gets_the_original_title_in_the_oembed(app, env):
-    """The same exception the page makes (D1085): moderators see the original."""
+    """The same exception the post page makes."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = author.id
@@ -173,9 +158,7 @@ def test_a_moderator_gets_the_original_title_in_the_oembed(app, env):
 
 
 def test_a_private_communitys_post_has_no_oembed(app, env):
-    """D1119. oEmbed is what a chat client or a link preview fetches, so this
-    JSON is the widest audience any of these routes has. Measured: `PROBE aq1
-    oembed of a private post: 200 | title: True`."""
+    """Chat clients and link previews fetch this document without an account."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
 
@@ -198,11 +181,6 @@ def test_an_unknown_post_has_no_oembed(app, env):
     anon, community, post, mod, author, outsider = env
 
     assert anon.get('/post/999999/oembed').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1123 -- the options menu
-# --------------------------------------------------------------------------
 
 
 def test_the_post_options_menu(app, env):
@@ -228,8 +206,6 @@ def test_the_options_menu_can_offer_the_markdown_source(app, env):
 
 
 def test_the_options_menu_refuses_a_private_community(app, env):
-    """D1123. `post_reply_options` got this check in slice A and its
-    post-level twin did not."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
 
@@ -287,11 +263,6 @@ def test_an_unknown_post_has_no_options(app, env):
     assert anon.get('/post/999999/options_menu').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1120 -- distinguishing a comment
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_distinguishes_their_own_comment(app, env):
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, mod)
@@ -321,11 +292,8 @@ def test_distinguishing_is_a_toggle(app, env):
 
 
 def test_a_comment_in_another_community_cannot_be_distinguished(app, env):
-    """D1120. D1077's twelfth site: the moderator test is made against
-    `post.community` and the flag is set on `post_reply`, so a moderator of
-    one community marked their own comment in ANOTHER -- a private one, in
-    the measurement -- as speaking for that community's moderators. Measured:
-    `PROBE aq2 distinguish across communities: 302 | distinguished now=True`.
+    """The moderator check reads the post in the URL and the flag is set on the comment, so the two must belong
+    together. Otherwise a moderator of one community could speak for the moderators of another.
     """
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
@@ -343,8 +311,7 @@ def test_a_comment_in_another_community_cannot_be_distinguished(app, env):
 
 
 def test_somebody_elses_comment_cannot_be_distinguished(app, env):
-    """A distinguished comment speaks in its AUTHOR's name, so a moderator
-    cannot apply it to someone else's."""
+    """A distinguished comment speaks in its author's name, so a moderator cannot apply it to someone else's."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author)
     client = as_user(app, mod)
@@ -370,11 +337,6 @@ def test_an_ordinary_author_cannot_distinguish_their_own_comment(app, env):
         data={'csrf_token': token})
 
     assert response.status_code == 401
-
-
-# --------------------------------------------------------------------------
-# D1121 -- sharing to Mastodon
-# --------------------------------------------------------------------------
 
 
 def test_the_share_form_remembers_the_last_instance(app, env):
@@ -420,7 +382,7 @@ def test_sharing_sends_the_reader_to_that_instance(app, env):
 
 
 def test_the_share_url_encodes_the_title(app, env):
-    """The title went into the query string as it was: an & ended the text early and a # started the fragment."""
+    """Unencoded, an & would end the text early and a # would start the fragment."""
     anon, community, post, mod, author, outsider = env
     post.title = 'Fish & chips #1?'
     post.slug = f'/c/general/p/{post.id}/fish'
@@ -461,10 +423,7 @@ def test_the_share_cookie_is_http_only_and_same_site(app, env):
     '',
 ])
 def test_the_share_destination_has_to_be_a_domain(app, env, domain):
-    """D1121. The field carries a `Length(max=512)` and nothing else, and its
-    value went straight into the host part of a redirect. Measured: `PROBE aq3
-    share to an arbitrary host: 302 ->
-    https://evil.example/phish?x=/share?text=MINE&url=...`."""
+    """The value becomes the host of a redirect, so anything but a bare domain would be an open redirect."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -478,9 +437,7 @@ def test_the_share_destination_has_to_be_a_domain(app, env, domain):
 
 
 def test_a_post_with_no_slug_is_still_shareable(app, env):
-    """The same measurement showed the other end of that URL: `post.slug` is
-    None until the post has one, and an f-string writes it out as the four
-    characters "None"."""
+    """`post.slug` can be None, which must not reach the URL as the text "None"."""
     anon, community, post, mod, author, outsider = env
     post.slug = None
     db.session.commit()
@@ -501,11 +458,6 @@ def test_an_unknown_post_cannot_be_shared(app, env):
 
     assert as_user(app, author).get(
         '/post/999999/share_mastodon').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1122 -- voting in a poll
-# --------------------------------------------------------------------------
 
 
 def a_poll(post, mode='single'):
@@ -550,9 +502,7 @@ def test_voting_in_a_multiple_choice_poll(app, env):
 
 
 def test_a_poll_vote_with_nothing_ticked(app, env):
-    """D1122. Which is what a poll form sends when nobody ticks anything.
-    `TypeError: int() argument must be a string, a bytes-like object or a real
-    number, not 'NoneType'`."""
+    """The browser sends no poll_choice field at all when nothing is ticked."""
     anon, community, post, mod, author, outsider = env
     a_poll(post)
     client = as_user(app, outsider)
@@ -585,10 +535,7 @@ def test_a_poll_vote_that_is_not_a_number(app, env):
 
 
 def test_a_poll_vote_for_an_unknown_choice_is_not_reported_as_cast(app, env):
-    """D415, fixed (owner ruling). An integer choice id that is not one of
-    this poll's choices reaches `vote_for_poll`, which refuses it; the route
-    then redirects without flashing 'Vote has been cast.' -- it used to flash
-    success for a vote nothing recorded."""
+    """`vote_for_poll` refuses a choice of another poll, and the route must not then flash 'Vote has been cast.'"""
     anon, community, post, mod, author, outsider = env
     a_poll(post)
     client = as_user(app, outsider)
@@ -606,8 +553,9 @@ def test_a_poll_vote_for_an_unknown_choice_is_not_reported_as_cast(app, env):
 
 
 def test_a_poll_vote_after_the_end_is_refused_and_records_nothing(app, env):
-    """C2S stage 28 Q3 (spec 2026-12-26-c2s-polls-design). The form is hidden once a poll ends, but the route took
-    a late POST: `vote_for_poll` checked no end, so the vote was counted and federated after the poll had closed."""
+    """The form is hidden once a poll ends, but a late POST can still arrive. It must be neither counted nor
+    federated.
+    """
     anon, community, post, mod, author, outsider = env
     poll = a_poll(post)
     poll.end_poll = utcnow().replace(microsecond=0) - timedelta(minutes=1)
@@ -637,11 +585,6 @@ def test_voting_in_a_poll_that_does_not_exist(app, env):
                        data={'csrf_token': token}).status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1124 -- translation
-# --------------------------------------------------------------------------
-
-
 def test_translating_a_post(app, env):
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
@@ -658,9 +601,9 @@ def test_translating_a_post(app, env):
 
 
 def test_translating_a_private_communitys_post(app, env):
-    """D1124. Translation hands back the text it was given -- and sends it to
-    the configured endpoint on the way, so a private community's post both
-    reached the caller and LEFT THE INSTANCE."""
+    """Translation returns the text and also sends it to the configured endpoint, so a private post would both reach
+    the caller and leave the instance.
+    """
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
     client = as_user(app, outsider)
@@ -801,8 +744,9 @@ def test_comment_translation_says_when_it_is_not_configured(app, env):
 
 
 def test_a_post_in_the_sites_own_language_is_auto_detected(app, env):
-    """A post whose language matches the site's default may simply never have
-    had one set, so the translator is asked to detect it rather than told."""
+    """A post in the site's default language may simply never have had one chosen, so the translator is asked to
+    detect it.
+    """
     anon, community, post, mod, author, outsider = env
     english = Language.query.filter_by(code='en').one()
     post.language_id = english.id
@@ -821,11 +765,6 @@ def test_a_post_in_the_sites_own_language_is_auto_detected(app, env):
     assert translated.call_args.kwargs['source'] == 'auto'
 
 
-# --------------------------------------------------------------------------
-# Votes, emoji reactions and the voting-activity pages
-# --------------------------------------------------------------------------
-
-
 def test_voting_on_a_post(app, env):
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
@@ -842,8 +781,7 @@ def test_voting_on_a_post(app, env):
 
 
 def test_voting_privately(app, env):
-    """`vote_privately` means the vote is not federated, and 'default' is what
-    the button sends -- so the account's own setting decides."""
+    """The button sends 'default', so the account's own setting decides whether the vote federates."""
     anon, community, post, mod, author, outsider = env
     outsider.vote_privately = True
     db.session.commit()
@@ -981,9 +919,9 @@ def test_an_emoji_reaction_federates_by_default(app, env):
 
 
 def test_the_emoji_list(app, env):
-    """The picker gets the member's favourite emoji, in their order (spec 2026-12-10-favourite-emoji); every other
-    custom emoji is found by its search, which ranks ours first, then trusted instances', so a remote instance
-    cannot push its emoji to the top (tests/test_favourite_emoji.py)."""
+    """The picker gets the member's favourite emoji, in their order. Every other custom emoji is found by search, so a
+    remote instance cannot push its emoji to the top (tests/test_favourite_emoji.py).
+    """
     from app.emoji_favourites import add_favourite
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author)
@@ -1023,8 +961,6 @@ def test_setting_an_emoji_on_a_post(app, env):
 
 
 def test_setting_an_emoji_on_a_post_needs_an_account(app, env):
-    """F10, fixed: the route now carries its vote siblings' decorators, so an
-    anonymous visitor is sent to log in rather than answered 403."""
     anon, community, post, mod, author, outsider = env
 
     response = anon.post(f'/post/{post.id}/emoji_set', data={'emoji': ':tada:'})
@@ -1035,11 +971,9 @@ def test_setting_an_emoji_on_a_post_needs_an_account(app, env):
 
 @pytest.mark.parametrize('target', ['post', 'comment'])
 def test_an_unverified_account_cannot_set_an_emoji(app, env, target):
-    """F10 (permission audit), fixed: post_emoji_set and comment_emoji_set had
-    no decorators, so an account that had not verified its email -- refused by
-    the four ordinary vote routes -- could still cast an emoji upvote. They now
-    carry @login_required @validation_required @approval_required like those
-    routes; @login_required also CSRF-checks the POST."""
+    """An emoji is an upvote, so these routes need the same decorators as the ordinary vote routes. The last assertion
+    checks that the POST is CSRF-checked.
+    """
     anon, community, post, mod, author, outsider = env
     outsider.verified = False
     db.session.commit()
@@ -1078,7 +1012,6 @@ def test_setting_an_emoji_on_a_comment(app, env):
 
 
 def test_setting_an_emoji_on_a_comment_needs_an_account(app, env):
-    """F10, fixed: as for a post, an anonymous visitor is sent to log in."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author)
 
@@ -1089,8 +1022,7 @@ def test_setting_an_emoji_on_a_comment_needs_an_account(app, env):
 
 
 def test_the_voting_activity_of_a_post(app, env):
-    """Who voted is moderator-only: it is the one place the instance shows a
-    vote with a name attached."""
+    """Only moderators may see who voted: it is the one page that puts a name to a vote."""
     anon, community, post, mod, author, outsider = env
     db.session.add(PostVote(user_id=outsider.id, post_id=post.id,
                             author_id=author.id, effect=1.0))
@@ -1148,11 +1080,6 @@ def test_an_unknown_post_has_no_voting_activity(app, env):
         '/post/999999/voting_activity').status_code == 404
     assert as_user(app, mod).get(
         '/comment/999999/voting_activity').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# Bookmarks, notifications, reminders and the small toggles
-# --------------------------------------------------------------------------
 
 
 def test_bookmarking_a_post(app, env):
@@ -1284,9 +1211,7 @@ def test_subscribing_to_a_comment_that_does_not_exist(app, env):
 
 @pytest.mark.parametrize('which', ['post', 'post_reply'])
 def test_toggling_reply_notifications_by_get_is_refused(app, env, which):
-    """D994 sibling, fixed (owner ruling 2026-09-30). Both bells accepted GET,
-    which login_required never CSRF-checks, so any page could subscribe or
-    unsubscribe a signed-in user. They are POST-only now, and the bell is a form."""
+    """login_required never CSRF-checks a GET, so a GET route would let any page subscribe a signed-in user."""
     anon, community, post, mod, author, outsider = env
     target = post if which == 'post' else a_reply(post, author)
     client = as_user(app, outsider)
@@ -1501,8 +1426,7 @@ def test_stickying_a_post(app, env, mode, expected):
 
 @pytest.mark.parametrize('mode, expected', [('yes', True), ('no', False)])
 def test_stickying_a_post_to_the_instance(app, env, mode, expected):
-    """Instance-wide sticky is an admin's decision, not a moderator's: it puts
-    a post on everybody's front page."""
+    """For an admin, not a moderator: it puts a post on everybody's front page."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, db.session.get(User, 1))
     token = csrf(app, client)
@@ -1552,9 +1476,7 @@ def test_marking_a_post_read(app, env):
 
 
 def test_marking_a_post_read_is_one_way(app, env):
-    """There is no un-read here: the route always marks read, whatever the
-    query string says, because the front end only ever asks for the one
-    direction."""
+    """The route always marks read, whatever the query string says: the front end asks for nothing else."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -1593,11 +1515,9 @@ def test_a_stranger_cannot_flag_a_post_as_ai(app, env):
 
 
 def test_choosing_an_answer(app, env):
-    """A question's author, or a moderator, can mark one comment as the
-    answer."""
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, outsider)
-    client = as_user(app, author)  # the question's author, not the reply's (owner ruling)
+    client = as_user(app, author)  # the question's author, not the reply's
     token = csrf(app, client)
 
     with patch('app.post.routes.choose_answer') as chosen:
@@ -1611,7 +1531,7 @@ def test_choosing_an_answer(app, env):
 def test_unchoosing_an_answer(app, env):
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, outsider, answer=True)
-    client = as_user(app, author)  # the question's author, not the reply's (owner ruling)
+    client = as_user(app, author)  # the question's author, not the reply's
     token = csrf(app, client)
 
     with patch('app.post.routes.unchoose_answer') as unchosen:
@@ -1660,19 +1580,14 @@ def test_cancelling_an_inline_reply(app, env):
         f'<div id="reply_to_{reply.id}" class="hidable"></div>'.encode()
 
 
-# --------------------------------------------------------------------------
-# The admin-only routes: blocked images, and re-fetching a remote post
-# --------------------------------------------------------------------------
-
-
 def an_admin(app, user):
+    """A client signed in as `user`, who is given the instance-settings permission."""
     grant_permission(user, 'change instance settings')
     return as_user(app, user)
 
 
 def test_blocking_an_image(app, env):
-    """Blocking an image stores its hash, so every future upload of the same
-    picture is refused as well as the posts already carrying it."""
+    """The stored hash is what refuses a later upload of the same picture."""
     anon, community, post, mod, author, outsider = env
     image = File(source_url='https://test.piefed.local/static/media/cat.jpg')
     db.session.add(image)
@@ -1684,9 +1599,7 @@ def test_blocking_an_image(app, env):
     client = an_admin(app, outsider)
     token = csrf(app, client)
 
-    # `BlockedImage.hash` is `BIT(256)`: anything that is not 256 binary
-    # digits is `psycopg2.errors.InvalidTextRepresentation: "a" is not a valid
-    # binary digit` (fact 523).
+    # `BlockedImage.hash` is BIT(256): Postgres refuses anything but 256 binary digits
     perceptual_hash = '1010' * 64
 
     with patch('app.post.routes.retrieve_image_hash',
@@ -1704,8 +1617,7 @@ def test_blocking_an_image(app, env):
 
 
 def test_an_image_whose_hash_cannot_be_read_is_not_blocked(app, env):
-    """The hash is fetched from the stored file; if that fails there is
-    nothing to block, and an empty hash would match everything."""
+    """An empty hash would match everything."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_IMAGE
     post.url = 'https://test.piefed.local/static/media/cat.jpg'
@@ -1803,8 +1715,7 @@ def test_purging_the_posts(app, env):
 
 
 def test_purging_returns_to_where_it_started(app, env):
-    """The referrer arrives from the hidden field the block-image form
-    forwards, and is origin-checked like every other redirect target."""
+    """The referrer comes from a hidden form field and is origin-checked like any redirect target."""
     anon, community, post, mod, author, outsider = env
     client = an_admin(app, outsider)
     token = csrf(app, client)
@@ -1840,8 +1751,9 @@ def test_purging_needs_the_permission(app, env):
 
 
 def test_refetching_a_post_from_its_home_instance(app, env):
-    """A link post that should have been an article arrives with a URL and an
-    image; re-fetching it drops both and replays the remote object."""
+    """For a post that arrived as a link but should have been an article: the URL and image are dropped before the
+    remote object is applied again.
+    """
     anon, community, post, mod, author, outsider = env
     image = File(source_url='https://remote.example/i/1.jpg')
     db.session.add(image)
@@ -1870,7 +1782,7 @@ def test_refetching_a_post_from_its_home_instance(app, env):
 
 
 def test_refetching_a_post_whose_remote_copy_is_refused_leaves_it_alone(app, env):
-    """A remote copy holding a blocked phrase is not applied, so the link and the image taken off for it come back."""
+    """A remote copy holding a blocked phrase is not applied, so the link and image removed for it come back."""
     anon, community, post, mod, author, outsider = env
     image = File(source_url='https://remote.example/i/1.jpg')
     db.session.add(image)
@@ -1964,11 +1876,6 @@ def test_refetching_needs_the_permission(app, env):
     assert '/post/' not in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# The preview endpoint
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('args, oob, target', [
     ({'type': 'post'}, 'post_preview_btn', '#preview'),
     ({'type': 'wiki'}, 'post_preview_btn', '#preview'),
@@ -1979,8 +1886,7 @@ def test_refetching_needs_the_permission(app, env):
 ])
 def test_the_preview_endpoint_addresses_the_right_element(app, env, args, oob,
                                                           target):
-    """The preview is swapped in beside whatever asked for it, so the element
-    ids are the whole contract."""
+    """The preview is swapped in beside whatever asked for it, so the element ids are the contract."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -2038,8 +1944,6 @@ def test_a_top_level_comment_preview_is_not(app, env):
 
 
 def test_a_preview_of_nothing(app, env):
-    """The body is a textarea, and an empty one is what the first keystroke
-    replaces -- not an error."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)

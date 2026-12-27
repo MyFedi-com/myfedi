@@ -1,5 +1,6 @@
-"""The icon filter nav (spec 2026-10-30 G4): each choice an icon link with hover text and a text alternative, the
-current one marked, and nothing that needs JavaScript."""
+"""The icon filter nav: each choice an icon link with hover text and a text alternative, the current one marked, and
+nothing that needs JavaScript. Covers the macro, the home page's view filter and the community page's navs.
+"""
 import re
 
 import pytest
@@ -7,11 +8,12 @@ from bs4 import BeautifulSoup
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# a choice's name: hidden text, or the current choice's visible label (usability M10)
+# A choice's name: hidden text, or the current choice's visible label.
 NAME = re.compile(r'^(visually-hidden|filter_label)$')
 
 
 def render(app, choices, label='Filter'):
+    """The nav the macro draws, as soup. Each choice is (url, icon, name, description, is current)."""
     with app.test_request_context():
         macro = app.jinja_env.get_template('_filter_nav.html').module.filter_nav
         return BeautifulSoup(str(macro(choices, label)), 'html.parser')
@@ -24,7 +26,7 @@ def test_each_choice_is_an_icon_link_with_hover_text_and_a_text_alternative(app)
     assert nav.nav['aria-label'] == 'Filter'
     links = nav.find_all('a')
     assert [a['href'] for a in links] == ['/a', '/b']
-    assert [a['title'] for a in links] == ['Posts on this instance', 'Galleries']   # the name when no description
+    assert [a['title'] for a in links] == ['Posts on this instance', 'Galleries']  # the name, when no description
     assert [a.find(class_=NAME).text for a in links] == ['Local', 'Galleries']
     assert [a.find('span', class_='fe')['class'][1] for a in links] == ['fe-home', 'fe-image']
     assert all(a.find('span', class_='fe')['aria-hidden'] == 'true' for a in links)
@@ -42,10 +44,6 @@ def test_nothing_in_it_needs_javascript(app):
     html = str(render(app, [('/a', 'home', 'Local', '', True)]))
     assert '<select' not in html and 'onclick' not in html and 'data-bs-toggle' not in html
     assert not re.search(r'hx-[a-z]+=', html)
-
-
-# --- the home page's view filter ---
-
 
 
 def home_nav(client, path):
@@ -75,8 +73,6 @@ def test_a_signed_in_reader_also_gets_subscribed(front_page_view_filters_env):
     assert nav.find('a')['href'] == '/home/new/subscribed'
     assert nav.find('a', attrs={'aria-current': 'page'}).find(class_='fe')['class'][1] == 'fe-subscription'
 
-
-# --- the community navs (shared with topics) ---
 
 from tests.test_community_show import url
 
@@ -110,7 +106,7 @@ def test_the_community_content_nav_is_icons_and_events_only_where_there_are_even
 
 
 def test_the_top_menu_sits_level_with_the_other_buttons():
-    """Every `details` gets a bottom margin (styles.scss), which lifted Top above its row; the menu takes none."""
+    """Every `details` gets a bottom margin in styles.scss, which would lift Top above its row."""
     from pathlib import Path
     static = Path(__file__).resolve().parent.parent / 'app' / 'static'
     for name in ('styles.scss', 'styles.css'):
@@ -119,8 +115,9 @@ def test_the_top_menu_sits_level_with_the_other_buttons():
 
 
 def test_tops_icon_sits_in_its_button_in_every_browser():
-    """Top's summary is a centred flex row (Firefox drew the list-item marker before the icon), as tall as a text
-    button, and its star drops the nudge the favourite star by a community's name has."""
+    """Top's summary is a centred flex row, as Firefox would draw the list-item marker before the icon. Its star drops
+    the nudge that the favourite star beside a community's name has.
+    """
     from pathlib import Path
     static = Path(__file__).resolve().parent.parent / 'app' / 'static'
     for name in ('styles.scss', 'styles.css'):

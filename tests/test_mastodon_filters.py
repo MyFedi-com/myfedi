@@ -13,8 +13,9 @@ from tests.factories import make_community, make_post, make_user
 
 
 class _PinnedDate(date):
-    """`date` as app.mastodon.filters sees it under test: `today()` is one day for the whole test, so a filter made
-    just before midnight and checked just after is still dated from the same day."""
+    """Stands in for `date` in app.mastodon.filters. `today()` is one day for the whole test, so a filter made just
+    before midnight and checked just after is still dated from the same day.
+    """
     pinned = None
 
     @classmethod
@@ -24,7 +25,7 @@ class _PinnedDate(date):
 
 @pytest.fixture(autouse=True)
 def today(monkeypatch):
-    """The day the filters module counts expiry from, read once: the tests compare against this, not the clock."""
+    """The day the filters module counts expiry from. Compare against this, not the clock."""
     monkeypatch.setattr(_PinnedDate, 'pinned', date.today())
     monkeypatch.setattr('app.mastodon.filters.date', _PinnedDate)
     return _PinnedDate.pinned
@@ -66,8 +67,9 @@ def test_a_v2_filter_is_made_as_the_sites_own(world, today):
 
 
 def test_a_form_encoded_filter_warns_on_threads(world):
-    """Rails-style form fields (context[], keywords_attributes[][keyword]), as some apps send them; warn and blur
-    are the site's semi-transparent filter."""
+    """Rails-style form fields (context[], keywords_attributes[][keyword]), as some apps send them. Warn and blur are
+    both the site's semi-transparent filter.
+    """
     response = _call(world, 'post', '/api/v2/filters', data={
         'title': 'Gentle', 'context[]': ['thread'], 'filter_action': 'blur',
         'keywords_attributes[][keyword]': ['soft', 'quiet']})
@@ -112,8 +114,7 @@ def test_a_filters_keywords_are_their_own_resources(world):
 
 
 def test_a_keyword_is_at_mastodons_path_alone(world):
-    # Mastodon's apps read, edit and delete one keyword at /api/v2/filters/keywords/:id; the path this API first served
-    # it at, /api/v2/filter_keywords/:id, was no Mastodon path, so every such call was a 404
+    """Apps use /api/v2/filters/keywords/:id. /api/v2/filter_keywords/:id is no Mastodon path and must stay a 404."""
     made = _call(world, 'post', '/api/v2/filters', json={'title': 'Words', 'context': ['home'],
                                                           'keywords_attributes': [{'keyword': 'alpha'}]}).get_json()
     keyword = made['keywords'][0]['id']
@@ -148,18 +149,18 @@ def test_a_v2_filter_of_several_keywords_is_several_v1_filters(world):
 
 
 @pytest.mark.parametrize('method, path, body', [
-    ('post', '/api/v2/filters', {'context': ['home'], 'keywords_attributes': [{'keyword': 'x'}]}),   # no title
-    ('post', '/api/v2/filters', {'title': 'No', 'context': ['home'], 'keywords_attributes': []}),    # too short
-    ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['notifications', 'account']}),         # none of ours
+    ('post', '/api/v2/filters', {'context': ['home'], 'keywords_attributes': [{'keyword': 'x'}]}),
+    ('post', '/api/v2/filters', {'title': 'No', 'context': ['home'], 'keywords_attributes': []}),
+    ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['notifications', 'account']}),
     ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home'], 'filter_action': 'shout'}),
-    ('post', '/api/v2/filters', {'title': 'Notes', 'context': 'home'}),                               # not a list
+    ('post', '/api/v2/filters', {'title': 'Notes', 'context': 'home'}),
     ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home'], 'expires_in': 'soon'}),
     ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home'],
-                                 'keywords_attributes': [{'keyword': 'x' * 501}]}),                  # too long
+                                 'keywords_attributes': [{'keyword': 'x' * 501}]}),
     ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home'], 'keywords_attributes': [{'keyword': ' '}]}),
-    ('post', '/api/v1/filters', {'context': ['home']}),                                               # no phrase
+    ('post', '/api/v1/filters', {'context': ['home']}),
     ('post', '/api/v1/filters', {'phrase': 'x', 'context': ['account']}),
-    ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home', 'elsewhere']}),               # not Mastodon's
+    ('post', '/api/v2/filters', {'title': 'Notes', 'context': ['home', 'elsewhere']}),
 ], ids=['no-title', 'short-title', 'context', 'action', 'context-not-a-list', 'expiry', 'long', 'blank-keyword',
         'no-phrase', 'v1-context', 'unknown-context'])
 def test_what_cannot_be_a_filter_is_refused(world, method, path, body):
@@ -258,7 +259,7 @@ def test_a_form_filter_without_keywords_and_a_filter_id_too_big(world):
 
 
 def test_contexts_the_site_has_no_counterpart_of_are_left_out(world):
-    """Phanpy ticks every context: notifications and account have no PieFed counterpart, and are left out."""
+    """Phanpy ticks every context, and PieFed has no counterpart of notifications and account."""
     response = _call(world, 'post', '/api/v2/filters', json={
         'title': 'Everywhere', 'context': ['home', 'notifications', 'public', 'thread', 'account'],
         'keywords_attributes': [{'keyword': 'all'}]})
@@ -267,9 +268,9 @@ def test_contexts_the_site_has_no_counterpart_of_are_left_out(world):
 
 
 def test_a_status_says_which_of_the_viewers_filters_it_matches(world, today):
-    """Mastodon 4.0's filters (v2) act in the app: each status carries `filtered`, the viewer's filters whose keywords
-    it matches, and the app warns or hides by the filter's action and context (Tusky, Ice Cubes, Elk). Without it a
-    filter made in an app filtered nothing there."""
+    """Mastodon's v2 filters act in the app: it warns or hides by each status's `filtered`, so without that field a
+    filter would do nothing there.
+    """
     post = make_post(make_community('filtered'), world['other'], ap_id='https://piefed.example/filtered/1',
                      title='The Season Finale tonight')
     plain = make_post(make_community('unfiltered'), world['other'], ap_id='https://piefed.example/filtered/2',

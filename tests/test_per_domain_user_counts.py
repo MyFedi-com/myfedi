@@ -1,7 +1,7 @@
-"""User counts per domain (plan C2 final wave, owner ruling). A count served to other servers or to logged-out callers
-counts the primary domain's instance row only, as NodeInfo does: a hosted local-only domain's accounts are on its own
-row and are not counted. The home page's "This server" counts follow the domain the page is on, and its cached
-fragment is one per domain, so one domain's numbers are never served on the other."""
+"""User counts per domain. A count served to other servers or to logged-out callers covers the primary domain's
+accounts only, as NodeInfo's does. The home page's counts follow the domain the page is on, and its cached fragment is
+one per domain.
+"""
 import re
 
 import pytest
@@ -20,8 +20,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def crowd(app, two_domains):
-    """101 active accounts on the primary domain's row and 103 on the onion's, so each domain's home page shows its counts
-    (they show above 100 monthly users) and either one's number tells which accounts it counted."""
+    """101 active accounts on the primary domain and 103 on the onion. The home page shows its counts only above 100
+    monthly users, and the two numbers tell whose accounts were counted.
+    """
     first, onion = two_domains.domains
     now = utcnow()
     for domain, count in ((first, 101), (onion, 103)):
@@ -35,6 +36,7 @@ def crowd(app, two_domains):
 
 
 def counted(domain):
+    """How many local accounts are on the domain's instance row."""
     return User.query.filter(User.ap_id.is_(None), User.instance_id == domain.instance_id).count()
 
 
@@ -57,6 +59,7 @@ def test_the_home_page_counts_follow_its_domain(app, crowd):
 
 
 def monthly_users(response):
+    """The number of monthly users the home page shows."""
     return re.findall(r'(\d+) Monthly Users', response.get_data(as_text=True))[0]
 
 

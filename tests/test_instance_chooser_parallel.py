@@ -1,11 +1,8 @@
-"""`refresh_instance_chooser` asks the peers `INSTANCE_CHOOSER_FETCHES` at a time, not one after another.
+"""`refresh_instance_chooser` asks its peers several at a time (`INSTANCE_CHOOSER_FETCHES`), because one after another
+every dead peer would add its timeouts to the daily job.
 
-Asked in turn, every slow or dead peer added its 10 s timeout and 20 s retry to the daily job (7 minutes of it on
-one database). Now the requests run in a thread pool of that size (config, default 4, the Owner's choice of
-2026-12-18), each in a copy of the caller's context, so the app and the acting domain hold there too; the answers are
-written in the shuffled order on the task's own session, which the pool never touches. A domain listed twice is asked
-once, and a run that fails asks no more peers. The row-writing behaviour itself is tested in
-tests/test_shared_tasks_maintenance_external.py::TestRefreshInstanceChooser.
+The requests run in a thread pool. The rows are written by the task itself, on its own database session. Which rows it
+writes is tested in tests/test_shared_tasks_maintenance_external.py.
 """
 import threading
 import time

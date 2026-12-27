@@ -1,10 +1,10 @@
-"""get_request reads at most a capped body in bounded time.
+"""The bounds on an outgoing request: get_request, get_request_instance and the _capped_get and _capped_request beneath
+them.
 
-get_request used to buffer the whole body with only a per-read timeout, so a hostile or broken peer could answer
-any GET with an endless or huge body (chunked, lying Content-Length, gzip bomb), or trickle it, and pin a worker
-and its memory. Every attempt now streams through _capped_get: a byte cap counted on the DECODED body, an early
-refusal of a declared oversize body, and a wall-clock deadline over the whole download. Over the cap or past the
-deadline raises ResponseTooLarge, which is never retried.
+A hostile or broken peer could answer with an endless body, a false Content-Length or a gzip bomb, or trickle its
+answer, and so hold a worker and its memory. The cap counts raw and decoded bytes, a declared oversize body is refused
+unread, and a wall-clock deadline covers the whole download. Past either bound a GET raises ResponseTooLarge, which is
+never retried; a request made with keep_status=True keeps the status and drops the body instead (TestCappedPost).
 """
 import gzip
 import json
@@ -28,6 +28,7 @@ CHUNK = 65536
 
 
 def _endless(pulled):
+    """A body without end. `pulled` counts the chunks taken from it."""
     while True:
         pulled.append(1)
         yield b' ' * CHUNK
@@ -35,7 +36,7 @@ def _endless(pulled):
 
 @pytest.fixture
 def sleeps(monkeypatch):
-    """get_request's retry arms sleep 3-10 s first; a test that reaches one must not really sleep."""
+    """get_request sleeps before a retry. A test that reaches one must not really wait."""
     sleeps = Mock()
     monkeypatch.setattr('app.utils.sleep', sleeps)
     return sleeps
@@ -43,9 +44,9 @@ def sleeps(monkeypatch):
 
 @pytest.fixture
 def clock(monkeypatch):
-    """A fake time.monotonic for app.utils: advance it with clock[0] += seconds."""
+    """A fake time.monotonic for the fetch code. Advance it with clock[0] += seconds."""
     now = [1000.0]
-    for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+    for module in ('app.utils', 'app.capped_fetch'):  # both read the clock
         monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
     return now
 
@@ -56,8 +57,7 @@ class TestTheDefaultCap:
         assert (FETCH_MAX_BYTES, FETCH_MAX_SECONDS) == (1024 * 1024, 15)
 
     def test_too_large_is_an_http_error(self):
-        """Every caller already catches httpx.HTTPError, so a refused body fails the way a refused connection
-        does."""
+        """Every caller already catches httpx.HTTPError, so a refused body fails as a refused connection does."""
         assert issubclass(ResponseTooLarge, httpx.HTTPError)
 
     def test_a_declared_oversize_body_is_refused_without_reading(self, app, http_mock, sleeps):
@@ -70,10 +70,9 @@ class TestTheDefaultCap:
 
     @pytest.mark.parametrize('declared', [b'\xb2', '\u00b2'.encode('utf-8')])
     def test_a_content_length_of_non_ascii_digits_is_not_a_declared_length(self, app, http_mock, declared):
-        """httpx decodes a header value it cannot read as ASCII as UTF-8 or latin-1, so a peer's '\u00b2' arrives
-        as a str for which isdigit() is true and int() fails: ValueError escaped _capped_get. It declares no
-        length, and the body is read under the cap as any undeclared one is. Found by the capped_body fuzz
-        target."""
+        """httpx decodes a header value that is not ASCII as UTF-8 or latin-1, so a peer's '\u00b2' arrives as a str for
+        which isdigit() is true and int() fails. It declares no length, and the body is read under the cap.
+        """
         http_mock.get(URI).respond(200, content=iter([b'{}']), headers=[(b'Content-Length', declared)])
 
         assert _capped_get(URI).content == b'{}'
@@ -92,8 +91,7 @@ class TestTheDefaultCap:
         assert len(get_request(URI).content) == FETCH_MAX_BYTES
 
     def test_a_gzip_body_that_expands_past_the_cap_is_refused(self, app, http_mock, sleeps):
-        """The cap counts decoded bytes: a few kilobytes of gzip that expand to over a mebibyte are refused, though
-        the declared (compressed) length is far under the cap."""
+        """The cap counts decoded bytes, so a declared (compressed) length far under the cap does not help."""
         compressed = gzip.compress(b' ' * (FETCH_MAX_BYTES + 1))
         assert len(compressed) < FETCH_MAX_BYTES // 100
         http_mock.get(URI).respond(200, content=compressed, headers={'Content-Encoding': 'gzip'})
@@ -116,7 +114,7 @@ class TestTheDeadline:
         def trickle():
             for _ in range(1000):
                 pulled.append(1)
-                clock[0] += 5   # five fake seconds per byte
+                clock[0] += 5  # five fake seconds per byte
                 yield b' '
 
         http_mock.get(URI).respond(200, content=trickle())
@@ -126,7 +124,7 @@ class TestTheDeadline:
         assert len(pulled) <= 4
 
     def test_a_response_that_ends_only_after_the_deadline_is_refused(self, app, http_mock, clock, sleeps):
-        """An empty body reads no chunk, so this is the check after the loop: the response itself came late."""
+        """An empty body reads no chunk, so only the check after the loop can see that the response came late."""
         def late(request):
             clock[0] += FETCH_MAX_SECONDS + 1
             return httpx.Response(204)
@@ -148,8 +146,9 @@ class TestTheDeadline:
 
 
     def test_a_transport_timeout_at_the_deadline_is_too_slow_and_not_retried(self, app, http_mock, clock, sleeps):
-        """The transport refuses a read once the fetch's deadline is reached (app/pinned_http.py): that timeout is the
-        deadline refusing the response, so it is ResponseTooLarge, which get_request does not retry."""
+        """The transport refuses a read once the fetch's deadline is reached (app/pinned_http.py). That timeout is the
+        deadline refusing the response, so it is ResponseTooLarge, which get_request does not retry.
+        """
         def stalls(request):
             clock[0] += FETCH_MAX_SECONDS
             raise httpx.ReadTimeout('the deadline for this fetch has passed')
@@ -165,7 +164,7 @@ class TestTheDeadline:
 class TestNoRetry:
 
     def test_too_large_is_not_retried(self, app, http_mock, sleeps):
-        """Retrying a hostile body doubles what it costs; the second answer would have been accepted."""
+        """Retrying a hostile body doubles what it costs. The second answer here would have been accepted."""
         route = http_mock.get(URI).mock(side_effect=[httpx.Response(200, content=_endless([])),
                                                      httpx.Response(200, json={})])
 
@@ -185,8 +184,7 @@ class TestNoRetry:
     @pytest.mark.parametrize('error', [httpx.InvalidURL('bad url'), ValueError('bad value'),
                                        httpx.StreamError('stream gone')])
     def test_a_request_httpx_refuses_is_normalised_and_not_retried(self, app, monkeypatch, sleeps, error):
-        """None of these is an httpx.HTTPError; normalised, they must still not take the HTTPError retry arm,
-        which they never reached before."""
+        """None of these is an httpx.HTTPError. Once normalised to one, they must still not be retried as one."""
         calls = []
 
         def boom(*args, **kwargs):
@@ -213,8 +211,9 @@ class TestTheReturnedResponse:
         assert response.headers['content-type'] == 'application/json'
 
     def test_a_gzip_encoded_body_under_the_cap_is_decoded_once(self, app, http_mock):
-        """The bytes read are already decoded, so the Response is built without Content-Encoding (httpx would
-        decode them again) and with the decoded length."""
+        """The bytes read are already decoded, so the Response is built without Content-Encoding, or httpx would decode
+        them again, and with the decoded length.
+        """
         document = json.dumps({'id': URI, 'pad': 'x' * 1000}).encode()
         http_mock.get(URI).respond(200, content=gzip.compress(document),
                                    headers={'Content-Encoding': 'gzip', 'Content-Type': 'application/json'})
@@ -250,7 +249,7 @@ class TestTheReturnedResponse:
 
 
 class _RecordingZlib:
-    """app.utils.zlib, with every decompressor recording the length of each piece it outputs."""
+    """app.capped_fetch.zlib, with every decompressor recording the length of each piece it outputs."""
 
     def __init__(self):
         self.pieces = []
@@ -281,19 +280,22 @@ class _RecordingZlib:
 
 @pytest.fixture
 def recording_zlib(monkeypatch):
+    """The zlib the fetch code uses, recording the pieces it outputs."""
     recorder = _RecordingZlib()
     monkeypatch.setattr('app.capped_fetch.zlib', recorder)
     return recorder
 
 
 def _raw_deflate(data):
+    """Deflate without the zlib header, as some servers send it."""
     compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
     return compressor.compress(data) + compressor.flush()
 
 
 class TestCompressedBodies:
     """_capped_get decompresses gzip and deflate itself, in steps of at most _DECODE_STEP bytes and never past the
-    remaining budget, so a bomb is refused having inflated at most the cap plus one step."""
+    remaining budget, so a bomb is refused having inflated at most the cap plus one step.
+    """
 
     def test_only_gzip_and_deflate_are_offered_whatever_the_caller_asked(self, app, http_mock):
         route = http_mock.get(URI).respond(200, text='ok')
@@ -321,7 +323,7 @@ class TestCompressedBodies:
                                                     ('deflate', _raw_deflate), ('identity', lambda data: data),
                                                     (' GZIP ', gzip.compress)])
     def test_a_body_under_the_cap_is_decoded_in_steps(self, app, http_mock, recording_zlib, encoding, compress):
-        """Over one step, so unconsumed_tail is fed back in; the Response carries the decoded body."""
+        """The body is over one step long, so unconsumed_tail is fed back in. The Response carries the decoded body."""
         document = json.dumps({'pad': 'x' * (3 * _DECODE_STEP)}).encode()
         http_mock.get(URI).respond(200, content=compress(document), headers={'Content-Encoding': encoding})
 
@@ -333,7 +335,7 @@ class TestCompressedBodies:
 
     @pytest.mark.parametrize('encoding, compress', [('gzip', gzip.compress), ('deflate', _raw_deflate)])
     def test_a_body_arriving_in_several_chunks_keeps_one_decompressor(self, app, http_mock, encoding, compress):
-        """The decompressor (and, for deflate, the zlib-or-raw choice) comes from the first chunk only."""
+        """The decompressor, and for deflate the choice of zlib or raw, comes from the first chunk only."""
         document = json.dumps({'pad': 'y' * 5000, 'more': list(range(2000))}).encode()
         packed = compress(document)
         chunks = [packed[i:i + 100] for i in range(0, len(packed), 100)]
@@ -343,8 +345,9 @@ class TestCompressedBodies:
         assert _capped_get(URI).content == document
 
     def test_endless_data_after_the_end_of_the_gzip_stream_is_refused_at_once(self, app, http_mock, sleeps):
-        """zlib keeps whatever follows the end of the stream in unused_data and outputs nothing, so a decoded-byte
-        count alone never fired: a valid gzip of `{}` then junk at line rate grew memory until the deadline."""
+        """zlib keeps whatever follows the end of the stream in unused_data and outputs nothing, so counting decoded
+        bytes alone would let junk after a valid gzip grow memory until the deadline.
+        """
         pulled = []
 
         def junk_after_the_end():
@@ -367,11 +370,12 @@ class TestCompressedBodies:
         with pytest.raises(ResponseTooLarge, match='after the end'):
             _capped_get(URI)
 
-    @pytest.mark.parametrize('header', [b'\x78\x9c', b''])   # zlib-wrapped, raw
+    @pytest.mark.parametrize('header', [b'\x78\x9c', b''])  # zlib-wrapped, raw
     def test_an_endless_run_of_empty_deflate_blocks_is_refused_by_its_raw_size(self, app, http_mock, sleeps,
                                                                                 header):
-        """Empty non-final stored blocks inflate to nothing and never end the stream: only the raw bytes read count
-        them, and they are refused once those pass the cap -- not at the deadline."""
+        """Empty non-final stored blocks inflate to nothing and never end the stream. Only the count of raw bytes read
+        can refuse them before the deadline.
+        """
         empty_blocks = b'\x00\x00\x00\xff\xff' * (CHUNK // 5)
         pulled = []
 
@@ -388,7 +392,7 @@ class TestCompressedBodies:
         assert len(pulled) * len(empty_blocks) <= FETCH_MAX_BYTES + len(empty_blocks)
 
     def test_a_zlib_deflate_body_whose_first_chunk_is_one_byte_is_read(self, app, http_mock):
-        """A chunked server may flush after one byte; one byte cannot say which deflate framing follows."""
+        """A chunked server may flush after one byte, and one byte cannot say which deflate framing follows."""
         document = json.dumps({'id': URI}).encode()
         packed = zlib.compress(document)
         http_mock.get(URI).respond(200, content=iter([packed[:1], packed[1:]]), headers={'Content-Encoding': 'deflate'})
@@ -396,9 +400,10 @@ class TestCompressedBodies:
         assert _capped_get(URI).content == document
 
     def test_a_raw_deflate_body_that_begins_like_a_zlib_header_is_read(self, app, http_mock):
-        """08 1d is a valid zlib header and also a raw non-final stored block of 29 bytes (its padding bits set).
-        zlib framing fails at the stored block's lengths, before any output, so raw deflate is tried on the bytes
-        read so far."""
+        """08 1d is a valid zlib header and also a raw non-final stored block of 29 bytes (its padding bits set). zlib
+        framing fails at the stored block's lengths, before any output, so raw deflate is tried on the bytes read so
+        far.
+        """
         data = b'abcdefghijklmnopqrstuvwxyz012'
         body = bytes([0x08, 0x1d, 0x00, 0xe2, 0xff]) + data + bytes([0x01, 0x00, 0x00, 0xff, 0xff])
         assert int.from_bytes(body[:2], 'big') % 31 == 0
@@ -418,8 +423,9 @@ class TestCompressedBodies:
         assert len(_capped_get(URI, max_bytes=1000).content) == 1000
 
     def test_bytes_left_for_the_final_flush_still_count(self, app, http_mock, monkeypatch):
-        """Output zlib still holds once all input is consumed comes out of flush(), and is counted against the cap
-        too. Real zlib holds back only a few bytes, so a decompressor whose flush returns more stands in."""
+        """Output that zlib still holds once all input is consumed comes out of flush(), and counts against the cap too.
+        Real zlib holds back only a few bytes, so a decompressor whose flush returns more stands in.
+        """
         class HoldsBack:
             unconsumed_tail = b''
             unused_data = b''
@@ -444,7 +450,7 @@ class TestCompressedBodies:
 
     @pytest.mark.parametrize('encoding', ['br', 'zstd', 'compress', 'gzip, gzip', 'gzip,br'])
     def test_any_other_or_stacked_encoding_is_refused_and_not_retried(self, app, http_mock, sleeps, encoding):
-        # A streamed body: respx would otherwise decode the bytes itself, as httpx would.
+        # A streamed body, as respx would otherwise decode the bytes itself.
         route = http_mock.get(URI).respond(200, content=iter([b'whatever']), headers={'Content-Encoding': encoding})
 
         with pytest.raises(UnreadableEncoding):
@@ -454,9 +460,9 @@ class TestCompressedBodies:
         sleeps.assert_not_called()
 
     def test_another_encoding_is_unreadable_even_when_its_declared_length_is_over_the_cap(self, app, http_mock):
-        """The encoding is judged before the declared length, so a body in any other encoding is refused as
-        UnreadableEncoding whatever its Content-Length says. It was the plain ResponseTooLarge for a length over the
-        cap. Found by the capped_body fuzz target."""
+        """The encoding is judged before the declared length, so the refusal is UnreadableEncoding whatever the
+        Content-Length says.
+        """
         http_mock.get(URI).respond(200, content=iter([b'whatever']),
                                    headers={'Content-Encoding': 'br', 'Content-Length': str(FETCH_MAX_BYTES + 1)})
 
@@ -464,7 +470,7 @@ class TestCompressedBodies:
             _capped_get(URI)
 
     def test_a_corrupt_body_is_a_decoding_error(self, app, http_mock):
-        """What httpx's own decoder raised for it."""
+        """httpx's own decoder raises the same error."""
         http_mock.get(URI).respond(200, content=iter([b'\x1f\x8b' + b'not gzip at all']),
                                    headers={'Content-Encoding': 'gzip'})
 
@@ -485,7 +491,8 @@ class TestTheHelper:
 
     def test_it_never_follows_a_redirect(self, app, http_mock):
         """_capped_get does no SSRF check, so a followed redirect could reach an address is_invalid_get_request_uri
-        would refuse; there is no way to ask for one. No route serves the Location."""
+        would refuse. There is no way to ask for one. No route serves the Location.
+        """
         http_mock.get(URI).respond(302, headers={'Location': 'https://peer.example/there'})
 
         assert _capped_get(URI).status_code == 302
@@ -496,7 +503,7 @@ class TestTheHelper:
 class TestGetRequestInstance:
 
     def test_an_oversize_body_counts_as_a_failure_of_the_instance(self, app, db_session, http_mock, sleeps):
-        """get_request_instance keeps its signature and inherits the default cap."""
+        """get_request_instance inherits the default cap."""
         instance = make_instance('peer.example')
         http_mock.get(URI).respond(200, content=_endless([]))
 
@@ -507,7 +514,7 @@ class TestGetRequestInstance:
 
 @pytest.fixture
 def opened_streams(monkeypatch):
-    """Every streamed response _capped_request opens, to check it was closed once the request returned."""
+    """Every streamed response _capped_request opens, to check that it was closed once the request returned."""
     opened = []
     real = httpx_client.stream
 
@@ -522,9 +529,10 @@ def opened_streams(monkeypatch):
 
 
 class TestCappedPost:
-    """_capped_request with keep_status=True, for a POST: the request was already delivered, so a response body over
-    the cap, past the deadline, unreadable or corrupt is dropped (empty content) and the peer's status kept, never
-    raised -- raising would make a delivered activity look like a transport failure and re-send it."""
+    """_capped_request with keep_status=True, for a POST. The peer has already answered, so a response body that is over
+    the cap, past the deadline, unreadable or corrupt is dropped and the status kept. Raising would make a delivered
+    activity look like a transport failure and send it again.
+    """
 
     INBOX = 'https://peer.example/inbox'
 
@@ -625,7 +633,7 @@ class TestCappedPost:
             self.post()
 
     def test_no_status_line_by_the_deadline_is_a_transport_error(self, app, http_mock, clock):
-        """Nothing was answered, so nothing is known to be delivered: the error stands, unconverted."""
+        """Nothing was answered, so nothing is known to be delivered, and the error stands."""
         def stalls(request):
             clock[0] += FETCH_MAX_SECONDS
             raise httpx.ReadTimeout('the deadline for this fetch has passed')

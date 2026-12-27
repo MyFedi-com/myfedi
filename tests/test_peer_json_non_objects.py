@@ -1,66 +1,11 @@
-"""D1397: a peer's array element read as an object without checking that it is one.
+"""Entries of a peer's arrays, and its `object`, that are not JSON objects.
 
-`'type' in json_tag and json_tag['type'] == 'Mention'` is how this codebase reads
-an element of a peer's array. Over a STRING element `in` is a substring test and
-the subscript raises:
+Readers ask `'type' in entry and entry['type'] == ...`. Over a string that is a substring test, so a url such as
+https://peer.test/u/prototype passes it and the subscript raises TypeError; over a number the test itself raises.
+`_as_dict` coerces such a value to `{}`, and one junk entry must not lose the post, the poll or the backfill around it.
+Where a bare string is real data, such as a moderator named by url, it is read.
 
-    PROBE  'type' in 'https://host/u/prototype'   ->  True
-           'https://host/u/prototype'['type']     ->  TypeError: string indices
-                                                      must be integers
-           'type' in 'https://x/u/typewriter'     ->  True
-           'type' in 'https://x/u/stereotype'     ->  True
-           'type' in 'https://x.test/@type'       ->  True
-
-The arrays themselves are `isinstance(..., list)` checked at every site. Their
-elements were not, at all of them. An AST sweep over `app/` -- printed whole, not
-piped through `head` (fact 820) -- found 41 sites of the shape "`'k' in X` with
-`X['k']` in the same function, where X is a loop variable and nothing in that
-function proves X is a dict". The peer-facing ones are repaired together here,
-through one helper:
-
-    app/models.py           _as_dict(value)  ->  value if isinstance(value, dict) else {}
-
-beside `_as_text`, `_as_int`, `_as_float` and `parse_ap_timestamp`, which are the
-same family: one coercion of one untrusted value, in one place, so the readers
-after it need no second guard.
-
-THE ANCHOR IS NOT AN ARRAY ELEMENT. `find_community` reassigns
-
-    rj = request_json['object'] if 'object' in request_json else request_json
-
-eleven lines after the `rjs` list takes the same value only when
-`isinstance(..., dict)`. So the reassignment could hold anything:
-
-    PROBE  find_community({'type': 'Create', 'object': 'https://peer.test/p/1'})
-             AttributeError: 'str' object has no attribute 'get'
-           ... 'object': 'https://peer.test/inReplyTo/1'
-             TypeError: string indices must be integers   (the substring test)
-           ... 'object': 42   /   None
-             TypeError: argument of type 'int' is not iterable
-           ... 'object': ['a']
-             AttributeError: 'list' object has no attribute 'get'
-
-A string `object` is the ordinary shape, not a crafted one: Lemmy's `Add` and
-`Remove` name their object by url, and `app/activitypub/routes.py:1428` and
-`:1501` hand this function the whole activity whenever one arrives unannounced.
-
-tests/test_ap_find_community.py already recorded this, as a gap it could not
-close: "a non-dict 'object' value also reaches the unguarded `rj = ...`
-reassignment a few lines later, which has no isinstance guard of its own, so any
-input built to isolate THIS operand crashes there regardless. Reported, not fixed,
-and not synthesized into a misleading test." The reassignment is guarded now, so
-that operand has its test at last -- in that file, where the claim lives.
-
-WHERE A BARE STRING IS REAL DATA, it is accepted rather than dropped.
-`retrieve_mods_and_backfill`'s `attributedTo` arm required an embedded `Person`
-object, so a peer listing its moderators by url got **no moderators at all** --
-silently, when the url did not contain 'type', and with a dead backfill task when
-it did. Both sibling readers of a list `attributedTo`
-(`app/activitypub/util.py:4472`, `:4556`) take `isinstance(a, dict)` first and a
-plain string in an `elif`. That arm has the same shape now.
-
-FACT 322 applies: one request per test where a route is involved. Nothing here
-reaches the network -- every function is called directly.
+Every function is called directly.
 """
 import contextlib
 
@@ -78,15 +23,8 @@ PEER = 'peer.test'
 
 
 class _RedisLockOnlyDouble:
-    """`app.redis_client` stand-in covering only `.lock(...)`.
-
-    `update_post_from_activity` and `update_post_reply_from_activity` open with
-    `redis_client.lock(...)`, which the shared `redis_double` cannot serve:
-    fakeredis without lupa has no Lua scripting and redis-py's `Lock.release()`
-    issues an EVALSHA. The FOURTH copy of this shape, and a local one for the
-    reason tests/test_ap_update_post_tails.py:88-108 sets out at length -- it has
-    no condition to get wrong, and a broken double fails every test in its own
-    file loudly.
+    """`app.redis_client` stand-in for the functions that open with `redis_client.lock(...)`. The shared `redis_double`
+    cannot serve that: fakeredis without lupa has no Lua scripting, which redis-py's `Lock.release()` needs.
     """
 
     def lock(self, *args, **kwargs):
@@ -103,9 +41,7 @@ class _RedisLockOnlyDouble:
 def redis_lock_only_double(monkeypatch):
     monkeypatch.setattr('app.redis_client', _RedisLockOnlyDouble())
 
-# Actor urls a peer can publish that contain the key being looked for, so that
-# `'type' in element` is True and the subscript is reached. None is contrived:
-# 'prototype' and 'stereotype' are ordinary words, and '/type/' an ordinary path.
+# Actor urls that contain the key being looked for, so `'type' in element` is True and the subscript is reached.
 URLS_CONTAINING_TYPE = [
     'https://peer.test/u/prototype',
     'https://peer.test/u/typewriter',
@@ -114,30 +50,23 @@ URLS_CONTAINING_TYPE = [
     'https://peer.test/@type',
 ]
 
-# The same urls with no 'type' in them. These took the SILENT arm: no crash, and
-# nothing read either.
+# The same without 'type': nothing raises, and nothing is read either.
 URLS_WITHOUT_TYPE = [
     'https://peer.test/u/alice',
     'https://peer.test/c/books',
 ]
 
-# Values for which `'anything' in value` RAISES rather than answering False. These
-# are what make a row discriminating whatever keys the site under test reads: a
-# string element only reaches the subscript when the key happens to be a substring
-# of it, and the first draft of this file used urls containing 'type' against loops
-# that read 'href', 'url' and 'name' -- so eleven mutants survived, one per site
-# whose loop the rows never actually entered.
+# Values for which `'anything' in value` raises, so they test a reader whatever keys it reads. A string only reaches the
+# subscript when the key happens to be a substring of it.
 NOT_ITERABLE = [42, 0, None, True, 3.5]
 
-# Iterable but not a mapping: `'k' in value` answers False, so these reach no
-# subscript and prove only that the loop survives them.
+# Iterable but not a mapping: `'k' in value` answers False, so these prove only that the loop survives them.
 ITERABLE_NOT_MAPPING = [['nested'], (), 'https://peer.test/u/alice']
 
 NOT_OBJECTS = URLS_CONTAINING_TYPE + URLS_WITHOUT_TYPE + NOT_ITERABLE + [
     ['nested'], ()]
 
-# Urls containing the keys the attachment loops read, so a string element reaches
-# each of those subscripts too.
+# Urls containing the keys the attachment loops read, so a string element reaches each of those subscripts too.
 URLS_CONTAINING_ATTACHMENT_KEYS = [
     'https://peer.test/href/1',
     'https://peer.test/url/1',
@@ -145,18 +74,11 @@ URLS_CONTAINING_ATTACHMENT_KEYS = [
     'https://peer.test/type/1',
 ]
 
-# Everything an attachment element can be that is not an object, with the values
-# that reach each of the four keys the loops read.
 BAD_ATTACHMENTS = URLS_CONTAINING_ATTACHMENT_KEYS + NOT_ITERABLE + [['nested'], ()]
 
-# Likewise for the vote loops, which read 'name', 'replies' and 'totalItems'.
+# The vote loops read 'name', 'replies' and 'totalItems'.
 BAD_VOTES = ['https://peer.test/name/1', 'https://peer.test/replies/1'] + \
     NOT_ITERABLE + [['nested'], ()]
-
-
-# --------------------------------------------------------------------------
-# The helper
-# --------------------------------------------------------------------------
 
 
 class TestTheCoercion:
@@ -170,31 +92,20 @@ class TestTheCoercion:
 
     @pytest.mark.parametrize('value', NOT_OBJECTS)
     def test_the_result_answers_every_read_the_callers_make(self, value):
-        """Why `{}` and not None: each caller goes straight on to `'k' in x` and
-        `x['k']` or `x.get('k')`, and an empty dict answers all three without a
-        second guard."""
+        """Why `{}` and not None: each caller goes straight on to `'k' in x`, `x['k']` or `x.get('k')`."""
         coerced = _as_dict(value)
         assert ('type' in coerced) is False
         assert coerced.get('type') is None
 
     def test_an_empty_dict_is_not_replaced(self):
-        """`{}` is falsy, so a coercion written as `value or {}` would be
-        indistinguishable -- but it would also swallow a legitimately empty
-        object. The test is the type, not the truth."""
+        """The coercion tests the type, not the truth, so a legitimately empty object is kept."""
         value = {}
         assert _as_dict(value) is value
-
-
-# --------------------------------------------------------------------------
-# find_community -- the anchor
-# --------------------------------------------------------------------------
 
 
 class TestFindCommunitysObject:
     @pytest.mark.parametrize('obj', NOT_OBJECTS)
     def test_an_object_that_is_not_one_answers_none(self, app, db_session, obj):
-        """Every one of these raised out of `find_community` before the repair,
-        in three different ways depending on the value."""
         from app.activitypub.util import find_community
         seed_community_owner()
         make_community('somewhere')
@@ -203,12 +114,8 @@ class TestFindCommunitysObject:
 
     def test_a_string_object_does_not_stop_the_outer_addressing_from_matching(
             self, app, db_session):
-        """The behaviour that has to survive: the addressing loop already read the
-        OUTER activity, and a string `object` must not take that away.
-
-        This is the row the repair makes possible. It is an `Add`, the activity
-        shape that carries a string object in ordinary federation, addressed to a
-        community the way a real one is.
+        """An `Add` carries a string object in ordinary federation, and the outer activity's own addressing must still
+        match.
         """
         from app.activitypub.util import find_community
         seed_community_owner()
@@ -221,8 +128,7 @@ class TestFindCommunitysObject:
         assert result == community
 
     def test_a_dict_object_still_supplies_in_reply_to(self, app, db_session):
-        """The control for the reassignment itself: when `object` IS a dict, `rj`
-        must still become it, or the inReplyTo strategy stops working."""
+        """The control: a dict `object` is still where `inReplyTo` is read from."""
         from app.activitypub.util import find_community
         seed_community_owner()
         community = make_community('parenthome')
@@ -237,9 +143,7 @@ class TestFindCommunitysObject:
 
     def test_an_activity_with_no_object_still_reads_its_own_in_reply_to(
             self, app, db_session):
-        """The `else` arm the repair now shares with the non-dict case: fall back
-        to the outer activity, which is what it always did for an activity with no
-        `object` at all."""
+        """With no `object` at all, the outer activity itself is read."""
         from app.activitypub.util import find_community
         seed_community_owner()
         community = make_community('parenthome')
@@ -252,8 +156,7 @@ class TestFindCommunitysObject:
     @pytest.mark.parametrize('element', NOT_OBJECTS)
     def test_a_video_attributed_to_something_that_is_not_an_object(
             self, app, db_session, element):
-        """The Video strategy's `elif a['type'] == 'Group'`. The `isinstance(a, str)`
-        arm above it took the strings; everything else reached the subscript."""
+        """Strings are read as urls; everything else goes on to the `type` check."""
         from app.activitypub.util import find_community
         seed_community_owner()
         make_community('videohome')
@@ -264,8 +167,7 @@ class TestFindCommunitysObject:
 
     def test_a_video_attributed_to_a_group_object_still_matches(self, app,
                                                                db_session):
-        """The control. A fix that stopped reading `attributedTo` at all would
-        pass every row above."""
+        """The control: `attributedTo` is still read."""
         from app.activitypub.util import find_community
         seed_community_owner()
         community = make_community('videohome')
@@ -276,8 +178,6 @@ class TestFindCommunitysObject:
         assert result == community
 
     def test_a_group_object_whose_id_is_not_a_string(self, app, db_session):
-        """`a['id'].lower()` -- the second read of the same element, and an
-        `AttributeError` for any id that is not a string."""
         from app.activitypub.util import find_community
         seed_community_owner()
         make_community('videohome')
@@ -288,15 +188,11 @@ class TestFindCommunitysObject:
         assert result is None
 
 
-# --------------------------------------------------------------------------
-# The `tag` array, at all four of its readers
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def ingest(app, db_session, redis_lock_only_double):
-    """A remote community on PEER with one post and one reply, for the functions
-    that take an already-loaded row plus the peer's dict."""
+    """A remote community on PEER with one post and one reply, for the functions that take a loaded row and the peer's
+    dict.
+    """
     from types import SimpleNamespace
     make_site()
     instance = make_instance(PEER, software='lemmy')
@@ -306,9 +202,7 @@ def ingest(app, db_session, redis_lock_only_double):
     author = make_user(instance, 'author')
     post = make_post(community, author, ap_id=f'https://{PEER}/objects/1')
     reply = make_post_reply(post, author, body='a reply')
-    # `make_post_reply` takes no ap_id; the reply readers below look the row up by
-    # nothing, but `update_post_reply_from_activity` writes `ap_updated` and the
-    # row should still look remote.
+    # `make_post_reply` takes no ap_id, and the row should look remote.
     reply.ap_id = f'https://{PEER}/comments/1'
     db.session.commit()
     return SimpleNamespace(community=community, author=author, post=post,
@@ -318,9 +212,7 @@ def ingest(app, db_session, redis_lock_only_double):
 class TestTheTagArray:
     @pytest.mark.parametrize('element', URLS_CONTAINING_TYPE)
     def test_updating_a_post_with_a_string_tag(self, ingest, element):
-        """`update_post_from_activity` reads `tag` three times -- Hashtag,
-        lemmy:CommunityTag, Mention -- so one string element reached the subscript
-        whichever of the three came first."""
+        """`tag` is read three times here: for hashtags, community tags and mentions."""
         from app.activitypub.util import update_post_from_activity
 
         update_post_from_activity(ingest.post, {'object': {
@@ -331,8 +223,7 @@ class TestTheTagArray:
 
     @pytest.mark.parametrize('element', URLS_CONTAINING_TYPE)
     def test_updating_a_reply_with_a_string_tag(self, ingest, element):
-        """The reply twin. Its guard is `len(...) > 1`, so two elements are
-        needed to reach the loop at all -- which is why both rows send two."""
+        """The loop runs only for more than one tag, so two are sent."""
         from app.activitypub.util import update_post_reply_from_activity
 
         update_post_reply_from_activity(ingest.reply, {'object': {
@@ -342,10 +233,7 @@ class TestTheTagArray:
         assert 'edited' in ingest.reply.body_html
 
     def test_a_real_mention_is_still_read_past_a_string_tag(self, ingest):
-        """The control that matters most: coercing an element must not stop the
-        loop, or a peer could suppress every Mention notification by prefixing
-        one junk entry.
-        """
+        """A peer must not be able to suppress the tags behind one junk entry."""
         from app.activitypub.util import update_post_from_activity
         local = make_user(db.session.get(type(ingest.instance), 1), 'localreader',
                           local=True)
@@ -360,15 +248,7 @@ class TestTheTagArray:
         assert [tag.name for tag in ingest.post.tags] == ['solarstorm']
 
 
-# --------------------------------------------------------------------------
-# The `attachment` array
-# --------------------------------------------------------------------------
-
-
-# An attachment element 0 that IS a typed object, so the pre-check passes and the
-# loop is entered. Without one in front, every row below would exercise only the
-# pre-check -- which is how the first draft of this file left four mutants alive
-# inside loops its rows never entered.
+# A typed object to put first, so that the pre-check passes and the loop is entered.
 A_TYPED_ELEMENT = {'type': 'Note'}
 
 
@@ -376,10 +256,7 @@ class TestTheAttachmentArray:
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_the_pre_check_survives_an_element_zero_that_is_not_an_object(
             self, ingest, element):
-        """`'type' in request_json['object']['attachment'][0]` -- a membership test
-        over whatever element 0 is, so a number was
-        `TypeError: argument of type 'int' is not iterable` and a string
-        containing 'type' passed it and crashed in the loop instead."""
+        """The pre-check looks for `type` in the elements, so a non-object must survive that first."""
         from app.activitypub.util import update_post_from_activity
 
         update_post_from_activity(ingest.post, {'object': {
@@ -390,10 +267,7 @@ class TestTheAttachmentArray:
 
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_a_later_element_that_is_not_an_object(self, ingest, element):
-        """The loop body, reached by putting a typed object in front. The loop
-        reads `href`, `url` and `name`, so the strings here are urls containing
-        each of those -- a url containing only 'type' never reaches any of these
-        subscripts, which is why it proves nothing about this loop."""
+        """The loop body, reached by putting a typed object in front."""
         from app.activitypub.util import update_post_from_activity
 
         update_post_from_activity(ingest.post, {'object': {
@@ -412,8 +286,7 @@ class TestTheAttachmentArray:
         assert ingest.post.title == 'a new title'
 
     def test_a_real_link_attachment_still_sets_the_url(self, ingest, http_mock):
-        """The control. `http_mock` because a changed url is HEADed for its
-        content type."""
+        """The control. A changed url is HEADed for its content type, hence `http_mock`."""
         from app.activitypub.util import update_post_from_activity
         http_mock.head('https://example.test/an-article').respond(
             200, headers={'Content-Type': 'text/html'})
@@ -427,13 +300,7 @@ class TestTheAttachmentArray:
 
     def test_a_junk_first_element_no_longer_hides_the_attachments_behind_it(
             self, ingest, http_mock):
-        """R202, fixed (owner ruling): the pre-check was `'type' in <element 0>`
-        -- ONE element deciding whether the loop ran at all -- so a peer could
-        suppress a post's url by prefixing one entry that is not a typed object.
-        The pre-check now scans every element, so the Link behind the junk entry
-        is found. `http_mock` because a changed url is HEADed for its content
-        type.
-        """
+        """The pre-check scans every element, or a peer could suppress a post's url with one junk entry in front."""
         from app.activitypub.util import update_post_from_activity
         http_mock.head('https://example.test/an-article').respond(
             200, headers={'Content-Type': 'text/html'})
@@ -449,9 +316,7 @@ class TestTheAttachmentArray:
 
     def test_an_image_behind_a_junk_first_element_does_not_crash_the_alt_text_read(
             self, ingest, http_mock):
-        """R202's consequence: element 0 no longer gates the loop, so the image
-        alt-text read of element 0 can now meet a non-object and must not
-        subscript it."""
+        """The image arm also reads element 0 for its alt text, and element 0 can be anything."""
         from app.activitypub.util import update_post_from_activity
         http_mock.head('https://example.test/pic.png').respond(
             200, headers={'Content-Type': 'image/png'})
@@ -463,7 +328,7 @@ class TestTheAttachmentArray:
         assert ingest.post.url == 'https://example.test/pic.png'
 
     def test_a_single_dict_attachment_with_no_url(self, ingest):
-        """The Mastodon / a.gup.pe arm, which read `['url']` outright."""
+        """Mastodon and a.gup.pe send a single dict here."""
         from app.activitypub.util import update_post_from_activity
 
         update_post_from_activity(ingest.post, {'object': {
@@ -474,9 +339,7 @@ class TestTheAttachmentArray:
 
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_a_replys_attachment_that_is_not_an_object(self, ingest, element):
-        """The reply twin of the loop, which has no pre-check in front of it and
-        reads `href`, `url` and `name`. `create_post_reply` holds a third copy,
-        covered in TestCreatingAReply below."""
+        """The reply's loop has no pre-check in front of it."""
         from app.activitypub.util import update_post_reply_from_activity
 
         update_post_reply_from_activity(ingest.reply, {'object': {
@@ -488,9 +351,9 @@ class TestTheAttachmentArray:
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_a_replys_attachment_reached_through_the_image_loop(self, ingest,
                                                               element):
-        """The post function's LAST attachment loop -- 'check for image posts' --
-        runs only when nothing before it produced a url, so it needs a typed
-        element that matches none of the earlier arms in front of the junk."""
+        """The last attachment loop, for image posts, runs only when nothing before it produced a url, so the typed
+        element in front must match none of the earlier arms.
+        """
         from app.activitypub.util import update_post_from_activity
 
         update_post_from_activity(ingest.post, {'object': {
@@ -501,22 +364,9 @@ class TestTheAttachmentArray:
         assert ingest.post.url is None
 
 
-# --------------------------------------------------------------------------
-# Poll votes
-# --------------------------------------------------------------------------
-
-
 class TestPollVotes:
-    """Every object here carries `type: 'Question'`.
-
-    Without it `update_post_from_activity` never reaches the vote loop at all --
-    the branch is `request_json['object'].get('type') == 'Question'` -- so a row
-    asserting "the update did not crash" would pass having exercised nothing. The
-    first draft of this class omitted it and passed vacuously (fact 861's shape,
-    a second time).
-
-    A `Poll` row is created first for the same reason: the branch EDITS an
-    existing poll, and with none it returns having written nothing.
+    """Choices and totals in an Update of a poll. The vote loops run only for `type: 'Question'` and only edit a poll
+    that exists, so each test sends the one and creates the other; without them it would prove nothing.
     """
 
     def _question(self, post, **fields):
@@ -528,8 +378,7 @@ class TestPollVotes:
 
     @pytest.mark.parametrize('element', BAD_VOTES)
     def test_a_vote_entry_that_is_not_an_object(self, ingest, element):
-        """`'name' in vote` over a string element is a substring test and
-        `vote['name']` a TypeError, so one junk choice took the whole edit."""
+        """One junk choice must not lose the whole edit."""
         from app.activitypub.util import update_post_from_activity
         make_poll(ingest.post)
 
@@ -541,14 +390,8 @@ class TestPollVotes:
 
     @pytest.mark.parametrize('replies', NOT_ITERABLE)
     def test_a_vote_whose_replies_is_not_an_object(self, ingest, replies):
-        """`vote['replies']['totalItems']` -- the second read of the same entry,
-        and the one the sweep found only by looking at subscripts OF a loop
-        variable rather than at the variable itself.
-
-        The values are the ones for which `'totalItems' in replies` RAISES. A
-        string `replies` answers False instead and the entry is skipped, so it
-        proves nothing here -- the first draft used one and left this mutant
-        alive.
+        """The values are ones for which `'totalItems' in replies` raises. A string answers False and would prove
+        nothing.
         """
         from app.activitypub.util import update_post_from_activity
         make_poll(ingest.post)
@@ -557,17 +400,17 @@ class TestPollVotes:
             ingest.post, oneOf=[{'name': 'yes', 'replies': replies}]))
 
         assert ingest.post.title == 'a new title'
-        # 'yes' survives as a choice: a vote with no usable `replies` counts zero
-        # votes, which is the "Edit, not a totals update" arm.
+        # A vote with no usable `replies` counts as zero votes, so this is an edit of the choices and not a totals
+        # update.
         assert [c.choice_text for c in PollChoice.query.filter_by(
             post_id=ingest.post.id).all()] == ['yes']
 
     @pytest.mark.parametrize('replies', NOT_ITERABLE)
     def test_a_totals_update_whose_replies_is_not_an_object(self, ingest,
                                                            replies):
-        """The SECOND copy of the same read, in the totals loop -- reached only
-        when some other entry reports a non-zero count, so a real one is sent
-        alongside."""
+        """The totals loop reads `replies` again. It runs only when some entry reports a non-zero count, so a real one
+        is sent too.
+        """
         from app.activitypub.util import update_post_from_activity
         from tests.factories import make_poll_choice
         make_poll(ingest.post)
@@ -585,8 +428,7 @@ class TestPollVotes:
     @pytest.mark.parametrize('element', BAD_VOTES)
     def test_a_totals_update_past_an_entry_that_is_not_an_object(self, ingest,
                                                                 element):
-        """The totals loop's own coercion of the ENTRY, as distinct from its
-        `replies`."""
+        """The totals loop also coerces the entry itself."""
         from app.activitypub.util import update_post_from_activity
         from tests.factories import make_poll_choice
         make_poll(ingest.post)
@@ -601,8 +443,7 @@ class TestPollVotes:
         assert counts == {'yes': 4}
 
     def test_a_real_poll_is_still_built_past_a_junk_entry(self, ingest):
-        """The control: the choices have to survive the coercion, and the loop
-        must not stop at the entry it cannot use."""
+        """The control: the choices behind the junk entry survive."""
         from app.activitypub.util import update_post_from_activity
         make_poll(ingest.post)
 
@@ -615,9 +456,6 @@ class TestPollVotes:
         assert [choice.choice_text for choice in choices] == ['yes', 'no']
 
     def test_a_totals_update_past_a_junk_entry(self, ingest):
-        """The other arm of the same loop -- the one that runs when the peer sends
-        non-zero totals -- reached twice more in the function and coerced at both.
-        """
         from app.activitypub.util import update_post_from_activity
         from tests.factories import make_poll_choice
         make_poll(ingest.post)
@@ -635,11 +473,6 @@ class TestPollVotes:
         assert counts == {'yes': 7, 'no': 2}
 
 
-# --------------------------------------------------------------------------
-# new_post's two readers
-# --------------------------------------------------------------------------
-
-
 class TestPostNew:
     def _activity(self, community, author, **object_fields):
         fields = {'id': f'https://{PEER}/objects/99', 'type': 'Page',
@@ -653,8 +486,7 @@ class TestPostNew:
     @pytest.mark.parametrize('element', URLS_CONTAINING_TYPE)
     def test_a_string_tag_does_not_stop_the_post_being_created(self, ingest,
                                                               element):
-        """This loop runs with the Post already added to the session, so the
-        TypeError took a half-written row with it."""
+        """The Post is already in the session when this loop runs, so an error would take a half-written row with it."""
         post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        tag=[element]))
@@ -664,8 +496,6 @@ class TestPostNew:
 
     @pytest.mark.parametrize('element', NOT_OBJECTS)
     def test_an_attachment_entry_that_is_not_an_object(self, ingest, element):
-        """`attachment_item['type']` with no membership test at all, so a dict
-        without `type` was a KeyError as well as a string being a TypeError."""
         post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
                                        attachment=[element]))
@@ -674,8 +504,7 @@ class TestPostNew:
         assert post.url is None
 
     def test_a_real_link_attachment_still_sets_the_url(self, ingest, http_mock):
-        """`http_mock` because `new_post` HEADs a url it is given, to learn the
-        content type -- the only outbound call in this file."""
+        """`new_post` HEADs a url to learn its content type, hence `http_mock`."""
         http_mock.head('https://example.test/a').respond(
             200, headers={'Content-Type': 'text/html'})
 
@@ -687,9 +516,7 @@ class TestPostNew:
         assert post.url == 'https://example.test/a'
 
     def test_a_link_after_a_junk_entry_is_found(self, ingest, http_mock):
-        """R202, fixed (owner ruling): `new_post`'s attachment pre-check scans
-        every element, as the Update twin's now does, so a junk first entry no
-        longer hides the Link behind it."""
+        """Like the Update's, this pre-check scans every element."""
         http_mock.head('https://example.test/a').respond(
             200, headers={'Content-Type': 'text/html'})
 
@@ -703,11 +530,8 @@ class TestPostNew:
     @pytest.mark.parametrize('element', BAD_ATTACHMENTS)
     def test_an_events_attachment_entry_that_is_not_an_object(self, ingest,
                                                              element):
-        """`new_post`'s SECOND attachment loop, inside the Event branch, which is
-        where Mobilizon puts a link. It has no element-0 pre-check in front of it,
-        so a single junk entry reaches the subscript directly -- and it is reached
-        only by an object of type `Event` carrying a `startTime`, which is why the
-        Page rows above left this one unproven.
+        """The Event branch has its own attachment loop, where Mobilizon puts a link. It has no pre-check, and runs only
+        for an `Event` with a `startTime`.
         """
         post = new_post(ingest.author, ingest.community,
                         self._activity(ingest.community, ingest.author,
@@ -720,15 +544,8 @@ class TestPostNew:
 
     def test_an_events_real_link_attachment_still_sets_the_url(self, ingest,
                                                               http_mock):
-        """The control for that loop.
-
-        `http_mock` here and NOT in the junk-only row above it, which measurement
-        decided rather than guesswork. The HEAD comes from the FIRST attachment
-        block, the one gated on some element being a typed object -- so a `Link`
-        reaches it, and an all-junk list skips the whole block and makes no
-        outbound call. respx's `assert_all_called` caught each mistake in turn:
-        the route unused when the element was junk, then the request unmocked when
-        it was not.
+        """The control for that loop. The first attachment block also sees the typed `Link` and HEADs it, hence
+        `http_mock` here and not in the test above.
         """
         http_mock.head('https://example.test/an-event').respond(
             200, headers={'Content-Type': 'text/html'})
@@ -743,9 +560,7 @@ class TestPostNew:
         assert post.url == 'https://example.test/an-event'
 
     def test_an_events_link_after_a_junk_entry_is_still_found(self, ingest, http_mock):
-        """This loop has no element-0 pre-check. Since R202 the first block's
-        pre-check scans every element too, so it now reaches the Link as well and
-        HEADs it, which is why `http_mock` is here."""
+        """The first block finds the Link too and HEADs it, hence `http_mock`."""
         http_mock.head('https://example.test/an-event').respond(
             200, headers={'Content-Type': 'text/html'})
         post = new_post(ingest.author, ingest.community,
@@ -759,17 +574,9 @@ class TestPostNew:
         assert post.url == 'https://example.test/an-event'
 
 
-# --------------------------------------------------------------------------
-# create_post_reply -- the third copy of the attachment loop and the tag loop
-# --------------------------------------------------------------------------
-
-
 class TestCreatingAReply:
-    """`create_post_reply` holds its own copies of the attachment loop and the tag
-    loop, and no row of the first draft of this file called it -- so both of its
-    coercions were unproven. Driven the way tests/test_ap_create_reply.py drives
-    it: the envelope carries `id`, and the object must carry `to` Public or the
-    visibility guard refuses before any of this runs.
+    """`create_post_reply` has its own copies of the attachment loop and the tag loop. The object must be addressed to
+    Public, or the visibility check refuses it before either runs.
     """
 
     def _doc(self, **fields):
@@ -782,13 +589,8 @@ class TestCreatingAReply:
 
     @pytest.fixture
     def replier(self, ingest):
-        """A SECOND remote account.
-
-        `create_post_reply` refuses a duplicate -- `ap_log` message
-        'Duplicate reply' -- and the shared `ingest` fixture already holds one
-        reply under this post by `ingest.author`. Every row of this class returned
-        None for that reason until the replier was separated from the author, which
-        is a refusal that looks exactly like the crash the rows are about.
+        """A second remote account. `ingest.author` already has a reply under this post, and `create_post_reply` refuses
+        a duplicate with None, which would look like the failure under test.
         """
         user = make_user(ingest.instance, 'replier')
         db.session.commit()
@@ -811,8 +613,7 @@ class TestCreatingAReply:
 
     @pytest.mark.parametrize('element', URLS_CONTAINING_TYPE + NOT_ITERABLE)
     def test_a_tag_that_is_not_an_object(self, ingest, replier, element):
-        """The tag loop's guard is `len(...) > 1`, so two entries are needed to
-        reach it."""
+        """The loop runs only for more than one tag."""
         reply = self._create(ingest, replier, tag=[element, element])
 
         assert reply is not None
@@ -820,8 +621,7 @@ class TestCreatingAReply:
 
     def test_a_real_attachment_is_still_appended_to_the_body(self, ingest,
                                                             replier):
-        """The control for the attachment loop: it rewrites the body, so a
-        coercion that dropped every element would be invisible without this."""
+        """The control: a coercion that dropped every element would go unnoticed without it."""
         reply = self._create(ingest, replier, attachment=[
             {'type': 'Image', 'url': 'https://peer.test/pic.png',
              'name': 'a picture'}])
@@ -829,24 +629,20 @@ class TestCreatingAReply:
         assert '![a picture](https://peer.test/pic.png)' in reply.body
 
 
-# --------------------------------------------------------------------------
-# retrieve_mods_and_backfill's attributedTo, where a string IS the data
-# --------------------------------------------------------------------------
-
-
 class TestModeratorsFromAttributedTo:
+    """`retrieve_mods_and_backfill` reading moderators from `attributedTo`, where a plain string names an actor."""
+
     @pytest.fixture
     def remote(self, app, db_session):
-        """A remote community with no `ap_moderators_url`, which is what sends
-        `retrieve_mods_and_backfill` down the `attributedTo` arm -- and is itself
-        the consequence of a list `attributedTo`: `actor_json_to_model` only takes
-        that field as a moderators url when it is a string."""
+        """A remote community with no `ap_moderators_url`, which is what makes `retrieve_mods_and_backfill` read
+        `attributedTo`.
+        """
         from types import SimpleNamespace
         make_site()
         instance = make_instance(PEER, software='lemmy')
         make_user(instance, 'community_owner')
         community = make_community(host=PEER)
-        community.ap_id = f'microblogs@{PEER}'   # a remote community: a local one is never backfilled (plan C4)
+        community.ap_id = f'microblogs@{PEER}'   # a local community is never backfilled
         community.ap_moderators_url = None
         community.ap_outbox_url = None
         alice = make_user(instance, 'alice')
@@ -867,17 +663,13 @@ class TestModeratorsFromAttributedTo:
         return sorted(row.user_id for row in rows)
 
     def test_a_moderator_named_by_url_is_recorded(self, remote):
-        """The silent half of the defect. A list of actor urls matched no entry,
-        so a community whose peer lists its moderators that way had none here --
-        and the two sibling readers of a list `attributedTo` both accept a plain
-        string."""
+        """Otherwise a community whose peer lists its moderators by url would silently have none here."""
         self._run(remote, [f'https://{PEER}/u/alice'])
 
         assert self._moderators(remote) == [remote.alice.id]
 
     def test_a_moderator_named_by_an_embedded_person_is_still_recorded(self,
                                                                      remote):
-        """The arm that already worked, kept working."""
         self._run(remote, [{'type': 'Person', 'id': f'https://{PEER}/u/alice'}])
 
         assert self._moderators(remote) == [remote.alice.id]
@@ -888,10 +680,7 @@ class TestModeratorsFromAttributedTo:
                                           'id': f'https://{PEER}/c/books'},
                                          {'id': f'https://{PEER}/u/alice'}])
     def test_an_entry_that_names_no_person_records_nobody(self, remote, element):
-        """`{'type': 'Person'}` with no `id` was an `AttributeError` inside
-        `find_actor_or_create`, whose dict arm is `actor['id']`. A `Group` entry
-        is not a moderator, and an entry with an `id` but no `type` is not one
-        either -- the codebase's sibling readers require the type."""
+        """An entry needs both the `Person` type and an `id` to name a moderator."""
         self._run(remote, [element])
 
         assert self._moderators(remote) == []
@@ -899,16 +688,8 @@ class TestModeratorsFromAttributedTo:
     @pytest.mark.parametrize('element', URLS_CONTAINING_TYPE)
     def test_a_url_containing_the_word_type_is_looked_up_as_an_actor(
             self, remote, element, monkeypatch):
-        """The crashing half. These urls made `'type' in m` true and the subscript
-        raised, which ended the task -- so the community was created and never
-        filled in.
-
-        Asserted on the lookup rather than on the membership rows, and
-        deliberately: treating the url as an actor is the whole claim, and the
-        alternative -- letting it reach the real `find_actor_or_create` -- is an
-        outbound fetch of a url this peer does not host, which the suite's respx
-        mock refuses by design. The local-actor rows above are what prove a
-        successful lookup becomes a moderator.
+        """Checked on the lookup rather than on the membership rows: the real `find_actor_or_create` would fetch a url
+        this peer does not host. The tests above prove that a successful lookup becomes a moderator.
         """
         seen = []
         monkeypatch.setattr('app.community.backfill.find_actor_or_create',
@@ -920,30 +701,20 @@ class TestModeratorsFromAttributedTo:
         assert self._moderators(remote) == []
 
     def test_a_real_moderator_after_a_junk_entry_is_still_recorded(self, remote):
-        """The loop must not stop at the first entry it cannot use."""
         self._run(remote, [42, f'https://{PEER}/u/alice'])
 
         assert self._moderators(remote) == [remote.alice.id]
 
     def test_attributed_to_that_is_not_a_list_records_nobody(self, remote):
-        """`isinstance(mods, list)` was already there and stays: a string
-        `attributedTo` is a moderators URL, which `actor_json_to_model` handles,
-        not a list of actors."""
+        """A string `attributedTo` is a moderators url, not a list of actors, and `actor_json_to_model` handles it."""
         self._run(remote, f'https://{PEER}/c/books/moderators')
 
         assert self._moderators(remote) == []
 
 
-# --------------------------------------------------------------------------
-# retrieve_mods_and_backfill's other two peer arrays
-# --------------------------------------------------------------------------
-
-
 class TestTheModeratorsCollection:
-    """The `ap_moderators_url` arm, which the class above deliberately switches
-    off. `remote_object_to_json` is patched rather than mocked over HTTP: the
-    question here is what the function does with the document, and the fetch has
-    its own tests.
+    """The moderators named by `ap_moderators_url`. `remote_object_to_json` is patched: the question is what is done
+    with the document, and the fetch has its own tests.
     """
 
     @pytest.fixture
@@ -953,7 +724,7 @@ class TestTheModeratorsCollection:
         instance = make_instance(PEER, software='lemmy')
         make_user(instance, 'community_owner')
         community = make_community(host=PEER)
-        community.ap_id = f'microblogs@{PEER}'   # a remote community: a local one is never backfilled (plan C4)
+        community.ap_id = f'microblogs@{PEER}'   # a local community is never backfilled
         community.ap_moderators_url = f'https://{PEER}/c/books/moderators'
         community.ap_outbox_url = None
         alice = make_user(instance, 'alice')
@@ -983,14 +754,13 @@ class TestTheModeratorsCollection:
         assert self._moderators(remote) == [remote.alice.id]
 
     @pytest.mark.parametrize('ordered_items', [
-        'https://peer.test/u/alice',   # iterated its CHARACTERS, one call each
+        'https://peer.test/u/alice',
         42, None, True, {'a': 1},
     ])
     def test_ordered_items_that_is_not_a_list_records_nobody(
             self, remote, monkeypatch, ordered_items):
-        """`'orderedItems' in mods_data` said only that the key was there. A string
-        iterated one character at a time into `find_actor_or_create`, and a number
-        was `TypeError: 'int' object is not iterable`.
+        """A string must not be iterated one character at a time into `find_actor_or_create`, and a number must not
+        raise.
         """
         seen = []
         monkeypatch.setattr('app.community.backfill.find_actor_or_create',
@@ -1005,17 +775,14 @@ class TestTheModeratorsCollection:
     @pytest.mark.parametrize('document', ['not a document', 42, ['a', 'b'], None])
     def test_a_collection_that_is_not_an_object_records_nobody(
             self, remote, monkeypatch, document):
-        """`mods_data` itself: `'type' in <a string>` is a substring test, and
-        `'type' in 42` is a TypeError."""
         self._run(remote, monkeypatch, document)
 
         assert self._moderators(remote) == []
 
 
 class TestTheOutboxBackfill:
-    """The `ap_outbox_url` arm, and its `orderedItems` entries. `new_post` is not
-    reached by any row here -- every document either has no usable entry or is
-    refused -- so no outbound fetch is needed beyond the patched one.
+    """The entries of the `ap_outbox_url` collection. No document here has a usable entry, so nothing is fetched beyond
+    the patched document.
     """
 
     @pytest.fixture
@@ -1041,12 +808,7 @@ class TestTheOutboxBackfill:
         'https://peer.test/object/1', 'https://peer.test/type/1'])
     def test_an_outbox_entry_that_is_not_an_object_is_skipped(
             self, remote, monkeypatch, element):
-        """Every read in the loop treats the entry as an object. A string entry
-        containing 'object' or 'type' reached a subscript; a number was a
-        TypeError. Either ended the backfill for the whole community, and the
-        `continue` a few lines down exists precisely so that one bad entry does
-        not.
-        """
+        """An error on one entry would end the backfill for the whole community."""
         self._run(remote, monkeypatch, {
             'type': 'OrderedCollection',
             'totalItems': 1,
@@ -1056,8 +818,7 @@ class TestTheOutboxBackfill:
 
     def test_an_entry_whose_object_is_not_an_object_is_skipped(self, remote,
                                                               monkeypatch):
-        """`'object' in announce['object']` -- the nested read, where the outer
-        entry IS a dict and the inner value is not."""
+        """The entry is an object, and the `object` inside it is not."""
         self._run(remote, monkeypatch, {
             'type': 'OrderedCollection',
             'totalItems': 1,
@@ -1068,9 +829,9 @@ class TestTheOutboxBackfill:
 
 @pytest.mark.parametrize('value', [float('inf'), float('-inf'), float('nan')])
 def test_a_number_that_is_not_finite_is_no_integer(value):
-    """Python's json module, and so Flask's get_json, reads NaN and Infinity as floats; int() of those raised
-    OverflowError or ValueError, out of gallery_attachments' width and height among others, and the post was lost.
-    Found by the models_coercers fuzz target."""
+    """Python's json module, and so Flask's get_json, reads NaN and Infinity as floats, and int() of those raises. That
+    would lose a post whose picture had such a width or height, among others.
+    """
     from app.ap_values import _as_int
 
     assert _as_int(value, None) is None
@@ -1078,8 +839,9 @@ def test_a_number_that_is_not_finite_is_no_integer(value):
 
 
 def test_an_integer_too_large_for_a_float_is_no_float():
-    """JSON integers have no size limit short of Python's 4300 digits, and float() of one past about 1e308 raised
-    OverflowError. Found by the models_coercers fuzz target."""
+    """JSON integers have no size limit short of Python's 4300 digits, and float() of one past about 1e308 raises
+    OverflowError.
+    """
     from app.ap_values import _as_float
 
     assert _as_float(10 ** 400, None) is None

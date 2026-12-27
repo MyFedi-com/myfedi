@@ -26,7 +26,7 @@ test('showing and hiding the box remembers each', () => {
     const box = details(true);
     const document = page(box);
     assert.equal(setupComposerBox(document), true);
-    assert.equal(document.cookie, '');   // loading the page changes nothing: only the member's toggle counts
+    assert.equal(document.cookie, ''); // only the member's own toggle counts
     box.open = false;
     box.listeners.toggle();
     assert.match(document.cookie, /^m_composer_box=closed;/);

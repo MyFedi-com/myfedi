@@ -1,4 +1,4 @@
-"""The streaming process's assembly (spec §9.1, §9.7): the factory uvicorn calls, the Redis feed and the thread pool."""
+"""How the streaming process is put together: the factory uvicorn calls, the Redis feed and the thread pool."""
 import asyncio
 import threading
 
@@ -11,6 +11,7 @@ from app.mastodon.streaming.render import Renderer
 
 
 class _PubSub:
+    """A Redis subscription that yields its messages, then fails with `then`."""
     def __init__(self, messages, then):
         self.messages, self.then, self.channels = messages, then, []
 
@@ -24,6 +25,7 @@ class _PubSub:
 
 
 class _Client:
+    """A Redis client whose pubsub() is the one given."""
     def __init__(self, pubsub):
         self._pubsub = pubsub
 

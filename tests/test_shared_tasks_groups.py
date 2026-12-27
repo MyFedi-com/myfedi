@@ -1,39 +1,9 @@
-"""`edit_community` -- the AP Update sender for a local community's Group actor.
+"""`edit_community`, which announces an edited local community as an ActivityPub Update of its Group.
 
-`app/shared/tasks/groups.py`, 149 lines, ONE function at `:52`. Fifty-four
-statements and TWENTY-FOUR branches -- the densest ratio of any module this
-campaign has closed. Most of that density is `:85-116`, where four optional
-fields each add an arm and two of them branch AGAIN on whether the stored
-image url is absolute (`:90`, `:101`).
-
-TWO EARLY RETURNS, AND THE SECOND IS ONLY REACHABLE PAST THE FIRST. `:59-60`
-returns if the community is `local_only`, `private`, or its instance is not
-`online()`; `:62-63` returns unless the acting user moderates the community.
-`Community.is_moderator` (app/models.py:736-740) checks `moderator.user_id ==
-user.id` over `self.moderators()`. So every test past the guards needs a
-moderator, which `_seed` supplies.
-
-`:59` DEREFERENCES `community.instance` -- THE FIRST TIME THIS MODULE EVER
-HAS. `Community.instance_id` is a nullable FK, so a community row with no
-instance would raise `AttributeError` on `not community.instance.online()`
-where it previously federated without incident. `private` is ordered before
-the `online()` call precisely so a PRIVATE such community still returns at
-the guard via short-circuit rather than reaching the dereference; a non-private
-community with a null `instance_id`, however, would still raise. No test in
-this file constructs that state -- every seeded community gets a real
-instance via `make_community`/`_make_deliverable` -- so this is a new crash
-surface being registered, not one being tested here, and it is expected to be
-rare in practice since every known creation path sets `instance_id`.
-
-DELIVERY REQUIRES COMMUNITY MEMBERSHIP, NOT MERELY AN INSTANCE ROW.
-`Community.following_instances()` (app/models.py:842-851) joins
-CommunityMember and filters `Instance.id != 1`, so a recipient needs an
-Instance, an inbox, AND a user on that instance who is a member of the
-community. Without the membership the loop at `:140` never runs and every
-delivery assertion passes against zero deliveries.
-
-ORDER IS NEVER ASSERTED. `following_instances()` ends in an unordered
-`.distinct().all()`.
+The tests read the JSON body that respx captured. A delivery needs a moderator (`_seed`), an online community instance
+(`_make_deliverable`), and a follower: an instance with an inbox and a member of the community (`_follower`). The tests
+that expect nothing to be sent still create a follower, but no route, because `http_mock` fails when a registered route
+is never called. They count `ActivityPubLog` rows: `post_request` writes one for every delivery it attempts.
 """
 
 import json
@@ -58,15 +28,12 @@ _EXAMPLE_TLD_ADDRESS = '93.184.216.34'
 
 
 def _peer(domain='peer.example', software='lemmy'):
-    """A remote Instance. ALWAYS call AFTER `_seed()` -- see `_seed` for why."""
+    """A remote Instance. Call it after `_seed()`, which needs instance id 1."""
     return make_instance(domain, software=software)
 
 
 def _getaddrinfo_without_the_network(host, *args, **kwargs):
-    """`socket.getaddrinfo`, answering for `.example` hosts without a resolver.
-
-    Everything else is delegated to the real function unchanged.
-    """
+    """`socket.getaddrinfo`, answering for `.example` hosts without a resolver."""
     if isinstance(host, str) and (host == 'example' or host.endswith('.example')):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, '',
                  (_EXAMPLE_TLD_ADDRESS, 0))]
@@ -75,39 +42,15 @@ def _getaddrinfo_without_the_network(host, *args, **kwargs):
 
 @pytest.fixture(autouse=True)
 def _peer_example_resolves_without_a_resolver(monkeypatch):
-    """Keep delivery off the machine's DNS resolver.
-
-    THIS IS NOT OPTIONAL AND MUST NOT BE DELETED AS UNNECESSARY. Signing runs
-    `is_invalid_get_request_uri`, which reaches `socket.getaddrinfo` at
-    app/utils.py:5520 for POST as well as GET, and FAILS OPEN at :5521-5522.
-    On a machine whose resolver hijacks NXDOMAIN into a wildcard A record,
-    these tests start failing at app/utils.py:5530's `is_global` check instead.
+    """Keep signing off the machine's DNS resolver. Signing resolves the inbox host, and a resolver that answers unknown
+    names with a wildcard address would make these tests fail.
     """
     monkeypatch.setattr(socket, 'getaddrinfo', _getaddrinfo_without_the_network)
 
 
 def _make_deliverable(s, online=True):
-    """Move the community off instance id 1 onto a real peer Instance.
-
-    Transferred from this campaign's other AP-sender harnesses, where an
-    equivalent helper puts the community's OWN instance into the state a
-    same-shaped online/offline gate reads before delivery. THIS DOCSTRING WAS
-    WRONG ABOUT THAT FOR `edit_community` AND HAS BEEN CORRECTED: at the time
-    it was written, `:59` read only `if community.local_only:` and never
-    dereferenced `community.instance` at all, making this helper's
-    `online=False` toggle genuinely inert here. Commit `16604e72` then added
-    `not community.instance.online()` to `:59` -- the same fix this module's
-    own docstring at `:16-26` describes -- so the helper is now LOAD-BEARING:
-    `:59` reads `community.instance.online()` before `is_moderator` (`:62`)
-    ever runs, and `test_an_offline_community_instance_sends_nothing` exists
-    solely to exercise this helper's `online=False` toggle against that
-    guard. The loop at `:140` still checks each FOLLOWING instance's
-    `.online()` separately, never the community's own -- that part of the
-    original claim stands unchanged.
-
-    `Instance.online()` (app/models.py:118-119) is exactly
-    `not (self.dormant or self.gone_forever)`, so `online=False` sets both.
-    Returns the peer.
+    """Move the community onto a new peer Instance, online or not, and return that instance. Nothing is sent for a
+    community whose own instance is offline.
     """
     peer = _peer()
     if not online:
@@ -119,59 +62,27 @@ def _make_deliverable(s, online=True):
 
 
 def _sent_activity(route, index=-1):
-    """The JSON body of the request `route` captured, decoded from the bytes
-    that were actually sent. Defaults to the most recent call.
-    """
+    """The JSON body of the request `route` captured, by default the most recent."""
     return json.loads(route.calls[index].request.content)
 
 
 def _delivered_inboxes(*routes):
-    """The SET of inboxes that received a request. Never a list, never ordered
-    -- `following_instances()` ends in an unordered `.distinct().all()`."""
+    """The set of inboxes that received a request: the followers come from an unordered query."""
     return {str(r.calls[i].request.url) for r in routes for i in range(len(r.calls))}
 
 
 def _key_id_of(route, index=-1):
-    """The `keyId` the captured request was signed under.
-
-    The only observable separating `:142`'s signer (the COMMUNITY, on the
-    local-Announce path) from `:144`'s (the USER, on the remote-community
-    path). respx never verifies a signature, so the key material leaves no
-    trace on the wire -- only the declared keyId does. This works even though
-    `_seed(with_keys=True)` copies the user's keypair onto the community
-    (`community.private_key = user.private_key`): the key MATERIAL is
-    identical, but `user.public_url()` and `community.public_url()` differ, so
-    the keyId still discriminates which actor `send_post_request` was told to
-    sign as.
-
-    A second copy of `tests/test_shared_tasks_add_remove.py:203`, kept
-    independent for the same reason `_recording_task_session` above is.
+    """The `keyId` the captured request was signed under. It shows whether the community or the user signed, which
+    nothing else in the request does: respx verifies no signature.
     """
     return route.calls[index].request.headers['signature'].split('"')[1]
 
 
 def _recording_task_session(monkeypatch):
-    """Make `get_task_session` hand back a GENUINE Session that records
-    `rollback()` and `close()`.
+    """Make `get_task_session` return a real Session that records `rollback` and `close`, in order, in the returned
+    object's `calls`.
 
-    THE EIGHTH COPY of a helper that also lives in
-    tests/test_shared_tasks_flags.py, test_shared_tasks_likes.py,
-    test_shared_tasks_locks.py, test_shared_tasks_send_answer.py,
-    test_shared_tasks_add_remove.py, test_shared_tasks_send_reply.py and
-    test_shared_tasks_send_post.py. Duplicated rather than imported: this
-    campaign keeps its test modules independent so a helper can be edited for
-    one function's needs without silently changing another's assertions.
-
-    The session is real -- only the observation is added, by wrapping the two
-    methods rather than replacing the object. A fake session would prove the
-    wrapper calls methods on a mock; this proves it calls them on the session
-    the function actually used.
-
-    THE PATCH TARGET IS THE GROUPS MODULE, NOT `app.utils`. `groups.py:4`
-    imports `get_task_session` into the groups namespace and `edit_community`
-    resolves it there (`:54`). Patching `app.utils.get_task_session` would
-    apply cleanly, observe nothing, and leave the assertion trivially true
-    against an empty list.
+    The patch is on the groups module, which imports the name: a patch of `app.utils` would record nothing.
     """
     from app import db as _db
     from sqlalchemy.orm import Session as _Session
@@ -200,23 +111,10 @@ def _recording_task_session(monkeypatch):
 
 
 def _seed(local_community=True, with_keys=False):
-    """instance, user, community -- committed, with `user` a MODERATOR.
+    """An instance, a community and its moderator (`user`), committed.
 
-    ORDER IS LOAD-BEARING. `make_community` (tests/factories.py:123) hardcodes
-    `instance_id=1` and the db_session teardown resets every sequence, so the
-    local instance is created FIRST; a peer built before this call would take
-    id 1 and leave the community's FK pointing at it.
-
-    THE MODERATOR MEMBERSHIP IS NOT OPTIONAL. `edit_community:62` returns at
-    `:63` unless `community.is_moderator(user)`, which checks
-    `moderator.user_id == user.id` over `self.moderators()`
-    (app/models.py:736-740). Without it every test past `:62` would assert
-    against an early return.
-
-    `local_community=False` sets `ap_id` AND `ap_profile_id` on peer.example,
-    because `Community.is_local()` (app/models.py:796) is a DISJUNCTION whose
-    `profile_id()` falls back to a computed default; `ap_id` alone leaves the
-    community silently LOCAL.
+    The local instance is created first because `make_community` hardcodes `instance_id=1`. `local_community=False` sets
+    `ap_profile_id` as well as `ap_id`: with `ap_id` alone, `Community.is_local()` stays true.
     """
     instance = make_instance('test.piefed.local', software='piefed')
     user = make_user(instance, 'themod', local=True, with_keys=with_keys)
@@ -236,15 +134,8 @@ def _seed(local_community=True, with_keys=False):
 
 
 def _follower(s, http_mock, inbox=PEER_INBOX, domain='follower.example'):
-    """A remote instance `following_instances()` will actually return.
-
-    THREE parts, and the third is the one that is easy to miss: an Instance
-    row, an inbox, and a USER ON THAT INSTANCE WHO IS A MEMBER OF THE
-    COMMUNITY. Without the membership the query returns nothing, `:140`'s loop
-    never runs, and every delivery assertion here passes against zero
-    deliveries.
-
-    Returns `(route, instance)`.
+    """Add a remote instance that follows the community and return (route, instance). `following_instances()` finds it
+    only because one of its users is a member.
     """
     inst = make_instance(domain, software='lemmy')
     inst.inbox = inbox
@@ -256,20 +147,8 @@ def _follower(s, http_mock, inbox=PEER_INBOX, domain='follower.example'):
 
 def test_edit_community_announces_an_update_to_a_following_instance(
         db_session, http_mock):
-    """`edit_community` end to end on a LOCAL community: both guards passed,
-    the Group envelope built at `:68-116`, the Update at `:120-128`, and the
-    Announce at `:130-138` delivered at `:142`, signed with the COMMUNITY's
-    key rather than the user's.
-
-    The nested `@context` absence is the discriminating assertion. The
-    `update` dict built at `:120-128` never sets an `@context` key at all --
-    only the `announce` dict wrapping it does, at `:137`. If this test
-    asserted `'@context' in announce` that would hold either way, because
-    `app/activitypub/signature.py:100-101` reinjects a default `@context` at
-    the TOP LEVEL whenever one is missing. But that reinjection never reaches
-    a NESTED object, so `'@context' not in announce['object']` genuinely
-    discriminates: a regression that added an `@context` key inside `update`
-    would be caught by this assertion and by no top-level one.
+    """The inner Update must have no `@context`. Only the inner object is checked, because `post_request` adds a missing
+    one to the outer Announce.
     """
     s = _seed(with_keys=True)
     _make_deliverable(s)
@@ -287,10 +166,9 @@ def test_edit_community_announces_an_update_to_a_following_instance(
 
 
 def test_a_remote_community_is_sent_no_update(db_session, http_mock):
-    """A moderator's edit of a REMOTE community is not federated (plan C3 ruling): the Group is its home server's,
-    and our possibly stale copy, under its real id, would undo its own moderators' changes. Upstream's Update named
-    a URL of ours, which the home ignored. NO ROUTE IS REGISTERED: `http_mock` (assert_all_called) fails the test on
-    any request, so this proves nothing was sent, to the Group's inbox or anywhere."""
+    """The Group belongs to its home server: our copy may be stale, and an Update of it could undo its own moderators'
+    changes.
+    """
     s = _seed(local_community=False, with_keys=True)
     _make_deliverable(s)
 
@@ -298,19 +176,6 @@ def test_a_remote_community_is_sent_no_update(db_session, http_mock):
 
 
 def test_a_non_moderator_sends_nothing(db_session, http_mock):
-    """`:62`'s true arm. Reached only past `:59`, so the community must be
-    neither local_only nor (post-fix) private.
-
-    NO ROUTE IS REGISTERED -- `http_mock` uses `assert_all_called=True`, so a
-    route that never fires would fail this test for the wrong reason. The
-    follower is built inline WITHOUT a route so the loop has a candidate,
-    which is what makes the zero count mean "the guard returned" rather than
-    "the query was empty".
-
-    `post_request` writes its ActivityPubLog row at
-    app/activitypub/signature.py:105 before any network attempt, so a count of
-    0 distinguishes a guard return from a failed delivery.
-    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     outsider = make_user(s.instance, 'outsider', local=True)
@@ -326,7 +191,6 @@ def test_a_non_moderator_sends_nothing(db_session, http_mock):
 
 
 def test_a_local_only_community_sends_nothing(db_session, http_mock):
-    """`:59`'s first disjunct."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     inst = make_instance('follower.example', software='lemmy')
@@ -342,19 +206,6 @@ def test_a_local_only_community_sends_nothing(db_session, http_mock):
 
 
 def test_a_private_community_sends_nothing(db_session, http_mock):
-    """D309's site in this module, FIRST of the two conjuncts this fix adds.
-
-    Before this commit `:59` read `if community.local_only:` alone -- it
-    omitted `private` AND the `instance.online()` check that every other member
-    of this family already carried. That makes this a WIDER gap than the eight
-    sites closed before it.
-
-    `private` is placed BEFORE the `online()` call: `Community.instance_id` is
-    a nullable FK and `or` short-circuits left to right, so a private community
-    with no instance row returns at the guard rather than raising
-    AttributeError. That is a side effect this test does not assert --
-    reordering would reopen the crash without failing it.
-    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     inst = make_instance('follower.example', software='lemmy')
@@ -370,13 +221,7 @@ def test_a_private_community_sends_nothing(db_session, http_mock):
 
 
 def test_an_offline_community_instance_sends_nothing(db_session, http_mock):
-    """The SECOND conjunct this fix adds. `Instance.online()`
-    (app/models.py:118-119) is exactly `not (self.dormant or
-    self.gone_forever)`, so `_make_deliverable(s, online=False)` sets both.
-
-    Separated from the private test because the two fail independently and one
-    test could not say which conjunct returned.
-    """
+    """The community's own instance, not a follower's."""
     s = _seed(with_keys=True)
     _make_deliverable(s, online=False)
     inst = make_instance('follower.example', software='lemmy')
@@ -391,7 +236,6 @@ def test_an_offline_community_instance_sends_nothing(db_session, http_mock):
 
 
 def test_a_description_html_becomes_the_summary(db_session, http_mock):
-    """`:86`, guarded by `:85`."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -405,9 +249,6 @@ def test_a_description_html_becomes_the_summary(db_session, http_mock):
 
 
 def test_no_description_html_omits_the_summary(db_session, http_mock):
-    """`:85`'s false arm. The control for the test above: without it,
-    `summary` being present is never distinguished from it being
-    unconditional."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -419,8 +260,6 @@ def test_no_description_html_omits_the_summary(db_session, http_mock):
 
 
 def test_a_description_becomes_the_markdown_source(db_session, http_mock):
-    """`:88`, guarded by `:87`. `source` carries the raw markdown alongside
-    the rendered `summary`."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -434,7 +273,6 @@ def test_a_description_becomes_the_markdown_source(db_session, http_mock):
 
 
 def test_no_description_omits_the_source(db_session, http_mock):
-    """`:87`'s false arm."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -446,12 +284,6 @@ def test_no_description_omits_the_source(db_session, http_mock):
 
 
 def test_an_absolute_icon_url_is_sent_unchanged(db_session, http_mock):
-    """`:91-94`, the true arm of `:90`.
-
-    `Community.icon_image()` (app/models.py:659-683) returns `file_path`
-    unchanged when it does not start with `app/`, so an https path reaches
-    `:90`'s `startswith('http')` as True and is used as-is.
-    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -467,9 +299,7 @@ def test_an_absolute_icon_url_is_sent_unchanged(db_session, http_mock):
 
 def test_a_relative_icon_url_is_prefixed_with_the_server_url(
         db_session, http_mock):
-    """`:96-99`, the false arm of `:90`. A path with no scheme is joined to
-    SERVER_URL, which is what makes a locally-stored icon resolvable to a
-    remote reader."""
+    """A locally stored icon needs the server's address before a peer can fetch it."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -484,9 +314,6 @@ def test_a_relative_icon_url_is_prefixed_with_the_server_url(
 
 
 def test_an_absolute_header_url_is_sent_unchanged(db_session, http_mock):
-    """`:102-105`, the true arm of `:101`. Written out separately from the
-    icon's because they are different branches on different columns -- a
-    regression could drop either."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -502,7 +329,6 @@ def test_an_absolute_header_url_is_sent_unchanged(db_session, http_mock):
 
 def test_a_relative_header_url_is_prefixed_with_the_server_url(
         db_session, http_mock):
-    """`:107-110`, the false arm of `:101`."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -517,11 +343,6 @@ def test_a_relative_header_url_is_prefixed_with_the_server_url(
 
 
 def test_no_icon_or_header_omits_both_keys(db_session, http_mock):
-    """`:89`'s and `:100`'s false arms, together. They are separate branches
-    but neither has any interaction with the other, so one control covers
-    both -- and the two smoke tests already exercise this state incidentally,
-    which is why this test asserts the ABSENCE explicitly rather than relying
-    on that."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -535,10 +356,7 @@ def test_no_icon_or_header_omits_both_keys(db_session, http_mock):
 
 def test_a_community_with_no_languages_sends_an_empty_language_list(
         db_session, http_mock):
-    """`:112`'s loop over zero iterations. `make_community` attaches no
-    languages, so `group['language']` is built and left empty rather than
-    omitted -- which is what distinguishes this from the optional fields at
-    `:85-110`, where absence means the key is missing entirely."""
+    """Unlike the optional fields, `language` is sent even when it is empty."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -551,11 +369,7 @@ def test_a_community_with_no_languages_sends_an_empty_language_list(
 
 def test_each_community_language_becomes_an_identifier_and_name(
         db_session, http_mock):
-    """`:113`, the loop body. Two languages so the arc back to the top of the
-    loop is taken, which one language would not prove.
-
-    SET-BASED, because `community.languages` is a relationship whose ordering
-    this test does not control."""
+    """Compared as a set: the relationship has no fixed order."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -576,23 +390,11 @@ def test_each_community_language_becomes_an_identifier_and_name(
 
 def test_a_follower_without_an_inbox_is_skipped_and_the_loop_continues(
         db_session, http_mock):
-    """`:141`'s `instance.inbox` conjunct, with a second follower proving the
-    loop CONTINUES rather than aborting.
+    """The row count shows that the instance was skipped: a send to a missing inbox makes no request, but it does write
+    a row.
 
-    THE ActivityPubLog COUNT IS WHAT MAKES THIS DISCRIMINATE. An instance with
-    a None inbox reaches `send_post_request(None, ...)`, and `post_request`
-    takes the `if uri is None` arm at `app/activitypub/signature.py:109`,
-    marking its already-written row `empty uri` at `:110-111` WITHOUT making an
-    httpx call. So respx sees nothing and a delivered-inboxes assertion alone
-    cannot tell a truthful skip from a mutated one. The row count can: one row
-    for the real delivery, none for a correctly skipped instance.
-
-    THE INBOXLESS FOLLOWER IS CREATED FIRST so it takes the lower id. This
-    relies on Postgres returning a small unordered join in ascending id, which
-    is an assumption about the query plan rather than a guarantee. If it ever
-    breaks, this test degrades to LAX -- it would pass under an aborting loop
-    too -- never to FLAKY: no direction exists in which a correct, continuing
-    loop starts failing.
+    The skipped instance is created first, so that a loop which stopped at it would deliver nothing. That relies on
+    Postgres returning a small result in id order: if it does not, this test misses that bug but never fails wrongly.
     """
     s = _seed(with_keys=True)
     _make_deliverable(s)
@@ -612,22 +414,7 @@ def test_a_follower_without_an_inbox_is_skipped_and_the_loop_continues(
 
 def test_a_missing_community_raises_NoResultFound_and_rolls_back(
         db_session, monkeypatch):
-    """`:58`'s `.filter_by(id=community_id).one()` against an absent id,
-    which is what reaches the bare `except Exception:` at `:145` and its body
-    at `:146-147` -- the only three statements Step 1's tests leave
-    uncovered, since every other test in this file only ever exercises the
-    success path through `:148-149`'s `finally`.
-
-    NOT PART OF THIS TASK'S ORIGINAL STEP 1 LIST. It was added after
-    measuring coverage and finding `:145-147` still missing with the floor
-    set to 100 -- the `Files` section of this task's brief permits editing
-    this test file "only if coverage shows gaps," and this is that gap.
-
-    THE RECORDED ORDER is what proves `rollback` runs before `close` rather
-    than merely that both eventually run; a bare `pytest.raises` would satisfy
-    statement coverage without discriminating a handler that swallowed the
-    exception or closed the session before rolling it back.
-    """
+    """The recorded order shows that the session is rolled back and then closed."""
     s = _seed(with_keys=True)
     record = _recording_task_session(monkeypatch)
 

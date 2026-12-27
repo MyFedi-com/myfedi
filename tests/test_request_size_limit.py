@@ -1,11 +1,5 @@
-"""R207: a request body over `MAX_CONTENT_LENGTH` is refused with 413 before any form
-or API schema reads it.
-
-The application set no `MAX_CONTENT_LENGTH`, so an upload was whatever size the client
-sent: only a `.gif` on the image form and a banner on the event form were capped, and
-only after the whole body had been read. It now comes from the environment, defaulting
-to 100 MB (owner ruling 2026-09-30). The rows below shrink the limit to a kilobyte so
-nothing large has to be sent.
+"""A request body over `MAX_CONTENT_LENGTH` is refused with 413 before any form or API schema reads it. The limit comes
+from the environment; the tests shrink it to a kilobyte so nothing large has to be sent.
 """
 import io
 from types import SimpleNamespace

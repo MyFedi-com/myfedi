@@ -1,17 +1,10 @@
-"""R162, owner ruling: outbound connections are pinned to the address the SSRF guard checked.
+"""Outbound connections are pinned to the address the SSRF guard checked, and cut at the fetch deadline
+(app/pinned_http.py). If httpx resolved the name again to connect, a name answering first with a public address and
+then with a private one (DNS rebinding) would get past the guard. The URL keeps the hostname, for the Host header and
+TLS.
 
-`is_invalid_get_request_uri` (app/utils.py) resolved a name and checked the addresses,
-and then httpx resolved it AGAIN to connect, so a name answering a public address the
-first time and a private one the second (DNS rebinding) got through. The connection is
-now made by `PinnedNetworkBackend` (app/pinned_http.py), which resolves once, refuses
-the name if any address is one the guard refuses, and connects to the address it
-checked. The URL is untouched, so the Host header and TLS SNI stay the hostname, and
-every redirect hop to a new origin is a new connection and so is checked again.
-
-respx intercepts at httpcore's ConnectionPool, above the network backend, so these
-rows drive the backend through httpcore's own HTTPConnection, and the session's
-block_outbound_http harness never sees them. The last row shows the harness still
-serving an ordinary fetch through the pinned client.
+respx intercepts above the network backend, so most tests drive the backend directly or through httpcore's own
+connections, with recording streams in place of sockets.
 """
 import socket
 import time
@@ -38,6 +31,9 @@ def answers(*addresses):
 
 
 class RecordingStream(httpcore.MockStream):
+    """A MockStream that notes in `record` what was written and the TLS server name. `RecordingBackend` hands these
+    out.
+    """
     def __init__(self, buffer, record):
         super().__init__(buffer)
         self.record = record
@@ -51,7 +47,9 @@ class RecordingStream(httpcore.MockStream):
 
 
 class RecordingBackend(httpcore.MockBackend):
-    """httpcore's MockBackend, remembering where it was asked to connect."""
+    """httpcore's MockBackend, remembering where it was asked to connect. Each stream answers with `buffer`; the
+    addresses in `refuse` do not connect.
+    """
 
     def __init__(self, buffer=(), refuse=()):
         super().__init__(list(buffer))
@@ -74,8 +72,9 @@ def resolver(monkeypatch):
 
 
 def test_a_name_that_rebinds_to_a_private_address_after_the_check_is_refused(app, resolver):
-    """The rebinding itself: the guard is asked first and sees a public address; the
-    connection resolves again and is answered with loopback."""
+    """The guard is asked first and sees a public address; the connection resolves again and is answered with
+    loopback.
+    """
     resolver.extend([[PUBLIC], [PRIVATE]])
     backend = RecordingBackend()
 
@@ -95,12 +94,9 @@ def test_a_name_with_any_private_address_is_refused(app, resolver):
 
 
 def test_the_connection_goes_to_the_checked_address_with_the_hostname_kept(app, resolver):
-    """A whole request through httpcore: the socket is opened to the address that was
-    checked, and the Host header and the TLS server name are still the hostname.
-
-    HTTPConnection's own `handle_request` is what respx replaces, so this runs its two
-    halves itself: `_connect`, which calls the backend and starts TLS, then the HTTP/1.1
-    exchange over the stream that returns."""
+    """respx replaces HTTPConnection's `handle_request`, so this runs its two halves itself: `_connect`, which calls
+    the backend and starts TLS, then the HTTP/1.1 exchange over the stream that returns.
+    """
     resolver.append([PUBLIC])
     backend = RecordingBackend([b'HTTP/1.1 200 OK\r\n', b'Content-Length: 2\r\n\r\n', b'ok'])
     origin = httpcore.Origin(b'https', b'peer.example', 443)
@@ -117,8 +113,9 @@ def test_the_connection_goes_to_the_checked_address_with_the_hostname_kept(app, 
 
 
 def test_each_new_origin_is_resolved_and_checked_again(app, resolver):
-    """A redirect to another host is a new connection, so it is checked on its own:
-    the first hop's public answer does not carry over to the second's private one."""
+    """A redirect to another host is a new connection: the first hop's public answer must not carry over to the
+    second's private one.
+    """
     resolver.extend([[PUBLIC], [PRIVATE]])
     backend = RecordingBackend()
     pinned = PinnedNetworkBackend(backend)
@@ -130,8 +127,7 @@ def test_each_new_origin_is_resolved_and_checked_again(app, resolver):
 
 
 def test_the_next_checked_address_is_tried_when_one_will_not_connect(app, resolver):
-    """As socket.create_connection does: a host with an IPv6 address this server
-    cannot route to is still reached over IPv4."""
+    """A host with an IPv6 address this server cannot route to is still reached over IPv4."""
     resolver.append([PUBLIC_V6, PUBLIC])
     backend = RecordingBackend(refuse=(PUBLIC_V6,))
 
@@ -167,23 +163,13 @@ def test_the_shared_client_connects_through_the_pinned_backend():
 
 
 def test_an_ordinary_fetch_still_works_under_the_harness(app, http_mock):
+    """The suite's respx harness still answers a fetch made through the pinned client."""
     http_mock.get('https://peer.example/actor').respond(200, json={'id': 'https://peer.example/actor'})
 
     response = get_request('https://peer.example/actor')
 
     assert response.status_code == 200
     assert response.json() == {'id': 'https://peer.example/actor'}
-
-
-# --------------------------------------------------------------------------
-# The fetch deadline, enforced at the transport
-# --------------------------------------------------------------------------
-#
-# _capped_get's body loop checks its deadline only when body bytes arrive, so a peer that kept the connection busy
-# without sending any (h2 PINGs or empty DATA frames, an HTTP/1.1 header block trickled a byte at a time, each read
-# inside the per-read timeout) held the worker for as long as it liked. fetch_deadline sets a thread-local deadline
-# for one fetch; every stream PinnedNetworkBackend hands out clamps each read and write to the time left, and refuses
-# one once none is.
 
 
 class TimedStream(httpcore.MockStream):
@@ -209,6 +195,7 @@ class TimedStream(httpcore.MockStream):
 
 
 class TimedBackend(httpcore.MockBackend):
+    """A MockBackend that records each connect timeout and always hands out `stream`."""
     def __init__(self, stream):
         super().__init__([])
         self.stream = stream
@@ -221,6 +208,7 @@ class TimedBackend(httpcore.MockBackend):
 
 @pytest.fixture
 def transport_clock(monkeypatch):
+    """A fake monotonic clock for app.pinned_http only: a one-item list that a test moves forward."""
     now = [1000.0]
     monkeypatch.setattr('app.pinned_http.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
     return now
@@ -245,6 +233,9 @@ def test_with_no_deadline_every_timeout_passes_through_unchanged(app, resolver, 
 
 
 def test_under_a_deadline_each_call_gets_at_most_the_time_left(app, resolver, transport_clock):
+    """The body loop of a capped fetch checks its deadline only when body bytes arrive. Without this clamp a peer that
+    sends none (h2 PINGs, a trickled header) would hold the worker for as long as it liked.
+    """
     resolver.append([PUBLIC])
     stream = TimedStream([b'x', b'y'], transport_clock)
     backend = TimedBackend(stream)
@@ -353,9 +344,9 @@ def test_capped_fetches_run_under_the_deadline_and_clear_it(app, http_mock):
 
 @pytest.mark.parametrize('unparsable', ['999.1.2.3', 'not-an-address'])
 def test_an_address_that_does_not_parse_is_refused(app, monkeypatch, unparsable):
-    """Audit L8: fail closed. An answer from the resolver that is no IP address (a broken or hostile resolver, or a
-    socket family the guard cannot judge) cannot be checked, so the name is refused before any connection, even
-    beside a public address."""
+    """Fail closed: an answer from the resolver that is no IP address cannot be checked, so the name is refused before
+    any connection, even beside a public address.
+    """
     monkeypatch.setattr(socket, 'getaddrinfo', lambda *args, **kwargs: [
         (socket.AF_INET, socket.SOCK_STREAM, 6, '', (PUBLIC, 443)),
         (socket.AF_INET, socket.SOCK_STREAM, 6, '', (unparsable, 443))])
@@ -367,7 +358,6 @@ def test_an_address_that_does_not_parse_is_refused(app, monkeypatch, unparsable)
 
 
 def test_a_unix_socket_and_a_sleep_pass_through_to_the_wrapped_backend(app):
-    """Nothing to pin on either: they are the wrapped backend's own."""
     calls = []
 
     class Wrapped:

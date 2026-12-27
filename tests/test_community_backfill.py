@@ -1,18 +1,6 @@
-"""Filling in a community this instance has just heard of.
-
-Sub-project 87 slice B -- `retrieve_mods_and_backfill` in
-`app/community/util.py`. It runs as a Celery task after
-`search_for_community` creates a remote community, and everything it reads is
-JSON another instance sent. Two defects, both measured:
-
-* a moderators collection with no `type` key was `KeyError: 'type'`, though
-  the very next clause membership-tests `orderedItems` (D1259);
-* and in the PeerTube and Guppe branch, an outbox entry with no `object` was
-  `KeyError: 'object'`, though the branch below it membership-tests the same
-  key. One malformed entry stopped the whole backfill (D1260).
-
-Both killed the task, so the community existed with nothing in it and the
-failure was a traceback in a worker log.
+"""`retrieve_mods_and_backfill` in app/community/backfill.py: filling in a remote community this instance has just
+heard of. It runs as a Celery task over JSON another instance sent, so a missing key or a malformed entry must not end
+it: the community would stay empty, with only a traceback in a worker's log.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -31,6 +19,7 @@ OUTBOX_URL = 'https://remote.test/c/faraway/outbox'
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A remote community with a moderators url and an outbox, both answered by `backfill`."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     community = make_community('faraway', host='remote.test')
@@ -42,8 +31,7 @@ def env(app, api_baseline):
 
 
 def backfill(community, answers):
-    """Run the task with `remote_object_to_json` answering from `answers`; answer its outcome and the urls it
-    fetched, in order."""
+    """Run the task with `answers` as {url: document}, and return its outcome and the urls it fetched, in order."""
     def fake(url, *args, **kwargs):
         return answers.get(url)
 
@@ -67,7 +55,6 @@ class TestWhatTheRemoteSaysAboutItsModerators:
     """Each of these reaches the outbox afterwards: the moderators step is not what ends the task."""
 
     def test_a_collection_with_no_type_at_all(self, env):
-        """D1259. This was `KeyError: 'type'`, and it killed the task."""
         run = backfill(env.community, {MODS_URL: {'orderedItems': []},
                                        OUTBOX_URL: None})
         assert run.fetched == [MODS_URL, OUTBOX_URL]
@@ -98,14 +85,14 @@ class TestWhatTheRemoteSaysAboutItsModerators:
         assert run.outcome == BACKFILL_UNREADABLE
 
     def test_a_community_nobody_holds(self, env):
-        """The task is queued with an id; by the time it runs the row may be
-        gone. Nothing is fetched for it."""
+        """The task is queued with an id, and by the time it runs the row may be gone."""
         run = backfill(type('_', (), {'id': 999999})(), {})
         assert run.fetched == []
         assert run.outcome is None
 
 
 class TestWhatTheRemoteSaysAboutItsPosts:
+    """Outboxes with nothing usable in them, and what the task reports for each."""
     def test_an_outbox_with_no_type(self, env):
         run = backfill(env.community, {MODS_URL: EMPTY_MODS,
                                        OUTBOX_URL: {'orderedItems': []}})
@@ -151,8 +138,7 @@ class TestWhatTheRemoteSaysAboutItsPosts:
 
 
 class TestAPeertubeChannel:
-    """PeerTube and Guppe send a different outbox shape, and the branch that
-    reads it is the one that skipped the membership test."""
+    """PeerTube and Guppe send another outbox shape, read by a branch of its own."""
 
     @pytest.fixture
     def channel(self, env):
@@ -162,19 +148,16 @@ class TestAPeertubeChannel:
         return env.community
 
     def test_an_entry_with_no_object(self, env, channel):
-        """D1260. One malformed entry was `KeyError: 'object'` and stopped the
-        whole backfill."""
         run = backfill(channel,
                        {MODS_URL: EMPTY_MODS,
                         OUTBOX_URL: {'type': 'OrderedCollection',
                                      'orderedItems': [{'type': 'Announce'}]}})
         assert run.fetched == [MODS_URL, OUTBOX_URL]
         assert run.outcome is None
-        db.session.refresh(channel)    # the task wrote through a session of its own
+        db.session.refresh(channel)  # the task wrote through a session of its own
         assert channel.restricted_to_mods is True
 
     def test_a_good_entry_beside_a_malformed_one(self, env, channel):
-        """The malformed entry is skipped, not fatal: the good entry after it is still fetched."""
         run = backfill(channel,
                        {MODS_URL: EMPTY_MODS,
                         OUTBOX_URL: {'type': 'OrderedCollection',
@@ -188,9 +171,9 @@ class TestAPeertubeChannel:
 
 
 class TestOneEntryThatBreaksTheSession:
-    """The primary domain, 2026-10-05: a PeerTube video whose announce id outgrew its column failed at flush inside
-    create_post, which swallowed the error and returned None. The session was left needing a rollback, so the next
-    entry's first query raised PendingRollbackError and ended the whole backfill with nothing stored."""
+    """create_post swallows a failed flush and returns None, which leaves the session needing a rollback. Without one,
+    the next entry's first query would raise PendingRollbackError and end the backfill.
+    """
 
     def test_the_next_entry_is_still_processed(self, env):
         author = make_user(make_instance('remote.test', software='lemmy'), 'a', local=False)
@@ -201,8 +184,7 @@ class TestOneEntryThatBreaksTheSession:
 
         def create_post(store, community, request_json, user, announce_id=None, backfill=False):
             created.append(request_json['id'])
-            if len(created) == 1:   # a failed flush, swallowed, as create_post does
-                # a user that does not exist: the flush fails on the foreign key
+            if len(created) == 1:  # a failed flush, swallowed as create_post does
                 db.session.add(CommunityMember(community_id=env.community.id, user_id=2_000_000_000))
                 try:
                     db.session.flush()

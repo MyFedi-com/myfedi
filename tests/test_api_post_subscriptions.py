@@ -1,3 +1,4 @@
+"""Turning a post's notifications on and off through the API's `put_post_subscribe`, on the api_baseline rows."""
 import pytest
 from flask import g
 from sqlalchemy import text
@@ -10,8 +11,7 @@ from app.models import Post, User
 def test_api_post_subscriptions(app, api_baseline):
     from app.api.alpha.utils.post import put_post_subscribe
 
-    # post_view (called by put_post_subscribe) unconditionally reads g.admin_ids.
-    # See test_api_post_bookmarks.py for why this must be set explicitly here.
+    # A real request gets g.admin_ids from a before_request hook, and post_view reads it.
     g.admin_ids = []
 
     user_id = api_baseline.user1.id
@@ -21,7 +21,6 @@ def test_api_post_subscriptions(app, api_baseline):
     assert jwt is not None
     auth = f'Bearer {jwt}'
 
-    # normal add / remove subscription
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 3'),
         {"user_id": user_id}).scalars()
@@ -36,13 +35,11 @@ def test_api_post_subscriptions(app, api_baseline):
     result = put_post_subscribe(auth, data)
     assert result is not None and result['post_view']['activity_alert'] == False
 
-    # remove from non-existing
     data = {"post_id": post.id, "subscribe": False}
     with pytest.raises(Exception) as ex:
         put_post_subscribe(auth, data)
     assert str(ex.value) == 'A subscription for this post did not exist.'
 
-    # add to existing
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 3'),
         {"user_id": user_id}).scalars()
@@ -55,14 +52,12 @@ def test_api_post_subscriptions(app, api_baseline):
             put_post_subscribe(auth, data)
         assert str(ex.value) == 'A subscription for this post already existed.'
 
-    # add to deleted
     post = Post.query.filter(Post.deleted == True).first()
     if post:
         data = {"post_id": post.id, "subscribe": True}
         with pytest.raises(Exception):
             result = put_post_subscribe(auth, data)
 
-    # remove from deleted
     existing_subs = db.session.execute(
         text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 3'),
         {"user_id": user_id}).scalars()

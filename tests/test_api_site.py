@@ -1,23 +1,5 @@
-"""The site API: what an instance says about itself, the instance chooser,
-link metadata and instance blocks.
-
-Sub-project 84, slice P -- `app/api/alpha/utils/site.py`, and the one view it
-leans on. Four defects, all measured first:
-
-* the instance chooser read `db.session.get(Language, g.site.language_id)`
-  and then `language.id`. `Site.language_id` is nullable and an instance that
-  has never chosen one leaves it so -- so the page a NEW instance is likeliest
-  to be asked for was a 500 on exactly the instances least likely to have set
-  it (D1244);
-* `InstanceChooser.data` is free-form JSON, and the chooser search read
-  `data['registration_mode']` and `data['language']['name']` out of it
-  unguarded: ONE row missing either key was a KeyError that took the whole
-  listing with it, for every caller, until somebody edited that row (D1245);
-* `get_site_metadata` read `data['url']` unchecked (D1246);
-* blocking an instance nobody holds reached the database as an insert against
-  a missing foreign key, so the caller got psycopg2's ForeignKeyViolation with
-  the SQL in it and the rest of the request's session was poisoned behind it
-  (D1247).
+"""The site API (app/api/alpha/utils/site.py): what an instance says about itself, the instance chooser, link metadata
+and instance blocks.
 """
 from unittest.mock import patch
 
@@ -42,7 +24,7 @@ def token(user):
 
 
 def a_chooser(domain='elsewhere.test', **data):
-    """A row of the instance chooser, whose `data` is free-form JSON."""
+    """A row of the instance chooser. Its `data` is free-form JSON, which `**data` changes."""
     payload = {
         'elevator_pitch': 'a nice place',
         'registration_mode': 'Open',
@@ -61,6 +43,7 @@ def domains(res):
 
 @pytest.fixture
 def env(app, api_baseline):
+    """`reader` is an ordinary local account; `site` is this instance's own row."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -70,6 +53,7 @@ def env(app, api_baseline):
 
 
 class TestTheSiteItself:
+    """The site, its version and its federated instances."""
     def test_an_anonymous_reader(self, env):
         res = get_site(None)
         assert res['version'] == VERSION
@@ -81,8 +65,7 @@ class TestTheSiteItself:
             env.reader.id
 
     def test_a_readers_follows_and_blocks_are_never_from_before_a_change(self, env, monkeypatch):
-        """my_user names what the reader follows and blocks: an app reads it again right after joining (Blorp shows
-        Join or Joined from it), so it is never a memo from before the join."""
+        """An app reads this again right after joining, to show Join or Joined, so it must not come from a cache."""
         from cachelib import SimpleCache
         from flask import current_app
         from app import cache
@@ -118,6 +101,7 @@ class TestTheSiteItself:
 
 
 class TestTheInstanceChooser:
+    """What this instance says about itself in the chooser."""
     def test_an_instance_that_has_chosen_a_language(self, env):
         english = Language(code='en', name='English')
         db.session.add(english)
@@ -129,13 +113,8 @@ class TestTheInstanceChooser:
         assert res['language']['name'] == 'English'
 
     def test_an_instance_that_has_not(self, env):
-        """D1244. `Site.language_id` is nullable, and the chooser read
-        `language.id` off what `db.session.get` answered for None.
-
-        The lookup is skipped rather than handed the None, because
-        `db.session.get(Model, None)` warns `SAWarning: fully NULL primary key
-        identity cannot load any object` -- which is why this row watches the
-        warnings as well as the answer (fact 560).
+        """`Site.language_id` is nullable, and a new instance has not chosen one. The warnings are watched because the
+        lookup must be skipped: SQLAlchemy warns when asked for a row whose key is None.
         """
         import warnings
 
@@ -150,6 +129,9 @@ class TestTheInstanceChooser:
 
 
 class TestTheChooserSearch:
+    """The filters, who is left out, and rows whose free-form `data` lacks something. One bad row must not fail the
+    whole listing.
+    """
     def test_every_instance_by_default(self, env):
         a_chooser()
         a_chooser('another.test')
@@ -194,8 +176,7 @@ class TestTheChooserSearch:
         ('maybe', ['elsewhere.test', 'newbie.test']),
     ])
     def test_the_newbie_filter(self, env, asked, expected):
-        # `newbie_friendly` defaults to True, so the one that is NOT friendly
-        # is the one that has to say so.
+        # `newbie_friendly` defaults to True, so the row that is not friendly has to say so.
         plain = a_chooser()
         plain.newbie_friendly = False
         a_chooser('newbie.test')
@@ -249,7 +230,6 @@ class TestTheChooserSearch:
         assert res['result'][0]['language'] == 'English'
 
     def test_a_row_that_does_not_say_how_it_registers(self, env):
-        """D1245. One row missing a key took the whole listing with it."""
         row = InstanceChooser(domain='sparse.test',
                               data={'elevator_pitch': 'x'})
         db.session.add(row)
@@ -258,7 +238,6 @@ class TestTheChooserSearch:
         assert domains(res) == ['elsewhere.test', 'sparse.test']
 
     def test_a_row_that_names_no_language(self, env):
-        """D1245."""
         row = InstanceChooser(domain='sparse.test',
                               data={'registration_mode': 'Open'})
         db.session.add(row)
@@ -267,8 +246,7 @@ class TestTheChooserSearch:
         assert res['result'][0]['language'] is None
 
     def test_a_row_whose_language_is_already_a_name(self, env):
-        """D1245. Written by hand, some rows carry a string where others carry
-        the whole language object."""
+        """Some rows carry a name where others carry the whole language object."""
         row = InstanceChooser(domain='sparse.test',
                               data={'registration_mode': 'Open',
                                     'language': 'English'})
@@ -278,7 +256,6 @@ class TestTheChooserSearch:
         assert res['result'][0]['language'] == 'English'
 
     def test_a_row_with_no_data_at_all(self, env):
-        """D1245."""
         row = InstanceChooser(domain='sparse.test', data=None)
         db.session.add(row)
         db.session.commit()
@@ -286,8 +263,9 @@ class TestTheChooserSearch:
         assert domains(res) == ['sparse.test']
 
     def test_the_stored_row_is_left_as_it_was(self, env):
-        """The listing rewrites `language` and adds `domain` and `id` to the
-        dict it hands back; that must not become what the row says."""
+        """The listing rewrites `language` and adds `domain` and `id` to the dict it hands back, and that must not reach
+        the row.
+        """
         row = a_chooser()
         get_site_instance_chooser_search({})
         db.session.commit()
@@ -297,13 +275,12 @@ class TestTheChooserSearch:
 
 
 class TestLinkMetadata:
+    """`get_site_metadata`, with the fetch of the page patched."""
     def test_naming_no_url(self, env):
-        """D1246."""
         with pytest.raises(Exception, match='url required'):
             get_site_metadata(None, {})
 
     def test_naming_nothing_at_all(self, env):
-        """D1246."""
         with pytest.raises(Exception, match='url required'):
             get_site_metadata(None, None)
 
@@ -340,9 +317,9 @@ class TestLinkMetadata:
 
 
 class TestInstanceBlocks:
+    """`post_site_block`."""
     def test_an_instance_nobody_holds_is_refused_by_name(self, env):
-        """D1247. This reached the database as an insert against a missing
-        foreign key."""
+        """Refused before it reaches the database, where the foreign key would fail and break the session."""
         with pytest.raises(Exception, match='instance not found'):
             post_site_block(token(env.reader),
                             {'instance_id': MISSING, 'block': True})

@@ -12,6 +12,9 @@ from tests.test_custom_themes_admin import Actor
 
 @pytest.fixture
 def custom_themes_admin_world(app, two_domains, monkeypatch):
+    """Two domains with a theme each, and two actors: `holder` may edit branding on the onion only, `admin` on every
+    domain.
+    """
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)   # onion pages come through the onion proxy
     site = db.session.get(Site, 1)
     site.private_instance = False

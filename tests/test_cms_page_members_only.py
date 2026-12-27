@@ -1,7 +1,7 @@
 """A CMS page may be for members only: somebody not logged in is sent to log in, and is not shown links to it.
 
-A page is public unless an admin ticks the box, so every page that existed before the column keeps being served to
-everybody. /about and /privacy are served from their own routes when a CMS page replaces them, and obey it the same way.
+A page is public unless an admin ticks the box. /about and /privacy are served from their own routes when a CMS page
+replaces them, and obey the box the same way.
 """
 import re
 from importlib.util import module_from_spec, spec_from_file_location
@@ -48,6 +48,7 @@ def assert_sent_to_log_in(response, path):
 
 
 class TestServing:
+    """Who may read a page."""
     def test_a_page_is_public_unless_it_says_otherwise(self, env):
         assert a_page().members_only is False
         response = env.client.get('/rules')
@@ -72,6 +73,7 @@ class TestServing:
 
 
 class TestTheLinks:
+    """Who is shown a link in the header and footer."""
     @pytest.mark.parametrize('theme', ['piefed', 'dillo'])
     def test_somebody_not_logged_in_is_not_shown_them(self, env, theme):
         db.session.get(Site, 1).default_theme = theme
@@ -100,6 +102,7 @@ class TestTheLinks:
 
 
 def load_migration():
+    """The migration that added members_only, as a module."""
     path = next(Path(__file__).parent.parent.glob('migrations/versions/*_cms_page_members_only.py'))
     spec = spec_from_file_location('cms_members_only_migration', path)
     migration = module_from_spec(spec)
@@ -139,7 +142,7 @@ class TestTheMigration:
 
 
 class TestTheHead:
-    """Search results and link previews read a page's <head>; a CMS page's used to name only the site."""
+    """Search results and link previews read a page's <head>, so it must describe the page and not only the site."""
 
     @pytest.mark.parametrize('url', ['/rules', '/privacy'])
     @pytest.mark.parametrize('theme', ['piefed', 'dillo'])

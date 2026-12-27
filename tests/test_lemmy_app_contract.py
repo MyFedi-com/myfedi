@@ -1,6 +1,7 @@
-"""The Jerboa contract's generator (interop/apps/kotlin_models.py) and its checker (tests/lemmy_app_contract.py): a
-model read from Kotlin source requires what kotlinx.serialization requires, and the checker names each way an answer
-breaks it (spec 2026-11-10-lemmy-v3-design §2)."""
+"""The models of the Jerboa app that the Lemmy API tests check answers against. Covers the generator that reads them
+from Kotlin source (interop/apps/kotlin_models.py), which must require exactly what kotlinx.serialization requires, and
+the checker (tests/lemmy_app_contract.py), which names each way an answer breaks a model.
+"""
 import pytest
 
 from interop.apps import kotlin_models
@@ -47,6 +48,7 @@ enum class SortType(override val minimumVersion: Version = MINIMUM_API_VERSION) 
 
 @pytest.fixture
 def models(tmp_path):
+    """The models the generator reads from the Kotlin above, starting from PostView."""
     (tmp_path / 'datatypes').mkdir()
     (tmp_path / 'datatypes' / 'PostView.kt').write_text(SOURCE)
     (tmp_path / 'datatypes' / 'README.md').write_text('not Kotlin')
@@ -57,7 +59,7 @@ def models(tmp_path):
 
 def test_a_model_records_what_may_be_missing_and_what_may_be_null(models):
     post = {field['key']: field for field in models['classes']['Post']['fields']}
-    assert post['id'] == {'key': 'id', 'type': 'Long', 'nullable': False, 'optional': False}   # the alias resolved
+    assert post['id'] == {'key': 'id', 'type': 'Long', 'nullable': False, 'optional': False}
     assert post['url']['nullable'] and post['url']['optional']
     assert post['body']['nullable'] and not post['body']['optional']
     view = {field['key']: field for field in models['classes']['PostView']['fields']}
@@ -75,7 +77,7 @@ def test_the_checker_names_each_break_by_path():
     person = {'id': 1, 'name': 'a', 'banned': False, 'published': '2026-01-01T00:00:00Z', 'actor_id': 'x',
               'local': True, 'deleted': False, 'bot_account': False, 'instance_id': 1}
     assert contract.problems(person, 'Person') == []
-    assert contract.problems({**person, 'display_name': None}, 'Person') == []   # nullable, defaulted
+    assert contract.problems({**person, 'display_name': None}, 'Person') == []
     broken = {**person, 'id': '1', 'banned': None, 'local': 1}
     del broken['name']
     assert contract.problems(broken, 'Person') == ['.id: \'1\', not Long', '.name: missing', '.banned: null',

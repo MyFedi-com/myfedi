@@ -1,18 +1,6 @@
-"""Round 251: the URL a post gets, and what it publishes about itself.
-
-Four clusters on `Post` in `app/models.py`.
-
-    generate_ap_id / generate_slug   a post's ActivityPub id and its local path. The id is
-                                     what every peer stores as the post's identity, so it is
-                                     written once and never rewritten.
-    tags_for_activitypub             the flair, hashtags and custom emojis a post sends out
-    blurred                          whether a post's image is hidden behind a click
-    posted_at_localized              the relative time, with a locale fallback
-
-`generate_ap_id` matters most: two communities can ask for different URL shapes
-(`post_url_type`), the title may not slugify at all, and the guard `len(self.ap_id) == 10`
-exists because a placeholder of that length is written before the id is known. Getting any of
-that wrong changes a post's identity after peers have already stored it.
+"""What `Post` says about itself: its ActivityPub id and local path (`generate_ap_id`, `generate_slug`), the tags it
+publishes, whether its image is blurred, its relative time, and its PeerTube embed URL.
+Peers store the ActivityPub id as the post's identity, so it must never change once it is set.
 """
 from types import SimpleNamespace
 
@@ -40,12 +28,8 @@ def env(app, api_baseline):
                            baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# The id and the path a post gets
-# --------------------------------------------------------------------------
-
-
 class TestTheUrlAPostGets:
+    """`Post.generate_ap_id` and `Post.generate_slug`, in each url format a community can choose."""
 
     def _fresh(self, env, title='A Post With A Title', ap_id=None, slug=None):
         post = make_post(env.community, env.author,
@@ -56,9 +40,7 @@ class TestTheUrlAPostGets:
         return post
 
     def test_a_friendly_community_gets_a_readable_id_and_path(self, env):
-        """The default shape: `/c/<name>@<domain>/p/<id>/<slug>`, which is what a reader sees
-        and what peers store. The community's URL type is unset, and `not
-        community.post_url_type` is what makes that the default rather than an error."""
+        """A community with no `post_url_type` gets this shape."""
         env.community.post_url_type = None
         db.session.commit()
         post = self._fresh(env)
@@ -72,9 +54,6 @@ class TestTheUrlAPostGets:
                              f'/p/{post.id}/a-post-with-a-title')
 
     def test_a_community_asking_for_the_old_shape_gets_it(self, env):
-        """`post_url_type` anything other than `friendly`: `/post/<id>`. Some communities
-        want the short form, and the two shapes must not be mixed -- the id and the slug are
-        built together in each arm."""
         env.community.post_url_type = 'legacy'
         db.session.commit()
         post = self._fresh(env)
@@ -85,9 +64,7 @@ class TestTheUrlAPostGets:
         assert post.slug == f'/post/{post.id}'
 
     def test_a_title_that_cannot_be_slugified_falls_back(self, env):
-        """`if slug:` -- a title of punctuation or of a script `slugify` strips entirely
-        produces an empty slug, and `/p/<id>/` with nothing after it is not a URL. The
-        fallback is the old shape."""
+        """Punctuation, for example, leaves an empty slug."""
         env.community.post_url_type = None
         db.session.commit()
         post = self._fresh(env, title='!!! ???')
@@ -98,9 +75,7 @@ class TestTheUrlAPostGets:
         assert post.slug == f'/post/{post.id}'
 
     def test_an_existing_id_is_never_rewritten(self, env):
-        """The guard. A post that already has an ap_id has been published under it, and
-        peers have stored it as the post's identity -- rewriting it orphans every reply and
-        vote that referenced it."""
+        """Peers have stored the id: rewriting it would orphan the replies and votes that name it."""
         env.community.post_url_type = None
         db.session.commit()
         post = self._fresh(env, ap_id='https://peer.example/p/999',
@@ -113,9 +88,7 @@ class TestTheUrlAPostGets:
 
     @pytest.mark.parametrize('placeholder', ['', 'abcdefghij'])
     def test_a_placeholder_id_is_replaced(self, env, placeholder):
-        """`self.ap_id == '' or len(self.ap_id) == 10`. The ten-character case is a
-        `gibberish(10)` placeholder written before the row has an id, and it has to be
-        recognised as "no id yet" rather than as somebody's real one."""
+        """Ten characters is a `gibberish(10)` placeholder, written before the row has an id."""
         env.community.post_url_type = None
         db.session.commit()
         post = self._fresh(env, ap_id=placeholder)
@@ -127,8 +100,7 @@ class TestTheUrlAPostGets:
                               'a-post-with-a-title')
 
     def test_generate_slug_sets_the_path_without_touching_the_id(self, env):
-        """`generate_slug` is the incoming-post half: a remote post arrives WITH an ap_id and
-        needs only a local path, so this function must leave the id alone."""
+        """A remote post arrives with its ap_id and needs only a local path."""
         env.community.post_url_type = None
         db.session.commit()
         post = self._fresh(env, ap_id='https://peer.example/p/999')
@@ -167,19 +139,11 @@ class TestTheUrlAPostGets:
         assert post.slug == f'/post/{post.id}'
 
 
-# --------------------------------------------------------------------------
-# What a post publishes about itself
-# --------------------------------------------------------------------------
-
-
 class TestTheTagsAPostPublishes:
-    """`tags_for_activitypub` builds the `tag` array every peer receives: the community's
-    flair, the post's hashtags, and any custom emoji used in the body.
-    """
+    """`tags_for_activitypub` builds the `tag` array peers receive: flair, hashtags and custom emoji."""
 
     def test_flair_is_published_with_its_colours(self, env):
-        """Lemmy reads `lemmy:CommunityTag`, including `blur_images` -- so the flair that
-        hides an image here asks other instances to hide it too."""
+        """`blur_images` asks other Lemmy-compatible instances to blur the image too."""
         flair = make_community_flair(env.community, 'Spoilers')
         flair.text_color = '#ffffff'
         flair.background_color = '#000000'
@@ -209,8 +173,7 @@ class TestTheTagsAPostPublishes:
         assert entry['href'] == f'{env.app.config["SERVER_URL"]}/tag/books'
 
     def test_an_emoji_used_in_the_body_is_published(self, env):
-        """A peer that receives `:partyparrot:` in the body needs the image URL to render it,
-        so the emoji travels with the post."""
+        """A peer needs the image URL to render the token."""
         db.session.add(Emoji(token=':partyparrot:',
                              url='https://test.piefed.local/e.png', instance_id=1))
         env.post.body = 'hello :partyparrot: world'
@@ -224,8 +187,7 @@ class TestTheTagsAPostPublishes:
         assert entry['icon']['mediaType'] == 'image/png'
 
     def test_the_token_is_matched_case_insensitively_and_published_lower_cased(self, env):
-        """`re.IGNORECASE` on the scan and `.lower()` on the token: somebody typing
-        `:PartyParrot:` means the same emoji, and the stored token is lower case."""
+        """The tag's name is the token as it is stored, here in lower case, however the body spells it."""
         db.session.add(Emoji(token=':partyparrot:',
                              url='https://test.piefed.local/e.png', instance_id=1))
         env.post.body = 'hello :PartyParrot:'
@@ -236,8 +198,7 @@ class TestTheTagsAPostPublishes:
         assert any(t.get('name') == ':partyparrot:' for t in tags)
 
     def test_an_unknown_token_publishes_nothing(self, env):
-        """The body is full of colons in ordinary use -- times, URLs, ratios -- so a token
-        that matches no Emoji row must produce no tag rather than a broken one."""
+        """Times, URLs and ratios put colons in ordinary text."""
         env.post.body = 'at 12:30 we saw :nosuchemoji: and http://x/y'
         db.session.commit()
 
@@ -246,8 +207,6 @@ class TestTheTagsAPostPublishes:
         assert [t for t in tags if t['type'] == 'Emoji'] == []
 
     def test_a_body_with_no_colon_is_not_scanned(self, env):
-        """`if self.body and ':' in self.body`. The regex and the query are skipped for the
-        common case, which is every post that does not use an emoji."""
         db.session.add(Emoji(token=':partyparrot:',
                              url='https://test.piefed.local/e.png', instance_id=1))
         env.post.body = 'no emoji here'
@@ -256,24 +215,16 @@ class TestTheTagsAPostPublishes:
         assert env.post.tags_for_activitypub() == []
 
     def test_a_post_with_no_body_publishes_no_emoji(self, env):
-        """The other half of the same guard: `None` has no `in`, and a link post has no
-        body."""
+        """A link post has no body."""
         env.post.body = None
         db.session.commit()
 
         assert env.post.tags_for_activitypub() == []
 
 
-# --------------------------------------------------------------------------
-# Whether a post is hidden behind a click
-# --------------------------------------------------------------------------
-
-
 class TestWhetherAPostIsBlurred:
-    """`blurred` decides whether an image is shown or hidden behind a click. The anonymous
-    arm is unconditional -- NSFW, NSFL or spoiler flair all blur -- while a signed-in viewer's
-    own preferences decide, where the value `2` means "blur" as opposed to `1`, "hide
-    entirely".
+    """An anonymous viewer gets NSFW, NSFL and spoiler flair blurred. A signed-in viewer's preferences decide, where 2
+    means "blur" and 1 means "hide entirely".
     """
 
     def test_an_anonymous_viewer_has_nsfw_blurred(self, env):
@@ -295,9 +246,7 @@ class TestWhetherAPostIsBlurred:
     @pytest.mark.parametrize('field,flag', [('hide_nsfw', 'nsfw'),
                                             ('hide_nsfl', 'nsfl')])
     def test_a_viewer_who_asked_for_blurring_gets_it(self, env, field, flag):
-        """`== 2` exactly. `1` means hide the post completely and is handled elsewhere, so a
-        truthiness test here would blur for viewers who asked not to see the post at all --
-        and show nothing for the ones who did."""
+        """Only 2 blurs; 1 hides the post altogether and is handled elsewhere."""
         setattr(env.author, field, 2)
         setattr(env.post, flag, True)
         db.session.commit()
@@ -320,8 +269,7 @@ class TestWhetherAPostIsBlurred:
         assert env.post.blurred(env.author) is True
 
     def test_spoiler_flair_blurs_for_everybody(self, env):
-        """The one condition in BOTH arms: a flair marked `blur_images` is the community's
-        decision rather than the viewer's, so no preference switches it off."""
+        """This flair is the community's decision, so no preference switches it off."""
         flair = make_community_flair(env.community, 'Spoilers')
         flair.blur_images = True
         env.post.flair.append(flair)
@@ -344,10 +292,10 @@ class TestWhetherAPostIsBlurred:
 
 
 class TestTheRelativeTimeOnAPost:
+    """`Post.posted_at_localized`."""
 
     def test_an_unknown_locale_falls_back_to_english(self, env):
-        """Some locales have no definition for 'weeks', and pendulum raises `ValueError` for
-        them -- on a page that was merely rendering a timestamp. The fallback is English."""
+        """pendulum raises ValueError for a locale it has no wording for."""
         env.post.last_active = utcnow()
         db.session.commit()
 
@@ -355,8 +303,7 @@ class TestTheRelativeTimeOnAPost:
             env.post.posted_at_localized('active', 'en')
 
     def test_the_active_sort_reads_last_active_rather_than_posted_at(self, env):
-        """`sort == 'active'` picks a different column, which is what makes a bumped thread
-        show as recent."""
+        """So a thread with new activity shows as recent."""
         from datetime import timedelta
 
         env.post.posted_at = utcnow() - timedelta(days=400)
@@ -368,9 +315,7 @@ class TestTheRelativeTimeOnAPost:
 
 
 class TestThePeertubeEmbedUrl:
-    """A PeerTube post links to `/videos/watch/<id>`; the player is at
-    `/videos/embed/<id>`. The template needs the second, and the only difference is one word.
-    """
+    """A PeerTube link is `/videos/watch/<id>`; its player is at `/videos/embed/<id>`."""
 
     def test_watch_becomes_embed(self, env):
         env.post.url = 'https://video.example/videos/watch/abc-123'
@@ -379,17 +324,13 @@ class TestThePeertubeEmbedUrl:
         assert env.post.peertube_embed() == 'https://video.example/videos/embed/abc-123'
 
     def test_a_post_with_no_url_embeds_nothing(self, env):
-        """`if self.url:` -- the function is called from a template branch chosen by post
-        type, and `None.replace` would be a 500 on the page rather than a missing player."""
         env.post.url = None
         db.session.commit()
 
         assert env.post.peertube_embed() is None
 
     def test_only_the_videos_watch_segment_is_replaced(self, env):
-        """R251, fixed (owner ruling). The replacement is anchored to the `/videos/watch/` path
-        segment: it was `str.replace('watch', 'embed')`, which also rewrote a host or any other
-        part of the URL carrying the word, pointing the player at a different server."""
+        """A host or query holding the word "watch" must stay as it is, or the player would point at another server."""
         env.post.url = 'https://watch.example/videos/watch/abc?t=watch'
 
         assert env.post.peertube_embed() == 'https://watch.example/videos/embed/abc?t=watch'

@@ -1,6 +1,7 @@
-"""Posts in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2-§4, ruling L3): the feeds and a post
-decode as Lemmy 0.19.11's, list what alpha lists for the same person, page by Lemmy's cursor, and show PieFed's polls,
-galleries and events as the nearest Lemmy post."""
+"""Posts in Lemmy's API for the Jerboa app. The feeds and a single post decode as Lemmy 0.19.11's, list what the alpha
+API lists for the same person, and page by Lemmy's cursor. PieFed's polls, galleries and events are shown as the
+nearest Lemmy post.
+"""
 import uuid
 
 import pytest
@@ -15,6 +16,7 @@ from tests.factories import make_community, make_community_member, make_poll, ma
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in person who joined one of two communities, and someone else to post."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, author = make_user(None, 'lemmyposts', local=True), make_user(None, 'lemmyauthor', local=True)
@@ -31,6 +33,7 @@ def _post(world, community=None, title='A post', author=None):
 
 
 def _list(world, signed_in=True, **args):
+    """The post list for `args`, checked against Lemmy's model."""
     response = world['client'].get('/api/v3/post/list', query_string=args,
                                     headers=world['headers'] if signed_in else {})
     assert response.status_code == 200, response.get_data(as_text=True)

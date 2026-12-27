@@ -1,12 +1,5 @@
-"""/u/<actor> resolving a remote handle the instance has never seen.
-
-Before this, `user_profile` only queried the local database, so visiting
-/u/wakko@mastodon.example for an unknown account returned 404 and there was no way
-to reach that account's profile — and therefore no way to reach its Follow button.
-
-The resolution is gated three ways, and each guard has its own test below:
-authenticated callers only, HTML requests only, and a banned instance must 404
-rather than propagate the exception search_for_user raises.
+"""/u/<actor> for a remote handle this instance has never seen: it is looked up, so a member can reach the profile and
+its Follow button. Only signed-in members' HTML requests do this, and a blocked instance is a 404.
 """
 
 import pytest
@@ -31,7 +24,6 @@ def resolve_spy(monkeypatch):
 
 
 def test_anonymous_request_does_not_resolve(app, db_session, resolve_spy):
-    """An anonymous visitor cannot make the server fetch a host of their choosing"""
     _, calls = resolve_spy
 
     with app.test_client() as client:
@@ -42,14 +34,8 @@ def test_anonymous_request_does_not_resolve(app, db_session, resolve_spy):
 
 
 def test_activitypub_request_does_not_resolve(app, db_session, resolve_spy):
-    """An ActivityPub request for an unknown handle asks about OUR user, not a remote one.
-
-    A remote server sending Accept: application/activity+json to /u/foo@bar.example
-    is asking whether we host that user. Resolving it would both answer the wrong
-    question and let that server make us fetch a third host.
-
-    D156, fixed: an AP request for any remote handle is now refused 400 before
-    the lookup, like `community_profile`, rather than falling through to 404.
+    """A remote server asking for /u/foo@bar.example wants to know whether we host that user. Resolving it would answer
+    the wrong question and let that server make us fetch a third host.
     """
     _, calls = resolve_spy
 
@@ -62,7 +48,6 @@ def test_activitypub_request_does_not_resolve(app, db_session, resolve_spy):
 
 
 def test_unresolvable_handle_still_returns_404(app, db_session, resolve_spy):
-    """A handle that resolves to nothing falls through to the existing 404"""
     fake_search, calls = resolve_spy
     fake_search.result = None
     make_instance('test.piefed.local', software='piefed')  # local instance must be id 1
@@ -79,10 +64,8 @@ def test_unresolvable_handle_still_returns_404(app, db_session, resolve_spy):
 
 
 def test_banned_instance_returns_404_not_500(app, db_session, resolve_spy):
-    """search_for_user raises for a banned instance; that must not become a 500.
-
-    app/user/utils.py raises Exception(f"{server} is blocked.") rather than
-    returning None, so an unguarded call turns a blocked domain into a server error.
+    """search_for_user raises for a banned instance instead of returning None. `attempted` proves the 404 comes from
+    handling that, not from never looking the handle up.
     """
     make_instance('test.piefed.local', software='piefed')  # local instance must be id 1
     local = make_user(None, 'localuser', local=True)
@@ -101,16 +84,6 @@ def test_banned_instance_returns_404_not_500(app, db_session, resolve_spy):
             session['_fresh'] = True
         response = client.get('/u/wakko@mastodon.example')
 
-    # Both halves matter: the lookup must be attempted (otherwise this test would
-    # pass against code that never resolves at all), and the raise must become a 404.
     assert attempted == ['wakko@mastodon.example']
     assert response.status_code == 404
 
-
-# NOT TESTED HERE: that a successfully resolved handle renders its profile page --
-# Flask handing the resolved User to the pre-existing show_profile() is outside
-# what this feature touched.
-#
-# What the tests above do cover is every branch this feature added: the two guards
-# that must not resolve, the lookup being attempted when they pass, and the banned
-# instance exception becoming a 404.

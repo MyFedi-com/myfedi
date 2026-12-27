@@ -1,9 +1,10 @@
-"""`Notification.url` for a community follows by id (follow-up F1).
+"""`Notification.url` for a community, followed by id.
 
-A new-moderator notification used to store `/c/<stored name>`, which on the onion is the onion's own community of that
-name. A new row stores `/community/<id>`; a row stored before keeps its `/c/<name>` and is resolved when followed: by
-the `community_id` in its targets, else by looking the name up (a bare name is the primary domain's). A name that finds
-nothing sends the reader to their notifications instead of to a namesake."""
+A row may hold the older address `/c/<stored name>`, which on the onion is the onion's own community of that name; newer
+ones hold `/community/<id>`. An older row is resolved when followed: by the `community_id` in its targets, else by
+looking the name up (a bare name is the primary domain's). A name that finds nothing sends the reader to their
+notifications instead of to a namesake.
+"""
 import pytest
 
 from app import db
@@ -17,12 +18,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(two_domains):
+    """A reader on the primary domain, and a community named alpha on it and on the onion."""
     first, onion = two_domains.domains
     reader = two_domains.local_user('reader', first)
     return reader, two_domains.local_community('alpha', first), two_domains.local_community('alpha', onion)
 
 
 def notification(reader, url, targets=None):
+    """A stored new-moderator notification for the reader with this address."""
     row = Notification(title='You are now a moderator', url=url, user_id=reader.id, author_id=reader.id,
                        notif_type=NOTIF_NEW_MOD, targets=targets if targets is not None else {'gen': '0'})
     db.session.add(row)

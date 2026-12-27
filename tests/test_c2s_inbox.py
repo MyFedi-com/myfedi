@@ -1,5 +1,6 @@
-"""The C2S inbox read, stage 2 (spec docs/superpowers/specs/2026-12-19-c2s-inbox-read-design.md §5): the owner
-reads their feed, built on request, as an OrderedCollection of Create activities."""
+"""The C2S inbox read: the owner of a token reads their feed, built on request, as Create activities. A few tests at the
+end cover what the owner's outbox lists of their own comments.
+"""
 from datetime import datetime, timedelta
 from itertools import count
 
@@ -23,6 +24,9 @@ _NOW = datetime(2026, 12, 1, 12, 0, 0)
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """`me` follows `friend` and has joined the cooking community, but not the gardening one, nor follows `stranger`.
+    Any fetch of a URL fails the test.
+    """
     def no_fetch(*args, **kwargs):
         raise AssertionError('the inbox read fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
@@ -58,16 +62,19 @@ def _get(world, path, token=None, accept=AS):
 
 
 def _page(world, query='?page=true') -> dict:
+    """A page of the owner's inbox."""
     response = _get(world, _inbox(world['me'], query), world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     return response.get_json()
 
 
 def _ids(page) -> list[str]:
+    """The ids of a page's posts and comments."""
     return [item['object']['id'] for item in page['orderedItems']]
 
 
 def _post(world, community, author, minutes=0, **fields):
+    """A post made `minutes` after a fixed time, so that tests control the order."""
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/inbox{next(_SERIAL)}', **fields)
     post.posted_at = post.created_at = _NOW + timedelta(minutes=minutes)
     db.session.commit()
@@ -80,9 +87,6 @@ def _comment(post, author, minutes=0):
     reply.posted_at = reply.created_at = _NOW + timedelta(minutes=minutes)
     db.session.commit()
     return reply
-
-
-# ------------------------------------------------------------------------------------------------- I1 and I2
 
 
 def test_the_collection_names_its_first_page_and_is_private(world):
@@ -110,7 +114,7 @@ def test_pages_run_newest_first_by_a_cursor_that_new_items_do_not_shift(world, m
     assert first['id'] == f'{inbox}?page=true'
     assert _ids(first) == [newest.ap_id, middle.ap_id]
     assert first['next'] == f'{inbox}?page=true&max_id={status_id(middle)}'
-    _post(world, world['microblogs'], world['friend'], minutes=4)   # arrives between the two reads
+    _post(world, world['microblogs'], world['friend'], minutes=4)  # arrives between the two reads
     second = _page(world, first['next'].replace(inbox, ''))
     assert _ids(second) == [oldest.ap_id] and 'next' not in second
     assert second['id'] == first['next']
@@ -123,6 +127,7 @@ def test_a_cursor_that_is_no_status_id_is_the_first_page(world):
 
 
 def test_a_cursor_naming_what_the_owner_may_not_read_pages_from_its_second(world):
+    """The cursor of a hidden post still says when it was made, so paging goes on from there."""
     before = _post(world, world['microblogs'], world['friend'], minutes=4)
     hidden = _post(world, world['gardening'], world['stranger'], minutes=5)
     hidden.visibility = VISIBILITY_FOLLOWERS
@@ -131,20 +136,17 @@ def test_a_cursor_naming_what_the_owner_may_not_read_pages_from_its_second(world
     assert _ids(_page(world, f'?page=true&max_id={status_id(hidden)}')) == [before.ap_id]
 
 
-# --------------------------------------------------------------------------------------------------------- I3
-
-
 def test_it_holds_people_followed_and_joined_communities_once_each(world):
-    world['friend'].microblog_feed = 'all'   # their comments are in their feed (app.microblog_feed)
+    world['friend'].microblog_feed = 'all'  # with this setting their comments are in the feed too
     followed = _post(world, world['microblogs'], world['friend'], minutes=1)
     joined = _post(world, world['cooking'], world['stranger'], minutes=2)
-    both = _post(world, world['cooking'], world['friend'], minutes=3)   # a followed person in a joined community
+    both = _post(world, world['cooking'], world['friend'], minutes=3)  # followed and joined: listed once
     their_comment = _comment(_post(world, world['gardening'], world['stranger'], minutes=4), world['friend'],
                              minutes=5)
-    _post(world, world['gardening'], world['stranger'], minutes=6)   # neither followed nor joined
-    _post(world, world['cooking'], world['me'], minutes=7)   # the owner's own: their outbox
+    _post(world, world['gardening'], world['stranger'], minutes=6)
+    _post(world, world['cooking'], world['me'], minutes=7)
     _comment(followed, world['me'], minutes=8)
-    _comment(joined, world['stranger'], minutes=9)   # a joined community's comments are not its posts
+    _comment(joined, world['stranger'], minutes=9)  # a joined community gives its posts, not its comments
     assert _ids(_page(world)) == [their_comment.ap_id, both.ap_id, joined.ap_id, followed.ap_id]
 
 
@@ -167,9 +169,6 @@ def test_followers_only_posts_of_people_followed_are_in_it_and_others_are_not(wo
         post.visibility = VISIBILITY_FOLLOWERS
     db.session.commit()
     assert _ids(_page(world)) == [theirs.ap_id]
-
-
-# --------------------------------------------------------------------------------------------------------- I4
 
 
 def test_items_are_creates_naming_the_community_as_audience(world):
@@ -211,9 +210,6 @@ def test_a_remote_followers_only_object_is_addressed_to_its_authors_followers(wo
     assert PUBLIC not in created['to'] + created['cc']
 
 
-# --------------------------------------------------------------------------------------------------------- I5
-
-
 def test_no_token_or_one_that_does_not_check_out_is_401(world):
     for token in (None, 'nonsense'):
         response = _get(world, _inbox(world['me']), token)
@@ -251,12 +247,9 @@ def test_secure_mode_lets_the_owner_read_and_refuses_anyone_else_as_unsigned(wor
 
 
 def test_a_peer_still_posts_to_the_inbox(world):
-    # the GET is added beside the federation POST, which keeps its own route
+    """Reading was added at the address where other servers deliver."""
     response = world['client'].post(_inbox(world['me']), data='{}', content_type=AS)
     assert response.status_code != 405
-
-
-# --------------------------------------------------------------------------------------------------------- I6
 
 
 def test_the_owners_outbox_lists_their_comments_under_their_followers_only_posts(world):

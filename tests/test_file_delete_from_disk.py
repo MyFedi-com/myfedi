@@ -1,15 +1,10 @@
-"""Deleting a File, and the path it is allowed to delete.
+"""Deleting a File, and which local files, bucket objects and CDN copies may go with it (`File.delete_from_disk` and
+`File.local_path_for_url` in app/models.py, `s3_key_from_url` in app/media_paths.py).
 
-Sub-project 116 -- `File.delete_from_disk` and `File.local_path_for_url` in
-`app/models.py`. A File row carries up to three locations: `file_path` and
-`thumbnail_path`, which this instance wrote, and `source_url`, which is WHERE THE
-IMAGE CAME FROM -- and for anything federated in, that is a string a peer chose.
-
-`source_url` is set from `request_json['object']['image']['url']` and
-`['icon'][-1]['url']` when a Create is processed, and from a remote actor's icon
-and image when a profile is refreshed. Deleting the File turned that string into
-a local path by replacement and unlinked it, so a remote instance could name any
-file the application user is able to delete (D1324).
+`file_path` and `thumbnail_path` are copies this server wrote. `source_url` says where the image came from, and a peer
+chooses it for anything federated in, so it may take a file or object of ours with it only when our own upload code
+wrote that file. Most names used here have 12 characters or more before the extension, as a shorter one is never looked
+up nor removed.
 """
 import os
 
@@ -51,8 +46,7 @@ def gone(file, **kwargs):
 
 
 def an_upload(name, **columns):
-    """The record our upload code makes of a file it wrote (`process_upload`, `edit_post`): named by its URL, with
-    the name it gave the file."""
+    """The record our upload code makes of a file it wrote: named by its URL, with the name it gave the file."""
     return a_file(source_url=f"{current_app.config['SERVER_URL']}/static/media/{name}", file_name=name, **columns)
 
 
@@ -66,8 +60,7 @@ def a_media_file(name='probe.png', directory='app/static/media'):
 
 
 class TestWhatAUrlIsAllowedToName:
-    """`local_path_for_url` is the whole of the defence, so it is asserted
-    directly as well as through the delete."""
+    """`local_path_for_url` alone: the only defence between a peer's URL and a local path."""
 
     def test_a_url_on_this_server(self, env):
         path = File().local_path_for_url(
@@ -79,7 +72,6 @@ class TestWhatAUrlIsAllowedToName:
             'https://peer.test/static/media/probe_longname.png') is None
 
     def test_a_host_that_merely_contains_this_one(self, env):
-        """The old test was `SERVER_NAME in url`, which this passes."""
         assert File().local_path_for_url(
             f'https://evil.test/{env.server_name}/probe.png') is None
 
@@ -92,7 +84,7 @@ class TestWhatAUrlIsAllowedToName:
             f'https://peer.test/probe.png?from={env.server_name}') is None
 
     def test_this_host_in_the_userinfo(self, env):
-        """`https://user@host/` -- the host is what follows the @."""
+        """In `https://user@host/` the host is what follows the @."""
         assert File().local_path_for_url(
             f'https://{env.server_name}@evil.test/probe.png') is None
 
@@ -105,22 +97,17 @@ class TestWhatAUrlIsAllowedToName:
         '/static/media/%2e%2e%2f%2e%2e%2f%2e%2e%2ftmp%2ftarget',
     ])
     def test_a_path_that_climbs_out_of_app(self, env, path):
-        """Unquoted before it is resolved, so the encoded spellings are the same
-        traversal."""
+        """The path is unquoted before it is resolved, so the encoded spellings are the same climb."""
         assert File().local_path_for_url(f'{env.server_url}{path}') is None
 
     def test_a_sibling_directory_whose_name_starts_with_app(self, env):
-        """`/appendix/x` is not inside `/app/`, and a containment check written
-        as `startswith(root)` rather than `startswith(root + os.sep)` would take
-        it -- which is the classic way this check is got wrong."""
+        """A containment check without the trailing separator would take these."""
         assert File().local_path_for_url(
             f'{env.server_url}/../appendix/probe.png') is None
         assert File().local_path_for_url(
             f'{env.server_url}/../app.evil/probe.png') is None
 
     def test_the_app_directory_itself_is_not_a_file(self, env):
-        """The root resolves to `app` exactly, which names a directory, and is
-        outside the media folders: not offered."""
         assert File().local_path_for_url(f'{env.server_url}/../app') is None
 
     @pytest.mark.parametrize('path', [
@@ -134,8 +121,9 @@ class TestWhatAUrlIsAllowedToName:
         '/static/mediaevil/probe.png',
     ])
     def test_a_path_inside_app_but_outside_the_media_folders(self, env, path):
-        """A peer names a post image `https://<our host>/models.py`: when the File
-        is deleted, nothing but our own media may be unlinked."""
+        """Otherwise a peer could name a post's image `https://<our host>/models.py` and have our code deleted with the
+        post.
+        """
         assert File().local_path_for_url(f'{env.server_url}{path}') is None
 
     def test_a_path_that_stays_inside_app(self, env):
@@ -144,8 +132,7 @@ class TestWhatAUrlIsAllowedToName:
             os.path.realpath('app/static/media/ab/cd/probe.png')
 
     def test_a_path_that_climbs_and_comes_back(self, env):
-        """`/static/../static/media/x.png` resolves inside app, so it is allowed
-        -- the test is where it LANDS, not whether it contains a `..`."""
+        """What counts is where the path lands, not whether it has a `..` in it."""
         assert File().local_path_for_url(
             f'{env.server_url}/static/../static/media/probe_longname.png') == \
             os.path.realpath('app/static/media/probe_longname.png')
@@ -159,15 +146,15 @@ class TestWhatAUrlIsAllowedToName:
         assert File().local_path_for_url('') is None
 
     def test_the_server_name_with_its_scheme_missing(self, env):
-        """`urlparse('test.piefed.local/x')` has no netloc, so this names
-        nothing."""
+        """`urlparse` finds no host in it."""
         assert File().local_path_for_url(f'{env.server_name}/probe.png') is None
 
 
 class TestDeletingTheFileItself:
+    """Which local files go with a File."""
     def test_a_local_file_path_is_unlinked(self, env):
         path = a_media_file('probe_longname_local.png')
-        file = a_file(file_path=path, file_name='probe_longname_local.png')   # our upload's record (save_icon_file)
+        file = a_file(file_path=path, file_name='probe_longname_local.png')  # our upload's record
         file.delete_from_disk(purge_cdn=False)
         assert not os.path.exists(path)
 
@@ -198,8 +185,6 @@ class TestDeletingTheFileItself:
         assert not os.path.exists(path)
 
     def test_a_source_url_pointing_outside_app_deletes_nothing(self, env):
-        """D1324, the defect itself. Measured before the repair: this deleted
-        `/tmp/probe_longname_delete_target`, a file no part of PieFed owns."""
         target = env.tmp_path / 'target'
         target.write_text('do not delete me')
         relative = os.path.relpath(str(target), os.path.realpath('app'))
@@ -249,6 +234,7 @@ class TestDeletingTheFileItself:
 
 
 class TestWhatIsPurgedFromTheCdn:
+    """Which URLs are sent to the CDN to be dropped."""
     def purged(self, env, monkeypatch, file):
         seen = []
         monkeypatch.setattr('app.models.flush_cdn_cache',
@@ -268,8 +254,6 @@ class TestWhatIsPurgedFromTheCdn:
         assert self.purged(env, monkeypatch, an_upload('probe_longname_purge_src.png')) == [url]
 
     def test_a_peer_s_url_is_not_purged(self, env, monkeypatch):
-        """It is not ours to purge, and asking Cloudflare to drop somebody
-        else's url is a request that can only fail."""
         file = a_file(source_url='https://peer.test/media/probe_longname.png')
         assert self.purged(env, monkeypatch, file) == []
 
@@ -288,6 +272,7 @@ class TestWhatIsPurgedFromTheCdn:
 
 
 class TestFilesKeptInS3:
+    """With S3 storage, a File's objects are handed to the delete task by key."""
     @pytest.fixture(autouse=True)
     def in_s3(self, monkeypatch):
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'cdn.example')
@@ -321,16 +306,7 @@ class TestFilesKeptInS3:
 
 
 class TestTheKeyAUrlNames:
-    """`s3_key_from_url` is the whole of the defence for the S3 branches, in the
-    way `local_path_for_url` is for the on-disk one, so it is asserted directly
-    as well as through the delete.
-
-    D1343. Six sites turned a URL into an object key with
-    `url.replace(f'https://{S3_PUBLIC_URL}/', '')` behind
-    `url.startswith(f'https://{S3_PUBLIC_URL}')`. The prefix test has no
-    boundary and the replacement is not anchored, so `source_url` -- a string a
-    PEER chose -- reached `delete_objects` as any key it liked.
-    """
+    """`s3_key_from_url` alone: the only defence between a peer's `source_url` and a bucket key."""
 
     @pytest.fixture(autouse=True)
     def public_url(self, monkeypatch):
@@ -340,9 +316,7 @@ class TestTheKeyAUrlNames:
         assert s3_key_from_url('https://cdn.example/media/a/b.png') == 'media/a/b.png'
 
     def test_a_host_that_merely_starts_with_ours(self):
-        """Measured before the repair: the whole URL went to `delete_objects` as
-        a key, because `startswith` matched and `replace` then found nothing to
-        replace."""
+        """A prefix test on the URL would take this one."""
         assert s3_key_from_url('https://cdn.example.evil.test/media/aaaaaaaaaaaa.png') is None
 
     def test_a_host_that_merely_contains_ours(self):
@@ -352,7 +326,7 @@ class TestTheKeyAUrlNames:
         assert s3_key_from_url('https://cdn.example/../../secret.png') is None
 
     def test_a_key_climbing_out_under_escaping(self):
-        """`%2e%2e` is `..`, and the path is unquoted before it is read."""
+        """`%2e%2e` is `..`: the path is unquoted before it is read."""
         assert s3_key_from_url('https://cdn.example/%2e%2e/secret.png') is None
 
     def test_a_single_dot_segment(self):
@@ -362,8 +336,7 @@ class TestTheKeyAUrlNames:
         assert s3_key_from_url('https://cdn.example/media//a.png') is None
 
     def test_the_bucket_root(self):
-        """Measured before the repair: the EMPTY key was handed to
-        `delete_objects`."""
+        """An empty key must not reach `delete_objects`."""
         assert s3_key_from_url('https://cdn.example/') is None
 
     def test_a_url_with_no_path(self):
@@ -380,25 +353,18 @@ class TestTheKeyAUrlNames:
         assert s3_key_from_url(url) is None
 
     def test_http_as_well_as_https(self):
-        """This instance publishes `https://{S3_PUBLIC_URL}/...`, but a peer that
-        echoes the same object back over http is naming the same object, and the
-        delete is equally legitimate."""
+        """We publish https URLs, but a peer may echo one back over http, and it names the same object."""
         assert s3_key_from_url('http://cdn.example/media/aaaaaaaaaaaa.png') == 'media/aaaaaaaaaaaa.png'
 
     def test_the_host_is_matched_without_regard_to_case(self):
-        """A host is case-insensitive, so a peer echoing our own URL back in
-        another case is naming the same object -- and whether that object was
-        this row's is a separate question, asked separately."""
         assert s3_key_from_url('https://CDN.Example/media/aaaaaaaaaaaa.png') == 'media/aaaaaaaaaaaa.png'
 
     def test_the_key_keeps_its_case(self):
-        """An S3 key IS case-sensitive, so the path must not be folded with the
-        host: `Media/A.PNG` and `media/aaaaaaaaaaaa.png` are two objects."""
+        """An S3 key is case-sensitive, unlike the host."""
         assert s3_key_from_url('https://cdn.example/Media/A.PNG') == 'Media/A.PNG'
 
     def test_a_public_url_carrying_a_path_prefix(self, monkeypatch):
-        """`S3_PUBLIC_URL` is interpolated as `https://{it}/`, so a deployment can
-        put a path in it. Then the prefix belongs to the bucket, not the key."""
+        """`S3_PUBLIC_URL` may hold a path. That prefix belongs to the bucket, not to the key."""
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', 'cdn.example/bucket')
 
         assert s3_key_from_url('https://cdn.example/bucket/media/aaaaaaaaaaaa.png') == 'media/aaaaaaaaaaaa.png'
@@ -407,8 +373,7 @@ class TestTheKeyAUrlNames:
         assert s3_key_from_url('https://cdn.example/bucket/') is None
 
     def test_no_public_url_configured(self, monkeypatch):
-        """An instance not using S3 has this empty, and `https:///media/aaaaaaaaaaaa.png`
-        must not read as an object of ours."""
+        """Without S3 the setting is empty, and `https:///...` must not match it."""
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', '')
 
         assert s3_key_from_url('https:///media/aaaaaaaaaaaa.png') is None
@@ -416,18 +381,8 @@ class TestTheKeyAUrlNames:
 
 
 class TestAPeerNamingSomeoneElsesObject:
-    """D1343, and the security half of it.
-
-    `source_url` arrives from a peer. Measured before the repair, with
-    `S3_PUBLIC_URL = cdn.example`: a File whose `source_url` was
-    `https://cdn.example/users/victim/avatar_of_the_victim.webp` sent exactly that key to
-    `delete_objects` -- a remote instance deleting any object in this instance's
-    bucket by naming it as its post's image and waiting for the post to be
-    deleted.
-
-    Refusing every URL that names an object another row still points at is what
-    answers it, because naming an object is not owning it and no URL can settle
-    which.
+    """A peer can name any object of our bucket as its own post's image. Naming an object is not owning it, so an object
+    another row still points at is never deleted.
     """
 
     @pytest.fixture(autouse=True)
@@ -469,18 +424,14 @@ class TestAPeerNamingSomeoneElsesObject:
         assert self.deleted_keys(monkeypatch, peers_post_image) == []
 
     def test_an_object_only_this_row_points_at_is_still_deleted(self, env, monkeypatch):
-        """The check has to refuse the peer's naming without breaking the
-        legitimate delete it exists to allow: when this instance uploaded the
-        original itself, this row is the only reference."""
+        """The delete this rule must still allow: our own upload, with no other reference."""
         file = a_file(source_url='https://cdn.example/posts/aa/bb/original_upload.png', file_name='original_upload.png')
 
         assert self.deleted_keys(monkeypatch, file) == \
             ['posts/aa/bb/original_upload.png']
 
     def test_the_rows_own_other_columns_do_not_block_it(self, env, monkeypatch):
-        """A File whose three columns all name the same object must still delete
-        it -- `s3_object_is_referenced_elsewhere` excludes the row it is asked
-        about, or nothing would ever be deleted."""
+        """The row being deleted is left out of the search for references, or nothing would ever go."""
         url = 'https://cdn.example/posts/aa/bb/one_of_three_x.png'
         file = a_file(file_path=url, thumbnail_path=url, source_url=url, file_name='one_of_three_x.png')
 
@@ -499,28 +450,26 @@ class TestAPeerNamingSomeoneElsesObject:
         assert self.deleted_keys(monkeypatch, file) == []
 
     def test_an_instance_not_using_s3(self, env, monkeypatch):
-        """Without `_store_files_in_s3()` in front of it, a `source_url` naming
-        the configured public URL would be handed to `delete_from_s3` on an
-        instance that has no S3 credentials at all."""
+        """An instance without S3 has no credentials, so nothing may be handed to the delete task."""
         monkeypatch.setattr('app.models._store_files_in_s3', lambda: False)
         file = a_file(source_url='https://cdn.example/posts/aa/bb/original_upload.png')
 
         assert self.deleted_keys(monkeypatch, file) == []
 
     def test_a_peer_url_still_takes_the_on_disk_branch(self, env, monkeypatch):
-        """The S3 test must not swallow `source_url` values that are not ours:
-        those go on to D1324's `local_path_for_url` check as before."""
         file = a_file(source_url=f'{env.server_url}/static/media/gone.png')
 
         assert self.deleted_keys(monkeypatch, file) == []
 
 
 class TestOnlyWhatWeWroteIsUnlinked:
-    """A File unlinks a local file named by its `source_url` only when our upload code wrote that file: the record
-    has the name it gave the file (`file_name`). `source_url` is a string a peer or a user chose (a media-library URL
-    row has a `user_file` link and is no upload), so any other File never unlinks anything, however it spells the URL,
-    purge or not. Any locally owned record naming the same path keeps it, except from a moderation purge; a peer's
-    never does. The CDN copy goes either way."""
+    """A local file named by `source_url` goes only when our upload code wrote it, which the record's `file_name` shows.
+    A peer or a user may have chosen any other `source_url` (a media-library URL row has a `user_file` link and is no
+    upload), so those Files unlink nothing, however the URL is spelt, purge or not.
+
+    A locally owned record that names the same path keeps the file, except from a moderation purge; a peer's record
+    never does. The CDN copy goes either way.
+    """
 
     @pytest.fixture
     def owned(self, env):
@@ -546,12 +495,12 @@ class TestOnlyWhatWeWroteIsUnlinked:
 
     @pytest.mark.parametrize('purge', [False, True])
     def test_a_media_library_url_row_never_unlinks_another_users_file(self, env, owned, purge):
-        """The media library's URL box records any URL a user types, with their `user_file` link: that is not a file
-        our code wrote. Pasting someone's avatar URL and deleting the row, or an admin purging that user's media, must
-        leave the owner's file."""
+        """The media library's URL box records any URL a user types. Pasting someone's avatar URL and deleting the row,
+        or an admin purging that user's media, must leave the owner's file.
+        """
         url = f'{env.server_url}/static/media/probe_longname_owned.png'
         victim = env.baseline.user2
-        victim.avatar = a_file(source_url=url)   # set through the API: no name of ours on it
+        victim.avatar = a_file(source_url=url)  # as set through the API, with no file name of ours
         db.session.commit()
         attacker = env.baseline.user1
         pasted = a_file(source_url=url)
@@ -560,12 +509,13 @@ class TestOnlyWhatWeWroteIsUnlinked:
         db.session.commit()
         process_file_delete(url, attacker.id, purge=purge)
         assert os.path.exists(owned)
-        assert db.session.get(File, pasted.id) is None   # the row itself goes
+        assert db.session.get(File, pasted.id) is None
 
     @pytest.mark.parametrize('owner', ['avatar', 'cover', 'icon', 'banner', 'post image', 'comment image'])
     def test_an_unmarked_local_record_keeps_the_file_however_it_spells_it(self, env, owned, owner):
-        """API-set avatars, covers, icons and banners and legacy post images and thumbnails carry no name of ours, but
-        a local account, community or post owns them: they keep the file. Matched by the path it resolves to."""
+        """These records carry no name of ours, but a local account, community or post owns them. They are matched by
+        the path the URL resolves to.
+        """
         spelt = f'{env.server_url}/static/./media//probe_longname_owned.png'
         held = a_file(source_url=spelt)
         if owner in ('avatar', 'cover'):
@@ -573,7 +523,7 @@ class TestOnlyWhatWeWroteIsUnlinked:
         elif owner in ('icon', 'banner'):
             community = make_community('localart')
             setattr(community, 'icon_id' if owner == 'icon' else 'image_id', held.id)
-        else:   # a legacy post image or media thumbnail, or a comment's image
+        else:  # or a comment's image
             post = make_post(env.baseline.community1, env.baseline.user1, ap_id=f'{env.server_url}/post/held')
             target = post if owner == 'post image' else make_post_reply(post, env.baseline.user1)
             target.image_id = held.id
@@ -617,8 +567,8 @@ class TestOnlyWhatWeWroteIsUnlinked:
         own = an_upload('probe_longname_owned.png')
         db.session.commit()
         gone(an_upload('probe_longname_owned.png'))
-        assert os.path.exists(owned)   # the local author's post links it
-        local.image_id = own.id   # its own image: no other reference
+        assert os.path.exists(owned)
+        local.image_id = own.id  # its own image is no other reference
         db.session.commit()
         own.delete_from_disk(purge_cdn=False)
         assert not os.path.exists(owned)
@@ -635,10 +585,10 @@ class TestOnlyWhatWeWroteIsUnlinked:
 
 
 class TestALegacyRecord:
-    """A record made before our upload code named its files (no `file_name`) cannot prove we wrote the file its
-    `source_url` names: that file is never unlinked through it, purge or not (fail closed). Its CDN copy is purged
-    whenever it goes, as at BASE. The copies the server itself wrote for it (`file_path`, `thumbnail_path`) go, unless
-    any other record of any kind names them (final-review FI1, controller ruling)."""
+    """A record from before our upload code named its files (no `file_name`) cannot prove that we wrote the file its
+    `source_url` names, so that file is never unlinked through it, purge or not. Its CDN copy is purged. The copies the
+    server wrote for it (`file_path`, `thumbnail_path`) go, unless any other record of any kind names them.
+    """
 
     @pytest.fixture
     def owned(self, env):
@@ -652,6 +602,7 @@ class TestALegacyRecord:
         return f'{env.server_url}/static/media/probe_longname_legacy.png'
 
     def post_image(self, env, author, **columns):
+        """The image of a new post by `author`, which gives the File an owner."""
         post = make_post(env.baseline.community1, author, ap_id=f'{env.server_url}/post/{author.user_name}')
         post.image = a_file(**columns)
         db.session.commit()
@@ -672,8 +623,9 @@ class TestALegacyRecord:
 
     @pytest.mark.parametrize('naming', ['ownerless', 'peer'])
     def test_purging_an_attackers_row_naming_a_victims_legacy_file_leaves_it(self, env, owned, url, naming):
-        """B pastes A's file's URL into B's media library and is purged by an admin. A's own row naming it may have no
-        owner we can resolve, or a peer's: either way A's file stays."""
+        """One user pastes another's file URL into their media library and is purged by an admin. The owner's own row
+        may have no owner we can resolve, or a peer's: either way the file stays.
+        """
         if naming == 'ownerless':
             a_file(source_url=url)
         else:
@@ -717,6 +669,7 @@ MIGRATION = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 
 
 def load_migration():
+    """The migration that gives old uploads their file names, loaded by path as the versions folder is no package."""
     import importlib.util
     spec = importlib.util.spec_from_file_location('upload_file_names_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
@@ -725,8 +678,9 @@ def load_migration():
 
 
 def test_the_backfill_names_only_what_process_upload_recorded(env):
-    """`process_upload` records a file's size (os.path.getsize, from f627ef1f7); the media-library URL box records 0
-    (bc7bf012a). A size above 0 is proof the upload wrote the file, so it is given the name the upload gave it."""
+    """`process_upload` records a file's size, and the media library's URL box records 0. So a size above 0 proves that
+    the upload wrote the file, and only that row is given a name.
+    """
     migration = load_migration()
     assert (migration.revision, migration.down_revision) == ('e5b9c3d7a1f4', 'd3a7e5c1f9b2')
     rows = {}
@@ -749,9 +703,9 @@ def test_the_backfill_names_only_what_process_upload_recorded(env):
 
 
 class TestAnUploadIsItsUploaders:
-    """An upload we can prove we wrote is kept only by a record of its uploader's own account (or a path the server
-    wrote). Another account's bookmark, post image or link post naming it never keeps it: deleting your upload removes
-    it, as on any site (final-review FI2)."""
+    """An upload we can prove we wrote is kept only by a record of its uploader's own account, or by a path the server
+    wrote. Another account's bookmark, post image or link post naming it does not keep it from its owner's delete.
+    """
 
     @pytest.fixture
     def owned(self, env):
@@ -801,9 +755,9 @@ class TestAnUploadIsItsUploaders:
 
 class TestWhatAWrittenPathMayRemove:
     """`file_path` and `thumbnail_path` are unlinked only inside the media folders, and only by a record that is ours:
-    our upload's (`file_name`) or one a local account, community or feed owns. Until 397a91156 a peer's Image
-    attachment could set `file_path` to any path, so a peer post's File never unlinks one (the disk is not proof:
-    a forged path can name a real file of ours)."""
+    our upload's (`file_name`) or one a local account, community or feed owns. A peer's attachment could once set
+    `file_path` to any path, and a forged path can name a real file, so a peer post's File never unlinks one.
+    """
 
     def test_a_path_outside_the_media_folders_is_never_unlinked(self, env):
         target = env.tmp_path / 'outside.txt'
@@ -861,11 +815,10 @@ class TestWhatAWrittenPathMayRemove:
 
 
 def test_a_files_other_records_are_found_by_trigram_index(env):
-    """`_records_naming` asks `LIKE '%<name>%'` of file's three path columns and post's url and archived: a leading
-    wildcard no btree serves, so on prod both were sequential scans (~400 ms a delete). pg_trgm GIN indexes serve it
-    (migration f7c2a4e9b1d3). Here: they exist with gin_trgm_ops, and the planner can use them for the exact query
-    the model builds (sequential scans priced out, as a tiny test table would never pick an index on cost; prod's plan
-    is checked after deploy)."""
+    """`_records_naming` asks `LIKE '%<name>%'`, and no btree serves a leading wildcard. This checks that the trigram
+    indexes exist and that the planner can use them for the query the model builds. Sequential scans are priced out, as
+    a table this small would never be read by index otherwise.
+    """
     from sqlalchemy import or_
     from sqlalchemy.dialects import postgresql
     from app.models import Post
@@ -889,10 +842,11 @@ def test_a_files_other_records_are_found_by_trigram_index(env):
 
 
 class TestTheBucketFollowsTheDiskRule:
-    """In S3 mode a bucket object is deleted by the same rule as a local file (final re-review N-I1): a `source_url`
-    key only by our upload's record (`file_name`) and only when no other record names the same key, compared by the
-    key each value resolves to (`%61` is `a`, a query string is no part of the key), never by the stored spelling; a
-    `file_path`/`thumbnail_path` key only by a record that is ours. Otherwise only the CDN copy is purged."""
+    """A bucket object is deleted by the same rule as a local file: a `source_url` key only by our upload's record and
+    only when no other record names the same key, and a `file_path` or `thumbnail_path` key only by a record that is
+    ours. Otherwise only the CDN copy is purged. Keys are compared as each value resolves (`%61` is `a`, a query string
+    is no part of the key), never by the stored spelling.
+    """
 
     VICTIM = 'https://cdn.example/users/aa/bb/avatar_of_the_victim.webp'
 
@@ -923,18 +877,18 @@ class TestTheBucketFollowsTheDiskRule:
         peer.image = a_file(source_url=spelt)
         db.session.commit()
         assert self.deleted_keys(monkeypatch, peer.image, purge=purge, cache_urls=purged) == []
-        assert purged == [spelt]   # the CDN copy still goes
+        assert purged == [spelt]
 
     def test_our_upload_its_uploaders_record_names_by_another_spelling_is_kept(self, env, monkeypatch):
         ours = a_file(source_url=self.VICTIM, file_name='avatar_of_the_victim.webp')
         db.session.execute(text('INSERT INTO "user_file" (file_id, user_id, size) VALUES (:f, :u, 9)'),
                            {'f': ours.id, 'u': env.baseline.user1.id})
-        env.baseline.user1.avatar = a_file(source_url=f'{self.VICTIM}?v=2')   # the same key, by another spelling
+        env.baseline.user1.avatar = a_file(source_url=f'{self.VICTIM}?v=2')  # the same key, by another spelling
         db.session.commit()
         assert self.deleted_keys(monkeypatch, ours) == []
 
     def test_a_peers_post_naming_a_victims_key_another_way_does_not_free_it(self, env, monkeypatch):
-        """`s3_object_is_referenced_elsewhere` (a peer's video post's mirrored url) matches by key too."""
+        """`s3_object_is_referenced_elsewhere`, which deleting a video post asks, matches by key too."""
         env.baseline.user2.avatar = a_file(source_url=self.VICTIM)
         db.session.commit()
         assert s3_object_is_referenced_elsewhere('https://cdn.example/users/aa/bb/%61vatar_of_the_victim.webp?x',
@@ -952,8 +906,9 @@ class TestTheBucketFollowsTheDiskRule:
 
 
 def test_a_delete_that_fails_closed_logs_the_file_it_left(env, caplog):
-    """Final re-review N-M3. A moderation purge blanks the record of a legacy original it may not unlink, so the
-    path is logged: an admin can find and remove an abusive original by hand."""
+    """A moderation purge blanks the record of a file it may not unlink. The logged path lets an admin remove an abusive
+    original by hand.
+    """
     import logging
     path = a_media_file('probe_longname_left.png')
     copy = a_media_file('probe_longname_left_copy.webp')
@@ -976,7 +931,7 @@ def test_a_delete_that_fails_closed_logs_the_file_it_left(env, caplog):
 
 
 class TestALocalPostsAlbum:
-    """Final re-review N-M4: an image of a local author's album (`post_file`) is that author's, by `_local_owners`."""
+    """An image of a local author's album (`post_file`) counts as that author's."""
 
     def album_image(self, env, **columns):
         from app.models import post_file
@@ -1013,10 +968,10 @@ class TestALocalPostsAlbum:
 
 
 class TestTheRetentionLookupIsBounded:
-    """Security review (DoS): `LIKE '%<name>%'` with a peer-chosen name like `a` matches most of file and post. A name
-    whose stem is shorter than 12 characters (ours are 15) is never looked up and its file never unlinked; each
-    candidate select reads only the columns it needs and at most a bounded number of rows, and a lookup that reaches
-    the bound fails closed (the file is kept)."""
+    """`LIKE '%<name>%'` with a name like `a`, which a peer may choose, matches most rows, so the lookup is bounded
+    against denial of service. A name whose stem is shorter than 12 characters (ours have 15) is never looked up, and a
+    lookup that reaches its row limit is unsure. Both keep the file.
+    """
 
     def test_a_short_name_is_never_looked_up_nor_unlinked(self, env):
         from sqlalchemy import event
@@ -1038,7 +993,7 @@ class TestTheRetentionLookupIsBounded:
             assert unsure and not (written or by_url or authors)
             assert not any('LIKE' in statement for statement in statements)
             assert os.path.exists(path)
-            assert purged == [ours.source_url] * 2   # the CDN copy still goes
+            assert purged == [ours.source_url] * 2
         finally:
             if os.path.exists(path):
                 os.unlink(path)
@@ -1047,7 +1002,7 @@ class TestTheRetentionLookupIsBounded:
         monkeypatch.setattr('app.models.RETENTION_CANDIDATES', 3)
         path = a_media_file('probe_longname_bounded_x.png')
         try:
-            for number in range(4):   # name the same file name in other folders: candidates that do not resolve
+            for number in range(4):  # the same file name in other folders: candidates that do not resolve to the path
                 a_file(source_url=f'{env.server_url}/static/media/other{number}/probe_longname_bounded_x.png')
             ours = an_upload('probe_longname_bounded_x.png')
             assert _records_naming(os.path.realpath(path), ours.id)[3] is True
@@ -1059,7 +1014,7 @@ class TestTheRetentionLookupIsBounded:
 
 
 def test_a_written_copy_gone_between_the_check_and_the_unlink_is_no_error(env, monkeypatch):
-    """Another worker may remove the copy first: the race is no error (D1349's `isfile` then `unlink`)."""
+    """Another worker may remove the copy first."""
     paths = [a_media_file('probe_longname_race_a.webp'), a_media_file('probe_longname_race_b.webp')]
     try:
         file = a_file(file_path=paths[0], thumbnail_path=paths[1], file_name='probe_longname_race_a.webp')
@@ -1097,7 +1052,7 @@ def test_a_lookup_whose_posts_reach_the_bound_is_unsure(env, monkeypatch):
 @pytest.mark.parametrize('url', ['https://[abc/x.png', 'https://{host}/static/media/%00.png'])
 @pytest.mark.parametrize('in_s3', [False, True])
 def test_a_url_that_cannot_be_read_names_no_file_and_stops_no_purge(app, db_session, monkeypatch, url, in_s3):
-    """A peer's avatar at such a URL made every purge of its account a ValueError, so its content stayed."""
+    """A ValueError here would stop the purge of the whole account, and its content would stay."""
     make_site()
     monkeypatch.setitem(app.config, 'S3_PUBLIC_URL', 'cdn.example.com')
     monkeypatch.setattr('app.models._store_files_in_s3', lambda: in_s3)

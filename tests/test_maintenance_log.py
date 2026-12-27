@@ -1,5 +1,6 @@
-"""app/maintenance_log.py: the maintenance pages the reverse proxy served in the last 24 hours, read from the JSON
-lines it writes (one per page, `ts` and `status`), the files it rolled the log into included."""
+"""app/maintenance_log.py, which counts the maintenance pages the reverse proxy served in the last 24 hours. It reads
+the proxy's log, one JSON line a page with `ts` and `status`, and the files that log was rolled into.
+"""
 import json
 
 import pytest
@@ -36,7 +37,7 @@ def test_pages_are_counted_by_status(app, log):
 
 
 def test_only_the_statuses_the_page_is_served_with_count(app, log):
-    """Caddy logs its automatic redirect to HTTPS (308) beside the pages; it is no maintenance page."""
+    """Caddy logs its redirect to HTTPS (308) beside the pages."""
     write(log, {'ts': NOW - 1, 'status': 308, 'size': 0}, {'ts': NOW - 2, 'status': 502}, {'ts': NOW - 3, 'status': 200},
           {'ts': NOW - 4, 'status': 500})
     with app.app_context():
@@ -58,7 +59,7 @@ def test_now_defaults_to_the_clock(app, log, monkeypatch):
 
 
 def test_a_log_not_written_yet_is_no_pages(app, log):
-    """Caddy creates the file on the first page it logs: until then, none were served."""
+    """Caddy creates the file when it logs the first page."""
     with app.app_context():
         assert maintenance_page_24h(NOW) == MaintenanceUsage(0, [])
 
@@ -84,7 +85,7 @@ def test_a_log_file_that_cannot_be_read_is_unavailable(app, log, caplog, monkeyp
 
 @pytest.mark.parametrize('line', [
     'not json',
-    '{"ts": 1799999999',                          # cut off by a roll
+    '{"ts": 1799999999',  # cut off by a roll
     '[1, 2]',
     '{"status": 502}',
     '{"ts": 1799999999}',
@@ -104,16 +105,15 @@ def test_the_files_the_log_was_rolled_into_are_read_too(app, log):
     rolled = log.parent / 'maintenance-2026-12-19T10-00-00.000.log'
     write(rolled, {'ts': NOW - 3600, 'status': 502})
     write(log, {'ts': NOW - 1, 'status': 502})
-    write(log.parent / 'other.log', {'ts': NOW - 1, 'status': 504})   # not the log's
-    (log.parent / 'maintenance-dir.log').mkdir()                        # not a file
+    write(log.parent / 'other.log', {'ts': NOW - 1, 'status': 504})  # not this log's
+    (log.parent / 'maintenance-dir.log').mkdir()  # not a file
     with app.app_context():
         assert log_files(log) == [rolled, log]
         assert maintenance_page_24h(NOW) == MaintenanceUsage(2, [(502, 2)])
 
 
 def test_pages_are_counted_by_method_and_kind_most_first(app, log):
-    """The proxy names each page's method and kind of request (2026-12-22): a federation delivery the sender retries
-    is told apart from a person who saw the page."""
+    """A federation delivery, which the sender tries again, is told apart from a person who saw the page."""
     write(log, {'ts': NOW - 1, 'status': 502, 'method': 'POST', 'kind': 'inbox'},
           {'ts': NOW - 2, 'status': 502, 'method': 'GET', 'kind': 'page'},
           {'ts': NOW - 3, 'status': 503, 'method': 'POST', 'kind': 'inbox'},
@@ -124,9 +124,9 @@ def test_pages_are_counted_by_method_and_kind_most_first(app, log):
 
 
 @pytest.mark.parametrize('extra', [
-    {},                                          # logged before the proxy recorded them
-    {'method': 'GET'}, {'kind': 'page'},         # only one of the two
-    {'method': 'get', 'kind': 'page'},           # not a method
+    {},  # from an older proxy config
+    {'method': 'GET'}, {'kind': 'page'},  # only one of the two
+    {'method': 'get', 'kind': 'page'},  # not a method
     {'method': 'GET', 'kind': 'Page'}, {'method': 'GET', 'kind': 'x' * 33},
     {'method': 'GET', 'kind': '<script>'}, {'method': 'GET', 'kind': 7}, {'method': ['GET'], 'kind': 'page'},
 ])

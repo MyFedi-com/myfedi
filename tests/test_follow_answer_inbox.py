@@ -1,9 +1,9 @@
-"""The Accept or Reject of a Follow goes to the follower's own `inbox`, not its shared inbox (spec 2026-10-14 §6.2,
-§10 A12). PeerTube ignores one at its shared inbox ("Need to accept on explicit inbox."), so a subscription stays
-pending. Mastodon and Lemmy take either. Everything else is still delivered to the shared inbox (`ap_inbox_url`).
+"""The Accept or Reject of a Follow goes to the follower's own `inbox`, not its shared inbox. PeerTube ignores one at
+its shared inbox, so a subscription would stay pending. Most other deliveries go to `ap_inbox_url`, the shared inbox.
 
-The own inbox is stored when the actor is created and on the next refresh of an actor created before the column
-existed; until then the answer goes where it went before, to `ap_inbox_url`."""
+The own inbox is stored when the actor is created or refreshed. For an actor stored before the column existed it is
+fetched once before the answer, and when that fails the answer goes to `ap_inbox_url`.
+"""
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
@@ -40,8 +40,6 @@ def _stored_before_a12(user):
     return _with_own_inbox(user, None)
 
 
-# --- which inbox answers a follow ---
-
 def test_a_follower_whose_own_inbox_is_unknown_is_answered_at_its_delivery_inbox(app, db_session):
     user = _stored_before_a12(make_user(make_instance('peer.example'), 'alice'))
     assert user.follow_answer_inbox() == user.ap_inbox_url
@@ -52,8 +50,6 @@ def test_a_follower_whose_own_inbox_is_known_is_answered_there(app, db_session):
     assert user.follow_answer_inbox() == OWN
     assert user.ap_inbox_url != OWN
 
-
-# --- community follows ---
 
 def test_the_accept_of_a_community_follow_goes_to_the_followers_own_inbox(app, db_session, monkeypatch):
     sends = record_sends(monkeypatch)
@@ -75,8 +71,6 @@ def test_the_reject_of_a_community_follow_goes_to_the_followers_own_inbox(app, d
     assert [(uri, body['type']) for uri, body, _ in sends] == [(OWN, 'Reject')]
 
 
-# --- feed follows ---
-
 def test_the_accept_of_a_feed_follow_goes_to_the_followers_own_inbox(app, db_session, monkeypatch):
     sends = record_sends(monkeypatch)
     follower, feed = _seed_follow_of_feed(public=True, local=True, with_keys=True)
@@ -88,8 +82,7 @@ def test_the_accept_of_a_feed_follow_goes_to_the_followers_own_inbox(app, db_ses
 
 
 def test_a_follow_of_a_private_feed_gets_no_answer_in_any_inbox(app, db_session, monkeypatch):
-    """It was a Reject to the follower's own inbox; since per-domain feeds Task 7 (review M1) a private feed answers
-    a Follow as a feed nobody holds does: not at all."""
+    """A feed nobody holds gets no answer either, so a private feed does not show that it exists."""
     sends = record_sends(monkeypatch)
     follower, feed = _seed_follow_of_feed(public=False, local=True, with_keys=True)
     _with_own_inbox(follower)
@@ -98,8 +91,6 @@ def test_a_follow_of_a_private_feed_gets_no_answer_in_any_inbox(app, db_session,
 
     assert sends == []
 
-
-# --- follows of a local user ---
 
 def test_the_accept_of_a_user_follow_goes_to_the_followers_own_inbox(app, db_session, monkeypatch):
     sends = record_sends(monkeypatch)
@@ -135,8 +126,6 @@ def test_a_follow_request_answered_by_hand_goes_to_the_followers_own_inbox(app, 
     assert send.call_args.args[0] == OWN
     assert send.call_args.args[1]['type'] == activity_type
 
-
-# --- where the own inbox comes from ---
 
 @pytest.mark.parametrize('document,expected', [
     ({'inbox': OWN}, OWN),
@@ -198,8 +187,6 @@ def test_a_refresh_naming_an_off_host_inbox_keeps_the_stored_own_inbox(app, db_s
     assert db.session.get(User, user_id).ap_own_inbox_url == OWN
 
 
-# --- the migration ---
-
 def _load_migration():
     spec = importlib.util.spec_from_file_location('user_own_inbox_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
@@ -225,9 +212,8 @@ def test_the_migration_adds_the_column_and_reverses(app, db_session):
         connection.rollback()
 
 
-# --- a follower stored before ap_own_inbox_url: fetched once, synchronously, before the answer (A12) ---
-
 def _fetch_returns(monkeypatch, document):
+    """Makes the actor fetch return `document`, and gives the list of URLs fetched."""
     calls = []
 
     def fake(uri, retry_delay=3):

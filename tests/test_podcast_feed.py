@@ -1,4 +1,6 @@
-"""A local podcast community's RSS feed is a Podcasting 2.0 feed of its episodes (spec §4.5, §10 A17.6)."""
+"""A local podcast community's RSS feed is a Podcasting 2.0 feed of its episodes. feedgen, which writes it, raises on
+values it does not accept, so many tests check that a bad value is left out instead of failing the whole feed.
+"""
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -22,6 +24,7 @@ SERVER = 'https://test.piefed.local'
 
 @pytest.fixture
 def pod(episode_post, app):
+    """A public site's podcast community `pod`, owned by Alice, with one ready episode, "Episode one"."""
     make_site().private_instance = False
     community = db.session.get(Community, episode_post.community_id)
     alice = db.session.get(User, episode_post.user_id)
@@ -123,8 +126,8 @@ def test_item_has_enclosure_and_tags(app, pod, episode_post):
     assert item.findtext('itunes:episode', namespaces=NS) == '4'
     assert item.findtext('itunes:season', namespaces=NS) == '2'
     assert item.findtext('itunes:explicit', namespaces=NS) == 'no'
-    # Podcast Namespace 1.0: <podcast:guid> is the show's (parent <channel>, count single); an episode is told apart
-    # by its RSS <guid>, which stays what it was so no reader sees its episodes again
+    # <podcast:guid> identifies the show, on the channel only. An episode is identified by its RSS <guid>, which must
+    # not change, or readers would see every episode again
     assert item.find('podcast:guid', NS) is None
     assert item.find('guid').get('isPermaLink') == 'false' and item.findtext('guid') == episode_post.profile_id()
 
@@ -229,7 +232,7 @@ def test_other_kinds_unchanged(app, pod, episode_post):
 
     assert not [element for element in channel.iter() if element.tag.startswith(('{%s}' % NS['itunes'], '{%s}' % NS['podcast']))]
     assert channel.find('item/enclosure') is None
-    assert channel.findtext('language') is None   # v1.8.10 (5fcf3344): a feed's items carry their own languages
+    assert channel.findtext('language') is None  # a feed's items carry their own languages
 
 
 @pytest.mark.parametrize('kind', ['discussion', COMMUNITY_KIND_PODCAST])
@@ -280,8 +283,7 @@ def test_the_channel_has_one_podcast_guid_made_from_its_feed_url(app, pod, episo
 @pytest.mark.parametrize('url', ['https://feeds.example/show/rss', 'http://feeds.example/show/rss',
                                  'https://feeds.example/show/rss/', 'https://feeds.example/show/rss//'])
 def test_podcast_guid_strips_the_scheme_and_trailing_slashes(url):
-    """The spec: a UUIDv5 of the feed URL with its protocol scheme and trailing slashes stripped off, in the
-    namespace ead4c236-bf58-58c6-a2c6-a6b28d128cb6 (the value was checked against the spec's own worked example)."""
+    """The Podcast Namespace: a UUIDv5 of the feed URL without its scheme and trailing slashes."""
     assert podcast_guid(url) == '187fcfe9-07fb-5ed3-bf87-f84b4e6e4a96' == \
         str(uuid.uuid5(PODCAST_GUID_NAMESPACE, 'feeds.example/show/rss'))
 
@@ -367,7 +369,7 @@ def test_a_flair_or_tag_that_is_not_xml_text_is_left_out_of_the_items(app, pod, 
 
     item = items_of(channel_of(app.test_client()))['Episode one']
 
-    assert sorted(c.text for c in item.findall('category')) == ['!pod@test.piefed.local', 'good flair', 'pod']   # v1.8.10 names the community twice: name and lemmy-link
+    assert sorted(c.text for c in item.findall('category')) == ['!pod@test.piefed.local', 'good flair', 'pod']
 
 
 def test_a_community_title_or_description_that_is_not_xml_text_does_not_fail_the_feed(app, pod, episode_post):
@@ -401,8 +403,9 @@ def test_a_podcast_category_that_is_not_xml_text_is_left_out(app, pod, episode_p
 
 def test_a_private_instances_enclosure_is_served_to_a_podcast_app_without_cookies(app, pod, episode_post, tmp_path,
                                                                                  monkeypatch):
-    """Item 18: nothing gates /static (the site is not even loaded for it), so the feed's own token is not needed on
-    an enclosure URL; adding one would only leak the token into media logs."""
+    """Nothing gates /static, so an enclosure URL does not need the feed's token. Adding it would only leak the token
+    into media logs.
+    """
     media_dir = tmp_path / 'media' / 'posts' / 'ab' / 'cd'
     media_dir.mkdir(parents=True)
     (media_dir / 'abcdefghijklmno.mp3').write_bytes(b'ID3audio')

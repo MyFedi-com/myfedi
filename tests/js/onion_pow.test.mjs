@@ -44,6 +44,9 @@ class FakeElement {
     addEventListener(type, fn) { this.listeners[type] = fn; }
 }
 
+/**
+ * A form held by the challenge; `solved` is a nonce already in the field. submit() returns the event and its promise.
+ */
 function page({ withNonce = true, solved = '' } = {}) {
     const fallback = new FakeElement({ hidden: true });
     const submits = [];

@@ -1,5 +1,6 @@
-"""Interop C1 item 7 migration f4b8d2a6c1e7: the (user_id, posted_at DESC NULLS LAST) indexes the user outbox pages
-with, built without locking writes, and that it reverses cleanly."""
+"""Migration f4b8d2a6c1e7: the (user_id, posted_at DESC NULLS LAST) indexes the user outbox pages with. They are built
+without locking writes, and the migration can be run again and reverses cleanly.
+"""
 import importlib.util
 import io
 from pathlib import Path
@@ -14,8 +15,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 
-# A concurrent index build waits on every transaction of the server and loads it hard: run alone, after the parallel
-# phase (run_tests.sh). Three full runs lost a Postgres backend of another worker ~10 s after this test's build.
+# A concurrent index build waits for every transaction on the server and loads it hard enough to cost other workers
+# their connections, so these run alone, after the parallel phase.
 pytestmark = pytest.mark.serial
 
 MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' / 'f4b8d2a6c1e7_user_outbox_indexes.py'
@@ -40,6 +41,7 @@ def valid(connection, name):
 
 
 def run(connection, step):
+    """Run one direction of the migration on this connection."""
     connection.commit()    # autocommit_block refuses a transaction it did not begin (the SET, an inspection)
     with Operations.context(MigrationContext.configure(connection)):
         step()
@@ -62,8 +64,9 @@ def test_both_indexes_lead_with_the_author_in_the_page_order(app, db_session):
 
 
 def test_the_indexes_are_built_and_dropped_concurrently():
-    """`post` and `post_reply` are the biggest tables: a plain CREATE INDEX would block every write to them for
-    the whole build. Rendered offline, both directions say CONCURRENTLY, outside a transaction."""
+    """`post` and `post_reply` are the biggest tables, and a plain CREATE INDEX would block every write to them for the
+    whole build. Rendered offline, both directions must say CONCURRENTLY.
+    """
     migration = load_migration()
     for step in (migration.upgrade, migration.downgrade):
         buffer = io.StringIO()
@@ -77,9 +80,10 @@ def test_the_indexes_are_built_and_dropped_concurrently():
 
 
 def test_downgrade_then_upgrade_restores_both_indexes(app, db_session):
-    """CONCURRENTLY cannot run in a transaction, so this runs for real rather than inside one rolled back; the
-    finally puts back whatever a failure left missing."""
-    db.session.close()    # nothing of the session's may still hold a lock on post or post_reply
+    """CONCURRENTLY cannot run in a transaction, so nothing here can be rolled back. The finally puts back whatever a
+    failure left missing.
+    """
+    db.session.close()    # the session must hold no lock on post or post_reply
     migration = load_migration()
     with db.engine.connect() as connection:
         connection.execute(text("SET lock_timeout = '5s'"))
@@ -103,7 +107,7 @@ def test_downgrade_then_upgrade_restores_both_indexes(app, db_session):
 
 
 def _rebuild_on_failure(connection, migration):
-    """The finally of the rerun tests: put back whatever a failure left missing or broken."""
+    """Put back whatever a failed test left missing or broken."""
     connection.rollback()
     if any(index(connection, table, name) is None or valid(connection, name) is not True
            for table, name in INDEXES.items()):
@@ -117,9 +121,9 @@ def _rebuild_on_failure(connection, migration):
 
 
 def test_the_upgrade_reruns_after_an_interrupted_build(app, db_session):
-    """Final review M5. An interrupted CREATE INDEX CONCURRENTLY (a deploy timeout, a cancelled lock wait) leaves an
-    INVALID index of that name behind, and the rerun failed with 'already exists', blocking the auto-deploy. The
-    leftover is made here the way PostgreSQL makes one: a concurrent unique build that fails part-way."""
+    """An interrupted CREATE INDEX CONCURRENTLY leaves an INVALID index of that name, and a plain rerun would fail with
+    'already exists'. The leftover is made as PostgreSQL makes one, by a concurrent unique build that fails part-way.
+    """
     db.session.close()
     migration = load_migration()
     with db.engine.connect() as connection:
@@ -145,7 +149,6 @@ def test_the_upgrade_reruns_after_an_interrupted_build(app, db_session):
 
 
 def test_the_upgrade_reruns_when_only_the_first_index_was_built(app, db_session):
-    """Interrupted between the two builds: the first index is there and valid, the second is not."""
     db.session.close()
     migration = load_migration()
     with db.engine.connect() as connection:
@@ -165,8 +168,7 @@ def test_the_upgrade_reruns_when_only_the_first_index_was_built(app, db_session)
 
 
 def test_the_alembic_the_upgrade_needs_is_required():
-    """create_index(if_not_exists=...) arrived in Alembic 1.12. flask-migrate~=4.1 asks only for 1.9, so without a
-    pin of its own a fresh install could pick an Alembic the upgrade's rerun fails on."""
+    """create_index(if_not_exists=...) needs Alembic 1.12, and flask-migrate asks only for an older one."""
     requirements = (Path(__file__).resolve().parent.parent / 'requirements.txt').read_text().splitlines()
     assert 'alembic>=1.12' in [line.split('#', 1)[0].strip() for line in requirements]
     assert Version(alembic.__version__) >= Version('1.12')

@@ -1,9 +1,8 @@
-"""A notification's or report's `targets` keeps each account's or community's id beside its name (follow-up F1).
+"""A notification's or report's `targets` keeps each account's or community's id beside its name.
 
-The name (`User.stored_link()`: bare on the primary domain, `name@domain` on another) is for display. A link goes by the
-id, so it reaches the same account on whichever domain the viewer is on. The id key is the name key with its trailing
-`_user_name` (else `_name`) replaced by `_id`: `suspect_user_user_name` -> `suspect_user_id`, `author_user_name` ->
-`author_id`, `community_name` -> `community_id`."""
+The name (`User.stored_link()`) is for display. A link goes by the id, so it reaches the same account on whichever
+domain the viewer is on. The id key is the name key with its trailing `_user_name` (else `_name`) replaced by `_id`.
+"""
 import ast
 import pathlib
 
@@ -31,6 +30,7 @@ def _calls_stored_link(node) -> bool:
 
 
 def _stored_names_without_an_id():
+    """Every dict literal in app/ that stores a `stored_link()` with no id key beside it, as file:line and key."""
     missing = []
     for path in sorted(APP.rglob('*.py')):
         for node in ast.walk(ast.parse(path.read_text())):

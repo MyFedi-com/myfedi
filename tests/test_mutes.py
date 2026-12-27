@@ -1,6 +1,7 @@
-"""Mutes (owner ruling 2026-11-08: build mutes; plan W1.3): a muted account leaves the muter's timelines, and with its
-notifications their notifications, until it expires or is undone. Through Mastodon's mute, unmute, mutes and
-relationships; a profile and a thread still show the muted, as Mastodon's do."""
+"""Mutes, through Mastodon's mute, unmute, mutes and relationships: a muted account leaves the muter's timelines, and
+with its notifications their notifications, until it expires or is undone. A profile and a thread still show the muted,
+as Mastodon's do.
+"""
 from datetime import timedelta
 from itertools import count
 
@@ -20,6 +21,7 @@ _SERIAL = count()
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A person who follows two accounts, `loud` (to mute) and `quiet`, with a token and a community they post in."""
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'muter', local=True)
     loud, quiet = make_user(None, 'loudone', local=True), make_user(None, 'quietone', local=True)
@@ -35,10 +37,12 @@ def world(app, api_baseline):
 
 
 def _call(world, method, path, **kwargs):
+    """Call the API as the person."""
     return getattr(world['client'], method)(path, headers={'Authorization': f"Bearer {world['token']}"}, **kwargs)
 
 
 def _post(world, author):
+    """A community post by `author` under an id of its own."""
     return make_post(world['community'], author, ap_id=f'https://test.piefed.local/post/mu{next(_SERIAL)}')
 
 
@@ -87,7 +91,7 @@ def test_a_mute_with_a_duration_ends_by_itself(world):
 
 
 def test_muting_again_replaces_the_mute_and_mutes_lists_them(world):
-    _call(world, 'post', f"/api/v1/accounts/{world['loud'].id}/mute", json={'duration': 'soon'})   # no end
+    _call(world, 'post', f"/api/v1/accounts/{world['loud'].id}/mute", json={'duration': 'soon'})   # so no end
     _call(world, 'post', f"/api/v1/accounts/{world['loud'].id}/mute", json={'notifications': False})
     mute = UserMute.query.filter_by(muter_id=world['me'].id).one()
     assert mute.expires_at is None and mute.notifications is False

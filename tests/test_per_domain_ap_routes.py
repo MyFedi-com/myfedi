@@ -1,8 +1,9 @@
-"""ActivityPub and WebFinger routes find a local name on its own domain (plan C1, task 3). `bob` and `art` are on
-The primary domain, the onion and a second FEDERATING domain, shop.example. The shop's rows come first in the tables (the
-updates in `twins` keep that order), so a lookup that ignores the domain finds them and, the shop federating, serves
-their document instead of a 404. Each shop row differs from the primary domain's in what the document says (its public URL, title,
-member count), so serving the wrong one shows."""
+"""ActivityPub and WebFinger routes find a local name on its own domain.
+
+`bob` and `art` are on the primary domain, the onion and a second federating domain, shop.example. The shop's rows come
+first in the tables, so a lookup that ignores the domain finds them and serves the wrong document. Each
+shop row differs from the primary domain's in what its document says, so that shows.
+"""
 import json
 
 import pytest
@@ -34,7 +35,7 @@ def onion_proxy(app, monkeypatch):
                                   '/c/art/outbox', '/c/art/featured', '/c/art/moderators', '/c/art/followers',
                                   '/c/art/following'])
 def test_each_federating_domains_ap_documents_name_its_own_row(app, twins, path, host, home, title, followers):
-    """A bare name on either host is that host's row, so whichever row the unfiltered lookup picked, one host fails."""
+    """A bare name on either host is that host's row, so a lookup that ignores the domain fails for one of them."""
     response = get(app, path, host=host)
     assert response.status_code == 200
     document = json.loads(response.data)
@@ -71,8 +72,7 @@ def test_webfinger_for_a_community_names_its_domains_row(app, twins):
 
 
 def test_webfinger_answers_for_a_row_only_on_its_own_federating_domain(app, twins):
-    """Each federating domain answers WebFinger for its own rows, named on it, and for no other domain's (plan C3,
-    task 4): the shop's bob and art are the shop's to answer, the primary domain's are the primary domain's, and the onion's are no one's."""
+    """Each federating domain answers for its own rows and for no other domain's. The onion's are answered by no one."""
     shop_bob, shop_art = twins[4], twins[5]
     for resource, row in ((f'acct:bob@{SHOP}', shop_bob), (f'acct:art@{SHOP}', shop_art),
                           (f'acct:bob@{SHOP.upper()}', shop_bob), (f'http://{SHOP}/u/bob', shop_bob)):
@@ -107,7 +107,7 @@ def test_a_hosted_handle_with_no_account_is_404_and_fetches_nothing(app, twins, 
 def test_an_uppercase_handle_resolves(app, twins, no_http):
     db.session.get(Site, 1).private_instance = True
     for row in SiteDomain.query:
-        row.private_instance = True   # each domain's own
+        row.private_instance = True   # each domain has its own setting
     db.session.commit()
     clear_domain_cache()
     ap = get(app, f'/u/BOB@{FIRST.upper()}', headers=AP)
@@ -123,7 +123,7 @@ def test_a_bare_name_means_the_storefronts_domain(app, two_domains):
     two_domains.local_user('duo', onion)
     db.session.get(Site, 1).private_instance = True
     for row in SiteDomain.query:
-        row.private_instance = True   # each domain's own
+        row.private_instance = True   # each domain has its own setting
     db.session.commit()
     clear_domain_cache()
     assert get(app, '/u/solo', host=ONION, headers={}).status_code == 404

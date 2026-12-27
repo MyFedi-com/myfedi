@@ -1,9 +1,10 @@
 """Live in Microblog mode's timelines: the Live option on Following, This server and Federated, and the classic Live
-fragments answering the modern page with timeline entries (spec 2026-11-29 modern UI §4.2, "Live"; classic Live:
-2026-10-07-microblog-live-feed-design.md and its home amendment).
+fragments answering the modern page with timeline entries.
 
-The timelines reuse classic Live whole: the same availability rules (live_available, home_live_available), the same
-fragment routes, cursor and SSE feed keys, and live_feed.js. Only the markup differs, and only for a modern page."""
+The timelines reuse classic Live: the same availability rules (live_available, home_live_available), the same fragment
+routes, cursor and SSE feed keys, and live_feed.js. The markup differs, only for a modern page, and so does Following's
+cursor, which counts replies too.
+"""
 import pytest
 
 from app import db
@@ -27,10 +28,12 @@ def world(request):
 
 
 def live_list(soup):
+    """The timeline's list when it is live, else None."""
     return soup.find('ol', id='m-timeline', attrs={'data-live-feed': True})
 
 
 class TestTheOption:
+    """Who is offered the Live link, and where."""
     @pytest.mark.parametrize('tab', list(TABS))
     def test_a_member_is_offered_live(self, app, world, tab):
         _response, soup = fetch(app, TABS[tab], world['member'])
@@ -44,7 +47,7 @@ class TestTheOption:
     def test_a_visitor_is_not(self, app, world, tab):
         world['note'](world['member'])
         response, soup = fetch(app, TABS[tab] + '?live=1')
-        assert response.status_code == 200 and soup.find('article', class_='m-note')   # the plain page
+        assert response.status_code == 200 and soup.find('article', class_='m-note')
         assert not soup.find('a', id='live_link') and not live_list(soup) and not soup.find(id='live_status')
 
     @pytest.mark.parametrize('tab', list(TABS))
@@ -75,6 +78,7 @@ class TestTheOption:
 
 
 class TestTheLivePage:
+    """A timeline with `?live=1`: what live_feed.js reads from it, and what stays as it was."""
     @pytest.mark.parametrize('tab, posts_url, key', [
         ('following', '/home/live_posts/subscribed?timeline=following', 'microblog'),
         ('local', '/community/microblogs/live/posts?timeline=local', 'microblog'),
@@ -137,7 +141,9 @@ class TestTheLivePage:
 
 
 class TestTheFragment:
+    """The Live routes' answers to a modern page: entries, cursor and what is left out."""
     def get(self, app, user, url, headers=PAGE):
+        """Get the fragment as `user`, by default as a modern page's script asks."""
         client, _token = signed_in(app, user)
         return client.get(url, headers=headers)
 
@@ -220,8 +226,9 @@ class TestTheFragment:
 
 
 class TestTheAnnouncer:
-    """The pill's count is announced through its own polite status region (modern UI spec §9), in every Live view:
-    classic (its live bar, shared by home, community and tag pages), modern Community mode and Microblog mode."""
+    """The pill's count is announced through its own polite status region, in every Live view: classic (its live bar,
+    shared by home, community and tag pages), modern Community mode and Microblog mode.
+    """
 
     @pytest.mark.parametrize('ui, path, hidden', [
         ('classic', '/home/live/subscribed', 'visually-hidden'),
@@ -237,7 +244,7 @@ class TestTheAnnouncer:
         announcer = soup.find(id='live_announce')
         assert announcer['role'] == 'status' and hidden in announcer['class'] and announcer.get_text() == ''
         assert soup.find(id='live_pill') and announcer.find_parent() is not soup.find(id='live_pill')
-        assert not soup.find(id='live_pill').has_attr('aria-live')   # the button itself is not a live region
+        assert not soup.find(id='live_pill').has_attr('aria-live')
 
     def test_a_page_that_is_not_live_has_none(self, app, world):
         _response, soup = fetch(app, '/timeline/local', world['member'])
@@ -245,9 +252,9 @@ class TestTheAnnouncer:
 
 
 class TestTheMicroblogsCommunity:
-    """The microblogs community in the modern UI lists its posts as notes, and its Live (classic's, `?sort=live`) is
-    that list's: it once showed the Live chip over a list nothing fed. Its fragment answers with notes, as Federated's
-    (a server view's posts are a part of Federated)."""
+    """The microblogs community in the modern UI lists its posts as notes, and its Live (classic's, `?sort=live`) feeds
+    that list. Its fragment answers with notes, as Federated's (a server view's posts are a part of Federated).
+    """
 
     @pytest.mark.parametrize('path, actor', [('/c/microblogs?sort=live', 'microblogs'),
                                              ('/c/microblogs@remote.example?sort=live', 'microblogs@remote.example')])
@@ -277,11 +284,13 @@ class TestTheMicroblogsCommunity:
 
 
 class TestFollowingReplies:
-    """Following's Live brings replies too (the owner's ruling, 2026-12-01): its own fragment answer, with a cursor of
-    the newest post and reply the viewer was shown, `<post id>.<reply id>`, past only rows they may see."""
+    """Following's Live brings replies too: its own fragment answer, with a cursor of the newest post and reply the
+    viewer was shown, `<post id>.<reply id>`, past only rows they may see.
+    """
     URL = '/home/live_posts/subscribed?timeline=following&after='
 
     def get(self, app, user, after):
+        """Following's fragment after this cursor, as `user`'s modern page asks for it."""
         client, _token = signed_in(app, user)
         return client.get(self.URL + after, headers=PAGE)
 
@@ -343,6 +352,7 @@ class TestReplyWakeUps:
 
     @pytest.fixture
     def published(self, app, monkeypatch):
+        """The list of what was published to Redis, with a pipeline that records instead of sending."""
         calls = []
 
         class Pipeline:
@@ -361,6 +371,7 @@ class TestReplyWakeUps:
         return calls
 
     def reply(self, post, author, **columns):
+        """Add a reply without committing; `columns` sets any of its columns."""
         row = PostReply(user_id=author.id, post_id=post.id, community_id=post.community_id,
                         instance_id=author.instance_id, body='hi', body_html='<p>hi</p>', posted_at=utcnow(),
                         deleted=False)
@@ -442,6 +453,7 @@ class TestLiveEntriesTranslate:
 
     @pytest.fixture
     def foreign(self, app, world, monkeypatch):
+        """A translation service is configured and the member reads English; `french` is another language to post in."""
         from app.models import Language
         monkeypatch.setitem(app.config, 'TRANSLATE_ENDPOINT', 'http://lt.test')
         english = Language.query.filter_by(code='en').first() or Language(code='en', name='English')
@@ -485,7 +497,7 @@ def test_the_composers_new_note_carries_its_entry_id(app, world):
 
 
 class TestCalmReading:
-    """Calm reading §8: the calm reading style has no Live, so the timelines offer none and a Live URL is plain."""
+    """The calm reading style has no Live, so the timelines offer none and a Live URL is plain."""
 
     @pytest.mark.parametrize('tab', list(TABS))
     def test_a_calm_reader_is_not_offered_live(self, app, world, tab):

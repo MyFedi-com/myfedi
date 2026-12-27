@@ -1,11 +1,9 @@
-"""sync_discovery does not fetch an entry again within UNRESOLVED_RETRY_DAYS of finding it does not resolve.
+"""sync_discovery does not fetch an entry again within UNRESOLVED_RETRY_DAYS of finding that it does not resolve.
 
-A directory entry whose actor does not resolve to a community was fetched again every night, twice (the canonical-id
-pre-check and find_actor_or_create), because a failed add does not count against the per-run caps. Now the failure is
-stamped on the entry (`unresolved_at`) and the entry is skipped until 7 days have passed (the Owner's choice of
-2026-12-18); one that then resolves loses the stamp. An entry whose pre-check fetch fails is not fetched a second time.
-After the rest an entry is tried only on its own night (id mod 7 = day number mod 7), so the entries found dead on one
-night come due over a week, not together: each rests 7 to 13 days (the Owner's choice of 2026-12-19).
+A failed add does not count against the per-run caps, so without this every dead entry would be fetched every night. The
+failure is stamped on the entry (`unresolved_at`), and one that resolves later loses the stamp. After the rest an entry
+is tried only on its own night (id mod 7 = day number mod 7), so entries found dead on one night come due over a week,
+not together: each rests 7 to 13 days.
 """
 from datetime import datetime, timedelta
 
@@ -28,11 +26,13 @@ pytestmark = pytest.mark.usefixtures('site', 'fresh_cache')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles, and turns the sync on."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
     set_setting('discovery_sync_per_host', 2)
 
 
 def _unresolvable(monkeypatch, fed):
+    """Make every lookup find no community, still recording it in `fed`."""
     def nothing(url, community_only=False):
         fed['resolve'].append(url)
         return None
@@ -46,6 +46,7 @@ def _night_of(entry_id, weeks=0):
 
 
 def _run_at(monkeypatch, when):
+    """Make the sync believe it runs at `when`."""
     monkeypatch.setattr(sync, 'utcnow', lambda: when)
 
 
@@ -169,8 +170,9 @@ def test_a_skipped_entry_leaves_the_rest_of_its_host_alone(db_session, fed, monk
 @pytest.mark.parametrize('answer', [None, ['not', 'an', 'object']])
 def test_an_entry_that_cannot_be_fetched_is_stamped_without_a_second_fetch(db_session, fed, monkeypatch, caplog,
                                                                            answer):
-    """The pre-check fetch already GETs the URL the way find_actor_or_create would (unsigned, signed on a 401, no
-    redirects), so a dead entry costs one fetch, not two."""
+    """The pre-check fetch already gets the url the way find_actor_or_create would, so a dead entry costs one fetch, not
+    two.
+    """
     entry = add_entry('Dead', host='tube.example')
     entry_id, actor_url = entry.id, entry.actor_url
     fetched = []

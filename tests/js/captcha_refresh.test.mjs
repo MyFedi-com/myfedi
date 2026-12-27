@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupCaptchaRefresh } from '../../app/static/js/captcha_refresh.js';
 
+/** A registration form with a captcha, whose refresh button, audio and answer box can each be left out. */
 function page({ button = true, audio = true, answer = true } = {}) {
     const listeners = {};
     const elements = {

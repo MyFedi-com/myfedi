@@ -1,5 +1,6 @@
-"""v1.9.3's blocklists in the alpha API on a site with a local-only domain: a blocklist an onion account owns, named by
-`name@domain`, answers off the onion as one nobody holds (app/api/alpha/utils/blocklist.py get_blocklist)."""
+"""v1.9.3's blocklists in the alpha API on a site with a local-only domain. Asked for by `name@domain` from another
+domain, a list owned by an onion account answers as one nobody holds.
+"""
 import pytest
 
 from tests.test_blocklist_hidden_owner import lists  # noqa: F401 (a fixture)

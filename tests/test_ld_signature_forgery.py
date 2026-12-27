@@ -1,11 +1,9 @@
-"""LD-signature forgeries (upstream v1.9.4's tests, kept to what this branch's verifier does).
+"""LD-signature forgeries, from upstream's tests. PyLD drops a statement whose subject or object IRI holds whitespace,
+and a property the context does not define, so a forged document can hash to the same graph as a victim's genuine
+activity (`test_forged_graph_equals_signed_graph` shows it).
 
-PyLD drops a statement whose subject or object IRI holds whitespace, and a property the context does not define, so a
-forged document can hash to the same graph as a victim's genuine signed activity. `test_forged_graph_equals_signed_graph`
-shows that; every forgery must be refused, which app.activitypub.signature.check_ld_coverage does: it refuses a document
-with anything in it the signature does not cover. (Upstream rebuilds the document from the signed graph instead.)
-
-Nothing here reaches the network: the contexts are served by a static document loader.
+Here `check_ld_coverage` must refuse any document with something in it the signature does not cover; upstream instead
+rebuilds the document from the signed graph. The contexts come from a static loader, so nothing reaches the network.
 """
 
 import copy

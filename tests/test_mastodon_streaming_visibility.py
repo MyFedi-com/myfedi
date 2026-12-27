@@ -1,6 +1,6 @@
-"""An event reaches a viewer exactly when the REST read would show it them (spec 2026-11-07-mastodon-client-api-design
-§9.4). For every stream type and every reason a status may be hidden from a viewer, the stream's answer is compared
-with the REST timeline's, asked in the same test."""
+"""An event reaches a viewer exactly when the REST read would show it to them. For each stream in STREAMS and each reason
+in HIDES, the stream's answer is compared with the REST timeline's, asked in the same test.
+"""
 import json
 from datetime import datetime, timedelta
 from itertools import count
@@ -27,6 +27,9 @@ _SERIAL = count()
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A viewer who follows a friend and has joined a community, with the renderer under test and the viewer as it
+    authenticated them.
+    """
     registered, _secret = tokens.register_app('Elk', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'stviewer', local=True)
     friend = make_user(None, 'stfriend', local=True)
@@ -44,6 +47,7 @@ def world(app, api_baseline):
 
 
 def _post(world, author=None, **columns):
+    """A post by the friend, with a tag of its own so that the tag timelines can find it."""
     post = make_post(world['community'], author or world['friend'], ap_id=f'https://piefed.example/st/{next(_SERIAL)}',
                      title='A post')
     post.posted_at = START
@@ -58,7 +62,7 @@ def _tag(post) -> str:
     return post.tags[0].name
 
 
-# Each stream, and the REST read it must agree with
+# Each stream, and the REST read it must agree with.
 STREAMS = {
     'user': lambda world, post: (Subscription('user'), '/api/v1/timelines/home', {}),
     'public': lambda world, post: (Subscription('public'), '/api/v1/timelines/public', {}),
@@ -113,7 +117,7 @@ def _followers_only_of_a_stranger(world, post):
 
 
 def _site_hidden(world, post):
-    post.site_hidden_at = utcnow()   # PeerTube's blacklist: hidden from the whole site (app.shared.site_hidden)
+    post.site_hidden_at = utcnow()   # PeerTube's blacklist (app.shared.site_hidden)
 
 
 HIDES = {'nothing': _hide_nothing, 'deleted': _deleted, 'unpublished': _unpublished, 'site hidden': _site_hidden,
@@ -122,12 +126,14 @@ HIDES = {'nothing': _hide_nothing, 'deleted': _deleted, 'unpublished': _unpublis
 
 
 def _rest_lists(world, path, query, post) -> bool:
+    """Whether the REST timeline lists the post."""
     response = world['client'].get(path, query_string=query, headers={'Authorization': f"Bearer {world['token']}"})
     assert response.status_code == 200, response.get_data(as_text=True)
     return ids.status_id(post) in [status['id'] for status in response.get_json()]
 
 
 def _streamed(world, post, subscription) -> bool:
+    """Whether the renderer sends the post on the subscription."""
     [outcome] = world['renderer'].render({'event': 'status', 'kind': 'post', 'id': post.id},
                                          [(world['viewer'], (subscription,))])
     return bool(outcome)
@@ -142,11 +148,11 @@ def test_a_status_is_streamed_exactly_when_its_rest_timeline_lists_it(world, str
     subscription, path, query = STREAMS[stream](world, post)
     listed = _rest_lists(world, path, query, post)
     assert _streamed(world, post, subscription) is listed
-    # a local community's post stays local (an author blocked leaves home too, followed or not)
+    # Blocking an instance does not hide a local community's post from the local stream.
     shown_anyway = {('public:local', 'instance blocked')}
     if hide in ('deleted', 'unpublished', 'site hidden', 'author blocked', 'author muted', 'instance blocked', 'followers only') \
             and (stream, hide) not in shown_anyway:
-        assert listed is False   # each reason does hide it: the comparison above is not of two empty answers
+        assert listed is False   # so the comparison above is not of two empty answers
     if hide == 'nothing' and stream not in ('public:remote', 'public:media'):
         assert listed is True
 
@@ -173,8 +179,7 @@ def test_an_edit_is_a_status_update_and_a_comment_reaches_home(world):
 
 
 def test_a_site_hidden_post_and_its_comments_never_reach_any_stream(world):
-    """A post hidden from the whole site (PeerTube's blacklist) is streamed to nobody on any stream, created or edited,
-    and neither is a comment of it; shown again, it streams as before."""
+    """Nobody gets it on any stream, created or edited, nor a comment on it. Shown again, it streams as before."""
     post = _post(world)
     reply = make_post_reply(post, world['friend'])
     post.site_hidden_at = utcnow()
@@ -204,9 +209,6 @@ def test_a_list_not_joined_lists_nothing(world):
     post = make_post(other, world['friend'], ap_id='https://piefed.example/st/other')
     assert world['renderer'].render({'event': 'status', 'kind': 'post', 'id': post.id},
                                     [(world['viewer'], (Subscription('list', str(other.id)),))]) == [[]]
-
-
-# ------------------------------------------------------------------------------------------------ notifications
 
 
 def _notification(world, notif_type=NOTIF_FOLLOW, author=None):
@@ -262,9 +264,6 @@ def test_a_notification_needs_the_notifications_scope_and_its_stream(world):
     assert world['renderer'].render(row_gone, [(world['viewer'], (Subscription('user'),))]) == [[]]
 
 
-# -------------------------------------------------------------------------------------------------------- chats
-
-
 def test_a_chat_message_is_a_conversation_to_its_members_as_the_list_shows_it(world, app):
     conversation = make_conversation(world['friend'], world['me'])
     message = make_chat_message(world['friend'], world['me'], 'https://piefed.example/chat/st1')
@@ -293,9 +292,6 @@ def test_a_hidden_conversation_is_not_streamed(world):
                                     [(world['viewer'], (Subscription('direct'),))]) == [[]]
 
 
-# --------------------------------------------------------------------------------------------- tokens and access
-
-
 @pytest.mark.parametrize('why', ['revoked', 'banned', 'unverified', 'password changed'])
 def test_a_token_no_longer_usable_closes_the_connection(world, why):
     post = _post(world)
@@ -317,6 +313,7 @@ def test_a_token_no_longer_usable_closes_the_connection(world, why):
 
 
 def test_one_viewer_with_two_connections_is_asked_once(world, monkeypatch):
+    """The visibility check runs once and its answer serves both."""
     post, asked = _post(world), []
     original = Renderer._for
 
@@ -355,8 +352,9 @@ def test_an_onion_domain_is_not_served(world, monkeypatch):
 
 
 def test_every_stream_needs_a_persons_token(world):
-    """Security (and Mastodon's rule): no stream, public ones included, is open to nobody or to an app's own token,
-    so nobody can hold connections the process's capacity is shared out by (per person, per address)."""
+    """Mastodon's rule. It also stops anyone from holding connections that count towards no person, since the process's
+    capacity is shared out per person and per address.
+    """
     renderer = world['renderer']
     for raw, refusal in ((None, 'Missing access token'),
                          (tokens.issue_token(world['app'], None, 'read')[0],

@@ -1,4 +1,6 @@
-"""PayPal, against mocks: it has not been run against PayPal itself (plan phase 6)."""
+"""The PayPal adapter, its webhook and its admin pages. All against mocks: nothing here has been run against PayPal
+itself.
+"""
 import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -27,6 +29,7 @@ HEADERS = {'PAYPAL-AUTH-ALGO': 'SHA256withRSA', 'PAYPAL-CERT-URL': 'https://api.
 
 
 def connect(enabled=True, sandbox=True):
+    """Store sealed PayPal credentials and settings, as the admin page does."""
     db.session.add(PaymentProvider(kind='paypal', enabled=enabled, credentials=seal({'client_id': 'id', 'client_secret': 'shh'}),
                                    settings={'webhook_id': 'wh1', 'sandbox': sandbox}))
     db.session.commit()
@@ -60,11 +63,12 @@ def adapter():
 
 @pytest.fixture
 def paypal():
+    """PayPal's sandbox: it gives a token, accepts every webhook signature and knows subscription I-1."""
     with respx.mock(assert_all_called=False) as router:
         router.post(f'{SANDBOX}/v1/oauth2/token').mock(return_value=httpx.Response(200, json={'access_token': 'tok'}))
         router.post(f'{SANDBOX}/v1/notifications/verify-webhook-signature').mock(
             return_value=httpx.Response(200, json={'verification_status': 'SUCCESS'}))
-        # Each sale asks what its subscription is now paid through
+        # Each sale asks what its subscription is now paid through.
         router.get(f'{SANDBOX}/v1/billing/subscriptions/I-1', name='subscription').mock(
             return_value=httpx.Response(200, json={'billing_info': {'next_billing_time': NEXT_BILLING}}))
         yield router
@@ -130,7 +134,7 @@ class TestCheckout:
         assert route.calls[0].request.headers['Authorization'] == 'Bearer tok'
 
     def test_a_member_holding_time_is_first_charged_when_it_runs_out(self, env, adapter, paypal):
-        """PM8, plan G5: PayPal's start_time."""
+        """The wait is PayPal's `start_time`."""
         connect()
         ends = utcnow().replace(microsecond=0) + timedelta(days=20)
         db.session.add(MemberSubscription(user_id=env.member.id, offer_id=env.plan.id, provider_kind='gift',
@@ -142,7 +146,7 @@ class TestCheckout:
         assert json.loads(route.calls[0].request.content)['start_time'] == ends.strftime('%Y-%m-%dT%H:%M:%SZ')
 
     def test_a_code_is_refused(self, env, adapter, paypal):
-        """No coupons for its subscriptions (Q3): nothing is sent to PayPal."""
+        """PayPal has no coupons for its subscriptions, so nothing is sent to it."""
         connect()
         route = paypal.post(f'{SANDBOX}/v1/billing/subscriptions')
         with pytest.raises(ProviderError):
@@ -410,7 +414,7 @@ class TestCancelling:
     def test_already_gone_is_what_was_asked_for(self, env, adapter, paypal):
         connect()
         route = paypal.post(f'{SANDBOX}/v1/billing/subscriptions/I-1/cancel').mock(return_value=httpx.Response(422))
-        assert adapter.cancel('I-1') is None   # no ProviderError, as a 500 is (below)
+        assert adapter.cancel('I-1') is None   # no ProviderError, unlike a 500
         assert route.call_count == 1
 
     def test_refused(self, env, adapter, paypal):
@@ -464,6 +468,7 @@ class TestWhatsBeenPaidForRunsOut:
 
 
 def a_plan(**change):
+    """A monthly plan as PayPal describes it, with `change` laid over it."""
     return {'billing_cycles': [{'tenure_type': 'REGULAR', 'frequency': {'interval_unit': 'MONTH', 'interval_count': 1},
                                 'pricing_scheme': {'fixed_price': {'value': '5.00', 'currency_code': 'USD'}}}], **change}
 
@@ -506,8 +511,8 @@ class TestAdmin:
             session['csrf_token'] = raw
         return token
 
-    # A sealed value is URL-safe base64, which a short secret like 'shh' can turn up in by chance (CI, 2026-12-17). The
-    # space and '!' are outside that alphabet, so this secret can appear in the sealed value only if it was stored as is.
+    # A sealed value is URL-safe base64, which a short secret like 'shh' can turn up in by chance. The space and '!' are
+    # outside that alphabet, so this secret can appear in the sealed value only if it was stored as is.
     SECRET = 'not a secret!'  # noqa: S105 -- a made-up secret
 
     def form(self, token, **values):

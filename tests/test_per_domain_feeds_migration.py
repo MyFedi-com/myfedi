@@ -1,4 +1,6 @@
-"""Each local feed belongs to a hosted domain; a feed name is unique per domain (per-domain feeds, task 1)."""
+"""Each local feed belongs to a hosted domain, and a feed name is unique per domain. Runs the migration's backfill, and
+checks the index and `home_domain()` it leads to.
+"""
 import importlib.util
 from pathlib import Path
 

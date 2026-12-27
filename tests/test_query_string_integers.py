@@ -1,22 +1,9 @@
-"""Integers that arrive in a query string, and the rows they name.
+"""Ids that arrive in a request and are not numbers, or name no row.
 
-Sub-project 112 -- a sweep, not a module. `int(request.args.get('topic_id', 0))`
-raises `ValueError` for any value that is not a number, including the empty
-string a `<select>` submits when nothing is chosen, and `TypeError` when the
-parameter is absent altogether. Both are 500s, from a value the caller chooses.
-
-`grep -rn "int(request.args.get(" app/` found nine sites in three files: the
-community list and the health endpoint in `app/main/routes.py` (three each) and
-`app/feed/routes.py`'s add-a-community-to-a-feed (three). The community list is
-a page anybody can open; `/health2` takes no login at all. They are all
-`request.args.get(..., 0, type=int)` now, which answers the default rather than
-raising.
-
-Two of the ids in the feed route named rows that had to exist and were read
-without asking, which is the same shape one level down: `db.session.get(Feed,
-feed_id).user_id` is an `AttributeError` for an id nobody has, on the line
-before the one that says 404. And `_feed_add_community` behind it deleted a
-FeedItem it had not found and inserted one it already had.
+`int(request.args.get('topic_id', 0))` raises for any value that is not a number, including the empty string that a
+`<select>` sends when nothing is chosen, so a caller could turn it into a 500. The routes read ids with `type=int`,
+which answers the default instead. An id that is a number may still name nothing: adding such a community to a feed must
+be a 404.
 """
 import pytest
 from flask import g, session as flask_session
@@ -29,6 +16,7 @@ from tests.factories import (make_community, make_community_member, make_user)
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A signed-in client and an anonymous one, a verified local user, and a community."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -49,6 +37,7 @@ def env(app, api_baseline):
 
 
 def a_feed(owner, name='afeed', public=False):
+    """A local feed owned by `owner`, holding nothing yet."""
     feed = Feed(user_id=owner.id, title=name.title(), name=name,
                 machine_name=name, public=public, instance_id=1,
                 ap_profile_id=f'https://test.piefed.local/f/{name}',
@@ -64,8 +53,7 @@ NOT_A_NUMBER = ['x', '', '1.5', 'null', '0x1', ' ', 'NaN', '-', '1,2']
 
 
 class TestTheCommunityList:
-    """D1311. `/communities?topic_id=` -- what a select with nothing chosen
-    sends -- was a 500 on a page anybody can open."""
+    """`/communities`, a page that anybody can open on a public instance."""
 
     @pytest.mark.parametrize('value', NOT_A_NUMBER)
     def test_a_topic_id_that_is_not_a_number(self, env, value):
@@ -82,8 +70,6 @@ class TestTheCommunityList:
             f'/communities?language_id={value}').status_code == 200
 
     def test_an_anonymous_visitor_on_an_open_instance(self, env):
-        """`login_required_if_private_instance` lets anyone in when the
-        instance is open, so the crash was reachable without an account."""
         g.site.private_instance = False
         db.session.commit()
         assert env.anonymous.get('/communities?topic_id=x').status_code == 200
@@ -107,8 +93,7 @@ class TestTheCommunityList:
             '/communities?topic_id=x&feed_id=y&language_id=z').status_code == 200
 
     def test_the_filter_still_filters(self, env):
-        """The value that is a number does what it always did, which is what
-        makes the default-on-failure a repair rather than a removal."""
+        """The control: ignoring the parameter altogether would pass every test above."""
         topic = Topic(name='Music', machine_name='music', num_communities=1)
         db.session.add(topic)
         db.session.commit()
@@ -154,14 +139,13 @@ class TestTheCommunityList:
         assert b'elsewhere' not in response.data
 
     def test_a_sort_column_that_does_not_exist(self, env):
-        """`safe_order_by` decides this one, and it is asserted here because
-        this route is where the parameter arrives."""
+        """`safe_order_by` decides this one; the parameter arrives through this route."""
         assert env.client.get(
             '/communities?sort_by=drop%20table').status_code == 200
 
 
 class TestTheHealthEndpoint:
-    """D1312. The same three reads, on a route with no login at all."""
+    """`/health2`, which reads the same three ids and needs no login at all."""
 
     @pytest.mark.parametrize('name', ['topic_id', 'feed_id', 'language_id'])
     @pytest.mark.parametrize('value', ['x', '', '1.5'])
@@ -246,11 +230,10 @@ class TestTheHealthEndpoint:
 
 
 class TestAddingACommunityToAFeed:
-    """D1313/D1314/D1315. Three ids read with `int()` and two of them used to
-    reach a row without asking whether it is there."""
+    """The form that adds a community to a feed, or moves it from one feed to another. It takes three ids."""
 
     def add(self, env, **params):
-        """A POST with a CSRF token (D664); the ids go in the form."""
+        """Submit the form with `params` and a CSRF token."""
         with env.app.test_request_context():
             g.pop('csrf_token', None)  # generate_csrf caches on g, which a second call here shares
             token = generate_csrf()
@@ -261,7 +244,6 @@ class TestAddingACommunityToAFeed:
                                data={'csrf_token': token, **params})
 
     def test_no_parameters_at_all(self, env):
-        """`int(None)` -- the parameter absent, not merely wrong."""
         assert self.add(env).status_code == 404
 
     def test_a_missing_new_feed_id(self, env):
@@ -279,8 +261,9 @@ class TestAddingACommunityToAFeed:
                         community_id='x').status_code == 404
 
     def test_a_current_feed_id_that_is_not_a_number(self, env):
-        """Not a number means 0, and 0 means 'not moving it out of anything',
-        so this one is added rather than refused."""
+        """Not a number means 0, and 0 means that the community is not being moved out of anything. So it is added
+        rather than refused.
+        """
         feed = a_feed(env.user)
         assert self.add(env, new_feed_id=feed.id, current_feed_id='x',
                         community_id=env.community.id).status_code == 302
@@ -297,8 +280,7 @@ class TestAddingACommunityToAFeed:
                         community_id=env.community.id).status_code == 404
 
     def test_a_community_nobody_has(self, env):
-        """D1315. The insert was a ForeignKeyViolation -- a FeedItem naming a
-        community that does not exist."""
+        """Inserting it would break a foreign key."""
         feed = a_feed(env.user)
         assert self.add(env, new_feed_id=feed.id, current_feed_id=0,
                         community_id=999999).status_code == 404
@@ -334,9 +316,7 @@ class TestAddingACommunityToAFeed:
         assert db.session.get(Feed, feed.id).num_communities == 1
 
     def test_adding_it_twice_changes_nothing(self, env):
-        """D1317. The second request made a second FeedItem and counted it
-        again: the route is a GET, so a reload was enough, and the count
-        overstated the feed from then on."""
+        """A second FeedItem would also be counted again, and the feed's count would stay wrong from then on."""
         feed = a_feed(env.user)
         for _attempt in range(3):
             self.add(env, new_feed_id=feed.id, current_feed_id=0,
@@ -347,8 +327,7 @@ class TestAddingACommunityToAFeed:
         assert db.session.get(Feed, feed.id).num_communities == 1
 
     def test_a_second_community_still_joins_the_same_feed(self, env):
-        """The idempotence above is per pair, not per feed: a feed that already
-        holds one community takes another."""
+        """The check above is for each pair, not for each feed."""
         feed = a_feed(env.user)
         second = make_community('secondland')
         db.session.commit()
@@ -374,10 +353,7 @@ class TestAddingACommunityToAFeed:
         assert db.session.get(Feed, second.id).num_communities == 1
 
     def test_moving_one_out_of_a_feed_it_is_not_in(self, env):
-        """D1316. `db.session.delete(None)` -- `UnmappedInstanceError: Class
-        'builtins.NoneType' is not mapped` -- because the FeedItem looked for
-        was not there. Both feeds are the caller's, so the ownership checks
-        above pass and the helper is reached."""
+        """Both feeds are the caller's, so the ownership checks pass and there is no FeedItem to delete."""
         first = a_feed(env.user, 'first')
         second = a_feed(env.user, 'second')
         assert self.add(env, new_feed_id=second.id, current_feed_id=first.id,
@@ -405,7 +381,7 @@ class TestAddingACommunityToAFeed:
 
 
 class TestTheShapeIsGoneEverywhere:
-    """The property, so the tenth site is caught when it is written."""
+    """A scan of the two route files that read such ids, so that `int(request.args.get(` can't come back there."""
 
     FILES = ['app/main/routes.py', 'app/feed/routes.py']
 

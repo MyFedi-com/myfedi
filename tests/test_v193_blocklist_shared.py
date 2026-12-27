@@ -1,7 +1,9 @@
 """v1.9.3's federated blocklists: app/shared/blocklist.py, the code behind the web views, the alpha API and the inbox.
 
-A blocklist's local subscribers each get a UserBlock (blocked_via_blocklist) for every account on it; blocks a user
-made by hand are never touched. Remote lists are refreshed from their /following collection."""
+Each local subscriber of a list gets a UserBlock (`blocked_via_blocklist`) for the accounts on it, except one that holds
+a permission grant. Blocks a member made by hand are never touched. Remote lists are refreshed from their /following
+collection.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,7 @@ PEER = 'peer.example'
 
 
 def sent_to(monkeypatch):
+    """Record each activity sent, as (inbox, activity, key id), instead of sending it."""
     sent = []
     monkeypatch.setattr(shared_blocklist, 'send_post_request',
                         lambda inbox, body, key, key_id, **kwargs: sent.append((inbox, body, key_id)))
@@ -27,9 +30,12 @@ def sent_to(monkeypatch):
 
 @pytest.fixture
 def world(app, monkeypatch):
+    """Three local members (`owner`, `bob`, `carol`) and three accounts on a peer. An API call acts as `acting`, which
+    is `owner` until a test changes it.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     burn = make_user(local, 'burnseat', local=True)
-    assert burn.id == 1   # user 1 holds a grant and is never blocked through a list
+    assert burn.id == 1  # user 1 holds a grant and is never blocked through a list
     peer = make_instance(PEER, software='piefed')
     peer.inbox = f'https://{PEER}/inbox'
     db.session.commit()
@@ -47,6 +53,7 @@ def world(app, monkeypatch):
 
 
 def local_list(w, *blocked, name='mylist') -> Blocklist:
+    """A list `owner` makes through the API, holding the accounts in `blocked`."""
     blocklist, unresolved = shared_blocklist.make_blocklist({'url': name, 'title': 'My list'}, SRC_API, 'token')
     assert unresolved == []
     for user in blocked:
@@ -55,6 +62,7 @@ def local_list(w, *blocked, name='mylist') -> Blocklist:
 
 
 def remote_list(w, *blocked) -> Blocklist:
+    """Our copy of a peer's list, owned by `troll`, holding the accounts in `blocked`."""
     base = f'https://{PEER}/b/theirs'
     blocklist = Blocklist(user_id=w.troll.id, title='Theirs', machine_name='theirs', ap_id=f'theirs@{PEER}',
                           ap_profile_id=base, ap_public_url=base, ap_inbox_url=f'{base}/inbox',
@@ -69,16 +77,16 @@ def remote_list(w, *blocked) -> Blocklist:
 
 
 def blocks_of(user) -> dict:
+    """The accounts `user` blocks, each with whether a list put the block there."""
     return {b.blocked_id: b.blocked_via_blocklist for b in UserBlock.query.filter_by(blocker_id=user.id)}
 
 
 def subscribe(user, blocklist):
+    """Subscribe `user` to the blocklist with its blocks applied."""
     db.session.add(BlocklistMember(user_id=user.id, blocklist_id=blocklist.id))
     db.session.commit()
     shared_blocklist.apply_blocklist_to_user(blocklist.id, user.id)
 
-
-# ----- add / remove -----
 
 def test_the_owner_cannot_be_put_on_their_own_list_and_an_account_is_listed_once(world):
     blocklist = local_list(world, world.troll)
@@ -179,9 +187,9 @@ def test_a_remote_lists_change_is_never_announced_by_us(world, monkeypatch):
     assert sent == []
 
 
-# ----- syncing a remote list -----
-
 class _Response:
+    """What a fetch of an ActivityPub document returns, noting whether it was closed."""
+
     def __init__(self, status, document=None):
         self.status_code, self.document, self.closed = status, document, False
 
@@ -193,6 +201,8 @@ class _Response:
 
 
 def serve_following(monkeypatch, world, status=200, document=None, raises=None):
+    """Answer the fetch of a list's /following collection, and resolve the actor URLs in it. Returns the URLs fetched.
+    """
     fetched = []
 
     def fake_get(url, headers=None):
@@ -287,8 +297,6 @@ def test_the_sync_task_rolls_back_and_reraises_a_failure(world, monkeypatch):
     with pytest.raises(RuntimeError, match='sync failed'):
         shared_blocklist.sync_remote_blocklist_task(blocklist.id)
 
-
-# ----- join / leave -----
 
 def test_joining_on_the_web_blocks_the_list_and_says_so(app, world):
     blocklist = local_list(world, world.troll)
@@ -418,9 +426,8 @@ def test_leaving_a_remote_list_on_an_instance_gone_forever_sends_nothing(world, 
     assert blocklist.subscriptions_count == 0
 
 
-# ----- make / edit / delete -----
-
 def form(**fields):
+    """A stand-in for a submitted web form."""
     return SimpleNamespace(**{name: SimpleNamespace(data=value) for name, value in fields.items()})
 
 
@@ -510,13 +517,11 @@ def test_an_account_holding_a_grant_is_listed_but_never_blocked(world):
     assert blocks_of(world.bob) == {} and blocks_of(world.owner) == {}
 
 
-# --- purging a blocklist's owner (audit M6) ------------------------------------------------------------------------
-
 @pytest.mark.parametrize('owned_by', ['local owner', 'remote owner'])
 def test_purging_a_lists_owner_takes_away_the_blocks_it_gave_and_deletes_the_list(world, owned_by):
-    """User.delete_dependencies: subscribers keep no block that nobody could take away once the list is gone, a block
-    they made by hand stays, and the list's rows go with it. A local owner is purged by an admin, a remote one by an
-    inbound Delete; both run delete_dependencies."""
+    """A subscriber must not keep a block that nobody could take away once the list is gone; one made by hand stays. An
+    admin purges a local owner and an inbound Delete a remote one, and both run `delete_dependencies`.
+    """
     if owned_by == 'local owner':
         blocklist, owner = local_list(world, world.troll, world.spammer), world.owner
     else:

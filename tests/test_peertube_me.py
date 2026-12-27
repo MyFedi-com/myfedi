@@ -1,6 +1,7 @@
-"""The signed-in person in PeerTube's API (plan W2.2a; spec 2026-11-09-peertube-login-design §3): users/me with every
-field PeerTube's own app requires, its owned communities as channels, refusals in PeerTube's shape, and the display
-name and description it may change. Also W2.1's videos, accounts and channels against the same app's models."""
+"""The signed-in person in PeerTube's API: users/me with every field PeerTube's own app requires, the communities they
+own as channels, refusals in PeerTube's shape, and the display name and description they may change. Also videos,
+accounts and channels against the same app's models.
+"""
 import uuid
 
 import pytest
@@ -110,8 +111,6 @@ def test_put_needs_a_token_that_may_write(world):
     _refused(_me(world, reader, method='put', json={'displayName': 'Nope'}), 403)
 
 
-# W2.1's entities, as the official app decodes them
-
 def _video(world):
     post = make_post(world['owned'], world['person'], ap_id=f"{world['server']}/post/ptme{uuid.uuid4().hex[:8]}",
                      title='A contract video')
@@ -138,8 +137,9 @@ def test_a_video_its_account_and_its_channel_decode_in_peertubes_app(world):
 
 
 def test_the_email_goes_only_to_the_peertube_login_that_asked_with_the_password(world):
-    """Another app's token (a Mastodon app's, by its own consent screen) reads users/me too, but was never trusted
-    with the address: it gets an empty one (security review 2026-11-09)."""
+    """Another app's token reads users/me too, but its person never trusted it with the address, so it gets an empty
+    one.
+    """
     world['person'].email = 'ptme@example.com'
     db.session.commit()
     assert _me(world).get_json()['email'] == 'ptme@example.com'
@@ -150,7 +150,6 @@ def test_the_email_goes_only_to_the_peertube_login_that_asked_with_the_password(
 
 
 def test_the_apps_comment_threads_path_with_its_trailing_slash_is_served(world):
-    """PeerTube's app asks for /videos/<uuid>/comment-threads/ with a slash at the end."""
     post = _video(world)
     response = world['client'].get(f'/api/v1/videos/{post.id}/comment-threads/')
     assert response.status_code == 200 and response.get_json()['data'] == []

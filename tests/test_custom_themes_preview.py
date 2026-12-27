@@ -1,8 +1,9 @@
-"""Theme holders preview a custom theme (custom themes plan, Task 8; spec §3.5).
+"""Theme holders preview a custom theme.
 
 A preview is a session flag: the domain's pages show the theme to that holder alone, over their own theme and the
-domain's default, while they still manage the domain's themes and the theme still counts there. A session is per
-host, so a preview is started from the domain it is for."""
+domain's default, while they still manage the domain's themes and the theme still counts there. A session is per host,
+so a preview is started from the domain it is for.
+"""
 import pytest
 
 from app import db
@@ -89,7 +90,7 @@ def test_another_domains_preview_is_ignored_here(custom_themes_admin_world):
         session[THEME_PREVIEW] = {'domain_id': custom_themes_admin_world['onion'].id, 'theme': custom_identifier(custom_themes_admin_world['night'].id)}
     page = home(custom_themes_admin_world['admin'])
     assert BANNER not in page and f'/theme/{custom_themes_admin_world["night"].id}/' not in page
-    assert preview_flag(custom_themes_admin_world['admin']) is not None      # kept: it is for the onion
+    assert preview_flag(custom_themes_admin_world['admin']) is not None  # kept: it is for the onion
 
 
 def test_losing_the_permission_ends_the_preview(custom_themes_admin_world):

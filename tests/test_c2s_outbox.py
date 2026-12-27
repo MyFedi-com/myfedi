@@ -1,6 +1,7 @@
-"""The ActivityPub client-to-server API, stage 1 (spec docs/superpowers/specs/2026-12-18-c2s-api-design.md): the
-actor names the OAuth endpoints (§1); a person's client posts activities to their outbox (§2) and reads it widened
-(§3); every write goes through the shared actions, and nothing named is ever fetched (§5)."""
+"""The ActivityPub client-to-server API's outbox: the actor names the OAuth endpoints, a person's client posts
+activities to their outbox, and the owner reads more of it than the public does. Writes go through the website's own
+actions, and the actors and objects an activity names are never fetched.
+"""
 import json
 from itertools import count
 
@@ -25,7 +26,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
-    # C3: nothing named in an activity is ever fetched; any attempt fails the test
+    """Two local people, two communities and a full token for `me`. Any fetch of a URL fails the test."""
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
@@ -34,7 +35,7 @@ def world(app, api_baseline, monkeypatch):
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'c2sme', local=True, with_keys=True)
     other = make_user(None, 'c2sother', local=True, with_keys=True)
-    for person in (me, other):   # as registration stores a local account's URL, which find_actor_by_url reads
+    for person in (me, other):  # as registration stores it
         person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
     microblogs = make_community('microblogs')
     microblogs.kind = COMMUNITY_KIND_MICROBLOGS
@@ -50,6 +51,7 @@ def _outbox(user) -> str:
 
 
 def _post(world, body, token=None, user=None, content_type=AS):
+    """POST to an outbox, by default the owner's with their token."""
     headers = {'Authorization': f"Bearer {token or world['token']}"}
     data = body if isinstance(body, (str, bytes)) else json.dumps(body)
     return world['client'].post(_outbox(user or world['me']), data=data, headers=headers, content_type=content_type)
@@ -63,6 +65,7 @@ def _get(world, path, token=None, scheme='Bearer'):
 
 
 def _created(response) -> dict:
+    """The activity an accepted POST is answered with, whose id is also its `Location`."""
     assert response.status_code == 201, response.get_data(as_text=True)
     assert response.headers['Location'] == response.get_json()['id']
     assert response.mimetype == AS
@@ -85,17 +88,11 @@ def _their_post(world, community=None, author=None) -> Post:
                      ap_id=f'https://test.piefed.local/post/c2s{next(_SERIAL)}')
 
 
-# ------------------------------------------------------------------------------------------------------------ §1
-
-
 def test_a_person_names_the_oauth_endpoints_of_their_domain(world):
     endpoints = person_document(world['me'])['endpoints']
     assert endpoints['oauthAuthorizationEndpoint'] == 'https://test.piefed.local/oauth/authorize'
     assert endpoints['oauthTokenEndpoint'] == 'https://test.piefed.local/oauth/token'
     assert endpoints['sharedInbox'] == 'https://test.piefed.local/inbox'
-
-
-# --------------------------------------------------------------------------------------------- §2.3 Create
 
 
 def test_a_bare_public_note_is_wrapped_in_a_create_and_is_a_microblog_post(world):
@@ -106,10 +103,10 @@ def test_a_bare_public_note_is_wrapped_in_a_create_and_is_a_microblog_post(world
     assert post.title == 'Baked a pie today' and post.body == 'Baked a pie today. It was good.'
     assert activity['id'] != 'https://evil.example/mine' and activity['object']['id'] == post.ap_id
     assert post.ap_create_id == activity['id']
-    served = _get(world, activity['id'].replace('https://test.piefed.local', ''))   # §2.5: Location resolves
+    served = _get(world, activity['id'].replace('https://test.piefed.local', ''))  # its Location resolves
     assert served.status_code == 200 and served.get_json()['type'] == 'Create'
     assert served.get_json()['object']['id'] == post.ap_id
-    listed = _get(world, _outbox(world['me'])).get_json()['orderedItems']   # added to the outbox (§6)
+    listed = _get(world, _outbox(world['me'])).get_json()['orderedItems']  # and it is in the outbox
     assert [item['id'] for item in listed] == [activity['id']]
 
 
@@ -136,7 +133,7 @@ def test_a_content_warning_is_at_most_the_websites_length(world):
     assert (response.status_code, response.get_json()) == (
         422, {'error': f'Validation failed: Content warning is longer than {CONTENT_WARNING_MAX} characters'})
     assert Post.query.filter_by(user_id=world['me'].id).count() == 0
-    _created(_post(world, _note(summary=f'  {too_long[1:]}  ', to=[PUBLIC])))   # the limit itself, once trimmed
+    _created(_post(world, _note(summary=f'  {too_long[1:]}  ', to=[PUBLIC])))  # the limit itself, once trimmed
     assert Post.query.filter_by(user_id=world['me'].id).one().content_warning == too_long[1:]
 
 
@@ -163,7 +160,7 @@ def test_a_followers_only_note_is_for_followers_and_its_owner_sees_it(world):
     post = Post.query.filter_by(user_id=world['me'].id).one()
     assert post.visibility == VISIBILITY_FOLLOWERS and post.community_id == world['microblogs'].id
     assert PUBLIC not in activity['to'] + activity['cc']
-    assert _get(world, _outbox(world['me'])).get_json()['totalItems'] == 0   # the public outbox: not there
+    assert _get(world, _outbox(world['me'])).get_json()['totalItems'] == 0  # not in the public outbox
     own = _get(world, _outbox(world['me']), world['token'])
     assert own.status_code == 200 and own.headers['Cache-Control'] == 'private, no-store'
     item = own.get_json()['orderedItems'][0]
@@ -172,7 +169,7 @@ def test_a_followers_only_note_is_for_followers_and_its_owner_sees_it(world):
 
 
 def test_a_note_to_one_person_is_a_direct_message(world):
-    world['me'].created = world['me'].created.replace(year=2020)   # a new account may not message yet
+    world['me'].created = world['me'].created.replace(year=2020)  # a new account may not message yet
     db.session.commit()
     activity = _created(_post(world, _note('Hello there', to=[world['other'].public_url()],
                                            bcc=[world['other'].public_url()])))
@@ -197,12 +194,12 @@ def test_a_direct_message_needs_exactly_one_known_person(world, recipients):
 
 
 def test_a_direct_message_to_a_hidden_person_is_refused_as_unknown(world, monkeypatch):
-    monkeypatch.setattr('app.reads.users.hidden_here', lambda person, signed_in: True)   # off its own domain, say
+    monkeypatch.setattr('app.reads.users.hidden_here', lambda person, signed_in: True)  # off their own domain, say
     assert _post(world, _note(to=[world['other'].public_url()])).status_code == 422
 
 
 def test_a_new_account_may_not_message_yet(world):
-    response = _post(world, _note(to=[world['other'].public_url()]))   # the shared rule, unskipped
+    response = _post(world, _note(to=[world['other'].public_url()]))  # the website's rule
     assert response.status_code == 403 and ChatMessage.query.count() == 0
 
 
@@ -262,16 +259,13 @@ def test_a_person_banned_from_a_community_cannot_post_or_comment_there(world):
 
 
 def test_a_person_whose_posts_are_reviewed_still_goes_to_the_queue(world):
-    world['me'].ban_posts = True   # the shared action decides; C2S skips nothing
+    world['me'].ban_posts = True  # the website's action decides, and the API skips nothing
     db.session.commit()
     _created(_post(world, _note(to=[world['cooking'].public_url()])))
     post = Post.query.filter_by(user_id=world['me'].id).one()
     assert post.status == POST_STATUS_REVIEWING
     assert _get(world, c2s.create_activity_of(post)['id'].replace('https://test.piefed.local', '')).status_code \
         == 404
-
-
-# ------------------------------------------------------------------------------------------- §2.1 who may post
 
 
 def test_no_token_or_a_bad_one_is_401(world):
@@ -336,13 +330,14 @@ def test_the_wrong_media_type_is_415_and_a_body_not_an_object_400(world):
                                                          'activitystreams"').status_code == 201
 
 
-@pytest.mark.parametrize('kind', ['Move', None])   # Update: C2S stage 10; Block: stage 12; Announce: stage 22, their own test files
+@pytest.mark.parametrize('kind', ['Move', None])
 def test_an_activity_type_not_in_stage_1_is_422_with_nothing_done(world, kind):
     response = _post(world, {'type': kind, 'object': _their_post(world).ap_id})
     assert response.status_code == 422 and response.get_json()['error'] == 'unsupported activity'
 
 
 def test_an_unexpected_fault_is_500_with_no_text(world, monkeypatch):
+    """The text of an unexpected error could reveal internals."""
     def broken(*args, **kwargs):
         raise RuntimeError('internal detail')
     monkeypatch.setattr(c2s.shared_post, 'make_post', broken)
@@ -350,10 +345,8 @@ def test_an_unexpected_fault_is_500_with_no_text(world, monkeypatch):
     assert response.status_code == 500 and 'internal' not in response.get_data(as_text=True)
 
 
-# --------------------------------------------------------------------------------------- Like, Dislike, Undo
-
-
 def _vote_of(world, row):
+    """The effect of the owner's vote on `row`, or None."""
     model, column = (PostVote, 'post_id') if isinstance(row, Post) else (PostReplyVote, 'post_reply_id')
     vote = model.query.filter_by(user_id=world['me'].id, **{column: row.id}).first()
     return vote.effect if vote else None
@@ -366,22 +359,22 @@ def test_like_dislike_and_undo(world, on):
     liked = _created(_post(world, {'type': 'Like', 'object': row.ap_id, 'to': [PUBLIC], 'bto': ['x']}))
     assert _vote_of(world, row) > 0 and liked['object'] == row.ap_id and liked['to'] == [PUBLIC]
     assert 'bto' not in liked
-    _created(_post(world, {'type': 'Like', 'object': row.ap_id}))   # a repeat changes nothing
+    _created(_post(world, {'type': 'Like', 'object': row.ap_id}))  # a repeat changes nothing
     assert _vote_of(world, row) > 0
-    served = _get(world, liked['id'].replace('https://test.piefed.local', ''))   # public: served from the log
+    served = _get(world, liked['id'].replace('https://test.piefed.local', ''))  # public: served from the log
     assert served.status_code == 200 and served.get_json()['type'] == 'Like'
-    _created(_post(world, {'type': 'Undo', 'object': liked['id']}))   # by the id this outbox returned
+    _created(_post(world, {'type': 'Undo', 'object': liked['id']}))  # by the id this outbox returned
     assert not _vote_of(world, row)
     _created(_post(world, {'type': 'Dislike', 'object': {'id': row.ap_id}}))
     assert _vote_of(world, row) < 0
-    _created(_post(world, {'type': 'Undo', 'object': {'type': 'Like', 'object': row.ap_id}}))   # not in force
+    _created(_post(world, {'type': 'Undo', 'object': {'type': 'Like', 'object': row.ap_id}}))  # not in force
     assert _vote_of(world, row) < 0
     undo = _created(_post(world, {'type': 'Undo', 'object': {'type': 'Dislike', 'object': row.ap_id}}))
     assert not _vote_of(world, row) and undo['object']['type'] == 'Dislike'
 
 
 def test_a_vote_the_shared_action_declines_is_403(world):
-    world['me'].ban_votes = True   # can_upvote says no, and vote_for_post returns without a word
+    world['me'].ban_votes = True  # can_upvote says no, and vote_for_post returns without a word
     db.session.commit()
     response = _post(world, {'type': 'Like', 'object': _their_post(world).ap_id})
     assert response.status_code == 403 and PostVote.query.count() == 0
@@ -428,14 +421,11 @@ def test_an_undo_of_an_activity_not_this_outboxs_is_refused(world, undone):
     assert _post(world, {'type': 'Undo', 'object': undone}).status_code == 422
 
 
-# ----------------------------------------------------------------------------------------------- Follow, Undo
-
-
 def test_follow_and_unfollow_a_community(world):
     followed = _created(_post(world, {'type': 'Follow', 'object': world['cooking'].public_url()}))
     assert CommunityMember.query.filter_by(user_id=world['me'].id, community_id=world['cooking'].id).count() == 1
     assert followed['object'] == world['cooking'].public_url()
-    _created(_post(world, {'type': 'Follow', 'object': world['cooking'].public_url()}))   # a repeat: nothing new
+    _created(_post(world, {'type': 'Follow', 'object': world['cooking'].public_url()}))  # a repeat: nothing new
     assert CommunityMember.query.filter_by(user_id=world['me'].id, community_id=world['cooking'].id).count() == 1
     _created(_post(world, {'type': 'Undo', 'object': followed['id']}))
     assert CommunityMember.query.filter_by(user_id=world['me'].id, community_id=world['cooking'].id).count() == 0
@@ -485,9 +475,6 @@ def test_an_instance_that_is_banned_is_never_looked_up(world, monkeypatch):
     assert _post(world, {'type': 'Follow', 'object': world['cooking'].public_url()}).status_code == 422
 
 
-# -------------------------------------------------------------------------------------------------- Delete
-
-
 @pytest.mark.parametrize('on', ['post', 'comment'])
 def test_a_person_deletes_their_own_post_or_comment(world, on):
     post = _their_post(world, author=world['me'])
@@ -507,13 +494,10 @@ def test_nobody_deletes_anothers_post_or_comment(world, on):
     assert _post(world, {'type': 'Delete', 'object': 'https://far.example/post/3'}).status_code == 422
 
 
-# --------------------------------------------------------------------------------------------- §3 owner GET
-
-
 def test_the_owners_outbox_lists_more_than_the_public_one(world, monkeypatch):
     monkeypatch.setattr('app.microblog_feed.shows_community_posts', lambda user: False)
     monkeypatch.setattr('app.microblog_feed.shows_replies', lambda user: False)
-    elsewhere = _their_post(world, author=world['me'])   # in a community: the feed setting leaves it out
+    elsewhere = _their_post(world, author=world['me'])  # left out of the public outbox by the feed setting
     reply = _comment(_their_post(world), world['me'])
     public = _get(world, _outbox(world['me'])).get_json()
     assert public['totalItems'] == 0
@@ -551,7 +535,7 @@ def test_a_create_id_resolves_only_while_its_object_is_public(world):
 
 def test_a_remote_objects_create_id_is_never_served_from_the_object(world):
     remote = make_user(None, 'farperson', local=True)
-    remote.ap_id = 'farperson@far.example'   # a remote account, as find_actor_or_create stores one
+    remote.ap_id = 'farperson@far.example'  # a remote account, as find_actor_or_create stores one
     post = _their_post(world, author=remote)
     post.ap_create_id = 'https://test.piefed.local/activities/create/spoofed'
     db.session.commit()
@@ -565,4 +549,4 @@ def test_a_create_keeps_a_non_public_objects_addressing_given_as_one_string(worl
     activity = c2s.create_activity_of(post)
     assert activity['to'] == [followers] and activity['cc'] == []
     monkeypatch.setattr('app.activitypub.util.post_to_page', lambda row: {'id': row.ap_id, 'cc': [PUBLIC]})
-    assert c2s.create_activity_of(post)['to'] == [PUBLIC]   # a public one keeps the community's
+    assert c2s.create_activity_of(post)['to'] == [PUBLIC]  # a public one keeps the community's

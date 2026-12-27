@@ -1,5 +1,4 @@
-// Screenshot comparisons. Updating them is a deliberate `./scripts/run_ui_tests.sh visual --update-snapshots`,
-// which re-records them all, committed alone.
+// Screenshot comparisons. To re-record them all: `./scripts/run_ui_tests.sh visual --update-snapshots`.
 import { test, expect } from '@playwright/test';
 import { MODERN, SHELL, SIGNED_IN, visit } from './pages.mjs';
 

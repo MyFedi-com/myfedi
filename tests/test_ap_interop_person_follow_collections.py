@@ -1,11 +1,9 @@
-"""Interop C1 item 6 (spec 2026-10-11): a Person names its `followers` and `following` collections, and both are
-count-only (owner ruling, as D175 serves a community's followers): a real `totalItems`, an empty `orderedItems`, so
-no follower or followed account is disclosed.
+"""A Person's `followers` and `following` collections, which are count-only: a real `totalItems` and an empty
+`orderedItems`, so no follower or followed account is disclosed.
 
-The follow table stores both directions under one pair of columns. A remote follower of a local user is an inward
-row (local_user_id = the followed user); a local follower is the follower's own outward row (remote_user_id = the
-followed user). The old route counted every row with local_user_id = the user, so the people a user follows were
-listed as their followers.
+The follow table stores both directions under one pair of columns. A remote follower of a local user is an inward row
+(local_user_id = the followed user); a local follower is the follower's own outward row (remote_user_id = the followed
+user). Counting every row with local_user_id = the user would list the people a user follows as their followers.
 """
 import pytest
 
@@ -37,10 +35,10 @@ def test_the_person_document_names_both_collections(app, db_session):
 def test_followers_counts_accepted_local_and_remote_followers_and_lists_none(app, db_session):
     alice = _alice()
     remote = make_instance('remote.example')
-    bob = make_user(remote, 'bob')                  # remote, follows alice: inward row
-    carol = make_user(None, 'carol', local=True)    # local, follows alice: carol's outward row
-    dave = make_user(remote, 'dave')                # remote, request pending
-    erin = make_user(make_instance('other.example'), 'erin')   # alice follows erin: NOT a follower
+    bob = make_user(remote, 'bob')  # remote, follows alice: inward row
+    carol = make_user(None, 'carol', local=True)  # local, follows alice: carol's outward row
+    dave = make_user(remote, 'dave')  # remote, request pending
+    erin = make_user(make_instance('other.example'), 'erin')  # alice follows erin: NOT a follower
     make_follow(alice, bob, is_accepted=True, is_inward=True)
     make_follow(carol, alice, is_accepted=True, is_inward=False)
     make_follow(alice, dave, is_accepted=None, is_inward=True)
@@ -64,7 +62,7 @@ def test_followers_skips_a_banned_or_deleted_follower_and_one_the_user_blocked(a
     banned, deleted, blocked = (make_user(remote, name) for name in ('banned', 'deleted', 'blocked'))
     banned.banned = True
     deleted.deleted = True
-    db.session.add(UserBlock(blocker_id=alice.id, blocked_id=blocked.id))   # D182: the owner's block hides
+    db.session.add(UserBlock(blocker_id=alice.id, blocked_id=blocked.id))
     db.session.commit()
     for follower in (banned, deleted, blocked):
         make_follow(alice, follower, is_accepted=True, is_inward=True)
@@ -75,10 +73,10 @@ def test_followers_skips_a_banned_or_deleted_follower_and_one_the_user_blocked(a
 def test_following_counts_users_followed_and_communities_joined(app, db_session):
     alice = _alice()
     remote = make_instance('remote.example')
-    bob = make_user(remote, 'bob')                  # followed, accepted
-    carol = make_user(None, 'carol', local=True)    # followed, accepted (local follow)
-    dave = make_user(remote, 'dave')                # followed, still pending
-    erin = make_user(remote, 'erin')                # follows alice: NOT followed by her
+    bob = make_user(remote, 'bob')  # followed, accepted
+    carol = make_user(None, 'carol', local=True)  # followed, accepted (local follow)
+    dave = make_user(remote, 'dave')  # followed, still pending
+    erin = make_user(remote, 'erin')  # follows alice: NOT followed by her
     make_follow(alice, bob, is_accepted=True, is_inward=False)
     make_follow(alice, carol, is_accepted=True, is_inward=False)
     make_follow(alice, dave, is_accepted=None, is_inward=False)
@@ -93,15 +91,13 @@ def test_following_counts_users_followed_and_communities_joined(app, db_session)
     assert response.status_code == 200
     assert response.json['type'] == 'OrderedCollection'
     assert response.json['id'] == f'{SERVER}/u/alice/following'
-    assert response.json['totalItems'] == 3     # bob, carol, books
+    assert response.json['totalItems'] == 3  # bob, carol, books
     assert response.json['orderedItems'] == []
     body = response.get_data(as_text=True)
     assert bob.ap_public_url not in body and '/c/books' not in body
 
 
 def test_following_skips_a_banned_community_and_one_deleted_on_its_home_server(app, db_session):
-    """Task 9 review. A membership of a banned community never counted, untested; one of a community its home
-    server deleted (ap_deleted_at, interop C1 item 10) counted until the row went."""
     alice = _alice()
     make_community_member(alice, make_community(name='books'))
     banned = make_community(name='films')
@@ -114,7 +110,7 @@ def test_following_skips_a_banned_community_and_one_deleted_on_its_home_server(a
 
     response = ap_get(app, '/u/alice/following')
 
-    assert response.json['totalItems'] == 1     # books
+    assert response.json['totalItems'] == 1  # books
 
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
@@ -138,7 +134,6 @@ def test_the_lookup_ignores_case_and_answers_the_canonical_id(app, db_session, s
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
 def test_a_browser_is_sent_to_the_profile(app, db_session, suffix):
-    """D177, as every other collection."""
     _alice()
     with app.test_client() as client:
         response = client.get(f'/u/alice/{suffix}', headers={'Accept': 'text/html'})
@@ -148,7 +143,7 @@ def test_a_browser_is_sent_to_the_profile(app, db_session, suffix):
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
 def test_a_deleted_user_is_gone(app, db_session, suffix):
-    """S3.2, as user_profile: account deletion sets both flags, and `deleted` decides."""
+    """Account deletion sets both flags, and `deleted` decides the answer."""
     alice = _alice()
     alice.deleted = True
     alice.banned = True
@@ -181,8 +176,9 @@ def test_an_unknown_or_remote_user_is_404(app, db_session, path, suffix):
 
 @pytest.mark.parametrize('suffix', SUFFIXES)
 def test_secure_mode_refuses_an_unsigned_fetch(app, db_session, suffix):
-    """The app-wide secure-mode hook covers the new route too: it is a collection, not an actor document, so it is
-    refused rather than served in minimal form."""
+    """The app-wide secure-mode hook covers these routes: they serve a collection, not an actor document, so they
+    refuse rather than answer in minimal form.
+    """
     _alice()
     db.session.get(Site, 1).require_signed_fetch = True
     db.session.commit()

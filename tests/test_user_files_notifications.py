@@ -1,12 +1,8 @@
-"""Uploaded files, single notifications, unsubscribe links and follow requests.
+"""The signed-in member's own things under /user and /notification: uploaded files, single notifications, unsubscribe
+links, bookmarks and follow requests. Many of the routes take an id from the URL, so their tests also ask for somebody
+else's.
 
-Sub-project 81, slice G. One defect, measured:
-
-* `/user/files/delete/<id>` rendered `<img src="{{ file.source_url }}">` for
-  whatever id was in the URL, and nothing tied the file to the caller -- so
-  walking the ids disclosed the URL of every uploaded file on the instance,
-  including ones an account uploaded and never posted (D1071). The deletion
-  itself was never the hole: `process_file_delete` scopes its DELETE by user.
+The `user_files_notifications_env` fixture gives a client signed in as `owner`, and `owner` and `other`.
 """
 from unittest.mock import patch
 
@@ -23,14 +19,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -43,6 +39,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -51,6 +48,7 @@ def as_user(app, user):
 
 
 def a_file(user, name='mine.png', size=10):
+    """An uploaded file belonging to `user`."""
     file = File(source_url=f'https://test.piefed.local/media/{name}',
                 file_path=f'app/static/media/{name}')
     db.session.add(file)
@@ -64,17 +62,13 @@ def a_file(user, name='mine.png', size=10):
 
 
 def a_notification(user, read=False, url='/somewhere'):
+    """A notification for `user`."""
     notification = Notification(user_id=user.id, title='a notification',
                                 url=url, author_id=user.id, read=read,
                                 notif_type=0)
     db.session.add(notification)
     db.session.commit()
     return notification
-
-
-# --------------------------------------------------------------------------
-# The file list
-# --------------------------------------------------------------------------
 
 
 def test_the_file_list_shows_your_files(app, user_files_notifications_env):
@@ -116,11 +110,6 @@ def test_the_file_list_pages(app, user_files_notifications_env):
     assert render.call_args.kwargs['prev_url'] is None
 
 
-# --------------------------------------------------------------------------
-# D1071 -- the delete confirmation page
-# --------------------------------------------------------------------------
-
-
 def test_deleting_your_own_file(app, user_files_notifications_env):
     client, owner, other = user_files_notifications_env
     mine = a_file(owner)
@@ -149,11 +138,9 @@ def test_the_delete_page_asks_first(app, user_files_notifications_env):
 
 
 def test_you_cannot_see_somebody_elses_file(app, user_files_notifications_env):
-    """D1071. The page renders `<img src="{{ file.source_url }}">` for
-    whatever id is in the URL, and nothing tied the file to the caller -- so
-    walking the ids disclosed every uploaded file's URL on the instance,
-    including ones nobody ever posted. Measured from an unrelated account:
-    `PROBE aa1 status: 200 url leaked: True`."""
+    """The page shows the file by its URL, so walking the ids would disclose every upload on the instance, even those
+    never posted.
+    """
     client, owner, other = user_files_notifications_env
     theirs = a_file(other, 'secret.png')
 
@@ -200,11 +187,6 @@ def test_a_file_delete_lands_back_where_it_started(app, user_files_notifications
     assert 'evil.example' not in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# A single notification
-# --------------------------------------------------------------------------
-
-
 def test_following_a_notification_marks_it_read(app, user_files_notifications_env):
     client, owner, other = user_files_notifications_env
     notification = a_notification(owner, url='/post/7')
@@ -222,8 +204,7 @@ def test_following_a_notification_marks_it_read(app, user_files_notifications_en
 
 
 def test_following_an_already_read_notification_does_not_go_negative(app, user_files_notifications_env):
-    """`if not notification.read:` -- the counter is maintained by hand, and
-    following the same link twice would otherwise drive it below zero."""
+    """The unread counter is kept by hand, so following the same link twice must not take two off."""
     client, owner, other = user_files_notifications_env
     notification = a_notification(owner, read=True)
     owner.unread_notifications = 0
@@ -236,7 +217,7 @@ def test_following_an_already_read_notification_does_not_go_negative(app, user_f
 
 
 def test_you_cannot_follow_somebody_elses_notification(app, user_files_notifications_env):
-    """The url is theirs, and so is what it says about them."""
+    """The redirect would disclose where their notification points."""
     client, owner, other = user_files_notifications_env
     theirs = a_notification(other)
 
@@ -260,8 +241,7 @@ def test_deleting_a_notification(app, user_files_notifications_env):
 
 
 def test_deleting_a_notification_from_htmx_returns_nothing(app, user_files_notifications_env):
-    """The htmx caller swaps the row out, so the response body is the empty
-    string rather than a redirect."""
+    """htmx swaps the row for the body, so an empty one removes it."""
     client, owner, other = user_files_notifications_env
     notification = a_notification(owner)
 
@@ -273,8 +253,7 @@ def test_deleting_a_notification_from_htmx_returns_nothing(app, user_files_notif
 
 
 def test_you_cannot_delete_somebody_elses_notification(app, user_files_notifications_env):
-    """This route does not abort -- it falls through to the redirect -- so the
-    row has to assert that the notification survived."""
+    """This route redirects as usual rather than aborting, so only the surviving row shows the refusal."""
     client, owner, other = user_files_notifications_env
     theirs = a_notification(other)
 
@@ -361,19 +340,14 @@ def test_marking_a_read_notification_read_again_changes_no_count(app, user_files
     assert owner.unread_notifications == 5
 
 
-# --------------------------------------------------------------------------
-# The unsubscribe links from emails
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('path, column', [
     ('newsletter', 'newsletter'),
     ('email_notifs', 'email_unread'),
 ])
 def test_an_unsubscribe_link_turns_the_setting_off(app, user_files_notifications_env, path, column):
-    """Each carries the account's verification token instead of a session. A
-    GET only asks (mail scanners follow every link); the page's button POSTs,
-    tests/test_email_unsubscribe_links.py has both."""
+    """The link carries the account's verification token instead of a session. A GET only asks, because mail scanners
+    follow every link; tests/test_email_unsubscribe_links.py covers both.
+    """
     client, owner, other = user_files_notifications_env
     owner.verification_token = 'a-token'
     setattr(owner, column, True)
@@ -394,8 +368,7 @@ def test_an_unsubscribe_link_turns_the_setting_off(app, user_files_notifications
 def test_an_unsubscribe_link_with_the_wrong_token_changes_nothing(app, user_files_notifications_env,
                                                                   path,
                                                                   column):
-    """The token is the whole authentication: without this check anyone could
-    unsubscribe anyone by walking the ids."""
+    """The token is the whole authentication: without it anyone could unsubscribe anyone by walking the ids."""
     client, owner, other = user_files_notifications_env
     owner.verification_token = 'a-token'
     setattr(owner, column, True)
@@ -407,11 +380,6 @@ def test_an_unsubscribe_link_with_the_wrong_token_changes_nothing(app, user_file
     assert response.status_code == 200
     db.session.refresh(owner)
     assert getattr(owner, column) is True
-
-
-# --------------------------------------------------------------------------
-# Bookmarks
-# --------------------------------------------------------------------------
 
 
 def test_the_bookmark_list(app, user_files_notifications_env):
@@ -494,12 +462,8 @@ def test_the_comment_bookmark_list_shows_nobody_elses(app, user_files_notificati
     assert render.call_args.kwargs['post_replies'].items == []
 
 
-# --------------------------------------------------------------------------
-# Follow requests
-# --------------------------------------------------------------------------
-
-
 def a_follow_request(target, follower, accepted=None):
+    """`follower` asks to follow `target`; `accepted` None means still waiting."""
     request_row = UserFollower(local_user_id=target.id,
                                remote_user_id=follower.id,
                                is_inward=True, is_accepted=accepted)
@@ -545,13 +509,12 @@ def test_accepting_a_follow_request(app, user_files_notifications_env):
 
 
 def test_accepting_a_remote_follow_request_sends_an_accept(app, user_files_notifications_env):
-    """A remote follower is waiting on an Accept activity; a local one is
-    not."""
+    """A remote follower's server waits for an Accept activity; a local one needs none."""
     client, owner, other = user_files_notifications_env
     remote = make_user(make_instance('other.example', software='piefed'),
                        'remote')
     remote.ap_inbox_url = 'https://other.example/u/remote/inbox'
-    remote.ap_own_inbox_url = remote.ap_inbox_url   # where a follow is answered (A12)
+    remote.ap_own_inbox_url = remote.ap_inbox_url   # where a follow is answered
     db.session.commit()
     a_follow_request(owner, remote)
     token = csrf(app, client)
@@ -577,13 +540,7 @@ def test_accepting_a_local_follow_request_sends_nothing(app, user_files_notifica
 
 
 def test_rejecting_a_follow_request(app, user_files_notifications_env):
-    """D1072. This route said `is_accepted = True` -- a copy of the accept
-    route that was never changed -- so rejecting a follow request sent the
-    remote side a Reject activity AND recorded locally that the follow had
-    been ACCEPTED. The rejected person then appeared in the followers list of
-    somebody who believed they had turned them away. The column's own comment
-    gives the value: "None = request sent. True = accepted. False =
-    Rejected"."""
+    """False is "rejected"; None is "still waiting" and True is "accepted"."""
     client, owner, other = user_files_notifications_env
     request_row = a_follow_request(owner, other)
     token = csrf(app, client)
@@ -597,8 +554,7 @@ def test_rejecting_a_follow_request(app, user_files_notifications_env):
 
 
 def test_a_rejected_follower_is_not_in_the_followers_list(app, user_files_notifications_env):
-    """What the defect cost: `show_profile` selects `is_accepted == True`, so
-    a rejection recorded as an acceptance put the person in the list."""
+    """`show_profile` lists the followers whose `is_accepted` is True."""
     client, owner, other = user_files_notifications_env
     a_follow_request(owner, other)
     token = csrf(app, client)
@@ -618,7 +574,7 @@ def test_rejecting_a_remote_follow_request_sends_a_reject(app, user_files_notifi
     remote = make_user(make_instance('other.example', software='piefed'),
                        'remote')
     remote.ap_inbox_url = 'https://other.example/u/remote/inbox'
-    remote.ap_own_inbox_url = remote.ap_inbox_url   # where a follow is answered (A12)
+    remote.ap_own_inbox_url = remote.ap_inbox_url   # where a follow is answered
     db.session.commit()
     a_follow_request(owner, remote)
     token = csrf(app, client)
@@ -631,8 +587,7 @@ def test_rejecting_a_remote_follow_request_sends_a_reject(app, user_files_notifi
 
 
 def test_you_cannot_accept_a_request_that_is_not_yours(app, user_files_notifications_env):
-    """The lookup is keyed on `local_user_id == current_user.id`, so another
-    account's pending request is simply not found."""
+    """The lookup is by the signed-in user's own id, so another account's request is not found."""
     client, owner, other = user_files_notifications_env
     third = make_user(instance(), 'third', local=True)
     db.session.commit()

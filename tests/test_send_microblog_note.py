@@ -1,4 +1,6 @@
-"""send_post for a local microblogs post pushes the Note microblog_note builds (spec §4.2, §6.1, amended §10 A6)."""
+"""send_post for a local microblogs post: who gets the Note as the author's Create or Update, who gets the community's
+Announce, and who gets nothing.
+"""
 import json
 import socket
 from datetime import datetime
@@ -17,8 +19,8 @@ _REAL_GETADDRINFO = socket.getaddrinfo
 
 
 def _getaddrinfo_without_the_network(host, *args, **kwargs):
-    """Answer for `.example` hosts in-process, as tests/test_shared_tasks_send_post.py does: signing a delivery
-    resolves the inbox host (app/utils.py is_invalid_get_request_uri), and the suite must not depend on a resolver."""
+    """Answers for `.example` hosts in-process: signing a delivery resolves the inbox host, and the suite must not
+    depend on a resolver."""
     if isinstance(host, str) and (host == 'example' or host.endswith('.example')):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 0))]
     return _REAL_GETADDRINFO(host, *args, **kwargs)
@@ -31,8 +33,8 @@ def _example_hosts_resolve_without_a_resolver(monkeypatch):
 
 @pytest.fixture
 def deliveries(monkeypatch):
-    """Every send_post_request call, recorded as well as performed, so a test that expects no delivery can say so
-    even if a failed unmocked request were swallowed downstream."""
+    """The inbox of every send_post_request call, which is still performed. A test that expects no delivery can then say
+    so even if a failed request were swallowed downstream."""
     import app.shared.tasks.pages as pages
     calls = []
     real = pages.send_post_request
@@ -46,6 +48,7 @@ def deliveries(monkeypatch):
 
 
 def _seed():
+    """alice, the microblogs community and her public text post in it."""
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True, with_keys=True)
     community = make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS)
@@ -58,6 +61,7 @@ def _seed():
 
 
 def _remote(domain, software, name):
+    """An instance with an inbox, and one user on it."""
     instance = make_instance(domain, software=software)
     instance.inbox = f'https://{domain}/inbox'
     user = make_user(instance, name)
@@ -67,6 +71,7 @@ def _remote(domain, software, name):
 
 
 def _bodies(route):
+    """The JSON of every activity posted to `route`."""
     return [json.loads(call.request.content) for call in route.calls]
 
 
@@ -120,7 +125,7 @@ def test_threadiverse_community_follower_gets_group_announce_and_follower_still_
     # Lemmy and mbin file a post by its audience: the copy sent to a threadiverse follower carries the community
     assert announce['object']['audience'] == community.public_url()
     assert announce['object']['object']['audience'] == community.public_url()
-    # the author's own Create to the same instance does not (spec §10 A9), and still equals the fetched Note
+    # the author's own Create to the same instance does not, and still equals the fetched Note
     create = next(b for b in bodies if b['type'] == 'Create')
     assert 'audience' not in create and 'audience' not in create['object']
     assert create['object'] == post_to_page(post)

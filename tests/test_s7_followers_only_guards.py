@@ -1,10 +1,8 @@
-"""Amendment B, S7.4: the guards around a local followers-only microblog post.
+"""The guards around a local followers-only microblog post.
 
-pyfedi has no local boost or quote feature (plan, contract additions 3), so the guards are: a followers-only post
-cannot be moved; an inbound QuoteRequest for one is not authorized (its canQuote names only the author); it is never
-cross-referenced with other posts of the same link nor offered for cross-posting; and the existing E9 gates keep every
-moderation and vote activity about it away from the community's followers -- including a remote community's inbox,
-which would relay a local author's followers-only reply to that community's followers.
+It cannot be moved; an inbound QuoteRequest for it is not authorized; it is never cross-referenced with other posts of
+the same link nor offered for cross-posting; and no moderation or vote activity about it reaches the community's
+followers, nor a remote community's inbox, which would relay it to that community's followers.
 """
 from types import SimpleNamespace
 
@@ -24,11 +22,14 @@ from tests.factories import (make_community, make_community_member, make_instanc
 
 
 class Sent(list):
+    """Stands in for `send_post_request`, recording each delivery's inbox."""
+
     def __call__(self, inbox, *args, **kwargs):
         self.append(inbox)
 
 
 def _world(visibility):
+    """alice's post in local microblogs, which has a follower on peer3; `other` is a second local community."""
     local = make_instance('test.piefed.local', software='piefed')
     make_site()
     make_user(local, 'founder', local=True)     # user 1: make_community hardcodes it as the owner, so alice is not
@@ -44,11 +45,6 @@ def _world(visibility):
     return SimpleNamespace(local=local, author=author, community=community, other=other, post=post)
 
 
-# --------------------------------------------------------------------------
-# Moving
-# --------------------------------------------------------------------------
-
-
 def test_moving_a_followers_only_post_is_refused_before_the_permission_check(db_session, monkeypatch):
     w = _world(VISIBILITY_FOLLOWERS)
     monkeypatch.setattr('app.shared.post.authorise_api_user', lambda *a, **k: w.author)
@@ -58,8 +54,8 @@ def test_moving_a_followers_only_post_is_refused_before_the_permission_check(db_
 
 
 def test_moving_a_public_post_reaches_the_permission_check(db_session, monkeypatch):
-    """Control: the author is no moderator, so a public post is refused for permission -- proving the guard above
-    runs first and is not the permission check misreported."""
+    """Control: the author is no moderator, so a public post is refused for permission, which shows that the guard above
+    runs first."""
     w = _world(VISIBILITY_PUBLIC)
     monkeypatch.setattr('app.shared.post.authorise_api_user', lambda *a, **k: w.author)
     with pytest.raises(Exception, match='Does not have permission'):
@@ -70,8 +66,7 @@ def test_moving_a_public_post_reaches_the_permission_check(db_session, monkeypat
                          ids=['followers-only', 'public'])
 def test_a_moderator_moving_on_the_web_is_refused_only_for_a_followers_only_post(db_session, app, monkeypatch,
                                                                                 visibility, moved):
-    """P7: the web arm flashes the refusal and leaves the post where it is. The mover moderates both communities,
-    so the public control really moves."""
+    """The mover moderates both communities, so the public control really moves."""
     w = _world(visibility)
     make_community_member(w.author, w.community, is_moderator=True)
     make_community_member(w.author, w.other, is_moderator=True)
@@ -95,11 +90,6 @@ def test_move_object_announces_only_an_open_post(db_session, monkeypatch, visibi
     monkeypatch.setattr('app.shared.tasks.pages.send_post_request', sent)
     move_object(db.session, w.author.id, w.post, origin=w.community, target=w.other)
     assert sent == expected
-
-
-# --------------------------------------------------------------------------
-# Quote requests
-# --------------------------------------------------------------------------
 
 
 def _quote_request(post):
@@ -131,10 +121,6 @@ def test_a_quote_request_for_a_public_post_is_still_authorized(db_session, monke
     assert sent == ['https://peer4.example/inbox']
 
 
-# --------------------------------------------------------------------------
-# E9 regression: moderation and votes about a local followers-only post stay home
-# --------------------------------------------------------------------------
-
 E9_TASKS = [
     ('lock_post', lambda w: locks.lock_post(None, w.author.id, w.post.id), 'app.shared.tasks.locks'),
     ('unlock_post', lambda w: locks.unlock_post(None, w.author.id, w.post.id), 'app.shared.tasks.locks'),
@@ -154,11 +140,6 @@ def test_e9_keeps_a_local_followers_only_post_away_from_community_followers(
     run(w)
     announced = bool(sent) or ActivityBatch.query.count() > 0
     assert announced is federated, name
-
-
-# --------------------------------------------------------------------------
-# E9 in a remote community: a followers-only reply there is the community's object only when its author is remote
-# --------------------------------------------------------------------------
 
 
 def _remote_world(reply_author_local, visibility):
@@ -199,7 +180,7 @@ REMOTE_TASKS = [
 @pytest.mark.parametrize('reply_author_local, visibility, delivered', [
     (True, VISIBILITY_FOLLOWERS, False),        # the local author's audience is their followers, not the community
     (True, VISIBILITY_PUBLIC, True),
-    (False, VISIBILITY_FOLLOWERS, True),        # R-a: the remote author sent it to the community, which holds it
+    (False, VISIBILITY_FOLLOWERS, True),        # the remote author sent it to the community, which holds it
 ], ids=['local-followers-only', 'local-public', 'remote-followers-only'])
 def test_a_remote_community_is_sent_activities_only_about_objects_it_holds(
         db_session, monkeypatch, name, run, module, reply_author_local, visibility, delivered):
@@ -209,10 +190,6 @@ def test_a_remote_community_is_sent_activities_only_about_objects_it_holds(
     run(w)
     assert sent == (['https://peer5.example/c/elsewhere/inbox'] if delivered else []), name
 
-
-# --------------------------------------------------------------------------
-# Cross-posts
-# --------------------------------------------------------------------------
 
 LINK = 'https://news.example/story/1'
 
@@ -245,7 +222,6 @@ def test_a_public_post_is_not_cross_referenced_with_a_followers_only_one(db_sess
 
 
 def test_two_public_posts_of_one_link_are_still_cross_referenced(db_session):
-    """Control for the two above."""
     w = _cross_world()
     w.post.visibility = VISIBILITY_PUBLIC
     db.session.commit()
@@ -255,7 +231,7 @@ def test_two_public_posts_of_one_link_are_still_cross_referenced(db_session):
 
 
 def test_the_cross_posts_list_leaves_out_a_post_the_viewer_may_not_see(db_session, app, monkeypatch):
-    """Rows written before the guard above can still name a followers-only post; the list filters them."""
+    """A stored row can still name a followers-only post; the list filters it."""
     w = _cross_world()
     _site_open()
     third = make_post(make_community('third'), w.author, ap_id='https://test.piefed.local/post/3', title='again')
@@ -272,8 +248,8 @@ def test_the_cross_posts_list_leaves_out_a_post_the_viewer_may_not_see(db_sessio
 
 def test_the_post_page_shows_no_comments_from_a_cross_posted_post_the_viewer_may_not_see(db_session, app,
                                                                                          monkeypatch):
-    """"Comments from other communities" walks cross_posts too: a stale id naming a followers-only post must not
-    pull in its replies (nor its community)."""
+    """"Comments from other communities" walks cross_posts too: a stale id must not pull in a followers-only post's
+    replies, nor its community."""
     w = _cross_world()
     _site_open()
     third = make_post(make_community('third'), w.author, ap_id='https://test.piefed.local/post/3', title='again')
@@ -294,7 +270,7 @@ def test_the_post_page_shows_no_comments_from_a_cross_posted_post_the_viewer_may
 
 def test_the_lazy_replies_show_no_comments_from_a_cross_posted_post_the_viewer_may_not_see(db_session, app,
                                                                                             monkeypatch):
-    """show_post hands the thread to lazy_replies past 100 comments; that route walks cross_posts the same way."""
+    """show_post hands a long thread to lazy_replies, which walks cross_posts the same way."""
     w = _cross_world()
     _site_open()
     third = make_post(make_community('third'), w.author, ap_id='https://test.piefed.local/post/3', title='again')
@@ -324,6 +300,7 @@ def test_the_options_menu_offers_moving_only_an_open_post(db_session, app, monke
 
 
 def _site_open():
+    """Let anonymous visitors in: an instance is private by default."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -341,7 +318,7 @@ def _client(app, user=None):
 @pytest.mark.parametrize('post_type, visibility, logged_in, offered', [
     (POST_TYPE_LINK, VISIBILITY_PUBLIC, True, True),
     (POST_TYPE_VIDEO, VISIBILITY_PUBLIC, True, True),
-    (POST_TYPE_VIDEO, VISIBILITY_PUBLIC, False, False),      # the `and ... or` precedence slip offered it to anyone
+    (POST_TYPE_VIDEO, VISIBILITY_PUBLIC, False, False),
     (POST_TYPE_LINK, VISIBILITY_FOLLOWERS, True, False),
     (POST_TYPE_VIDEO, VISIBILITY_FOLLOWERS, True, False),
 ], ids=['link', 'video', 'video-anonymous', 'followers-only-link', 'followers-only-video'])

@@ -1,5 +1,6 @@
-"""C2S stage 23 (spec docs/superpowers/specs/2026-12-24-c2s-sort-search-design.md): sorted community posts and joined
-posts (R1), sorted comments (R2), search of posts and people (R3), what each read takes (R4), and secure mode (R5)."""
+"""Sorting and search through the C2S API: a community's posts, the joined communities' posts and a post's comments in
+the website's sorts, and the search of posts and people.
+"""
 from datetime import timedelta
 from itertools import count
 from urllib.parse import quote
@@ -24,6 +25,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Two local people, a community and a token for `me` to read statuses. Any fetch of a URL fails the test."""
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
@@ -62,6 +64,7 @@ def _refused(response, status, error):
 
 
 def _post(world, community=None, *, hours_ago=1.0, ranking=0, score=0, replies=0, active_ago=None, **columns):
+    """A post by the other person, with the columns the sorts read. By default it was last active when it was posted."""
     number = next(_SERIAL)
     post = make_post(community or world['group'], world['other'], f'https://test.piefed.local/post/c2s23-{number}',
                      title=f'item {number}')
@@ -95,9 +98,6 @@ def _walk(world, path: str) -> list[dict]:
 
 def _ids(items) -> list[str]:
     return [item['object']['id'] for item in items]
-
-
-# ------------------------------------------------------------------------------------------------------------ R1
 
 
 @pytest.fixture
@@ -140,7 +140,7 @@ def test_a_sorted_read_pages_by_number_and_names_the_next(world, ranked, monkeyp
     assert _ids(first['orderedItems']) == [ranked[name].public_url() for name in 'bfac']
     second = _json(world, f"{_community(world)}?sort=hot&page=2")
     assert 'next' not in second and _ids(second['orderedItems']) == [ranked[name].public_url() for name in 'de']
-    for odd in ('0', 'x', '²', '99999', '-1'):   # not a page it takes: the first
+    for odd in ('0', 'x', '²', '99999', '-1'):  # not a page it takes: the first
         assert _json(world, f"{_community(world)}?sort=hot&page={odd}")['id'] == f'{base}&page=1'
     assert _json(world, f"{_community(world)}?sort=hot&page=7")['orderedItems'] == []
 
@@ -195,7 +195,7 @@ def test_the_timelines_take_no_sort_and_name_none(world):
     for name in ('following', 'local', 'federated'):
         path = f"/u/{world['me'].user_name}/timelines/{name}"
         assert 'sorts' not in _json(world, path)
-        assert _json(world, f"{path}?sort=hot")['type'] == 'OrderedCollection'   # ignored: newest first, as before
+        assert _json(world, f"{path}?sort=hot")['type'] == 'OrderedCollection'  # ignored: newest first
         assert _json(world, f"{path}?sort=bogus")['first'] == f"https://test.piefed.local{path}?page=true"
 
 
@@ -205,9 +205,6 @@ def test_a_sorted_read_is_refused_as_the_read_is(world, ranked):
     assert _get(world, f"{_community(world)}?sort=hot&page=1", stranger).status_code == 403
     assert _get(world, f"{_community(world)}?sort=hot&page=1").status_code == 401
     assert _get(world, f"{_community(world)}?sort=hot&page=1", follows).status_code == 403
-
-
-# ------------------------------------------------------------------------------------------------------------ R2
 
 
 def _comment(post, author, *, hours_ago, ranking=0, score=0, parent=None):
@@ -223,6 +220,7 @@ def _comment(post, author, *, hours_ago, ranking=0, score=0, parent=None):
 
 @pytest.fixture
 def thread(world):
+    """A post with two top-level comments, the earlier of which has an answer."""
     post = _post(world, hours_ago=10)
     early = _comment(post, world['other'], hours_ago=5, ranking=10, score=1)
     answer = _comment(post, world['me'], hours_ago=4, parent=early)
@@ -275,9 +273,6 @@ def test_an_unknown_comment_sort_is_refused(world, thread):
         _refused(_get(world, f"{_comments(world, thread['post'])}?sort={odd}", world['token']), 400, 'unknown sort')
 
 
-# ------------------------------------------------------------------------------------------------------------ R3
-
-
 def _search(world, query: str) -> str:
     return f"/u/{world['me'].user_name}/search?{query}"
 
@@ -302,11 +297,11 @@ def test_search_finds_posts_here_the_most_relevant_first(world):
     _post(world, title='zucchini gone', indexable=True, deleted=True)
     found = _found(world, 'type=posts&q=zucchini')
     assert _ids(found) == [twice.public_url(), once.public_url()]
-    assert found[0]['type'] == 'Create' and 'saved' in found[0]['object']   # as the timelines list it, with its state
+    assert found[0]['type'] == 'Create' and 'saved' in found[0]['object']  # as the timelines list it, with its state
 
 
 def test_search_leaves_out_the_posts_of_a_community_the_owner_is_banned_from(world):
-    """As the website's search does (search.run_search): a ban keeps the community's posts out of what is found."""
+    """As the website's search does."""
     kept = _post(world, title='zqbanned here', indexable=True)
     elsewhere = make_community('banned23')
     db.session.commit()
@@ -329,8 +324,9 @@ def test_search_finds_people_here_in_the_websites_order(world):
 
 
 def test_search_tells_the_directory_the_owner_is_signed_in(world, monkeypatch):
-    """A token's request has no web session, so the directory is told who reads: the signed-in owner, who may see
-    local-only accounts (what `signed_in` hides is without_local_only_actors' own matter and tests)."""
+    """A token's request has no web session, so the directory must be told that the reader is signed in. Only then does
+    it include local-only accounts.
+    """
     person = make_user(None, 'zqsignedin', local=True)
     person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
     person.searchable = True
@@ -347,8 +343,8 @@ def test_search_tells_the_directory_the_owner_is_signed_in(world, monkeypatch):
 
 
 def test_search_pages_by_number(world, monkeypatch):
+    """Both posts match equally well, so the newest comes first, whatever order the rows are stored in."""
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 1)
-    # as relevant to the search as each other (the rank ties): the newest first, whatever the rows' stored order
     second = _post(world, title='zqpaged', indexable=True, hours_ago=2)
     first = _post(world, title='zqpaged', indexable=True, hours_ago=1)
     base = f"https://test.piefed.local{_search(world, 'type=posts&q=zqpaged')}"
@@ -367,7 +363,7 @@ def test_an_empty_query_finds_nothing_and_a_long_one_is_cut(world):
         assert _json(world, _search(world, f'type={kind}&q=%20%20&page=1'))['orderedItems'] == []
         assert _json(world, _search(world, f'type={kind}&page=1'))['orderedItems'] == []
     cut = _json(world, _search(world, f"type=posts&q={quote(' ' + 'x' * 101)}"))
-    assert cut['id'].endswith('q=' + 'x' * 99)   # cut to 100 characters, then trimmed
+    assert cut['id'].endswith('q=' + 'x' * 99)  # cut to 100 characters, then trimmed
 
 
 def test_an_unknown_search_type_is_refused(world):
@@ -390,9 +386,6 @@ def test_search_is_refused_as_the_other_owner_reads_are(world):
 def test_a_browser_goes_to_the_websites_search(world):
     response = world['client'].get(_search(world, 'type=posts&q=x'), headers={'Accept': 'text/html'})
     assert response.status_code == 302 and response.headers['Location'].endswith('/search')
-
-
-# ------------------------------------------------------------------------------------------------------------ R5
 
 
 def test_secure_modes_minimal_document_names_the_search_and_the_owner_reads_it(world):

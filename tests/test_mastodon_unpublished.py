@@ -1,8 +1,7 @@
-"""A post not yet published (scheduled, a draft, held for review) through the Mastodon API: its author's, its
-community's moderators' and staff's who moderate every community, as its web page shows it, and nobody else's. The
-security finding: `readable` asked nothing of a post's status, so a status id read a scheduled post to anyone, by id,
-in a thread, several at once, and through the actions and the lists that take one. It predates the completion branch
-(GET /api/v1/statuses/:id and /context had it)."""
+"""A post not yet published (scheduled, a draft or held for review) through the Mastodon API. As on its web page, its
+author, its community's moderators and staff who moderate every community may read it, and nobody else: not by id, in a
+thread or several at once, nor through an action or a list that takes a status id.
+"""
 from itertools import count
 
 import pytest
@@ -56,7 +55,7 @@ def test_one_status_and_its_thread(world, who, status):
     post, reply = ids.status_id(world['post']), ids.status_id(world['reply'])
     for path in (f'/api/v1/statuses/{post}', f'/api/v1/statuses/{post}/context', f'/api/v1/statuses/{reply}',
                  f'/api/v1/statuses/{reply}/context'):
-        assert _as(world, who, 'get', path).status_code == 200, path   # published: anyone's
+        assert _as(world, who, 'get', path).status_code == 200, path   # published: anyone may read it
     _unpublish(world, status)
     for path in (f'/api/v1/statuses/{post}', f'/api/v1/statuses/{post}/context', f'/api/v1/statuses/{reply}',
                  f'/api/v1/statuses/{reply}/context', f'/api/v1/statuses/{post}/history',

@@ -1,4 +1,7 @@
-"""C2: inbound quote posts (docs/superpowers/specs/2026-10-12-ap-interop-c2-quote-posts-design.md)."""
+"""Quote posts from other servers: which key of a Note names the quoted item, storing it on new and updated posts and
+replies, removing the "RE: link" text that servers add for software without quotes, keeping the quoted link from
+becoming the post's url, and showing it in the alpha API.
+"""
 import contextlib
 
 import pytest
@@ -69,7 +72,7 @@ PEER = 'remote.test'
 
 
 class _RedisLockOnlyDouble:
-    """`app.redis_client` stand-in: only `.lock(...)`, as tests/test_ap_create_reply.py explains."""
+    """Stands in for `app.redis_client`: a lock that is always free, and a store that keeps nothing."""
 
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
@@ -88,6 +91,7 @@ def redis_lock_only_double(monkeypatch):
 
 @pytest.fixture
 def world(app, db_session):
+    """A community, a member of it on another server, and a post of theirs to reply to."""
     make_site()
     instance = make_instance(PEER)
     make_user(instance, 'community_owner')
@@ -235,8 +239,9 @@ def test_text_after_the_link_is_never_removed(html):
 
 @pytest.mark.parametrize('after', ['author text after it', '<div>more author text</div>'])
 def test_text_after_the_last_paragraph_keeps_the_link(after):
-    """The last <p> is not the end of the post when author text follows it outside any paragraph; the "RE:" in
-    it is then not a final fallback and is kept (fuzz: microblog_html/text_after_the_last_paragraph)."""
+    """The last <p> is not the end of the post when the author's text follows it outside any paragraph, so the "RE:" in
+    it is not a fallback and is kept.
+    """
     html = f'<p>my take</p><p>RE: <a href="{QUOTED}">x</a></p>{after}'
     assert strip_quote_fallback(html, QUOTED) == html
 
@@ -461,7 +466,7 @@ def test_a_deleted_replys_view_does_not_carry_the_quote(world):
 def test_a_legacy_event_whose_url_is_the_quote_loses_it_on_update(world, redis_lock_only_double):
     post = _event_post(world, 18)
     from app.models import File
-    post.url = QUOTED  # ingested before C2, when the quote's fallback link became the url
+    post.url = QUOTED  # ingested before quotes were read, when the fallback link became the url
     post.quote_ap_id = QUOTED
     post.image = File(source_url='https://remote.test/banner.png')
     db.session.commit()

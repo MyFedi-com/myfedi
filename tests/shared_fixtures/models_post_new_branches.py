@@ -10,6 +10,7 @@ from tests.test_models_post_new_branches import AUTHOR
 
 @pytest.fixture
 def models_post_new_branches_env(app, api_baseline, monkeypatch):
+    """What Post.new needs: a community, a remote author who is a member, and a local user. Image hashing is off."""
     from types import SimpleNamespace
 
     g.admin_ids = []

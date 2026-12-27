@@ -1,19 +1,7 @@
-"""A profile's RSS feed, and the file-upload page behind it.
+"""A member's RSS feed at /u/<name>/feed, and the page where they upload files.
 
-Sub-project 81, slice D. Five defects, all measured:
-
-* a DELETED account's posts were still syndicated at `/u/<name>/feed`, while
-  the profile page itself refuses (D1056);
-* posts in a PRIVATE community appeared in the author's public feed, because
-  `user.posts` is every post the account has made whatever community it is in
-  -- `show_community_rss` refuses a private community outright (D1057);
-* the feed's id, alternate link and self link all described `/c/<actor>`, a
-  COMMUNITY url, in a feed about a user (D1058);
-* `if post.body_html is None: continue` dropped every post with no body from
-  the feed, which is most link and image posts (D1059);
-* the storage quota was checked only on the render path, after the POST had
-  stored everything and returned a redirect, so it could not refuse an upload
-  (D1060), and the URL box could add a File row per line with no cap (D1062).
+The feed is public, so it must leave out whatever the profile page would not show. The upload page must hold its quota
+and its limits on the POST itself, not only when it is shown.
 """
 from unittest.mock import patch
 
@@ -28,14 +16,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The row for `domain`, made once and then reused."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A CSRF token for `client`'s session; without one a POST is a 400."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -48,6 +36,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -57,15 +46,16 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public instance: an anonymous client, an author who is a member of a community, and the community."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     author = make_user(local, 'author', local=True)
     author.ap_profile_id = 'https://test.piefed.local/u/author'
-    # the feed's rules for community posts, which the author shows (spec 2026-11-26-profile-privacy)
+    # community posts are in the feed only when the author shows them on the profile
     author.profile_community_posts = True
     db.session.commit()
     community = make_community('general')
@@ -77,6 +67,7 @@ def env(app, db_session):
 
 def a_post(community, author, number=1, title=None, body='the body',
            **columns):
+    """A post with `columns` set on it; `body` None leaves it without one."""
     post = make_post(community, author,
                      f'https://test.piefed.local/p/{number}',
                      title=title or f'post {number}')
@@ -95,11 +86,6 @@ def a_private_community(name='secret'):
     return community
 
 
-# --------------------------------------------------------------------------
-# The feed itself
-# --------------------------------------------------------------------------
-
-
 def test_the_feed_lists_the_authors_posts(app, env):
     client, author, community = env
     a_post(community, author, 1, title='a post of mine')
@@ -112,15 +98,7 @@ def test_the_feed_lists_the_authors_posts(app, env):
 
 
 def test_the_feed_is_about_the_user_not_a_community(app, env):
-    """D1058. The id, the alternate link and the self link were all
-    `/c/{actor}` -- a community url -- in a feed about a person.
-
-    Only ONE of the three is observable here, and the pin says so: feedgen's
-    RSS writer emits no atom id, and the channel `<link>` it does emit carries
-    whichever link was set LAST, which is the self link. So reverting the id or
-    the alternate alone leaves every row in this file green; reverting the self
-    link fails this one. The other two are corrected because they are wrong,
-    not because a row can see them."""
+    """Its links must be the user's, not /c/<name>, which would name a community."""
     client, author, community = env
     a_post(community, author, 1)
 
@@ -132,9 +110,7 @@ def test_the_feed_is_about_the_user_not_a_community(app, env):
 
 
 def test_a_deleted_accounts_feed_is_not_served(app, env):
-    """D1056. `find_local_user` filters `banned` but NOT `deleted`, so a
-    deleted account's posts were still syndicated here while `show_profile`
-    refuses the page. Measured: the post was listed."""
+    """The account lookup leaves out banned accounts but not deleted ones, so the route must check that itself."""
     client, author, community = env
     a_post(community, author, 1, title='a post by a deleted user')
     author.deleted = True
@@ -147,7 +123,6 @@ def test_a_deleted_accounts_feed_is_not_served(app, env):
 
 
 def test_a_banned_accounts_feed_is_not_served(app, env):
-    """The lookup's own filter, which is what covers the banned half."""
     client, author, community = env
     a_post(community, author, 1)
     author.banned = True
@@ -167,11 +142,7 @@ def test_an_unknown_account_has_no_feed(app, env):
 
 
 def test_a_private_communitys_posts_stay_out_of_the_feed(app, env):
-    """D1057. `user.posts` is every post the account has made, whatever
-    community it is in, so a post in a private community appeared in the
-    author's PUBLIC feed. Measured: `PROBE x2 private post listed: True`.
-    `show_community_rss` refuses a private community outright (D1013); this
-    route never looked at the community at all."""
+    """`user.posts` holds every post of the account, whatever community it is in, and the feed is public."""
     client, author, community = env
     private = a_private_community()
     make_community_member(author, private)
@@ -186,9 +157,7 @@ def test_a_private_communitys_posts_stay_out_of_the_feed(app, env):
 
 
 def test_a_banned_communitys_posts_stay_out_of_the_feed(app, env):
-    """The same join's second filter: a community this instance has banned
-    answers 404 for its own feed, so its posts must not leak through an
-    author's."""
+    """Its own feed is a 404, so its posts must not come out through an author's."""
     client, author, community = env
     banned = make_community('banned_community')
     banned.banned = True
@@ -205,10 +174,7 @@ def test_a_banned_communitys_posts_stay_out_of_the_feed(app, env):
 
 
 def test_a_post_with_no_body_is_still_listed(app, env):
-    """D1059. `if post.body_html is None: continue` dropped the post from the
-    feed entirely -- and a link or image post ordinarily has no body, so most
-    of them were silently missing. Measured: `PROBE x4 with body listed: True
-    | bodyless listed: False`."""
+    """Most link and image posts have no body."""
     client, author, community = env
     a_post(community, author, 1, title='has a body')
     a_post(community, author, 2, title='a link post with no body', body=None)
@@ -220,8 +186,7 @@ def test_a_post_with_no_body_is_still_listed(app, env):
 
 
 def test_a_post_whose_body_cannot_be_encoded_is_skipped(app, env):
-    """The check that remains: an UNENCODABLE body is a reason to skip an
-    entry, because feedgen would produce a document no reader can parse."""
+    """One such entry would make the whole document unreadable."""
     client, author, community = env
     a_post(community, author, 1, title='fine')
     bad = a_post(community, author, 2, title='unencodable')
@@ -293,8 +258,7 @@ def test_the_feed_carries_the_avatar_and_bio(app, env):
 
 
 def test_a_feed_without_an_avatar_or_bio_still_works(app, env):
-    """Both `else` arms. feedgen refuses an empty subtitle, which is why the
-    fallback is a space rather than ''."""
+    """feedgen refuses an empty subtitle, so the feed must have a fallback."""
     client, author, community = env
     author.about = None
     author.avatar_id = None
@@ -308,7 +272,6 @@ def test_a_feed_without_an_avatar_or_bio_still_works(app, env):
 
 
 def test_a_media_url_becomes_media_content(app, env):
-    """RSSFeed attaches a post's url as media:content, typed when it can be."""
     client, author, community = env
     a_post(community, author, 1, url='https://example.com/audio.mp3')
 
@@ -319,8 +282,7 @@ def test_a_media_url_becomes_media_content(app, env):
 
 
 def test_two_posts_sharing_a_url_each_carry_it(app, env):
-    """media:content belongs to its entry, so a url shared by two posts is
-    attached to both -- and neither post is dropped from the feed."""
+    """media:content belongs to its entry, so neither post loses it."""
     client, author, community = env
     a_post(community, author, 1, title='first', url='https://example.com/a.mp3')
     a_post(community, author, 2, title='second', url='https://example.com/a.mp3')
@@ -366,12 +328,8 @@ def test_a_remote_account_is_found_by_handle(app, env):
     assert response.status_code == 200
 
 
-# --------------------------------------------------------------------------
-# D1060, D1062 -- the file upload page
-# --------------------------------------------------------------------------
-
-
 def upload_payload(token, **overrides):
+    """A complete submission of the upload form, with no files."""
     data = {'urls': '', 'referrer': '', 'submit': 'Upload',
             'csrf_token': token}
     data.update(overrides)
@@ -379,6 +337,7 @@ def upload_payload(token, **overrides):
 
 
 def used_quota(user, size):
+    """Give `user` a file of `size` bytes already counted against their quota."""
     file = File(source_url='https://example.com/existing.png')
     db.session.add(file)
     db.session.commit()
@@ -411,9 +370,7 @@ def test_blank_lines_in_the_url_box_are_ignored(app, env):
     uploader = as_user(app, author)
     token = csrf(app, uploader)
 
-    # The blank lines have to be BETWEEN two urls: `form.urls.data.strip()`
-    # removes leading and trailing whitespace before the split, so a trailing
-    # blank line never reaches the loop and a row built from one tests nothing.
+    # The blank lines are between two urls: leading and trailing ones are stripped before the text is split.
     uploader.post('/user/files/upload',
                   data=upload_payload(token,
                                       urls='https://example.com/one.png\n\n   \n'
@@ -425,9 +382,7 @@ def test_blank_lines_in_the_url_box_are_ignored(app, env):
 
 
 def test_the_url_box_is_capped(app, env):
-    """D1062. The box holds 10,000 characters -- roughly a thousand lines --
-    and each line became a File row that does not count towards the storage
-    quota. D993's family: a list from a form with no cap on its length."""
+    """Each line becomes a File row that does not count towards the quota, and the box holds many."""
     from app.user.routes import FILE_URLS_PER_UPLOAD
 
     client, author, community = env
@@ -443,11 +398,7 @@ def test_the_url_box_is_capped(app, env):
 
 
 def test_an_account_over_quota_cannot_upload(app, env):
-    """D1060. The quota was checked ONLY on the render path, after the POST
-    had stored everything and returned a redirect -- so the message it flashes
-    announced the limit had been passed rather than refusing anything.
-    Measured: an account already over quota uploaded two more files and got a
-    302. `process_upload` has no quota check of its own."""
+    """Refused before anything is stored. `process_upload` has no quota check of its own."""
     client, author, community = env
     used_quota(author, app.config['FILE_UPLOAD_QUOTA'] + 1)
     uploader = as_user(app, author)
@@ -468,8 +419,7 @@ def test_an_account_over_quota_cannot_upload(app, env):
 
 
 def test_an_account_inside_its_quota_can_upload(app, env):
-    """The other side of the same condition, which a `return` that fired
-    unconditionally would pass."""
+    """A refusal that always fired would pass the test above."""
     client, author, community = env
     used_quota(author, 1)
     uploader = as_user(app, author)
@@ -483,8 +433,6 @@ def test_an_account_inside_its_quota_can_upload(app, env):
 
 
 def test_an_account_over_quota_is_refused_the_page(app, env):
-    """The render path's own refusal, which is where the check used to live
-    alone."""
     client, author, community = env
     used_quota(author, app.config['FILE_UPLOAD_QUOTA'] + 1)
     uploader = as_user(app, author)
@@ -514,9 +462,7 @@ def test_the_upload_page_renders_inside_the_quota(app, env):
 
 @pytest.mark.parametrize('field', [f'file{n}' for n in range(1, 11)])
 def test_each_file_field_is_processed(app, env, field):
-    """Ten near-identical blocks; a copy-paste error in any of them would send
-    the wrong field to `process_upload`, and a row for the first says nothing
-    about the tenth."""
+    """Ten fields: one that was left out, or read twice, would go unnoticed."""
     import io
 
     client, author, community = env
@@ -534,9 +480,7 @@ def test_each_file_field_is_processed(app, env, field):
 
 
 def test_an_upload_lands_back_where_it_started(app, env):
-    """`safe_redirect_target(form.referrer.data, ...)` -- the page is reached
-    from several places, and an open redirect here would be one a logged-in
-    user could be walked into."""
+    """The form carries the page to return to, which must not lead off the site."""
     client, author, community = env
     uploader = as_user(app, author)
     token = csrf(app, uploader)
@@ -550,9 +494,7 @@ def test_an_upload_lands_back_where_it_started(app, env):
 
 
 def test_a_page_url_is_media_content_typed_as_html(app, env):
-    """An ordinary link post's url is a web page. media:content only mandates
-    a url, so it is still attached, typed so a reader does not treat it as a
-    download."""
+    """A link post's url is a web page, so it is typed as one and a reader does not treat it as a download."""
     client, author, community = env
     a_post(community, author, 1, url='https://example.com/article.html')
 
@@ -564,8 +506,7 @@ def test_a_page_url_is_media_content_typed_as_html(app, env):
 
 
 def test_a_url_with_no_recognisable_type_is_attached_untyped(app, env):
-    """`mimetype_from_url` answers None for a url it cannot type. The url is
-    still attached, with no type attribute rather than an empty one."""
+    """No type attribute, rather than an empty one."""
     client, author, community = env
     a_post(community, author, 1, url='https://example.com/whatever')
 
@@ -577,9 +518,7 @@ def test_a_url_with_no_recognisable_type_is_attached_untyped(app, env):
 
 
 def test_a_blank_url_line_creates_no_file(app, env):
-    """`if url and url.strip() != ''` -- people paste lists with trailing
-    newlines, and a File row with an empty source_url is a row nothing can
-    ever serve."""
+    """A File row with an empty source_url is one that nothing can serve."""
     client, author, community = env
     uploader = as_user(app, author)
     token = csrf(app, uploader)
@@ -594,10 +533,10 @@ def test_a_blank_url_line_creates_no_file(app, env):
 @pytest.mark.parametrize('content,name', [(b'not an image at all', 'photo.png'), (b'BM whatever', 'photo.bmp')],
                          ids=['undecodable', 'extension_not_allowed'])
 def test_a_file_that_is_not_an_accepted_image_is_flashed_not_a_500(app, env, monkeypatch, content, name):
-    """process_upload refuses a file it will not store with Exception('filetype not allowed') -- for an extension
-    the list does not name, before saving it, and for bytes Pillow cannot decode or reads as another format, after
-    removing it. The route caught nothing, so either was a 500. It is a flash naming the file now, the other files
-    are still processed, and nothing of the refused one is left."""
+    """process_upload raises for an extension it does not accept, and for bytes that are not the image they claim to be.
+    The member is told which file was refused, the others are still processed, and nothing of the refused one is left on
+    disk.
+    """
     import io
     import os
 
@@ -620,7 +559,7 @@ def test_a_file_that_is_not_an_accepted_image_is_flashed_not_a_500(app, env, mon
 
 
 def test_another_upload_failure_is_not_swallowed(app, env):
-    """Only the refusal is a flash: anything else process_upload raises still propagates."""
+    """Only the refusal becomes a message."""
     import io
 
     client, author, community = env
@@ -639,9 +578,7 @@ UNSANITIZABLE_SVG = (b'<!DOCTYPE svg [<!ENTITY xxe "pwned">]>'
 
 
 def test_an_svg_that_cannot_be_sanitized_is_flashed_not_a_500(app, env, monkeypatch):
-    """process_upload raises 'SVG file could not be sanitized' for an SVG sanitize_svg refuses, which has already
-    destroyed it. The route let that out as a 500. It is the same flash as any refused file now, naming it, and the
-    other files are still processed."""
+    """The same message as for any refused file, for an SVG that `sanitize_svg` refuses."""
     import io
     import os
 

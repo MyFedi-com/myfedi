@@ -1,6 +1,9 @@
-"""`GET /c2s/video/<post id>/<reader id>.<expires>.<signature>` (spec docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md V3): a
-reader plays the copy of another server's video at the address their read named. The copy directory is a tmp_path put
-in VIDEO_COPY_DIR, Redis is `redis_double`'s fakeredis, and the task is never run: `copy_task.delay` is recorded."""
+"""`GET /c2s/video/<post id>/<reader id>.<expires>.<signature>` (spec
+docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md): a reader plays the copy of another server's video at the
+address their read named.
+
+The copies are in a tmp_path and Redis is fakeredis. The task never runs: `copy_task.delay` is recorded.
+"""
 import os
 import time
 from types import SimpleNamespace
@@ -22,12 +25,14 @@ FILE = 'https://files.example/v.mp4'
 
 @pytest.fixture
 def store(app, tmp_path, monkeypatch, redis_double):
+    """The directory of the copies, with the feature on."""
     monkeypatch.setitem(app.config, 'VIDEO_COPY_DIR', str(tmp_path))
     return tmp_path
 
 
 @pytest.fixture
 def queued(monkeypatch):
+    """The posts a copy was queued for."""
     calls = []
     monkeypatch.setattr(copy_task, 'delay', calls.append)
     return calls
@@ -42,16 +47,13 @@ def play(app, path, method='GET'):
 
 
 def ready(store, post, age=60, source=None):
-    """The post's copy, made from `source` (its url unless given), last played `age` seconds ago."""
+    """The post's copy, last played `age` seconds ago, made from `source` (its url unless given)."""
     source_path(store, post.id).write_text(post.url if source is None else source)
     copy = copy_path(store, post.id)
     copy.write_bytes(b'video')
     stamp = time.time() - age
     os.utime(copy, (stamp, stamp))
     return copy
-
-
-# ------------------------------------------------------------------------------------------------------- a play
 
 
 @pytest.mark.parametrize('method', ['GET', 'HEAD'])
@@ -110,6 +112,8 @@ def test_a_copy_that_failed_within_the_hour_is_404_and_nothing_is_queued(app, wo
 
 def test_a_store_that_cannot_answer_is_404(app, world, store, queued, monkeypatch):  # noqa: F811
     class Down:
+        """A Redis that cannot be reached."""
+
         def __getattr__(self, name):
             def refuse(*args, **kwargs):
                 raise RedisConnectionError('down')
@@ -121,7 +125,7 @@ def test_a_store_that_cannot_answer_is_404(app, world, store, queued, monkeypatc
 
 def test_a_copy_made_from_the_url_the_post_had_before_is_deleted_and_made_again(app, world, store,  # noqa: F811
                                                                                  queued, monkeypatch):
-    """A: its url changed in a process that could not delete the copy; never the old video under the new url."""
+    """The url changed in a process that could not delete the copy. The old video must never play under the new url."""
     post = video(world, FILE)
     copy = ready(store, post, source='https://files.example/old.mp4')
     response = play(app, path_of(post, world.reader))
@@ -146,9 +150,6 @@ def test_an_expired_address_is_404(app, world, store, queued, monkeypatch):  # n
     expires = int(path.rsplit('/', 1)[1].split('.')[1])
     monkeypatch.setattr(video_copy, 'time', SimpleNamespace(time=lambda: expires))
     assert play(app, path).status_code == 404 and queued == []
-
-
-# --------------------------------------------------------------------------------------------------- refusals
 
 
 def test_a_wrong_signature_is_404(app, world, store, queued):  # noqa: F811
@@ -216,8 +217,9 @@ def test_nothing_is_served_while_the_feature_is_off_or_its_directory_is_absent(a
 
 
 def test_the_address_needs_no_session_and_no_token(app, world, store, queued, monkeypatch):  # noqa: F811
-    """A reader's player fetches it as it is: the signature is its gate, on a domain that requires login to browse
-    too."""
+    """A player fetches the address as it is, so the signature is the only gate, even on a domain that requires login
+    to browse.
+    """
     post = video(world, FILE)
     ready(store, post)
     monkeypatch.setattr('app.login_gate.login_required_here', lambda: True)

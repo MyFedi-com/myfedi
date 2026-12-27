@@ -1,19 +1,8 @@
-"""Archiving an old post, and what it takes out of the database.
+"""Archiving an old post (`archive_post` in app/shared/archive.py), and what that takes out of the database.
 
-Sub-project 121 -- `archive_post` in `app/shared/archive.py`. It moves a post's body and
-all of its replies into a gzipped JSON file, nulls the columns they came from,
-records an `ArchivedPostReply` row per reply, deletes the reply rows, and purges
-the post's generated image files. `archive_old_posts` calls it for every post
-past the configured age.
-
-No test had ever executed it: the caller's tests replace it with a recorder,
-which is right for them and left this function's own behaviour unasserted.
-
-D1335 is what that hid. Archiving is destructive by design -- the body lives in
-the file afterwards, not in the row -- so a SECOND run starts from a post with
-nothing left and writes `body: null, replies: []` over the archive the first run
-made, at the same path. The text is then gone from both places. Only
-`archive_old_posts`'s `WHERE p.archived IS NULL` stood between that and a caller.
+It moves the body and the replies into a gzipped JSON file, nulls the post's body columns, records an
+`ArchivedPostReply` for each reply, deletes the replies nobody bookmarked and removes the post's generated images. The
+post's text then lives only in the file, so the tests look at both sides. `env` deletes the archives a test wrote.
 """
 import glob
 import gzip
@@ -46,13 +35,13 @@ def env(app, api_baseline):
     written = set(glob.glob(f'{ARCHIVED_DIR}/*'))
     yield SimpleNamespace(app=app, community=community, author=author,
                           baseline=api_baseline)
-    # Whatever this test wrote into the shared media tree goes with it.
     for path in set(glob.glob(f'{ARCHIVED_DIR}/*')) - written:
         if os.path.isfile(path):
             os.unlink(path)
 
 
 def a_post(env, body=None, replies=0, suffix='1'):
+    """A post by `env.author` with `replies` replies."""
     post = make_post(env.community, env.author,
                      ap_id=f'https://test.piefed.local/p/{suffix}')
     post.body = body
@@ -66,11 +55,14 @@ def a_post(env, body=None, replies=0, suffix='1'):
 
 
 def archive_of(post):
+    """What the post's archive file holds."""
     with gzip.open(post.archived, 'rb') as handle:
         return orjson.loads(handle.read())
 
 
 class TestWhatIsWrittenAndWhatIsRemoved:
+    """Which posts are archived, and what moves from the rows to the file."""
+
     def test_a_long_post_is_archived(self, env):
         post = a_post(env, body='x' * 300, suffix='long')
         archive_post(post.id, None)
@@ -107,8 +99,7 @@ class TestWhatIsWrittenAndWhatIsRemoved:
         assert sorted(bodies) == ['reply 0', 'reply 1', 'reply 2']
 
     def test_each_reply_leaves_a_row_behind(self, env):
-        """`ArchivedPostReply` is what still ties a user to a comment that is no
-        longer in `post_reply`."""
+        """`ArchivedPostReply` is what still ties a user to a comment that is no longer in `post_reply`."""
         post = a_post(env, body='x' * 300, replies=2, suffix='rows')
         reply_ids = sorted(reply.id for reply
                            in PostReply.query.filter_by(post_id=post.id))
@@ -119,8 +110,7 @@ class TestWhatIsWrittenAndWhatIsRemoved:
         assert {row.user_id for row in rows} == {env.author.id}
 
     def test_a_reply_somebody_bookmarked_is_kept(self, env):
-        """A bookmark points at a `post_reply` row, so deleting the row would
-        break it. The reply is archived AND kept."""
+        """A bookmark points at the `post_reply` row, so the reply is archived and kept as well."""
         post = a_post(env, body='x' * 300, replies=1, suffix='bookmarked')
         reply = PostReply.query.filter_by(post_id=post.id).one()
         db.session.add(PostReplyBookmark(user_id=env.author.id,
@@ -147,8 +137,7 @@ class TestWhatIsWrittenAndWhatIsRemoved:
         assert db.session.get(Post, post.id).archived is None
 
     def test_a_short_post_with_replies_is_archived(self, env):
-        """The guard is `reply_count == 0 AND the body is short`, so one reply is
-        enough to make it worth archiving."""
+        """One reply is enough to make a short post worth archiving."""
         post = a_post(env, body='short', replies=1, suffix='shortreplies')
         archive_post(post.id, None)
         db.session.expire_all()
@@ -161,7 +150,7 @@ class TestWhatIsWrittenAndWhatIsRemoved:
 
 
 class TestArchivingTwice:
-    """D1335. The second run had nothing left to save and saved that."""
+    """A second run has nothing left to save, and would write an empty archive over the only copy of the text."""
 
     def test_the_archive_is_not_replaced_with_an_empty_one(self, env):
         post = a_post(env, body='x' * 300, replies=2, suffix='twice')
@@ -188,9 +177,7 @@ class TestArchivingTwice:
         assert db.session.get(Post, post.id).archived == first
 
     def test_a_reply_added_after_archiving_is_not_swept_up(self, env):
-        """The second call returns before the reply-deleting loop, so a comment
-        written after the archive survives -- which is what the loop would
-        otherwise remove without adding it to the file."""
+        """The loop that deletes replies would remove it without adding it to the file."""
         post = a_post(env, body='x' * 300, suffix='twicereply')
         archive_post(post.id, None)
         db.session.expire_all()
@@ -204,8 +191,7 @@ class TestArchivingTwice:
         assert PostReply.query.filter_by(post_id=post.id).count() == 1
 
     def test_the_caller_would_not_ask_twice(self, env):
-        """Where the protection used to live, asserted so the guard above is
-        known to be a second line of defence rather than the only one."""
+        """The maintenance task's query leaves archived posts out already, so the guard is a second line of defence."""
         from pathlib import Path
 
         source = Path('app/shared/tasks/maintenance.py').read_text(encoding='utf8')
@@ -213,7 +199,10 @@ class TestArchivingTwice:
 
 
 class TestThePostsGeneratedImages:
+    """The generated sizes of a post's picture go; the link to the original stays."""
+
     def an_image(self, post, local=True):
+        """The post's picture, with its two generated files on disk, or in the bucket when `local` is false."""
         os.makedirs('app/static/media/posts/ab/cd', exist_ok=True)
         if local:
             image = File(file_path='app/static/media/posts/ab/cd/probe.png',
@@ -273,10 +262,7 @@ class TestThePostsGeneratedImages:
         assert db.session.get(File, image.id).source_url == 'https://peer.test/probe.png'
 
     def test_an_image_row_that_is_gone(self, env, monkeypatch):
-        """`if image_file:` guards a row a foreign key says must exist --
-        `post_image_id_fkey` refuses `image_id = 999999` outright -- so the
-        absence is simulated at the session, the way round 145 does for
-        `new_post`'s author lookup (fact 653)."""
+        """A foreign key keeps the File row in place, so its absence is simulated at the session."""
         post = a_post(env, body='x' * 300, suffix='imagemissing')
         image = self.an_image(post)
         post_id, image_id = post.id, image.id
@@ -318,8 +304,7 @@ class TestThePostsGeneratedImages:
         assert db.session.get(File, image.id).file_path is None
 
     def test_a_short_post_still_loses_its_generated_images(self, env):
-        """The early return for a short post happens AFTER the image purge, and
-        deliberately: the generated sizes can be rebuilt from `source_url`."""
+        """They go before the early return for a short post, since they can be made again from `source_url`."""
         post = a_post(env, body='short', suffix='imageshort')
         image = self.an_image(post)
         paths = (image.file_path, image.thumbnail_path)
@@ -330,6 +315,8 @@ class TestThePostsGeneratedImages:
 
 
 class TestWhatTheArchiveSaysAboutEachReply:
+    """The fields of each reply in the file, and the tree they form."""
+
     def test_the_fields_a_reader_needs(self, env):
         post = a_post(env, body='x' * 300, replies=1, suffix='fields')
         archive_post(post.id, None)
@@ -377,14 +364,8 @@ class TestWhatTheArchiveSaysAboutEachReply:
 
 
 class TestTheImagesKeptInS3:
-    """The other arm of the image cleanup, which nothing reached before: the
-    post's generated images live in the bucket rather than on disk.
-
-    D1343. The key was `path.split(S3_PUBLIC_URL)[-1].lstrip('/')` behind
-    `path.startswith(f'https://{S3_PUBLIC_URL}')` -- a prefix test with no
-    boundary and a split that takes the LAST occurrence. Both readings are
-    `s3_key_from_url` now, which is the same one `File.delete_from_disk` and
-    `Post.delete_dependencies` use.
+    """The same clean-up for pictures in the bucket. `s3_key_from_url` finds the key, so a host that only begins like
+    ours names no object.
     """
 
     @pytest.fixture
@@ -394,8 +375,9 @@ class TestTheImagesKeptInS3:
         monkeypatch.setattr('app.shared.archive.store_files_in_s3', lambda: True)
 
         class Connection:
-            """`archive_post` also PUTS the gzipped archive when S3 is on, so the
-            double has to answer that too or the delete assertions never run."""
+            """Records what is deleted. `archive_post` also puts the archive itself when S3 is on, so that must answer
+            too.
+            """
 
             def __init__(self):
                 self.deleted = []

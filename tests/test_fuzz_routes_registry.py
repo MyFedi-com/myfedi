@@ -1,9 +1,9 @@
-"""The route fuzzing gate (spec 2026-11-13-fuzz-every-route-design §5): every rule in the app's url_map belongs to
-exactly one family, every family has an atheris target, and every rule has a committed seed that names it, so a route
-added later is fuzzed or this fails.
+"""The route fuzzing gate: every rule in the app's url_map belongs to exactly one family, every family has an atheris
+target, and every rule has a committed seed that names it, so a route added later is fuzzed or this fails.
 
-A missing seed is written from tests.fuzz.routes.seeds_for and the test fails, as a missing golden page does: review
-the new files under tests/fuzz/corpus/routes_<family>/ and commit them."""
+A missing seed is written from tests.fuzz.routes.seeds_for and the test fails, as a missing golden page does: review the
+new files under tests/fuzz/corpus/routes_<family>/ and commit them.
+"""
 from collections import Counter
 from pathlib import Path
 

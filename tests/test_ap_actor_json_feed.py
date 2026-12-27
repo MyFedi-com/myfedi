@@ -1,198 +1,10 @@
-"""actor_json_to_model's `Feed` branch, which turns a peer's actor document
-into a Feed row.
+"""actor_json_to_model's `Feed` branch, which turns a peer's actor document into a Feed row. The other branches are in
+tests/test_ap_actor_json_person.py and tests/test_ap_actor_json_group.py.
 
-The `Person`/`Service` branch and the two guards that run before the type
-dispatch (`'type' not in activity_json` and the id-host-versus-server
-comparison)
-are covered in tests/test_ap_actor_json_person.py; the `Group` branch is
-covered in tests/test_ap_actor_json_group.py. Neither is repeated here. Every
-test in this file asserts on the Feed that came back (or on None, or on the
-exception that escaped), never on a User or a Community.
-
-The unrecognised-`type` fallthrough -- a document whose type matches none of
-Person, Service, Group or Feed -- is covered here, in TestFeedDispatch, because
-this branch is the last link in the if/elif chain and the fallthrough is what
-lies immediately past it.
-
-The peer document is built by tests.factories.peer_actor_json, shared with the
-Person/Service and Group files. Its Feed baseline holds only the keys this
-branch reads unconditionally -- type, id, preferredUsername,
-publicKey.publicKeyPem, name, inbox, outbox and following -- so every optional
-key is opted into by name and the "absent" side of each guard is what the
-baseline already gives you.
-
-Two entries in that baseline are unconditional in effect rather than in form,
-and both were checked against the source rather than assumed:
-
-  inbox      reached through `activity_json['endpoints']['sharedInbox'] if
-             'endpoints' in activity_json else activity_json['inbox'] if
-             'inbox' in activity_json else ''`. It used to have no '' tail
-             (D29, fixed); it stays in the baseline so the plain-inbox arm is
-             the default. Pinned by TestInboxResolution.
-  following  read unconditionally by the get_request that fetches the feed's
-             /following collection, which runs BEFORE the Feed() call, and
-             refused there by a handler of its own. Pinned by
-             TestRequiredFieldsMissing.
-
-`attributedTo` is deliberately NOT in that baseline: it is the first of three
-arms and putting it in the baseline would make the other two unreachable. This
-file's own `_owned_feed` helper adds it, and TestOwnersUrl uses the bare
-`_feed` helper to reach the `moderators` elif and the `else owners_url = None`.
-
-Optional-field enumeration
---------------------------
-
-Derived fresh against this checkout, restricted to the Feed branch (from the
-`elif activity_json['type'] == 'Feed':` down to its final `return feed`, whose
-line numbers the script prints and this docstring deliberately does not
-repeat):
-
-    podman-compose -f compose.test.yaml exec -T -w /app test-runner python -c "
-    import ast
-    src = open('app/activitypub/util.py').read()
-    for n in ast.walk(ast.parse(src)):
-        if isinstance(n, ast.FunctionDef) and n.name == 'actor_json_to_model':
-            func = n
-    def find_feed(stmts):
-        for s in stmts:
-            if isinstance(s, ast.If):
-                if 'Feed' in ast.unparse(s.test):
-                    return s
-                r = find_feed(s.orelse)
-                if r: return r
-        return None
-    branch = find_feed(func.body)
-    lo, hi = branch.lineno, branch.body[-1].lineno
-    ifs    = [s for s in ast.walk(func) if isinstance(s, ast.If)    and lo <= s.lineno <= hi]
-    ifexps = [s for s in ast.walk(func) if isinstance(s, ast.IfExp) and lo <= s.lineno <= hi]
-    loops  = [s for s in ast.walk(func) if isinstance(s, ast.For)   and lo <= s.lineno <= hi]
-    print('If total:', len(ifs), ' IfExp:', len(ifexps), ' For:', len(loops))
-    for s in sorted(ifs, key=lambda s: s.lineno):
-        print('  If   ', ast.unparse(s.test)[:95])
-    for s in sorted(ifexps, key=lambda s: s.lineno):
-        print('  IfExp', ast.unparse(s.test)[:95])
-    "
-
-That prints `If total: 31  IfExp: 9  For: 5`. Two of the thirty-one are not
-optional-field guards -- the type dispatch itself (`== 'Feed'`) and the
-`if feed:` early return for a feed already in the database -- so the branch
-holds **9 conditional expressions + 29 `if` statements = 38 conditional
-sites**, or 40 counting the dispatch and the early return. Both of those two
-are covered as well, by TestFeedDispatch and TestExistingFeed.
-
-The nine conditional expressions are all inside the Feed() constructor call:
-
-    'sensitive' in activity_json     -> nsfw, else False
-    'summary' in activity_json       -> description_html, else ''
-    'source' in activity_json        -> description via
-                                        piefed_markdown_to_lemmy_markdown,
-                                        else ''
-    'published' in activity_json     -> created_at, else utcnow()
-    'updated' in activity_json       -> last_edit, else utcnow()
-    address.startswith('~')          -> ap_id drops the '~', else not
-    'followers' in activity_json     -> ap_followers_url, else None
-    'endpoints' in activity_json     -> ap_inbox_url from endpoints.sharedInbox,
-                                        else activity_json['inbox'], else ''
-
-and twenty-nine `if` statements (the two excluded above are not in this list):
-
-    'attributedTo' ... and isinstance(attributedTo, str)   -> owners_url
-    'moderators' in activity_json                          (elif; else None)
-    'sensitive' ... and sensitive and not site.enable_nsfw (returns None)
-    'nsfl' ... and nsfl and not site.enable_nsfl           (returns None)
-    owners_url is None                       (the no-owners-collection refusal)
-    owners_data.status_code == 200
-      owner_user is None                         (the owners-collection skip)
-    not owner_users                                (the empty-owners refusal)
-    following_data.status_code == 200
-      community is None                        (the /following skip guard)
-    'summary' in activity_json                             -> description_html
-    'content' in activity_json                             (elif; else '')
-    description_html is not None and description_html != ''
-      not description_html.startswith('<')                 (PeerTube wrap)
-      'source' ... and source['mediaType'] == 'text/markdown'
-    'icon' in activity_json and activity_json['icon'] is not None
-      isinstance(icon, dict) and 'url' in icon
-      isinstance(icon, list) and 'url' in icon[-1]
-      isinstance(icon, str)
-      icon_entry                                (the else leaves it None)
-    'image' in activity_json and activity_json['image'] is not None
-      isinstance(image, dict) and 'url' in image
-      isinstance(image, list) and 'url' in image[0]
-      image_entry
-    feed.icon_id                     -> make_image_sizes
-    feed.image_id                    -> make_image_sizes
-    'childFeeds' in activity_json
-      isinstance(childFeeds, list)   (else the value is ignored and logged)
-
-and five `for` loops: the owners collection, the /following collection, the
-FeedMember inserts, the FeedItem inserts, and the childFeeds loop. Every one of
-the five is entered at least once and left at least once by the tests below,
-which is what both of a `for`'s branch arcs need.
-
-Why every creating test needs http_mock
----------------------------------------
-
-Unlike the Group branch, this one dereferences two remote collections
-UNCONDITIONALLY before it builds the row: the owners/moderators collection and
-the feed's own /following collection. So a test that expects a Feed back must
-register both routes. http_mock's assert_all_called=True then also works in the
-test's favour: a registered route that is never called fails the test, which is
-what pins that the fetch happened at all.
-
-Tests that expect no Feed back (the two nsfw guards) register nothing, because
-the guards run before the first fetch.
-
-The owners in the collection are resolved through find_actor_or_create. Every
-test here pre-creates the owner's User row with a recent ap_fetched_at, so that
-function takes its found-in-the-database path: without the row it would fetch
-the actor over HTTP, and without the timestamp schedule_actor_refresh would
-fire a profile refresh that fetches it anyway.
-
-Every test also builds the peer's Instance row first with peer_instance, for
-the same reason the Group file does: otherwise find_instance_id inserts a
-sparse Instance and calls new_instance_profile, which fetches the peer's
-nodeinfo.
-
-FINDINGS pinned by this file -- each has its own class docstring saying more.
-Those still marked FIXED are kept in the list so the pinning tests that used
-to record the defect can be traced back to it:
-
-  1. FIXED, and so no longer a finding: the Feed branch had no `except
-     KeyError` at all. It now has two, one on the /following fetch and one on
-     the Feed() call, and a malformed document is refused with None instead of
-     raising. The inbox expression's missing empty-string fallback, the last
-     of that asymmetry, is fixed too (D29). TestRequiredFieldsMissing and
-     TestInboxResolution.
-  2. FIXED, and so no longer a finding: `owner_users[0].id` used to be
-     unguarded. An owners collection that does not return 200, or returns 200
-     with an empty orderedItems, raised IndexError there; an entry
-     find_actor_or_create rejects put None in the list and raised
-     AttributeError. The rejected entry is now skipped, and an owners list with
-     nothing left in it is refused with None before anything is written.
-     TestOwnersCollection.
-  3. FIXED, and so no longer a finding: an entry of the /following collection
-     that find_actor_or_create rejects used to reach `c.id` as None, after the
-     Feed had been committed. It is now skipped and logged.
-     TestFollowingCollection.
-  4. FIXED, and so no longer a finding: a feed with neither attributedTo nor
-     moderators used to reach get_request(None), and what came out depended on
-     DEBUG -- httpx.HTTPError with it off, TypeError with it on. The None is
-     now refused before the call, identically in both modes. TestOwnersUrl.
-  5. FIXED (D18): `ap_following_url=... if 'following' in activity_json else
-     None` could never take its else arm, because the same key is read
-     unconditionally, earlier, by the /following fetch. The dead arm is gone
-     and the key is read directly. TestScalarOptionalFields.
-  6. FIXED, and so no longer a finding: `for child_feed in
-     activity_json['childFeeds']` was guarded only by the `in` test, and three
-     shapes of value got through it. `null` (or any other scalar) raised
-     TypeError after the Feed, FeedMember and FeedItem commits. A string
-     iterated its own characters and fed each one to populate_child_feed
-     WITHOUT raising. A mapping iterated its keys, also without raising, so a
-     child feed sent as an object key was linked as if it had been sent in a
-     list. The value must now be a list; anything else is ignored and logged.
-     TestChildFeeds.
-"""
+Before it builds the row the branch fetches two collections, the owners and the feed's own /following, so a test that
+expects a Feed registers both. http_mock fails a test whose registered route is never called, and one that requests an
+unregistered url: a refusal test that registers fewer routes thereby proves how early the refusal comes. Peer instances
+and actors are made beforehand, fresh enough that nothing else is fetched."""
 from datetime import datetime
 
 import httpx
@@ -209,30 +21,25 @@ FEED = 'news'
 
 
 def _feed_id(name=FEED):
-    """The id peer_actor_json gives a Feed document on this file's server."""
     return f'https://{PEER}/f/{name}'
 
 
 def _owners_url(name=FEED):
-    """The collection this file points attributedTo/moderators at."""
+    """The owners collection that these tests point attributedTo or moderators at."""
     return f'{_feed_id(name)}/moderators'
 
 
 def _following_url(name=FEED):
-    """The /following collection peer_actor_json's Feed baseline publishes."""
     return f'{_feed_id(name)}/following'
 
 
 def _feed(name=FEED, **kwargs):
-    """peer_actor_json for a Feed, with this file's server. No attributedTo:
-    the baseline deliberately omits it, and TestOwnersUrl needs that."""
+    """A Feed document with only the keys the branch always reads. It has no attributedTo, which TestOwnersUrl needs."""
     return peer_actor_json('Feed', name=name, server=PEER, **kwargs)
 
 
 def _owned_feed(name=FEED, fields=None, omit=()):
-    """_feed plus an attributedTo pointing at this file's owners collection --
-    the first of the three owners_url arms, which is what every test that is
-    not about those arms wants."""
+    """_feed with an attributedTo that names the owners collection, as most tests want."""
     merged = {'attributedTo': _owners_url(name)}
     if fields:
         merged.update(fields)
@@ -240,13 +47,8 @@ def _owned_feed(name=FEED, fields=None, omit=()):
 
 
 def _owner(instance, name='feedowner'):
-    """A remote User find_actor_or_create resolves without any HTTP.
-
-    ap_profile_id is rewritten onto the /u/ path find_remote_actor keys off,
-    and ap_fetched_at is set so schedule_actor_refresh leaves it alone -- a
-    None there means "stale" and fires a profile refresh that fetches the
-    actor.
-    """
+    """A remote User that find_actor_or_create resolves without HTTP: ap_profile_id has the /u/ path it looks for, and a
+    recent ap_fetched_at prevents a refresh."""
     user = make_user(instance, name)
     user.ap_profile_id = f'https://{PEER}/u/{name}'
     user.ap_public_url = user.ap_profile_id
@@ -256,8 +58,7 @@ def _owner(instance, name='feedowner'):
 
 
 def _remote_community(instance, name='memes'):
-    """A remote Community find_actor_or_create resolves without any HTTP, for
-    the entries of a feed's /following collection."""
+    """A remote Community that find_actor_or_create resolves without HTTP, for the /following collection."""
     community = Community(name=name, title=name, instance_id=instance.id,
                           ap_domain=PEER,
                           ap_profile_id=f'https://{PEER}/c/{name}',
@@ -270,13 +71,10 @@ def _remote_community(instance, name='memes'):
 
 
 def _child_feed(instance, name='childfeed'):
-    """A Feed the childFeeds loop can resolve without any HTTP.
+    """A Feed that the childFeeds loop resolves without HTTP, as search_for_feed looks for its ap_id before it uses
+    webfinger.
 
-    populate_child_feed_worker hands `~<name>@<server>` to search_for_feed,
-    which short-cuts on `Feed.ap_id == '<name>@<server>'` before it reaches
-    webfinger. Returns the id rather than the object: the worker ends in
-    `db.session.remove()`, which detaches everything the caller still holds.
-    """
+    Returns the id, not the object: populate_child_feed's worker removes the session, which detaches everything held."""
     child = Feed(name=name, title='Child', instance_id=instance.id,
                  ap_id=f'{name}@{PEER}', ap_domain=PEER,
                  ap_profile_id=f'https://{PEER}/f/{name}',
@@ -288,15 +86,11 @@ def _child_feed(instance, name='childfeed'):
 
 
 def _single_character_feed(instance, character):
-    """A decoy Feed carrying the ap_id that iterating a childFeeds STRING
-    resolves one of its characters to.
+    """A decoy Feed with the ap_id that `character` would resolve to if a childFeeds string were read one character at a
+    time.
 
-    extract_domain_and_actor('a') returns ('', 'a'), so the address
-    search_for_feed receives is '~a@' and the ap_id it short-cuts on is 'a@'.
-    The decoy is what makes the reparenting a bare string causes into a row
-    change a test can read back: without it the character falls through to
-    webfinger, whose failure path sleeps for three to ten seconds per attempt.
-    """
+    It makes such a mistake visible as a changed row. Without it the lookup would go on to webfinger, which sleeps for
+    seconds between attempts."""
     decoy = Feed(name='decoy', title='Decoy', instance_id=instance.id,
                  ap_id=f'{character}@', ap_domain=PEER,
                  ap_profile_id=f'https://{PEER}/f/decoy',
@@ -308,15 +102,8 @@ def _single_character_feed(instance, character):
 
 
 def _register_owners(http_mock, urls, name=FEED, status=200):
-    """The owners/moderators collection.
-
-    A non-200 answer deliberately carries a PLAIN-TEXT body rather than a JSON
-    collection, and that choice is load-bearing: the production code only calls
-    .json() inside the `status_code == 200` guard, so a 404 whose body happened
-    to be a well-formed empty collection would let a mutation that replaces the
-    guard with `True` pass unnoticed. With a plain-text body the mutated code
-    raises instead. Verified by running that mutation both ways round.
-    """
+    """Serve the owners collection. A failing status has a plain-text body on purpose: an empty collection there would
+    hide a missing status check."""
     if status == 200:
         http_mock.get(_owners_url(name)).respond(200, json={'orderedItems': list(urls)})
     else:
@@ -324,8 +111,7 @@ def _register_owners(http_mock, urls, name=FEED, status=200):
 
 
 def _register_following(http_mock, urls=(), name=FEED, status=200):
-    """The feed's own /following collection. Same plain-text-on-failure rule as
-    _register_owners above, for the same reason."""
+    """Serve the feed's /following collection, with plain text on a failing status as in _register_owners."""
     if status == 200:
         http_mock.get(_following_url(name)).respond(200, json={'items': list(urls)})
     else:
@@ -333,8 +119,7 @@ def _register_following(http_mock, urls=(), name=FEED, status=200):
 
 
 def _peer_with_one_owner(http_mock, name=FEED, following=()):
-    """The setup all the ordinary creating tests share: an Instance, one owner
-    User, and both collections registered. Returns the owner."""
+    """What an ordinary creating test needs: the peer's instance, one owner, and both collections. Returns the owner."""
     instance = peer_instance(PEER)
     owner = _owner(instance)
     _register_owners(http_mock, [owner.ap_profile_id], name=name)
@@ -343,25 +128,7 @@ def _peer_with_one_owner(http_mock, name=FEED, following=()):
 
 
 class TestFeedDispatch:
-    """`elif activity_json['type'] == 'Feed':`, and what happens to documents
-    that reach it without matching.
-
-    Both mutation directions are exercised:
-
-    - narrowed, e.g. `== 'Feed_'`: a Feed document then falls off the end of
-      the if/elif chain and the function returns None instead of a Feed.
-      test_feed_document_creates_a_feed catches it.
-    - broadened to `!= 'Group'` (or to a bare `True`): an actor type this
-      function does not recognise is built as a Feed instead of falling off the
-      end of the chain. test_unrecognised_actor_type_returns_none catches both.
-
-    test_feed_document_creates_a_feed is also the test that kills the one
-    broadening of the GROUP branch's dispatch that the Group file could not
-    kill by itself -- `activity_json['type'] in ('Group', 'Feed')`, which
-    leaves Group documents routed correctly and only mis-routes Feed documents.
-    Under that mutation a Feed document comes back as a Community and every
-    assertion below fails.
-    """
+    """Which documents reach the Feed branch."""
 
     def test_feed_document_creates_a_feed(self, app, db_session, http_mock):
         instance = peer_instance(PEER)
@@ -391,13 +158,6 @@ class TestFeedDispatch:
         assert db.session.query(Feed).count() == 1
 
     def test_unrecognised_actor_type_returns_none(self, app, db_session):
-        """A document whose type matches none of Person, Service, Group or Feed
-        falls past all three branches. There is no trailing `return` statement
-        after the chain, so the function returns None by falling off its end,
-        and nothing is written.
-
-        No http_mock: nothing is fetched, because nothing is built.
-        """
         peer_instance(PEER)
         document = peer_actor_json('Organization', name=FEED, server=PEER)
         assert actor_json_to_model(document, '~news', PEER) is None
@@ -407,30 +167,11 @@ class TestFeedDispatch:
 
 
 class TestExistingFeed:
-    """`feed = ...filter(Feed.ap_profile_id == activity_json['id'].lower())
-    .first(); if feed: return feed`.
+    """A feed already stored is returned before anything is fetched or read.
 
-    A plain "call it twice with the same document" test does not pin this on
-    its own: with the early return gone, the second call's insert would collide
-    on the unique ap_profile_id and the IntegrityError handler would hand back
-    the very same row, so `second.id == first.id` would pass either way. Both
-    tests here therefore strip a key the rebuild needs, so a lookup that missed
-    raises instead of masquerading as a hit.
-
-    Neither test registers a route for the second call, and neither needs one:
-    the early return precedes both get_requests. The routes registered for the
-    FIRST call satisfy http_mock's assert_all_called.
-
-    test_a_second_call_with_the_same_document_returns_the_same_row is kept
-    anyway, and is what makes that claim about the IntegrityError handler
-    checkable rather than merely plausible: with the early return replaced by
-    `if False:` it still passes, while the two stripped tests fail. That
-    contrast was run, not assumed.
-
-    Mutation that fails test_lookup_of_an_existing_feed_lowercases_the_id:
-    dropping the `.lower()` from the filter, which stops the stored row
-    matching an id the peer re-published with a different case.
-    """
+    Calling twice with the same document does not prove that: without the early return, the insert would fail as a
+    duplicate and its handler would return the same row. The other two tests therefore leave out keys that a rebuild
+    needs."""
 
     def test_a_second_call_with_the_same_document_returns_the_same_row(
             self, app, db_session, http_mock):
@@ -453,17 +194,8 @@ class TestExistingFeed:
         assert db.session.query(Feed).count() == 1
 
     def test_lookup_of_an_existing_feed_lowercases_the_id(self, app, db_session, http_mock):
-        """A peer that upper-cases the path of its own id on a later fetch
-        still matches the stored row. Only the path is varied, to keep this
-        test about the lookup: the guard ahead of it lowercases the host on
-        both sides, so varying the host would exercise that guard and not this
-        lookup. The Person file's
-        test_upper_cased_host_in_the_id_is_accepted covers the host.
-
-        'following' is stripped so a failed match cannot masquerade as a hit --
-        the rebuild is refused at the /following fetch and returns None, which
-        has no `.id`.
-        """
+        """Only the path's case is changed: the host is compared by an earlier guard. Without `following` a rebuild
+        would be refused, so only a match can return a feed."""
         _peer_with_one_owner(http_mock)
         existing = actor_json_to_model(_owned_feed(), '~news', PEER)
         document = _owned_feed(fields={'id': f'https://{PEER}/f/NEWS'},
@@ -476,44 +208,8 @@ class TestExistingFeed:
 
 
 class TestOwnersUrl:
-    """The three arms that choose owners_url:
-
-        if 'attributedTo' in activity_json and isinstance(..., str):
-            owners_url = activity_json['attributedTo']     # lemmy, mbin, us
-        elif 'moderators' in activity_json:
-            owners_url = activity_json['moderators']       # kbin, us
-        else:
-            owners_url = None
-
-    All three are exercised, and the isinstance operand is falsified
-    independently of the `in` operand by a document whose attributedTo is a
-    list rather than a string -- the shape Mastodon-family software publishes.
-
-    FINDING (4), FIXED and so no longer a finding -- the third arm used not to
-    be a graceful default. owners_url = None went straight into get_request,
-    and what happened next depended on the app's DEBUG setting:
-    is_invalid_get_request_uri short-circuits to False under DEBUG, so with
-    DEBUG off get_request refused the uri and raised
-    httpx.HTTPError("HTTPError: invalid uri"), while with DEBUG on it got past
-    that check and the `'washingtonpost.com' in uri` membership test raised
-    TypeError instead. The branch now refuses a None owners_url itself, before
-    the call, and returns None. test_neither_attributed_to_nor_moderators_is_
-    refused runs under both DEBUG settings and asserts the same outcome from
-    each, which is the property the old behaviour did not have.
-
-    Mutations:
-
-    - dropping the isinstance operand, which would put the list itself into
-      owners_url and then into ap_moderators_url: fails
-      test_attributed_to_that_is_not_a_string_is_refused, which would then get
-      a Feed back instead of None (and, with no route registered for a list's
-      worth of nonsense, an unmocked request).
-    - deleting the `if owners_url is None: return None` guard, or narrowing it
-      to a condition no document meets: both of the refusal tests below get an
-      exception out instead of None.
-    - broadening that guard to refuse unconditionally: every other test in this
-      file that expects a Feed back gets None.
-    """
+    """Where the owners collection is read from: a string attributedTo, otherwise moderators, otherwise nowhere, which
+    refuses the document before anything is fetched."""
 
     def test_attributed_to_string_is_used(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -529,7 +225,7 @@ class TestOwnersUrl:
 
     def test_moderators_is_used_when_attributed_to_is_not_a_string(
             self, app, db_session, http_mock):
-        """Both keys present, attributedTo the wrong shape: the elif wins."""
+        """A list is the shape Mastodon and its relatives publish."""
         _peer_with_one_owner(http_mock)
         document = _feed(fields={'attributedTo': [{'id': f'https://{PEER}/u/x'}],
                                  'moderators': _owners_url()})
@@ -538,10 +234,6 @@ class TestOwnersUrl:
 
     def test_attributed_to_that_is_not_a_string_is_refused(
             self, app, db_session):
-        """attributedTo present but not a string, and no moderators: the else
-        arm is taken and owners_url is None, so the document is refused. No
-        http_mock route is registered because no HTTP request is ever made --
-        the guard runs before the fetch."""
         peer_instance(PEER)
         document = _feed(fields={'attributedTo': [{'id': f'https://{PEER}/u/x'}]})
         assert actor_json_to_model(document, '~news', PEER) is None
@@ -550,42 +242,21 @@ class TestOwnersUrl:
     @pytest.mark.parametrize('debug', [False, True])
     def test_neither_attributed_to_nor_moderators_is_refused(
             self, app, db_session, monkeypatch, debug):
-        """Refused the same way whether or not the app is in DEBUG.
-
-        That parametrisation is the point of this test rather than decoration.
-        The behaviour this replaced was DEBUG-dependent -- httpx.HTTPError with
-        DEBUG off, TypeError with it on -- because is_invalid_get_request_uri
-        short-circuits to False under DEBUG and let the None travel one line
-        further into get_request. A guard in actor_json_to_model itself is
-        reached before either of those, so both settings now return None.
-
-        monkeypatch.setitem is what restores the setting: the app fixture is
-        session-scoped, and current_app.debug reads config['DEBUG'] live.
-        is_invalid_get_request_uri is memoized, but the test config's cache is
-        a NullCache, so the memoization cannot carry one setting's answer into
-        the other's run.
-        """
+        """In both DEBUG settings, because get_request itself treats a missing url differently in each."""
         monkeypatch.setitem(app.config, 'DEBUG', debug)
         peer_instance(PEER)
         assert actor_json_to_model(_feed(), '~news', PEER) is None
         assert db.session.query(Feed).count() == 0
 
     def test_a_null_moderators_is_refused(self, app, db_session):
-        """`moderators` present with a null value. Since D233's fix the elif
-        requires a string, so a null takes the `else` arm and owners_url is
-        None; the guard then refuses before any fetch, which is why no
-        http_mock route is registered.
-        """
         peer_instance(PEER)
         document = _feed(fields={'moderators': None})
         assert actor_json_to_model(document, '~news', PEER) is None
         assert db.session.query(Feed).count() == 0
 
     def test_a_moderators_object_is_read_by_its_id(self, app, db_session, http_mock):
-        """D233, then audit F4. With no isinstance test, a collection object
-        became owners_url and was handed to get_request; D233 refused it. AS2
-        Core §4.1 lets any object-valued property be an embedded object or its
-        URI, and a consumer takes the embedded one's `id`: that is fetched."""
+        """ActivityStreams lets an object stand where its URI could, so an embedded collection is fetched by its
+        `id`."""
         _peer_with_one_owner(http_mock)
         document = _feed(fields={'moderators': {'type': 'OrderedCollection', 'id': _owners_url()}})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -600,24 +271,8 @@ class TestOwnersUrl:
 
 
 class TestNsfwAndNsflGuards:
-    """`if 'sensitive' ... and activity_json['sensitive'] and not
-    site.enable_nsfw: return None`, and the identical nsfl guard.
-
-    All three operands of each guard are falsified independently: the key
-    absent (every other test in this file), the key present but false
-    (test_sensitive_false_is_not_blocked), and the instance opting in
-    (test_sensitive_document_is_accepted_when_the_instance_enables_nsfw).
-
-    The rejecting tests register no http_mock routes, which is itself the
-    evidence that the guard returns before either collection is fetched: a
-    request to an unregistered url raises under the suite-wide respx router.
-
-    Mutation that fails test_sensitive_document_is_rejected_when_nsfw_is_off:
-    deleting the guard, which admits the feed. Mutation that fails
-    test_sensitive_document_is_accepted_when_the_instance_enables_nsfw:
-    dropping the `not site.enable_nsfw` operand, which would reject the
-    document even on an instance that allows it.
-    """
+    """A feed marked sensitive or nsfl is refused unless a domain here enables that content. The refusing tests register
+    no routes, so the refusal comes before any fetch."""
 
     def test_sensitive_document_is_rejected_when_nsfw_is_off(
             self, app, db_session, site):
@@ -638,8 +293,6 @@ class TestNsfwAndNsflGuards:
         assert feed.nsfw is True
 
     def test_sensitive_false_is_not_blocked(self, app, db_session, site, http_mock):
-        """The middle operand: the key is present, so `'sensitive' in
-        activity_json` is true, and only the value stops the guard."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'sensitive': False})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -655,9 +308,7 @@ class TestNsfwAndNsflGuards:
 
     def test_nsfl_document_is_accepted_when_the_instance_enables_nsfl(
             self, app, db_session, site, http_mock):
-        """nsfl is never copied onto the Feed row -- only the guard reads it --
-        so the observable outcome is that a row exists at all, with the column
-        left at its default."""
+        """nsfl is read by the guard only and never stored on the Feed, so that a row exists is the evidence."""
         _peer_with_one_owner(http_mock)
         site.enable_nsfl = True
         db.session.commit()
@@ -676,68 +327,11 @@ class TestNsfwAndNsflGuards:
 
 
 class TestOwnersCollection:
-    """`owners_data = get_request(owners_url, ...)`, the
-    `if owners_data.status_code == 200:` guard, the loop over orderedItems, and
-    the `FeedMember(..., is_owner=True)` rows written after the commit.
+    """The owners collection: the first owner who resolves becomes the feed's user, and each one a FeedMember.
 
-    FINDING (2), FIXED and so no longer a finding -- `user_id=owner_users[0].id`
-    used to index this list unguarded. Three different documents left nothing
-    usable in it and all three crashed there: a moderators collection that does
-    not answer 200 and one that answers 200 with an empty orderedItems both
-    left it empty and raised IndexError, and an entry find_actor_or_create
-    rejects put the None it returns into the list unchecked and raised
-    AttributeError. The rejected entry is now skipped and logged, and an owners
-    list left with nothing in it is refused with None.
-
-    All three crashed BEFORE the `db.session.commit()` that writes the Feed, so
-    refusing leaves no row rather than half of one. That is not assumed here:
-    every one of the three tests below asserted `Feed.count() == 0` alongside
-    the exception before the fix and asserts it alongside the None after, and
-    the assertion held both times. The same is true of the FeedMember rows,
-    which are written after that commit and so were never reached at all.
-
-    The rejected-entry tests use the Public collection URI, which
-    validate_remote_actor refuses by name -- the cheapest rejection available,
-    and one that needs no HTTP and no BannedInstances row.
-
-    Mutations:
-
-    - replacing the status guard with `True`: reaches .json() on a body that is
-      not JSON, failing test_a_non_200_owners_collection_is_refused. That kill
-      depends on the 404 body being plain text -- see _register_owners, where
-      the first version of this file served an empty JSON collection instead
-      and the mutation SURVIVED.
-    - replacing the status guard with `False`: no owner is ever appended, so
-      test_two_owners_become_two_feed_members gets None instead of a Feed.
-    - deleting the `if owner_user is None: continue` skip: the None goes back
-      into the list and test_an_owner_the_resolver_rejects_is_skipped_and_the_
-      rest_owns_the_feed gets AttributeError instead of a Feed.
-    - broadening that skip to `continue` unconditionally: every owner is
-      dropped, so test_the_first_owner_becomes_the_feeds_user gets None.
-    - deleting the `if not owner_users: return None` refusal, or narrowing it to
-      a condition no empty list meets: the three refusal tests stop getting
-      None. What they get instead is respx's AllMockedAssertionError for the
-      unregistered /following route, which the mutated code reaches before it
-      reaches the IndexError the unguarded index used to raise -- the refusal
-      sits ahead of that second fetch, which is exactly what the missing route
-      pins.
-    - broadening that refusal to return unconditionally: every test in this
-      file that expects a Feed gets None.
-
-    Counts, each from running one mutation at a time against this file: the two
-    directions of the skip fail 2 tests and 56, the two of the refusal fail 3
-    and 56.
-
-    The two guards are separately pinned, which is why the rejected entry
-    appears twice below -- once alongside an owner that does resolve, where
-    only the skip decides the outcome, and once alone, where only the refusal
-    does.
-
-    None of the three refusal tests registers a /following route. That is the
-    assertion, not an omission: http_mock's assert_all_called would fail the
-    test if the route existed and went uncalled, so its absence pins that the
-    refusal happens before the second remote fetch rather than after it.
-    """
+    An entry that does not resolve is skipped, and a collection that leaves no owner refuses the document. The refusal
+    tests register no /following route, so the refusal comes before that fetch and nothing is half written. The entry
+    that does not resolve is the Public collection's URI, which find_actor_or_create refuses by name, without HTTP."""
 
     def test_the_first_owner_becomes_the_feeds_user(self, app, db_session, http_mock):
         owner = _peer_with_one_owner(http_mock)
@@ -764,10 +358,6 @@ class TestOwnersCollection:
 
     def test_an_owner_the_resolver_rejects_is_skipped_and_the_rest_owns_the_feed(
             self, app, db_session, http_mock):
-        """find_actor_or_create returns None for the Public collection URI. It
-        is skipped, and the owner that does resolve becomes the feed's user and
-        its only FeedMember -- so this test turns on the skip alone, with the
-        empty-list refusal never reached."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         _register_owners(http_mock, ['https://www.w3.org/ns/activitystreams#Public',
@@ -802,8 +392,6 @@ class TestOwnersCollection:
 
     def test_an_owners_collection_of_only_rejected_entries_is_refused(
             self, app, db_session, http_mock):
-        """The skip empties the list, and the refusal then turns that into a
-        None -- the two guards in series."""
         instance = peer_instance(PEER)
         _owner(instance)
         _register_owners(http_mock, ['https://www.w3.org/ns/activitystreams#Public'])
@@ -814,33 +402,7 @@ class TestOwnersCollection:
 
 
 class TestFollowingCollection:
-    """`following_data = get_request(activity_json['following'], ...)`, the
-    `if following_data.status_code == 200:` guard, and the FeedItem rows
-    written for each community in the collection.
-
-    num_communities is set to 0 in the constructor and incremented once per
-    FeedItem, so the count on the returned row is what says how many were
-    linked.
-
-    FIXED (was FINDING (3)) -- an entry find_actor_or_create rejects used to be
-    appended as None and to reach `c.id` in the FeedItem loop. That crash
-    landed AFTER the feed had been committed, so the peer was left with a
-    persisted Feed, no FeedItems, and an exception at the caller -- a
-    partially applied ingest rather than a clean rejection. The resolver's
-    return is now tested before the append and a rejected entry is skipped and
-    logged, see
-    test_a_followed_community_the_resolver_rejects_is_skipped_and_the_rest_link.
-
-    The owners loop above still has the unguarded shape (FINDING (2), out of
-    this task's scope); the two are no longer the same.
-
-    Mutation that fails test_a_non_200_following_collection_links_nothing:
-    replacing the status guard with `True`, which reaches .json() on a body
-    that is not JSON -- again dependent on _register_following serving plain
-    text rather than an empty JSON collection. Mutation that fails
-    test_each_followed_community_becomes_a_feed_item: replacing the guard with
-    `False`, which links nothing.
-    """
+    """The feed's /following collection: each community in it becomes a FeedItem and adds one to num_communities."""
 
     def test_each_followed_community_becomes_a_feed_item(
             self, app, db_session, http_mock):
@@ -880,35 +442,9 @@ class TestFollowingCollection:
 
     def test_a_followed_community_the_resolver_rejects_is_skipped_and_the_rest_link(
             self, app, db_session, http_mock, caplog):
-        """The rejected entry is deliberately in the MIDDLE of the collection,
-        between two the resolver accepts. The Public collective is the
-        rejection: find_actor_or_create returns None for it.
-
-        The counts are what separate 'skipped the bad entry' from 'skipped the
-        whole collection': both good communities become FeedItems and
-        num_communities is 2, so a guard that dropped everything, or that
-        abandoned the loop at the rejected entry, fails here even though
-        nothing raised.
-
-        Mutation, both directions, and they are distinct because this guard is
-        a `continue` rather than an early return:
-
-        - delete the guard: the None is appended again, the AttributeError on
-          `c.id` comes back, and this test fails on the exception.
-        - broaden it to `if True:` (or to `if community is not None:`): every
-          entry is skipped, nothing raises, and this test fails on the FeedItem
-          list and num_communities instead.
-
-        The warning is pinned as well as the rows, because "the skip is
-        logged" is half of the argument for skipping rather than refusing the
-        document: an entry the peer sent and this instance dropped has to be
-        recoverable from the log. The assertion names the entry that was
-        dropped, the collection it came from and the reason, so a warning
-        reading "error" would not satisfy it. Only one entry is rejected here,
-        so the record count is meaningful; the owners collection above has its
-        own warning, at its own call site, and this filter excludes it by
-        matching on the '/following' wording.
-        """
+        """The entry that does not resolve is in the middle, so giving up at it, or dropping the whole collection, fails
+        too. The skip must be logged with the entry, the feed and the reason, as nothing else records what was
+        dropped."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         first = _remote_community(instance, 'memes')
@@ -938,51 +474,8 @@ class TestFollowingCollection:
 
 
 class TestRequiredFieldsMissing:
-    """The Feed branch's two `except KeyError:
-    current_app.logger.error(...); return None` handlers, the same handler the
-    Person/Service branch wraps its User() call in.
-
-    The branch reads the peer document unconditionally at two points, so it
-    takes two handlers rather than one:
-
-      - the get_request that fetches the /following collection, which reads
-        activity_json['following'] before the constructor runs;
-      - the Feed() constructor itself, for preferredUsername, name, outbox,
-        and publicKey.
-
-    Each try holds exactly that one statement, which is what keeps the
-    committing calls out of them: find_actor_or_create, in the owners loop and
-    in the /following loop, writes User, Community and Instance rows, and both
-    loops sit outside the try bodies. Nothing inside either try writes any part
-    of the Feed: db.session.add(feed) and its commit, the FeedMember loop and
-    the FeedItem loop are all below the second handler. The row-count assertion
-    in every test here is what pins that -- it separates "refused cleanly" from
-    "wrote something and then returned None".
-
-    Mutation. Deleting a handler and narrowing its exception type are the same
-    mutation -- both let the KeyError escape again, and the tests it covers
-    fail on the uncaught exception rather than on an assertion.
-
-    Broadening to `except Exception` is a distinct direction, and it is caught
-    by the last two tests here rather than by the KeyError tests -- the
-    KeyError is still caught under that mutation and every test above still
-    passes.
-
-    It used to be caught incidentally, by TestOwnersCollection, whose three
-    tests needed IndexError and AttributeError to keep escaping the same
-    constructor -- verified by running that mutation against the commit before
-    the owners fix, where exactly those three tests failed, and against this
-    one, where the whole file passed. Once owner_users became guaranteed
-    non-empty and free of Nones, nothing in the suite made anything but a
-    KeyError arise inside either try, so fixing that defect silently removed
-    the only evidence that either handler was narrow. The /following handler
-    was never policed even then: the same broadening applied to it survives at
-    the earlier commit too.
-
-    The two tests below restore that evidence deliberately instead of
-    incidentally, one per handler, by sending a document that raises a
-    non-KeyError inside each `try` and asserting it propagates.
-    """
+    """A document without a key the branch needs is refused with None, and nothing is written. The handlers catch
+    KeyError only, so other errors still reach the caller."""
 
     @pytest.mark.parametrize('missing', ['preferredUsername', 'outbox',
                                          'publicKey'])
@@ -995,9 +488,6 @@ class TestRequiredFieldsMissing:
 
     def test_a_feed_with_no_name_is_titled_after_its_actor_name(
             self, app, db_session, http_mock):
-        """D1372. `name` used to be in the list above, read as
-        `activity_json['name'].strip()` with no guard, so a Feed document
-        carrying no `name` was refused outright."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(omit=('name',))
 
@@ -1009,10 +499,7 @@ class TestRequiredFieldsMissing:
 
     def test_a_missing_following_is_refused_before_the_following_fetch(
             self, app, db_session, http_mock):
-        """Only the owners route is registered. http_mock's assert_all_called
-        would fail this test if a /following request were somehow made, so the
-        refusal is reached without one, which is what places the read ahead of
-        the fetch."""
+        """Only the owners route is registered, so no /following request was made."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         _register_owners(http_mock, [owner.ap_profile_id])
@@ -1022,24 +509,6 @@ class TestRequiredFieldsMissing:
 
     def test_a_public_key_that_is_not_an_object_is_refused(
             self, app, db_session, http_mock):
-        """CORRECTED BY D1372. This test used to require the TypeError from
-        `activity_json['publicKey']['publicKeyPem']` to travel out of
-        actor_json_to_model, on the reasoning that a handler swallowing it
-        "would report a malformed document and a genuinely broken one
-        identically". A `publicKey` that is a string IS a malformed peer
-        document, and the document is what it came from -- there is nothing of
-        this deployment's in that expression. It is read through
-        `public_key_pem` now, which refuses all three of the absent, non-object
-        and null-PEM shapes the same way, so this asserts the refusal.
-
-        The Feed row count is asserted for the reason it always was: the
-        constructor is the last statement before anything is written, so a
-        refusal must leave nothing behind.
-
-        The breadth this test used to police is still policed -- the
-        owners-collection tests below require IndexError and AttributeError to
-        keep escaping the narrow handler.
-        """
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'publicKey': 'not an object'})
 
@@ -1048,30 +517,8 @@ class TestRequiredFieldsMissing:
 
     def test_a_non_key_error_from_the_following_fetch_is_not_swallowed(
             self, app, db_session, http_mock, monkeypatch):
-        """The /following handler is narrow too, and it was never policed at
-        all -- the same broadening survives even at the commit before D15's
-        fix.
-
-        A `following` whose value is not a string is passed straight to
-        get_request, which refuses it and raises httpx.HTTPError from inside
-        the handler's `try`. Nothing about that is a KeyError, so it must
-        escape.
-
-        DEBUG is pinned because the exception's TYPE depends on it, for the
-        same reason FINDING (4) records: with DEBUG off
-        is_invalid_get_request_uri reaches `furl(uri)`, whose failure its own
-        `except Exception` turns into a True, and get_request raises
-        httpx.HTTPError; with DEBUG on that function short-circuits to False
-        and the `'washingtonpost.com' in uri` membership test raises TypeError
-        one line later instead. Either way a non-KeyError escapes, which is
-        the property under test; pinning the setting is what makes the type
-        nameable in a `pytest.raises`.
-
-        Only the owners route is registered. http_mock's assert_all_called
-        requires it to have been used -- so the owners collection was fetched
-        -- while the absence of a /following route is not itself evidence,
-        since get_request never reaches respx here.
-        """
+        """A `following` that is not a string makes get_request raise, which the KeyError handler must not hide. DEBUG
+        is fixed because the type of that exception depends on it."""
         monkeypatch.setitem(app.config, 'DEBUG', False)
         instance = peer_instance(PEER)
         owner = _owner(instance)
@@ -1083,18 +530,7 @@ class TestRequiredFieldsMissing:
 
 
 class TestInboxResolution:
-    """`ap_inbox_url = activity_json['endpoints']['sharedInbox'] if 'endpoints'
-    in activity_json else activity_json['inbox'] if 'inbox' in activity_json
-    else ''`.
-
-    D29, fixed: the else arm used to have no further fallback, so a Feed
-    document carrying neither key was refused by the branch's except KeyError
-    where the Person/Service and Group branches stored an empty string. The
-    Feed branch now ends in the same '' tail as the other two.
-
-    Mutation that fails test_shared_inbox_wins_when_endpoints_is_present:
-    reordering the expression to try 'inbox' first.
-    """
+    """The inbox stored for a feed: the shared inbox, then the actor's own, then an empty string."""
 
     def test_shared_inbox_wins_when_endpoints_is_present(
             self, app, db_session, http_mock):
@@ -1111,8 +547,6 @@ class TestInboxResolution:
 
     def test_neither_endpoints_nor_inbox_stores_an_empty_inbox(
             self, app, db_session, http_mock):
-        """D29, fixed: accepted with an empty ap_inbox_url, as the Person and
-        Group branches accept the same document."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(omit=('inbox',))
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1121,16 +555,7 @@ class TestInboxResolution:
 
 
 class TestApIdFromAddress:
-    """`ap_id = f"{address[1:].lower()}@{server.lower()}" if
-    address.startswith('~') else f"{address.lower()}@{server.lower()}"`.
-
-    '~' is PieFed's feed sigil, and callers pass the address both ways. Both
-    arms also lower-case, which the mixed-case test pins.
-
-    Mutation that fails test_bare_address_keeps_all_of_its_characters:
-    inverting the condition to `not address.startswith('~')`, which would eat
-    this address's first character.
-    """
+    """Callers pass the address with and without the `~` that marks a feed."""
 
     def test_sigil_prefixed_address_loses_the_sigil(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -1151,31 +576,8 @@ class TestApIdFromAddress:
 
 
 class TestScalarOptionalFields:
-    """The nine conditional expressions in the Feed() call, both ways round.
-
-    The present/absent pair is the point: a suite that always supplied every
-    key would leave every `else` of these expressions unexecuted while branch
-    coverage reported the whole constructor as covered -- and coverage.py does
-    not record a conditional expression as a branch arc at all, so nothing in
-    the coverage number would have shown the gap.
-
-    `address.startswith('~')` and the endpoints/inbox expression are exercised
-    by TestApIdFromAddress and TestInboxResolution above, which need more than
-    one document each.
-
-    FINDING (5), D18, fixed -- `ap_following_url` used to carry an `if
-    'following' in activity_json else None` that could never take its else
-    arm: the same key is read unconditionally, earlier, by the /following
-    fetch, so a document without it is refused before the constructor runs
-    (pinned by TestRequiredFieldsMissing). The dead arm was removed.
-
-    Mutation pair on one optional-field guard, `'published' in activity_json`:
-      - replaced with `True`: test_every_scalar_optional_absent_takes_its_default
-        raises KeyError instead of returning a fresh utcnow().
-      - replaced with `False`: test_every_scalar_optional_present_is_copied gets
-        a fresh utcnow() instead of the peer's 2024 timestamp.
-    Either replacement is caught, which is what makes the pair worth naming.
-    """
+    """Each optional field, present and absent. Coverage does not record the two sides of a conditional expression, so
+    it would not show a missing one."""
 
     def test_every_scalar_optional_present_is_copied(
             self, app, db_session, site, http_mock):
@@ -1207,43 +609,19 @@ class TestScalarOptionalFields:
         feed = actor_json_to_model(_owned_feed(), '~news', PEER)
 
         assert feed.nsfw is False
-        # utcnow(), not the peer's value: distinguishable from the 2024
-        # timestamps the present-side test supplies, which `is not None` would
-        # also accept.
         assert before <= feed.created_at <= utcnow()
         assert before <= feed.last_edit <= utcnow()
         assert feed.ap_followers_url is None
-        # description/description_html are the other two expressions; their
-        # absent side is asserted in TestDescription.
         assert feed.description == ''
 
 
 class TestWhitespaceInThePeersNames:
-    """`name=activity_json['preferredUsername'].strip()` and
-    `title=activity_json['name'].strip()` in the Feed() call.
-
-    Coverage cannot see inside either. Both sit on lines every
-    Feed-creating test in this file already executes, so the branch
-    reported full statement and branch coverage while both could be deleted
-    with the suite still green -- no test fed a padded value, so the
-    stripping was asserted nowhere. The Person/Service and Group branches
-    have the same two calls; all three branches now carry a test per call
-    site, where before only Person's `name` was pinned.
-    """
+    """A peer's names are stripped before they are stored."""
 
     def test_a_padded_preferred_username_is_stripped_into_the_name_column(
             self, app, db_session, http_mock):
-        """Production change that fails this: deleting
-        `activity_json['preferredUsername'].strip()`'s `.strip()`, after
-        which the Feed's name column holds ' news ' and the equality fails.
-
-        CORRECTED BY D1372. This test used to assert
-        `machine_name == ' news '` and called it "pinning present behaviour, not
-        endorsing it". `/f/<name>` and `/f/<name>.rss` both look a feed up by
-        `machine_name`, so a peer publishing ` news ` gave this instance a feed it
-        could not serve at its own address (fact 781). Both columns come from one
-        validated name now.
-        """
+        """`/f/<name>` finds a feed by machine_name, so padding there would make the feed unreachable at its own
+        address."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'preferredUsername': ' news '})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1254,11 +632,7 @@ class TestWhitespaceInThePeersNames:
 
     def test_a_padded_name_is_stripped_into_the_title_column(
             self, app, db_session, http_mock):
-        """The second, textually separate call site. Production change that
-        fails this: deleting `activity_json['name'].strip()`'s `.strip()`.
-
-        The padding is a tab and a newline rather than spaces, so a
-        `.strip(' ')` narrowing is caught here rather than passing."""
+        """Tabs and newlines, not only spaces."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'name': '\t The News \n'})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1267,32 +641,8 @@ class TestWhitespaceInThePeersNames:
 
 
 class TestDescription:
-    """The description block: `summary` / `content` / neither into
-    description_html, the PeerTube `<p>` wrap, allowlist_html, and the
-    Markdown-source override.
-
-    Two of the constructor's conditional expressions feed into this and are
-    asserted here rather than in TestScalarOptionalFields:
-    `description_html=activity_json['summary'] if 'summary' ... else ''` and
-    `description=piefed_markdown_to_lemmy_markdown(activity_json['source']
-    ['content']) if 'source' ... else ''`. Whatever the constructor put there
-    is then overwritten by this block whenever description_html is neither None
-    nor empty, which is why the constructor's value is only observable when it
-    is not -- the one test below where neither 'summary' nor 'content' is
-    present, so description_html stays '' and the overwrite never runs.
-
-    Mutation that fails test_html_summary_is_not_wrapped: deleting the
-    `not description_html.startswith('<')` guard, which would wrap an already
-    wrapped summary a second time. Mutation that fails
-    test_markdown_source_overrides_the_html: dropping the mediaType operand,
-    which would take the markdown arm for a source that is not markdown.
-    Mutation that fails test_source_without_summary_or_content_reaches_the_constructors_description:
-    forcing the constructor's `description=...` conditional expression's true
-    arm to `''`, which every other test in this file cannot catch because their
-    non-empty description_html sends the overwrite block back over the same
-    'source' key and reproduces the same value regardless of what the
-    constructor stored.
-    """
+    """The description: from `summary`, otherwise `content`, cleaned as HTML and wrapped in a paragraph when it is bare
+    text. A Markdown `source` takes precedence over the HTML."""
 
     def test_summary_becomes_the_description(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -1308,8 +658,6 @@ class TestDescription:
         assert feed.description_html == '<p>some content</p>'
 
     def test_summary_wins_when_both_are_present(self, app, db_session, http_mock):
-        """Covers the elif: with the `if` turned into a second `if`, content
-        would overwrite summary."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'summary': '<p>a summary</p>',
                                        'content': '<p>some content</p>'})
@@ -1324,26 +672,13 @@ class TestDescription:
 
     def test_an_empty_summary_leaves_the_description_empty(
             self, app, db_session, http_mock):
-        """The `description_html != ''` operand: the key is present, so the
-        `if 'summary'` arm is taken, and only the emptiness stops the block."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'summary': ''})
         feed = actor_json_to_model(document, '~news', PEER)
         assert feed.description_html == ''
 
     def test_a_null_summary_leaves_the_description_empty(self, app, db_session, http_mock):
-        """CORRECTED BY D1372: `is None` before, `== ''` now.
-
-        The constructor used to pass the peer's `summary` straight into
-        `description_html`, so `summary: None` put a NULL in the column while an
-        ABSENT summary put '' there -- two spellings of the same nothing,
-        decided by the peer. The constructor passes '' and the value is derived
-        below, so both shapes now give ''.
-
-        The `description_html is not None` operand this test was written for is
-        still the thing being exercised: `_as_text(None)` is None, so the block
-        below is skipped and the constructor's value is what remains.
-        """
+        """A null summary and an absent one must store the same thing."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'summary': None})
 
@@ -1353,7 +688,7 @@ class TestDescription:
 
     def test_bare_text_summary_is_wrapped_in_a_paragraph(
             self, app, db_session, http_mock):
-        """PeerTube publishes an unwrapped string."""
+        """PeerTube publishes bare text."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'summary': 'plain text'})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1377,8 +712,6 @@ class TestDescription:
 
     def test_a_source_that_is_not_markdown_leaves_the_html_alone(
             self, app, db_session, http_mock):
-        """The else arm: description comes from html_to_text, not from the
-        source's content."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={
             'summary': '<p>the html</p>',
@@ -1391,23 +724,8 @@ class TestDescription:
 
     def test_source_without_summary_or_content_reaches_the_constructors_description(
             self, app, db_session, http_mock):
-        """The Feed() constructor's own `description=...` conditional expression,
-        pinned where its true arm is actually observable.
-
-        Every other test in this class supplies 'summary' (or 'content'), so the
-        description-handling block below the constructor call always overwrites
-        whatever piefed_markdown_to_lemmy_markdown produced there -- the
-        constructor's value is built and then immediately discarded. Here
-        'summary' and 'content' are both absent, so description_html stays '',
-        the `if description_html is not None and description_html != '':` guard
-        is false, the block does nothing, and feed.description is left holding
-        exactly what the constructor put there.
-
-        piefed_markdown_to_lemmy_markdown only rewrites a soft-break
-        (non-whitespace immediately followed by \\r\\n); this source has none,
-        so it is returned unchanged -- confirmed by calling the function
-        directly with this input before writing the assertion, not assumed.
-        """
+        """With a summary or content, the description is worked out again after the row is built. Only here does the
+        value given to the constructor survive."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'source': {'content': 'the *source* only'}})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1416,13 +734,7 @@ class TestDescription:
 
 
 class TestIcon:
-    """The feed icon. Four shapes of 'icon' are recognised (dict with url, list
-    whose LAST entry has a url, bare string, and nothing else) plus the
-    `icon_entry` guard that skips the File when none matched.
-
-    Mutation that fails test_icon_as_a_list_takes_the_last_entry: changing the
-    [-1] index to [0], which picks the wrong url.
-    """
+    """The feed's icon, by the shape of `icon`. Of a list the last entry is taken."""
 
     def test_icon_as_a_dict(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -1450,8 +762,6 @@ class TestIcon:
 
     def test_icon_of_an_unrecognised_shape_creates_no_file(
             self, app, db_session, http_mock):
-        """A dict with no 'url' matches none of the three shapes, so icon_entry
-        stays None and the File is never built."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'icon': {'mediaType': 'image/png'}})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1472,13 +782,7 @@ class TestIcon:
 
 
 class TestImage:
-    """The feed banner. Only two shapes are recognised here -- unlike the icon
-    block above there is no bare-string arm -- and the list form takes entry
-    [0], not [-1].
-
-    Mutation that fails test_image_as_a_list_takes_the_first_entry: changing
-    that [0] to [-1].
-    """
+    """The feed's banner, by the shape of `image`. Of a list the first entry is taken."""
 
     def test_image_as_a_dict(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -1498,13 +802,6 @@ class TestImage:
         assert db.session.get(File, feed.image_id).source_url == f'https://{PEER}/first.png'
 
     def test_image_as_a_bare_string_is_taken(self, app, db_session, http_mock):
-        """This used to assert the opposite. The asymmetry it pinned -- `icon`
-        accepting a bare url string while `image` dropped it -- was drift rather
-        than a decision, and sub-project 117 gave both keys one reading
-        (`image_url_from`), which also stopped four spellings of the same value
-        raising inside the three refresh tasks.
-
-        Its twin in tests/test_ap_actor_json_group.py moved with it."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'image': f'https://{PEER}/c.png'})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1523,25 +820,10 @@ class TestImage:
 
 
 class TestRemoteImageResizing:
-    """`if feed.icon_id: make_image_sizes(...)` and the matching image guard.
+    """A new feed's icon and banner are always sent for resizing, whatever `cache_remote_images_locally` says.
 
-    Like the Group branch and unlike the Person/Service branch, these two
-    guards do NOT consult get_setting('cache_remote_images_locally', True) -- a
-    remote feed's icon and banner are always sent for resizing.
-
-    make_image_sizes runs inline under this harness (Celery is eager), and the
-    only thing it does that a test can see is fetch the image's source_url. So
-    these tests register those urls in http_mock: assert_all_called=True means
-    the test fails if the fetch never happens, which is what proves the guard
-    was taken. A 404 is served so make_image_sizes_async stops there instead of
-    resizing and writing files.
-
-    The false side of both guards is exercised by every test above whose
-    document has no icon or no image.
-
-    Mutation that fails these: deleting either `if` -- the registered route is
-    then never called and http_mock fails the test at teardown.
-    """
+    The task runs inline here, and its fetch of the image is the evidence: http_mock fails the test if the registered
+    url is never requested. A 404 is served so that nothing is resized or written."""
 
     def test_icon_is_sent_for_resizing(self, app, db_session, http_mock):
         _peer_with_one_owner(http_mock)
@@ -1559,31 +841,11 @@ class TestRemoteImageResizing:
 
 
 class TestChildFeeds:
-    """`if 'childFeeds' in activity_json: for child_feed in ...:
-    populate_child_feed(feed.id, child_feed)`.
+    """`childFeeds` links each listed feed to this one, through the child's parent_feed_id. Anything but a list is
+    ignored and logged, and the feed itself is still stored.
 
-    populate_child_feed runs its worker inline here (Celery is eager), and the
-    worker resolves the child through app.feed.util.search_for_feed with a
-    `~name@server` address. A Feed row already carrying that ap_id short-cuts
-    that lookup before any webfinger request, which is why the child is
-    pre-created; the observable effect is the child's parent_feed_id.
-
-    The worker ends with `db.session.remove()` in a finally, which discards the
-    scoped session the call was using. Anything the caller still holds is
-    detached afterwards, so the assertions below re-query rather than reading
-    attributes off the returned object.
-
-    Mutation that fails test_a_child_feed_is_linked_to_its_parent: deleting the
-    `if`, which stops the link being made. The absent side is exercised by
-    every other test in this file.
-
-    The `isinstance(activity_json['childFeeds'], list)` test inside that `if`
-    is a fix, not an original guard -- see the three tests at the end of this
-    class. Only ONE of the three malformed values it turns away used to raise;
-    the other two were ingested silently, which is why those two are written as
-    characterisation tests of what the code did rather than as flipped
-    assertions about an exception.
-    """
+    The worker runs inline here and ends by removing the session, so the tests query again instead of reading the
+    returned object."""
 
     def test_a_child_feed_is_linked_to_its_parent(self, app, db_session, http_mock):
         instance = peer_instance(PEER)
@@ -1599,7 +861,6 @@ class TestChildFeeds:
         assert db.session.get(Feed, child_id).parent_feed_id == parent.id
 
     def test_an_empty_child_feed_list_links_nothing(self, app, db_session, http_mock):
-        """The `in` operand true, the loop body never entered."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'childFeeds': []})
         feed = actor_json_to_model(document, '~news', PEER)
@@ -1613,28 +874,8 @@ class TestChildFeeds:
         assert db.session.query(Feed).filter(Feed.parent_feed_id.isnot(None)).count() == 0
 
     def test_null_child_feeds_leaves_the_feed_fully_ingested(self, app, db_session, http_mock, caplog):
-        """FIXED, and the loudest of the three -- `childFeeds: null` passed the
-        `in` test and raised `TypeError: 'NoneType' object is not iterable` out
-        of actor_json_to_model, after the Feed, a commit per FeedMember and a
-        commit per FeedItem. The caller got an exception and could not know any
-        of that had been written.
-
-        The FeedMember and FeedItem counts are the point: they are the rows
-        that used to survive the raise with nobody to record them, and they
-        must still be there now that nothing raises. A fix that refused the
-        whole document instead of ignoring one key would fail on all three
-        counts.
-
-        The warning is pinned here, on the null case, because this guard drops
-        the peer's whole `childFeeds` value rather than one entry of it, and
-        the two silent cases below it (a string and a mapping) would otherwise
-        stay silent in exactly the way the guard exists to end. The assertion
-        names the key, the document and the type that was refused -- the type
-        in particular, because 'NoneType' versus 'str' versus 'dict' is the
-        only thing distinguishing the three cases in an operator's log.
-        Deleting the logger.warning call fails this test and nothing else: the
-        string and mapping tests assert on rows only.
-        """
+        """By now the feed, its members and its items are committed, so raising would hide from the caller that they
+        exist. The warning names the feed and the type of the value, which is all an operator has to go on."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         community = _remote_community(instance, 'memes')
@@ -1659,44 +900,8 @@ class TestChildFeeds:
         assert 'no child feed is linked' in ignored[0].getMessage()
 
     def test_a_string_of_child_feeds_links_nothing(self, app, db_session, http_mock):
-        """FIXED, and this one never raised -- which is why it needed a
-        characterisation test rather than a flipped one.
-
-        A string passes the `in` test and is iterable, so the loop iterated its
-        CHARACTERS and handed each single character to populate_child_feed.
-        extract_domain_and_actor('a') yields ('', 'a'), search_for_feed is
-        asked for '~a@', and any feed whose ap_id is 'a@' is reparented onto
-        the feed being ingested. The decoy this test pre-creates is exactly
-        such a feed, so before the fix its parent_feed_id came back set: a peer
-        could rewrite a feed's parentage by sending a bare string. In
-        production populate_child_feed dispatches with .delay(), so what the
-        operator saw was N failing celery tasks and an ingest that returned
-        normally; only under DEBUG did the failure surface inline.
-
-        The assertions are that the decoy is untouched AND that the feed was
-        ingested anyway -- a fix that refused the document would leave the
-        decoy untouched too.
-
-        Mutation. This guard WRAPS the loop rather than skipping an entry
-        inside it, so its two directions sit the opposite way round from a
-        `continue`-shaped guard like the Group branch's tag guard: broadening
-        it is what removes its effect, and narrowing it is what removes the
-        loop. Both were run, both were killed:
-
-        - broaden to `if True:` -- the guard deleted, the loop unconditional
-          again. All three malformed values are iterated: the null test fails
-          on the TypeError, and this test and the mapping test fail on a
-          parent_feed_id that is set again.
-        - narrow to `if False:` -- nothing is ever iterated. This test cannot
-          see that, because it asserts on a link NOT being made;
-          test_a_child_feed_is_linked_to_its_parent is what fails.
-
-        A partial broadening, `isinstance(..., (list, str, dict))`, is the
-        interesting middle: it keeps the null case guarded, so only this test
-        and the mapping test fail. It was run too, and it is the direction the
-        two silent cases exist to catch -- neither of them would have been
-        caught by the null case alone.
-        """
+        """A string can be iterated, and each character looked up as a feed's address: a peer could then reparent
+        somebody else's feed. The decoy is a feed that such a lookup would find."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         decoy_id = _single_character_feed(instance, 'a')
@@ -1711,21 +916,7 @@ class TestChildFeeds:
         assert db.session.get(Feed, decoy_id).parent_feed_id is None
 
     def test_a_mapping_of_child_feeds_links_nothing(self, app, db_session, http_mock):
-        """FIXED, and the quietest of the three -- it never raised either, and
-        unlike the string case it LOOKED like it worked.
-
-        A JSON object passes the `in` test and iterates its keys, so a peer
-        sending `{"<child feed url>": ...}` instead of `["<child feed url>"]`
-        got the child linked as though the document had been well formed. That
-        is the case the defect register does not mention at all. Accepting it
-        by accident is its own problem: the values were never read, so
-        whatever the peer put on the right-hand side was silently discarded,
-        and the shape this code accepts drifts away from the one it documents.
-
-        The child feed here is the same one
-        test_a_child_feed_is_linked_to_its_parent uses through a list, so the
-        pair is a matched set: the list links it, the mapping no longer does.
-        """
+        """A mapping iterates its keys, so this would link the child as a list does, silently dropping the values."""
         instance = peer_instance(PEER)
         owner = _owner(instance)
         child_id = _child_feed(instance)
@@ -1742,15 +933,7 @@ class TestChildFeeds:
 
 
 class TestFeedRefetchAfterCommit:
-    """D19, fixed: the FeedItem loop used to run under a re-fetch of the row
-    just committed, `feed = ...first(); if feed:`, whose false arm was
-    unreachable and whose very next statement (`if feed.icon_id:`) would have
-    raised had it ever been taken. The re-fetch only returned the same
-    identity-mapped instance, so it is gone and the loop uses `feed` directly.
-
-    The test below pins that the object the function returns is the row in
-    the database, carrying the FeedItem-driven num_communities.
-    """
+    """The object returned is the committed row, with the count that the FeedItem loop added to it."""
 
     def test_the_returned_feed_is_the_committed_row(self, app, db_session, http_mock):
         instance = peer_instance(PEER)
@@ -1767,31 +950,11 @@ class TestFeedRefetchAfterCommit:
 
 
 class TestConcurrentInsert:
-    """`except IntegrityError: db.session.rollback(); return ...one()`.
+    """Another worker may store the same feed after this call looked for it and before it commits. The row that won is
+    returned.
 
-    The handler is only reachable when a second writer commits the same
-    ap_profile_id AFTER this call's early-return lookup found nothing and
-    BEFORE its own commit. That window is real but narrow, so the test opens it
-    deliberately rather than waiting for it.
-
-    The seam is find_instance_id: `instance_id=find_instance_id(server)` is
-    evaluated while the Feed() arguments are built, after the early-return
-    lookup has already run and before the insert. Substituting a function that
-    commits the rival row and then delegates to the real one puts a genuine,
-    already-committed duplicate in the database at exactly the right moment,
-    and the collision that follows is a real Postgres unique violation on
-    ap_profile_id rather than a raised stand-in.
-
-    Nothing here asserts on the substitution. The assertions are that the row
-    which came back is the rival that won -- identified by a title the peer's
-    document does not contain, so a newly built row could not carry it -- and
-    that the table holds one row, not two. The handler returns immediately, so
-    no FeedMember is written either, which the last assertion pins.
-
-    Mutation that fails this: deleting the handler (the IntegrityError escapes
-    to the caller), or dropping the db.session.rollback() before the re-query
-    (the session is left in a failed transaction and the .one() raises).
-    """
+    find_instance_id runs in between, so the test replaces it with one that first commits the rival row. The collision
+    is then a real unique violation in Postgres."""
 
     def test_a_rival_commit_during_the_call_returns_the_row_that_won(
             self, app, db_session, http_mock, monkeypatch):
@@ -1825,20 +988,8 @@ class TestConcurrentInsert:
 
 
 class TestWhenThePeerSaysTheFeedWasCreated:
-    """D1347's Feed half. `Feed(created_at=..., last_edit=...)` took the peer's
-    `published` and `updated` strings straight into two DateTime columns, so a
-    document carrying `published: "whenever"` was
-
-        DataError: (psycopg2.errors.InvalidDatetimeFormat) invalid input syntax
-        for type timestamp: "whenever"
-
-    at the commit below the constructor -- the feed was never created, and the
-    transaction was poisoned with it. Same shape as D1330 (a poll's endTime) and
-    D1340 (a resolved post's published).
-
-    Two columns, asserted separately: a readable `published` must not mask an
-    unreadable `updated`.
-    """
+    """`published` and `updated` go into DateTime columns, where text Postgres cannot read would fail the commit and
+    lose the feed. An unreadable one falls back to now, each separately."""
 
     @pytest.mark.parametrize('published, updated', [
         ('whenever', '2024-01-01T00:00:00Z'),
@@ -1861,9 +1012,7 @@ class TestWhenThePeerSaysTheFeedWasCreated:
 
     def test_readable_timestamps_are_converted_to_utc(self, app, db_session,
                                                       http_mock):
-        """Not merely accepted: stored as a raw string, PostgreSQL cast an
-        offset-bearing value by DISCARDING the offset, so a peer five hours ahead
-        got a row five hours wrong."""
+        """Stored as text, Postgres would drop the offset and the time would be hours wrong."""
         from datetime import datetime
 
         _peer_with_one_owner(http_mock)
@@ -1889,17 +1038,12 @@ class TestWhenThePeerSaysTheFeedWasCreated:
 
 
 class TestTheActorNameD1372:
-    """D1372, the Feed branch. `name`, `machine_name` and `title` all came from
-    `preferredUsername`/`name` read by hand, and `machine_name` took the raw
-    value while `name` was stripped -- see TestWhitespaceInThePeersNames above.
-    tests/test_ap_actor_names.py holds the helper and the other two branches.
-    """
+    """Names and summaries of the wrong type or length. The helper and the other branches are tested in
+    tests/test_ap_actor_names.py."""
 
     @pytest.mark.parametrize('value', [None, 5, [], {}, True, ['news'], '', '   '])
     def test_an_unusable_preferred_username_is_refused_cleanly(
             self, app, db_session, http_mock, value):
-        """Only the absent case reached the `except KeyError`; each of these
-        raised AttributeError past it."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'preferredUsername': value})
 
@@ -1907,12 +1051,7 @@ class TestTheActorNameD1372:
         assert db.session.query(Feed).count() == 0
 
     def test_a_name_wider_than_the_columns_is_cut(self, app, db_session, http_mock):
-        """`Feed.machine_name` is String(50) where `Feed.name` is String(256), and
-        both are written from this one value -- so 50 is the width that fits, and
-        a peer publishing a 60-character name was a DataError at the commit
-        below. Asserted at 50 rather than 255 because that is the narrower
-        column, and the two must agree: `/f/<name>` routes on `machine_name`
-        (fact 781)."""
+        """One value fills both Feed.name and Feed.machine_name, and the narrower, machine_name, holds 50 characters."""
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'preferredUsername': 'n' * 300})
 
@@ -1920,7 +1059,7 @@ class TestTheActorNameD1372:
 
         assert feed.name == 'n' * 50
         assert feed.machine_name == 'n' * 50
-        db.session.commit()      # the commit that used to raise DataError
+        db.session.commit()  # a name too long would raise DataError here
 
     @pytest.mark.parametrize('value', [5, [], {}, True, ['News'], '   '])
     def test_an_unusable_title_falls_back_to_the_actor_name(
@@ -1933,16 +1072,10 @@ class TestTheActorNameD1372:
     @pytest.mark.parametrize('value', [5, [], {}, True, {'value': 'hi'}])
     def test_an_unusable_summary_never_reaches_the_column(
             self, app, db_session, http_mock, value):
-        """D1372's second half. The constructor assigned `activity_json['summary']`
-        straight into `description_html`, and the block below only overwrites it
-        when `_as_text` accepts the value -- so for each of these the raw object
-        stayed on the instance and the caller's commit raised on a value psycopg
-        cannot adapt. The constructor passes '' now and the block owns the value.
-        """
         _peer_with_one_owner(http_mock)
         document = _owned_feed(fields={'summary': value})
 
         feed = actor_json_to_model(document, '~news', PEER)
 
         assert feed.description_html == ''
-        db.session.commit()      # the commit that used to raise
+        db.session.commit()  # a value psycopg cannot adapt would raise here

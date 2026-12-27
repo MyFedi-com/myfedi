@@ -178,18 +178,18 @@ Some text here.
         self.assertNotIn('<a href=', result)
 
     def test_blank_url_gives_an_empty_src(self):
-        """A url of only spaces, or only a full-size url after the comma, was url_and_title.split()[0] on an empty
-        list: IndexError out of markdown_to_html for a post or a peer's markdown (fuzz: enhanced_images/blank_url,
-        enhanced_images/only_full_url, markdown_to_html/enhanced_image_blank_url). It now gives src="", as a url of
-        only a quoted title already did."""
+        """A url of only spaces, or only a full-size url after the comma, must not raise out of markdown_to_html, since
+        a peer can send one.
+        """
         self.assertIn('src=""', markdown_with_enhanced_images('![a :: b](   )'))
         result = markdown_with_enhanced_images('![a :: b](, full.jpg)')
         self.assertIn('src=""', result)
         self.assertIn('href="full.jpg"', result)
 
     def test_finds_the_images_the_old_pattern_found(self):
-        """The old pattern backtracked over every '::' and from every '![' (fuzz: enhanced_images/separator_pump,
-        open_image_pump, unclosed_link_pump)."""
+        """`old` is a simpler pattern that backtracks over every '::' and from every '!['. The one in use must match the
+        same images.
+        """
         old = re.compile(r'!\[([^\]]*?)\s*::\s*([^\]]+?)\]\(([^\)]+?)\)', re.MULTILINE)
         new = EnhancedImages._md_img_with_attrs_re
         fragments = ['![a :: b](c)', '![', '::', ':', ']', '(', ')', '](', 'a', ' ', '\n', '"t"', ',']
@@ -199,8 +199,7 @@ Some text here.
                              expected, repr(text))
 
     def test_unclosed_images_are_read_in_linear_time(self):
-        """The extra alone: markdown2's own link and image regexes are quadratic on the last two shapes too, which
-        is markdown2's to fix, not this module's."""
+        """The extra alone: markdown2's own link and image regexes are quadratic on the last two shapes too."""
         def run(text):
             md = markdown2.Markdown(extras={'enhanced-images': True})
             md.reset()
@@ -211,8 +210,7 @@ Some text here.
             self.assertTrue(grows_linearly(run, make, small=16 * 1024))
 
     def test_finds_the_tags_the_old_pattern_found(self):
-        """apply_enhanced_image_attributes' tag pattern backtracked over the spaces after '<img' and over every
-        data-enhanced-img=, from every '<img' (fuzz: enhanced_images/img_tag_pump)."""
+        """`old` is a simpler pattern that backtracks over the spaces after '<img' and over every data-enhanced-img=."""
         old = re.compile(r'<img\s+([^>]*?data-enhanced-img=[^>]*?)(/?>)', re.IGNORECASE)
         new = markdown_extras._ENHANCED_IMG_TAG_RE
         fragments = ['<img ', '<IMG\t', 'data-enhanced-img="e-1"', 'DATA-ENHANCED-IMG=', ' ', '/', '>', '/>', 'a', '\n']
@@ -229,11 +227,10 @@ Some text here.
             self.assertTrue(grows_linearly(lambda html: apply_enhanced_image_attributes(html, md), make, small=16 * 1024))
 
     def test_a_quote_in_a_value_cannot_add_an_attribute(self):
-        """Every value from the markdown was put between double quotes as it was, so a '"' in the alt text, a
-        width, a height or the full-size url closed the attribute and the rest became attributes of the author's
-        choosing: ![x" onerror="alert(1) :: w](u) built <img ... alt="x" onerror="alert(1)" ...> (fuzz:
-        enhanced_images/quote_in_alt, quote_in_width). allowlist_html strips the handler later, but the extra's
-        own output must not carry one."""
+        """Every value from the markdown goes between double quotes, so a '"' in one must not close the attribute and
+        let the author add others, such as onerror. allowlist_html strips the handler later, but the extra's own output
+        must not carry one.
+        """
         img = BeautifulSoup(markdown_with_enhanced_images('![x" onerror="alert(1) :: width=1"onload=y](u, f"z)'),
                             'html.parser').find('img')
         self.assertEqual(img['alt'], 'x" onerror="alert(1)')
@@ -242,9 +239,9 @@ Some text here.
         self.assertEqual(img.parent['href'], 'f"z')
 
     def test_an_angle_bracket_in_a_value_keeps_the_attributes(self):
-        """apply_enhanced_image_attributes finds the built <img> by reading up to its first '>', so a '>' in the url
-        or the alt text hid the marker: the image lost its width, alignment and class and kept
-        data-enhanced-img (fuzz: enhanced_images/angle_bracket_in_url)."""
+        """apply_enhanced_image_attributes finds the built <img> by reading up to its first '>', so a '>' in the url or
+        the alt text must not hide the marker.
+        """
         img = BeautifulSoup(markdown_with_enhanced_images('![a>b :: align-left width=200px](x>y.jpg)'),
                             'html.parser').find('img')
         self.assertEqual((img['src'], img['alt'], img['width'], img['align']), ('x>y.jpg', 'a>b', '200px', 'left'))
@@ -254,10 +251,9 @@ Some text here.
 def test_integration_with_markdown_to_html(app):
     """Test integration with markdown_to_html function (full extras suite).
 
-    A pytest function with the app, not a TestCase method: markdown_to_html looks the custom emoji up through the
-    memoized get_emoji_replacements, which needs an app context and the database. As a TestCase method it ran
-    without one, and passed only when an earlier test on the same worker had left the session's app context open
-    ('Cache' object has no attribute 'app' otherwise)."""
+    A pytest function with the app, not a TestCase method, because markdown_to_html looks the custom emoji up through a
+    memoized function that needs an app context and the database.
+    """
     markdown = 'Testing!\n\n![an image :: width=50](https://piefed.social/static/media/logo_8p7en.svg)\n\nthere we go'
     result = markdown_to_html(markdown)
     # Should have proper width attribute

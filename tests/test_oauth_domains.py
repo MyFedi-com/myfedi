@@ -19,6 +19,9 @@ HOME, SISTER = 'test.piefed.local', 'sister.example'
 
 @pytest.fixture
 def domains(app, db_session, monkeypatch):
+    """Every provider set up for HOME alone, written in capitals and with stray spaces, and a sister domain. Gives a
+    local member.
+    """
     if SiteDomain.query.filter_by(domain=HOME).first() is None:
         db.session.add(SiteDomain(domain=HOME, scheme='https', is_primary=True))
     db.session.add(SiteDomain(domain=SISTER, scheme='https'))
@@ -40,6 +43,7 @@ def domains(app, db_session, monkeypatch):
 
 
 def visit(app, host, path, user=None):
+    """GET `path` on `host`, signed in as `user` when one is given."""
     client = app.test_client()
     if user is not None:
         with client.session_transaction(base_url=f'https://{host}') as session:
@@ -56,6 +60,7 @@ def on(app, host, provider):
 
 
 def login_flags(app, host):
+    """Which providers the login page on `host` offers."""
     with patch('app.auth.util.render_template', return_value='rendered') as render:
         visit(app, host, '/auth/login')
     return {key: bool(render.call_args.kwargs.get(key)) for key in ('google_oauth', 'mastodon_oauth', 'discord_oauth')}

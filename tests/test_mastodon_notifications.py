@@ -1,5 +1,6 @@
-"""Mastodon's notifications, v1 (plan W1.2): PieFed's that have a Mastodon form, about what the viewer may still read,
-paged by notification id with a Link header."""
+"""Mastodon's notifications, v1: PieFed's that have a Mastodon form, about what the viewer may still read, paged by
+notification id with a Link header.
+"""
 import re
 from itertools import count
 
@@ -101,13 +102,13 @@ def test_one_about_what_the_viewer_may_not_read_is_left_out(world):
     _notify(world, NOTIF_USER, post_id=hidden.id)
     _notify(world, NOTIF_USER, post_id=gone.id)
     _notify(world, NOTIF_USER, post_id=2 ** 31 - 1)
-    _notify(world, NOTIF_REPLY, post_id=hidden.id)   # no comment_id
+    _notify(world, NOTIF_REPLY, post_id=hidden.id)
     deleted_author = make_user(None, 'notifgone', local=True)
     deleted_author.deleted = True
     db.session.commit()
     _notify(world, NOTIF_FOLLOW, author=deleted_author)
     response = _get(world)
-    assert response.get_json() == [] and 'max_id=' in response.headers['Link']   # paging leads on past them
+    assert response.get_json() == [] and 'max_id=' in response.headers['Link']   # so paging leads on past them
 
 
 def test_only_the_viewers_own_and_never_without_a_token(world):

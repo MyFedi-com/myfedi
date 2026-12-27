@@ -1,19 +1,8 @@
-"""An actor's `attachment` fields and its `publicKey`, on refresh and on create.
+"""An actor's `attachment` fields and its `publicKey`, on refresh and on create: `property_value_fields` and
+`public_key_pem`, and refresh_user_profile_task and actor_json_to_model, which use them.
 
-`property_value_fields` and `public_key_pem` in `app/models.py`, and their two
-call sites: `refresh_user_profile_task` and `actor_json_to_model` in
-`app/activitypub/util.py`.
-
-D1354. Both copies of the attachment loop read `field_data['type']`, `['value']`
-and `['name']` outright and then called `.strip()` on both, and the refresh task
-read `activity_json['publicKey']['publicKeyPem']` the same way. Every shape below
-raised out of the task -- and a refresh task that raises leaves the actor
-UNREFRESHABLE, which is the consequence D1325 was about: their display name, their
-bio, their deleted flag and their KEY all stop being picked up.
-
-`{'publicKeyPem': None}` was worse than raising: it stored the string 'None' as
-the key, and no signature can verify against that.
-"""
+A peer can put anything in either key. A refresh that raises is rolled back whole, so the actor's name, bio and key
+would never be updated again."""
 import pytest
 
 from app import db
@@ -28,7 +17,7 @@ PEM = '-----BEGIN PUBLIC KEY-----refreshed'
 
 
 class TestTheFieldsAPeerOffers:
-    """The helper directly."""
+    """property_value_fields: which entries become (name, value) pairs."""
 
     def test_a_proper_field(self):
         assert property_value_fields(
@@ -61,7 +50,7 @@ class TestTheFieldsAPeerOffers:
         assert property_value_fields([entry]) == []
 
     def test_a_usable_entry_beside_an_unusable_one_survives(self):
-        """Skipping, not refusing: one bad field must not cost the others."""
+        """One bad field must not cost the others."""
         attachment = [{'type': 'PropertyValue'},
                       {'type': 'PropertyValue', 'name': 'ok', 'value': 'yes'},
                       5]
@@ -78,9 +67,7 @@ class TestTheFieldsAPeerOffers:
               'value': '  b  '}]) == [('a', 'b')]
 
     def test_both_sides_are_capped_at_the_column_width(self):
-        """`UserExtraField.label` and `.text` are String(1024), and a longer value
-        was `DataError: value too long for type character varying`, which took the
-        whole refresh with it."""
+        """Both columns are String(1024), and a longer value would fail the whole refresh."""
         fields = property_value_fields(
             [{'type': 'PropertyValue', 'name': 'n' * 3000, 'value': 'v' * 3000}])
 
@@ -94,9 +81,7 @@ class TestTheFieldsAPeerOffers:
         assert fields == [('Site', 'https://me.test')]
 
     def test_a_value_mentioning_an_anchor_without_being_one(self):
-        """`'<a ' in value` is a substring test, which is why the conversion has to
-        be safe on a value that only looks like markup. `mastodon_extra_field_link`
-        returns its input unchanged when there is no href."""
+        """The conversion must be safe on a value that only looks like markup."""
         fields = property_value_fields(
             [{'type': 'PropertyValue', 'name': 'Note', 'value': 'write <a > here'}])
 
@@ -104,6 +89,8 @@ class TestTheFieldsAPeerOffers:
 
 
 class TestThePublicKeyAPeerOffers:
+    """public_key_pem: anything that is not a non-empty string is no key."""
+
     def test_a_proper_key(self):
         assert public_key_pem({'publicKey': {'publicKeyPem': PEM}}) == PEM
 
@@ -125,8 +112,7 @@ class TestThePublicKeyAPeerOffers:
 
 
 class TestRefreshingAnActorWithAwkwardFields:
-    """Through the task, because the defect is that the task raises: the actor is
-    left with the profile it had, for ever."""
+    """Through the whole task, as an unusable field must not stop the rest of the refresh."""
 
     def refresh(self, http_mock, **fields):
         user = _remote_user()
@@ -163,8 +149,7 @@ class TestRefreshingAnActorWithAwkwardFields:
 
     def test_an_over_long_field_no_longer_loses_the_refresh(self, app, db_session,
                                                             http_mock):
-        """This was a DataError at the commit, so the refresh was lost at the very
-        end -- after the document had been read and applied in memory."""
+        """An over-long value would only fail at the commit, after everything else had been applied."""
         user = self.refresh(http_mock, name='Refreshed', attachment=[
             {'type': 'PropertyValue', 'name': 'n' * 3000, 'value': 'v' * 3000}])
 
@@ -172,10 +157,6 @@ class TestRefreshingAnActorWithAwkwardFields:
         assert len(user.extra_fields[0].label) == 1024
 
     def test_the_fields_are_replaced_not_appended(self, app, db_session, http_mock):
-        """`user.extra_fields = [...]`: an actor's second refresh must not
-        accumulate. Asserted because the list comprehension replaced a loop that
-        cleared the list first, and losing that clear would be invisible on a
-        first refresh."""
         user = _remote_user()
         db.session.add(UserExtraField(user_id=user.id, label='old', text='gone'))
         db.session.commit()
@@ -190,8 +171,7 @@ class TestRefreshingAnActorWithAwkwardFields:
     def test_an_attachment_of_no_usable_fields_clears_the_old_ones(self, app,
                                                                    db_session,
                                                                    http_mock):
-        """The peer sent an `attachment`, so it is describing its whole field list;
-        that it contains nothing this instance can read still means "no fields"."""
+        """The peer sent its whole field list. That none of it can be read still means no fields."""
         user = _remote_user()
         db.session.add(UserExtraField(user_id=user.id, label='old', text='gone'))
         db.session.commit()
@@ -205,6 +185,8 @@ class TestRefreshingAnActorWithAwkwardFields:
 
 
 class TestRefreshingAnActorWithNoUsableKey:
+    """A refresh whose document has no usable key."""
+
     def refreshed_key(self, http_mock, public_key=...):
         user = _remote_user()
         user.public_key = 'the key we already hold'
@@ -224,9 +206,8 @@ class TestRefreshingAnActorWithNoUsableKey:
                                             {'publicKeyPem': ''}])
     def test_the_key_this_instance_holds_is_kept(self, app, db_session, http_mock,
                                                  public_key):
-        """An actor that stops publishing a key has not rotated to nothing, and the
-        string 'None' -- which `{'publicKeyPem': None}` used to store -- breaks
-        every signature check against them."""
+        """An actor that stops publishing a key has not rotated to none, and storing one that is not a key would break
+        every signature check."""
         user = self.refreshed_key(http_mock, public_key)
 
         assert user.public_key == 'the key we already hold'
@@ -249,9 +230,7 @@ class TestRefreshingAnActorWithNoUsableKey:
 
 
 class TestCreatingAnActorWithAwkwardFields:
-    """`actor_json_to_model`, the second copy. It shortens the LABEL for display,
-    which the refresh task does not; that difference is deliberate and asserted so
-    the shared helper is known not to have flattened it."""
+    """actor_json_to_model uses the same helper but shortens the label for display, which a refresh does not."""
 
     def person(self, attachment):
         from tests.factories import peer_actor_json
@@ -284,17 +263,14 @@ class TestCreatingAnActorWithAwkwardFields:
             {'type': 'PropertyValue', 'name': 'L' * 80,
              'value': 'https://me.test'}]), 'fieldy', PEER)
 
-        # 48, not 50: `shorten_string(s, 50)` returns `s[:47] + '…'`, reserving
-        # three characters for an ellipsis and then appending a one-character one.
-        # Measured rather than assumed, and left as it is -- it is cosmetic.
+        # 48, not 50: shorten_string keeps three characters for the ellipsis and appends one.
         label = user.extra_fields[0].label
         assert len(label) == 48 and label.endswith('…')
         assert user.extra_fields[0].text == 'https://me.test'
 
 
 class TestAReposterFlag:
-    """v1.8.10's `reposter`: an account that reposts others' content says so, and is stored as saying so, on create
-    and on refresh."""
+    """`reposter`: an account that reposts others' content says so in its document, and that is stored."""
 
     def test_on_create(self, app, db_session, http_mock):
         peer_instance(PEER)
@@ -310,7 +286,7 @@ class TestAReposterFlag:
 
 
 class TestALinkIsQueuedForChecking:
-    """Modern UI P8: a remote person's new link is checked by this site, on refresh and on create."""
+    """A remote person's new link is checked by this site."""
 
     def test_on_refresh_a_new_link_only(self, app, db_session, http_mock):
         from unittest.mock import patch
@@ -320,7 +296,7 @@ class TestALinkIsQueuedForChecking:
         with patch('app.activitypub.util.queue_link_check') as queued:
             refresh_user_profile_task(user.id)
             assert queued.call_count == 1
-            refresh_user_profile_task(user.id)   # the same link again: its check stands
+            refresh_user_profile_task(user.id)  # the same link again: its check stands
             assert queued.call_count == 1
 
     def test_on_create(self, app, db_session, http_mock):

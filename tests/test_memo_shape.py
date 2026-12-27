@@ -1,9 +1,8 @@
-"""Memos whose value pickles a class this branch changed are keyed apart from the old code's (final fix F1).
+"""Memos whose value pickles a class carry the shape of that class in their name.
 
-Prod's cache is redis and outlives a deploy. An entry the old code wrote holds the old shape: a 6-field DomainInfo
-fails to unpickle (a TypeError flask-caching logs on every call until the entry expires), and an old Post or Community
-has no `local_only` or `site_domain_id` in its state. The new code must never read such an entry, and a rollback must
-never read one the new code wrote. The test config's cache is NullCache, so each test installs a real one.
+The cache is Redis and outlives a deploy. An entry older code wrote holds the old shape: a shorter DomainInfo fails to
+unpickle, and an old Post lacks the new columns. So new code must never read such an entry, nor rolled-back code a newer
+one. The test config's cache is NullCache, so the tests that read an entry install a real one.
 """
 import io
 import logging
@@ -25,18 +24,19 @@ from tests.factories import make_community, make_instance, make_user
 
 @pytest.fixture
 def real_cache(app, monkeypatch):
+    """A working in-memory cache in place of the test config's NullCache."""
     backend = SimpleCache()
     monkeypatch.setitem(app.extensions['cache'], cache, backend)
     return backend
 
 
 def _old_key(fn, *args):
-    """The key the old code memoized `fn(*args)` under: the function's own name, no `make_name`."""
+    """The key `fn(*args)` had when memos were named by the function alone."""
     return cache._memoize_make_cache_key()(fn.uncached, *args)
 
 
 def _v2_key(fn, *args):
-    """The key plan C1's code memoized `fn(*args)` under: `make_name` with memo shape v2."""
+    """The key `fn(*args)` had under memo shape v2."""
     return cache._memoize_make_cache_key(make_name=lambda name: f'{name}:v2')(fn.uncached, *args)
 
 
@@ -62,7 +62,7 @@ def _short_pickle(value, fields: int) -> bytes:
 
 @pytest.mark.parametrize('key, fields', [(_old_key, 6), (_v2_key, 7)])
 def test_an_older_shorter_domain_rows_entry_is_never_read(db_session, real_cache, caplog, key, fields):
-    """6 fields before plan C1 (no `id`), 7 before C2 (no `instance_id`)."""
+    """DomainInfo had 6 fields under the old name, before `id`, and 7 under v2, before `instance_id`."""
     old = (DomainInfo('example.org', 'https', True, True, False, 1, 1),)
     real_cache._cache[key(domain_rows)] = (time.time() + 300, _short_pickle(old, fields))
     with caplog.at_level(logging.ERROR):
@@ -78,7 +78,7 @@ def test_an_older_shorter_domain_rows_entry_is_never_read(db_session, real_cache
     (moderating_communities, (1,)),
     (sidebar_active_communities, (None,)),
     (sidebar_new_communities, (None,)),
-    (community_moderators, (1,)),   # R3: CommunityMember rows, each with its User loaded (lazy='joined')
+    (community_moderators, (1,)),   # CommunityMember rows, each with its User loaded (lazy='joined')
 ])
 def test_an_entry_under_the_old_name_is_ignored(db_session, real_cache, fn, args):
     real_cache.set(_old_key(fn, *args), 'OLD SHAPE', timeout=300)
@@ -86,13 +86,13 @@ def test_an_entry_under_the_old_name_is_ignored(db_session, real_cache, fn, args
 
 
 def test_a_new_entry_is_not_under_the_old_name(db_session, real_cache):
-    """A rollback to the old code reads the old name: nothing the new code writes is there."""
+    """Rolled-back code reads the old name and must find nothing there."""
     instance_sticky_posts('hot')
     assert real_cache.get(_old_key(instance_sticky_posts, 'hot')) is None
 
 
 def test_a_communitys_moderators_entry_under_the_old_name_is_ignored(db_session, real_cache):
-    """R3: Community.moderators pickles CommunityMember rows, and each carries a full User."""
+    """Community.moderators pickles CommunityMember rows, and each carries a full User."""
     make_user(make_instance('test.piefed.local'), 'founder', local=True)   # make_community's user_id=1
     community = make_community('memoed')
     real_cache.set(_old_key(Community.moderators, community), 'OLD SHAPE', timeout=300)
@@ -101,20 +101,19 @@ def test_a_communitys_moderators_entry_under_the_old_name_is_ignored(db_session,
 
 @pytest.fixture
 def fresh_shape():
+    """Has the memo shape worked out again, and forgotten after the test."""
     memo_shape.cache_clear()
     yield
     memo_shape.cache_clear()
 
 
 def _v6_key(fn, *args):
-    """The key memo shape v6's code memoized `fn(*args)` under, the version the domain configuration gained `taglines`
-    in without a bump."""
+    """The key `fn(*args)` had under memo shape v6, when the domain configuration had no `taglines`."""
     return cache._memoize_make_cache_key(make_name=lambda name: f'{name}:v6')(fn.uncached, *args)
 
 
 def test_a_domain_configuration_the_code_before_taglines_left_is_never_read(site, real_cache, caplog):
-    """The burst of KeyError 'taglines' after a deploy: the configuration dict a domain's branding reads, memoised by
-    code whose columns had no `taglines`, read by code whose Branding has it."""
+    """Branding reads `taglines` from the memoized configuration, so an old entry without it is a KeyError."""
     domain = primary_domain()
     old = {name: value for name, value in domain_config._effective.uncached(domain.id, domain.is_default).items()
            if name != 'taglines'}
@@ -123,6 +122,7 @@ def test_a_domain_configuration_the_code_before_taglines_left_is_never_read(site
 
 
 def _named_tuple(cls, extra):
+    """`cls` with one more field."""
     return namedtuple(cls.__name__, (*cls._fields, extra))
 
 
@@ -134,7 +134,7 @@ def _named_tuple(cls, extra):
     lambda mp: mp.setattr(models, 'Post', models.PostReply),   # a shaped row with other columns
 ], ids=['setting added', 'setting dropped', 'DomainInfo field', 'Branding field', 'row columns'])
 def test_a_change_to_what_memos_pickle_moves_them_to_a_new_name(fresh_shape, monkeypatch, change):
-    """No hand-bumped version to forget: the name follows the fields."""
+    """The name follows the fields, so there is no version to forget."""
     before = shaped_memo_name('fn')
     memo_shape.cache_clear()
     change(monkeypatch)
@@ -142,7 +142,7 @@ def test_a_change_to_what_memos_pickle_moves_them_to_a_new_name(fresh_shape, mon
 
 
 def test_the_name_is_the_same_while_nothing_changes(fresh_shape):
-    """A digest of stable fields: every process (web, Celery) agrees on the name, run after run."""
+    """Every process (web, Celery) must agree on the name."""
     first = shaped_memo_name('fn')
     memo_shape.cache_clear()
     assert shaped_memo_name('fn') == first == f'fn:{MEMO_SHAPE}.{first.rsplit(".", 1)[1]}'

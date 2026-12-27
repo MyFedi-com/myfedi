@@ -12,6 +12,7 @@ from tests.factories import (
 
 @pytest.fixture
 def onion_hidden_api_ids_alpha(app, onion_hidden_on_clearnet_onion, monkeypatch):
+    """The alpha API turned on, and an admin who may ban, administer communities and administer all users."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     grant_permission(onion_hidden_on_clearnet_onion.admin, 'ban users')
     grant_permissions(onion_hidden_on_clearnet_onion.admin, *COMMUNITY_ADMINISTRATION)
@@ -21,6 +22,9 @@ def onion_hidden_api_ids_alpha(app, onion_hidden_on_clearnet_onion, monkeypatch)
 
 @pytest.fixture
 def reports(onion_in_reply, talking):
+    """Reports by the primary domain's bob on the onion bob's post, reply and message, and one on a primary-domain post,
+    the CONTROL that must still show.
+    """
     onion = onion_in_reply
     message = ChatMessage.query.filter_by(conversation_id=onion.with_onion.id).first()
     rows = [Report(reasons='spam', description='REPORTED', type=1, reporter_id=onion.first_bob.id, status=0,

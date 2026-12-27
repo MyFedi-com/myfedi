@@ -1,5 +1,6 @@
-"""Interop D24, decision 6: credits come from the podcast's RSS <podcast:person> tags. Channel-level
-people are hosts; the matching item's role="guest" people are guests. The feed is untrusted."""
+"""Credits come from the <podcast:person> tags of the podcast's RSS feed: people on the channel with a host's role, or
+none, are hosts, and guests are the role="guest" people of the matching item. The feed is untrusted.
+"""
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,6 @@ def test_a_person_with_no_role_is_a_host(app):
 
 
 def test_an_item_matches_by_guid_or_with_a_trailing_slash(app):
-    """Review focus 5."""
     by_slash = feed(items=guest_item(link=EP1 + '/'))
     by_guid = feed(items=guest_item(link='https://pod.example/elsewhere', guid=EP1))
 
@@ -72,7 +72,7 @@ def test_a_feed_with_a_doctype_or_entity_is_refused(app):
 
 
 def test_an_encoded_doctype_cannot_slip_past_the_refusal(app):
-    """P9: the check must not be a byte scan an encoding can hide from."""
+    """The check must not be a byte scan that an encoding can hide from."""
     text = ('<?xml version="1.0" encoding="{enc}"?><!DOCTYPE rss [<!ENTITY who "Eve">]>'
             '<rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
             '<podcast:person>&who;</podcast:person></channel></rss>')
@@ -144,9 +144,9 @@ def test_hostile_feed_bytes_never_raise(app, body):
 
 
 def test_a_url_urlsplit_refuses_is_no_url():
-    """urlsplit raises ValueError on an unbalanced IPv6 bracket, and _urls_in's own pattern lets 'https://[x'
-    through, so one such string in a peer's actor document (url, alsoKnownAs or a profile field) raised out of
-    matching a credited person (fuzz: credit_urls/unbalanced_ipv6, mixed_text, url_list). It is no URL."""
+    """urlsplit raises ValueError on an unbalanced IPv6 bracket, and _urls_in's own pattern lets 'https://[x' through.
+    One such string in a peer's actor document must not stop a credited person from being matched.
+    """
     assert _normal_url('https://[x') is None
     assert _urls_in('see https://[x and https://A.example/b/') == {'https://a.example/b'}
     assert _document_urls({'url': [{'href': 'https://[x'}, 'https://a.example/']}) == {'https://a.example'}

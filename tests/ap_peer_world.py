@@ -1,6 +1,6 @@
-"""What the peer contract tests that drive our sending code against a peer need to know of our side (spec
-2026-12-11-federation-interop-contracts-design.md §5): who signed each delivery, what a peer that fetches one of our
-URLs gets, and whose a post, comment or message the peer holds is."""
+"""What the peer contract tests that drive our sending code need to know of our side: who signed each delivery, what a
+peer that fetches one of our URLs gets, and whose a post, comment or message is.
+"""
 from app import db
 from app.models import ChatMessage, Post, PostReply
 from tests.test_ap_contract_lemmy_sent import SERVER

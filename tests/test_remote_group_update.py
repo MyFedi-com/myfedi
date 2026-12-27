@@ -1,12 +1,12 @@
-"""A moderator's edit of a remote community is not sent as a Group Update (plan C3, task 3 fix round 2).
+"""A moderator's edit of a remote community is not sent as a Group Update.
 
-A remote Group is its home server's. Our copy of it is a snapshot that may be stale (title, summary, sensitive,
-icon, our flair ids...), so an Update naming the real Group would make its home apply our copy and undo its own
-moderators' changes. Before C3 the Update named a URL of ours, which the home ignored; now nothing is sent at all
-(controller ruling). The edit still changes our copy. A local community's edit still sends its Group Update.
+A remote Group is its home server's, and our copy of it may be stale: an Update naming the real Group would make its
+home apply our copy and undo its own moderators' changes. The edit still changes our copy, and a local community's edit
+still sends its Group Update.
 
-Every trigger is run: the web flair add, edit and delete, the API's three flair calls, the web settings form and
-the API's community edit. Each runs the real edit_community task, with send_post_request recorded."""
+Each trigger function below makes one kind of edit and returns a check that it took effect. The real edit_community
+task runs, with send_post_request recorded.
+"""
 import io
 from unittest.mock import patch
 
@@ -137,9 +137,9 @@ def test_an_edit_of_a_remote_community_is_kept_here_and_sent_nowhere(scene, sent
     web, _general, far = scene
     changed = trigger(web, far)
     db.session.expire_all()
-    assert changed()   # our copy changes as it always did
+    assert changed()
     assert sent == []
-    assert local_only_outbound_wire.calls == []   # and nothing else left the server either
+    assert local_only_outbound_wire.calls == []
 
 
 @pytest.mark.parametrize('trigger', TRIGGERS, ids=lambda trigger: trigger.__name__)

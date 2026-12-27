@@ -1,23 +1,6 @@
-"""Round 268: who becomes a moderator of a community this instance just heard of.
-
-`retrieve_mods_and_backfill` runs after `search_for_community` creates a remote community, and
-everything it reads is JSON another server sent. `tests/test_community_backfill.py` covers the
-malformed-document defects; what had no rows are the arms that decide MEMBERSHIP and identity:
-
-    the two moderator readers   a `moderators` OrderedCollection and an `attributedTo` list. Each
-                                promotes an existing member or creates a membership, and each has
-                                its own `except IntegrityError` for the race where two backfills
-                                run at once. Moderator is a POWER on this instance -- removing
-                                posts, banning accounts -- so both readers matter.
-    an author that will not resolve   `continue`, twice: a backfilled post's and a backfilled
-                                reply's. The alternative is attributing somebody else's content to
-                                the wrong account, or crashing the task and leaving the community
-                                empty.
-    a reply id that is not a url   D1406's check repeated on the FETCHED tree, because this one did
-                                not come through an inbox.
-
-Also here: the `current_app.debug` dispatch in `search_for_community`, and the two form validators
-whose refusals had no row.
+"""What `retrieve_mods_and_backfill` accepts from another server after a remote community is created: who becomes a
+moderator, which posts and replies are skipped, and what a lost race does. Malformed documents are covered in
+tests/test_community_backfill.py.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -51,10 +34,8 @@ def env(app, api_baseline):
 
 
 def backfill(env, answers, community_json=None):
-    """Run the task with `remote_object_to_json` answering from `answers`.
-
-    `sleep(0.5)` per moderator is real time, so it is patched out -- there are two copies of the
-    loop and either would add half a second per actor.
+    """Run the task with `remote_object_to_json` answering from `answers`, keyed by url. `sleep` is patched out because
+    the task waits after each moderator.
     """
     def fake(url, *args, **kwargs):
         return answers.get(url)
@@ -66,7 +47,7 @@ def backfill(env, answers, community_json=None):
 
 
 def a_remote_user(name):
-    """A user on the community's own server, where a moderator must be (PERM-5)."""
+    """A user on the community's own server, where a moderator must be."""
     from app.models import Instance
     instance = db.session.query(Instance).filter_by(domain=PEER).first() or make_instance(PEER)
     user = make_user(instance, name)
@@ -80,16 +61,11 @@ def is_moderator(community_id, user_id):
     return bool(row and row.is_moderator)
 
 
-# --------------------------------------------------------------------------
-# The moderators collection
-# --------------------------------------------------------------------------
-
-
 class TestWhoTheModeratorsCollectionMakesAModerator:
+    """Moderators read from the community's moderators collection."""
 
     def test_an_actor_in_the_collection_becomes_a_moderator(self, env):
-        """The baseline for everything below: moderator is a power on THIS instance, granted by a
-        list another server published."""
+        """Moderators can remove posts and ban accounts here, on the word of another server's list."""
         mod = a_remote_user('themod')
 
         with patch('app.community.backfill.find_actor_or_create', return_value=mod):
@@ -100,9 +76,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         assert is_moderator(env.community.id, mod.id)
 
     def test_an_existing_member_is_promoted_rather_than_added_again(self, env):
-        """`if existing_membership: existing_membership.is_moderator = True`. Somebody who already
-        subscribed has a row, and a second one would be refused by the unique constraint -- so
-        without this arm a subscriber named as a moderator gets no moderator rights at all."""
+        """A second row would break the unique constraint, and the subscriber would get no moderator rights."""
         mod = a_remote_user('subscriber')
         db.session.add(CommunityMember(community_id=env.community.id, user_id=mod.id,
                                        is_moderator=False))
@@ -119,9 +93,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         assert rows[0].is_moderator is True
 
     def test_an_actor_that_will_not_resolve_is_skipped(self, env):
-        """`if mod:`. `find_actor_or_create` answers None for an actor it cannot fetch or will not
-        accept -- a banned one, or one whose document has no usable key -- and the rest of the
-        collection still has to be read."""
+        """A banned actor, or one that cannot be fetched, must not stop the rest of the list from being read."""
         good = a_remote_user('goodmod')
         answers = iter([None, good])
 
@@ -135,17 +107,11 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         assert is_moderator(env.community.id, good.id)
 
     def test_a_racing_duplicate_membership_is_rolled_back_and_the_loop_continues(self, env):
-        """`except IntegrityError: session.rollback()`.
+        """Two backfills of one community can run at once, and the slower one's INSERT breaks the unique constraint. The
+        loop must go on to the next moderator.
 
-        Two backfills of the same community can run at once -- a search and an Announce arriving
-        together -- and the loser's INSERT hits the unique constraint on `(community_id, user_id)`.
-        The rollback is what lets the loop carry on to the NEXT moderator instead of the whole task
-        dying with the community half-filled, so the assertion is on the second moderator being
-        made after the first one's commit failed.
-
-        The race cannot be reproduced with two real transactions inside a test that runs in one, so
-        the failure is injected at the session the task fetched: `get_task_session` answers with a
-        proxy whose first `commit` raises and whose every other attribute is the real session's.
+        The race cannot happen inside one test transaction, so the task's session is replaced by a proxy whose first
+        membership commit fails.
         """
         first = a_remote_user('firstmod')
         second = a_remote_user('secondmod')
@@ -155,11 +121,7 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
         real_session = get_task_session()
 
         class TheFirstMembershipInsertFails:
-            """Fail the one commit the handler guards, and no other.
-
-            The task commits several times -- after the mod loop, after the flags, per post -- and
-            only the commits inside the mod loop are wrapped in `except IntegrityError`. The pending
-            `CommunityMember` is what identifies them, so nothing outside the loop is disturbed.
+            """Fail the first commit that has a pending `CommunityMember`, and no other. Only those commits are guarded.
             """
 
             def __init__(self, inner):
@@ -194,9 +156,9 @@ class TestWhoTheModeratorsCollectionMakesAModerator:
 
 
 class TestAModeratorsCollectionOnAnotherHost:
-    """PERM-5, fixed (owner ruling). The moderators collection is read only when it is on the
-    community's own host. Moderator is a power on THIS instance, and a collection published by a
-    different server could name anyone; it is skipped with a log instead of being fetched."""
+    """Moderator is a power on this instance, and a collection on a different server could name anyone. It is not
+    fetched, and the refusal is logged.
+    """
 
     def test_it_is_not_read(self, env, caplog):
         foreign_url = 'https://elsewhere.example/c/faraway/moderators'
@@ -221,9 +183,8 @@ class TestAModeratorsCollectionOnAnotherHost:
 
 
 class TestWhoTheAttributedToListMakesAModerator:
-    """The second reader, used by servers that publish their moderators inline on the Group
-    document rather than as a collection. Same two arms, a second copy of each -- so a fix applied
-    to the collection reader says nothing about this one.
+    """Some servers list their moderators on the Group document itself. A separate copy of the collection reader's code
+    handles that.
     """
 
     def _group(self, *actors):
@@ -260,9 +221,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         assert rows[0].is_moderator is True
 
     def test_an_actor_in_the_list_that_will_not_resolve_is_skipped(self, env):
-        """`if mod:` -- the list reader's own copy of the guard. `find_actor_or_create` answers None
-        for an actor it cannot fetch or will not accept, and `mod.id` on None would end the task with
-        the community half-filled."""
+        """Without the check, the rest of the list would be lost."""
         good = a_remote_user('goodlistmod')
         env.community.ap_moderators_url = None
         db.session.commit()
@@ -277,9 +236,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         assert is_moderator(env.community.id, good.id)
 
     def test_an_actor_on_another_host_is_skipped(self, env, caplog):
-        """PERM-5, fixed (owner ruling). An `attributedTo` entry must be on the community's own
-        host; one naming an actor elsewhere is skipped with a log, and the rest of the list is
-        still read. It used to make whoever it named a moderator here."""
+        """It is skipped and logged, and the rest of the list is still read."""
         foreign = a_remote_user('foreignlistmod')
         local = a_remote_user('locallistmod')
         env.community.ap_moderators_url = None
@@ -298,8 +255,7 @@ class TestWhoTheAttributedToListMakesAModerator:
         assert 'elsewhere.example' in caplog.text
 
     def test_the_collection_wins_when_both_are_published(self, env):
-        """`elif`. A server publishing both is read ONCE, from the collection -- which is the
-        dereferenceable one, and therefore the one that can be re-read later."""
+        """The collection has a url of its own, so it can be read again later."""
         collection_mod = a_remote_user('collectionmod')
         list_mod = a_remote_user('listonlymod')
 
@@ -316,12 +272,8 @@ class TestWhoTheAttributedToListMakesAModerator:
         assert not is_moderator(env.community.id, list_mod.id)
 
 
-# --------------------------------------------------------------------------
-# Backfilled content whose author cannot be identified
-# --------------------------------------------------------------------------
-
-
 class TestBackfilledContentWithNoUsableAuthor:
+    """Outbox entries whose author cannot be resolved, or is a local account."""
 
     def _outbox(self, *activities):
         return {'type': 'OrderedCollection', 'orderedItems': list(activities)}
@@ -339,17 +291,14 @@ class TestBackfilledContentWithNoUsableAuthor:
                            **object_extra}}
 
     def test_a_post_whose_author_will_not_resolve_is_skipped(self, env):
-        """`if not user: continue`. The account is the post's `user_id`, so there is nothing to
-        attribute the post to -- and the rest of the outbox is still worth reading."""
+        """There is nobody to attribute the post to, but the rest of the outbox is still read."""
         with patch('app.community.backfill.find_actor_or_create', return_value=None):
             backfill(env, {MODS_URL: None, OUTBOX_URL: self._outbox(self._create(1))})
 
         assert db.session.query(Post).filter_by(ap_id=f'https://{PEER}/post/1').count() == 0
 
     def test_a_post_whose_author_is_local_is_skipped(self, env):
-        """`if user.is_local(): continue`. A remote server's outbox claiming a LOCAL account as an
-        author is either confused or lying, and either way this instance already holds whatever
-        that account wrote."""
+        """A remote outbox cannot speak for a local account, and whatever that account wrote is here already."""
         local = make_user(None, 'localposter', local=True)
         db.session.commit()
 
@@ -360,13 +309,10 @@ class TestBackfilledContentWithNoUsableAuthor:
 
 
 class TestABackfilledReplyThisInstanceWillNotStore:
-    """The replies collection of a backfilled post. Everything in it comes off the wire, and two of
-    its refusals had no row.
+    """The replies collection of a backfilled post.
 
-    The outbox entry is the Announce-wrapping-Create shape
-    `tests/test_community_backfill_body.py` established: the branch that reads
-    `announce['object']['object']` is the one remote Lemmy and PieFed outboxes actually take, and a
-    bare `Create` entry goes down the WordPress branch instead, where nothing here applies.
+    The outbox entry is an Announce wrapping a Create, as Lemmy and PieFed send. A bare Create takes a different path
+    that reads no replies.
     """
 
     AUTHOR = f'https://{PEER}/u/someone'
@@ -378,7 +324,7 @@ class TestABackfilledReplyThisInstanceWillNotStore:
         env.community.ap_profile_id = f'https://{PEER}/c/faraway'
         author = make_user(env.baseline.instance_remote, 'someone')
         author.ap_id = f'someone@{PEER}'
-        author.ap_domain = PEER  # an inbound author's host, which the Create gate reads (PERM-3)
+        author.ap_domain = PEER  # an inbound author's host, which the Create check reads
         author.ap_profile_id = self.AUTHOR
         author.ap_public_url = self.AUTHOR
         db.session.commit()
@@ -426,18 +372,14 @@ class TestABackfilledReplyThisInstanceWillNotStore:
                     community_id=seeded.community.id).all()]
 
     def test_an_ordinary_reply_is_stored(self, seeded):
-        """The control for the two refusals below, so neither passes because replies are never
-        stored at all."""
+        """The control for the two refusals below."""
         self._run(seeded, [self._reply(f'https://{PEER}/r/1')])
 
         assert self._replies_here(seeded) == [f'https://{PEER}/r/1']
 
     def test_a_reply_whose_author_will_not_resolve_is_skipped(self, seeded):
-        """`if not reply_author: continue`. The account is the reply's `user_id`; without one there
-        is nobody to attribute it to. The POST still exists, which is what says the refusal was the
-        reply's rather than the whole entry's."""
-        # The post's own author resolves; the reply's does not. Same url, so the answers are
-        # scripted in call order: the post is read first.
+        """The post is still stored, which shows that only the reply was refused."""
+        # The same url is asked for twice: first for the post's author, then for the reply's.
         answers = iter([seeded.author, None])
         attempted = []
         real_new = new_reply
@@ -446,9 +388,8 @@ class TestABackfilledReplyThisInstanceWillNotStore:
             attempted.append(user)
             return real_new(user, *args, **kwargs)
 
-        # Asserting on the absence of a reply row is not enough: without the guard, `new_reply`
-        # is called with None and the AttributeError is swallowed by the `except` around it, so both
-        # versions store nothing. What distinguishes them is whether the call happens at all.
+        # The absence of a row is not enough. Without the check, `new_reply` would be called with None and the error
+        # swallowed, so record whether it is called at all.
         with patch('app.community.backfill.new_reply', recording_new):
             self._run(seeded, [self._reply(f'https://{PEER}/r/2')],
                       resolve=lambda *a, **k: next(answers, None))
@@ -458,9 +399,8 @@ class TestABackfilledReplyThisInstanceWillNotStore:
         assert db.session.query(Post).filter_by(ap_id=self.POST_ID).count() == 1
 
     def test_a_reply_whose_id_is_not_an_http_url_is_skipped(self, seeded):
-        """D1406 repeated on a FETCHED tree. `reply_data['id']` becomes `PostReply.ap_id`, which a
-        template renders as an href, and this tree did not come through an inbox, so it inherits no
-        check. `javascript:` is the measured payload from that finding.
+        """The id becomes `PostReply.ap_id`, which a template renders as a link. This reply was fetched, so the inbox's
+        checks never saw it.
         """
         self._run(seeded, [self._reply('javascript:alert(document.domain)')])
 
@@ -469,18 +409,8 @@ class TestABackfilledReplyThisInstanceWillNotStore:
 
 
 class TestNobodyCatchesThePsycopg2IntegrityError:
-    """D1432 and D1433. Both modules caught `psycopg2.IntegrityError` while SQLAlchemy raises
-    `sqlalchemy.exc.IntegrityError`, whose MRO is
-
-        IntegrityError -> DatabaseError -> DBAPIError -> StatementError -> SQLAlchemyError
-
-    with no psycopg2 ancestor, so `issubclass(sqlalchemy.exc.IntegrityError,
-    psycopg2.IntegrityError)` is False and every one of those handlers was dead. Each guarded an
-    INSERT that a concurrent copy of the same work can lose on a unique constraint -- a second
-    backfill of one community, or a second Accept for one join request -- and the exception went to
-    an outer handler that re-raised.
-
-    This row is the guard against the import coming back, here or anywhere else under `app/`.
+    """SQLAlchemy raises its own IntegrityError, so a handler for psycopg2's would never run, and losing a race for a
+    unique row would crash the task. This guards against such an import anywhere under `app/`.
     """
 
     def test_the_two_classes_are_unrelated(self):
@@ -504,11 +434,7 @@ class TestNobodyCatchesThePsycopg2IntegrityError:
             f'psycopg2.IntegrityError cannot catch what SQLAlchemy raises: {offenders}'
 
     def test_a_duplicate_accept_logs_success_rather_than_raising(self, env):
-        """The D1433 site, driven through the function that holds it. A join request whose
-        membership row ALREADY exists takes the `if not existing_membership:` false side, so this
-        row is about the arm above it; what the handler covers is the same insert losing a race, and
-        the import fix is what lets it be caught at all.
-        """
+        """Checks only the class the routes module catches, not the race itself."""
         import app.activitypub.routes as ap_routes
 
         assert ap_routes.IntegrityError.__module__.startswith('sqlalchemy')

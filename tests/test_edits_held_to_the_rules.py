@@ -1,7 +1,8 @@
 """An edit from another server is held to what a new post or reply is: the blocked phrases and the refused domains.
 
-An edit holding a blocked phrase is ignored whole and passed on to nobody; one whose link is refused is applied
-without the link."""
+An edit holding a blocked phrase is ignored whole and passed on to nobody; one whose link is refused is applied without
+the link.
+"""
 import pytest
 
 from app import db
@@ -25,11 +26,13 @@ pytestmark = pytest.mark.usefixtures('app', 'db_session')
 
 @pytest.fixture
 def phrases(monkeypatch):
+    """Blocks the phrase 'buy now'."""
     monkeypatch.setattr('app.utils.blocked_phrases', lambda: ['buy now'])
 
 
 @pytest.fixture
 def refused():
+    """Bans the domain of the REFUSED link."""
     domain = make_domain('refused.example')
     domain.banned = True
     db.session.commit()
@@ -37,6 +40,7 @@ def refused():
 
 @pytest.fixture
 def post(redis_lock_only_double, monkeypatch):  # noqa: F811
+    """A link post at KEPT, with every fetch an edit's link could cause replaced."""
     monkeypatch.setattr('app.activitypub.util.opengraph_parse', lambda url: None)
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: 'text/html')
     post = _seed_post()
@@ -53,6 +57,7 @@ def stored(row):
 
 
 class TestAPostEditHoldingABlockedPhrase:
+    """An edit with the phrase anywhere a new post would be checked for it changes nothing."""
     @pytest.mark.parametrize('fields', [
         {'name': 'buy now'},
         {'name': 'after', 'content': '<p>buy now</p>'},
@@ -77,6 +82,7 @@ class TestAPostEditHoldingABlockedPhrase:
 
 
 class TestAReplyEditHoldingABlockedPhrase:
+    """The same for a reply."""
     @pytest.mark.parametrize('fields', [
         {'content': '<p>buy now</p>'},
         {'content': '<p>fine</p>', 'contentMap': {'en': '<p>fine</p>', 'de': '<p>buy now</p>'}},
@@ -98,6 +104,7 @@ class TestAReplyEditHoldingABlockedPhrase:
 
 
 class TestAnIgnoredEditIsPassedOnToNobody:
+    """An ignored edit must not reach the community's followers either."""
     @pytest.mark.parametrize('kind', ['post', 'reply'])
     def test_it_is_logged_and_not_relayed(self, app, monkeypatch, phrases, redis_lock_only_double, kind):  # noqa: F811
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
@@ -122,8 +129,10 @@ class TestAnIgnoredEditIsPassedOnToNobody:
 
 
 class TestAnEditWhoseLinkIsRefused:
+    """The edit's text is applied and the post keeps the link it had."""
     def test_the_link_in_the_text_is_not_kept_when_the_attached_one_is_refused(self, post, refused):
-        """The text's link was stored before the attached one was looked at, and committed when that was refused."""
+        """The two links are judged apart: refusing the attached one must not leave the text's link stored in its place.
+        """
         content = '<h1>Look at <a href="https://fine.example/x">this page over here</a></h1>'
         update_post_from_activity(post, _update(type='Note', content=content,
                                                 attachment=[{'type': 'Link', 'href': REFUSED}]))
@@ -150,7 +159,7 @@ class TestAnEditWhoseLinkIsRefused:
         assert stored(post).url == REFUSED
 
     def test_an_events_quoted_post_does_not_come_back_as_its_link(self, post, refused):
-        """C2: the quote's fallback link is cleared from an old row, whatever becomes of the edit's own link."""
+        """The quote's fallback link is cleared from an old row, whatever becomes of the edit's own link."""
         quoted = 'https://quoted.example/notes/1'
         post.type, post.url = POST_TYPE_EVENT, quoted
         db.session.commit()
@@ -160,6 +169,7 @@ class TestAnEditWhoseLinkIsRefused:
 
 
 class TestATitleFromAnAudioFile:
+    """An attached audio file's name becomes the title only when it is usable, and is cut to a title's length."""
     @pytest.mark.parametrize('name, title', [('Episode 2', 'Episode 2'), ('e' * 300, 'e' * 255), ('  ', 'after'),
                                              (None, 'after'), (5, 'after')])
     def test_it_is_held_to_what_a_title_holds(self, post, name, title):

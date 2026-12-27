@@ -4,10 +4,12 @@ from flask_wtf.csrf import generate_csrf
 
 
 def csrf(app, client):
-    """`login_required` checks a POST's CSRF token itself, whatever WTF_CSRF_ENABLED says.
+    """Give the client's session a CSRF token and return it: `login_required` checks a POST's token whatever
+    WTF_CSRF_ENABLED says.
 
-    The app fixture keeps one app context pushed, so `g.csrf_token` left by an earlier request in the test would
-    make generate_csrf skip writing the session; it is dropped first."""
+    The app fixture keeps one app context pushed. A `g.csrf_token` left by an earlier request would make generate_csrf
+    skip writing the session, so it is dropped first.
+    """
     with app.test_request_context():
         g.pop('csrf_token', None)
         token = generate_csrf()
@@ -18,6 +20,7 @@ def csrf(app, client):
 
 
 def logged_in(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)

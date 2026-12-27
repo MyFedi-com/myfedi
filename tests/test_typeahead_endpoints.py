@@ -1,54 +1,10 @@
-"""The three typeahead endpoints that build HTML by hand.
+"""Typeahead suggestions built as HTML with an f-string rather than through Jinja: the endpoints
+`modlog_search_suggestions` and `post_search_community_suggestions`, and the helper
+`_make_community_results_datalist_html`.
 
-Each answers an htmx `hx-post`/`hx-get` whose response is swapped into the DOM as
-HTML, and each built that HTML with an f-string rather than through Jinja:
-
-    app/main/routes.py        modlog_search_suggestions
-                              f"<option value='{m.ap_id or m.user_name}'>"
-    app/post/routes.py        post_search_community_suggestions
-                              f"<option value='{c}'>"
-    app/community/routes.py   _make_community_results_datalist_html
-                              f'<option value="{community_name}"></option>'
-
-D1375, two faults.
-
-INJECTION. A user name is not a safe HTML attribute value. Nothing restricts the
-characters in a REMOTE actor's name -- `actor_name_from_ap` strips the peer's
-`preferredUsername` and cuts it to the column and does not filter it -- so a peer
-publishing
-
-    "preferredUsername": "x'><img src=x onerror=alert(1)>"
-
-had that stored verbatim in `User.user_name`, and the modlog endpoint echoed it.
-Measured, the whole response body:
-
-    <option value='x'><img src=x onerror=alert(1)>'>
-
-The `<img>` has left the attribute. Jinja autoescapes every template in this
-codebase; these three strings never went through Jinja. The community endpoints
-are the same shape one actor type over, through `Community.name` and
-`lemmy_link()`.
-
-THE MISSING GATE. `modlog()` is `@login_required_if_private_instance`, and the
-comment above it records why -- the modlog "was the exception: it answered 200
-with its public entries where /communities and / redirect to the login". The
-endpoint that page's search box calls carried no decorator at all. Measured on a
-private instance:
-
-    /modlog                     302
-    /modlog/search_suggestions  200, and it named the user
-
-Five accounts per substring, to anybody, at the endpoint of the page that was
-gated for exactly this reason.
-
-THIS IS THE THIRD TIME. D998 and D1111 are the same finding at
-`post_search_community_suggestions`: "the fallback search matched on name and
-`ap_id` with only `banned == False`, so it named PRIVATE communities -- to
-anyone, since the route carried no decorator either". That round fixed the query
-and added `@login_required`, and left the unescaped f-string one line below
-untouched. A page and the endpoint it feeds are two places one control has to be
-applied, and a hand-built HTML string is a fourth thing to check when you are
-already looking at one.
+Two rules. They escape the names they offer, because a remote actor's `preferredUsername` is stored unfiltered and may
+carry markup. And the modlog endpoint has the same private-instance gate as the page whose search box calls it, because
+it names accounts.
 """
 import pytest
 from flask import g
@@ -68,6 +24,7 @@ PAYLOADS = [
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A public instance; the gate tests turn `private_instance` on themselves."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -77,11 +34,8 @@ def env(app, api_baseline):
 
 
 def named(user_name, local=True):
-    """A user whose name carries whatever a peer published.
-
-    Set after creation rather than passed to the factory: the factory builds
-    `ap_profile_id` and friends from the name, and this is about the name column
-    alone.
+    """A user whose name carries whatever a peer published. The name is set after creation because the factory also
+    builds `ap_profile_id` and other values from it.
     """
     instance = make_instance('peer.typeahead.test')
     user = make_user(instance, 'placeholder')
@@ -91,13 +45,11 @@ def named(user_name, local=True):
     return user
 
 
-# --------------------------------------------------------------------------
-# The modlog endpoint: the gate
-# --------------------------------------------------------------------------
-
-
 class TestTheModlogSuggestionsGate:
+    """Who may use the modlog's search box: the same visitors who may open the modlog itself."""
+
     def _both(self, app, private):
+        """The suggestions and the modlog page, asked for by an anonymous visitor."""
         g.site.private_instance = private
         db.session.commit()
         make_user(make_instance('peer.typeahead.test'), 'secretperson')
@@ -109,25 +61,21 @@ class TestTheModlogSuggestionsGate:
         return suggestions, page
 
     def test_a_private_instance_refuses_an_anonymous_visitor(self, app, env):
-        """D1375. Measured: 200, and `secretperson` in the body, while the page
-        the box belongs to answered 302."""
         suggestions, page = self._both(app, private=True)
 
         assert page.status_code == 302
         assert suggestions.status_code == 302
 
     def test_the_names_do_not_reach_an_anonymous_visitor(self, app, env):
-        """The status is not the assertion. What matters is that the endpoint
-        does not enumerate accounts."""
+        """The status alone does not prove that no account is named."""
         suggestions, _ = self._both(app, private=True)
 
         assert b'secretperson' not in suggestions.data
 
     def test_the_endpoint_answers_on_a_public_instance(self, app, env):
-        """The other direction: `login_required_if_private_instance`, not
-        `login_required`. The modlog is public on a public instance and its
-        search box has to keep working there, which is what makes this the same
-        decorator the page carries rather than a stricter one."""
+        """The modlog is public on a public instance, so the gate is `login_required_if_private_instance`, not
+        `login_required`.
+        """
         suggestions, page = self._both(app, private=False)
 
         assert page.status_code == 200
@@ -135,7 +83,6 @@ class TestTheModlogSuggestionsGate:
         assert b'secretperson' in suggestions.data
 
     def test_a_signed_in_user_is_served_on_a_private_instance(self, app, env):
-        """The gate is about anonymity, not about the modlog being secret."""
         g.site.private_instance = True
         alice = make_user(make_instance('peer.typeahead.test'), 'alice')
         make_user(db.session.get(User, alice.id).instance, 'secretperson')
@@ -152,12 +99,9 @@ class TestTheModlogSuggestionsGate:
         assert b'secretperson' in response.data
 
 
-# --------------------------------------------------------------------------
-# All three endpoints: the escaping
-# --------------------------------------------------------------------------
-
-
 class TestTheModlogEndpointEscapesTheName:
+    """The modlog box's options: which name each account is offered by, always escaped."""
+
     @pytest.mark.parametrize('payload', PAYLOADS)
     def test_the_name_is_not_echoed_raw(self, app, env, payload):
         named(payload)
@@ -170,9 +114,7 @@ class TestTheModlogEndpointEscapesTheName:
 
     @pytest.mark.parametrize('payload', PAYLOADS)
     def test_no_tag_escapes_the_attribute(self, app, env, payload):
-        """The property, rather than a list of payloads: the body is exactly the
-        `<option ...>` elements this endpoint builds, so no `<` may appear
-        between the opening quote and the closing one."""
+        """The general property: no `<` or `>` may appear between an option's opening quote and its closing one."""
         named(payload)
         client = app.test_client()
 
@@ -184,8 +126,7 @@ class TestTheModlogEndpointEscapesTheName:
             assert '<' not in value and '>' not in value, value
 
     def test_an_ordinary_name_is_still_offered(self, app, env):
-        """Escaping must not break the feature: the value is what the box fills
-        in, so a plain name has to survive it unchanged."""
+        """The box fills in this value, so escaping must leave a plain name unchanged."""
         named('ordinaryperson')
         client = app.test_client()
 
@@ -195,8 +136,7 @@ class TestTheModlogEndpointEscapesTheName:
         assert b"<option value='ordinaryperson'>" in body
 
     def test_a_remote_name_is_offered_by_its_ap_id(self, app, env):
-        """`m.ap_id or m.user_name` -- a remote user is offered as
-        `name@domain`, and that is the half an attacker controls entirely."""
+        """A remote user is offered by `ap_id`, which the peer controls entirely."""
         named("evil'><img src=x>", local=False)
         client = app.test_client()
 
@@ -207,11 +147,9 @@ class TestTheModlogEndpointEscapesTheName:
         assert b'&lt;img' in body
 
     def test_a_remote_user_is_offered_as_name_at_domain(self, app, env):
-        """`m.ap_id or m.user_name`, with the two differing. The box fills a
-        moderator's form field, and `alice` and `alice@peer.example` are two
-        different accounts -- offering the bare name for a remote user would put
-        the wrong account in the field. Asserted with a payload-free name so it
-        is about WHICH value is offered, not about escaping."""
+        """`alice` and `alice@peer.example` are different accounts: the bare name would put the wrong one in a
+        moderator's form.
+        """
         instance = make_instance('peer.typeahead.test')
         remote = make_user(instance, 'placeholder')
         remote.user_name = 'aliceremote'
@@ -226,7 +164,7 @@ class TestTheModlogEndpointEscapesTheName:
         assert b"<option value='aliceremote'>" not in body
 
     def test_a_local_user_is_offered_by_bare_name(self, app, env):
-        """The other arm of the same `or`: a local user has no `ap_id`."""
+        """A local user has no `ap_id`."""
         named('alicelocal')
         client = app.test_client()
 
@@ -236,10 +174,7 @@ class TestTheModlogEndpointEscapesTheName:
         assert b"<option value='alicelocal'>" in body
 
     def test_the_suspect_field_is_escaped_too(self, app, env):
-        """Two form fields reach the same query: `suspect_user_name` first, then
-        `user_name`. Both build the same response, and a fix applied to one code
-        path would be a fix applied to both -- asserted so that stays true if
-        they ever diverge."""
+        """The endpoint reads `suspect_user_name` first and `user_name` only when that is empty."""
         named("x'><img src=x onerror=alert(1)>")
         client = app.test_client()
 
@@ -250,10 +185,12 @@ class TestTheModlogEndpointEscapesTheName:
 
 
 class TestTheCommunitySuggestionEndpoints:
+    """The two community boxes: the post form's and the add-remote form's."""
+
     def _post_suggestions(self, app, user, term):
-        """A CSRF token is required: without one the route answers 400, and every
-        assertion below about what is NOT in the body would pass on an empty
-        one (fact 749)."""
+        """Asks with a CSRF token: without one the route answers 400, and an assertion about what is not in the body
+        would pass on the error page.
+        """
         from flask import session as flask_session
         from flask_wtf.csrf import generate_csrf
 
@@ -277,11 +214,7 @@ class TestTheCommunitySuggestionEndpoints:
                                          "evil'/><script>alert(1)</script>"])
     def test_the_post_form_endpoint_escapes_a_community_name(self, app, env,
                                                             payload):
-        """`c` is `community.lemmy_link()`, built from `name` and `ap_domain`.
-        A remote community's name is the peer's `preferredUsername`, unfiltered.
-        This endpoint is `@login_required` (D1111), so the victim is a signed-in
-        user rather than any visitor -- still a name a peer chose, rendered into
-        their DOM."""
+        """The option is `community.lemmy_link()`, built from a name that a peer chose for a remote community."""
         alice = make_user(make_instance('peer.typeahead.test'), 'alice')
         community = make_community(name=payload)
         community.ap_id = f'{payload}@peer.typeahead.test'
@@ -289,10 +222,7 @@ class TestTheCommunitySuggestionEndpoints:
 
         response = self._post_suggestions(app, alice, 'evil')
 
-        # The community MUST be in the answer, escaped. Without this the three
-        # negative assertions below would all pass on an empty body -- which is
-        # exactly how the first version of this test passed while the endpoint
-        # was answering 400 (fact 749).
+        # The community must be in the answer, or the three negative assertions below would pass on an empty body.
         assert b'evil' in response.data, response.data
         assert b'<img' not in response.data
         assert b'<script' not in response.data
@@ -311,11 +241,9 @@ class TestTheCommunitySuggestionEndpoints:
                                          'evil" onfocus=alert(1) autofocus="',
                                          'evil<b>x</b>'])
     def test_the_add_remote_datalist_escapes_a_name(self, app, env, payload):
-        """`_make_community_results_datalist_html` takes its names from
-        `app/static/tmp/all_communities.json`, which is fetched rather than
-        written here. Called directly: the route around it reads that file, and
-        the question is what the function does with a name, not whether the file
-        exists."""
+        """Called directly, because the route around it reads its names from the fetched
+        `app/static/tmp/all_communities.json`, which may not exist here.
+        """
         from app.community.routes import _make_community_results_datalist_html
 
         html = _make_community_results_datalist_html(payload)

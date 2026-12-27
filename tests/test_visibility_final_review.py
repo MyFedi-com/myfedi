@@ -1,5 +1,6 @@
-"""Final-review fixes for the visibility plan: a visible reply must not carry its hidden parent post, and the
-remaining surfaces obey the predicate."""
+"""Surfaces where followers-only content could show indirectly: a visible reply must not carry its hidden parent post,
+and the modlog, cross-posts, URL checks and poll votes must not tell of it.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -30,6 +31,7 @@ PUBLIC_REPLY = 'zebrafinch public answer'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A public reply by a local follower under a followers-only post."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -61,7 +63,6 @@ def assert_no_secret(text, where):
     assert SECRET_BODY not in text, where
 
 
-# C1
 @pytest.mark.parametrize('who', ['stranger', None])
 def test_post_replies_of_a_hidden_post_is_not_found(app, world, who):
     w = world
@@ -82,8 +83,8 @@ def test_post_replies_of_a_hidden_post_open_to_a_follower(app, world):
     assert PUBLIC_REPLY in response.get_data(as_text=True)
 
 
-# R1 / C2: every reply-bearing surface, for an anonymous visitor and a logged-in stranger
 def _api_surfaces(w, who):
+    """The API's surfaces that return a reply: name, path, parameters and whether the reply must be in the answer."""
     surfaces = [('comment', '/api/alpha/comment', {'id': w.open_reply.id}, True),
                 ('list community', '/api/alpha/comment/list', {'community_id': w.community.id}, True),
                 ('list post', '/api/alpha/comment/list', {'post_id': w.post.id}, False),
@@ -97,6 +98,7 @@ def _api_surfaces(w, who):
 
 
 def _web_surfaces(w, who):
+    """The web's surfaces that show a reply: name and path."""
     surfaces = [('community comments', '/c/microblogs?content_type=comments'),
                 ('topic comments', '/topic/news?content_type=comments'),
                 ('search', '/search?q=zebrafinch&search_for=comments'),
@@ -108,6 +110,7 @@ def _web_surfaces(w, who):
 
 @pytest.fixture
 def swept(world):
+    """The world with the hidden post in a topic and searchable, and the reply saved and liked by both members."""
     w = world
     topic = Topic(name='news', machine_name='news', num_communities=1, show_posts_in_children=False)
     db.session.add(topic)
@@ -173,7 +176,6 @@ def test_the_stub_parent_names_nothing_but_ids(app, swept):
     assert post['title'] == '' and post['user_id'] == 0 and not post.get('body') and not post.get('url')
 
 
-# C3
 def test_cross_posts_do_not_carry_a_hidden_post(app, world):
     w = world
     w.public_post.cross_posts = [w.post.id]
@@ -188,7 +190,6 @@ def test_cross_posts_do_not_carry_a_hidden_post(app, world):
     assert follower['cross_posts'][0]['post']['title'] == SECRET_TITLE
 
 
-# R2
 def _stub_of(comments, reply_id):
     for c in comments:
         if c['comment']['id'] == reply_id:
@@ -217,14 +218,14 @@ def test_a_reply_stub_carries_neutral_objects_not_nulls(app, world, path, params
     assert 'secret reply' not in text and '"alice"' not in text
 
 
-# R3 / I1
 @pytest.fixture
 def modlogged(world):
+    """An admin's modlog entries about the hidden post and a hidden reply, with the modlog public."""
     w = world
     set_setting('public_modlog', True)
     w.admin = make_user(w.stranger.instance, 'ada', local=True)
     role = grant_permission(w.admin, 'moderate all communities')
-    role.built_in = True   # the built-in Admin role (RB16)
+    role.built_in = True  # the built-in Admin role
     w.reply.body = 'secret reply'
     db.session.commit()
     for action in ('delete_post', 'lock_post', 'featured_post'):
@@ -286,7 +287,6 @@ def test_the_web_modlog_filter_does_not_match_hidden_entries_for_a_non_admin(app
     assert len(shown(w.stranger)) == 4
 
 
-# I2
 def test_the_moderator_comments_page_obeys_the_predicate(app, world):
     w = world
     make_community_member(w.stranger, w.community, is_moderator=True)
@@ -302,7 +302,6 @@ def test_the_moderator_comments_page_obeys_the_predicate(app, world):
     assert w.reply.id in shown(w.follower)
 
 
-# I3
 def test_check_url_already_posted_obeys_the_predicate(app, world):
     w = world
     url = 'https://news.example/story'
@@ -320,7 +319,6 @@ def test_check_url_already_posted_obeys_the_predicate(app, world):
     assert shown(w.follower) == [hidden.id]
 
 
-# I5
 def test_a_poll_vote_on_a_followers_only_poll_is_not_relayed(app, db_session, monkeypatch):
     from tests.test_inbox_dispatch_votes import _seed_poll_scenario
     voter, post, choice = _seed_poll_scenario()
@@ -334,7 +332,6 @@ def test_a_poll_vote_on_a_followers_only_poll_is_not_relayed(app, db_session, mo
     assert calls == []
 
 
-# M2
 def test_mark_as_read_skips_missing_and_hidden_ids_in_a_batch(app, world):
     w = world
     response = client_as(app, None).post('/api/alpha/post/mark_as_read',

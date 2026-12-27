@@ -1,7 +1,8 @@
-"""A feed list costs a fixed number of queries, however many feeds it lists (plan F4, final review M9).
+"""What a feed list hides from the reader costs a fixed number of queries, however many feeds it lists.
 
 On a site with an onion every storefront hides something, so the community count of each listed feed and the owner of
-each menu feed must not be read one feed at a time."""
+each menu feed must not be read one feed at a time.
+"""
 from contextlib import contextmanager
 
 import pytest
@@ -26,6 +27,7 @@ def fresh_caches(app, monkeypatch):
 
 @contextmanager
 def counted():
+    """Gives the list of SQL statements run inside the block."""
     statements = []
 
     def record(conn, cursor, statement, parameters, context, executemany):

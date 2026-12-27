@@ -9,6 +9,7 @@ from tests.factories import make_community, make_community_member, make_post
 
 @pytest.fixture
 def models_post_reply_new_env(app, api_baseline):
+    """A post to reply to, with the comment filters off; `author` wrote it and `replier` is a member."""
     from types import SimpleNamespace
 
     g.admin_ids = []

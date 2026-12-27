@@ -18,7 +18,9 @@ APP = {'platform': 'fam'}
 
 
 class Driver:
-    """Steps from keyword arguments: a value is returned, an exception (or a list of them, one a try) raised."""
+    """A driver whose steps are the keyword arguments: a value is returned and an exception raised. A list holds one
+    outcome for each try.
+    """
 
     def __init__(self, **steps):
         self.calls, self.steps = [], steps
@@ -40,6 +42,7 @@ class Driver:
 
 @pytest.fixture
 def run(tmp_path):
+    """Run the steps of an app with a driver, and return the recorded result."""
     def go(driver, app=APP, **kwargs):
         steps.run('a', app, driver, features=CATALOG, version='1.2', results_dir=tmp_path, **kwargs)
         return json.loads((tmp_path / 'a.json').read_text())

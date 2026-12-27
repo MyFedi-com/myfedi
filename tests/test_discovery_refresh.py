@@ -1,5 +1,6 @@
-"""Interop D24: the daily refresh cleans what the directories send, filters it, caps it, upserts it on
-actor_url, and forgets what nobody has listed for 30 days."""
+"""The daily refresh cleans what the directories send, filters it, caps it, upserts it on actor_url, and forgets what
+nobody has listed for 30 days. Also `request_host`, which reads the host a url really connects to.
+"""
 import logging
 from datetime import timedelta
 
@@ -35,6 +36,7 @@ def only(monkeypatch):
 
 
 def entry(name='Linux Videos', host='tube.example', slug=None, **changes):
+    """One row as a fetcher returns it."""
     values = {'kind': 'community', 'platform': 'peertube',
               'actor_url': f'https://{host}/video-channels/{slug or name.lower().replace(" ", "_")}',
               'name': name, 'host': host, 'avatar': None, 'followers': 1, 'nsfw': False, 'source': 'sepiasearch'}
@@ -116,8 +118,7 @@ def test_names_and_urls_are_cleaned(app, db_session):
 
 
 def test_a_name_loses_c1_control_characters_too(app):
-    """clean_name promises control characters removed, and removed only C0 and DEL: a directory row's or a podcast
-    feed's U+0080-U+009F (U+009B is a terminal's CSI) reached the stored name and the credit."""
+    """C1 controls count too: U+009B is a terminal's CSI."""
     assert filters.clean_name('Name\x9bwith\x80csi\x9f') == 'Name with csi'
 
 
@@ -152,7 +153,7 @@ def test_entries_are_capped_per_host_and_per_source(app, db_session, monkeypatch
 
 
 def test_a_duplicate_actor_in_one_run_is_stored_once(app, db_session, only):
-    """Review focus 2: ON CONFLICT DO UPDATE refuses to touch one row twice in one statement."""
+    """ON CONFLICT DO UPDATE refuses to touch one row twice in one statement."""
     only('sepiasearch', [entry(followers=1), entry(followers=2)])
 
     result = refresh_discovery(now=NOW)
@@ -185,9 +186,10 @@ def test_allowlist_mode_excludes_hosts_not_on_the_list(app, db_session):
 
 
 def test_a_banned_ipv6_domain_excludes_every_spelling_of_it(app, db_session):
-    """Owner ruling 2026-10-13: [0:0::1] and [::1] are one address, and Domain names hold an IPv6 literal in
-    canonical_host's form ('::1'), so the host request_host reads ('0:0::1') is put in that form before the
-    banned-Domain comparison, both the per-host query and the in-memory set a refresh reads up front."""
+    """[0:0::1] and [::1] are one address. Domain names hold an IPv6 literal in canonical_host's form ('::1'), so a host
+    is put in that form before the comparison, both in the per-host query and in the in-memory set a refresh reads up
+    front.
+    """
     db.session.add(Domain(name='::1', banned=True))
     db.session.commit()
 
@@ -219,9 +221,10 @@ def test_an_overlong_actor_url_is_logged(app, db_session, caplog):
 
 
 def test_an_actor_url_over_the_byte_cap_is_skipped_and_logged(app, db_session, only, caplog):
-    """1000 non-ASCII characters fit the 1024-character cap but are about 3000 bytes in UTF-8, over the unique
-    index's limit of about 2704: one such row would fail the source's whole upsert. Distinct characters, so
-    Postgres cannot compress the index entry under the limit."""
+    """1000 non-ASCII characters fit the 1024-character cap but take about 3000 bytes in UTF-8, over the unique index's
+    limit of about 2704, so one such row would fail the source's whole upsert. The characters are distinct so that
+    Postgres cannot compress the index entry under the limit.
+    """
     slug = ''.join(chr(0x4e00 + i) for i in range(1000))
     caplog.set_level(logging.INFO)
     only('sepiasearch', [entry(name='Too many bytes', actor_url=f'https://tube.example/c/{slug}'),
@@ -306,15 +309,16 @@ def test_request_host_still_refuses_userinfo_and_parser_disagreement(app, url):
 @pytest.mark.parametrize('url', ['https://evil。example/', 'https://evil．example/', 'https://evil｡example/', 'https://ｅｖｉｌ.example/',
                                  'https://ﬁle.example/'])
 def test_request_host_refuses_a_host_that_only_httpx_maps_to_another(app, url):
-    """httpx's IDNA encoder reads an ideographic, fullwidth or halfwidth full stop as a label separator
-    (evil.example), which the stdlib -- and anything judging its host -- does not; a fullwidth letter or a ligature
-    fails strict IDNA 2008 encoding."""
+    """httpx's IDNA encoder reads an ideographic, fullwidth or halfwidth full stop as a label separator (evil.example).
+    The stdlib, and anything judging its host, does not. A fullwidth letter or a ligature fails strict IDNA 2008
+    encoding.
+    """
     assert request_host(url) is None
 
 
 @pytest.fixture
 def real_cache(app, monkeypatch):
-    """The test config's NullCache memoizes nothing: give this test a real one."""
+    """The test config's NullCache memoizes nothing."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
 
 
@@ -372,8 +376,9 @@ def test_banned_domains_are_read_once_per_refresh(app, db_session, only):
 
 
 def test_names_with_html_entities_are_stored_as_sent(app, db_session, only):
-    """Directory names are plain text: an entity is literal text, not markup, so it is stored unchanged and
-    escaped again on render (see test_discovery_search)."""
+    """Directory names are plain text: an entity is literal text, not markup, so it is stored unchanged and escaped
+    again on render (see tests/test_discovery_search.py).
+    """
     only('sepiasearch', [entry(name='Tom &amp; Jerry', slug='tj'),
                          entry(name='&lt;script&gt;alert(1)&lt;/script&gt; Videos', slug='s')])
 
@@ -384,8 +389,9 @@ def test_names_with_html_entities_are_stored_as_sent(app, db_session, only):
 
 
 def test_a_source_that_breaks_unexpectedly_is_failed_and_the_others_still_run(app, db_session, only, caplog):
-    """Audit L7: not a DiscoverySourceError but any other failure inside a fetcher (a bug, a parser crash). It is
-    logged with its traceback, the session is rolled back, and the other sources and the expiry still run."""
+    """Any failure that is not a DiscoverySourceError, such as a parser crash: it is logged with its traceback, and the
+    other sources and the expiry still run.
+    """
     def broken(exclude):
         raise KeyError('a field the parser expected')
     only('sepiasearch', broken)
@@ -403,7 +409,6 @@ def test_a_source_that_breaks_unexpectedly_is_failed_and_the_others_still_run(ap
 @pytest.mark.parametrize('junk', ['a string', None, 7, ['a', 'list'], {'kind': 'instance', 'platform': 'peertube'},
                                   {'kind': 'community', 'platform': 'gopher'}])
 def test_an_entry_that_is_no_known_kind_or_platform_is_dropped(app, junk):
-    """What a directory sends is untrusted: anything but a dict of a known kind and platform is skipped, and the
-    entries around it are kept."""
+    """What a directory sends is untrusted, so the bad row is skipped and the entries around it are kept."""
     kept = clean_entries([entry(name='Before'), junk, entry(name='After')], nobody_excluded)
     assert [e['name'] for e in kept] == ['Before', 'After']

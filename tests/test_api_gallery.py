@@ -1,8 +1,6 @@
-"""Gallery posts through the alpha API (spec 2026-11-01 G-5, Pixelfed interop R5): `gallery` is every picture.
-
-An app uploads each picture through /upload/image and then names them in `gallery`, each `{url, alt_text}`: two to
-the site's max_album_images. Given, the post is a gallery and `url` is not used. On edit, no `gallery` key keeps the
-pictures and a list replaces them.
+"""Gallery posts through the alpha API. An app uploads each picture and then names them in `gallery`, as `{url,
+alt_text}`, from two up to the site's `max_album_images`. With a `gallery`, `url` is not used. An edit without the key
+keeps the pictures; a list replaces them.
 """
 import pytest
 from marshmallow import ValidationError
@@ -20,7 +18,7 @@ OURS = 'https://test.piefed.local/static/media/posts/ab/cd'
 
 @pytest.fixture
 def images(monkeypatch):
-    """Every url is an image, and sizing one is a no-op: neither is what is under test."""
+    """Every url counts as an image, and nothing is fetched."""
     monkeypatch.setattr('app.shared.post.is_image_url', lambda url: True)
     monkeypatch.setattr('app.shared.post.make_image_sizes', lambda *a, **k: None)
     monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)
@@ -33,7 +31,7 @@ def _pictures(post_id):
 
 @pytest.fixture
 def composite(monkeypatch):
-    """The composite thumbnail fetches every picture: a stand-in that only names it."""
+    """Building the thumbnail would fetch every picture, so this only makes a `File` for it."""
     from app.models import File
 
     def build(urls, post, return_file_id=True):
@@ -111,16 +109,16 @@ def test_a_gallery_over_the_limit_is_refused(api_post_actions_env, images, compo
 
 
 def test_a_gallery_url_must_be_http(api_post_actions_env, images, composite):
-    """D1407's rule for `url`, held for each picture: a template renders them as hrefs too."""
+    """A template renders each picture's url as a link too, so the rule for `url` holds for all of them."""
     with pytest.raises(Exception, match='must be an http'):
         _create(api_post_actions_env, gallery=[{'url': 'javascript:alert(1)'}, {'url': f'{OURS}/2.png'}])
 
 
 def test_one_picture_is_not_a_gallery(api_post_actions_env, images, composite):
-    """A gallery post needs two pictures; one is an image post, made with `url`."""
+    """One picture is an image post, made with `url`."""
     with pytest.raises(Exception, match='A gallery has 2 to'):
         _create(api_post_actions_env, gallery=[{'url': f'{OURS}/1.png'}])
-    assert Post.query.filter_by(title='a gallery').count() == 0   # make_post removes the post it began
+    assert Post.query.filter_by(title='a gallery').count() == 0  # make_post removes the post it began
 
 
 def test_the_schemas_take_a_gallery(app):

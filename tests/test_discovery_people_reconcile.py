@@ -1,5 +1,6 @@
-"""Pixelfed seeding (spec 2026-10-29 §3.3-3.5): the daily reconcile keeps exactly each server's top N opted-in Pixelfed
-people followed by the instance actor, and their Accepts and Refusals land on their rows."""
+"""The daily reconcile has the instance actor follow each server's most followed opted-in Pixelfed people, up to the set
+number, and unfollow those no longer among them; the peers' Accepts and refusals land on their rows.
+"""
 from datetime import timedelta
 
 import pytest
@@ -23,6 +24,7 @@ HOST = 'pixelfed.example'
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
@@ -59,11 +61,10 @@ def fed(monkeypatch):
 
 
 def person(name, host=HOST, followers=10, nsfw=False, platform='pixelfed'):
+    """A directory entry for one person, not yet an account here."""
     return add_entry(name, host=host, kind='person', platform=platform, followers=followers, nsfw=nsfw,
                      url=f'https://{host}/users/{name.lower()}')
 
-
-# --- choosing (§3.3) ---
 
 def test_off_by_default_chooses_and_follows_nobody(db_session, fed):
     person('ann')
@@ -86,8 +87,8 @@ def test_the_top_n_per_host_by_followers(db_session, fed):
 def test_only_safe_opted_in_pixelfed_people_are_chosen(db_session, fed):
     set_setting('discovery_people_per_host', 5)
     keep = person('ann')
-    person('spicy', nsfw=True)                                  # an Adult server's person
-    person('toot', platform='mastodon', host='masto.example')   # Mastodon people come by relays
+    person('spicy', nsfw=True)  # an Adult server's person
+    person('toot', platform='mastodon', host='masto.example')  # Mastodon people come by relays
     add_entry('Chan', host=HOST, platform='peertube')           # a channel, not a person
     excluded = person('gone')
     db.session.add(DiscoveryExclusion(actor_url=excluded.actor_url.lower()))
@@ -108,8 +109,6 @@ def test_a_blocked_host_and_a_banned_person_are_never_chosen(db_session, fed, mo
 
     assert desired_people() == {}
 
-
-# --- reconcile (§3.4) ---
 
 def test_adds_follows_and_queues_a_backfill_poll(db_session, fed):
     set_setting('discovery_people_per_host', 1)
@@ -206,8 +205,6 @@ def test_the_channel_reconcile_task_reconciles_people_too(db_session, fed, monke
     assert calls == ['people', 'polls']
 
 
-# --- the real Follow and Undo go to the person's inbox (§3.4) ---
-
 def test_the_follow_goes_from_the_instance_actor_to_the_persons_inbox(app, db_session, monkeypatch):
     sent = []
     monkeypatch.setattr(instance_actor, '_signing', lambda: ('key', 'https://test.piefed.local/actor#main-key'))
@@ -228,9 +225,8 @@ def test_the_follow_goes_from_the_instance_actor_to_the_persons_inbox(app, db_se
     assert row.follow_state == SYNC_PENDING and row.follow_uuid in activity['id']
 
 
-# --- Accept, Reject and refusal land on the person's row (§3.5) ---
-
 def _held_row(follow_state=SYNC_PENDING):
+    """A row whose Follow has been sent under a known uuid."""
     erin = make_user(make_instance(HOST, software='pixelfed'), 'erin')
     row = DiscoveryPersonSync(user_id=erin.id, follow_target=f'https://{HOST}/users/erin', follow_uuid='abc-123',
                               follow_state=follow_state)

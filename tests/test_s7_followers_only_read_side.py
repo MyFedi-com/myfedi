@@ -1,8 +1,7 @@
-"""Amendment B, S7 read side: a followers-only post AUTHORED HERE gets the same protection remote followers-only
-content already has (tests/test_visibility_listings.py). It is absent from every listing for everyone, present on a
-follower's home feed, and its permalink is a 404 for anyone else.
-
-The posts are made through make_post -- the S7.1 producer -- not by setting the column on a factory row.
+"""A followers-only post written here has the protection remote followers-only content has
+(tests/test_visibility_listings.py): it is absent from every listing for everyone, present on a follower's home feed,
+and its permalink is a 404 for anyone but a follower and its author. The posts are made through make_post, not by
+setting the column on a row.
 """
 import re
 from types import SimpleNamespace
@@ -29,6 +28,7 @@ def post_links(response):
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """alice's followers-only post (`hidden`) and public one (`shown`) in microblogs, her follower and a stranger."""
     local = make_instance('test.piefed.local', software='piefed')
     site = make_site()
     site.private_instance = False

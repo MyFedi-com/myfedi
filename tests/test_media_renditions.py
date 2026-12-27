@@ -1,8 +1,9 @@
-"""W2.1b (spec 2026-11-09-peertube-read-api-design §5, ruling V3): a video upload, once ready, gains H.264/AAC copies at
-480p and 360p, each only below the source's short side. They are recorded in the media record, listed by PeerTube's
-API and the federated Video, and removed with their post. A failed copy is dropped; the post never waits for them.
+"""A ready video upload gains H.264/AAC copies at 480p and 360p, each only below the source's short side. The media
+record lists them, PeerTube's API and the federated Video offer them, and they go when their post does. A failed copy is
+dropped, and the post never waits for them.
 
-The tests run the real ffmpeg on the 1 s fixtures, from a private static tree (tests/test_media_probe.py's `env`)."""
+The tests run the real ffmpeg on the 1 s fixtures, from a private static tree.
+"""
 import os
 import pytest
 from sqlalchemy import text
@@ -33,6 +34,7 @@ def ready(env, fixture='video_720p.mp4', **columns):
 
 
 def render(post):
+    """The post after make_renditions has run on it."""
     post_id = post.id
     make_renditions(False, post_id)
     db.session.expire_all()
@@ -40,10 +42,9 @@ def render(post):
 
 
 def streams(path):
+    """What ffprobe finds in the file, by codec type."""
     return {stream['codec_type']: stream for stream in run_ffprobe(path)['streams']}
 
-
-# which sizes
 
 @pytest.mark.parametrize('width, height, sides', [
     (1280, 720, [480, 360]), (854, 480, [360]), (480, 854, [360]), (640, 360, []), (64, 64, []), (3840, 2160, [480, 360]),
@@ -70,8 +71,6 @@ def test_make_renditions_is_registered_with_task_selector(media_probe_env, monke
     assert seen == [{'send_async': True, 'post_id': 5}]
 
 
-# the copies
-
 def test_a_720p_upload_gains_480p_and_360p_mp4s_beside_it(media_probe_env):
     post = ready(media_probe_env)
     source = media_local_path(post)
@@ -86,7 +85,7 @@ def test_a_720p_upload_gains_480p_and_360p_mp4s_beside_it(media_probe_env):
         assert found['video']['height'] == side
     assert rendition_name(source, 480) == source[:-len('.mp4')] + '_480p.mp4'
     assert os.listdir('app/static/tmp') == []
-    assert media_probe_env.tasks == [('edit_post', {'post_id': post.id})]   # the published Video is updated with its new files
+    assert media_probe_env.tasks == [('edit_post', {'post_id': post.id})]   # the published Video gains its new files
 
 
 def test_a_portrait_video_is_scaled_by_its_width_and_needs_no_audio(media_probe_env):
@@ -139,8 +138,9 @@ def test_the_transcode_time_limit_grows_with_the_video_and_is_capped():
 
 
 def test_one_run_shares_one_time_budget_whatever_duration_the_file_claims(media_probe_env, monkeypatch, caplog):
-    """The duration is the uploader's container's claim: a run's sizes share TRANSCODE_MAX_S, and a size that would
-    start past it is skipped."""
+    """The duration is only what the uploader's file claims, so a run's sizes share TRANSCODE_MAX_S. A size that would
+    start past it is skipped.
+    """
     clock, seen = [1000.0], []
 
     def slow(path, out_path, side, portrait, timeout_s):
@@ -214,8 +214,6 @@ def test_a_post_whose_media_changed_while_transcoding_keeps_nothing(media_probe_
     assert not any(os.path.exists(rendition_name(source, side)) for side in (480, 360))
 
 
-# where they appear
-
 def test_peertubes_api_lists_each_rendition_as_a_file(media_probe_env):
     post = render(ready(media_probe_env))
     with media_probe_env.app.test_request_context():
@@ -242,8 +240,6 @@ def test_a_rendition_record_a_peer_could_not_write_is_still_checked(media_probe_
     assert renditions_of(post) == [{'side': 360, 'width': 640, 'height': 360, 'bytes': 9}]
 
 
-# removal
-
 def test_purging_the_post_removes_its_renditions(media_probe_env):
     post = render(ready(media_probe_env))
     source = media_local_path(post)
@@ -252,8 +248,6 @@ def test_purging_the_post_removes_its_renditions(media_probe_env):
     assert not any(os.path.exists(rendition_name(source, side)) for side in (480, 360))
     assert not os.path.exists(source)
 
-
-# S3
 
 def test_with_s3_the_renditions_go_to_the_bucket_beside_the_source(media_probe_env, media_probe_s3):
     post = ready(media_probe_env)
@@ -267,7 +261,7 @@ def test_with_s3_the_renditions_go_to_the_bucket_beside_the_source(media_probe_e
     assert files_on_disk() == []   # the downloaded source and the copies are gone from disk
 
 
-@pytest.mark.parametrize('debug', [False, True], ids=['queued', 'inline'])   # debug deletes inline, else via the queue
+@pytest.mark.parametrize('debug', [False, True], ids=['queued', 'inline'])   # debug deletes in line
 def test_with_s3_purging_the_post_deletes_its_renditions_from_the_bucket(media_probe_env, media_probe_s3, monkeypatch, debug):
     post = render(ready(media_probe_env))
     monkeypatch.setattr(media_probe_env.app, 'debug', debug)
@@ -292,8 +286,6 @@ def test_with_s3_a_rendition_the_bucket_refuses_is_dropped(media_probe_env, medi
     assert [entry['side'] for entry in renditions_of(post)] == [360]
     assert files_on_disk() == []
 
-
-# what goes wrong
 
 def test_an_error_the_task_does_not_expect_is_rolled_back_and_raised(media_probe_env, monkeypatch):
     def broken(*args):

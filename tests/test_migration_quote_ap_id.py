@@ -1,4 +1,4 @@
-"""C2 migration a7c3e9f1b5d2: post.quote_ap_id and post_reply.quote_ap_id, and that it reverses cleanly."""
+"""Migration a7c3e9f1b5d2: post.quote_ap_id and post_reply.quote_ap_id, and that it reverses cleanly."""
 import importlib.util
 from pathlib import Path
 

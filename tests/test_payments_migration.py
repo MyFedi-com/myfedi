@@ -1,4 +1,4 @@
-"""A site with Stripe in its environment keeps its plans and its subscribers through the deploy (C5, C6)."""
+"""The payments migrations: a site with Stripe in its environment keeps its plans and its subscribers."""
 import importlib.util
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +26,10 @@ def load(name='payments'):
 
 @pytest.fixture
 def conn(app, db_session, monkeypatch):
+    """A connection with the payment tables taken away, as before the migration, and three local users: a subscriber,
+    one with an empty subscription id and one who never subscribed. Later migrations whose tables or columns refer to
+    the payment tables are undone first, newest first.
+    """
     for name in ('STRIPE_MONTHLY_SMALL', 'STRIPE_MONTHLY_BIG', 'STRIPE_MONTHLY_SMALL_TEXT', 'STRIPE_MONTHLY_BIG_TEXT'):
         monkeypatch.delenv(name, raising=False)
     instance = make_instance('local.example')
@@ -38,15 +42,15 @@ def conn(app, db_session, monkeypatch):
     db.session.commit()
     connection = db.session.connection()
     with Operations.context(MigrationContext.configure(connection)):
-        DomainConfigMigrations().downgrade()   # the storefront columns go back onto site_domain
+        DomainConfigMigrations().downgrade()
         load('gift_periods').downgrade()   # it reads the offer table to turn periods back into days
-        load('tier_roles').downgrade()   # a tier's roles name the offer table
-        load('btc_daily_price').downgrade()   # a recorded invoice names the offer table
-        load('discount_codes').downgrade()   # a reserved use names the offer and payment tables
-        load('promo_codes').downgrade()   # a gift's tier names the offer table
-        load('paid_membership').downgrade()   # its foreign key names the offer table too
+        load('tier_roles').downgrade()
+        load('btc_daily_price').downgrade()
+        load('discount_codes').downgrade()
+        load('promo_codes').downgrade()
+        load('paid_membership').downgrade()
         load('prepaid_reminders').downgrade()
-        load('paid_private_domains').downgrade()   # its foreign key names the table this one drops
+        load('paid_private_domains').downgrade()
         load().downgrade()
         yield connection
     db.session.rollback()

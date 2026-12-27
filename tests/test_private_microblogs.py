@@ -1,8 +1,8 @@
-"""Private microblog posts (spec docs/superpowers/specs/2026-11-22-private-microblogs-design.md).
+"""Private microblog posts.
 
-A user's setting, `microblogs_private`, decides whether their new microblog posts are public and federated or
-private: stamped local_only, never federated, seen only by signed-in users here. The web compose form, the alpha
-API and the Mastodon API choose per post; saying nothing means the setting. It is fixed at creation.
+A user's setting, `microblogs_private`, decides whether their new microblog posts are public and federated or private:
+stamped local_only, never federated, seen only by signed-in users here. The web compose form, the alpha API and the
+Mastodon API choose per post; saying nothing means the setting. It is fixed at creation.
 """
 # ruff: noqa: F811 -- the fixtures imported below are named again as test parameters, which is how pytest uses them
 import importlib.util
@@ -35,11 +35,6 @@ def _form(value=None, submitted=True):
     """A web form's `private_microblog` select: `raw_data` is empty when the field was not submitted."""
     return SimpleNamespace(private_microblog=SimpleNamespace(data=value or 'public',
                                                              raw_data=[value] if submitted else []))
-
-
-# --------------------------------------------------------------------------
-# requested_local_only: the one rule every producer shares
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -91,11 +86,6 @@ def test_a_local_only_author_is_always_private(two_communities, author, communit
         assert requested_local_only(_form('public'), SRC_WEB, author, getattr(two_communities, community)) is True
 
 
-# --------------------------------------------------------------------------
-# The column and its migration
-# --------------------------------------------------------------------------
-
-
 def _migration():
     spec = importlib.util.spec_from_file_location('user_microblogs_private_migration', MIGRATION)
     module = importlib.util.module_from_spec(spec)
@@ -142,11 +132,6 @@ def test_the_migration_reverses_and_reapplies(app, db_session):
         connection.rollback()
 
 
-# --------------------------------------------------------------------------
-# make_post stores it; a private post is not federated and not public
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('setting, given, expected', [
     (False, {}, False), (True, {}, True), (True, {'local_only': False}, False), (False, {'local_only': True}, True),
 ])
@@ -184,11 +169,6 @@ def test_a_private_post_never_leaves_and_is_hidden_from_logged_out_readers(db_se
     assert can_view(public, None) is True
 
 
-# --------------------------------------------------------------------------
-# The alpha API
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('setting, extra, expected', [
     (True, {}, True), (False, {}, False), (True, {'local_only': False}, False), (False, {'local_only': True}, True),
 ], ids=['setting-private', 'setting-public', 'override-public', 'override-private'])
@@ -210,11 +190,6 @@ def test_the_alpha_api_refuses_a_non_boolean(api_client):
     assert Post.query.filter_by(title='nope').first() is None
 
 
-# --------------------------------------------------------------------------
-# The Mastodon API
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('setting, extra, expected', [
     (True, {}, True), (False, {}, False), (True, {'local_only': False}, False), (False, {'local_only': True}, True),
     (False, {'local_only': 'true'}, True), (True, {'local_only': None}, True),
@@ -234,11 +209,6 @@ def test_a_mastodon_status_in_a_community_ignores_the_setting(world):
     assert row.community_id == world['cooking'].id and row.local_only is False
 
 
-# --------------------------------------------------------------------------
-# The web compose form, the quick post box and the edit form
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('setting, selected', [(False, 'public'), (True, 'private')])
 def test_the_form_offers_privacy_in_microblogs_preset_from_the_setting(app, web, setting, selected):
     web.author.microblogs_private = setting
@@ -254,6 +224,7 @@ def test_the_form_does_not_offer_privacy_elsewhere(app, web):
 
 
 def _web_post(app, web, title, community=None, **fields):
+    """Submit the web compose form for a microblog, or for a post in `community`, and answer the stored post."""
     with patch('app.community.routes.render_template', return_value='rendered'):
         response = web.client.post(url(app, 'community.add_post', actor='microblogs', type='discussion'),
                                    data=_post_payload(web.token, web.english, community or web.microblogs,
@@ -327,11 +298,6 @@ def test_an_edit_keeps_it(app, web):
     assert edited.local_only is True
 
 
-# --------------------------------------------------------------------------
-# Cross-posting never republishes a private post where it would federate
-# --------------------------------------------------------------------------
-
-
 def test_a_private_post_is_not_prefilled_into_a_federating_community(app, web):
     post = _web_post(app, web, 'Quiet thoughts', private_microblog='private')
     response = web.client.get(url(app, 'community.add_post', actor='general', type='link', source=post.id))
@@ -353,18 +319,15 @@ def test_a_public_post_is_still_prefilled(app, web):
     assert response.status_code == 200
 
 
-# --------------------------------------------------------------------------
-# The settings page
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def settings_env(app, db_session, site):
-    """tests/test_user_settings.py's `env`, which shares its name with tests/test_main_add_post.py's."""
+    """A public instance and a signed-in viewer, in the shape of tests/test_user_settings.py's `env`. It has its own
+    name because the `env` imported here is tests/test_main_add_post.py's.
+    """
     site.private_instance = False
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 is an admin whatever its roles
     viewer = make_user(local, 'viewer', local=True)
     db.session.add(Language(code='en', name='English'))
     db.session.commit()

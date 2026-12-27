@@ -1,46 +1,8 @@
-"""`block_another_user` and `unblock_another_user` (app/shared/user.py:20-87),
-and `bot_challenge_user` (app/shared/user.py:303-339).
+"""`block_another_user`, `unblock_another_user` and `bot_challenge_user` in app/shared/user.py, each through its web arm
+(SRC_WEB) and its API arm (SRC_API).
 
-All three functions were at literally zero coverage before this file:
-`block_another_user` 24 statements / 14 arcs, `unblock_another_user` 16 / 10
-and `bot_challenge_user` 23 / 8, every one missing.
-
-WHY bot_challenge_user IS IN THIS FILE rather than one of its own. It is the
-third of the module's "one shared helper, two source arms" functions and it
-shares this file's harness exactly -- `_seed_blockers`, `web_ctx`, `bearer`
-and the SRC_WEB/SRC_API fork -- while having nothing to do with either the
-ban pair in tests/test_shared_user_bans.py or the follow pair in
-tests/test_shared_user_follows.py. Six tests cover it, at :324-461 (count
-re-derived with `/usr/bin/grep -cE "^ *def test_.*bot_challenge"`):
-
-- test_bot_challenge_user_web_sends_a_message_and_records_the_challenge
-  the first-challenge path -- :313's false arm, :318's fresh uuid and
-  :337-339's BotChallenge row, with the uuid asserted to appear in the
-  message body :333 interpolates it into.
-- test_bot_challenge_user_puts_the_recipient_in_the_conversation
-  :321's `members.append(recipient)`, compared as a SET because the
-  relationship's row order is a query-planner artefact.
-- test_bot_challenge_user_reuses_the_uuid_of_an_unanswered_challenge
-  :313's true arm with :314 false, reaching :316's uuid reuse and NOT
-  minting a second BotChallenge row at :337.
-- test_bot_challenge_user_refuses_someone_who_already_answered
-  :314's true arm and :315's raise.
-- test_bot_challenge_user_continues_for_a_confirmed_bot
-  the other half of :314 -- `is_a_bot is True` is not `is False`, so a
-  confirmed bot is re-challenged rather than refused. Paired with the test
-  above, this is what makes :314's `is False` non-void against a plain
-  truthiness test.
-- test_bot_challenge_user_src_api_bare_call_crashes_on_none_current_user
-  :306-307's SRC_API arm, and a PINNED DEFECT: :320 builds the Conversation
-  from `user` but :322 appends `current_user`. Registered, not fixed.
-
-THE ROLE CHECK. `block_another_user` refuses a target for whom
-`User.is_admin_or_staff()` is true, which keys on role NAME ('Admin',
-'Staff') and treats id 1 as admin. It used to read one arbitrary `role_id`
-from `user_role` with `.scalar()` and compare it to ROLE_ADMIN/ROLE_STAFF, so
-a multi-role admin could be blocked depending on row order (D558). Roles here
-are created with explicit ids and real names, and user id 1 is burned so that
-the id-1 admin rule cannot carry an assertion meant for the role check.
+A block is refused when `holds_any_grant` is true for the target: a holder of the built-in Admin role or of a role with
+at least one permission, or user id 1. So the helpers use up id 1 first.
 """
 from types import SimpleNamespace
 
@@ -56,13 +18,8 @@ from tests.factories import staff_role, admin_role, bearer, grant_role, make_ins
 
 
 def _seed_blockers():
-    """Two local users, neither of them id 1.
-
-    The first user minted in any test is id 1, deterministically:
-    tests/conftest.py:131-132 runs `SELECT setval(c.oid, 1, false)` over every
-    sequence after every test. `User.is_admin` (app/models.py:1259-1261)
-    returns True for id 1 regardless of roles, and block_another_user asks
-    is_admin_or_staff(), so neither party here may hold id 1. tests/test_shared_reply_make.py:247 is the precedent.
+    """A blocker and a target, both local. Id 1 goes to a third user, because `User.is_admin()` is true for id 1
+    whatever its roles.
     """
     instance = make_instance('remote.example')
     burn = make_user(instance, 'burn-the-id-1-seat', local=True)
@@ -98,11 +55,7 @@ def test_block_another_user_api_creates_the_block_and_returns_the_blocker(app, d
 
 
 def test_block_another_user_web_creates_the_block_and_returns_none(app, db_session):
-    """The web arm returns None and leaves the flash to its caller (:58).
-
-    Both the return value and the row are asserted: a function that created
-    nothing would also return None.
-    """
+    """The row is asserted as well as the None: a function that did nothing would also return None."""
     s = _seed_blockers()
 
     with web_ctx(app, s.blocker):
@@ -114,14 +67,8 @@ def test_block_another_user_web_creates_the_block_and_returns_none(app, db_sessi
 
 
 def test_block_another_user_deletes_the_targets_subscription_to_the_blocker(app, db_session):
-    """:46-48's raw DELETE, which is easy to mistake for symmetry.
-
-    Read the parameters: `entity_id = :current_user AND user_id = :user_id`
-    with current_user bound to the BLOCKER's id and user_id to the TARGET's.
-    So the row removed is the one where the TARGET subscribes to the BLOCKER
-    -- not the blocker's own subscription to the target. Two subscriptions are
-    seeded, in both directions, and only one may survive. With a single
-    subscription this test would pass under a swapped binding.
+    """Only the target's subscription to the blocker goes. Subscriptions in both directions are seeded, so swapped ids
+    in the DELETE would fail.
     """
     s = _seed_blockers()
     db.session.add(NotificationSubscription(
@@ -141,11 +88,6 @@ def test_block_another_user_deletes_the_targets_subscription_to_the_blocker(app,
 
 
 def test_block_another_user_is_idempotent(app, db_session):
-    """:43's `if not existing_block` -- the false arc.
-
-    The second call must not add a second row, and must still return the
-    blocker's id from :56 rather than falling out of the function early.
-    """
     s = _seed_blockers()
     block_another_user(s.target.id, SRC_API, bearer(s.blocker))
 
@@ -166,12 +108,7 @@ def test_block_another_user_api_refuses_self(app, db_session):
 
 
 def test_block_another_user_web_refuses_self_without_raising(app, db_session):
-    """The web arm flashes and returns (:30-31) where the API arm raises.
-
-    The row count is the assertion that matters: a `return` that skipped the
-    flash would also produce no rows, so the flash is checked too, through the
-    session's `_flashes`.
-    """
+    """The web arm flashes where the API arm raises."""
     s = _seed_blockers()
 
     with web_ctx(app, s.blocker):
@@ -195,8 +132,6 @@ def test_block_another_user_api_refuses_an_admin(app, db_session):
 
 
 def test_block_another_user_api_refuses_staff(app, db_session):
-    """The staff half of `is_admin_or_staff()`. Without this test that half
-    could be dropped and every other test in this file would stay green."""
     s = _seed_blockers()
     _give_role(s.target, 'Staff')
 
@@ -207,11 +142,7 @@ def test_block_another_user_api_refuses_staff(app, db_session):
 
 
 def test_block_another_user_allows_a_target_holding_an_unprivileged_role(app, db_session):
-    """The positive control for the role check.
-
-    Without this, every role-check test above would also pass against a
-    version of :35 that refused EVERY user holding any role at all.
-    """
+    """The positive control: without it, refusing every user who holds any role would pass the tests above."""
     s = _seed_blockers()
     _give_role(s.target, 'Moderator')
 
@@ -222,11 +153,9 @@ def test_block_another_user_allows_a_target_holding_an_unprivileged_role(app, db
 
 
 def test_block_another_user_refuses_an_admin_who_also_holds_another_role(app, db_session):
-    """D558, fixed. The guard read ONE `role_id` from `user_role` with
-    `.scalar()`, so an admin who also held an unprivileged role was judged by
-    whichever row came back first and could be blocked. The unprivileged role
-    is inserted first so the old read would see it. It now asks
-    `is_admin_or_staff()`, which considers every role."""
+    """Every role counts, not only the first row read. The unprivileged role is granted first so that a check of one row
+    would see it.
+    """
     s = _seed_blockers()
     _give_role(s.target, 'Moderator')
     _give_role(s.target, 'Admin')
@@ -275,12 +204,7 @@ def test_unblock_another_user_web_removes_the_block_and_returns_none(app, db_ses
 
 
 def test_unblock_another_user_leaves_someone_elses_block_alone(app, db_session):
-    """:74's filter is on BOTH blocker_id and blocked_id.
-
-    A third user's block of the same target is seeded so that a filter
-    narrowed to blocked_id alone would delete a row it must not touch. With
-    only one block row present, that fault is invisible.
-    """
+    """A second user's block of the same target shows that the delete is limited to the caller's own."""
     s = _seed_blockers()
     bystander = make_user(make_instance('other.example'), 'bystander', local=True)
     db.session.add(UserBlock(blocker_id=s.blocker.id, blocked_id=s.target.id))
@@ -296,8 +220,6 @@ def test_unblock_another_user_leaves_someone_elses_block_alone(app, db_session):
 
 
 def test_unblock_another_user_is_idempotent(app, db_session):
-    """:75's `if existing_block` -- the false arc. No block exists, so the
-    body is skipped and :84 still returns the caller's id."""
     s = _seed_blockers()
 
     returned = unblock_another_user(s.target.id, SRC_API, bearer(s.blocker))
@@ -326,13 +248,7 @@ def test_unblock_another_user_web_refuses_self_without_raising(app, db_session):
 
 
 def test_bot_challenge_user_web_sends_a_message_and_records_the_challenge(app, db_session):
-    """The first-challenge path: no existing BotChallenge, so :318 mints a
-    fresh uuid and :337-339 records it.
-
-    The uuid is asserted to appear IN the message body rather than merely to
-    exist, because :333 interpolates it into the link the recipient has to
-    visit -- a challenge row whose uuid never reached the message is useless.
-    """
+    """The uuid must be in the message body, because it is the link the recipient has to visit."""
     s = _seed_blockers()
 
     with web_ctx(app, s.blocker):
@@ -347,11 +263,6 @@ def test_bot_challenge_user_web_sends_a_message_and_records_the_challenge(app, d
 
 
 def test_bot_challenge_user_puts_the_recipient_in_the_conversation(app, db_session):
-    """:321's `members.append(recipient)`.
-
-    The membership is compared as a SET: `conversation.members` comes back
-    through a relationship whose row order no test may depend on.
-    """
     s = _seed_blockers()
 
     with web_ctx(app, s.blocker):
@@ -363,12 +274,8 @@ def test_bot_challenge_user_puts_the_recipient_in_the_conversation(app, db_sessi
 
 
 def test_bot_challenge_user_reuses_the_uuid_of_an_unanswered_challenge(app, db_session):
-    """:313-316 -- an existing challenge with is_a_bot left NULL.
-
-    The second call must reuse the stored uuid and must NOT insert a second
-    BotChallenge row (:337's `is None` is false). The uuid is set to a
-    recognisable constant so that "reused" is distinguishable from "minted a
-    new one that happens to be 49 characters".
+    """An unanswered challenge has `is_a_bot` NULL. The stored uuid is a recognisable constant, so reusing it cannot be
+    confused with making a new one.
     """
     s = _seed_blockers()
     db.session.add(BotChallenge(user_id=s.target.id, sent_by=s.blocker.id,
@@ -385,12 +292,8 @@ def test_bot_challenge_user_reuses_the_uuid_of_an_unanswered_challenge(app, db_s
 
 
 def test_bot_challenge_user_refuses_someone_who_already_answered(app, db_session):
-    """:314's `is_a_bot is False` -- identity, not truthiness.
-
-    is_a_bot is set to False explicitly. The previous test leaves it NULL and
-    proceeds, which is the positive control that distinguishes `is False`
-    from a plain falsiness check: NULL is falsy too, and a `not
-    existing_challenge.is_a_bot` would refuse both.
+    """Only an explicit False refuses. The test above leaves `is_a_bot` NULL and goes through, so a plain falsiness
+    check would fail one of the two.
     """
     s = _seed_blockers()
     db.session.add(BotChallenge(user_id=s.target.id, sent_by=s.blocker.id,
@@ -406,11 +309,7 @@ def test_bot_challenge_user_refuses_someone_who_already_answered(app, db_session
 
 
 def test_bot_challenge_user_continues_for_a_confirmed_bot(app, db_session):
-    """is_a_bot True reaches :316, not :315.
-
-    Without this arm, `is False` at :314 could be replaced by `is not None`
-    and every other test here would stay green.
-    """
+    """`is_a_bot` True does not refuse, so the check cannot be `is not None`."""
     s = _seed_blockers()
     db.session.add(BotChallenge(user_id=s.target.id, sent_by=s.blocker.id,
                                 uuid='y' * 49, is_a_bot=True))
@@ -423,10 +322,7 @@ def test_bot_challenge_user_continues_for_a_confirmed_bot(app, db_session):
 
 
 def test_bot_challenge_user_src_api_uses_the_authorised_caller(app, db_session):
-    """D555, fixed: the conversation was built from the API-authorised
-    `user` but the second member appended, and the message sent, as
-    `current_user`, which is None outside a request (AttributeError at the
-    commit). Both now use the authorised caller."""
+    """There is no request user here, so using `current_user` anywhere in the API arm would crash."""
     s = _seed_blockers()
 
     bot_challenge_user(s.target.id, SRC_API, bearer(s.blocker))

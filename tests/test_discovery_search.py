@@ -1,5 +1,6 @@
-"""Interop D24, goal (b): community search and people search offer, below the local results, what the discovery
-directory knows and this server does not, with a platform badge and a button that resolves the actor."""
+"""Community search and people search offer, below the local results, what the discovery directory knows and this server
+does not, with a platform badge and a button that resolves the actor.
+"""
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -19,8 +20,9 @@ pytestmark = pytest.mark.usefixtures('fresh_cache')
 
 @pytest.fixture(autouse=True)
 def no_backfill(monkeypatch):
-    """A community these tests create would be backfilled from its remote outbox; that is
-    tests/test_discovery_backfill.py's subject, not theirs."""
+    """A community created here would be backfilled from its remote outbox, which tests/test_discovery_backfill.py
+    covers.
+    """
     monkeypatch.setattr(views, 'queue_backfill', lambda community_id: None)
 
 
@@ -34,6 +36,7 @@ def add_entry(name, kind='community', platform='peertube', nsfw=False, host='tub
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A client signed in as an ordinary verified user, with the user and a CSRF token."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     user = api_baseline.user1
@@ -68,7 +71,6 @@ def test_entries_on_a_host_banned_since_the_refresh_are_hidden(app, db_session):
 
 
 def test_like_wildcards_in_the_search_text_match_literally(app, db_session):
-    """Review focus 3."""
     add_entry('100% Linux')
     add_entry('1000 Linux')
     add_entry('a_b')
@@ -123,13 +125,14 @@ def test_a_local_match_still_offers_the_directory_below_it(env):
 
 
 def test_an_entry_already_known_here_is_not_offered_again(env):
-    """Opening a directory result creates its community here; a later search shows it once, as a local result,
-    and still offers the rest of the directory."""
+    """Opening a directory result creates its community here. A later search shows it once, as a local result, and still
+    offers the rest of the directory.
+    """
     opened = add_entry('Zqpeertube Opened')
     add_entry('Zqpeertube Other')
     community = make_community('zqpeertube_opened')
     community.title = 'Zqpeertube Opened'
-    community.ap_profile_id = opened.actor_url   # stored lower-cased, as actor_json_to_model does
+    community.ap_profile_id = opened.actor_url  # stored lower-cased, as actor_json_to_model does
     opened.actor_url = opened.actor_url.replace('zqpeertube', 'ZqPeerTube')   # the directory may spell it otherwise
     db.session.commit()
 
@@ -252,8 +255,6 @@ def test_resolve_is_post_only_and_only_for_known_entries(env, monkeypatch):
     assert env.client.post(f'/discovery/{entry.id}/resolve').status_code == 400
 
 
-# ---- M1: the viewer's own blocks and the full instance filter apply to the fallback ----------------------------
-
 def test_a_host_the_viewer_blocked_is_hidden_from_them_only(app, db_session):
     make_instance('local.example')   # instance 1, which a local user belongs to
     blocker = make_user(None, 'blocker', local=True)
@@ -294,8 +295,6 @@ def test_the_communities_page_passes_the_viewer(env):
     assert render.call_args.kwargs['discovered'] == []
 
 
-# ---- M2: an instance's people page offers only that instance's directory people ---------------------------------
-
 def test_an_instance_people_page_offers_only_that_instances_directory_people(env):
     make_instance('m.example')
     add_entry('Zqann Here', kind='person', platform='mastodon', host='m.example')
@@ -306,8 +305,6 @@ def test_an_instance_people_page_offers_only_that_instances_directory_people(env
 
     assert [e.name for e in render.call_args.kwargs['discovered']] == ['Zqann Here']
 
-
-# ---- C3: exclusions do not under-fill the results -----------------------------------------------------------------
 
 def test_excluded_hosts_do_not_crowd_out_the_limit(app, db_session):
     for n in range(3):
@@ -363,8 +360,6 @@ def test_the_resolve_form_carries_the_search(env):
     assert '<input type="hidden" name="q" value="zqtilvids">' in communities
     assert '<input type="hidden" name="q" value="zqann">' in people
 
-
-# ---- D5: a people search on one instance's page goes back to that instance's page ------------------------------
 
 def test_the_resolve_form_on_an_instance_people_page_carries_the_instance(env):
     make_instance('m.example')

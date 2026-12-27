@@ -1,24 +1,7 @@
-"""app/activitypub/signature.py.
-
-MEASUREMENT BASIS. The module stood at 70.66% on the full-suite --cov=app run
-at 65a965089, carrying 70 missing statements and 50 missing arcs. The one file
-that predates this one, tests/test_signature.py, is an import-time script of
-bare asserts over recorded fixtures -- it covers calculate_digest,
-parse_signature and compile_signature and nothing else, and it is left alone.
-
-Two defects are pinned here and repaired together:
-
-  P1  precheck raised ValueError for a malformed or empty Date header and
-      TypeError for a well-formed one with no timezone. The inbox catches
-      VerificationFormatError only (app/activitypub/routes.py:687-691), so all
-      three were a 500 where a logged 400 was intended -- from any host that
-      can reach the inbox.
-  P2  signature_part split on '=' with no maxsplit, so a base64 value lost its
-      padding; a comma-separated part with no '=' was an IndexError; and an
-      absent Signature header was an AttributeError.
-
-Both pins assert the exception TYPE rather than the fact of a raise, because
-the unrepaired code raises too.
+"""app/activitypub/signature.py: checking a signed request (date, digest, signature), signing one, the post_request
+delivery task with its retries and refusals, and JSON-LD signatures.
+The errors raised for bad input are asserted by type: the inbox handles VerificationFormatError and VerificationError,
+and any other exception would be a 500 that any host could cause.
 """
 import base64
 
@@ -50,22 +33,13 @@ def _verifies_as(sent, public_key, request_target_line):
 
 
 def _inbox_request(app, headers=None, body=b'{"type": "Create"}', with_digest=True):
-    """A request shaped like the one the inbox hands precheck.
-
-    The digest is computed from the body rather than hard-coded: precheck
-    compares them (signature.py:387-389), so a stale constant would refuse
-    every request here for the wrong reason.
-    """
+    """A request shaped like the one the inbox hands precheck. The digest is computed from the body, because precheck
+    compares them."""
     sent = {'Content-Type': 'application/activity+json'}
     if with_digest:
         sent['Digest'] = HttpSignature.calculate_digest(body)
     sent.update(headers or {})
     return app.test_request_context('/inbox', method='POST', data=body, headers=sent)
-
-
-# --------------------------------------------------------------------------
-# P1: three Date headers that were 500s
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('date_header, why', [
@@ -74,17 +48,7 @@ def _inbox_request(app, headers=None, body=b'{"type": "Create"}', with_digest=Tr
     ('Tue, 16 Sep 2026 12:00:00', 'well formed but carrying no timezone'),
 ])
 def test_a_bad_date_header_is_a_format_error_not_a_crash(app, date_header, why):
-    """Before the repair:
-
-        PROBE s1 exception: ValueError Invalid date value or format "not a date"
-        PROBE s3 exception: ValueError Invalid date value or format ""
-        PROBE s2 exception: TypeError can't subtract offset-naive and
-                            offset-aware datetimes
-
-    The third is the interesting one: RFC 7231 requires the timezone, so a
-    naive date IS a peer's bug -- but the answer to a peer's bug is the 400 the
-    caller already knows how to log, not a traceback.
-    """
+    """The last has no timezone, which subtracting it from an aware time would turn into a TypeError."""
     from flask import request
     with _inbox_request(app, {'Date': date_header}):
         with pytest.raises(VerificationFormatError):
@@ -92,13 +56,8 @@ def test_a_bad_date_header_is_a_format_error_not_a_crash(app, date_header, why):
 
 
 def test_a_naive_date_within_the_hour_is_accepted_as_utc(app):
-    """The other half of P1's inversion. A repair that refused every naive date
-    outright would pass the test above. This IMF-fixdate with its zone cut off
-    is none of RFC 9110 section 5.6.7's three forms (only asctime is zoneless,
-    and it is GMT), so reading it as UTC is harmless leniency rather than
-    anything the RFC mandates; the obsolete forms recipients MUST accept have
-    rows of their own below.
-    """
+    """An IMF-fixdate with its zone cut off is none of the forms RFC 9110 section 5.6.7 lists; reading it as UTC is
+    harmless leniency."""
     from datetime import datetime, timezone
     from email.utils import format_datetime
     from flask import request
@@ -109,7 +68,6 @@ def test_a_naive_date_within_the_hour_is_accepted_as_utc(app):
 
 
 def test_a_date_an_hour_and_a_half_old_is_still_refused(app):
-    """The guard precheck exists for, which the repair must not weaken."""
     from datetime import datetime, timedelta, timezone
     from email.utils import format_datetime
     from flask import request
@@ -146,10 +104,7 @@ def test_a_missing_digest_header_is_a_format_error(app):
 
 
 def test_a_digest_that_does_not_match_the_body_is_a_format_error(app):
-    """The digest of a DIFFERENT body, which is the shape a replayed or edited
-    request has -- a constant like 'nonsense' would also fail the comparison
-    but would not resemble anything an attacker sends.
-    """
+    """The digest of a different body, as a replayed or edited request would have."""
     from flask import request
     other = HttpSignature.calculate_digest(b'{"type": "Delete"}')
 
@@ -195,9 +150,8 @@ BODY = b'{"type": "Create"}'
     f"MD5=nope, {_digest('sha256', BODY, 'SHA-256')}",
 ], ids=['upper', 'lower', 'mixed case', 'sha-512', 'list', 'list with space', 'unknown algorithm beside'])
 def test_a_digest_is_read_as_rfc_3230_writes_it(app, digest):
-    """RFC 3230: digest-algorithm tokens are case-insensitive (section 4.1.1) and the header may carry a
-    comma-separated list of instance-digests (section 4.3.2); an algorithm not known here is ignored. Each was refused
-    as 'Digest is incorrect' by an exact comparison with `SHA-256=...`."""
+    """RFC 3230: digest-algorithm tokens are case-insensitive (section 4.1.1) and the header may carry a comma-separated
+    list of instance-digests (section 4.3.2); an algorithm not known here is ignored."""
     from flask import request
 
     with _inbox_request(app, {'Digest': digest, 'Date': 'Fri, 15 Jan 2027 08:00:00 GMT'}, body=BODY,
@@ -223,37 +177,21 @@ def test_a_digest_any_supported_part_of_which_is_wrong_is_refused(app, digest, e
             HttpSignature.precheck(request, now=NOW)
 
 
-# --------------------------------------------------------------------------
-# P2: signature_part
-# --------------------------------------------------------------------------
-
-
 def test_a_value_keeps_everything_after_its_first_equals(app):
-    """Before the repair `split('=')` with no maxsplit dropped a base64 value's
-    padding: `PROBE s4 padded signature: 'YWJj'` for `signature="YWJj=="`.
-    """
+    """A base64 value ends in '=' padding."""
     header = 'keyId="https://remote.example/u/bob#main-key",signature="YWJj=="'
 
     assert signature_part(header, 'signature') == 'YWJj=='
 
 
 def test_a_part_with_no_equals_is_skipped(app):
-    """`PROBE s4 no equals exception: IndexError list index out of range`.
-
-    A peer's Signature header is attacker-controlled, so a single stray comma
-    reached this. The repair skips the part; the key that IS present must still
-    be found afterwards, or skipping would have been indistinguishable from
-    giving up.
-    """
+    """The header is the peer's, so a stray comma must not raise. The key that is present is still found after the part
+    that is skipped."""
     assert signature_part('created,created=1758240000', 'created') == '1758240000'
     assert signature_part('nonsense', 'created') == ''
 
 
 def test_an_absent_signature_header_gives_the_not_found_answer(app):
-    """`PROBE s4 header absent exception: AttributeError 'NoneType' object has
-    no attribute 'split'`. '' is what the function already returns when the key
-    is not found, so the not-found path stays single.
-    """
     assert signature_part(None, 'created') == ''
     assert signature_part('', 'created') == ''
 
@@ -265,23 +203,11 @@ def test_a_key_that_is_not_present_gives_an_empty_string(app):
 
 
 def test_whitespace_around_the_key_and_the_value_is_stripped(app):
-    """Peers pad their comma-separated parts differently; both strips are
-    load-bearing and a single-sided fixture would leave one untested.
-    """
     assert signature_part('algorithm="hs2019", created = 1758240000 ', 'created') == '1758240000'
 
 
-# --------------------------------------------------------------------------
-# post_request: the outbound delivery task
-# --------------------------------------------------------------------------
-
-
 class _Response:
-    """The parts of an httpx response post_request reads.
-
-    `close` is counted because the task calls it on every path that reaches a
-    response, and a leak there is invisible to every other assertion.
-    """
+    """The parts of an httpx response post_request reads. `closed` records whether the task closed it."""
 
     def __init__(self, status_code=200, text='', payload=None):
         self.status_code = status_code
@@ -334,9 +260,7 @@ def test_a_delivered_activity_is_logged_as_a_success(app, db_session):
 
 
 def test_an_activity_without_a_context_is_given_the_default_one(app, db_session):
-    """signature.py:100-101. The stored activity_json is where the addition is
-    visible, since the body dict itself is the caller's.
-    """
+    """Read from the stored activity_json, because the body dict is the caller's."""
     import json
     from app import db
 
@@ -348,7 +272,6 @@ def test_an_activity_without_a_context_is_given_the_default_one(app, db_session)
 
 
 def test_an_activity_that_brings_its_own_context_keeps_it(app, db_session):
-    """The guard's other arm: a caller-supplied context is not overwritten."""
     import json
     from app import db
 
@@ -383,10 +306,8 @@ def test_an_empty_destination_is_a_failure_without_a_request(app, db_session, ur
 
 @pytest.mark.parametrize('status', [201, 202, 204, 299])
 def test_every_2xx_is_a_success_that_says_so(app, db_session, status):
-    """Every 2xx means the peer took it (RFC 9110 section 15.3), not only 200, 202 and 204: a 201 was logged as a
-    failure and counted as the peer refusing a delivery. The code is appended to the message on top of the uri, the
-    only thing distinguishing it from a 200, and nothing is queued to be sent again.
-    """
+    """Every 2xx means the peer took it (RFC 9110 section 15.3), not only 200, 202 and 204. The code after the URI is
+    all that tells it from a 200, and nothing is queued to be sent again."""
     from app import db
 
     with patch_refusals() as (delivery_refusal, relay_refusal):
@@ -448,10 +369,8 @@ def test_a_plain_error_code_is_a_failure_carrying_the_body(app, db_session):
 
 @pytest.mark.parametrize('status', [400, 403, 404])
 def test_an_html_page_answering_a_client_error_is_ignored_rather_than_failed(app, db_session, status):
-    """A peer answering an inbox POST with a login or error page is not a federation failure worth keeping
-    (upstream, 2024: flaky instances answering HTML instead of JSON), so the task downgrades it to 'ignored', logs
-    it without its markup, and queues nothing.
-    """
+    """A peer answering an inbox POST with a login or error page is not a federation failure worth keeping: flaky
+    instances do it. It is logged as 'ignored', without its markup, and nothing is queued."""
     from app import db
 
     _deliver(_Response(status_code=status, text='<!DOCTYPE html><html>log in</html>'), retries=2)
@@ -465,11 +384,9 @@ def test_an_html_page_answering_a_client_error_is_ignored_rather_than_failed(app
 
 @pytest.mark.parametrize('status', [429, 500, 502, 503, 504])
 def test_an_html_page_answering_a_server_error_is_retried_like_any_other(app, db_session, status):
-    """The status code decides, not the body's media type (RFC 9110 section 15.6; 503 is temporary, 15.6.4). A
-    reverse proxy or CDN in front of a briefly down peer almost always answers with an HTML page, and the activity
-    was dropped for good as 'ignored'. It is now a failure queued with the same backoff as a JSON 5xx, still
-    logged without its markup.
-    """
+    """The status code decides, not the body's media type (RFC 9110 section 15.6; 503 is temporary, 15.6.4): a reverse
+    proxy or CDN in front of a briefly down peer almost always answers with an HTML page. It is queued with the same
+    backoff as a JSON 5xx, and logged without its markup."""
     from app import db
 
     _deliver(_Response(status_code=status, text='<!DOCTYPE html><html>Bad gateway</html>'), retries=2)
@@ -485,10 +402,7 @@ def test_an_html_page_answering_a_server_error_is_retried_like_any_other(app, db
 
 
 def test_a_community_with_no_followers_there_has_its_membership_repaired(app, db_session):
-    """The branch that calls fix_local_community_membership. The local rows for
-    that instance's users go; a user on ANOTHER instance keeps theirs, which is
-    what keeps the instance filter load-bearing.
-    """
+    """That instance's members of the community go; a user of another instance keeps their membership."""
     from app import db
     from app.models import CommunityMember
     from tests.factories import make_community, make_instance, make_user
@@ -537,11 +451,8 @@ def _queue(destination, domain):
 
 
 def test_a_410_marks_only_that_inbox_gone_and_empties_only_its_queue(app, db_session):
-    """Owner decision 2026-12-12 (audit H5): Gone is the inbox's answer about itself (RFC 9110 section 15.5.11),
-    and this app itself answers 410 for a deleted actor's documents, so one deleted account's personal inbox used to
-    end all federation with its host. Now only that inbox is remembered as gone and only its queue is dropped: the
-    instance stays live, and another inbox on it keeps its queue.
-    """
+    """Gone is the inbox's answer about itself (RFC 9110 section 15.5.11): one deleted account's personal inbox must not
+    end federation with its host. The instance stays live, and another inbox on it keeps its queue."""
     from app.activitypub.signature import inbox_gone
     from app.models import Instance
     from tests.factories import make_instance, make_user
@@ -566,8 +477,8 @@ def test_a_410_marks_only_that_inbox_gone_and_empties_only_its_queue(app, db_ses
 
 
 def test_a_gone_inbox_gets_no_more_deliveries_but_its_instance_does(app, db_session):
-    """What remembering the inbox is for: the next activity for it is logged as not sent, with no request and
-    nothing queued, while an activity for another inbox on the same instance is still sent."""
+    """The next activity for it is logged as not sent, with no request and nothing queued, while an activity for another
+    inbox on the same instance is still sent."""
     from app.activitypub.signature import mark_inbox_gone
     from app.models import ActivityPubLog
 
@@ -623,10 +534,8 @@ def test_a_418_from_an_instance_with_no_row_still_empties_its_queue(app, db_sess
 
 
 def test_a_418_marks_the_whole_instance_gone_and_empties_its_queue(app, db_session):
-    """418 is not a resource status (RFC 9110 section 15.5.19, unassigned): a server answers it to refuse this
-    instance as a whole, so it still means never send there again. The instance is flagged AND whatever is queued for
-    it is dropped; the queue row for a DIFFERENT domain must survive, or the delete's filter proves nothing.
-    """
+    """418 is not a resource status (RFC 9110 section 15.5.19, unassigned): a server answers it to refuse this instance
+    as a whole, so nothing is ever sent there again. Another domain's queue is kept."""
     from app.models import Instance
     from tests.factories import make_instance, make_user
 
@@ -650,21 +559,15 @@ def test_a_418_marks_the_whole_instance_gone_and_empties_its_queue(app, db_sessi
     httpx.HTTPError('connection refused'),
 ])
 def test_a_transport_failure_is_logged_and_retried_like_a_5xx(app, db_session, failure):
-    """D767, fixed (owner ruling 2026-09-30). The inner handler records
-    http_status_code = 404, and the retry gate admitted only 429 and >= 500, so
-    a peer refusing connections was dropped after one attempt while a 502 was
-    retried for hours. A transport failure now joins the same backoff queue.
-    The plain `httpx.HTTPError` row is what production raises: `signed_request`
-    re-wraps every httpx error as one (signature.py, its `except httpx.HTTPError`).
-    """
+    """A peer that refuses connections gets the same backoff as one that answers 502. The plain `httpx.HTTPError` row is
+    what production raises: `signed_request` re-wraps every httpx error as one."""
     post_request_retries = 3
     _deliver(raises=failure, retries=post_request_retries)
 
     db.session.expire_all()
     log = _log()
     assert log.result == 'failure'
-    # the exception's own text, not merely the prefix: a mutant dropping
-    # str(e) leaves an operator with 'could not send:' and nothing else
+    # The exception's own text, or an operator would see only 'could not send:'.
     assert log.exception_message == 'could not send:connection refused'
     queued = SendQueue.query.one()
     assert queued.destination == 'https://remote.example/inbox'
@@ -673,9 +576,7 @@ def test_a_transport_failure_is_logged_and_retried_like_a_5xx(app, db_session, f
 
 
 def test_a_failure_before_sending_is_not_retried(app, db_session):
-    """D767's boundary: only transport failures retry. `signed_request` raising
-    ValueError for a uri it refuses to fetch will refuse it again next time.
-    """
+    """Only transport failures are retried: a URI that `signed_request` refuses will be refused again next time."""
     _deliver(raises=ValueError('URI is invalid'))
 
     db.session.expire_all()
@@ -700,10 +601,7 @@ def test_a_retryable_code_is_queued_with_exponential_backoff(app, db_session, st
 
 
 def test_the_backoff_is_capped_at_four_hours(app, db_session):
-    """`backoff = min(60 * (2 ** retries), 15360)` -- ten retries would be
-    seventeen hours without the cap, so the two rows differ by whether the cap
-    binds.
-    """
+    """Ten doublings of a minute would be seventeen hours without the cap."""
     from datetime import datetime, timedelta
     from app import db
     from app.models import SendQueue
@@ -717,9 +615,7 @@ def test_the_backoff_is_capped_at_four_hours(app, db_session):
 
 
 def test_a_retryable_code_on_another_content_type_is_not_queued(app, db_session):
-    """The queue is for activity delivery only (signature.py:156), so the same
-    500 on any other content type is dropped.
-    """
+    """The queue is for activity delivery only."""
     from app import db
     from app.models import SendQueue
 
@@ -729,16 +625,7 @@ def test_a_retryable_code_on_another_content_type_is_not_queued(app, db_session)
     assert SendQueue.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# The helpers around the signing itself
-# --------------------------------------------------------------------------
-
-
 def test_the_http_date_defaults_to_now_and_accepts_an_epoch(app):
-    """Both arms of `if epoch_seconds is None` (signature.py:56-58). The given
-    epoch is a fixed instant, so the formatting is asserted exactly rather than
-    by shape.
-    """
     from app.activitypub.signature import http_date
 
     assert http_date(0) == 'Thu, 01 Jan 1970 00:00:00 GMT'
@@ -746,10 +633,7 @@ def test_the_http_date_defaults_to_now_and_accepts_an_epoch(app):
 
 
 def test_an_ld_date_is_parsed_without_microseconds_and_none_stays_none(app):
-    """parse_ld_date drops microseconds deliberately -- peers differ on whether
-    they send them, and a comparison against a stored value has to agree. Both
-    arms of the None guard are rows here.
-    """
+    """Peers differ on whether they send microseconds, and a comparison with a stored value has to agree."""
     from app.activitypub.signature import format_ld_date, parse_ld_date
 
     parsed = parse_ld_date('2026-09-18T12:34:56.789000Z')
@@ -761,8 +645,8 @@ def test_an_ld_date_is_parsed_without_microseconds_and_none_stays_none(app):
 
 
 def test_an_ld_date_past_year_9999_is_a_value_error():
-    """isoparse rolls hour 24 of 9999-12-31 into year 10000 and raised OverflowError. Unreadable dates are a
-    ValueError, as any other is. Found by the http_ld_dates fuzz target."""
+    """isoparse rolls hour 24 of 9999-12-31 into year 10000, an OverflowError. Unreadable dates are a ValueError, as any
+    other is."""
     from app.activitypub.signature import parse_ld_date
 
     with pytest.raises(ValueError):
@@ -770,11 +654,6 @@ def test_an_ld_date_past_year_9999_is_a_value_error():
 
 
 def test_a_delivery_goes_through_celery_unless_debug_or_told_otherwise(app):
-    """send_post_request's whole body is the choice between .delay and a direct
-    call (signature.py:85-91), so both arms are rows -- and the direct one
-    asserts the arguments arrive, since a call that dropped them would pass a
-    bare "it was called".
-    """
     from unittest.mock import patch
     from app.activitypub.signature import send_post_request
 
@@ -793,9 +672,7 @@ def test_a_delivery_goes_through_celery_unless_debug_or_told_otherwise(app):
 
 
 def test_a_deserialized_key_is_cached_and_reused(app):
-    """The cache is keyed on the SHA-256 of the PEM, so the second call must
-    return the very same object -- equality would pass even with no cache.
-    """
+    """The very same object, because equality would pass with no cache at all."""
     from app.activitypub.signature import HttpSignature, RsaKeys
 
     private_key, public_key = RsaKeys.generate_keypair()
@@ -818,11 +695,8 @@ def test_a_deserialized_key_is_cached_and_reused(app):
     ('_public_key_cache', '_get_public_key_instance'),
 ])
 def test_a_full_key_cache_drops_its_older_half(app, cache_name, loader):
-    """signature.py's eviction is "remove the first half when full", which only
-    runs on a MISS against a full cache. The cache is filled with cheap
-    placeholder entries rather than real keys -- a thousand RSA deserializations
-    would cost minutes, and the eviction never looks at the values.
-    """
+    """The eviction runs on a miss against a full cache. The cache is filled with placeholders, because deserializing
+    real RSA keys would be slow and the eviction never looks at the values."""
     from app.activitypub.signature import HttpSignature, RsaKeys
 
     private_key, public_key = RsaKeys.generate_keypair()
@@ -833,7 +707,7 @@ def test_a_full_key_cache_drops_its_older_half(app, cache_name, loader):
 
     getattr(HttpSignature, loader)(private_key if 'private' in cache_name else public_key)
 
-    # half the placeholders gone, plus the real entry just added
+    # Half the placeholders are gone, and the real entry was added.
     assert len(cache) == HttpSignature._cache_max_size // 2 + 1
     assert 'placeholder-0' not in cache
     assert f'placeholder-{HttpSignature._cache_max_size - 1}' in cache
@@ -841,10 +715,8 @@ def test_a_full_key_cache_drops_its_older_half(app, cache_name, loader):
 
 
 def test_the_signing_payload_names_every_header_the_peer_asked_for(app):
-    """headers_from_request's six arms in one request: the request target, the
-    two pseudo-headers read out of the Signature header, content-type,
-    content-length, and an ordinary header through the generic branch.
-    """
+    """One request that covers every kind of name: the request target, the two pseudo-headers read out of the Signature
+    header, content-type, content-length and an ordinary header."""
     from flask import request
     from app.activitypub.signature import HttpSignature
 
@@ -875,9 +747,7 @@ def test_the_signing_payload_names_every_header_the_peer_asked_for(app):
 ])
 def test_a_header_the_request_does_not_carry_is_a_format_error(app, names, missing):
     """draft-cavage-12 section 2.3, step 2: a header the signature lists that the request does not carry MUST be an
-    error. It used to sign as an empty value (`digest: `), and a listed (created) or (expires) with no such
-    signature parameter signed as '' the same way.
-    """
+    error, and so is a listed (created) or (expires) with no such signature parameter."""
     from flask import request
     from app.activitypub.signature import HttpSignature, VerificationFormatError
 
@@ -898,10 +768,7 @@ def test_a_header_sent_empty_signs_as_empty(app):
 
 
 def test_a_signature_header_missing_an_item_is_a_verification_error(app):
-    """parse_signature's KeyError handler names what it DID find, so the
-    assertion reads the message rather than only the type -- the message is the
-    only thing that tells an operator which peer sent what.
-    """
+    """The message names the items that were found, which is all an operator has to tell which peer sent what."""
     from app.activitypub.signature import HttpSignature, VerificationError
 
     with pytest.raises(VerificationError, match='Missing item from details'):
@@ -916,10 +783,7 @@ def test_a_uri_with_no_scheme_is_refused_before_anything_is_sent(app):
 
 
 def test_an_async_request_returns_the_parts_instead_of_sending(app):
-    """send_via_async hands the pieces to the notifs service rather than
-    performing the request (signature.py:505-507), so the assertion is that the
-    signature was built AND that nothing was sent.
-    """
+    """The pieces go to the notifs service, which performs the request."""
     from unittest.mock import patch
     from app.activitypub.signature import HttpSignature, RsaKeys
 
@@ -957,9 +821,8 @@ def test_a_document_signed_with_an_unknown_type_is_a_format_error(app):
 
 
 def test_the_default_context_grows_when_the_site_asks_for_the_full_one(app, monkeypatch):
-    """The flag is set through monkeypatch so it is restored afterwards. The `app` fixture is session-scoped, so a
-    plain assignment left FULL_AP_CONTEXT on for every later module on the same worker, and the byte snapshots of
-    test_local_only_invisible.py failed whenever xdist scheduled that module after this one."""
+    """The flag is set through monkeypatch because the `app` fixture is session-scoped: a plain assignment would leave
+    FULL_AP_CONTEXT on for every later module on the same worker and change their byte snapshots."""
     from app.activitypub.signature import default_context
 
     monkeypatch.setitem(app.config, 'FULL_AP_CONTEXT', False)
@@ -975,9 +838,7 @@ def test_the_default_context_grows_when_the_site_asks_for_the_full_one(app, monk
 
 @pytest.mark.parametrize('missing', ['community', 'instance'])
 def test_the_membership_repair_needs_both_a_community_and_an_instance(app, db_session, missing):
-    """Both false arms of `if community and instance`. Each row removes exactly
-    one of the two, so neither operand can be dropped without a survivor.
-    """
+    """Each row leaves out exactly one of the two."""
     from app import db
     from app.activitypub.signature import fix_local_community_membership
     from app.models import CommunityMember
@@ -1008,19 +869,11 @@ def test_the_membership_repair_needs_both_a_community_and_an_instance(app, db_se
     assert CommunityMember.query.count() == 1
 
 
-# --------------------------------------------------------------------------
-# Verification and the request the signing produces
-# --------------------------------------------------------------------------
-
-
 def _signed_headers(app, private_key, key_id, body=b'{"type": "Create"}', algorithm='rsa-sha256'):
-    """Sign a request the way a peer does, so verify_request has something real
-    to check rather than a hand-built string.
-    """
+    """The headers signed_request makes, so that verify_request has a real signature to check."""
     from unittest.mock import patch
     from app.activitypub.signature import HttpSignature
-    # the destination cannot be a .local host: is_invalid_get_request_uri
-    # (app/utils.py:5503) rejects those outright unless the app is in debug
+    # The destination cannot be a .local host: is_invalid_get_request_uri rejects those unless the app is in debug.
     with patch('app.activitypub.signature._capped_request'):
         uri, headers, sent = HttpSignature.signed_request(
             'https://remote.example/inbox', None, private_key, key_id,
@@ -1038,10 +891,6 @@ def test_a_request_with_no_signature_header_is_a_format_error(app):
 
 
 def test_an_unknown_signature_algorithm_is_refused(app):
-    """rsa-sha256 and hs2019 are the two the module accepts (signature.py:423-427),
-    so this asserts the refusal AND the two acceptances are covered elsewhere --
-    a mutant dropping either operand has a row on the other side.
-    """
     from flask import request
     from app.activitypub.signature import HttpSignature, VerificationFormatError
 
@@ -1055,13 +904,8 @@ def test_an_unknown_signature_algorithm_is_refused(app):
 
 @pytest.mark.parametrize('algorithm', ['rsa-sha256', 'hs2019'])
 def test_a_genuinely_signed_request_verifies_under_both_algorithms(app, monkeypatch, algorithm):
-    """The end-to-end shape: sign with signed_request, verify with
-    verify_request, against a real keypair. Both accepted algorithm names are
-    rows, which is what stops a mutant dropping one of the two comparisons.
-
-    The request is signed for remote.example, so this instance plays
-    remote.example: a signed Host that is not SERVER_NAME is refused (R-HOSTPIN).
-    """
+    """Signed with signed_request and verified with verify_request, with a real key pair. The request is signed for
+    remote.example, so this instance plays remote.example: a signed Host that is not SERVER_NAME is refused."""
     monkeypatch.setitem(app.config, 'SERVER_NAME', 'remote.example')
     from flask import request
     from app.activitypub.signature import HttpSignature, RsaKeys
@@ -1072,17 +916,13 @@ def test_a_genuinely_signed_request_verifies_under_both_algorithms(app, monkeypa
     headers['Signature'] = headers['Signature'].replace('algorithm="rsa-sha256"',
                                                         f'algorithm="{algorithm}"')
 
-    # the same method the signing used: (request-target) carries it, so a GET
-    # context against a post-signed header is a genuine mismatch
+    # POST, because (request-target) carries the method.
     with app.test_request_context('/inbox', method='POST', headers=headers):
         assert HttpSignature.verify_request(request, public_key) is True
 
 
 def test_a_signature_from_the_wrong_key_is_a_mismatch(app):
-    """The guard the whole module exists for: a well-formed signature made with
-    a DIFFERENT key must fail, and it must fail as VerificationError rather
-    than as a crash.
-    """
+    """It fails as a VerificationError, not as a crash."""
     from flask import request
     from app.activitypub.signature import HttpSignature, RsaKeys, VerificationError
 
@@ -1096,10 +936,7 @@ def test_a_signature_from_the_wrong_key_is_a_mismatch(app):
 
 
 def test_an_invalid_get_uri_is_refused(app):
-    """The second of signed_request's two url guards. is_invalid_get_request_uri
-    is patched rather than fed a magic string, because WHICH uris it rejects is
-    its own function's business and this test is about the guard.
-    """
+    """is_invalid_get_request_uri is patched, because which URIs it rejects is its own business."""
     from unittest.mock import patch
     from app.activitypub.signature import HttpSignature
 
@@ -1110,9 +947,7 @@ def test_an_invalid_get_uri_is_refused(app):
 
 
 def test_a_get_request_signs_no_body_and_asks_for_json_ld(app):
-    """signed_request's body-less arm (signature.py:473-478): no digest, no
-    content type, an Accept header instead, and an empty payload.
-    """
+    """No digest, an Accept header and an empty payload."""
     from unittest.mock import patch
     from app.activitypub.signature import HttpSignature, RsaKeys
 
@@ -1130,11 +965,8 @@ def test_a_get_request_signs_no_body_and_asks_for_json_ld(app):
 
 @pytest.mark.parametrize('failure', [httpx.ConnectError('refused'), httpx.InvalidURL('bad url')])
 def test_a_transport_error_is_reraised_with_the_url(app, http_mock, failure):
-    """signature.py:517-519 rewraps httpx's error so the log names the url;
-    the assertion reads the message, which is the only thing the rewrap adds.
-    InvalidURL comes back from _capped_request as RequestNotSendable, which
-    carries no request: the url is then the one asked for.
-    """
+    """The rewrapped error names the URL for the log. InvalidURL comes back from _capped_request as RequestNotSendable,
+    which carries no request: the URL is then the one asked for."""
     from app.activitypub.signature import HttpSignature, RsaKeys
 
     private_key, _ = RsaKeys.generate_keypair()
@@ -1150,24 +982,8 @@ def test_a_transport_error_is_reraised_with_the_url(app, http_mock, failure):
 @pytest.mark.parametrize('status', [400, 403, 404, 410, 418, 500])
 @pytest.mark.parametrize('method', ['post', 'POST'])
 def test_a_status_is_always_returned_rather_than_raised(app, http_mock, status, method):
-    """D1322. This used to read
-    `test_a_client_error_on_a_post_is_raised_but_404_and_5xx_are_returned`, and
-    it pinned a branch that raised ValueError for a 4xx POST -- reaching it by
-    passing `method='POST'`, which NO CALLER DOES: the parameter is
-    `Literal["get", "post"]` and every call site in app/ passes it lowercase or
-    not at all, so the comparison `method == "POST"` was never true in
-    production and the branch had never run.
-
-    It is gone rather than corrected to `.lower()`, because `post_request` reads
-    those 4xx responses: 410 marks the inbox gone and 418 the peer, emptying
-    their SendQueue, `community_has_no_followers` repairs the membership, and
-    `person_is_banned_from_site` processes the ban. A raise here lands in that
-    function's `except Exception`, which records `http_status_code = 404` and
-    does none of them.
-
-    Both spellings of the method are asserted, so the removal holds for the
-    entry point the old test used as well as the one callers use.
-    """
+    """post_request reads the 4xx answers: 410 marks the inbox gone and 418 the whole peer, and a 400 can repair a
+    community's membership or process a ban. A raise here would be logged as 'could not send' and do none of that."""
     from app.activitypub.signature import HttpSignature, RsaKeys
 
     private_key, public_key = RsaKeys.generate_keypair()
@@ -1178,7 +994,7 @@ def test_a_status_is_always_returned_rather_than_raised(app, http_mock, status, 
                                           method=method)
 
     assert (result.status_code, result.content) == (status, b'body')
-    # whatever case the caller gives, the signed method is lowercase (draft-cavage section 2.3; audit L9)
+    # Whatever case the caller gives, the signed method is lowercase (draft-cavage section 2.3).
     sent = http_mock.calls.last.request
     assert parse_signature_header(sent.headers['Signature'])['headers'].startswith('(request-target) host')
     assert _verifies_as(sent, public_key, '(request-target): post /inbox')
@@ -1206,17 +1022,8 @@ def test_a_signed_get_is_the_same_request_without_a_body(app):
 
 
 def test_an_ld_signature_round_trips(app, no_network_ld_signing):
-    """create_signature and verify_signature against each other, which is the
-    only way to cover the creation side without a recorded peer document.
-
-    `no_network_ld_signing` because `jsonld.normalize` resolves this document's
-    `@context` through pyld's default loader, which reaches the real internet via
-    `requests` -- respx does not touch it, and conftest's docstring names this as
-    a gap each test must close for itself. Without the fixture these two tests
-    fetched `https://www.w3.org/ns/activitystreams` live on every run and failed
-    intermittently under full-suite load; they were the only two calling
-    `jsonld.normalize` without it.
-    """
+    """Creation checked against verification. `no_network_ld_signing`, because jsonld.normalize resolves the document's
+    `@context` through pyld's loader, and respx does not intercept what that sends."""
     from app.activitypub.signature import LDSignature, RsaKeys
 
     private_key, public_key = RsaKeys.generate_keypair()
@@ -1230,14 +1037,12 @@ def test_an_ld_signature_round_trips(app, no_network_ld_signing):
 
     assert signature['type'] == 'RsaSignature2017'
     assert LDSignature.verify_signature(signed_document, public_key) is None
-    # The fixture yields the URLs it served, so "no network" is asserted rather
-    # than assumed -- an empty list would mean the loader was bypassed.
+    # The fixture yields the URLs it served: an empty list would mean the loader was bypassed.
     assert no_network_ld_signing
 
 
 def test_an_ld_signature_made_with_another_key_is_a_mismatch(app,
                                                              no_network_ld_signing):
-    """`no_network_ld_signing` for the same reason as the test above."""
     from app.activitypub.signature import LDSignature, RsaKeys, VerificationError
 
     private_key, _ = RsaKeys.generate_keypair()
@@ -1251,10 +1056,7 @@ def test_an_ld_signature_made_with_another_key_is_a_mismatch(app,
 
 
 def test_an_unknown_instance_returning_gone_logs_without_a_row_to_flag(app, db_session):
-    """post_request's 410 branch reads `if existing_instance:` -- an instance
-    this server has never recorded still has its queue cleared and still logs a
-    failure, and nothing raises. That false arm is its own row.
-    """
+    """An instance this server has never recorded still has its failure logged, and nothing raises."""
     from app import db
     from app.models import Instance
 
@@ -1266,9 +1068,7 @@ def test_an_unknown_instance_returning_gone_logs_without_a_row_to_flag(app, db_s
 
 
 def test_a_task_that_cannot_log_rolls_back_and_reraises(app, db_session):
-    """The outer handler. A body json.dumps cannot serialise raises before the
-    log row is added, which is the cheapest way left to reach it now that a
-    body with no `id` is refused cleanly (D768)."""
+    """json.dumps cannot serialise the body, which raises before the log row is added."""
     from app.models import ActivityPubLog
 
     with pytest.raises(TypeError):
@@ -1280,10 +1080,7 @@ def test_a_task_that_cannot_log_rolls_back_and_reraises(app, db_session):
 
 @pytest.mark.parametrize('body', [None, {'type': 'Create'}, {'type': 'Create', 'id': None}])
 def test_an_activity_with_no_id_is_logged_as_a_failure_and_not_sent(app, db_session, body):
-    """D768, fixed: post_request read `'@context' not in body` and `body['id']`
-    unguarded, so a None body raised TypeError and a body with no id raised
-    KeyError out of the task, leaving no log row. Neither is deliverable, so
-    it is now logged as a failure and nothing is sent."""
+    """Neither a missing body nor a body with no id can be delivered, and the log row is the only trace of it."""
     signed = _deliver(_Response(), body=body)
 
     signed.assert_not_called()
@@ -1293,9 +1090,7 @@ def test_an_activity_with_no_id_is_logged_as_a_failure_and_not_sent(app, db_sess
 
 
 def test_an_unknown_digest_algorithm_is_refused(app):
-    """calculate_digest's else arm. The only caller passes the default, so this
-    is the one way the branch is reachable at all.
-    """
+    """No caller passes an algorithm, so only a direct call gets here."""
     from app.activitypub.signature import HttpSignature
 
     with pytest.raises(ValueError, match='Unknown digest algorithm sha-512'):
@@ -1303,10 +1098,7 @@ def test_an_unknown_digest_algorithm_is_refused(app):
 
 
 def test_a_body_that_already_carries_a_context_is_signed_unchanged(app):
-    """signed_request repeats post_request's context check on its own body
-    (signature.py:467-469), so it needs its own two rows -- the task's tests
-    cannot reach this copy.
-    """
+    """signed_request has its own copy of post_request's context check."""
     from unittest.mock import patch
     import json
     from app.activitypub.signature import HttpSignature, RsaKeys
@@ -1323,10 +1115,6 @@ def test_a_body_that_already_carries_a_context_is_signed_unchanged(app):
 
 @pytest.mark.parametrize('scenario', ['unknown status', 'transport failure'])
 def test_debug_logging_names_the_destination(app, db_session, scenario):
-    """Two `if current_app.debug` arms inside post_request (signature.py:134-135,
-    :146-147) that only run with debug on. The assertion is on the LOGGED TEXT:
-    a mutant swapping the two messages would pass a bare "logger was called".
-    """
     from unittest.mock import patch
     import httpx
 
@@ -1349,16 +1137,8 @@ def test_debug_logging_names_the_destination(app, db_session, scenario):
         assert message.startswith('Exception while sending post to')
 
 
-# --------------------------------------------------------------------------
-# Rows added to close mutation survivors
-# --------------------------------------------------------------------------
-
-
 def test_a_date_an_hour_and_a_half_in_the_FUTURE_is_refused(app):
-    """precheck's window is `abs(...) > 3600`, and without a future date the
-    abs() is load-bearing for nothing -- a clock-skewed or forged peer sending
-    tomorrow's date passes a one-sided comparison.
-    """
+    """The window is on both sides of now, so a peer with a skewed or forged clock does not pass."""
     from datetime import datetime, timedelta, timezone
     from email.utils import format_datetime
     from flask import request
@@ -1371,9 +1151,7 @@ def test_a_date_an_hour_and_a_half_in_the_FUTURE_is_refused(app):
 
 
 def test_a_debug_server_sends_in_process_even_when_a_task_was_asked_for(app):
-    """`if current_app.debug or new_task is False:` -- the debug operand only
-    shows with new_task left TRUE, which is what a normal caller passes.
-    """
+    """new_task is left True, as a normal caller passes it, so only debug can decide."""
     from unittest.mock import patch
     from app.activitypub.signature import send_post_request
 
@@ -1390,10 +1168,7 @@ def test_a_debug_server_sends_in_process_even_when_a_task_was_asked_for(app):
 
 
 def test_the_ban_handler_runs_only_for_a_400(app, db_session):
-    """`elif result.status_code == 400 and 'person_is_banned_from_site' in ...`
-    -- the same body under a 403 must NOT reach the handler, or the status
-    operand is load-bearing for nothing.
-    """
+    """The same body under a 403 must not reach the handler."""
     from unittest.mock import patch
     from app import db
 
@@ -1407,11 +1182,7 @@ def test_the_ban_handler_runs_only_for_a_400(app, db_session):
 
 
 def test_a_client_error_on_a_GET_is_returned_rather_than_raised(app, http_mock):
-    """signed_request raises for a 4xx only when the method is POST
-    (signature.py:520-523). A GET that 400s comes back as a response for the
-    caller to read, which is what a webfinger lookup against a hostile peer
-    looks like.
-    """
+    """The caller gets the status and the body of a 4xx answer, not an exception."""
     from app.activitypub.signature import HttpSignature, RsaKeys
 
     private_key, _ = RsaKeys.generate_keypair()
@@ -1424,8 +1195,7 @@ def test_a_client_error_on_a_GET_is_returned_rather_than_raised(app, http_mock):
 
 
 def _network_down(monkeypatch):
-    """Every `requests` call fails the way w3id.org's did in production
-    (RemoteDisconnected surfacing as ConnectionError), and is recorded."""
+    """Every `requests` call fails as a dropped connection does (ConnectionError), and is recorded."""
     import requests
     attempted = []
 
@@ -1438,11 +1208,8 @@ def _network_down(monkeypatch):
 
 
 def test_ld_signing_resolves_the_standard_contexts_without_the_network(app, monkeypatch):
-    """Production's document loader serves activitystreams and security/v1
-    from bundled copies: an inbox LD-signature check failed with a 500 when
-    w3id.org dropped the connection mid-fetch. No `no_network_ld_signing`
-    here on purpose -- this pins the loader production installs.
-    """
+    """The document loader serves activitystreams and security/v1 from bundled copies, so a check does not depend on
+    w3id.org. `no_network_ld_signing` is left out on purpose: this tests the loader production installs."""
     from app.activitypub.signature import LDSignature, RsaKeys, default_context
 
     attempted = _network_down(monkeypatch)
@@ -1478,8 +1245,7 @@ def test_an_unknown_context_is_refused_without_fetching_it(app, monkeypatch):
 
 
 def test_a_document_pyld_cannot_normalize_is_a_format_error(app, monkeypatch):
-    """A malformed JSON-LD document is a VerificationFormatError (400), not
-    pyld's JsonLdError escaping as a 500."""
+    """It is answered 400; pyld's own JsonLdError would be a 500."""
     from app.activitypub.signature import LDSignature, VerificationFormatError
 
     _network_down(monkeypatch)
@@ -1491,8 +1257,6 @@ def test_a_document_pyld_cannot_normalize_is_a_format_error(app, monkeypatch):
     with pytest.raises(VerificationFormatError, match='Could not normalize'):
         LDSignature.verify_signature(document, 'unused')
 
-
-# --- an activity whose actor is not ours is never sent ---
 
 def _actor_body(actor):
     return {'type': 'Block', 'id': 'https://test.piefed.local/activities/block/1', 'actor': actor}

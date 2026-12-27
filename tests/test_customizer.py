@@ -1,4 +1,6 @@
-"""Customizer support (modern UI plan P6): the setting, the scopes, the links; the token set API; the preview."""
+"""Support for the theme customizer, a separate site that edits token sets: the setting that names it, its OAuth scopes,
+the links to it, the token set API, and the signed preview page it frames.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +26,8 @@ def page(response):
 
 
 class TestTheSetting:
+    """The customizer's address, checked when saved and again when read."""
+
     @pytest.mark.parametrize('value, origin', [
         ('https://customizer.example', 'https://customizer.example'),
         ('https://Customizer.Example/', 'https://customizer.example'),
@@ -48,6 +52,8 @@ class TestTheSetting:
 
 
 class TestTheScopes:
+    """The OAuth scopes a customizer asks for."""
+
     def test_tokens_stand_apart_from_read_and_write(self):
         assert parse_scope('tokens') == 'tokens' and parse_scope('tokens:read tokens:write')
         assert covers('tokens', 'tokens:read') and covers('tokens', 'tokens:write')
@@ -71,8 +77,6 @@ def test_the_links_show_only_with_a_customizer(app, world):
         assert page(client.get(url)).find(id='customize-link')['href'].startswith('https://customizer.example/?site=')
 
 
-# --- the token set API (task 2)
-
 def bearer(app, user, scope='tokens'):
     from app.oauth_server import tokens
     with app.test_request_context('/'):
@@ -88,6 +92,8 @@ def api(app, method, path, user, scope='tokens', **kwargs):
 
 
 class TestTheAPI:
+    """The token set API: who may use it, and a set's life from draft to removal."""
+
     def test_the_owners_a_person_may_edit(self, app, world):
         owners = api(app, 'get', '/owners', world['mod']).get_json()
         assert [(owner['kind'], owner['owner']) for owner in owners] == [
@@ -149,8 +155,6 @@ class TestTheAPI:
         assert api(app, 'put', path + '/draft', mod).get_json() == {'failures': ['the set must be a JSON object']}
 
 
-# --- the preview (task 3)
-
 def previewed(app, world, kind='community', owner=None, data=None):
     """A draft for the owner, a customizer set, and the API's preview link (path only)."""
     from urllib.parse import urlsplit
@@ -166,6 +170,8 @@ def previewed(app, world, kind='community', owner=None, data=None):
 
 
 class TestThePreview:
+    """The signed preview page, its stylesheets and its live patches."""
+
     def test_the_owners_page_with_the_draft_for_nobody(self, app, world):
         path = previewed(app, world)
         client = app.test_client()
@@ -317,7 +323,7 @@ class TestThePreview:
 
 
 class TestSecurityReviewP6:
-    """The P6 security review (2026-12-01)."""
+    """Limits on the preview's framing and policy, and on what counts as a customizer address."""
 
     def test_the_pages_own_policy_is_kept(self):
         from app.request_hooks import ONION_POLICY
@@ -328,9 +334,9 @@ class TestSecurityReviewP6:
 
     @pytest.mark.parametrize('kind', ['community', 'user'])
     def test_the_bot_challenge_does_not_take_the_previews_own_page(self, app, world, monkeypatch, kind):
-        """The preview renders its owner's page in a nested request with nobody signed in. Once the bot challenge
-        guarded every signed-out page, that request was sent to the challenge, and the preview answered 404 with
-        X-Frame-Options: DENY, which a browser shows in the customizer's frame as a page that will not be framed."""
+        """The preview renders its owner's page in a nested request with nobody signed in. The bot challenge guards
+        signed-out pages, so it must let that request through, or the customizer's frame shows nothing.
+        """
         monkeypatch.setitem(app.config, 'ANOOBIS', True)
         owner = world['mod'].id if kind == 'user' else None
         path = previewed(app, world, kind=kind, owner=owner)
@@ -365,7 +371,7 @@ class TestSecurityReviewP6:
 
 
 class TestPreviewsOnAPrivateInstance:
-    """P8 task 2: a signed preview passes the login gate, as nobody, for its owner's page only."""
+    """A signed preview passes the login gate, as nobody, for its owner's page only."""
 
     def make_private(self):
         from app.models import Site
@@ -408,7 +414,7 @@ class TestPreviewsOnAPrivateInstance:
 
 
 class TestPrivatePreviewsAreSingleUse:
-    """The automated review of P8 task 2: on a site that requires login, a preview link renders its page once."""
+    """On a site that requires login, a preview link renders its page once."""
 
     def test_a_second_render_is_refused(self, app, world):
         path = previewed(app, world)
@@ -438,6 +444,8 @@ class TestPrivatePreviewsAreSingleUse:
 
 
 class TestTheAutomatedReviewOfP8:
+    """The nonce that makes a private preview's link work once."""
+
     def test_a_use_is_remembered_by_the_signed_nonce(self, app, world):
         """The marker is the signed nonce, so no other spelling of the link renders a private preview again."""
         from app.tokens.preview import _first_use, _grant, _serializer
@@ -461,7 +469,7 @@ class TestTheAutomatedReviewOfP8:
 
 
 def test_the_schema_publishes_the_contrast_rules():
-    """For the customizer's live check to match the server's (P8)."""
+    """The customizer's live check must match the server's."""
     from app.tokens.schema import PAIRS, json_schema
     contrast = json_schema()['x-contrast']
     assert contrast['schemes'] == ['light', 'dark'] and 'floored to two decimals' in contrast['algorithm']
@@ -469,6 +477,8 @@ def test_the_schema_publishes_the_contrast_rules():
 
 
 class TestTheP8Review:
+    """Rights that are checked again when they may have changed."""
+
     def test_a_lapsed_member_reads_and_writes_no_theme(self, app, world, monkeypatch):
         """The token layer refuses a lapsed member already (401); the API checks again itself (403)."""
         from app.models import User

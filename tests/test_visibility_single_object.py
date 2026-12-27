@@ -1,3 +1,6 @@
+"""The pages and API calls that show one post or reply: a followers-only object is a 404, or the API's not-found, to a
+stranger, and is served to an accepted follower. An unsigned ActivityPub fetch of one is a 404.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -9,6 +12,7 @@ from tests.factories import make_visibility_world, make_post_reply, bearer
 
 
 def client_as(app, user):
+    """A client signed in as `user`, or as nobody when None."""
     g.pop('_login_user', None)  # the test's app context outlives requests, and flask-login caches the user in g
     client = app.test_client()
     if user is not None:

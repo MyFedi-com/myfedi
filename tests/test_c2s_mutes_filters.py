@@ -1,6 +1,6 @@
-"""C2S stage 27, blocks of communities, servers and websites, mutes and keyword filters (spec
-docs/superpowers/specs/2026-12-26-c2s-mutes-filters-design.md §5): the owner's lists of them, what the outbox does with
-a Block, an Ignore, a filter's Create, Update and Delete and their Undo, and the filters applied to the owner's lists."""
+"""Blocks of communities, servers and websites, mutes and keyword filters through the C2S API: the owner's lists of
+them, what the outbox does with each and its Undo, and the filters applied to what the owner reads.
+"""
 import itertools
 import json
 import logging
@@ -23,6 +23,9 @@ _SERIAL = itertools.count(1)
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, a remote one and their server, a community and a website, with a token for `me` that has every
+    scope these tests need.
+    """
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     people = {name: make_user(None, f'mf{name}', local=True, with_keys=True) for name in ('me', 'other')}
     for person in people.values():
@@ -45,6 +48,7 @@ def _get(world, path, token=None, accept=AS):
 
 
 def _read(world, path) -> dict:
+    """The document at `path`, checked to be private."""
     response = _get(world, path, world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.mimetype == AS and response.headers['Cache-Control'] == 'private, no-store'
@@ -52,6 +56,7 @@ def _read(world, path) -> dict:
 
 
 def _list(world, path) -> list[dict]:
+    """The first page of one of the owner's lists."""
     return _read(world, f"/u/{world['me'].user_name}/{path}?page=1")['orderedItems']
 
 
@@ -70,11 +75,13 @@ def _refused(response, status, error):
 
 
 def _filter(world, **fields) -> dict:
+    """A Filter as a client sends it."""
     return {'type': 'Filter', 'name': 'Spoilers', 'keywords': ['finale'], 'places': ['home', 'posts', 'comments'],
             'action': 'warn', **fields}
 
 
 def _row(world, **columns) -> Filter:
+    """A stored filter of the owner's."""
     row = Filter(user_id=world['me'].id, title='Spoilers', keywords='finale', filter_home=True, filter_posts=True,
                  filter_replies=True, hide_type=0)
     for column, value in columns.items():
@@ -90,9 +97,6 @@ def _post(world, title, author=None, minutes_ago=0):
     post.posted_at = utcnow() - timedelta(minutes=minutes_ago)
     db.session.commit()
     return post
-
-
-# ----------------------------------------------------------------------------------------------------- F1, F2
 
 
 def test_the_actor_names_each_list_and_its_term(world):
@@ -113,7 +117,6 @@ def test_secure_modes_minimal_document_names_them_too(world):
     document = _get(world, f"/u/{world['me'].user_name}").get_json()
     assert document['filters'] == f"{world['me'].public_url()}/filters"
     assert document['blockedWebsites'] == f"{world['me'].public_url()}/blocked/websites"
-    # and the owner reads each with a token, unsigned
     for path in ('blocked/communities', 'blocked/servers', 'blocked/websites', 'muted', 'filters'):
         assert _list(world, path) == [], path
     row = _row(world)
@@ -153,7 +156,7 @@ def test_servers_websites_and_muted_people_are_listed_as_named(world):
                                                 'name': 'mfpeer.example'}]
     assert _list(world, 'blocked/websites') == [{'type': 'Link', 'href': 'https://news.example/',
                                                  'name': 'news.example'}]
-    [person] = _list(world, 'muted')   # an expired mute is none
+    [person] = _list(world, 'muted')  # the expired mute is not listed
     assert (person['type'], person['id'], person['preferredUsername']) == ('Person', world['far'].public_url(), 'mffar')
 
 
@@ -175,20 +178,17 @@ def test_a_browser_goes_to_the_websites_filter_page(world):
         assert response.status_code == 302 and response.headers['Location'].endswith('/user/settings/filters')
 
 
-# ------------------------------------------------------------------------------------------------- F3, F4
-
-
 def test_a_community_is_blocked_and_unblocked(world):
     community = world['community']
     done = _ok(_send(world, {'type': 'Block', 'object': community.public_url()}))
     assert (done['type'], done['object']) == ('Block', community.public_url()) and 'to' not in done
     assert CommunityBlock.query.filter_by(user_id=world['me'].id, community_id=community.id).count() == 1
-    _ok(_send(world, {'type': 'Block', 'object': {'type': 'Group', 'id': community.public_url()}}))   # again: no change
+    _ok(_send(world, {'type': 'Block', 'object': {'type': 'Group', 'id': community.public_url()}}))  # again: no change
     assert CommunityBlock.query.filter_by(user_id=world['me'].id).count() == 1
     undone = _ok(_send(world, {'type': 'Undo', 'object': done['id']}))
     assert undone['object'] == {'type': 'Block', 'actor': world['me'].public_url(), 'object': community.public_url()}
     assert CommunityBlock.query.filter_by(user_id=world['me'].id).count() == 0
-    _ok(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': community.public_url()}}))   # lifted already
+    _ok(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': community.public_url()}}))  # lifted already
 
 
 def test_a_community_not_blocked_is_unblocked_already(world):
@@ -226,7 +226,7 @@ def test_the_owners_own_server_and_one_unknown_here_are_refused(world):
     for address in ('http://mfpeer.example/', 'https://mfpeer.example/about', 'https://mfpeer.example/?q=1',
                     'https://[mfpeer.example/', None):
         _refused(_send(world, {'type': 'Block', 'object': address}), 422, 'unknown object')
-    for kind in ('Block', 'Ignore'):   # an Undo naming nothing
+    for kind in ('Block', 'Ignore'):  # an Undo naming nothing
         assert _send(world, {'type': 'Undo', 'object': {'type': kind}}).status_code == 422
     assert InstanceBlock.query.count() == 0
 
@@ -267,9 +267,6 @@ def test_a_blocked_community_leaves_the_owners_lists(world):
     assert post.ap_id not in [item['object']['id'] for item in _read(world, path)['orderedItems']]
 
 
-# ------------------------------------------------------------------------------------------------------ F5
-
-
 def test_a_person_is_muted_with_their_notifications_until_unmuted(world):
     done = _ok(_send(world, {'type': 'Ignore', 'object': world['far'].public_url()}))
     assert (done['type'], done['object']) == ('Ignore', world['far'].public_url())
@@ -281,12 +278,12 @@ def test_a_person_is_muted_with_their_notifications_until_unmuted(world):
 
 
 def test_a_mute_needs_write_mutes_and_a_conversation_ignore_does_not(world):
+    """An Ignore of a conversation is accepted with `write:statuses`, so it gets past the scope check here."""
     narrow, _ = tokens.issue_token(world['app'], world['me'], 'write:statuses write:blocks')
     response = _send(world, {'type': 'Ignore', 'object': world['far'].public_url()}, narrow)
     assert response.status_code == 403 and UserMute.query.count() == 0
     response = _send(world, {'type': 'Undo', 'object': {'type': 'Ignore', 'object': world['far'].public_url()}}, narrow)
     assert response.status_code == 403
-    # an Ignore of anything that is not a person is still stage 11's, of a conversation
     response = _send(world, {'type': 'Ignore', 'object': f"{world['me'].public_url()}/conversations/999999"}, narrow)
     assert response.status_code == 422
 
@@ -308,9 +305,6 @@ def test_a_muted_person_deleted_since_is_still_the_owners_to_unmute(world):
     world['far'].deleted, world['far'].banned = False, True
     db.session.commit()
     _ok(_send(world, {'type': 'Undo', 'object': {'type': 'Ignore', 'object': world['far'].ap_profile_id}}))
-
-
-# --------------------------------------------------------------------------------------------------- F6, F7
 
 
 def test_a_filter_is_made_read_changed_and_deleted(world):
@@ -388,10 +382,8 @@ def test_filters_need_their_scopes(world):
     assert _get(world, f"/u/{world['me'].user_name}/filters/{row.id}", narrow).status_code == 403
 
 
-# ------------------------------------------------------------------------------------------------------- F8
-
-
 def _items(world, path) -> dict:
+    """The objects on a page, by id."""
     return {item['object']['id']: item['object'] for item in _read(world, path)['orderedItems']}
 
 
@@ -406,7 +398,7 @@ def test_a_warn_filter_marks_and_a_hide_filter_leaves_out_in_a_communitys_posts(
     items = _items(world, path)
     assert items[caught.ap_id]['filtered'] == 'Spoilers'
     assert hidden.ap_id not in items
-    assert 'filtered' not in items[kept.ap_id] and 'filtered' not in items[mine.ap_id]   # never one's own
+    assert 'filtered' not in items[kept.ap_id] and 'filtered' not in items[mine.ap_id]  # never one's own
     items = _items(world, f"/u/{world['me'].user_name}/communities/{world['community'].id}?sort=new&page=1")
     assert items[caught.ap_id]['filtered'] == 'Spoilers' and hidden.ap_id not in items
 
@@ -418,7 +410,7 @@ def test_each_list_takes_the_websites_place(world):
     make_community_member(world['me'], world['community'])
     timeline = f"/u/{world['me'].user_name}/timelines/communities?page=true"
     assert _items(world, community)[post.ap_id]['filtered'] == 'Spoilers'
-    assert 'filtered' not in _items(world, timeline)[post.ap_id]   # the timelines take home's
+    assert 'filtered' not in _items(world, timeline)[post.ap_id]  # a timeline takes home's
     Filter.query.update({'filter_home': True, 'filter_posts': False})
     db.session.commit()
     assert 'filtered' not in _items(world, community)[post.ap_id]
@@ -433,6 +425,7 @@ def test_an_expired_filter_applies_nowhere(world):
 
 
 def test_a_comment_is_marked_even_by_a_hide_filter(world):
+    """The website shows a filtered comment collapsed, whatever the filter, so a hide filter only marks it here."""
     post = _post(world, 'A thread')
     comment = make_post_reply(post, world['other'], body='after the finale')
     plain = make_post_reply(post, world['other'], body='nothing here')
@@ -450,10 +443,11 @@ def test_the_screen_passes_items_through_when_no_filter_applies(world, app):
         items = [{'object': {'id': 'x'}}]
         assert c2s_mutes.screened(world['me'], 'home', [None], items) is items
         _row(world)
-        assert c2s_mutes.screened(world['me'], 'posts', [None], items) == items   # nothing a filter can match
+        assert c2s_mutes.screened(world['me'], 'posts', [None], items) == items  # nothing a filter can match
 
 
 def test_each_change_is_logged_without_what_it_names(world, caplog):
+    """The log says what kind of change was made, never whom or what it names."""
     caplog.set_level(logging.INFO)
     _ok(_send(world, {'type': 'Create', 'object': _filter(world, keywords=['secretword'])}))
     _ok(_send(world, {'type': 'Block', 'object': 'https://mfpeer.example/'}))
@@ -479,7 +473,7 @@ def test_search_takes_homes_filters_and_tags_and_tube_take_community_posts(world
          hide_type=1)
     me = world['me'].user_name
     assert _items(world, f'/u/{me}/search?type=posts&q=zqfinale&page=1')[searched.ap_id]['filtered'] == 'Spoilers'
-    assert tagged.ap_id not in _items(world, f'/u/{me}/tag?name=zqtag&page=1')   # hidden completely
+    assert tagged.ap_id not in _items(world, f'/u/{me}/tag?name=zqtag&page=1')  # hidden completely
     assert video.ap_id not in _items(world, f'/u/{me}/tube/recent?page=1')
     Filter.query.filter_by(title='Endings').update({'hide_type': 0})
     db.session.commit()
@@ -487,14 +481,12 @@ def test_search_takes_homes_filters_and_tags_and_tube_take_community_posts(world
     assert _items(world, f'/u/{me}/tube/recent?page=1')[video.ap_id]['filtered'] == 'Endings'
 
 
-# ------------------------------------------------------------------------- hidden here: as never known
-
-
 def _answer(response) -> tuple:
     return response.status_code, response.get_json()
 
 
 def test_an_undo_of_a_community_hidden_here_answers_as_an_unknown_one(world, monkeypatch):
+    """A different answer would reveal that the community is known here."""
     community = world['community']
     monkeypatch.setattr(c2s_mutes, 'hidden_here', lambda obj, signed_in=None: obj.id == community.id)
     unknown = _answer(_send(world, {'type': 'Undo', 'object': {'type': 'Block', 'object': 'https://nowhere.example/c/x'}}))

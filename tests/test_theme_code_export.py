@@ -1,5 +1,4 @@
-"""Export a custom theme as one zip (theme code plan, Task 6; spec §3.4). Any theme holder may export; it changes
-nothing."""
+"""Export a custom theme as one zip. Any theme holder may export, and it changes nothing."""
 import io
 import json
 import os

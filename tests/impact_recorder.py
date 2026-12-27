@@ -65,6 +65,9 @@ class Watched:
 
 
 class Recorder:
+    """The records of one process: what ran, was read, listed or started, by bucket. `start` it before the application
+    is imported, move it between buckets with `enter`, and `stop` it to undo the wrapping and write the records."""
+
     def __init__(self, root=ROOT, tool=TOOL):
         self.root, self.tool = root, tool
         self.records = {}
@@ -95,6 +98,7 @@ class Recorder:
         return path[len(self.root):] if (path + os.sep).startswith(self.root) else None
 
     def opened(self, file, mode='r', *_, **__):
+        """The next four are the notes of the Watched functions, so each takes the arguments of the one it watches."""
         if self.on and not set(mode) & set('wax+') and not self.incidental():
             self.add_path('read', file)
 
@@ -179,6 +183,7 @@ class Recorder:
             sys.monitoring.restart_events()
 
     def forget(self):
+        """Empty what is memoised, so the next module runs it again (see the file header)."""
         linecache.clearcache()
         for cached in list(self.caches):
             cached.cache_clear()

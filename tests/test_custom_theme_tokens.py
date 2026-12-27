@@ -1,6 +1,7 @@
-"""Custom themes in the modern UI (docs/superpowers/specs/2026-12-05-custom-theme-tokens-design.md): each custom
-theme's counterpart, a token set of owner kind `theme` (§3.1); each token layer falling back to its owner's theme
-choice's counterpart (§3.2, CM3); seeding (CM2); and the modern pickers (§3.3, CM1, CM4)."""
+"""Custom themes in the modern UI: each custom theme can have a token set of its own, its "look". Covers who sees and
+edits it, its stylesheet and where that is linked, the swatch in a picker, seeding a look from the theme's base,
+archives, the editor, the API and the migration.
+"""
 import io
 import json
 import zipfile
@@ -50,6 +51,8 @@ def theme_default(domain, value):
 
 
 class TestTheOwnerKind:
+    """A theme as the owner of a token set: who sees it, who edits it, and what is logged."""
+
     def test_a_theme_is_a_kind_of_owner(self):
         assert 'theme' in KINDS
 
@@ -96,6 +99,8 @@ class TestTheOwnerKind:
 
 
 class TestTheStylesheet:
+    """The stylesheet compiled from a theme's look."""
+
     def test_served_on_its_domain_in_the_layer_it_is_linked_into(self, app, world):
         row = published(world['day'].id)
         client = app.test_client()
@@ -140,6 +145,8 @@ class TestTheStylesheet:
 
 
 class TestTheLayersFallBack:
+    """Which look fills each layer of a page when its owner has no set of its own."""
+
     def test_the_domain_default_themes_counterpart_fills_the_domain_layer(self, app, world):
         row = published(world['day'].id)
         theme_default(world['default'], custom_identifier(world['day'].id))
@@ -222,6 +229,8 @@ class TestTheLayersFallBack:
 
 
 class TestTheSwatch:
+    """The colours a picker shows for a theme."""
+
     def test_a_shipped_theme_a_custom_one_and_piefed(self, app, world):
         defaults = default_tokens().colors
         hexed = '#%02x%02x%02x' % defaults['surface']['light']
@@ -246,6 +255,8 @@ class TestTheSwatch:
 
 
 class TestSeeding:
+    """The look a new theme starts with, and what removing it takes along."""
+
     def test_a_copy_of_a_shipped_theme_starts_with_its_counterpart(self, app, world):
         response = world['admin'].post(themes_url(world['default'], '/copy'), source='forest')
         assert response.status_code == 302
@@ -368,6 +379,8 @@ class TestSeeding:
 
 
 class TestArchives:
+    """A theme's look in an exported or imported archive."""
+
     def test_an_export_holds_the_published_look(self, app, world):
         published(world['day'].id)
         response = world['admin'].post(themes_url(world['default'], f'/{world["day"].id}/export'))
@@ -404,6 +417,8 @@ class TestArchives:
 
 
 class TestTheEditor:
+    """The token editor, opened for a theme."""
+
     def test_its_holders_edit_it(self, app, world):
         night = world['night']
         assert world['holder'].get(f'/admin/themes/{night.id}/look').status_code == 200
@@ -418,6 +433,8 @@ class TestTheEditor:
 
 
 class TestTheApi:
+    """The token set API, for a theme."""
+
     def test_the_owners_list_names_this_domains_themes(self, app, world):
         from tests.test_customizer import api
         owners = api(app, 'get', '/owners', world['admin'].user, base_url=BASE).get_json()
@@ -443,6 +460,8 @@ class TestTheApi:
 
 
 class TestTheMigration:
+    """The migration that gives each existing theme a look."""
+
     def test_it_seeds_each_theme_from_its_base(self, app, world, db_session):
         from tests.test_custom_themes import _migration
         migration = _migration('f3a7c1e9d5b2_*.py')

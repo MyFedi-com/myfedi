@@ -1,4 +1,6 @@
-"""Stripe behind the adapter contract (plan phase 1, Task 5). All against the SDK's mocks, plus a real signature."""
+"""The Stripe adapter: checkout, webhooks, cancelling and prices. Stripe's API is always patched; webhook signatures are
+real.
+"""
 import hashlib
 import hmac
 import json
@@ -48,6 +50,7 @@ def offer(adapter):
 
 
 def signed(payload, secret=SECRET):
+    """The payload as Stripe would send it: its bytes and a valid signature header."""
     body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     timestamp = int(time.time())
     signature = hmac.new(secret.encode(), b'%d.%s' % (timestamp, body), hashlib.sha256).hexdigest()
@@ -55,6 +58,7 @@ def signed(payload, secret=SECRET):
 
 
 def parse(adapter, event_type, obj):
+    """What the adapter makes of a signed event about `obj`: the event's id and the neutral events."""
     return adapter.parse_webhook(*signed({'id': 'evt_1', 'type': event_type, 'data': {'object': obj}}))
 
 
@@ -203,8 +207,9 @@ class TestCheckout:
 
 
 class TestNobodyIsShortened:
-    """A member holding time in the tier's group (a gift, a prepaid period) is first charged when it runs out (PM8, plan
-    G5): Stripe's trial, at least the 48 hours ahead it asks for."""
+    """A member holding time in the tier's group (a gift, a prepaid period) is first charged when it runs out. That is
+    Stripe's trial, which must end at least 48 hours ahead.
+    """
 
     def holding(self, member, offer, days):
         row = MemberSubscription(user_id=member.id, offer_id=offer.id, provider_kind='gift', provider_reference=f'gift:{days}',
@@ -244,7 +249,7 @@ class TestNobodyIsShortened:
         assert trial_end == int(row.renews_at.replace(tzinfo=timezone.utc).timestamp())
 
     def test_a_free_start_not_yet_paid_counts_for_nothing(self, adapter, member, offer):
-        """Or each deferral could stand on the last, and nothing would ever be charged (security review)."""
+        """Otherwise each deferral could stand on the last, and nothing would ever be charged."""
         self.renewing(member, offer, paid=False)
         assert 'trial_end' not in self.params(adapter, member, offer)['subscription_data']
 
@@ -266,7 +271,7 @@ class TestNobodyIsShortened:
 
 
 class TestADiscount:
-    """Plan phase 3 D6: the exact amount off, as a one-time coupon, so Stripe charges what PieFed reserved."""
+    """The exact amount off is sent as a one-time coupon, so Stripe charges what PieFed reserved."""
 
     def test_the_coupon_takes_off_exactly_what_was_reserved(self, adapter, member, offer):
         code = PromoCode(code='spring', kind='percent', percent=20)
@@ -475,7 +480,7 @@ class TestOtherEvents:
         assert parse(adapter, 'charge.refunded', charge)[1] == [Refunded('in_1'), Refunded('pi_1')]
 
     def test_the_current_api_names_no_invoice_so_stripe_is_asked(self, adapter):
-        """A subscription's payment is recorded by invoice, and a charge no longer says which."""
+        """A subscription's payment is recorded by invoice, and a charge no longer names its invoice."""
         found = SimpleNamespace(data=[SimpleNamespace(invoice='in_1')])
         with patch('stripe.InvoicePayment.list', return_value=found) as listing:
             events = parse(adapter, 'charge.refunded', {'refunded': True, 'payment_intent': 'pi_1'})[1]
@@ -525,6 +530,7 @@ class TestOddShapes:
 
 
 def resumed(adapter, obj, before):
+    """What the adapter makes of an updated subscription; `before` holds the old values of what changed."""
     event = {'id': 'evt_1', 'type': 'customer.subscription.updated', 'data': {'object': obj, 'previous_attributes': before}}
     return adapter.parse_webhook(*signed(event))
 
@@ -539,11 +545,11 @@ class TestARenewalTurnedBackOn:
         assert resumed(adapter, self.RENEWS, before) == ('evt_1', [RenewalResumed('sub_1')])
 
     @pytest.mark.parametrize('obj, before', [
-        (RENEWS, {'default_payment_method': 'pm_1'}),                                      # another change
+        (RENEWS, {'default_payment_method': 'pm_1'}),
         (RENEWS, {}),
         ({'id': 'sub_1', 'cancel_at_period_end': True, 'cancel_at': PERIOD_END}, {'cancel_at_period_end': False}),
         ({'id': 'sub_1', 'cancel_at_period_end': False, 'cancel_at': PERIOD_END}, {'cancel_at_period_end': True}),
-        ({'cancel_at_period_end': False, 'cancel_at': None}, {'cancel_at_period_end': True}),   # naming nothing
+        ({'cancel_at_period_end': False, 'cancel_at': None}, {'cancel_at_period_end': True}),
     ], ids=['another change', 'nothing said', 'set to end', 'still ends then', 'no id'])
     def test_nothing_else(self, adapter, obj, before):
         assert resumed(adapter, obj, before)[1] == []

@@ -1,5 +1,6 @@
-"""The C2S notifications read, stage 5 (spec docs/superpowers/specs/2026-12-19-c2s-notifications-read-design.md §5):
-the owner reads their replies, mentions and new followers as ordinary activities, newest first, read-only."""
+"""The C2S notifications read: the owner of a token reads their notifications as ordinary activities, newest first.
+Reading marks nothing read.
+"""
 from itertools import count
 
 import pytest
@@ -19,6 +20,7 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, a community and a token for `me` to read notifications."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'notifyme', local=True, with_keys=True)
     other = make_user(None, 'notifyother', local=True, with_keys=True)
@@ -43,12 +45,14 @@ def _get(world, path, token=None, accept=AS):
 
 
 def _page(world, query='?page=true') -> dict:
+    """A page of the owner's notifications."""
     response = _get(world, _notifications(world['me'], query), world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     return response.get_json()
 
 
 def _all(world) -> list[dict]:
+    """Every item, following `next` from page to page."""
     seen, query = [], '?page=true'
     notifications = f"{world['me'].public_url()}/notifications"
     while True:
@@ -75,6 +79,7 @@ def _comment(world, post=None, author=None):
 
 
 def _notify(world, kind, subtype='', author=None, read=False, **targets):
+    """A notification to the owner of the given kind, about `targets`."""
     notification = Notification(title='t', url='/x', user_id=world['me'].id, author_id=(author or world['other']).id,
                                 notif_type=kind, subtype=subtype, targets=targets, read=read)
     db.session.add(notification)
@@ -83,10 +88,8 @@ def _notify(world, kind, subtype='', author=None, read=False, **targets):
 
 
 def _created(obj) -> str:
+    """The id of the Create that made `obj`."""
     return create_activity_of(obj)['id']
-
-
-# ------------------------------------------------------------------------------------------------- N1 and N2
 
 
 def test_the_collection_names_its_first_page_and_is_private(world):
@@ -146,7 +149,7 @@ def test_every_page_size_reads_each_one_once(world, monkeypatch):
 def test_a_cursor_that_is_no_notification_id_is_the_first_page(world):
     comment = _comment(world)
     _notify(world, NOTIF_POST, post_id=comment.post_id, comment_id=comment.id)
-    for cursor in ('nonsense', '-1', '0', '', '1%0A', '99999999999'):   # %0A: a trailing newline
+    for cursor in ('nonsense', '-1', '0', '', '1%0A', '99999999999'):  # %0A is a trailing newline
         page = _page(world, f'?page=true&max_id={cursor}')
         assert [item['id'] for item in page['orderedItems']] == [_created(comment)]
         assert page['id'] == f"{world['me'].public_url()}/notifications?page=true"
@@ -163,9 +166,6 @@ def test_a_page_of_hidden_rows_still_leads_on(world, monkeypatch):
     first = _page(world)
     assert first['orderedItems'] == [] and 'next' in first
     assert [item['id'] for item in _all(world)] == [_created(comment)]
-
-
-# --------------------------------------------------------------------------------------------------- N3 and N4
 
 
 def test_replies_mentions_and_followers_are_listed_as_activities(world):
@@ -187,7 +187,7 @@ def test_replies_mentions_and_followers_are_listed_as_activities(world):
     assert items[0]['actor'] == {'type': 'Person', 'id': other, 'preferredUsername': world['other'].user_name}
     assert items[0] == {'id': f'{notifications}#{request.id}', 'type': 'Follow', 'actor': items[0]['actor'], 'object': me,
                         'published': items[0]['published'], 'unread': True, 'notificationKind': 'follow_request',
-                        'notification': f'{notifications}#{request.id}'}   # stage 8 R1, stage 24 W1
+                        'notification': f'{notifications}#{request.id}'}
     assert items[1]['id'] == f'{notifications}#{follow.id}' and items[1]['type'] == 'Follow'
     assert [item['id'] for item in items[2:]] == [_created(mentioning_comment), _created(mentioning_post),
                                                   _created(reply), _created(on_post)]
@@ -232,15 +232,12 @@ def test_only_the_owners_own_and_only_what_they_may_still_read(world):
     hidden = _post(world, visibility=VISIBILITY_FOLLOWERS)
     hidden.user_id = world['other'].id
     db.session.commit()
-    _notify(world, NOTIF_MENTION, 'post_mention', post_id=hidden.id)   # followers-only, and I follow no one
+    _notify(world, NOTIF_MENTION, 'post_mention', post_id=hidden.id)  # followers-only, and I follow no one
     gone_author = make_user(None, 'notifygone', local=True)
     _notify(world, NOTIF_FOLLOW, author=gone_author)
     gone_author.deleted = True
     db.session.commit()
     assert [item['id'] for item in _all(world)] == [_created(kept)]
-
-
-# --------------------------------------------------------------------------------------------------- N5 and N6
 
 
 def test_no_token_or_one_that_does_not_check_out_is_401(world):

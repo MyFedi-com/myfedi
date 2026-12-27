@@ -1,4 +1,6 @@
-"""Small visibility follow-ups from the residuals wave (WP-D items D4 onward)."""
+"""Smaller visibility rules: blocking the instance of a reply, the placeholder of a hidden reply in a deep or collapsed
+thread, and an archived stub without an id.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -15,8 +17,6 @@ from tests.test_visibility_interactions import send
 def world(app, db_session):
     return make_visibility_world()
 
-
-# --- D4: post_reply_block_instance gates the post as well as the reply -------
 
 def test_blocking_the_instance_of_a_reply_on_a_hidden_post_is_404(app, world):
     w = world
@@ -46,7 +46,7 @@ def test_blocking_the_instance_of_a_visible_reply_still_works(app, world):
     with patch('app.post.routes.block_remote_instance') as block:
         response = send(app, w.stranger, 'post', f'/post/{w.public_post.id}/comment/{w.public_child.id}/block_instance')
 
-    assert response.status_code == 404  # public_child is local (instance 1): refused as before, by the instance check
+    assert response.status_code == 404  # public_child is local (instance 1), so the instance check refuses it
     w.public_child.instance_id = w.author.instance_id
     db.session.commit()
     with patch('app.post.routes.block_remote_instance') as block:
@@ -55,9 +55,8 @@ def test_blocking_the_instance_of_a_visible_reply_still_works(app, world):
     assert block.called
 
 
-# --- D6: the D18 placeholder honours THREAD_CUTOFF_DEPTH and is hidable like the teaser ------------
-
 def _placeholder_html(app, depth, cutoff=5):
+    """The placeholder of a hidden reply at `depth`, with one hidden child."""
     parent = RestrictedReply(id=10, depth=depth, parent_id=None, post_id=3)
     child = RestrictedReply(id=11, depth=depth + 1, parent_id=10, post_id=3)
     with app.test_request_context('/'):
@@ -88,12 +87,10 @@ def test_a_placeholder_hides_with_its_collapsed_parent(app, db_session):
     assert 'replies hidable depth_2' in html
 
 
-# --- D9: an archived stub with no id is skipped, not a KeyError ---------------------------------------
-
 def test_a_malformed_archived_stub_is_skipped(app, world):
     w = world
     archived = [
-        {'visibility': 'followers', 'depth': 0, 'replies': []},  # no id: written by nothing this code knows
+        {'visibility': 'followers', 'depth': 0, 'replies': []},  # no id, as in a damaged file
         {'id': 7, 'visibility': 'followers', 'depth': 0, 'path': [0, 7], 'replies': [
             {'visibility': 'followers', 'depth': 1, 'replies': []}]},
     ]

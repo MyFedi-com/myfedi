@@ -1,5 +1,6 @@
-"""Follow-up F2 fix round, item 2: a wider-network search hit on one of our own domains is listed when the viewer may
-open the local post it names, and not otherwise. Its link goes through the resolve path to the local post."""
+"""A wider-network search hit on one of our own domains, among the first results, is listed when the viewer may open the
+local post it names, and not otherwise. Its link goes through the resolve path to the local post.
+"""
 import pytest
 from cachelib import SimpleCache
 from flask_login import login_user
@@ -17,10 +18,12 @@ pytestmark = pytest.mark.usefixtures('site', 'fresh_cache')
 
 @pytest.fixture(autouse=True)
 def real_cache(app, monkeypatch):
+    """A cache that keeps what it is given; the tests otherwise run on NullCache."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
 
 
 def hit(host, path, n=1):
+    """One video as SepiaSearch lists it."""
     return {'url': f'https://{host}{path}', 'name': f'Video {n}', 'nsfw': False,
             'channel': {'displayName': 'Chan', 'host': host}}
 
@@ -34,6 +37,7 @@ def answer(monkeypatch):
 
 
 def listed(app, answer, hits, viewer=True):
+    """The titles a search shows, to a signed-in member unless `viewer` is False."""
     answer(*hits)
     with app.test_request_context():
         if viewer:

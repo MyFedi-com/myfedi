@@ -1,4 +1,6 @@
-"""BTCPay Server, with its HTTP answers as the real server gave them (plan phase 4; live: test_payments_btcpay_regtest.py)."""
+"""BTCPay Server: invoices, webhooks, prepaid periods, reminders and the admin's forms. The HTTP answers copy a real
+server's; tests/test_payments_btcpay_regtest.py runs against one.
+"""
 import hashlib
 import hmac
 import json
@@ -54,7 +56,7 @@ def env(app, api_baseline, monkeypatch):
                  currency='usd', interval='month', grants_donor=True)
     gift = Offer(provider_kind='btcpay', kind='donation', title='Gift', offer_group='gifts', amount_minor=300, currency='usd')
     db.session.add_all([plan, gift])
-    # Yesterday's fixed price holds for any moment today (plan 2026-11-15 B2): $5.00 is 10000 sats at $50,000
+    # Yesterday's fixed price holds for any moment today. $5.00 is 10000 sats at $50,000.
     db.session.add(BtcDailyRate(day=utcnow().date() - timedelta(days=1), currency='usd', rate=50000, fixed_at=utcnow()))
     member = make_user(api_baseline.instance_local, 'member', local=True)
     db.session.commit()
@@ -154,7 +156,7 @@ class TestCheckout:
         assert sent['amount'] == '0.00010000' and sent['currency'] == 'BTC'
         assert {key: sent['metadata'][key] for key in ('offer_id', 'user_id')} == {'offer_id': str(env.plan.id),
                                                                          'user_id': str(env.member.id)}
-        assert sent['metadata']['itemDesc'].startswith('Prepaid: $5.00; 0.00010000 BTC')   # what it is for (X6)
+        assert sent['metadata']['itemDesc'].startswith('Prepaid: $5.00; 0.00010000 BTC')   # what it is for
         assert sent['checkout']['redirectURL'] == 'https://x/ok'
 
     @respx.mock
@@ -283,7 +285,7 @@ class TestNothingToStop:
             call(adapter)
 
     def test_the_cancel_route_ends_it_when_its_paid_period_does(self, env):
-        """Cancelling ends it at its month's end, or sooner when what was paid for runs out (plan 2026-11-15 B6)."""
+        """Cancelling ends it at the end of its month, or sooner when the paid period runs out first."""
         row = MemberSubscription(user_id=env.member.id, offer_id=env.plan.id, provider_kind='btcpay', provider_reference='inv1',
                                  status='active', current_period_end=utcnow() + timedelta(days=9))
         db.session.add(row)
@@ -373,8 +375,9 @@ class TestPrepaidPeriods:
             end_expired_subscriptions()
 
     def test_a_refund_ends_it_at_once(self, env):
-        """Refund policy 2026-12-18: an invoice that turns invalid is a whole refund, so the period ends now (it ran to
-        its month's end under plan 2026-11-15 B6)."""
+        """An invoice that turns invalid counts as a full refund, so the period ends now and not at the end of its
+        month.
+        """
         row = pay(env, 'inv1')
         apply_event('btcpay', 'evt_bad', [Refunded(reference='inv1'), SubscriptionEnded(reference='inv1')])
 
@@ -390,7 +393,7 @@ class TestReminders:
         return row
 
     def test_a_period_about_to_run_out_is_mentioned_once_a_day(self, env):
-        """Messaging spec MS5, D19: however often the task runs, one reminder per UTC day."""
+        """However often the task runs, a member gets one reminder per UTC day."""
         row = self.due(env)
         with patch('app.payments.core.send_prepaid_reminder') as mail:
             assert remind_expiring_prepaid() == 1
@@ -493,7 +496,7 @@ class TestReminders:
 
     @pytest.mark.parametrize('provider', ['reward', 'gift', 'btcpay'])
     def test_a_period_another_follows_is_not_mentioned(self, env, provider):
-        """Organizer reward D4: a reward period after this one, or any period already held after it, needs no renewing."""
+        """A member who already holds a later period in the same group has nothing to renew."""
         self.due(env)
         self.follow(env, MemberSubscription.query.filter_by(provider_reference='inv1').one(), provider)
         with patch('app.payments.core.send_prepaid_reminder') as mail:
@@ -569,7 +572,7 @@ class TestReminders:
         assert line in send.call_args.kwargs['text_body'] and line in send.call_args.kwargs['html_body']
 
     def test_the_admins_text_is_used_when_there_is_one(self, env):
-        """Messaging spec D3, D20: every placeholder filled in."""
+        """Every placeholder is filled in."""
         row = self.due(env)
         db.session.add(EmailTemplate(key='subscription_expiring', subject='{days_left} days left on {plan}',
                                      body='Hi {name}, {plan} ends {expiry_date}. [Renew]({renew_url}) at {site_name}'))
@@ -599,7 +602,7 @@ class TestThePage:
         body = env.client.get('/donations').get_data(as_text=True)
 
         assert row.current_period_end.strftime('%Y-%m-%d') in body
-        assert 'Pay for one month' in body and 'Cancel regular donation' in body   # a prepaid one can be cancelled (B6)
+        assert 'Pay for one month' in body and 'Cancel regular donation' in body   # a prepaid one can be cancelled too
 
     def test_on_the_onion_a_period_shows_and_a_card_doesnt(self, env):
         connect(onion='http://pay.onion')
@@ -817,7 +820,7 @@ class TestAdmin:
 
 
 class TestADiscount:
-    """Plan phase 3 D6: the invoice is made for the price after the code."""
+    """The invoice is made for the price after the code."""
 
     def test_the_invoice_is_for_the_discounted_price(self, env, monkeypatch):
         connect()

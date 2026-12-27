@@ -1,4 +1,6 @@
-"""Post.new and PostReply.new moved out of app/models.py, with what tied the models to the modules that import them."""
+"""Creating a post or a reply lives in app/shared/new_content.py, not on the models, which keeps app/models.py free of
+the modules that import it.
+"""
 import pytest
 
 from app import celery
@@ -8,8 +10,9 @@ from tests.import_graph import import_graph
 
 @pytest.mark.parametrize('model', [Post, PostReply])
 def test_the_models_have_no_new(model):
-    """A merge from upstream, which still has them there, can put one back beside app/shared/new_content.py: its changes
-    would then be in a method nobody calls. Port them to new_post or new_reply and delete the method."""
+    """A merge from upstream, which still has these methods on the models, can put one back: its changes would then be
+    in a method nobody calls. Port them to new_post or new_reply and delete the method.
+    """
     assert not hasattr(model, 'new')
 
 

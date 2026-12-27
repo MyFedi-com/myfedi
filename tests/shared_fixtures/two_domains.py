@@ -29,6 +29,7 @@ def no_http(monkeypatch):
 
 @pytest.fixture
 def two_domains(app, db_session):
+    """The primary domain and an onion that does not federate, with helpers to make users and communities on each."""
     instance = make_instance(FIRST, software='piefed')
     if db.session.query(SiteDomain).filter_by(is_primary=True).first() is None:
         db.session.add(SiteDomain(domain=FIRST, scheme='https', is_primary=True))

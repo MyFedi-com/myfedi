@@ -1,5 +1,6 @@
-"""Interop D24, decisions 5-7: the API exposes a podcast episode's credits as post.extensions.podcast.credits;
-only a credit whose profile vouches back is linked, and the poster stays the post's creator."""
+"""The API exposes a podcast episode's credits as post.extensions.podcast.credits. Only a credit whose profile vouches
+back is linked, and the poster stays the post's creator.
+"""
 import pytest
 from flask import g
 
@@ -23,6 +24,7 @@ def world(app, db_session):
 
 
 def credits_for(ann):
+    """A verified host and an unverified guest, both carrying Ann's user id."""
     return [{'name': 'Famous Name', 'role': 'host', 'image': 'https://pod.example/ann.jpg',
              'profile_url': 'https://social.example/@ann', 'user_id': ann.id, 'verified': True},
             {'name': 'Cara Guest', 'role': 'guest', 'image': 'https://pod.example/c.jpg',

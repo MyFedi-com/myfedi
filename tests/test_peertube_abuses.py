@@ -1,6 +1,7 @@
-"""Reports from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2): a video, a comment or an account
-through PieFed's report, what the reporter may not read refused as not there, and the person's own reports listed
-back to them, naming only what they may still read."""
+"""Reports from PeerTube's app: a video, a comment or an account goes through PieFed's own report. What the reporter may
+not read is refused as not there, and the person's own reports are listed back to them, naming only what they may still
+read.
+"""
 import pytest
 
 from app import db
@@ -122,8 +123,7 @@ def test_my_reports_filter_by_state_and_hide_what_i_may_no_longer_read(world):
     made = [_report(world, comment={'id': reply.id}).get_json()['abuse']['id'],
             _report(world, video={'id': world['post'].id}).get_json()['abuse']['id']]
     db.session.get(Report, made[0]).status = REPORT_STATE_RESOLVED
-    # ignored, as the queue's ignore leaves it (app.shared.report.ignore_report): -1, which the state map read as 4,
-    # the model's stale comment's number, so an ignored report showed as pending and state=2 found none
+    # as app.shared.report.ignore_report leaves it
     db.session.get(Report, made[1]).status = REPORT_STATE_DISCARDED
     reply.deleted = True
     world['post'].deleted = True

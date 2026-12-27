@@ -1,42 +1,24 @@
 """Which files a test left behind in the served static tree.
 
-`app/static/media`, `app/static/tmp` and `app/static/posts` are real
-directories in the checkout, and app code writes into them by relative path
-(`'app/static/media/posts/' + new_filename[0:2] ...`) with no setting to point
-it elsewhere. A test that provokes an upload, an image resize or an export and
-does not remove the result leaves it there for good: before this gate the tree
-held about 19,500 such files, and one full run added about 80 more.
+`app/static/media`, `app/static/tmp` and `app/static/posts` are real directories in the checkout, and app code writes
+into them by relative path with no setting to point it elsewhere, so a test that provokes an upload or an export and
+does not remove the result leaves it there for good.
 
-Two halves, used by tests/conftest.py:
+Two halves, used by tests/conftest.py: `StaticWriteTracker` names the test that created a file, and `tree_snapshot`,
+taken before and after the session, finds what the tracker cannot see: a file written by a C library or a subprocess.
 
-`StaticWriteTracker` attributes files to the test that CREATED them, in the
-process that created them. It listens to CPython's audit events (`open` with
-a write mode or O_CREAT/O_WRONLY/O_RDWR, `os.rename` -- which `os.replace`
-and `shutil.move` also raise -- `os.link`, `os.symlink`), so it never walks
-the tree: its cost does not grow with the 20,000 files a neglected checkout
-holds, and it cannot blame a test for a file another xdist worker wrote at
-the same moment, which a before/after walk would. A path is recorded only
-when it did not exist at the moment it was opened, so rewriting a file that
-was already there is not a leak.
-
-`tree_snapshot` is the before/after walk, for the one thing the audit hook
-cannot see: a write that does not go through Python (a C library writing by
-itself, a subprocess). conftest runs it once at session start and once at
-session end, on the controller, after every worker has finished.
-
-Nothing here touches pytest, so tests/test_static_leak_gate.py exercises it
-against a scratch directory.
+Nothing here touches pytest, so tests/test_static_leak_gate.py exercises it against a scratch directory.
 """
 import os
 import sys
 
-# A write mode, in the `mode` argument `open` raises. `os.open` raises None
-# there and the O_* flags in the third argument instead.
+# A write mode, in the `mode` argument `open` raises. `os.open` raises None there and the O_* flags in the third
+# argument instead.
 _WRITE_MODE_CHARACTERS = frozenset('wax+')
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT
 
-# The events that can bring a new file into existence, and which argument
-# names it. Everything else returns at the first comparison.
+# The events that can bring a new file into existence, and which argument names it. `os.replace` and `shutil.move` raise
+# `os.rename` too.
 _DESTINATION_ARGUMENT = {'open': 0, 'os.rename': 1, 'os.link': 1, 'os.symlink': 1}
 
 
@@ -51,12 +33,15 @@ def _as_text(path):
 
 
 class StaticWriteTracker:
-    """Records the files created under `roots` while it is started."""
+    """Records the files created under `roots` while it is started, by listening to CPython's audit events (`install`).
+
+    It never walks the tree, so its cost does not grow with the files a checkout holds, and it cannot blame a test for a
+    file another xdist worker wrote at the same moment. A path counts only when it did not exist when it was opened:
+    rewriting a file that was already there is not a leak."""
 
     def __init__(self, roots):
-        # abspath, not realpath: realpath costs a syscall per component on
-        # every candidate event, and app code reaches these trees by the same
-        # relative spelling the roots are built from.
+        # abspath, not realpath, which costs a syscall per component on every candidate event. App code reaches these
+        # trees by the same relative spelling the roots are built from.
         self.roots = tuple(os.path.join(os.path.abspath(root), '') for root in roots)
         self.created = set()
         self.recording = False

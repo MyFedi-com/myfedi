@@ -34,6 +34,9 @@ def three_domains_sent(monkeypatch):
 
 @pytest.fixture
 def three_domains(app, two_domains, monkeypatch):
+    """The primary domain, the onion and shop.example, which federates, with helpers to make accounts
+    and feeds on each.
+    """
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)   # so `get(..., host=ONION)` is an onion request
     db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))
     db.session.commit()

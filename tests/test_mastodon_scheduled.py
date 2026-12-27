@@ -1,5 +1,6 @@
-"""Scheduled statuses: `scheduled_at` makes a scheduled post (it was ignored, and the status published at once), and
-the person's scheduled posts are listed, rescheduled and cancelled."""
+"""Scheduled statuses from a Mastodon app: `scheduled_at` makes a scheduled post, and the person's scheduled posts are
+listed, rescheduled and cancelled.
+"""
 import re
 from datetime import timedelta
 
@@ -46,7 +47,6 @@ def _schedule(world, text, when, **extra):
 
 
 def test_scheduled_at_makes_a_scheduled_post_not_a_published_one(world):
-    """The bug: scheduled_at was ignored and the status went out at once."""
     when = (utcnow() + timedelta(days=2)).replace(microsecond=0)
     entity = _ok(_schedule(world, 'Later, please', when, spoiler_text='cw', sensitive=True))
     post = db.session.get(Post, int(entity['id']))

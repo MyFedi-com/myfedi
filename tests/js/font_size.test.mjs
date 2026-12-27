@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX, MIN, apply, current, describe, next, setupFontSize } from '../../app/static/js/font_size.js';
 
+/** A page with the three text size buttons, unless `box` is false, and a root font size of `px`. */
 function page({ px = '16px', box = true } = {}) {
     const listeners = [];
     const button = step => ({ dataset: { step }, addEventListener(type, fn) { listeners.push([step, type, fn]); } });

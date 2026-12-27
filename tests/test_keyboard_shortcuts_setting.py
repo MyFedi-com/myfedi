@@ -1,8 +1,8 @@
-"""Single-key keyboard shortcuts can be turned off (WCAG 2.1.4).
+"""A member can turn off single-key keyboard shortcuts, as WCAG 2.1.4 asks. Speech input types words as letters, and a
+stray key can vote.
 
-J, K, A, Z, X, L, Enter and ? act on a key alone. Speech input types words as letters, and a stray key press votes, so
-a member can turn them off in Settings. The page then carries `data-shortcuts="off"` on <body>, which scripts.js
-reads; Ctrl + Enter, which needs a modifier, keeps working. The shortcut list says where the switch is.
+When they are off the page has `data-shortcuts="off"` on <body>, which scripts.js reads. Ctrl + Enter needs a modifier
+key and keeps working.
 """
 import importlib.util
 import re
@@ -102,7 +102,7 @@ def test_visitors_keep_the_shortcuts_and_see_no_settings_link(app, member):
 
 
 def test_the_script_checks_the_switch_and_skips_typing_targets():
-    """scripts.js is a classic script outside the node suite; this pins the gate its keydown handler relies on."""
+    """Reads the source of scripts.js: every single-key shortcut must be behind this check."""
     source = SCRIPTS.read_text()
     gate = re.search(r'function singleKeyShortcutsAllowed\(\) \{(.*?)\n\}', source, re.S).group(1)
     assert "document.body.dataset.shortcuts === 'off'" in gate

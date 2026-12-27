@@ -1,40 +1,9 @@
-"""D1410: a private instance's posts, readable by anyone who asked for RSS.
+"""A private instance's RSS feeds: 404 for anyone without a member's RSS token in the url.
 
-`Site.private_instance` means "only members may read this instance". `index_rss`
-(`app/main/routes.py:1348`) has said so since D1356, and says it first:
-
-    if g.site.private_instance:
-        abort(404)
-
-Five sibling feeds did not. Measured, anonymous, with `private_instance` on and one post
-titled SECRET TITLE:
-
-    /community/general/feed  200  post title in body
-    /u/author/feed           200  post title in body
-    /tag/thetag/feed         200  post title in body
-    /d/example.com/feed      200  post title in body
-    /topic/thetopic.rss      200  post title in body
-    /index/feed              404
-
-So the instance-wide privacy setting was enforced on one of six RSS endpoints, and the
-other five published titles, bodies and author names of every non-private post to anyone
-who knew a community, user, tag, domain or topic name. The same shape as D1394, where a
-private feed's membership was readable through thirteen readers of its id: one gate, many
-doors, and the gate on only one of them.
-
-THE GUARD IS UNCONDITIONAL, copied from `index_rss` rather than invented. An RSS reader
-cannot log in -- it presents no session and follows no redirect to a login form -- so a
-private instance has NO rss rather than rss-for-members. That is the decision `index_rss`
-already encodes, and five endpoints disagreeing with it was the defect; making them agree
-is the fix, and changing what that decision IS would be a separate argument.
-
-IT IS ALSO FIRST IN EACH FUNCTION, ahead of the actor lookup, the rate limiter and the
-`@cache.cached` body, because a check that runs after a lookup still tells the caller
-whether the object exists, and one that runs after a cached response never runs at all.
-
-`show_feed_rss` gets it too, though no probe row above names it: it is the sixth RSS
-endpoint, D1394 already gave it `feed_readable_by` for per-feed visibility, and
-instance-wide privacy is a different question from feed visibility.
+A feed reader has no session and can't follow a redirect to a login form, so a session does not open a feed and there is
+no redirect. A decorator makes the check ahead of the actor lookup, the rate limiter and the response cache: after a
+lookup it would tell the caller whether the object exists, and behind the cache it might never run. The front page's
+feed, which has no cache, checks inside the function.
 """
 import pytest
 from flask import g
@@ -50,8 +19,9 @@ SECRET = 'SECRET TITLE'
 
 @pytest.fixture
 def seeded(app, db_session):
-    """One post, reachable by every RSS endpoint under test: it lives in a community, has
-    an author, carries a tag, has a domain, and its community sits under a topic."""
+    """One post that every feed here can reach: it has a community, an author, a tag and a domain, and its community is
+    under a topic and in a feed.
+    """
     from types import SimpleNamespace
 
     make_site()
@@ -61,7 +31,7 @@ def seeded(app, db_session):
     author.ap_profile_id = f'https://{HOST}/u/author'
     author.ap_public_url = f'https://{HOST}/u/author'
     author.ap_domain = HOST
-    author.profile_community_posts = True   # the feed carries community posts (spec 2026-11-26-profile-privacy)
+    author.profile_community_posts = True   # the user's feed carries community posts only with this on
     community = make_community('general')
     community.private = False
     post = make_post(community, author, f'https://{HOST}/p/1', title=SECRET)
@@ -74,10 +44,8 @@ def seeded(app, db_session):
                        {'p': post.id, 't': tag.id})
     community.topic_id = topic.id
     post.domain_id = domain.id
-    # The feed needs a MEMBER COMMUNITY, not just a row: `show_feed_rss` renders the
-    # posts of the communities in the feed, and a feed with none serves 404 whatever the
-    # privacy setting -- which is how the first version of this file left the feed guard
-    # unobservable, and a mutation of it survived while every row passed.
+    # The feed needs a member community: `show_feed_rss` answers 404 for an empty feed whatever the privacy setting,
+    # which would hide a missing check.
     feed = make_local_feed('thefeed', public=True)   # `show_feed_rss` looks a local feed up by its name on this domain
     make_feed_item(feed, community)
     db.session.commit()
@@ -85,8 +53,7 @@ def seeded(app, db_session):
                            feed=feed)
 
 
-# Every RSS endpoint, by the url an anonymous reader would use. `/index/feed` is the one
-# that already refused, and it is in the table as the twin the other six now match.
+# Every RSS endpoint, by the url an anonymous reader would use.
 FEEDS = {
     'a community': '/community/general/feed',
     'a user': '/u/author/feed',
@@ -99,6 +66,7 @@ FEEDS = {
 
 
 class TestAPrivateInstance:
+    """No feed opens without a token."""
     @pytest.mark.parametrize('name', list(FEEDS))
     def test_no_rss_endpoint_serves_anything(self, app, seeded, name):
         seeded.site.private_instance = True
@@ -111,8 +79,6 @@ class TestAPrivateInstance:
 
     @pytest.mark.parametrize('name', list(FEEDS))
     def test_not_even_for_a_logged_in_member(self, app, seeded, name):
-        """A session is not what opens a private instance's feeds: an RSS reader cannot
-        present one. Since R219 a member's RSS token in the url does (TestAMembersRssToken)."""
         seeded.site.private_instance = True
         db.session.commit()
         client = app.test_client()
@@ -126,9 +92,7 @@ class TestAPrivateInstance:
 
 
 class TestAMembersRssToken:
-    """R219, fixed (owner ruling): an RSS reader presents no session, so on a
-    private instance a member's own RSS token in the url is what opens a feed.
-    Anonymous readers -- and a session alone, above -- still get 404."""
+    """A member's own RSS token in the url opens a private instance's feeds."""
 
     @pytest.mark.parametrize('name', list(FEEDS))
     def test_a_valid_token_opens_every_feed(self, app, seeded, name):
@@ -168,11 +132,12 @@ PAGES = {
 
 
 class TestThePagesRssLinks:
-    """R219 residue, fixed (owner ruling): on a private instance the RSS link a
-    page renders for a logged-in member carries their RSS token, so the link
-    works in a reader without hand-editing. A public instance's links stay bare."""
+    """On a private instance, the RSS link that a page shows a member carries their token, so it works in a feed reader
+    as it is. A public instance's links stay bare.
+    """
 
     def _page(self, app, seeded, name, private):
+        """The HTML of the named page, as the signed-in author sees it."""
         seeded.site.private_instance = private
         seeded.author.rss_token = 'a-members-rss-token'
         seeded.author.post_count = 1     # the user and domain pages link a feed only when there are posts
@@ -194,9 +159,9 @@ class TestThePagesRssLinks:
         assert PAGES[name][1].format(domain_id=domain_id) + '?token=a-members-rss-token"' in html
 
     def test_a_member_with_no_token_yet_gets_one_on_the_page(self, app, seeded):
-        """R219 residue. The token was only created on the front page, so a
-        member who had not visited it got a bare link that 404s. It is now
-        created wherever the link is rendered."""
+        """The token is created wherever the link is rendered, so the first page a member visits already has a working
+        link.
+        """
         seeded.site.private_instance = True
         seeded.author.rss_token = None
         db.session.commit()
@@ -218,13 +183,10 @@ class TestThePagesRssLinks:
 
 
 class TestAPublicInstance:
+    """The controls: a 404 for everyone would pass the tests above."""
     @pytest.mark.parametrize('name', ['a community', 'a user', 'a tag', 'a domain',
                                       'a topic', 'a feed'])
     def test_every_feed_still_publishes(self, app, seeded, name):
-        """The control, and the row that makes the table above mean something: with
-        privacy off, each of these serves the post. Without it, a fix that 404'd
-        unconditionally would pass every row above and break RSS for every public
-        instance."""
         seeded.site.private_instance = False
         db.session.commit()
 
@@ -234,8 +196,6 @@ class TestAPublicInstance:
         assert SECRET in response.get_data(as_text=True)
 
     def test_the_front_page_feed_still_publishes(self, app, seeded):
-        """`/index/feed` is the endpoint that already had the check, so this row says the
-        round did not disturb it."""
         seeded.site.private_instance = False
         db.session.commit()
 
@@ -245,25 +205,11 @@ class TestAPublicInstance:
 
 
 class TestTheCachedRoutes:
-    """`show_community_rss`, `show_profile_rss` and `show_topic_rss` carry
-    `@cache.cached`, and the first version of this fix put the privacy check INSIDE the
-    function -- below the cache. The commit review named the hole: a body cached while the
-    instance was public is replayed for up to 600 seconds after an admin makes it private,
-    and an inline check cannot run at all, because `cache.cached` returns its stored
-    response without calling the function.
+    """Some feeds carry `@cache.cached`, which answers from its store without calling the function. So the check has to
+    be a decorator outside it, or a body cached while the instance was public would be served after it went private.
 
-    The rule is now `@refuse_if_private_instance`, listed directly under `@bp.route` and
-    therefore the OUTERMOST wrapper, so it runs before the cache is consulted.
-
-    TWO CACHES, AND ONLY ONE OF THEM IS THIS ROUND'S. Measuring the first needed a real
-    cache backend, and with one the rows still served 200 after the toggle -- because
-    `g.site` itself comes from `get_site_as_dict`, which is `@cache.memoize(timeout=60)`
-    (app/utils.py:5995). So a privacy change takes up to a minute to be seen by ANY gate in
-    this application, including `login_required_if_private_instance` and `index_rss`'s own
-    check, and that window predates this round and belongs to a global caching decision
-    rather than to these six views. The rows below drop that memo explicitly when they
-    toggle, which is what isolates the response cache -- the thing the decorator placement
-    actually fixes.
+    `get_site_as_dict` is memoized too. These tests drop that memo when they change the setting, so that only the
+    response cache is measured.
     """
 
     CACHED = {'a community': '/community/general/feed',
@@ -272,14 +218,9 @@ class TestTheCachedRoutes:
 
     @pytest.fixture(autouse=True)
     def a_real_cache(self, app):
-        """The suite runs with `CACHE_TYPE = 'NullCache'` (tests/conftest.py:215), under
-        which `@cache.cached` stores nothing and every row in this class would pass whether
-        the guard were above the cache or below it -- the vacuous shape this campaign keeps
-        meeting. These rows are ABOUT the cache, so they need one.
-
-        Restored afterwards, because the cache object is shared by the app for the whole
-        worker process and a SimpleCache left behind would let other modules' requests
-        answer each other."""
+        """The suite runs with NullCache, under which `@cache.cached` stores nothing and these tests would prove
+        nothing. It is put back afterwards, because the whole worker process shares the cache object.
+        """
         from app import cache
 
         cache.init_app(app, config={'CACHE_TYPE': 'SimpleCache',
@@ -291,7 +232,7 @@ class TestTheCachedRoutes:
 
     @staticmethod
     def _set_privacy(site, private):
-        """Toggle the flag AND drop the memoized Site, so the next request sees it."""
+        """Change the setting and drop the memoized Site, so the next request sees it."""
         from app import cache
         from app.utils import get_site_as_dict
 
@@ -302,9 +243,6 @@ class TestTheCachedRoutes:
     @pytest.mark.parametrize('name', list(CACHED))
     def test_a_body_cached_while_public_is_not_replayed_once_private(self, app, seeded,
                                                                     name):
-        """The review's scenario, in order: warm the cache on a public instance, make it
-        private, ask again. With the check inside the function this returned the cached
-        200; with the decorator above `cache.cached` the request never reaches the store."""
         url = self.CACHED[name]
         self._set_privacy(seeded.site, False)
         client = app.test_client()
@@ -321,10 +259,7 @@ class TestTheCachedRoutes:
     @pytest.mark.parametrize('name', list(CACHED))
     def test_nothing_is_cached_while_private_so_going_public_serves_at_once(self, app,
                                                                            seeded, name):
-        """The same arithmetic backwards, and the half a fix could get wrong in the other
-        direction: because the refusal happens above the cache, no 404 is ever stored, so an
-        instance made public again starts serving immediately rather than answering from a
-        cached refusal."""
+        """The refusal happens outside the cache, so no 404 is stored."""
         url = self.CACHED[name]
         self._set_privacy(seeded.site, True)
         client = app.test_client()
@@ -337,10 +272,9 @@ class TestTheCachedRoutes:
         assert SECRET in response.get_data(as_text=True)
 
     def test_a_privatised_instance_is_private_on_the_next_request(self, app, seeded):
-        """The window `get_site_as_dict`'s 60-second memo left open is closed: whether the
-        instance is private is the default domain's configuration, whose memo goes with the
-        commit that changes it (2026-11-20-multitenant-domain-config), so no request after
-        that commit serves it as public."""
+        """Whether the instance is private is part of the domain's configuration, whose memo goes with the commit that
+        changes it. So the memoized Site is deliberately not dropped here.
+        """
         self._set_privacy(seeded.site, False)
         client = app.test_client()
         assert client.get('/community/general/feed').status_code == 200
@@ -352,13 +286,8 @@ class TestTheCachedRoutes:
 
 
 def test_the_guard_runs_before_any_lookup_or_rate_limit():
-    """Position, not just presence.
-
-    A check after the actor lookup still answers "does this community exist"; a check
-    after `@cache.cached` never runs for a url someone already fetched; and
-    `show_domain_rss` opens `with limiter.limit('60/minute'):`, so a check inside that
-    block spends the caller's rate-limit budget to tell them nothing. Each guard is the
-    first statement of its function, which this row reads out of the source.
+    """The order of the decorators, read from the source. After a lookup the check would tell a caller that a community
+    exists, after `@cache.cached` it might never run, and after the limiter it would spend the caller's budget.
     """
     import ast
     import pathlib
@@ -384,8 +313,6 @@ def test_the_guard_runs_before_any_lookup_or_rate_limit():
                 names.append(f.attr if isinstance(f, ast.Attribute) else getattr(f, 'id', ''))
 
         assert 'refuse_if_private_instance' in names, f'{path}:{name} is not guarded'
-        # Outermost after the route, so it runs before `cache.cached` reads its store and
-        # before `limiter.limit` spends the caller's budget.
         assert names.index('refuse_if_private_instance') == 1, \
             f'{path}:{name} guards too late: {names}'
         if 'cached' in names:
@@ -394,11 +321,9 @@ def test_the_guard_runs_before_any_lookup_or_rate_limit():
 
 
 def test_index_rss_still_checks_inline_and_says_why():
-    """`index_rss` keeps its inline check rather than the decorator, and that is not an
-    oversight: its own `@cache.cached` line is COMMENTED OUT (app/main/routes.py:1339), so
-    nothing stands between the request and the function, and its comment argues the
-    ordering against its own 304 handling instead. This row fails if someone re-enables
-    that cache without moving the check."""
+    """`index_rss` checks inside the function, which is safe only while its `@cache.cached` line stays commented out.
+    This fails if the cache comes back without the check moving.
+    """
     import pathlib
 
     source = (pathlib.Path(__file__).resolve().parent.parent

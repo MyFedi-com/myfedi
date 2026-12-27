@@ -1,11 +1,10 @@
+"""The database fixture and the basic factories work: a clean database for each test, and a followed remote user."""
 def test_database_is_reachable_and_empty(db_session):
-    """The fixture gives each test a clean database"""
     from app.models import User
     assert User.query.count() == 0
 
 
 def test_factories_build_a_followed_remote_user(db_session):
-    """A remote user followed by a local user can be constructed"""
     from tests.factories import make_instance, make_user, make_follow
     from app.models import UserFollower
 
@@ -18,6 +17,5 @@ def test_factories_build_a_followed_remote_user(db_session):
 
 
 def test_truncation_between_tests(db_session):
-    """Rows created by the previous test are gone"""
     from app.models import User
     assert User.query.count() == 0

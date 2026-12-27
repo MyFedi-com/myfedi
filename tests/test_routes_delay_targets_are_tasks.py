@@ -1,9 +1,8 @@
 """Every function app/activitypub/routes.py hands to Celery with `.delay(...)` must be a Celery task.
 
-c131496c9 (D54) inserted process_announced_objects between `@celery.task` and `def process_delete_request`, so the
-decorator moved to the new helper and every remote account deletion raised
-`AttributeError: 'function' object has no attribute 'delay'` on /inbox outside debug. The inbox dispatch tests stub
-these functions with recorders that have their own `.delay`, so they could not see it.
+A decorator that slips onto another function leaves the first without `.delay`, which fails on /inbox only outside
+debug. The inbox dispatch tests stub these functions with recorders that have a `.delay` of their own, so they cannot
+see it.
 """
 import re
 from pathlib import Path

@@ -1,5 +1,6 @@
-"""authorise_api_user takes an account another API already authorised (app.utils.Authorised: a Mastodon app's OAuth
-token, plan W1.3) in place of the alpha API's JWT, and answers it as it answers a JWT's account."""
+"""`authorise_api_user` with an account another API has already authorised (`app.utils.Authorised`, such as a Mastodon
+app's OAuth token) in place of the alpha API's JWT. The answers and refusals must be those a JWT's account gets.
+"""
 import pytest
 
 from app import db

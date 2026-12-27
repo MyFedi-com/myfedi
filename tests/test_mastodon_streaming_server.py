@@ -1,7 +1,7 @@
-"""The streaming process's transport (spec 2026-11-07-mastodon-client-api-design §9.1, §9.5, §9.6), driven through
-the ASGI protocol itself: no real time (the clock is a number the test moves, the heartbeat is `hub.tick()`), no
-Redis (events are handed to the hub) and no threads (PieFed's side is a stand-in run inline). Who may see what is
-tests/test_mastodon_streaming_visibility.py's."""
+"""The streaming process's transport, driven through the ASGI protocol itself. There is no real time (the clock is a
+number the test moves, and the heartbeat is `hub.tick()`), no Redis (events are handed to the hub) and no threads
+(PieFed's side is a stand-in run inline). Who may see what is in tests/test_mastodon_streaming_visibility.py.
+"""
 import asyncio
 import json
 
@@ -17,8 +17,10 @@ STEP = 5   # seconds a test waits for a message before failing, never part of wh
 
 
 class Stand:
-    """PieFed's side: tokens 'good' (person 7), 'twin' (person 7 again) and 'other' (person 8); every status event
-    is an update on each timeline stream, a notification goes to its person's user streams."""
+    """PieFed's side. Tokens 'good' and 'twin' are person 7; 'other', 'third' and 'fourth' are persons 8 to 10. Every
+    status event is an update on each timeline stream, and a notification goes to its person's user streams. Put a token
+    id in `revoked` to make it unusable; `asked` records the render calls.
+    """
 
     def __init__(self):
         self.viewers = {'good': Viewer(1, 7, 'read', HOST), 'twin': Viewer(3, 7, 'read', HOST),
@@ -61,10 +63,12 @@ class Stand:
 
 
 async def inline(fn, *args):
+    """Stands in for the thread pool: runs the blocking call at once."""
     return fn(*args)
 
 
 class Clock:
+    """A clock that moves only when the test changes `now`."""
     def __init__(self):
         self.now = 1000.0
 
@@ -98,6 +102,7 @@ def _scope(kind, path, query=b'', headers=(), subprotocols=()):
 
 
 async def _open_socket(app, query=b'access_token=good', **kwargs):
+    """A WebSocket connection and the server's first answer: the accept, or the start of a refusal."""
     peer = Peer(app, _scope('websocket', '/api/v1/streaming', query, **kwargs))
     await peer.inbox.put({'type': 'websocket.connect'})
     return peer, await peer.sent()
@@ -114,10 +119,12 @@ async def _settle():
 
 
 def _app(stand=None, settings=Settings(), clock=None, **kwargs):
+    """The streaming app with a stand-in for each outside part. Its hub is at `app.state.hub`."""
     return build_app(stand or Stand(), settings, _nothing(), inline, clock=clock or Clock(), **kwargs)
 
 
 async def _nothing():
+    """An event feed that ends at once. The unreachable yield makes it an async generator."""
     return
     yield   # pragma: no cover
 
@@ -128,9 +135,6 @@ def run(coroutine):
 
 def _decoded(message):
     return json.loads(message['text'])
-
-
-# ------------------------------------------------------------------------------------------------- the WebSocket
 
 
 def test_a_socket_subscribes_and_is_sent_updates_in_mastodons_shape():
@@ -336,7 +340,7 @@ def test_an_idle_socket_is_closed_and_a_subscribed_one_is_not():
         assert (await idle.sent()) == {'type': 'websocket.close', 'code': 1000, 'reason': ''}
         await _settle()
         assert busy.outbox.empty()
-        await _send(busy, {'type': 'unsubscribe', 'stream': 'public'})   # idle from now
+        await _send(busy, {'type': 'unsubscribe', 'stream': 'public'})
         await _settle()
         clock.now += 60
         await app.state.hub.tick()
@@ -411,10 +415,8 @@ def test_the_socket_going_away_while_sending_ends_quietly():
     run(scenario())
 
 
-# ------------------------------------------------------------------------------------------- server-sent events
-
-
 async def _open_events(app, path, query=b'access_token=good'):
+    """A server-sent events connection and the start of its answer."""
     peer = Peer(app, _scope('http', f'/api/v1/streaming/{path}', query))
     return peer, await peer.sent()
 
@@ -483,9 +485,6 @@ def test_health_and_streaming_switched_off():
     run(scenario())
 
 
-# --------------------------------------------------------------------------------------- the feed and the beat
-
-
 def test_the_feed_is_checked_in_order_and_a_failure_does_not_stop_it(caplog):
     async def scenario():
         stand, heard, gate, beats = Stand(), asyncio.Queue(), asyncio.Event(), asyncio.Queue()
@@ -526,6 +525,7 @@ def test_the_feed_is_checked_in_order_and_a_failure_does_not_stop_it(caplog):
 
 
 async def _broken_tick():
+    """Replaces the hub's tick in the test of a heartbeat that fails."""
     raise RuntimeError('a broken beat')
 
 
@@ -564,6 +564,7 @@ def _from(address_header: bytes, value: bytes):
 
 
 async def _try(app, token: bytes, headers=(), client=('127.0.0.1', 1)):
+    """A WebSocket opened to the public stream from a chosen client address, and the server's first answer."""
     scope = _scope('websocket', '/api/v1/streaming', b'access_token=' + token + b'&stream=public', headers=headers)
     scope['client'] = client
     peer = Peer(app, scope)
@@ -572,10 +573,10 @@ async def _try(app, token: bytes, headers=(), client=('127.0.0.1', 1)):
 
 
 def test_one_address_cannot_take_the_capacity_others_need():
-    """Security: connections from one client address are capped (STREAMING_MAX_PER_IP), so one client cannot fill
-    the process's total and leave every other account a 503. The address is the last X-Forwarded-For entry, the one
-    the proxy appended, as the web app's ProxyFix(x_for=1) and rate limiter read it: a forged first entry is not a
-    new address."""
+    """Without the cap (STREAMING_MAX_PER_IP) one client could fill the process's total and leave every other account a
+    503. The address is the last X-Forwarded-For entry, the one the proxy appended, as the web app's ProxyFix(x_for=1)
+    reads it, so a forged first entry is not a new address.
+    """
     async def scenario():
         app = _app(settings=Settings(max_per_ip=2, max_connections=3))
         a1, first = await _try(app, b'good', _from(b'x-forwarded-for', b'198.51.100.1, 203.0.113.5'))
@@ -613,9 +614,9 @@ def test_without_a_forwarded_header_the_peer_is_the_address_and_a_cdn_header_can
 
 
 def test_a_forwarded_address_is_believed_only_from_a_trusted_proxy():
-    """Security: a client reaching the streaming port itself could write X-Forwarded-For (or the CDN header) and pick
-    its own address, stepping round the per-address cap. The header is read only when the peer is a trusted proxy
-    (STREAMING_TRUSTED_PROXIES, loopback by default); otherwise the peer's own address counts."""
+    """A client that reaches the streaming port itself could write the header and pick its own address, stepping round
+    the cap. It is read only when the peer is a trusted proxy (STREAMING_TRUSTED_PROXIES, loopback by default).
+    """
     async def scenario():
         app = _app(settings=Settings(max_per_ip=1))
         direct = ('192.0.2.50', 9)
@@ -623,7 +624,7 @@ def test_a_forwarded_address_is_believed_only_from_a_trusted_proxy():
         _p2, second = await _try(app, b'other', _from(b'x-forwarded-for', b'198.51.100.2'), client=direct)
         assert first['type'] == 'websocket.accept' and second['status'] == 429   # one address: the peer's
         proxied, third = await _try(app, b'third', _from(b'x-forwarded-for', b'198.51.100.3'), client=('127.0.0.1', 4))
-        assert third['type'] == 'websocket.accept'   # loopback is the proxy: its header is believed
+        assert third['type'] == 'websocket.accept'   # loopback is the proxy
         for peer in (p1, proxied):
             await peer.inbox.put({'type': 'websocket.disconnect', 'code': 1000})
             await peer.finished()

@@ -1,23 +1,8 @@
-"""The rest of `app/community/routes.py`: fragments, lookups and the queues.
+"""The rest of app/community/routes.py: the check for an already posted URL and the page metadata it fetches, the
+fragments the post form loads, a community's images and theme setting, the report and comment queues, the mod log,
+looking up a remote community, the name search, subscribing, and deleting a wiki page.
 
-Sub-project 80, slice I -- the last slice of this blueprint, which is why the
-floor on `app/community/routes.py` is taken in this round. Seven defects, all
-measured:
-
-* `check_url_already_posted` was UNAUTHENTICATED and fetched a caller-supplied
-  URL from the server (D1025);
-* `community_changed` rendered a private community's flair list and side pane
-  to anyone (D1026) and answered 500 for a non-numeric id (D1027);
-* `remove_icon` and `remove_header` had NO authorization at all, so any
-  logged-in account could delete any community's icon or banner, from disk as
-  well as from the database (D1028);
-* `flip_community_theme_allowed` took the user id from the URL, so any account
-  could flip anyone else's per-community theme setting (D1029);
-* the moderation queue's pagination links omitted `actor`, so building them
-  raised `BuildError` -- a 500 on the page exactly when the queue overflowed
-  (D1030);
-* `community_moderate_comments` returned None for a non-moderator and for a
-  name that does not resolve (D1031), D1012's shape for the third time.
+`env` gives a client signed in as `mod`. Tests that act as somebody else use `as_user`.
 """
 import re
 from unittest.mock import patch
@@ -41,7 +26,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made if it is missing."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -54,7 +39,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A valid token, with its raw half put into the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -74,15 +59,13 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
-    """`mod` moderates `community`; `member` merely belongs to it; `outsider`
-    has no relationship to it at all -- which is the state D1028 and D1029 are
-    about."""
+    """`mod` moderates `community`, `member` belongs to it, and `outsider` has nothing to do with it."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 is an admin
     mod = make_user(local, 'mod', local=True)
     member = make_user(local, 'member', local=True)
     outsider = make_user(local, 'outsider', local=True)
@@ -104,16 +87,8 @@ def an_image(name='icon.png'):
     return image
 
 
-# --------------------------------------------------------------------------
-# D1025 -- the outbound fetch
-# --------------------------------------------------------------------------
-
-
 def test_the_url_check_needs_a_login(app, env):
-    """D1025. This route fetches a caller-supplied URL from the server, and it
-    was reachable with no session at all -- an unauthenticated outbound-fetch
-    primitive, the same family as D993's unbounded email. Measured:
-    `PROBE i1 outbound fetch attempted: True ('https://example.com/x',)`."""
+    """The server fetches the URL it is given, so an anonymous visitor must not be able to call it."""
     with patch('app.community.routes._capped_get') as fetch:
         response = app.test_client().get(
             '/community/check_url_already_posted?link_url=https://example.com/x')
@@ -148,11 +123,9 @@ def test_the_url_check_needs_a_url(app, env):
 
 
 def test_the_url_check_normalises_the_link_first(app, env):
-    """`remove_tracking_from_link` runs before the lookup. It is NOT a general
-    tracking-parameter stripper -- it rewrites youtu.be links to their
-    youtube.com form and returns everything else unchanged (app/utils.py:3298)
-    -- so the case where it changes the answer is a share link for a video
-    already posted in its canonical form."""
+    """remove_tracking_from_link only rewrites youtu.be links to their youtube.com form, so that is the case where it
+    changes the answer.
+    """
     client, community, mod, member, outsider = env
     posted = make_post(community, mod, 'https://test.piefed.local/p/1',
                        title='already here')
@@ -168,12 +141,8 @@ def test_the_url_check_normalises_the_link_first(app, env):
     assert b'already here' in response.data
 
 
-# --------------------------------------------------------------------------
-# retrieve_metadata_of_url
-# --------------------------------------------------------------------------
-
-
 def metadata(app, body=b'', status=200, url='https://example.com/x', headers=None):
+    """retrieve_metadata_of_url for one mocked response."""
     from app.community.routes import retrieve_metadata_of_url
 
     with app.test_request_context():
@@ -183,8 +152,8 @@ def metadata(app, body=b'', status=200, url='https://example.com/x', headers=Non
 
 
 def test_a_page_over_the_default_cap_is_read_under_its_own(app, env):
-    """A page with inline scripts passes the default 1 MiB easily: the metadata fetch is capped at
-    PAGE_MAX_BYTES instead."""
+    """Inline scripts easily take a page past the default cap, so the metadata fetch has a larger one, PAGE_MAX_BYTES.
+    """
     title, description, image = metadata(app, b'<html><head><title>Big</title></head><body>'
                                        + b'x' * FETCH_MAX_BYTES + b'</body></html>')
 
@@ -192,13 +161,13 @@ def test_a_page_over_the_default_cap_is_read_under_its_own(app, env):
 
 
 def test_a_page_over_its_cap_yields_nothing(app, env):
-    """ResponseTooLarge, into the `except Exception:` arm: refused before the body is read."""
+    """It is refused by its Content-Length, before the body is read."""
     assert metadata(app, b'<html><title>Ignored</title></html>',
                     headers={'Content-Length': str(PAGE_MAX_BYTES + 1)}) == ('', '', '')
 
 
 def test_a_redirect_is_not_followed(app, env):
-    """No route serves the Location, so following it would error the test."""
+    """Nothing is mocked at the Location, so following it would fail the test."""
     assert metadata(app, status=302, headers={'Location': 'https://elsewhere.example/x'}) == ('', '', '')
 
 
@@ -211,8 +180,6 @@ def test_the_open_graph_title_is_preferred(app, env):
 
 
 def test_the_html_title_is_the_fallback(app, env):
-    """`if title == '':` -- a page with no og:title, and one whose og:title is
-    empty, both fall through to `<title>`."""
     title, description, image = metadata(app, (
         b'<html><head><title> HTML title </title></head></html>'))
 
@@ -234,7 +201,6 @@ def test_a_page_with_no_title_gives_an_empty_one(app, env):
 
 
 def test_the_open_graph_image_is_read(app, env):
-    """The third value: the page's og:image, which the already-posted check offers as the thumbnail."""
     title, description, image = metadata(app, (
         b'<html><head><meta property="og:image" content=" https://example.com/i.png "></head></html>'))
 
@@ -256,8 +222,7 @@ def test_a_non_200_response_yields_nothing(app, env):
 
 
 def test_a_refused_uri_is_not_fetched(app, env):
-    """`is_invalid_get_request_uri` is what keeps this off private ranges and
-    off `.local`, and it runs BEFORE the request is made."""
+    """The check that keeps the fetch off private addresses has to come before the request."""
     from app.community.routes import retrieve_metadata_of_url
 
     with app.test_request_context():
@@ -271,8 +236,7 @@ def test_a_refused_uri_is_not_fetched(app, env):
 
 
 def test_a_transport_failure_yields_nothing(app, env):
-    """The `except Exception:` arm. A metadata lookup must not be able to fail
-    the page that asked for it."""
+    """A metadata lookup must not be able to fail the page that asked for it."""
     from app.community.routes import retrieve_metadata_of_url
 
     with app.test_request_context():
@@ -281,11 +245,6 @@ def test_a_transport_failure_yields_nothing(app, env):
             result = retrieve_metadata_of_url('https://example.com/x')
 
     assert result == ('', '', '')
-
-
-# --------------------------------------------------------------------------
-# D1026, D1027 -- the community_changed fragment
-# --------------------------------------------------------------------------
 
 
 def test_the_changed_fragment_renders_a_public_community(app, env):
@@ -303,10 +262,7 @@ def test_the_changed_fragment_renders_a_public_community(app, env):
 
 
 def test_the_changed_fragment_refuses_a_private_community(app, env):
-    """D1026. This fragment renders the community's flair list and the whole
-    side pane, and had none of `show_community`'s refusals -- D1017's shape at
-    the second fragment endpoint. Measured anonymously:
-    `PROBE i2 title leaked: True`."""
+    """The fragment shows the community's flair and side pane, so it needs the same refusals as its page."""
     client, community, mod, member, outsider = env
     community.private = True
     community.title = 'Secret Community'
@@ -351,9 +307,6 @@ def test_the_changed_fragment_needs_a_community(app, env):
 
 
 def test_a_non_numeric_id_is_not_a_500(app, env):
-    """D1027. `db.session.get(Community, 'abc')` reached the database as a
-    string -- `DataError: invalid input syntax for type integer: "abc"`, an
-    unauthenticated 500 from a query parameter. Measured."""
     client, community, mod, member, outsider = env
 
     response = client.get('/community/community_changed?communities=abc')
@@ -368,11 +321,6 @@ def test_an_unknown_community_is_not_found(app, env):
     response = client.get('/community/community_changed?communities=9999')
 
     assert response.status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1028 -- the icon and banner buttons
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('what, column, message', [
@@ -401,11 +349,7 @@ def test_a_moderator_can_remove_the_communitys_images(app, env, what, column,
 ])
 def test_a_stranger_cannot_remove_the_communitys_images(app, env, what,
                                                         column):
-    """D1028. There was no authorization here AT ALL -- `@login_required` and
-    nothing else -- so any account could delete any community's icon or
-    banner, from disk as well as from the database. Measured, from an account
-    with no relationship to the community: `PROBE i4 status: 200 / icon_id now:
-    None`."""
+    """Removing one deletes the file as well as the row."""
     client, community, mod, member, outsider = env
     image = an_image()
     setattr(community, column, image.id)
@@ -429,9 +373,9 @@ def test_a_stranger_cannot_remove_the_communitys_images(app, env, what,
     ('remove_header', 'image_id', 'icon_id', 'Banner removed!'),
 ])
 def test_an_admin_can_remove_any_communitys_images(app, env, what, column, kept, answer):
-    """`or current_user.is_admin()` -- an admin moderates nothing and still
-    has to be able to take down an image. Only the image asked for goes: its
-    column is cleared, its File row deleted and its file removed from disk."""
+    """An admin moderates nothing here and must still be able to take an image down. Only the one asked for goes: its
+    column, its File row and its file.
+    """
     client, community, mod, member, outsider = env
     community.icon_id = an_image('icon.png').id
     community.image_id = an_image('header.png').id
@@ -457,8 +401,7 @@ def test_an_admin_can_remove_any_communitys_images(app, env, what, column, kept,
 @pytest.mark.parametrize('what,answer', [('remove_icon', 'Icon removed!'),
                                          ('remove_header', 'Banner removed!')])
 def test_removing_an_image_a_community_does_not_have(app, env, what, answer):
-    """`if community.icon_id:` -- the button is idempotent, and the second
-    press must not be an AttributeError on a None relationship."""
+    """A second press of the button must be harmless."""
     client, community, mod, member, outsider = env
     token = csrf(app, client)
 
@@ -484,11 +427,6 @@ def test_removing_an_image_from_an_unknown_community(app, env, what):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1029 -- the per-community theme toggle
-# --------------------------------------------------------------------------
-
-
 def test_a_user_can_flip_their_own_theme_setting(app, env):
     from app.community.util import get_community_theme_allowed
 
@@ -506,8 +444,7 @@ def test_a_user_can_flip_their_own_theme_setting(app, env):
 
 
 def test_flipping_it_back_says_so(app, env):
-    """The two arms return different labels, because the button shows the
-    action rather than the state."""
+    """The button is labelled with what it will do and not with the state."""
     from app.community.util import get_community_theme_allowed
 
     client, community, mod, member, outsider = env
@@ -526,9 +463,7 @@ def test_flipping_it_back_says_so(app, env):
 
 
 def test_nobody_can_flip_somebody_elses_theme_setting(app, env):
-    """D1029. `user_id` came from the URL and went straight to
-    `set_community_theme_allowed`. Measured: `PROBE i5 victim theme setting
-    before/after: True False`, from an unrelated account."""
+    """The user id is in the URL, so the route has to compare it with the signed-in user."""
     from app.community.util import get_community_theme_allowed
 
     client, community, mod, member, outsider = env
@@ -541,11 +476,6 @@ def test_nobody_can_flip_somebody_elses_theme_setting(app, env):
 
     assert response.status_code == 403
     assert get_community_theme_allowed(community.id, member.id) is True
-
-
-# --------------------------------------------------------------------------
-# D1030, D1031 -- the moderation queues
-# --------------------------------------------------------------------------
 
 
 def a_report(community, reporter, description='a report', source_instance=1):
@@ -574,8 +504,7 @@ def test_a_moderator_sees_the_report_queue(app, env):
     ('local', 'local report'), ('remote', 'remote report'),
 ])
 def test_the_queue_can_be_narrowed_by_origin(app, env, filter_value, kept):
-    """`local_remote` splits on `Report.source_instance_id == 1`, and the two
-    arms are separate filters."""
+    """Reports made here have source instance 1."""
     client, community, mod, member, outsider = env
     other = make_instance('other.example', software='piefed')
     a_report(community, member, 'local report', source_instance=1)
@@ -591,12 +520,9 @@ def test_the_queue_can_be_narrowed_by_origin(app, env, filter_value, kept):
 
 
 def test_the_queue_pagination_links_name_the_community(app, env):
-    """D1030. Both links omitted `actor`, which this endpoint's rule requires,
-    so building them raised `BuildError` -- and they are only built when the
-    queue has more than one page, so the page answered 500 exactly when a
-    community was being flooded with reports. Measured:
-    `PROBE i6 RAISED: BuildError ... Did you forget to specify values
-    ['actor']?`."""
+    """The links are only built when there is more than one page, so a fault in them would only show once the queue is
+    long.
+    """
     client, community, mod, member, outsider = env
 
     class Paginated:
@@ -625,8 +551,7 @@ def test_the_queue_pagination_links_name_the_community(app, env):
     ('rule 3', ['breaks rule 3']),
 ])
 def test_the_queue_search_box_searches_the_reports(app, env, term, kept):
-    """The page rendered a search box the query never read, as the admin queue's once did (D1384). It searches the
-    report's own text, case-insensitively, in reasons and description."""
+    """It searches both the reasons and the description, ignoring case."""
     client, community, mod, member, outsider = env
     a_report(community, member, 'a spam wave')
     other = a_report(community, member, 'nothing to see')
@@ -778,9 +703,6 @@ def test_the_comment_queue_omits_deleted_replies(app, env):
 
 
 def test_a_non_moderator_is_refused_the_comment_queue(app, env):
-    """D1031 -- D1012's shape for the THIRD time in this file. Neither arm
-    returned anything, so this was `TypeError: The view function ... did not
-    return a valid response` rather than a refusal."""
     client, community, mod, member, outsider = env
 
     response = as_user(app, outsider).get(
@@ -839,11 +761,6 @@ def test_the_second_page_of_comments_links_back(app, env):
     assert render.call_args.kwargs['replies_prev_url'] is not None
 
 
-# --------------------------------------------------------------------------
-# The mod log
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_sees_the_mod_log(app, env):
     client, community, mod, member, outsider = env
     db.session.add(ModLog(community_id=community.id, user_id=mod.id,
@@ -892,8 +809,6 @@ def test_an_unknown_community_has_no_mod_log(app, env):
 
 
 def test_the_mod_log_pages_in_smaller_blocks_on_low_bandwidth(app, env):
-    """`per_page=100 if not low_bandwidth else 50` -- the cookie halves the
-    page."""
     client, community, mod, member, outsider = env
     client.set_cookie('low_bandwidth', '1', domain='test.piefed.local')
 
@@ -920,11 +835,6 @@ def test_the_mod_logs_pagination_links_name_the_community(app, env):
     assert render.call_args.kwargs['prev_url'] is None
 
 
-# --------------------------------------------------------------------------
-# Looking a remote community up
-# --------------------------------------------------------------------------
-
-
 def test_looking_up_a_local_community_redirects_to_it(app, env):
     client, community, mod, member, outsider = env
 
@@ -948,8 +858,7 @@ def test_looking_up_a_known_remote_community_redirects_to_it(app, env):
 
 
 def test_looking_up_an_unknown_community_searches_for_it(app, env):
-    """The handle must be one this instance has no row for, or the `exists`
-    branch redirects and the search never runs."""
+    """The handle asked for has no row here. With one, the route would redirect and never search."""
     client, community, mod, member, outsider = env
     found = make_community('found', host='other.example')
     found.ap_id = 'found@other.example'
@@ -981,8 +890,6 @@ def test_a_search_that_finds_nothing_says_so(app, env):
 
 
 def test_a_blocked_instance_is_named_in_the_message(app, env):
-    """`if 'is blocked.' in str(e)` -- the only exception this function reads
-    rather than letting through."""
     client, community, mod, member, outsider = env
 
     with patch('app.community.routes.search_for_community',
@@ -997,9 +904,7 @@ def test_a_blocked_instance_is_named_in_the_message(app, env):
 
 
 def test_a_lookup_that_cannot_reach_the_server_says_so(app, env):
-    """D720, fixed (owner ruling): a transport or parse failure is logged and
-    flashed as unreachable, not swallowed into 'Community not found'; a
-    blocked instance gets only its own message."""
+    """One message each, and never "Community not found" as well."""
     client, community, mod, member, outsider = env
 
     for error, expected in (('connection refused', "Couldn't reach that server, try again later."),
@@ -1031,12 +936,10 @@ def test_a_banned_community_that_is_found_is_named_as_banned(app, env):
     assert 'banned from' in messages
 
 
-# --------------------------------------------------------------------------
-# The community-name datalist
-# --------------------------------------------------------------------------
-
-
 def write_community_list(app, communities, sfw=False):
+    """Write the file the name search reads, which a scheduled task writes in the app. Returns its path, for the test
+    to delete.
+    """
     import json
     import pathlib
 
@@ -1061,8 +964,6 @@ def test_the_name_search_offers_matching_communities(app, env):
 
 
 def test_a_safe_for_work_instance_reads_the_other_file(app, env):
-    """The two files are separate, and which one is read is the instance's
-    nsfw setting -- a row against one says nothing about the other."""
     client, community, mod, member, outsider = env
     db.session.get(Site, 1).enable_nsfw = False
     db.session.commit()
@@ -1076,8 +977,7 @@ def test_a_safe_for_work_instance_reads_the_other_file(app, env):
 
 
 def test_a_missing_list_is_not_an_error(app, env):
-    """The bare `except:` -- the file is written by a scheduled task, so it is
-    absent on a new instance until that task first runs."""
+    """There is no file until `flask populate_community_search` has first succeeded."""
     import pathlib
 
     client, community, mod, member, outsider = env
@@ -1103,11 +1003,6 @@ def test_the_name_search_needs_an_address(app, env):
     response = client.get('/community/search-names')
 
     assert response.data == b''
-
-
-# --------------------------------------------------------------------------
-# Favouriting, notifications and the remote refresh
-# --------------------------------------------------------------------------
 
 
 def test_favouriting_a_community(app, env):
@@ -1180,7 +1075,6 @@ def test_an_admin_can_refresh_a_remote_community(app, env):
 
 
 def test_a_local_community_has_nothing_to_refresh(app, env):
-    """`if "@" not in actor:` -- a local community has no remote to fetch."""
     client, community, mod, member, outsider = env
     admin = as_user(app, db.session.get(User, 1))
 
@@ -1196,7 +1090,6 @@ def test_a_local_community_has_nothing_to_refresh(app, env):
 
 
 def test_an_unknown_remote_community_is_not_refreshed(app, env):
-    """`if community:` -- a handle with no row is a redirect, not a crash."""
     client, community, mod, member, outsider = env
     admin = as_user(app, db.session.get(User, 1))
 
@@ -1208,8 +1101,9 @@ def test_an_unknown_remote_community_is_not_refreshed(app, env):
 
 
 def test_a_non_admin_cannot_refresh_a_community(app, env):
-    """The permission decorator admits staff; the body then asks for an admin
-    specifically, and that second check is the one under test."""
+    """The route's decorator lets in anybody who may change instance settings. The body then asks for a permission of
+    admins, and that second check is tested here.
+    """
     from tests.factories import grant_permission
 
     client, community, mod, member, outsider = env
@@ -1228,9 +1122,7 @@ def test_a_non_admin_cannot_refresh_a_community(app, env):
 
 
 def test_an_anonymous_lookup_is_sent_to_log_in(app, env):
-    """The `else:` of `if current_user.is_authenticated:` -- searching for a
-    remote community makes this instance fetch it, so it is not something an
-    anonymous visitor can trigger."""
+    """A search makes this instance fetch from another server, which an anonymous visitor must not be able to cause."""
     client, community, mod, member, outsider = env
 
     with patch('app.community.routes.search_for_community') as search:
@@ -1245,9 +1137,7 @@ def test_an_anonymous_lookup_is_sent_to_log_in(app, env):
 
 
 def test_a_nsfw_instance_does_not_blame_nsfw_for_a_missing_community(app, env):
-    """The two "not found" messages differ: an instance with NSFW disabled
-    says the community may have been filtered for that reason, and one with it
-    enabled must not say so."""
+    """Only an instance with NSFW off says that the community may be missing for that reason."""
     client, community, mod, member, outsider = env
     db.session.get(Site, 1).enable_nsfw = True
     db.session.commit()
@@ -1263,15 +1153,8 @@ def test_a_nsfw_instance_does_not_blame_nsfw_for_a_missing_community(app, env):
     assert messages.strip() == 'Community not found.'
 
 
-# --------------------------------------------------------------------------
-# Subscribing, and deleting a wiki page
-# --------------------------------------------------------------------------
-
-
 def able_to_subscribe(user):
-    """`subscribe` carries validation_required and approval_required behind
-    login_required -- an unverified account with no private_key is redirected
-    before the route runs. Same trap as slice E's `able_to_post`."""
+    """Pass validation_required and approval_required, which would redirect the account before the route runs."""
     user.verified = True
     user.private_key = 'a private key'
     db.session.commit()
@@ -1279,8 +1162,7 @@ def able_to_subscribe(user):
 
 
 def test_subscribing_by_htmx_returns_the_leave_button(app, env):
-    """`admin_preload` is set for the htmx request: it gets a fragment back and
-    no flash, and the no-JS form gets a redirect."""
+    """`admin_preload` is what keeps do_subscribe from flashing a message, which a fragment has no place for."""
     client, community, mod, member, outsider = env
     viewer = as_user(app, able_to_subscribe(member))
     token = csrf(app, viewer)
@@ -1311,9 +1193,7 @@ def test_subscribing_by_form_sends_the_visitor_back(app, env):
 
 
 def test_subscribing_by_get_is_refused(app, env):
-    """D994 sibling, fixed (owner ruling 2026-09-30). Joining accepted GET, which
-    login_required never CSRF-checks, so any page could make a signed-in user
-    join a community. It is POST-only now; the no-JS Join button is a form."""
+    """login_required does not check the token on a GET, so any page could make a signed-in user join."""
     client, community, mod, member, outsider = env
     viewer = as_user(app, able_to_subscribe(member))
 
@@ -1370,9 +1250,6 @@ def test_a_moderator_can_delete_a_wiki_page(app, env):
 
 
 def test_someone_who_may_not_edit_cannot_delete_a_wiki_page(app, env):
-    """`page.can_edit(current_user, community)` is the whole check, and it
-    answers False for a page belonging to another community as well as for a
-    caller without the right -- the guard recorded in `can_edit` itself."""
     client, community, mod, member, outsider = env
     page = a_wiki_page(community, mod)
 
@@ -1410,9 +1287,7 @@ def test_deleting_an_unknown_wiki_page_is_a_404(app, env):
 
 
 def test_an_empty_link_is_not_a_url_check(app, env):
-    """`if url:` rather than `if url is not None:` -- the htmx trigger fires on
-    every keystroke, including the one that empties the field, and an empty
-    string must not become a lookup for every post with no url."""
+    """The form also asks when its field has just been emptied, and that must not look up every post without a URL."""
     client, community, mod, member, outsider = env
 
     with patch('app.community.routes._capped_get') as fetch:
@@ -1429,9 +1304,7 @@ def test_an_empty_link_is_not_a_url_check(app, env):
     {'from_bot': True},
 ])
 def test_the_url_check_lists_only_posts_anyone_could_see(app, env, columns):
-    """Four filters, four rows. A "this was already posted" warning that names
-    a removed post tells the submitter something the site will not show them,
-    and one that names a post still in review leaks the review queue."""
+    """A warning that names a removed post, or one still in review, would show something the site otherwise hides."""
     client, community, mod, member, outsider = env
     visible = make_post(community, mod, 'https://test.piefed.local/p/1',
                         title='visible post')
@@ -1454,9 +1327,7 @@ def test_the_url_check_lists_only_posts_anyone_could_see(app, env, columns):
 
 
 def test_the_report_queue_shows_only_this_communitys_reports(app, env):
-    """`in_community_id=community.id` -- a moderator of one community must not
-    be handed another community's reports, which name the reporter and the
-    reported content."""
+    """A report names who made it and what it is about, which is not for another community's moderators."""
     client, community, mod, member, outsider = env
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -1490,9 +1361,9 @@ def test_the_comment_queue_shows_only_this_communitys_replies(app, env):
 
 
 def test_a_dict_entry_in_the_community_list_is_skipped(app, env):
-    """`if isinstance(c, str)` -- `search_term in c` on a dict asks about its
-    KEYS, so an entry whose key happens to match would otherwise be rendered
-    into the datalist as a Python dict."""
+    """`in` on a dict asks about its keys, so without a type check such an entry could match and be shown as a Python
+    dict.
+    """
     client, community, mod, member, outsider = env
     db.session.get(Site, 1).enable_nsfw = True
     db.session.commit()

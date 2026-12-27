@@ -1,6 +1,6 @@
-"""C2S stage 28 (spec docs/superpowers/specs/2026-12-26-c2s-polls-design.md): the owner's poll state on each poll they
-read (Q1), a vote through the outbox (Q2), no vote after the end for any caller (Q3), a poll made through the outbox
-(Q4), and the count of voters (Q5)."""
+"""Polls through the C2S API: the owner's state on each poll they read, a vote and a new poll through the outbox, no
+vote after a poll ends, and the count of voters.
+"""
 import json
 from datetime import timedelta
 from itertools import count
@@ -28,11 +28,14 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Two local people, a community, and a full and a read-only token for `me`. `federated` records each vote that
+    would be federated, as (post, user, choice). Any fetch of a URL fails the test.
+    """
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     monkeypatch.setattr('app.utils.get_request', no_fetch)
-    federated = []   # the votes that would federate: (post, user, choice)
+    federated = []
     real_selector = shared_post.task_selector
 
     def selector(name, **kwargs):
@@ -46,7 +49,7 @@ def world(app, api_baseline, monkeypatch):
     other = make_user(None, 'c2s28other', local=True, with_keys=True)
     for person in (me, other):
         person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
-    other.profile_community_posts = True   # their profile lists their posts, the read Q1 is shown on
+    other.profile_community_posts = True  # off by default; the tests read their profile's posts
     cooking = make_community('cooking28')
     db.session.commit()
     access, _refresh = tokens.issue_token(registered, me, 'read write follow')
@@ -70,6 +73,7 @@ def _refused(response, status, error):
 
 
 def _poll(world, choices=('Pie', 'Cake'), mode='single', ends=timedelta(days=1), local_only=False, community=None):
+    """A poll by the other person, ending `ends` from now."""
     post = make_post(community or world['cooking'], world['other'], title='Pie or cake?',
                      ap_id=f'https://test.piefed.local/post/c2s28-{next(_SERIAL)}')
     post.type = POST_TYPE_POLL
@@ -81,7 +85,7 @@ def _poll(world, choices=('Pie', 'Cake'), mode='single', ends=timedelta(days=1),
 
 
 def _read(world) -> dict:
-    """The other person's posts as the owner reads them (stage 19's person read), by id."""
+    """The other person's posts as the owner reads them, by id."""
     url = f"/u/{world['me'].user_name}/person/posts?id={quote(world['other'].public_url(), safe='')}&page=true"
     response = world['client'].get(url, headers={'Accept': AS, 'Authorization': f"Bearer {world['token']}"})
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -89,20 +93,20 @@ def _read(world) -> dict:
 
 
 def _vote(world, post, name, token=None):
+    """A vote as fediverse servers send one: a Note with a `name` and no content, in reply to the poll."""
     return _send(world, {'type': 'Create', 'object': {'type': 'Note', 'name': name, 'inReplyTo': post.ap_id}}, token)
 
 
 def _votes(world, post) -> list[str]:
+    """The choices the owner has voted for."""
     return sorted(db.session.get(PollChoice, vote.choice_id).choice_text for vote in
                   PollChoiceVote.query.filter_by(user_id=world['me'].id, post_id=post.id))
 
 
 def _counts(question: dict) -> dict:
+    """The votes of each choice, as a Question gives them."""
     choices = question.get('oneOf') or question.get('anyOf')
     return {choice['name']: choice['replies']['totalItems'] for choice in choices}
-
-
-# ------------------------------------------------------------------------------------------------------------ Q1
 
 
 def test_a_poll_is_read_as_a_question_with_the_owners_state(world):
@@ -130,7 +134,6 @@ def test_a_poll_that_has_ended_or_bans_the_owner_is_not_votable_and_local_only_i
 
 
 def test_an_ended_poll_says_when_it_closed_and_an_open_one_does_not(world):
-    # Q7
     ended = _poll(world, ends=timedelta(minutes=-1))
     open_poll = _poll(world)
     shown = _read(world)
@@ -146,9 +149,6 @@ def test_a_post_that_is_no_poll_has_no_poll_terms_and_the_terms_are_defined(worl
     assert terms['votable'] == {'@id': 'c2s:votable', '@type': 'xsd:boolean'}
     assert terms['localOnly'] == {'@id': 'c2s:localOnly', '@type': 'xsd:boolean'}
     assert terms['voted'] == {'@id': 'c2s:voted'}
-
-
-# ------------------------------------------------------------------------------------------------------------ Q2
 
 
 def test_a_vote_is_counted_federated_and_answered_with_the_poll_as_now_read(world):
@@ -219,10 +219,8 @@ def test_a_named_note_answering_a_post_that_is_no_poll_is_not_a_vote(world):
              422, "Validation failed: Text can't be blank")
 
 
-# ------------------------------------------------------------------------------------------------------------ Q3
-
-
 def test_the_shared_vote_refuses_a_poll_that_has_ended_for_an_api_caller(world):
+    """The rule is in the shared action, so every API has it."""
     post = _poll(world, ends=timedelta(seconds=-1))
     choice = PollChoice.query.filter_by(post_id=post.id, choice_text='Pie').one()
     with pytest.raises(Exception, match='The poll has ended'):
@@ -230,10 +228,8 @@ def test_the_shared_vote_refuses_a_poll_that_has_ended_for_an_api_caller(world):
     assert _votes(world, post) == []
 
 
-# ------------------------------------------------------------------------------------------------------------ Q4
-
-
 def _question(world, **overrides) -> dict:
+    """A Question as a client sends it. An override of None leaves its key out."""
     question = {'type': 'Question', 'name': 'Pie or cake?', 'content': 'Settle it.', 'to': [PUBLIC],
                 'cc': [world['cooking'].public_url()], 'duration': 'P3D',
                 'oneOf': [{'type': 'Note', 'name': 'Pie'}, {'type': 'Note', 'name': 'Cake'}]}
@@ -242,12 +238,14 @@ def _question(world, **overrides) -> dict:
 
 
 def _make(world, **overrides):
+    """Send a Question through the outbox, in a Create with the same addressing."""
     question = _question(world, **overrides)
     return _send(world, {'type': 'Create', 'to': question.get('to', []), 'cc': question.get('cc', []),
                          'object': question})
 
 
 def _made(answer) -> Post:
+    """The post an accepted Create made."""
     return Post.query.filter_by(ap_create_id=answer['id']).one()
 
 
@@ -342,9 +340,6 @@ def test_a_question_needs_write_statuses(world):
     assert response.status_code == 403
 
 
-# ------------------------------------------------------------------------------------------------------------ Q5
-
-
 def test_voters_count_people_not_votes(world):
     post = _poll(world, choices=('Apple', 'Cherry', 'Plum'), mode='multiple')
     for name in ('Apple', 'Cherry'):
@@ -353,6 +348,7 @@ def test_voters_count_people_not_votes(world):
 
 
 def test_a_poll_of_one_answer_counts_its_votes_and_a_remote_poll_of_several_leaves_the_count_out(world):
+    """This server cannot know how many people voted in a remote poll of several answers."""
     single = _poll(world)
     PollChoice.query.filter_by(post_id=single.id, choice_text='Pie').one().num_votes = 3
     remote_author = make_user(make_instance('far.example'), 'c2s28remote')

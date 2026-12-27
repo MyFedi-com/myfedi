@@ -1,6 +1,7 @@
-"""Mastodon and Pixelfed send a content warning as `summary` (+ `sensitive`). It is
-kept on Post and PostReply, shown as a collapsed <details> on the post page, in
-place of the body preview in teasers, and sent back out as `summary`."""
+"""Mastodon and Pixelfed send a content warning as `summary`, usually with `sensitive`. It is kept on Post and
+PostReply, shown as a collapsed <details> on the post page and in place of the body in teasers, and sent back out as
+`summary`.
+"""
 import json
 import re
 
@@ -15,6 +16,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def activity(object_type='Note', **extra):
+    """A Create from alice. `extra` adds to its object or replaces parts of it."""
     obj = {
         'id': 'https://m.example/users/alice/statuses/1',
         'type': object_type,
@@ -95,6 +97,7 @@ def test_update_changes_and_clears_the_content_warning(community, author):
 
 
 def reply_to(community, author, **extra):
+    """A post, and a federated reply to it whose object also has `extra`."""
     from app.activitypub.util import create_post_reply
     parent = make_post(community, author, 'https://m.example/users/alice/statuses/9')
     act = activity(inReplyTo=parent.ap_id, **extra)
@@ -184,6 +187,7 @@ def test_outbound_reply_carries_the_summary(community, author):
 
 
 def page_meta(app, post, user=None):
+    """The <head> of the post's page, for `user` or for a visitor."""
     client = app.test_client()
     if user is not None:
         with client.session_transaction() as sess:
@@ -277,6 +281,7 @@ def test_an_unwarned_polls_choices_are_not_collapsed(app, community, author):
 
 
 def json_ld(app, post, user=None):
+    """The page's JSON-LD block about the post, for `user` or for a visitor."""
     client = app.test_client()
     if user is not None:
         with client.session_transaction() as sess:

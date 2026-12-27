@@ -1,4 +1,4 @@
-"""Interop D24: post search can be narrowed to videos and podcasts, and the narrowing survives paging."""
+"""Post search can be narrowed to videos and podcasts, and the narrowing survives paging."""
 from unittest.mock import patch
 
 import pytest
@@ -14,11 +14,12 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """User 1 is an admin, so the authors below must come after it."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 def searchable_post(community, author, ap_id, title):
-    """make_post leaves status and indexable at defaults the search filters on."""
+    """Published and indexable: search filters on both, and make_post leaves them at defaults it refuses."""
     post = make_post(community, author, ap_id, title=title)
     post.status = POST_STATUS_REVIEWING + 1
     post.indexable = True
@@ -27,6 +28,7 @@ def searchable_post(community, author, ap_id, title):
 
 @pytest.fixture
 def posts(app, db_session):
+    """The same word in a post from a PeerTube server and in one from a Lemmy server."""
     g.site = db.session.get(Site, 1)
     g.site.private_instance = False  # anonymous search is login-gated on a private instance
     for software, host in (('peertube', 'tube.example'), ('lemmy', 'lemmy.example')):
@@ -39,6 +41,7 @@ def posts(app, db_session):
 
 
 def captured(app, **args):
+    """The variables the search page is rendered with."""
     seen = {}
     with patch('app.search.routes.render_template', side_effect=lambda t, **k: seen.update(k) or 'ok'):
         assert app.test_client().get('/search', query_string=args).status_code == 200

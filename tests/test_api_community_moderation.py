@@ -1,28 +1,5 @@
-"""The community API's moderation half: bans, unbans, the ban listing, the
-NSFW switch, the moderator list and community flair.
-
-Sub-project 84, slice J -- the moderating half of
-`app/api/alpha/utils/community.py`. Four defects, all measured first:
-
-* five endpoints looked a row up by id and then read an attribute off the
-  answer without checking it, so naming a community, account or post that
-  does not exist was `NoResultFound: No row was found when one was required`
-  or `'NoneType' object has no attribute 'is_owner'` -- logged with a
-  traceback and reported to Sentry, for a caller who simply typed a wrong
-  id (D1202);
-* a ban's expiry was compared against `datetime.now()`, the host's LOCAL
-  clock, while `ban_until` holds UTC -- so on any instance whose clock is
-  not set to UTC the whole ban window was displaced by the UTC offset, in
-  the unsafe direction east of Greenwich: a banned account was reported
-  unbanned, and a genuinely future expiry was refused as being in the past
-  (D1203);
-* `expires_at` was parsed with one hardcoded format string, so the ordinary
-  whole-second (`2030-01-01T00:00:00Z`) and numeric-offset
-  (`2030-01-01T00:00:00+00:00`) spellings of the same instant came back as
-  `time data ... does not match format '%Y-%m-%dT%H:%M:%S.%fZ'` (D1204);
-* flair creation checked for a duplicate using the UNstripped title and the
-  colours, but stored the title stripped -- so ' news ', and 'news' in a
-  different colour, both created a second flair with the same name (D1205).
+"""The moderation functions of the community API (app/api/alpha/utils/community.py): bans, unbans, the ban list, the
+NSFW switch, the moderator list and flair. They are called directly with a bearer token.
 """
 import os
 import time
@@ -57,13 +34,8 @@ def token(user):
 
 
 class east_of_utc:
-    """The process clock moved nine hours east, without tzdata.
-
-    `JST-9` is a POSIX TZ string -- a name and the offset that has to be ADDED
-    to local time to get UTC -- so it needs no zoneinfo files to be installed
-    in the image. Every test using this asserts the shift actually took, so it
-    can never pass vacuously on a host where the environment variable is
-    ignored.
+    """Runs a block with the process clock nine hours ahead of UTC, to catch code that compares a UTC column with
+    local time. 'JST-9' is a POSIX zone name, so it needs no tzdata. Entering asserts that the shift took effect.
     """
 
     def __enter__(self):
@@ -85,12 +57,8 @@ class east_of_utc:
 
 @pytest.fixture
 def env(app, api_baseline):
-    """A LOCAL community: every moderation endpoint below refuses to act on a
-    community this instance does not host.
-
-    `api_baseline.user1` is id 1, which `User.is_admin` answers True for
-    unconditionally -- so it is this file's admin, never its "some account
-    with no standing here".
+    """A local community with a moderator and a member, `target`, as moderation is refused for a community hosted
+    elsewhere. `api_baseline.user1` is user 1, always an admin, so it can't stand for an account without rights.
     """
     from types import SimpleNamespace
 
@@ -108,14 +76,8 @@ def env(app, api_baseline):
                            remote_community=api_baseline.community1)
 
 
-# ---------------------------------------------------------------- the listing
-
 class TestBanListing:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1202. `Community.query.filter_by(id=...).one()` answered
-        NoResultFound, which the API's shared error handler logs with a
-        traceback and reports to Sentry before handing the caller "No row was
-        found when one was required"."""
         with pytest.raises(Exception, match='community not found'):
             get_community_moderate_bans(token(env.admin),
                                         {'community_id': 999999})
@@ -167,9 +129,7 @@ class TestBanListing:
         assert item['expires_at'] == until.isoformat(timespec='microseconds') + 'Z'
 
     def test_a_running_ban_is_not_reported_expired_east_of_greenwich(self, env):
-        """D1203. `cb.ban_until < datetime.now()` read the HOST's clock while
-        `ban_until` holds UTC. Nine hours east, a ban with four hours left on
-        it was reported to its moderators as already expired."""
+        """`ban_until` is UTC. Read against local time, a ban with four hours left would be reported as expired."""
         make_community_ban(env.target, env.community, banned_by=env.moderator,
                            reason='four hours',
                            ban_until=utcnow() + timedelta(hours=4))
@@ -195,9 +155,7 @@ class TestBanListing:
 
     def test_a_limit_beyond_the_configured_page_length_is_clamped(self, env,
                                                                   monkeypatch):
-        # monkeypatch, not assignment: the `app` fixture is session-scoped, so
-        # a config key written directly here stays written for every test that
-        # runs after this one.
+        # monkeypatch, because the `app` fixture lasts for the session and a plain assignment would stay
         monkeypatch.setitem(current_app.config, 'PAGE_LENGTH', 2)
         for name in ('one', 'two', 'three'):
             make_community_ban(make_user(None, name, local=True), env.community,
@@ -208,8 +166,6 @@ class TestBanListing:
         assert len(res['items']) == 2
 
 
-# ------------------------------------------------------------------ banning
-
 class TestBan:
     def base(self, env, **extra):
         data = {'user_id': env.target.id, 'community_id': env.community.id,
@@ -218,8 +174,6 @@ class TestBan:
         return data
 
     def test_an_account_nobody_holds_is_refused_by_name(self, env):
-        """D1202. `db.session.get(User, ...)` answers None, and the next line
-        read `blocked.id` off it."""
         with pytest.raises(Exception, match='user not found'):
             post_community_moderate_ban(token(env.moderator),
                                         self.base(env, user_id=999999))
@@ -253,9 +207,6 @@ class TestBan:
         assert res['banned_by']['id'] == env.moderator.id
 
     def test_the_default_year_is_counted_in_utc(self, env):
-        """D1203. `datetime.now() + relativedelta(years=1)` wrote the host's
-        LOCAL wall clock into a column holding UTC, so nine hours east every
-        default ban ran nine hours and a year."""
         with east_of_utc():
             before = utcnow()
             post_community_moderate_ban(token(env.moderator), self.base(env))
@@ -279,14 +230,12 @@ class TestBan:
         assert res['expires_at'] == '2030-01-01T00:00:00.000000Z'
 
     def test_an_expiry_in_whole_seconds_is_taken(self, env):
-        """D1204. The only accepted spelling was the one this module emits."""
         res = post_community_moderate_ban(
             token(env.moderator),
             self.base(env, expires_at='2030-01-01T00:00:00Z'))
         assert res['expires_at'] == '2030-01-01T00:00:00.000000Z'
 
     def test_an_expiry_carrying_an_offset_is_converted_to_utc(self, env):
-        """D1204."""
         res = post_community_moderate_ban(
             token(env.moderator),
             self.base(env, expires_at='2030-01-01T09:00:00+09:00'))
@@ -299,10 +248,7 @@ class TestBan:
                 self.base(env, expires_at='2000-01-01T00:00:00.000000Z'))
 
     def test_an_expiry_hours_away_is_not_refused_east_of_greenwich(self, env):
-        """D1203. `ban_until < datetime.now()` read the HOST's clock. Nine
-        hours east, every expiry less than nine hours out was refused as
-        being in the past -- including the one this endpoint had just
-        offered as the current time, which it printed with `utcnow()`."""
+        """Read against local time, any expiry less than nine hours away would look past."""
         expires_at = (utcnow() + timedelta(hours=4)).isoformat(
             timespec='microseconds') + 'Z'
         with east_of_utc():
@@ -311,7 +257,6 @@ class TestBan:
         assert res['expires_at'] == expires_at
 
     def test_an_expiry_that_is_not_a_timestamp_is_refused_by_name(self, env):
-        """D1204."""
         with pytest.raises(Exception, match='not an ISO 8601 timestamp'):
             post_community_moderate_ban(token(env.moderator),
                                         self.base(env, expires_at='next week'))
@@ -325,7 +270,7 @@ class TestBan:
         ban = CommunityBan.query.filter_by(user_id=env.target.id,
                                            community_id=env.community.id).one()
         assert ban.ban_until == datetime(2030, 1, 1)
-        assert ban.reason == 'first'   # the existing row keeps its reason
+        assert ban.reason == 'first'  # the existing row keeps its reason
 
     def test_banning_again_with_the_same_expiry_leaves_the_row_alone(self, env):
         make_community_ban(env.target, env.community, banned_by=env.moderator,
@@ -378,9 +323,9 @@ class TestBan:
 
     def test_a_debugging_instance_does_not_touch_the_unread_count(self, env,
                                                                   monkeypatch):
-        """The increment hangs the app when the account being banned is the
-        one that pressed 'Re-submit this activity', so DEBUG turns it off --
-        the notification itself is still written."""
+        """Counting up can hang the app while an activity is submitted again by hand, so DEBUG leaves it out. The
+        notification is still written.
+        """
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
         before = env.target.unread_notifications
         post_community_moderate_ban(token(env.moderator), self.base(env))
@@ -399,8 +344,6 @@ class TestBan:
             user_id=remote.id, community_id=env.community.id).count() == 1
 
 
-# ------------------------------------------------------------------ unbanning
-
 class TestUnban:
     def base(self, env, **extra):
         data = {'user_id': env.target.id, 'community_id': env.community.id}
@@ -408,13 +351,11 @@ class TestUnban:
         return data
 
     def test_an_account_nobody_holds_is_refused_by_name(self, env):
-        """D1202."""
         with pytest.raises(Exception, match='user not found'):
             put_community_moderate_unban(token(env.moderator),
                                          self.base(env, user_id=999999))
 
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1202."""
         with pytest.raises(Exception, match='community not found'):
             put_community_moderate_unban(token(env.moderator),
                                          self.base(env, community_id=999999))
@@ -480,8 +421,6 @@ class TestUnban:
         assert Notification.query.filter_by(user_id=remote.id).count() == 0
 
 
-# ------------------------------------------------------------------- the rest
-
 class TestNsfw:
     @pytest.fixture
     def post(self, env, api_baseline):
@@ -489,8 +428,6 @@ class TestNsfw:
                          ap_id='https://test.piefed.local/p/1')
 
     def test_a_post_nobody_holds_is_refused_by_name(self, env):
-        """D1202. `db.session.get(Post, ...)` answers None, and the next line
-        read `post.community_id` off it."""
         with pytest.raises(Exception, match='post not found'):
             post_community_moderate_post_nsfw(
                 token(env.moderator), {'post_id': 999999, 'nsfw_status': True})
@@ -550,8 +487,6 @@ class TestModerators:
 
 class TestFlairCreate:
     def test_a_community_nobody_holds_is_refused_by_name(self, env):
-        """D1202. `db.session.get(Community, ...)` answers None, and the next
-        line called `community.is_owner(...)` on it."""
         with pytest.raises(Exception, match='community not found'):
             post_community_flair_create(token(env.moderator),
                                         {'community_id': 999999,
@@ -571,10 +506,8 @@ class TestFlairCreate:
         assert res['text_color'] == '#000000'
         assert res['background_color'] == '#DEDDDA'
         assert res['blur_images'] is False
-        # Read back after a rollback: `flair_view` calls `get_ap_id()`, which
-        # ASSIGNS the identity it computes, so the response says nothing about
-        # whether the endpoint stored one. Only a read that discards what this
-        # session has not committed can tell the two apart.
+        # `flair_view` calls `get_ap_id()`, which assigns the id it computes, so the response does not show whether
+        # one was stored. The rollback discards what was not committed.
         db.session.rollback()
         stored = db.session.get(CommunityFlair, res['id'])
         assert stored.ap_id == f"{res['ap_id']}"
@@ -610,9 +543,6 @@ class TestFlairCreate:
                                          'flair_title': 'news'})
 
     def test_the_same_title_padded_is_refused(self, env):
-        """D1205. The duplicate check read `data['flair_title']` while the row
-        stored `data['flair_title'].strip()`, so ' news ' matched nothing and
-        was written as a second 'news'."""
         post_community_flair_create(token(env.moderator),
                                     {'community_id': env.community.id,
                                      'flair_title': 'news'})
@@ -622,8 +552,6 @@ class TestFlairCreate:
                                          'flair_title': ' news '})
 
     def test_the_same_title_in_another_colour_is_refused(self, env):
-        """D1205. The colours were part of the duplicate check, so one
-        community could carry any number of identically named flairs."""
         post_community_flair_create(token(env.moderator),
                                     {'community_id': env.community.id,
                                      'flair_title': 'news'})
@@ -679,9 +607,7 @@ class TestFlairEdit:
         res = put_community_flair_edit(token(env.moderator),
                                        {'flair_id': flair_id})
         assert res['ap_id'].endswith(f'/tag/{flair_id}')
-        # See test_a_flair_created_with_nothing_but_a_title: the response
-        # cannot distinguish a stored identity from one `flair_view` made up
-        # on the way out.
+        # the rollback tells a stored id from one that `flair_view` made up
         db.session.rollback()
         assert db.session.get(CommunityFlair, flair_id).ap_id == res['ap_id']
 
@@ -727,7 +653,7 @@ class TestFlairDelete:
 
 
 class TestBanExpiryParsing:
-    """`a_ban_expiry` (D1204) -- the timestamp spellings a client can send."""
+    """`a_ban_expiry` takes the spellings of a timestamp that a client may send."""
 
     @pytest.mark.parametrize('given, expected', [
         ('2030-01-01T00:00:00.000000Z', datetime(2030, 1, 1)),

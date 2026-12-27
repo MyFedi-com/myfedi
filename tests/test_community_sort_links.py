@@ -1,7 +1,5 @@
-"""The modern community page's sort links, and the order the page keeps for a sort it cannot read.
-
-The links once read `?sort=new?layout=list&content_type=posts&flair=`: two '?', so `sort` arrived as
-'new?layout=list', no ordering branch matched it and the page listed its posts in no order at all, old ones first.
+"""The modern community page's sort links, and the order the page keeps for a sort it cannot read. A malformed link
+(two '?', so `sort` arrives as 'new?layout=list') must fall back to the default order, not to no order at all.
 """
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit

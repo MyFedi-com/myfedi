@@ -1,9 +1,7 @@
 """User columns that code reads as plain values, and so must never be NULL.
 
-Each column here was nullable with only a Python-side default, which the ORM
-applies on INSERT and never to a row it did not write. A migration backfills
-the NULLs and makes the column NOT NULL with a matching server default, so the
-schema and the model agree whoever is writing.
+Each is NOT NULL with a server default as well as a Python-side one: the ORM's default does not reach a row it did not
+write.
 """
 import pytest
 from sqlalchemy import text
@@ -15,9 +13,7 @@ from tests.factories import make_instance, make_user
 
 
 def test_user_verified_cannot_be_null(db_session):
-    """D645, fixed. `verified` accepted NULL, and `user.verified is False`
-    guards (the API entry gate among them) let such a user straight through.
-    The column is now NOT NULL, backfilled to false."""
+    """A NULL would pass every `user.verified is False` guard, the API entry gate among them."""
     user = make_user(make_instance('remote.example'), 'someone', local=True)
     user.verified = None
 
@@ -27,7 +23,7 @@ def test_user_verified_cannot_be_null(db_session):
 
 
 def test_user_verified_defaults_to_false_in_the_database(db_session):
-    """D645. The server default covers a write that bypasses the ORM."""
+    """Written with raw SQL, so only the server default can supply the value."""
     assert User.__table__.c.verified.nullable is False
     verified = db.session.execute(text(
         'INSERT INTO "user" (user_name) VALUES (:name) RETURNING verified'),
@@ -36,10 +32,7 @@ def test_user_verified_defaults_to_false_in_the_database(db_session):
 
 
 def test_user_unread_notifications_cannot_be_null(db_session):
-    """D274, fixed. The column was added nullable with no backfill, so every
-    user row older than that migration held NULL and the ~50
-    `unread_notifications += 1` sites raised TypeError on it. It is now NOT
-    NULL, backfilled to 0."""
+    """`unread_notifications += 1` raises TypeError on a NULL, and many places do it."""
     user = make_user(make_instance('remote.example'), 'someone', local=True)
     user.unread_notifications = None
 
@@ -49,7 +42,7 @@ def test_user_unread_notifications_cannot_be_null(db_session):
 
 
 def test_user_unread_notifications_defaults_to_zero_in_the_database(db_session):
-    """D274. The server default covers a write that bypasses the ORM."""
+    """Written with raw SQL, so only the server default can supply the value."""
     assert User.__table__.c.unread_notifications.nullable is False
     unread = db.session.execute(text(
         'INSERT INTO "user" (user_name) VALUES (:name) RETURNING unread_notifications'),

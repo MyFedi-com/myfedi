@@ -1,4 +1,6 @@
-"""S3.5: a DM's id is dereferenceable, but only by the parties to it (spec 2026-10-10)."""
+"""A direct message's id can be fetched, but only by the parties to it. A signer on the recipient's host counts as a
+party. The browser of a member of the conversation, or of an admin, is sent to the conversation.
+"""
 from app import db
 from app.chat import util as chat_util
 from app.models import Role
@@ -54,7 +56,7 @@ def test_a_mastodon_recipient_gets_a_note_with_a_mention(app, db_session):
 
 
 def test_a_signer_on_the_recipients_host_can_fetch_the_message(app, db_session):
-    """The recipient's host already received it through its shared inbox (host rule 3)."""
+    """The recipient's host already received it through its shared inbox."""
     message, conversation, bob, dave = _dm()
 
     assert signed_ap_get(app, f'/private_message/{message.id}', dave, 'Test').status_code == 200
@@ -153,7 +155,7 @@ def test_an_admin_browser_is_sent_to_the_conversation(app, db_session):
 
 
 def test_a_local_to_local_message_is_404_to_a_remote_signer(app, db_session):
-    """P12: only the recipient's host is entitled; a local recipient's host is ours, not a remote signer's."""
+    """Only the recipient's host is entitled, and a local recipient's host is ours, not a remote signer's."""
     message, conversation, bob, dave = _dm()
     local = make_user(None, 'lena', local=True)
     message.recipient_id = local.id
@@ -172,7 +174,7 @@ def test_a_member_browser_asking_for_a_message_without_a_conversation_gets_404(a
 
 
 def test_update_message_still_federates_the_same_object(app, db_session, monkeypatch):
-    """update_message now builds its object with chat_message_ap_object; the pushed Update is unchanged."""
+    """The object pushed in an Update comes from the same builder as the one served."""
     message, conversation, bob, dave = _dm(software='mastodon')
     sent = []
     monkeypatch.setattr(chat_util, 'send_post_request', lambda inbox, body, key, key_id: sent.append(body))

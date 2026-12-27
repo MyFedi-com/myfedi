@@ -1,6 +1,7 @@
-"""A person's own records from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.2): blocks of accounts and
-servers through the shared block code, the blocklist status, one subscription, their sessions, their votes on videos,
-and a person's followers under their privacy setting."""
+"""A person's own records from PeerTube's app: blocks of accounts and servers through the shared block code, the
+blocklist status, one subscription, their sessions, their votes on videos, and a person's followers under their privacy
+setting.
+"""
 import pytest
 
 from app import db
@@ -18,8 +19,6 @@ def world(app, api_baseline):
     db.session.commit()
     return built
 
-
-# blocks
 
 def test_accounts_are_blocked_listed_and_unblocked(world):
     target = world['author']
@@ -81,8 +80,6 @@ def test_a_refused_server_block_is_a_400(world, monkeypatch):
     assert response.status_code == 400 and 'own instance' in response.get_json()['detail']
 
 
-# one subscription
-
 def test_one_subscription_is_the_channel_when_joined(world):
     path = f"/api/v1/users/me/subscriptions/{world['community'].name}"
     assert call(world, 'get', path).status_code == 404
@@ -91,8 +88,6 @@ def test_one_subscription_is_the_channel_when_joined(world):
     assert call(world, 'get', path).get_json()['id'] == world['community'].id
     assert call(world, 'get', '/api/v1/users/me/subscriptions/nobodyhere').status_code == 404
 
-
-# sessions
 
 def test_sessions_are_ones_own_tokens_on_this_domain(world):
     local, _secret = tokens.local_client()
@@ -114,8 +109,6 @@ def test_sessions_are_ones_own_tokens_on_this_domain(world):
         .status_code == 403
 
 
-# ratings
-
 def test_ratings_are_ones_own_votes_on_videos(world):
     db.session.add(PostVote(user_id=world['person'].id, author_id=world['author'].id, post_id=world['post'].id,
                             effect=1))
@@ -133,8 +126,6 @@ def test_ratings_are_ones_own_votes_on_videos(world):
     assert call(world, 'get', f"/api/v1/accounts/{world['author'].user_name}/ratings").status_code == 403
     assert call(world, 'get', '/api/v1/accounts/nobodyhere/ratings').status_code == 404
 
-
-# followers
 
 def test_a_persons_followers_under_their_setting(world):
     follower = make_user(None, 'ptpefollower', local=True)

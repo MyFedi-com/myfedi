@@ -1,18 +1,10 @@
-"""Every fuzz target, collected into one registry.
+"""Collects every fuzz target into REGISTRY, keyed by target name.
 
-One module per input surface (sanitizers, signatures, AP JSON, ...). Each
-exports plain property checks and a TARGETS list of Target records; this
-package gathers them into REGISTRY, keyed by target name. run_campaign, the
-corpus replay (tests/test_utils_fuzz_corpus.py), the smoke campaign and the
-registry gate (tests/test_fuzz_registry.py) all read REGISTRY and nothing else,
-so a target exists in all four places or in none.
+There is one module per input surface, each with property checks and a TARGETS list. run_campaign, the corpus replay
+(tests/test_utils_fuzz_corpus.py), the smoke campaign and the registry gate (tests/test_fuzz_registry.py) all read
+REGISTRY. A new surface module must be added to SURFACE_MODULES; the gate fails if one is left out.
 
-Adding a surface means adding its module to SURFACE_MODULES below. The registry
-gate fails if a module in this package is left out, because an unlisted module
-is a set of targets nothing ever runs.
-
-Nothing here imports atheris, for the same reason the checks do not: the corpus
-replay runs in the ordinary suite, under coverage, without the fuzzer.
+Nothing here imports atheris, because the corpus replay runs in the ordinary suite, under coverage.
 """
 
 from tests.fuzz.targets import (ap_json, ap_models, api, branding, discovery, images, imports, markdown, nntp,
@@ -26,11 +18,9 @@ SURFACE_MODULES = [sanitizers, signatures, ap_json, ap_models, markdown, urls, d
 
 
 def collect(modules) -> dict[str, Target]:
-    """name -> Target over every module's TARGETS, refusing a duplicate name.
+    """name -> Target over every module's TARGETS.
 
-    A duplicate is an import-time error rather than last-one-wins: two targets
-    sharing a name share a corpus directory, so one would silently replay and
-    fuzz against the other's check.
+    A duplicate name is an error: the two targets would share a corpus directory and replay against the wrong check.
     """
     registry = {}
     for module in modules:

@@ -1,5 +1,6 @@
-"""Organizer reward periods (spec 2026-12-17-organizer-referral-reward-design.md D4, OR3, OR6, OR7, OR9, OR12, OR13;
-plan 2026-12-17-organizer-reward-p2.md)."""
+"""Organizer reward periods: the free periods the daily run grants a member with enough paying referred members, the
+renewals it stops for them, and what the member is told.
+"""
 import importlib.util
 from datetime import timedelta
 from pathlib import Path
@@ -39,6 +40,7 @@ SETTINGS = '/user/settings/subscription'
 
 
 def reward_row(env, **values):
+    """A reward period of the member's own tier, ending in 20 days."""
     values.setdefault('current_period_end', utcnow() + timedelta(days=20))
     row = holding(env, env.tier, reference='reward:test', **values)
     row.provider_kind = 'reward'
@@ -96,6 +98,7 @@ class TestAMemberCannotCancelIt:
 
 
 def _migration():
+    """The migration as a module, loaded by path because its file name is not importable."""
     path = next(Path(__file__).parent.parent.glob('migrations/versions/*_member_subscription_reward_columns.py'))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     migration = importlib.util.module_from_spec(spec)
@@ -117,14 +120,11 @@ def test_the_migration_adds_and_drops_the_columns(app, db_session):
         db.session.rollback()
 
 
-# --------------------------------------------------------------------------
-# Task 3: deciding reward periods (D4, OR6, OR7, OR9, OR12, OR13)
-# --------------------------------------------------------------------------
-
 @pytest.fixture(autouse=True)
 def nothing_swallowed(request, caplog):
-    """decide_rewards logs and moves on when one member fails, as the daily run must; a test must not pass because of
-    it. Only a test of such a failure may see one: one named for it, or in a class that fails on purpose."""
+    """decide_rewards logs and moves on when one member fails, as the daily run must, so a test could pass because of
+    a swallowed failure. Only a test with "failing" in its name, or in a class with FAILS_ON_PURPOSE, may see one.
+    """
     yield
     if 'failing' not in request.node.name and not getattr(request.cls, 'FAILS_ON_PURPOSE', False):
         assert 'not decided' not in caplog.text and 'not told' not in caplog.text
@@ -132,8 +132,9 @@ def nothing_swallowed(request, caplog):
 
 @pytest.fixture
 def world(env):
-    """env, with the reward on for its tier and a yearly one, a card tier in the same group, a threshold of 2, and the
-    member's two paying referred members."""
+    """env, with the reward on for its tier, a yearly one and a card tier of the same group, a threshold of 2, and two
+    paying members the member referred. The basic tier does not qualify.
+    """
     env.yearly = Offer(provider_kind='btcpay', kind='subscription', title='Furcas yearly', offer_group='tiers',
                        amount_minor=6000, currency='usd', interval='year')
     env.card = Offer(provider_kind='stripe', kind='subscription', title='Furcas by card', offer_group='tiers',
@@ -149,6 +150,7 @@ def world(env):
 
 
 def paying(env, name):
+    """A paying member that env.member referred."""
     user = make_user(Instance.query.filter_by(id=env.member.instance_id).one(), name, local=True)
     db.session.add(Referral(referrer_id=env.member.id, referred_id=user.id, code='code-1'))
     db.session.add(MemberSubscription(user_id=user.id, offer_id=env.tier.id, provider_kind='btcpay',
@@ -170,6 +172,7 @@ def owns(env, offer, days, provider='btcpay', reference=None, **values):
 
 
 def rewards_of(env):
+    """The member's reward periods, oldest first."""
     return MemberSubscription.query.filter_by(user_id=env.member.id, provider_kind='reward') \
         .order_by(MemberSubscription.id).all()
 
@@ -200,17 +203,15 @@ class TestGranting:
         assert reward.offer_id == world.tier.id and reward.status == 'active'
         assert reward.provider_reference.startswith('reward:')
         assert near(reward.current_period_end, held.current_period_end + timedelta(days=30))
-        assert held.current_period_end == db.session.get(MemberSubscription, held.id).current_period_end   # PM8
+        assert held.current_period_end == db.session.get(MemberSubscription, held.id).current_period_end
         assert told == [('granted', world.member.id, reward.id)]
 
     def test_a_yearly_tier_gets_a_year(self, world):
-        """OR12."""
         held = owns(world, world.yearly, 5)
         decide_rewards()
         assert near(rewards_of(world)[0].current_period_end, held.current_period_end + timedelta(days=365))
 
     def test_a_gift_is_followed_by_a_period(self, world):
-        """OR9."""
         gift = owns(world, world.tier, 4, provider='gift')
         decide_rewards()
         assert near(rewards_of(world)[0].current_period_end, gift.current_period_end + timedelta(days=30))
@@ -228,7 +229,7 @@ class TestGranting:
         assert len(rewards_of(world)) == 1
 
     def test_monthly_to_yearly_takes_the_offer_held_then(self, world):
-        """OR12: a member who moved to the yearly tier gets a year at the next period."""
+        """A member who moved to the yearly tier gets a year at the next period."""
         owns(world, world.tier, 2, provider='reward', reference='last-month')
         yearly = owns(world, world.yearly, 6)
         decide_rewards()
@@ -246,8 +247,9 @@ class TestGranting:
 
 
 def card(env, reference='sub_card', days=5, offer=None, provider='stripe', **values):
-    """The member renews `offer` (the card tier) by itself, paid for and billing again in `days`. Alone in its group, as
-    a subscription starting ends the others (M7)."""
+    """The member renews `offer` (the card tier) by itself, paid for and billing again in `days`. Use it alone in its
+    group, as a subscription starting ends the others.
+    """
     offer = offer or env.card
     row = owns(env, offer, None, provider=provider, reference=reference, renews_at=utcnow() + timedelta(days=days),
                **values)
@@ -280,8 +282,9 @@ class TestStoppingRenewals:
         assert row.ends_at == row.renews_at and row.reward_stopped_at is not None and len(rewards_of(world)) == 1
 
     def test_a_deferred_first_charge_earns_nothing_and_is_left_alone(self, world):
-        """A card tier bought while a gift ran ends the gift (M7), and its first charge waits for the gift's end (PM8):
-        it holds nothing paid for, so nothing follows it, and its charge goes ahead (security review 2026-12-17)."""
+        """A card tier bought while a gift ran ends the gift, and its first charge waits for the gift's end. It holds
+        nothing paid for, so nothing follows it, and its charge goes ahead.
+        """
         trial = owns(world, world.card, None, provider='stripe', reference='sub_trial',
                      renews_at=utcnow() + timedelta(days=5))
         with patch.object(StripeAdapter, 'cancel_at_period_end') as stop:
@@ -303,7 +306,7 @@ class TestStoppingRenewals:
             decide_rewards()
         stop.assert_not_called()
         assert row.reward_stopped_at is None
-        assert near(rewards_of(world)[0].current_period_end, ends + timedelta(days=30))   # capped at its end
+        assert near(rewards_of(world)[0].current_period_end, ends + timedelta(days=30))
 
     def test_a_provider_refusing_adds_nothing_and_the_next_run_tries_again(self, world, caplog):
         row = card(world, 'sub_refuses')
@@ -316,8 +319,9 @@ class TestStoppingRenewals:
         assert len(rewards_of(world)) == 1 and row.ends_at == row.renews_at
 
     def test_another_run_granting_while_renewals_were_stopped_is_not_doubled(self, world):
-        """Stopping a renewal commits, which lets the row lock go: a second run of the daily task may grant in between.
-        The decision is taken again under a fresh lock before anything is added (security review 2026-12-17)."""
+        """Stopping a renewal commits, which lets the row lock go, so a second run of the daily task may grant in
+        between. The decision must be taken again under a fresh lock before anything is added.
+        """
         row = card(world, 'sub_racing')
 
         def the_other_run_grants(reference):
@@ -351,11 +355,13 @@ class TestStoppingRenewals:
 
 
 class TestAStopNoRewardFollowed:
-    """A renewal stopped for a period never added (it failed after the stop, then the count fell): told it is not free
-    after its end, and reminded as any period that does not renew is (code review 2026-12-17)."""
+    """A renewal stopped for a period that was never added, because the grant failed after the stop. If the count then
+    falls, the member is told it is not free after its end, and is reminded as for any period that does not renew.
+    """
     FAILS_ON_PURPOSE = True   # each test starts from a grant that failed after its stop
 
     def stopped(self, world):
+        """A card renewal whose grant failed after its stop."""
         row = card(world, 'sub_stopped')
         with patch.object(StripeAdapter, 'cancel_at_period_end', return_value=row.renews_at), \
                 patch('app.payments.rewards.refresh_access', side_effect=RuntimeError('boom')):
@@ -393,7 +399,7 @@ class TestAStopNoRewardFollowed:
         remind.assert_not_called()
 
     def test_one_the_reward_did_not_stop_is_not_reminded(self, world):
-        card(world, 'sub_mine', ends_at=utcnow() + timedelta(days=5))   # cancelled, paid up to then (B7)
+        card(world, 'sub_mine', ends_at=utcnow() + timedelta(days=5))   # cancelled by the member, paid up to then
         set_setting(OFFERS_SETTING, [])
         with patch('app.payments.core.send_prepaid_reminder') as remind:
             assert remind_expiring_prepaid() == 0
@@ -423,7 +429,6 @@ class TestNotQualifying:
         assert decide_rewards() == [] and rewards_of(world) == []
 
     def test_back_up_before_the_end_is_granted_after_all(self, world):
-        """OR6: the next period is paid for unless the count is back up by then."""
         self.below(world)
         last = owns(world, world.tier, 5, provider='reward')
         decide_rewards()
@@ -448,7 +453,9 @@ class TestNotQualifying:
 
 
 class TestABannedMember:
-    """Code review 2026-12-17: not told that too few referred members pay, which may not be so; reminded as anyone is."""
+    """A banned member is not told that too few referred members pay, which may not be so, but is reminded as anyone
+    is.
+    """
 
     def test_on_a_reward_period_is_told_nothing_and_reminded(self, world):
         last = owns(world, world.tier, 5, provider='reward')
@@ -463,7 +470,7 @@ class TestABannedMember:
 
 class TestTierChanges:
     def test_a_tier_that_does_not_qualify_gets_no_further_period(self, world):
-        """OR7: what they hold of it is theirs; no reward follows it."""
+        """What they hold of it is theirs, but no reward follows it."""
         owns(world, world.tier, 2, provider='reward', reference='last')
         owns(world, world.basic, 8)
         decide_rewards()
@@ -504,10 +511,6 @@ class TestTheDailyRun:
         counted.assert_called_once()
         one_by_one.assert_not_called()
 
-
-# --------------------------------------------------------------------------
-# Task 5: the notification and email (OR10)
-# --------------------------------------------------------------------------
 
 class TestTellingTheMember:
     def notices(self, world):
@@ -573,7 +576,7 @@ class TestTellingTheMember:
 
 
 def test_the_alpha_api_lists_notifications_without_tripping_on_it(world, monkeypatch):
-    """The alpha API passes over types it does not map, as it does the delivery alerts: no error, no item."""
+    """The alpha API passes over types it does not map, as it does the delivery alerts."""
     monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
     owns(world, world.tier, 5)
     with patch('app.payments.reward_notices.send_organizer_reward_email'):
@@ -625,10 +628,6 @@ class TestTheEmails:
                 'name', 'site_name', 'plan', 'free_until', 'threshold', 'renew_url'}
 
 
-# --------------------------------------------------------------------------
-# Code review 2026-12-17: telling failing, a renewal turned back on, the sweep, refunds
-# --------------------------------------------------------------------------
-
 class TestTellingFailing:
     def test_one_member_failing_to_be_told_leaves_the_next_told(self, world):
         other = make_user(Instance.query.filter_by(id=world.member.instance_id).one(), 'organizer2', local=True)
@@ -663,7 +662,7 @@ class TestTellingFailing:
         with patch('app.payments.reward_notices.get_recipient_language', side_effect=RuntimeError('boom')):
             decide_rewards()
         assert 'not told (granted): RuntimeError' in caplog.text
-        caplog.clear()   # nothing_swallowed: seen, and meant
+        caplog.clear()   # so that nothing_swallowed passes: this failure is meant
 
     def test_the_reward_step_failing_leaves_the_reminders_and_the_sweep(self, world, caplog):
         due = owns(world, world.basic, 5)
@@ -676,9 +675,10 @@ class TestTellingFailing:
 
 
 class TestARenewalTurnedBackOn:
-    """The member renews again, in Stripe's billing portal, a renewal the reward stopped (code review 2026-12-17)."""
+    """The member turns a renewal the reward stopped back on, in Stripe's billing portal."""
 
     def stopped(self, world, reward=True):
+        """A card renewal the reward stopped, with a reward period after it unless `reward` is False."""
         row = card(world, 'sub_back', reward_stopped_at=utcnow(), ends_at=utcnow() + timedelta(days=5))
         if reward:
             owns(world, world.card, 35, provider='reward', reference='reward:after')
@@ -701,7 +701,7 @@ class TestARenewalTurnedBackOn:
     @pytest.mark.parametrize('case', ['not stopped by the reward', 'unknown', 'ended'])
     def test_anything_else_is_left_as_it_is(self, world, case):
         ends = utcnow() + timedelta(days=5)
-        row = card(world, 'sub_back', ends_at=ends)   # cancelled by a refund, say (B6): our end stands
+        row = card(world, 'sub_back', ends_at=ends)   # cancelled by a refund, say: our end stands
         if case == 'ended':
             row.reward_stopped_at, row.status = utcnow(), 'ended'
             db.session.commit()
@@ -760,9 +760,10 @@ class TestTheSweep:
 
 
 class TestARefund:
-    """A refund ending a period ends the reward periods following it, and the member is told (code review 2026-12-17)."""
+    """A refund that ends a period also ends the reward periods following it, and the member is told."""
 
     def paid(self, world, reference):
+        """A paid card renewal and the reward period that follows it."""
         row = card(world, reference)
         reward = owns(world, world.card, 35, provider='reward', reference=f'reward:{reference}')
         return row, reward
@@ -776,8 +777,9 @@ class TestARefund:
         assert notice.subtype == 'organizer_reward_withdrawn' and 'Furcas by card' in notice.title
 
     def test_even_when_the_period_was_already_set_to_end(self, world):
-        """Set to stop at a period end (the reward's own stop), the provider is still told to cancel: the member could
-        turn the renewal back on (refund policy 2026-12-18: a whole refund ends it at once)."""
+        """Even with a stop already set for the period's end, the provider must be told to cancel, or the member could
+        turn the renewal back on. A whole refund ends it at once.
+        """
         row, reward = self.paid(world, 'sub_soon')
         row.ends_at = utcnow() + timedelta(hours=2)
         db.session.commit()
@@ -806,7 +808,7 @@ class TestARefund:
 
 class TestHeldEnd:
     def test_it_counts_as_held_until_does(self, world):
-        """Code review 2026-12-17: a paid renewing row cancelled to a later end holds to that end, as held_until says."""
+        """A paid renewing row cancelled to a later end holds to that end."""
         row = card(world, 'sub_later', days=3, ends_at=utcnow() + timedelta(days=6))
         assert _held_end(row) == held_until(world.member, 'tiers') == row.ends_at
 

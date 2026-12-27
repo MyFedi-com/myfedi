@@ -1,4 +1,6 @@
-"""No stylesheet the app ships fetches from another host: the onion serves them all (project 4, Task 6)."""
+"""No stylesheet the app ships fetches from another host, so that an onion site serves everything itself. Also checks
+that the hacker_bbs theme's fonts are the released files, with their licences.
+"""
 import hashlib
 import os
 import re
@@ -22,8 +24,8 @@ def test_no_shipped_css_loads_offsite(path):
     assert offsite_references(css=path.read_text(encoding='utf-8', errors='replace')) == []
 
 
-# SHA-256 of each font exactly as released: the six OFL families from google/fonts e7db6ca6 (ofl/<family>/), IBM VGA
-# from int10h.org. They ship byte for byte; a conversion would be a modification (Reserved Font Names, CC BY-SA).
+# SHA-256 of each font exactly as released: the OFL families from google/fonts, IBM VGA from int10h.org. They ship byte
+# for byte, because a conversion would be a modification (Reserved Font Names, CC BY-SA).
 FONT_SHA256 = {
     'ShareTechMono-Regular.ttf': '9ceab1f87414829af259c0f537573ae03ef7dd3147c0b27a36a1a0beb6732677',
     'VT323-Regular.ttf': 'cf4de751ada78ceac033dbe16a687742939995b77bc2a052ae17a4957958594d',

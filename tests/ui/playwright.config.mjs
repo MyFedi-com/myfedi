@@ -1,6 +1,6 @@
-// Browser checks of the modern UI (plan P0 task 9): axe for WCAG 2.2 AA, screenshot comparisons, and the keyboard
-// order. Run by run_ui_tests.sh inside the pinned Playwright image, against the app served by test-runner. The
-// browser maps the test SERVER_NAME to that container, so the app sees the host it is configured for.
+// Browser checks of the modern UI: axe for WCAG 2.2 AA, screenshot comparisons, layout and the keyboard. Run by
+// scripts/run_ui_tests.sh inside the pinned Playwright image, against the app served by test-runner. The browser maps
+// the test SERVER_NAME to that container, so the app sees the host it is configured for.
 import { defineConfig, devices } from '@playwright/test';
 
 const host = process.env.UI_TEST_HOST || 'test.piefed.local';

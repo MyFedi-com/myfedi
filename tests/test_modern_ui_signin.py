@@ -22,6 +22,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, site, monkeypatch, redis_double, onion_redis):
+    """`build_world` with registration open, an admin, and the topics, servers, page and log entry the pages show. The
+    app is in debug mode, which /dev/tools needs.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     monkeypatch.setattr('app.auth.routes.handle_abandoned_open_instance', lambda: None)
     app.debug, was = True, app.debug
@@ -47,7 +50,6 @@ def world(app, db_session, site, monkeypatch, redis_double, onion_redis):
     app.debug = was
 
 
-# name -> (who, address)
 PAGES = {
     'log in': (None, '/auth/login'), 'register': (None, '/auth/register'), 'check email': (None, '/auth/check_email'),
     'please wait': (None, '/auth/please_wait'), 'validate': (None, '/auth/validation_required'),
@@ -78,16 +80,19 @@ def test_every_page_is_modern(app, world, name):
 
 
 def content(soup):
+    """The page's own content, whichever UI drew it."""
     return soup.find('main', class_='main_pane') or soup.find(class_='col-login') or soup.find(id='outer_container') \
         or soup.find('main', id='m-main')
 
 
 def named(soup):
+    """The names of the page's fields."""
     return {c['name'] for c in content(soup).find_all(['input', 'select', 'textarea'])
             if c.get('name') and c.get('type') != 'submit'} - {'csrf_token'}
 
 
 def going(soup):
+    """Where the page's links go."""
     return {a['href'] for a in content(soup).find_all('a', href=True)} - SERVER_WINDOW
 
 
@@ -100,12 +105,11 @@ def test_nothing_classic_offers_is_missing(app, world, name):
 
 
 def modern(app, path, user=None):
+    """The parsed page, which must answer 200 and be a modern template."""
     response, soup = fetch(app, path, user)
     assert response.status_code == 200 and is_ported(soup)
     return soup
 
-
-# --- signing in and registering ---
 
 def test_signing_in_needs_no_script(app, world, monkeypatch):
     soup = modern(app, '/auth/login?next=/c/woodworking')
@@ -225,8 +229,6 @@ def test_the_servers_are_listed_without_scripts(app, world):
     assert servers.a['href'] == 'https://far.example/auth/register'
     assert soup.find(id='server-card').name == 'template'
 
-
-# --- pages that stand alone ---
 
 def test_the_privacy_policy_is_classics_word_for_word(app, world):
     classic, new = both(app, '/privacy', None)

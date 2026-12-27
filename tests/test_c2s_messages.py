@@ -1,5 +1,6 @@
-"""C2S stage 11, the owner's direct messages (spec docs/superpowers/specs/2026-12-20-c2s-messages-design.md §5): the
-conversations they are in and each one's messages, read with their token, and what the outbox does with them."""
+"""The owner's direct messages through the C2S API: the conversations they are in and each one's messages, and what the
+outbox does with a Read, Accept, Ignore or Delete of them.
+"""
 import json
 from urllib.parse import quote
 
@@ -20,13 +21,16 @@ AS = 'application/activity+json'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Three local people, and a token for `me` to read and write statuses. `tasks` records what would be sent to other
+    servers.
+    """
     tasks = []
     monkeypatch.setattr(c2s, 'task_selector', lambda name, **kwargs: tasks.append((name, kwargs)))
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     people = {name: make_user(None, f'dm{name}', local=True, with_keys=True) for name in ('me', 'other', 'third')}
     for person in people.values():
         person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
-        person.created = person.created.replace(year=2020)   # a new account may not message yet
+        person.created = person.created.replace(year=2020)  # a new account may not message yet
     db.session.commit()
     access, _refresh = tokens.issue_token(registered, people['me'], 'read:statuses write:statuses')
     return {**people, 'app': registered, 'token': access, 'client': app.test_client(), 'tasks': tasks}
@@ -44,6 +48,7 @@ def _base(world) -> str:
 
 
 def _read(world, address) -> dict:
+    """The document at `address`, checked to be private."""
     response = _get(world, address.replace('https://test.piefed.local', ''), world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.mimetype == AS and response.headers['Cache-Control'] == 'private, no-store'
@@ -84,9 +89,6 @@ def _ok(response) -> dict:
 
 def _unknown(response):
     assert (response.status_code, response.get_json()) == (422, {'error': 'unknown object'})
-
-
-# ------------------------------------------------------------------------------------------------- M1 and M2
 
 
 def test_the_person_names_their_conversations_and_defines_the_terms(world):
@@ -135,11 +137,8 @@ def test_only_the_owners_shown_conversations_are_listed(world):
     membership.update_member(left.id, world['me'].id, joined=False)
     theirs = make_conversation(world['other'], world['third'])
     _message(theirs, world['other'], world['third'])
-    make_conversation(world['me'], world['third'])   # holds no message
+    make_conversation(world['me'], world['third'])  # holds no message
     assert _items(world) == []
-
-
-# ------------------------------------------------------------------------------------------------- M3 to M5
 
 
 def test_a_conversation_names_the_other_person_its_latest_message_and_what_is_unread(world):
@@ -158,7 +157,7 @@ def test_a_conversation_names_the_other_person_its_latest_message_and_what_is_un
 
 def test_a_bot_with_a_picture_is_a_service_with_an_icon(world):
     _talk(world)
-    icon = File(source_url='https://test.piefed.local/static/media/a.png')   # ours (media M4)
+    icon = File(source_url='https://test.piefed.local/static/media/a.png')  # our own file
     db.session.add(icon)
     db.session.flush()
     world['other'].bot, world['other'].avatar_id = True, icon.id
@@ -203,7 +202,7 @@ def test_messages_are_newest_first_with_the_source_of_the_owners_own(world, monk
 
 def test_a_messages_pictures_are_attached(world):
     conversation, message = _talk(world)
-    message.files.append(File(source_url='https://test.piefed.local/static/media/pie.png', alt_text='A pie'))   # ours (media M2)
+    message.files.append(File(source_url='https://test.piefed.local/static/media/pie.png', alt_text='A pie'))  # ours
     db.session.commit()
     attachment, = _items(world, f'{_base(world)}/{conversation.id}')[0]['object']['attachment']
     assert attachment['url'] == 'https://test.piefed.local/static/media/pie.png'
@@ -211,7 +210,7 @@ def test_a_messages_pictures_are_attached(world):
 
 def test_a_conversation_whose_only_message_is_to_nobody_names_no_latest(world):
     conversation, message = _talk(world)
-    message.recipient_id = None   # D761: the column is nullable
+    message.recipient_id = None  # the column is nullable
     db.session.commit()
     item, = _items(world)
     assert 'latest' not in item and 'unread' not in item
@@ -226,9 +225,6 @@ def test_a_conversation_the_owner_is_not_in_is_not_found(world):
     for number in (theirs.id, left.id, 999999, 2 ** 31):
         path = f"/u/{world['me'].user_name}/conversations/{number}"
         assert [_get(world, path + query, world['token']).status_code for query in ('', '?page=true')] == [404, 404]
-
-
-# ------------------------------------------------------------------------------------------------- M6 and M7
 
 
 def test_with_finds_the_conversation_with_one_person(world):
@@ -279,10 +275,8 @@ def test_secure_mode_lets_only_the_owners_token_through(world):
         assert response.status_code == 401 and response.headers['WWW-Authenticate'] == 'Signature'
 
 
-# ------------------------------------------------------------------------------------------------- M8
-
-
 def _notify(world, message) -> Notification:
+    """The owner's unread notification about `message`."""
     notification = Notification(title='t', url='/x', user_id=world['me'].id, author_id=message.sender_id,
                                 notif_type=NOTIF_MESSAGE, subtype='chat_message', read=False,
                                 targets={'message_id': message.id})
@@ -319,9 +313,6 @@ def test_a_read_of_no_message_of_the_owners_is_refused(world):
     assert not any(row.read for row in ChatMessage.query)
 
 
-# ------------------------------------------------------------------------------------------------- M9
-
-
 def test_accept_and_ignore_change_the_owners_side_only(world):
     conversation, _ = _talk(world)
     membership.update_member(conversation.id, world['me'].id, state=membership.REQUEST)
@@ -339,7 +330,7 @@ def test_accept_and_ignore_change_the_owners_side_only(world):
 @pytest.mark.parametrize('kind', ['Accept', 'Ignore'])
 def test_neither_takes_anything_else(world, kind):
     theirs = make_conversation(world['other'], world['third'])
-    # an Ignore of a person mutes them (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design F5)
+    # an Ignore of a person mutes them, so only Accept is tried with one
     people = (world['other'].public_url(),) if kind == 'Accept' else ()
     for named in (f'{_base(world)}/{theirs.id}', f'{_base(world)}/', *people, None):
         _unknown(_send(world, {'type': kind, 'object': named}))
@@ -352,9 +343,6 @@ def test_neither_takes_anything_else(world, kind):
     assert (undo.status_code, undo.get_json()) == (422, {'error': 'unsupported activity'})
 
 
-# ------------------------------------------------------------------------------------------------- M10
-
-
 def test_the_owners_message_is_deleted_and_its_recipient_told(world):
     conversation, theirs = _talk(world)
     mine = _message(conversation, world['me'], world['other'], 'Oops')
@@ -363,7 +351,7 @@ def test_the_owners_message_is_deleted_and_its_recipient_told(world):
     assert world['tasks'] == [('delete_pm', {'message_id': mine.id})]
     db.session.expire_all()
     assert db.session.get(ChatMessage, mine.id).deleted is True
-    for named in (mine.ap_id, theirs.ap_id):   # deleted already; another person's
+    for named in (mine.ap_id, theirs.ap_id):  # deleted already; another person's
         _unknown(_send(world, {'type': 'Delete', 'object': named}))
     assert db.session.get(ChatMessage, theirs.id).deleted is False
 
@@ -374,10 +362,8 @@ def test_a_message_to_nobody_is_deleted_and_addressed_to_nobody(world):
     assert _ok(_send(world, {'type': 'Delete', 'object': mine.ap_id}))['to'] == []
 
 
-# --------------------------------------------------------------------------------------- the whole round trip
-
-
 def test_a_sent_message_is_listed_even_past_a_later_block(world):
+    """A block made later does not hide what the owner sent before it."""
     created = _ok(_send(world, {'type': 'Create', 'to': [world['other'].public_url()], 'object': {
         'type': 'Note', 'source': {'content': 'Hi **there**', 'mediaType': 'text/markdown'}}}))
     make_user_block(world['other'], world['me'])

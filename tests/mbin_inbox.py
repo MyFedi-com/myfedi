@@ -1,8 +1,8 @@
-"""Whether Mbin 1.11.2 acts on a document we send or serve (spec 2026-12-11-federation-interop-contracts-design.md
-§3.4). The shapes are in tests/fixtures/ap_contracts/mbin.json (interop/mbin_rules.py, read by hand from Mbin's
-source); this module routes a delivery the way Mbin's shared inbox does and adds the rules that relate one field to
-another. Every rule names the line it was read from: paths under Mbin's `src/` at v1.11.2, AH being
-MessageHandler/ActivityPub/Inbox/ActivityHandler.php, APM Service/ActivityPubManager.php, I/ the inbox handlers.
+"""Whether Mbin 1.11.2 acts on a document we send or serve. The shapes are in tests/fixtures/ap_contracts/mbin.json
+(interop/mbin_rules.py, read by hand from Mbin's source); this module routes a delivery the way Mbin's shared inbox does
+and adds the rules that relate one field to another. Every rule names the line it was read from: paths under Mbin's
+`src/` at v1.11.2, AH being MessageHandler/ActivityPub/Inbox/ActivityHandler.php, APM Service/ActivityPubManager.php,
+I/ the inbox handlers.
 
 `mbin_inbox(activity, resolve=, collections=)` answers what stops Mbin acting on a delivery, [] when nothing does.
 `resolve(url, path)` names the type of the document a reference leads to ('Person', 'Application', 'Group', ...), or
@@ -63,7 +63,7 @@ def _checked(document, kind: str, path: str, resolve) -> list[str]:
 
 
 def _body(note: dict) -> str | None:
-    """Service/ActivityPub/ApObjectExtractor.php:20-44 (getMarkdownBody), as far as its emptiness."""
+    """The body Mbin reads, as far as its emptiness (Service/ActivityPub/ApObjectExtractor.php:20-44)."""
     content, source = note.get('content'), note.get('source')
     if content is None and source is None:
         return None

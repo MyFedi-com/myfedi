@@ -1,6 +1,7 @@
-"""Ruling R7 (2026-11-30): followed hashtags (their posts join the Mastodon home timeline), featured hashtags and
-featured accounts (endorsements), kept on this server in their own tables (app.shared.featured), served through
-Mastodon's endpoints. Their federation, web pages and the web home's setting: tests/test_featured_federation.py."""
+"""Followed hashtags (their posts join the Mastodon home timeline), featured hashtags and featured accounts
+(endorsements), kept in tables of their own (app.shared.featured) and served through Mastodon's endpoints. Their
+federation, web pages and the web home's setting are in tests/test_featured_federation.py.
+"""
 import uuid
 from types import SimpleNamespace
 
@@ -49,19 +50,17 @@ def _post(world, author, *tags, visibility=None):
     return post
 
 
-# followed tags ------------------------------------------------------------------------------------------------------
-
 def test_a_tag_is_followed_and_unfollowed(world):
     followed = _call(world, 'post', '/api/v1/tags/Pie/follow')
     assert followed.status_code == 200 and followed.get_json()['following'] is True
-    assert _call(world, 'post', '/api/v1/tags/pie/follow').get_json()['following'] is True   # again: once
+    assert _call(world, 'post', '/api/v1/tags/pie/follow').get_json()['following'] is True
     assert FollowedTag.query.filter_by(user_id=world.me.id).count() == 1
     assert _call(world, 'get', '/api/v1/tags/pie').get_json()['following'] is True
     assert _call(world, 'post', '/api/v1/tags/pie/unfollow').get_json()['following'] is False
     assert FollowedTag.query.count() == 0
     for name in ('nosuchtag', 'banned'):
         assert _call(world, 'post', f'/api/v1/tags/{name}/follow').status_code == 404
-    assert world.client.get('/api/v1/tags/pie').get_json()['following'] is False   # nobody asking
+    assert world.client.get('/api/v1/tags/pie').get_json()['following'] is False
 
 
 def test_following_needs_its_scope_and_has_a_limit(world, monkeypatch):
@@ -88,7 +87,7 @@ def test_followed_tags_are_listed_by_position(world):
     assert not set(names) & {tag['name'] for tag in second}
     everything = _call(world, 'get', '/api/v1/followed_tags?limit=99999').get_json()
     assert len(everything) == 5 and all(tag['following'] for tag in everything)
-    assert 'rel="next"' not in _call(world, 'get', '/api/v1/followed_tags').headers.get('Link', '')   # under a page
+    assert 'rel="next"' not in _call(world, 'get', '/api/v1/followed_tags').headers.get('Link', '')
     world.pie.banned = True
     db.session.commit()
     assert 'Pie' not in [tag['name'] for tag in _call(world, 'get', '/api/v1/followed_tags').get_json()]
@@ -108,26 +107,24 @@ def test_a_followed_tags_posts_join_the_home_timeline_once(world):
     featured.follow_tag(world.me.id, world.pie)
     timeline = home()
     assert ids.status_id(strangers) in timeline and ids.status_id(untagged) not in timeline
-    assert timeline.count(ids.status_id(friend_tagged)) == 1   # a followed person's tagged post comes once
+    assert timeline.count(ids.status_id(friend_tagged)) == 1
     hidden = _post(world, world.author, world.pie, visibility=VISIBILITY_FOLLOWERS)
-    assert ids.status_id(hidden) not in home()   # what the viewer may not read stays out
+    assert ids.status_id(hidden) not in home()
     featured.unfollow_tag(world.me.id, world.pie)
     assert ids.status_id(strangers) not in home()
 
 
-# featured tags --------------------------------------------------------------------------------------------------------
-
 def test_a_tag_is_featured_and_counted_as_anyone_may_list(world):
-    world.me.profile_community_posts = True   # the profile shows community posts: they count
+    world.me.profile_community_posts = True   # so that community posts count
     db.session.commit()
     _post(world, world.me, world.pie)
-    _post(world, world.me, world.pie, visibility=VISIBILITY_FOLLOWERS)   # not counted: not public
+    _post(world, world.me, world.pie, visibility=VISIBILITY_FOLLOWERS)   # not public, so not counted
     created = _call(world, 'post', '/api/v1/featured_tags', json={'name': '#Pie'})
     assert created.status_code == 200, created.get_data(as_text=True)
     body = created.get_json()
     assert body['name'] == 'Pie' and body['statuses_count'] == 1 and body['last_status_at'] and body['url'].endswith(
         '/tag/pie')
-    assert _call(world, 'post', '/api/v1/featured_tags', data={'name': 'pie'}).get_json()['id'] == body['id']   # once
+    assert _call(world, 'post', '/api/v1/featured_tags', data={'name': 'pie'}).get_json()['id'] == body['id']
     assert [row['id'] for row in _call(world, 'get', '/api/v1/featured_tags').get_json()] == [body['id']]
     other = _call(world, 'get', f'/api/v1/accounts/{world.me.id}/featured_tags', headers={}).get_json()
     assert [row['name'] for row in other] == ['Pie']
@@ -139,7 +136,7 @@ def test_a_tag_is_featured_and_counted_as_anyone_may_list(world):
 def test_a_profile_that_shows_no_community_posts_counts_its_microblog_alone(world):
     world.me.profile_community_posts = False
     db.session.commit()
-    _post(world, world.me, world.cake)   # a community post the profile does not show
+    _post(world, world.me, world.cake)   # which the profile does not show
     row = featured.feature_tag(world.me.id, world.cake)
     with world.client.application.test_request_context():
         assert featured.tag_use(world.me, row.tag_id)[0] == 0
@@ -178,8 +175,6 @@ def test_an_account_nobody_holds_has_no_featured_anything(world):
     assert _call(world, 'get', f'/api/v1/accounts/{world.other.id}/identity_proofs').get_json() == []
 
 
-# endorsements -------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('action', ['endorse', 'pin'])
 def test_an_account_followed_is_endorsed_and_listed(world, action):
     refused = _call(world, 'post', f'/api/v1/accounts/{world.other.id}/{action}')
@@ -200,7 +195,7 @@ def test_an_endorsement_ends_with_the_follow(world):
     make_follow(world.me, world.other)
     db.session.commit()
     featured.endorse(world.me, world.other)
-    featured.endorse(world.me, world.other)   # again: once
+    featured.endorse(world.me, world.other)
     UserFollower.query.filter_by(local_user_id=world.me.id, remote_user_id=world.other.id).delete()
     db.session.commit()
     assert _call(world, 'get', '/api/v1/endorsements').get_json() == []
@@ -237,8 +232,6 @@ def test_the_instance_advertises_the_featured_tags_limit(world):
     assert world.client.get('/api/v1/instance').get_json()['configuration']['accounts']['max_featured_tags'] == 10
 
 
-# the migration --------------------------------------------------------------------------------------------------------
-
 def test_the_migration_chains_and_reverses(app, api_baseline):
     migration = load_revision('*_tags_followed_featured_and_endorsements.py')
     assert migration.down_revision == 'bdd8ca197bc6'
@@ -257,7 +250,7 @@ def test_the_migration_chains_and_reverses(app, api_baseline):
     featured.feature_tag(person.id, tag)
     db.session.add(Endorsement(user_id=person.id, target_id=target.id))
     db.session.commit()
-    db.session.delete(db.session.get(User, target.id))   # a deleted row takes its rows with it
+    db.session.delete(db.session.get(User, target.id))   # a deleted person takes their rows along
     db.session.delete(db.session.get(Tag, tag.id))
     db.session.commit()
     assert (FollowedTag.query.count(), FeaturedTag.query.count(), Endorsement.query.count()) == (0, 0, 0)

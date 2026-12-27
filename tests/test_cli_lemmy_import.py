@@ -25,6 +25,7 @@ def commands(app, db_session):
 
 
 def lemmy_person(person_id, name, *, admin, email='lemmy@example.com', instance_id=1):
+    """A row of the import's query for local users."""
     return SimpleNamespace(person_id=person_id, name=name, display_name=None, avatar=None, bio='', published=None,
                            updated=None, actor_id=f'https://lemmy.example/u/{name}', banned=False, deleted=False,
                            private_key=None, public_key=None, matrix_user_id=None, bot_account=False,
@@ -48,7 +49,8 @@ class ScriptedLemmy:
 
 
 def run_import(commands, *answers):
-    lemmy = ScriptedLemmy([], *answers)   # the first query is the connection check's SELECT 1
+    """Run the import over `answers`, the rows of each query after the connection check, and return its result."""
+    lemmy = ScriptedLemmy([], *answers)  # the connection check's SELECT 1
     with patch('app.cli.create_engine', return_value=lemmy):
         result = commands.invoke(args=['lemmy-import'], input='postgresql://lemmy@localhost/lemmy\n')
     assert result.exception is None, result.output
@@ -75,15 +77,12 @@ def test_a_lemmy_admin_is_given_the_built_in_admin_role(commands):
     ('https://lemmy.example/u/alice/', 'alice@lemmy.example'),
 ])
 def test_an_actor_url_becomes_its_handle(actor_id, handle):
-    """`furl(...).path` is a Path, not a str: `.split` raised AttributeError for every url, so the import could not
-    take in a remote person or update anyone already here. And `/u/alice` split on '/' is ['', 'u', 'alice'], whose
-    [1] is 'u', not the name."""
+    """The name is the last part of the path, also with a trailing slash."""
     assert actor_id_to_ap_id(actor_id) == handle
 
 
 def test_a_user_already_here_is_updated_and_made_an_admin(commands):
-    """A person the import has seen before is updated in place. The update read `row.instance.id`, which no row has
-    -- the query selects `p.instance_id` -- so re-running an import raised AttributeError on the first such user."""
+    """The import can be run again: a person it has seen before is updated in place."""
     make_instance(current_app.config['SERVER_NAME'], software='piefed')
     make_user(None, 'founder', local=True)
     admin_role()

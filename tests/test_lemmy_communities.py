@@ -1,6 +1,7 @@
-"""Making, editing, listing and running communities in Lemmy's API (spec 2026-11-10-lemmy-v3-design §7, W3b): alpha's
-handlers where alpha has the path, the web pages' shared code where it does not, each with its permission check, and
-each answer in Lemmy 0.19.11's model; creating one shares alpha's limit."""
+"""Making, editing, listing and running communities in Lemmy's API. The requests go through the alpha API's handlers
+where it has the path and the web pages' shared code where it does not, each with its permission check, and answer in
+Lemmy 0.19.11's model.
+"""
 from datetime import timedelta
 
 import pytest
@@ -18,11 +19,12 @@ def _bearer(user) -> dict:
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A community, its owner, whose headers are the default, and an ordinary member (`theirs`)."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     owner, member = make_user(None, 'lemmyowner', local=True, with_keys=True), make_user(None, 'lemmymember', local=True)
     owner.verified = True
-    owner.created = utcnow() - timedelta(days=2)   # a day old, as creating a community asks (web and API)
+    owner.created = utcnow() - timedelta(days=2)  # creating a community needs an account a day old
     community = make_community('lemmyowned')
     db.session.add(CommunityMember(user_id=owner.id, community_id=community.id, is_moderator=True, is_owner=True))
     db.session.add(CommunityMember(user_id=member.id, community_id=community.id))
@@ -32,6 +34,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _call(world, method, path, json, model, headers=None):
+    """Make a request that must work, check the answer against Lemmy's `model`, and return its JSON."""
     response = getattr(world['client'], method)(path, json=json, headers=headers or world['headers'])
     assert response.status_code == 200, response.get_data(as_text=True)
     if model:
@@ -100,7 +103,7 @@ def test_an_owner_makes_a_moderator_an_owner(world):
     refused = world['client'].post('/api/v3/community/transfer', json={'community_id': world['community'].id,
                                                                        'person_id': world['member'].id},
                                    headers=world['headers'])
-    assert refused.status_code == 400 and refused.get_json() == {'error': 'not_a_mod_or_admin'}   # not a moderator
+    assert refused.status_code == 400 and refused.get_json() == {'error': 'not_a_mod_or_admin'}
     membership.is_moderator = True
     db.session.commit()
     body = _call(world, 'post', '/api/v3/community/transfer', {'community_id': world['community'].id,
@@ -124,6 +127,7 @@ def test_only_an_owner_hands_a_community_on(world):
 
 @pytest.fixture
 def admin(world):
+    """The world with the headers of someone who may administer communities, as `admin`."""
     holder = make_user(None, 'lemmycommunityadmin', local=True)
     grant_permission(holder, 'administer communities pages')
     return {**world, 'admin': _bearer(holder)}
@@ -179,7 +183,7 @@ def test_making_communities_shares_alphas_limit(onion_guard_limits_limited_app, 
     with onion_guard_limits_limited_app.app_context():
         person = make_user(None, 'lemmycommunitylimit', local=True, with_keys=True)
         person.verified = True
-        person.created = utcnow() - timedelta(days=2)   # a day old, as creating a community asks
+        person.created = utcnow() - timedelta(days=2)  # creating a community needs an account a day old
         db.session.commit()
         headers, away = _bearer(person), {'REMOTE_ADDR': '203.0.113.9'}
         client = onion_guard_limits_limited_app.test_client()

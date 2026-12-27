@@ -1,13 +1,9 @@
-"""`auth: login failed ip=<ip>` is for failed CREDENTIAL checks only (gap G1c and its ruling).
+"""`auth: login failed ip=<ip>` is for failed credential checks only. This file covers NNTP, OAuth and LDAP;
+tests/test_login_failure_log.py covers web and API logins. NNTP logs the connection's peer address, because it has no
+HTTP request.
 
-A failed credential check is a wrong password, an unknown name, a failed LDAP bind, or a failed NNTP credential
-check. tests/test_login_failure_log.py covers the web and API arms. NNTP AUTHINFO did not log its failures at all: it
-now logs them, with the connection's peer address, since there is no HTTP request to read one from.
-
-A refusal of an account that authenticated correctly is not a failed credential check, and logs nothing: banned,
-deleted or unverified, registrations closed, a declined country, a profile with no email, an email already in use.
-That holds whichever way the credential was accepted -- a local password (tests/test_login_failure_log.py), an LDAP
-bind, an OAuth provider's callback, or NNTP.
+An account whose credential was accepted and is then refused (banned, unverified, registration closed, email in use)
+logs nothing. The last tests cover the `auth: register attempt` line, which fail2ban also reads.
 """
 import logging
 from types import SimpleNamespace
@@ -33,10 +29,6 @@ def captured(caplog):
     return caplog
 
 
-# --------------------------------------------------------------------------
-# log_login_failure's own address, for a login with no HTTP request
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('given, logged', [('198.51.100.4', '198.51.100.4'), ('2001:db8::4', '2001:db8::4'),
                                            ('', 'invalid'), ('1.2.3.4\nauth: x', 'invalid')])
 def test_a_given_address_is_logged_without_a_request(app, caplog, given, logged):
@@ -44,10 +36,6 @@ def test_a_given_address_is_logged_without_a_request(app, caplog, given, logged)
         log_login_failure(given)
     only_failure(caplog, logged)
 
-
-# --------------------------------------------------------------------------
-# NNTP
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def peer():
@@ -98,10 +86,6 @@ def test_an_accepted_nntp_login_logs_nothing(app, onion_guard_limits_alice, peer
     assert nntp_login(app, 'alice@abc.onion', PASSWORD).startswith(b'Bearer ')
     assert failures(caplog) == []
 
-
-# --------------------------------------------------------------------------
-# OAuth: the provider checked the credential, so nothing here is a failed check
-# --------------------------------------------------------------------------
 
 @pytest.fixture
 def oauth_site(app, onion_guard_limits_alice):
@@ -155,10 +139,6 @@ def test_an_oauth_refusal_after_the_provider_accepted_logs_nothing(app, oauth_si
     assert failures(caplog) == []
 
 
-# --------------------------------------------------------------------------
-# LDAP: a bind that worked is not a failed check, whatever this instance then says
-# --------------------------------------------------------------------------
-
 def test_a_banned_account_the_directory_accepted_logs_nothing(app, onion_guard_limits_alice, directory, caplog):
     onion_guard_limits_alice.banned = True
     db.session.commit()
@@ -171,16 +151,12 @@ def test_a_directory_name_that_cannot_be_local_logs_nothing(app, onion_guard_lim
     assert failures(caplog) == []
 
 
-# --------------------------------------------------------------------------
-# One line per registration POST and per refused probe, for fail2ban now the access log is off
-# --------------------------------------------------------------------------
-
 def event_lines(caplog, prefix):
     return [r.getMessage() for r in caplog.records if r.getMessage().startswith(prefix)]
 
 
 def test_a_register_post_logs_one_attempt_line(app, db_session, caplog):
-    app.test_client().post('/auth/register', data={'user_name': ''}, environ_base=CLEARNET)   # invalid form still counts
+    app.test_client().post('/auth/register', data={'user_name': ''}, environ_base=CLEARNET)  # invalid, still counted
     assert event_lines(caplog, 'auth: register attempt') == ['auth: register attempt ip=203.0.113.9']
 
 
@@ -193,14 +169,14 @@ def test_a_register_post_by_a_signed_in_user_still_logs(app, onion_guard_limits_
     client = app.test_client()
     client.post('/auth/login', data={'user_name': 'alice@abc.onion', 'password': PASSWORD, **LOGIN},
                 environ_base=CLEARNET)
-    assert client.get('/auth/register', environ_base=CLEARNET).status_code == 302   # signed in: sent away
+    assert client.get('/auth/register', environ_base=CLEARNET).status_code == 302  # signed in: sent away
     client.post('/auth/register', data={}, environ_base=CLEARNET)
     assert event_lines(caplog, 'auth: register attempt') == ['auth: register attempt ip=203.0.113.9']
 
 
 def test_onion_requests_write_no_fail2ban_line(app, onion_guard_limits_onion, caplog):
     client = app.test_client()
-    a_session(client)   # session first, or the guard answers before the route runs
+    a_session(client)  # without a session the guard answers before the route runs
     onion_post(client, '/auth/register', data={})
     onion_get(client, '/.env')
     assert event_lines(caplog, 'auth: register attempt') == []
@@ -223,5 +199,5 @@ def test_a_register_post_refused_429_by_the_limiter_is_still_logged(onion_guard_
     finally:
         limiter.reset()
         limiter.enabled = False
-    assert codes[-1] == 429                                 # "10 per 5 minutes": the 11th never reaches the view
+    assert codes[-1] == 429  # the limit is 10, so the 11th never reaches the view
     assert len(event_lines(caplog, 'auth: register attempt')) == 11

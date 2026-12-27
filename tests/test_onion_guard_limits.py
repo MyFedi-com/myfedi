@@ -1,14 +1,12 @@
-"""Onion abuse limits (onion storefront spec 2026-10-17, sections 3.7 and 3.7a).
+"""Onion abuse limits: rate-limit buckets, the cookie round trip, and the login delay.
 
 Every onion visitor shares the Tor container's address, so onion rate limits are keyed by session, and by account for
-the API. A sid only counts once the browser has sent it back: a sid minted during the request, and every cookieless
-or unauthenticated onion client, share the one `onion-anon` bucket per endpoint. A cookieless request to a rate-limited
-web route is sent round once to pick up a session cookie (session first), and failed onion logins slow that account
-down. Clearnet is unchanged throughout.
+the API. A session id only counts once the browser has sent it back: every cookieless or unauthenticated onion client
+shares the one `onion-anon` bucket per endpoint. A cookieless request to one of the web routes in
+ONION_SESSION_ENDPOINTS is sent round once to pick up a session cookie, and failed onion logins slow that account down.
+Clearnet is unchanged throughout.
 
-The `app` fixture is session-scoped, so every config change is a monkeypatch and is undone. The rate limiter is off
-for the suite (conftest `disable_rate_limiter`); the tests that need it build their own app with it on, as
-tests/test_home_live.py does, and reset its storage before and after.
+The rate limiter is off for the suite. A test that needs it takes the `limits` fixture, an app of its own with it on.
 """
 import ast
 import functools
@@ -55,16 +53,16 @@ PASSWORD = 'correct horse battery'
 
 @pytest.fixture(autouse=True)
 def cheap_hashes(monkeypatch):
-    """These tests are about counters, waits and answers, not hash cost: set_password and the dummy hash use pbkdf2 at
-    one iteration, so each verification is microseconds, not scrypt's 0.1 s. Every login still verifies exactly the
-    hashes it would, which is what the "costs like a wrong password" tests count. Hash cost and method are pinned in
-    tests/test_unknown_login_timing.py."""
+    """These tests are about counters, waits and answers, not hash cost, so passwords use pbkdf2 at one iteration.
+    Every login still verifies exactly the hashes it would, which some tests count. Hash cost and method are pinned in
+    tests/test_unknown_login_timing.py.
+    """
     monkeypatch.setattr('app.models.generate_password_hash',
                         functools.partial(generate_password_hash, method='pbkdf2:sha256:1'))
     models.dummy_password_hash.cache_clear()
     probe = models.User()
     probe.set_password('x')
-    assert probe.password_hash.startswith('pbkdf2:sha256:1$')   # the patch took: a slow hash here would be a slow test
+    assert probe.password_hash.startswith('pbkdf2:sha256:1$')   # or every test here would be slow
     yield
     models.dummy_password_hash.cache_clear()
 
@@ -77,14 +75,14 @@ def login_form(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def proof_given(monkeypatch):
-    """Every onion login here carries its proof-of-work (task 10, tests/test_onion_pow.py, which also shows the proof
-    is checked before anything here runs): these tests are about what comes after it."""
+    """Every onion login here carries its proof of work, which tests/test_onion_pow.py covers."""
     monkeypatch.setattr('app.auth.routes.onion_proof_refused', lambda form: False)
 
 
 def _seed_failures(key: str, count: int) -> None:
-    """`count` failed onion logins on counter `key`, the latest of them now: the state reserve_onion_login_attempt
-    reads and counts on. Written to Redis directly, as the reservation itself writes it."""
+    """Put `count` failed onion logins on counter `key`, the latest of them now, written as
+    reserve_onion_login_attempt writes them.
+    """
     redis = app_pkg.onion_redis_client
     redis.hset(key, mapping={'count': count, 'last': onion_guard._now()})
     redis.expire(key, LOGIN_FAILURE_TTL)
@@ -99,11 +97,13 @@ def account_failures(account_id: int, count: int) -> None:
 
 
 def onion_get(client, path, headers=None, **kwargs):
+    """GET `path` as Caddy passes an onion request on, with the onion marker."""
     return client.get(path, base_url=ONION_URL, headers={**MARKER, **(headers or {})}, environ_base=FROM_CADDY,
                       **kwargs)
 
 
 def onion_post(client, path, headers=None, **kwargs):
+    """POST to `path` as Caddy passes an onion request on, with the onion marker."""
     return client.post(path, base_url=ONION_URL, headers={**MARKER, **(headers or {})}, environ_base=FROM_CADDY,
                        **kwargs)
 
@@ -119,24 +119,22 @@ def onion_context(app, path='/', headers=None, cookie=None):
 
 
 def session_cookie(app, data):
+    """The value of a session cookie holding `data`, signed as the app signs it."""
     return app.session_interface.get_signing_serializer(app).dumps(data)
 
 
 def flashes(client):
+    """The messages flashed to `client` on the onion, without clearing them."""
     with client.session_transaction(base_url=ONION_URL) as stored:
         return ' '.join(message for _, message in stored.get('_flashes', []))
 
 
 def a_session(client):
-    """Session first, as a browser does it: the cookieless 303 sets the cookie and the client keeps it."""
+    """Pick up a session cookie as a browser does: the cookieless 303 sets it and the client keeps it."""
     response = onion_get(client, '/auth/login')
     assert response.status_code == 303
     return response
 
-
-# --------------------------------------------------------------------------
-# Session first (3.7a C)
-# --------------------------------------------------------------------------
 
 def test_cookieless_get_redirects(app, onion_guard_limits_onion):
     client = app.test_client(use_cookies=False)
@@ -198,7 +196,7 @@ def test_the_marker_is_only_stripped_from_a_get(app, onion_guard_limits_onion):
     ('/caf%C3%A9', None, '/caf%C3%A9'),
 ])
 def test_the_redirect_target_is_a_path_on_this_storefront(app, url, path_info, location):
-    """Built from the path, never from Host: a doubled slash or a backslash would make it protocol-relative."""
+    """Built from the path, never from Host. A doubled slash or a backslash would make it protocol-relative."""
     overrides = {'PATH_INFO': path_info} if path_info else {}
     with app.test_request_context(url, environ_overrides=overrides, headers={'Host': 'evil.example'}):
         assert same_url([]) == location
@@ -206,8 +204,9 @@ def test_the_redirect_target_is_a_path_on_this_storefront(app, url, path_info, l
 
 
 def test_a_session_cookie_without_a_sid_is_let_through(app, onion_guard_limits_onion):
-    """A client that kept a session cookie (from any page) is not cookieless. It gets a sid now; this request is
-    still in the shared bucket because the sid has not come back yet."""
+    """A client that kept a session cookie is not cookieless. It gets a session id now, but this request still counts
+    in the shared bucket, because the id has not come back yet.
+    """
     client = app.test_client(use_cookies=False)
     cookie = session_cookie(app, {'_fresh': False})
     response = onion_get(client, '/auth/login', headers={'Cookie': f'{app.config["SESSION_COOKIE_NAME"]}={cookie}'})
@@ -235,7 +234,7 @@ def test_clearnet_cookieless_unchanged(app, onion_guard_limits_onion):
                                data={'user_name': 'alice', 'password': PASSWORD, **LOGIN})
     assert response.status_code == 200
     process_login.assert_called_once()
-    # The marker from anywhere but Caddy is a clearnet request
+    # the marker from anywhere but Caddy is a clearnet request
     spoofed = client.get('/auth/login', base_url=ONION_URL, headers=MARKER, environ_base={'REMOTE_ADDR': '203.0.113.9'})
     assert spoofed.status_code == 200
 
@@ -251,24 +250,21 @@ def test_onion_session_missing(app, onion_guard_limits_onion):
         assert not onion_session_missing()
 
 
-# --------------------------------------------------------------------------
-# Which endpoints are session first
-# --------------------------------------------------------------------------
-
 # A `@limiter.limit` decorator at the start of a line, with any whitespace or line continuation around the dot
 LIMIT_DECORATOR_RE = re.compile(r'^([ \t]*)@[ \t]*limiter[\s\\]*\.[\s\\]*limit\b', re.MULTILINE)
 
 
 def is_limit_decorator(decorator) -> bool:
+    """Whether an AST decorator is `@limiter.limit`, called or not."""
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
     return isinstance(target, ast.Attribute) and target.attr == 'limit' \
         and isinstance(target.value, ast.Name) and target.value.id == 'limiter'
 
 
 def decorated_function(source: str, at: int, indent: str):
-    """The function a decorator starting at `at` decorates, by parsing from it to the end of the function's header
-    (with a `pass` body), so a decorator or header split over several lines is read as Python reads it. Parsing
-    only these few lines, not each whole file, is what keeps the scan fast."""
+    """The name of the function decorated at offset `at`. It is parsed, so a decorator or header split over several
+    lines is read as Python reads it; parsing only these lines, not the whole file, keeps the scan fast.
+    """
     lines = source[at:].splitlines()
     for end in range(1, len(lines) + 1):
         snippet = '\n'.join(lines[:end]) + f'\n{indent}    pass\n'
@@ -311,15 +307,11 @@ def test_every_limited_endpoint_is_session_first_or_exempt(app):
     assert isinstance(ONION_SESSION_ENDPOINTS, frozenset)
 
 
-# --------------------------------------------------------------------------
-# The rate-limit key
-# --------------------------------------------------------------------------
-
 def test_a_minted_sid_is_the_shared_key(app, onion_guard_limits_onion):
     with onion_context(app, '/auth/login'):
         assert rate_limit_key() == ONION_ANON_KEY
-        assert session['onion_sid']                       # minted, so the response sends it
-        assert rate_limit_key() == ONION_ANON_KEY         # and it stays shared for the rest of this request
+        assert session['onion_sid']
+        assert rate_limit_key() == ONION_ANON_KEY
 
 
 def test_a_round_tripped_sid_is_its_own_key(app, onion_guard_limits_onion):
@@ -346,6 +338,7 @@ def test_clearnet_key_is_still_the_ip(app, onion_guard_limits_onion):
 
 
 def api_user(onion):
+    """A verified local account, whose token an API request can carry."""
     make_instance('test.piefed.local', software='piefed')
     user = make_user(None, 'apiuser', local=True)
     user.verified = True
@@ -358,7 +351,7 @@ def test_an_onion_api_request_is_keyed_by_its_account(app, onion_guard_limits_on
     with onion_context(app, '/api/alpha/site', {'Authorization': f'Bearer {user.encode_jwt_token()}'}):
         resolve_onion_api_rate_key()
         assert rate_limit_key() == f'onion-user:{user.id}'
-        assert 'onion_sid' not in session   # an API client keeps no cookies, so none is minted
+        assert 'onion_sid' not in session   # an API client keeps no cookies
 
 
 @pytest.mark.parametrize('headers', [{}, {'Authorization': 'Bearer not-a-token'}, {'Authorization': 'Basic x'}])
@@ -391,17 +384,15 @@ def test_the_api_hook_leaves_clearnet_and_web_alone(app, onion_guard_limits_onio
     authorise.assert_not_called()
 
 
-# --------------------------------------------------------------------------
-# The limits themselves, with the limiter on
-# --------------------------------------------------------------------------
-
 class LimitedConfig(TestConfig):
+    """The suite's config with the rate limiter on."""
     RATELIMIT_ENABLED = True
     ONION_PROXY_IP = PROXY
 
 
 @pytest.fixture
 def limits(onion_guard_limits_limited_app, onion_guard_limits_onion):
+    """The app with the rate limiter on and its counters empty."""
     limiter.reset()
     limiter.enabled = True
     try:
@@ -412,7 +403,7 @@ def limits(onion_guard_limits_limited_app, onion_guard_limits_onion):
 
 
 def test_session_bucket(limits):
-    """/auth/login is "300 per day;10 per 5 minutes". Each onion session has its own 10."""
+    """/auth/login allows 10 in 5 minutes, and each onion session has its own 10."""
     a, b = limits.test_client(), limits.test_client()
     a_session(a)
     a_session(b)
@@ -427,8 +418,9 @@ def test_a_cookie_dropping_client_never_reaches_the_view(limits):
 
 
 def test_minted_sids_share_one_bucket(limits):
-    """A client that replays a session cookie without a sid, dropping each new sid it is given, is never in a
-    bucket of its own: every request is `onion-anon`, shared with every other such client."""
+    """A client that replays a session cookie without a session id, dropping each new id it is given, never gets a
+    bucket of its own.
+    """
     stale = f'{limits.config["SESSION_COOKIE_NAME"]}={session_cookie(limits, {"_fresh": False})}'
     statuses = []
     for _ in range(11):
@@ -438,17 +430,17 @@ def test_minted_sids_share_one_bucket(limits):
     assert statuses[:10] == [200] * 10 and statuses[10] == 429
     a = limits.test_client()
     a_session(a)
-    assert onion_get(a, '/auth/login').status_code == 200   # a round-tripped sid is not in that bucket
+    assert onion_get(a, '/auth/login').status_code == 200
 
 
 def test_cookieless_clients_share_a_limit_where_there_is_no_redirect(limits):
-    """/webhook (60 per minute) is not session first. Cookieless onion callers share its one bucket."""
+    """/webhook is not sent round for a cookie, so its cookieless onion callers share one bucket."""
     statuses = [onion_post(limits.test_client(use_cookies=False), '/webhook', json={}).status_code for _ in range(61)]
     assert 429 not in statuses[:60] and statuses[60] == 429
 
 
 def test_a_breached_api_limit_is_a_json_429(limits):
-    """The code-keyed app-wide 429 handler wins over the API blueprints' own, so it has to answer in JSON itself."""
+    """The app-wide 429 handler wins over the API blueprints' own, so it has to answer in JSON itself."""
     client = limits.test_client(use_cookies=False)
     assert [onion_get(client, '/api/alpha/onion_probe').status_code for _ in range(2)] == [200, 200]
     refused = onion_get(client, '/api/alpha/onion_probe')
@@ -472,27 +464,25 @@ def test_onion_api_buckets_are_per_account(limits):
     assert [probe(bearer['apione']) for _ in range(3)] == [200, 200, 429]
     assert probe(bearer['apitwo']) == 200
     assert [probe({}) for _ in range(3)] == [200, 200, 429]
-    assert probe({'Authorization': 'Bearer forged'}) == 429   # shares the unauthenticated bucket
+    assert probe({'Authorization': 'Bearer forged'}) == 429
     assert probe(bearer['apitwo']) == 200
 
 
-# --------------------------------------------------------------------------
-# The per-account login delay (3.7)
-# --------------------------------------------------------------------------
-
 def test_login_delay_formula(app, onion_redis, onion_guard_limits_clock):
-    """None for the first 5 failures, then doubling from 2 s, capped at 300 s, counted from the latest failure."""
+    """None for the first 5 failures, then doubling from 2 s to at most 300 s, counted from the latest failure. An
+    attempt that is let through is counted; a refused one is not.
+    """
     typed_failures('alice', 5)
-    assert reserve_onion_login_attempt('alice').wait == 0   # the 6th goes ahead, and is counted
+    assert reserve_onion_login_attempt('alice').wait == 0
     assert reserve_onion_login_attempt('alice').wait == 2
     onion_guard_limits_clock.t += 2
-    assert reserve_onion_login_attempt('alice').wait == 0   # the 7th
+    assert reserve_onion_login_attempt('alice').wait == 0
     assert reserve_onion_login_attempt('alice').wait == 4
     onion_guard_limits_clock.t += 1.5
     assert reserve_onion_login_attempt('alice').wait == 3
     typed_failures('alice', 36)
     assert reserve_onion_login_attempt('alice').wait == 300
-    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '36'   # a refused attempt is not counted
+    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '36'
     assert 3500 < onion_redis.ttl('onion_login_fail:typed:alice') <= 3600
 
 
@@ -510,20 +500,20 @@ def test_the_key_is_the_lower_case_name(app, onion_redis, onion_guard_limits_clo
 
 
 def test_reserving_is_the_failure(app, onion_redis, onion_guard_limits_clock):
-    """An attempt is counted when it is let through, before its password is checked. A failure needs nothing more;
-    a success clears the counter. So the first 5 attempts are free, the 6th still goes ahead, and then the wait is
-    2 s from the 6th."""
+    """An attempt is counted when it is let through, before its password is checked. A failure needs nothing more, and
+    a success clears the counter.
+    """
     assert [reserve_onion_login_attempt('alice').wait for _ in range(6)] == [0] * 6
     assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'
     assert reserve_onion_login_attempt('alice').wait == 2
-    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'   # a refused attempt is not counted
+    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'
     assert 3500 < onion_redis.ttl('onion_login_fail:typed:alice') <= 3600
     clear_onion_login_failures('alice')
     assert reserve_onion_login_attempt('alice').wait == 0
 
 
 def test_parallel_attempts_get_one_per_wait_window(app, onion_redis, onion_guard_limits_clock):
-    """N attempts arriving together, none of them finished yet: only one goes ahead per window."""
+    """N attempts arriving together, none of them finished: only one goes ahead per window."""
     typed_failures('alice', 5)
     assert [reserve_onion_login_attempt('alice').wait for _ in range(10)] == [0] + [2] * 9
     onion_guard_limits_clock.t += 2
@@ -534,14 +524,15 @@ def test_parallel_attempts_get_one_per_wait_window(app, onion_redis, onion_guard
 
 
 def test_an_account_in_backoff_is_refused_silently(app, onion_redis, onion_guard_limits_clock):
-    """A typed identifier that is free, naming an account in backoff, is refused without a wait to show (`hidden`),
-    and counted on both counters like a wrong password. The typed counter's own backoff is the visible one."""
+    """A free identifier naming an account in backoff is refused without a wait to show (`hidden`), or the wait would
+    link the two. It is counted on both counters, as a wrong password is.
+    """
     account_failures(42, 6)
     gate = reserve_onion_login_attempt('alice@example.com', 42)
     assert gate == OnionLoginGate(wait=0, hidden=True) and not gate.proceed
     assert onion_redis.hget('onion_login_fail:acct:42', 'count') == '7'
     assert onion_redis.hget('onion_login_fail:typed:alice@example.com', 'count') == '1'
-    # The account's name typed is a typed counter of its own, free here: hidden too, never a visible wait
+    # the account's name is a typed counter of its own, free here, so this is hidden too
     assert reserve_onion_login_attempt('alice', 42) == OnionLoginGate(hidden=True)
     assert onion_redis.hget('onion_login_fail:acct:42', 'count') == '8'   # 8 failures: an 8 s hidden wait
     onion_guard_limits_clock.t += 8
@@ -550,8 +541,9 @@ def test_an_account_in_backoff_is_refused_silently(app, onion_redis, onion_guard
 
 
 def test_a_concurrent_change_is_retried(app, onion_redis, onion_guard_limits_clock, monkeypatch):
-    """Another attempt reserving between the read and the write aborts this transaction (WATCH); it is decided
-    again on the new state, so the two are never both let through."""
+    """Another attempt reserving between the read and the write aborts this transaction, and it is decided again on
+    the new state, so the two are never both let through.
+    """
     typed_failures('alice', 6)
     onion_guard_limits_clock.t += 2
     raced = []
@@ -559,7 +551,7 @@ def test_a_concurrent_change_is_retried(app, onion_redis, onion_guard_limits_clo
     def racing_now():
         if not raced:
             raced.append(1)
-            onion_redis.hincrby('onion_login_fail:typed:alice', 'count', 1)   # another attempt was let through meanwhile
+            onion_redis.hincrby('onion_login_fail:typed:alice', 'count', 1)
             onion_redis.hset('onion_login_fail:typed:alice', 'last', onion_guard_limits_clock.t)
         return onion_guard_limits_clock.t
     monkeypatch.setattr('app.onion_guard._now', racing_now)
@@ -587,15 +579,17 @@ def test_endless_contention_is_a_short_wait(app, onion_redis, onion_guard_limits
         onion_redis.hset('onion_login_fail:typed:alice', 'other', onion_guard_limits_clock.t)
         return onion_guard_limits_clock.t
     monkeypatch.setattr('app.onion_guard._now', always_racing)
-    assert reserve_onion_login_attempt('alice').wait == 2   # a wait a real backoff can show, not a tell
+    assert reserve_onion_login_attempt('alice').wait == 2   # a wait a real backoff can show
     assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'
 
 
 def web_login(client, user_name, password, **kwargs):
+    """Post the onion login form."""
     return onion_post(client, '/auth/login', data={'user_name': user_name, 'password': password, **LOGIN}, **kwargs)
 
 
 def logged_in(response):
+    """Whether a login response sent the browser on, rather than back to the login page."""
     return response.status_code == 302 and not response.headers['Location'].endswith('/auth/login')
 
 
@@ -614,7 +608,7 @@ def test_login_delay_grows(app, onion_guard_limits_alice, onion_redis, onion_gua
     refused = web_login(client, 'alice', PASSWORD)
     assert not logged_in(refused)
     assert 'try again in 2 seconds' in flashes(client)
-    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'   # a refused attempt is not a failure
+    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '6'
     onion_guard_limits_clock.t += 2
     assert not logged_in(web_login(client, 'alice', 'wrong password'))
     assert not logged_in(web_login(client, 'alice', PASSWORD))
@@ -622,7 +616,9 @@ def test_login_delay_grows(app, onion_guard_limits_alice, onion_redis, onion_gua
 
 
 def answer(client, response):
-    """What a login attempt shows: its status, where it sends the browser, and the messages it flashed."""
+    """What a login attempt shows: its status, where it sends the browser, the messages it flashed (and clears them),
+    and its body.
+    """
     with client.session_transaction(base_url=ONION_URL) as stored:
         flashed = stored.pop('_flashes', [])
     return (response.status_code, response.headers.get('Location'), ' '.join(message for _, message in flashed),
@@ -630,9 +626,9 @@ def answer(client, response):
 
 
 def test_an_account_in_backoff_answers_like_a_wrong_password(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off):
-    """After 6 failures typed as 'alice', alice's email with the CORRECT password gets exactly the answer an unknown
-    email with a wrong password gets: no wait message, nothing linking the email to the account. 'alice' itself
-    still shows the wait."""
+    """After 6 failures typed as 'alice', alice's email with the correct password gets what an unknown email gets:
+    nothing may link the email to the account. 'alice' itself still shows the wait.
+    """
     client = app.test_client()
     a_session(client)
     for _ in range(6):
@@ -643,14 +639,14 @@ def test_an_account_in_backoff_answers_like_a_wrong_password(app, onion_guard_li
     assert hidden == unknown
     assert 'Invalid user name or password' in hidden[2] and 'try again' not in hidden[2].lower()
     assert 'Please try again in 2 seconds' in answer(client, web_login(client, 'alice', PASSWORD))[2]
-    assert onion_redis.hget('onion_login_fail:typed:alice@example.com', 'count') == '1'   # counted like a failure
+    assert onion_redis.hget('onion_login_fail:typed:alice@example.com', 'count') == '1'
 
 
 def test_failures_as_an_email_never_show_through_the_accounts_name(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off,
                                                                    alpha_api):
-    """The re-review's linkage attack: a baseline attempt typed as the name U, 6 wrong ones typed as an email E, then U
-    again. If E's attempts filled a counter U's attempts show a wait from, U's answer would say E is U's email. U's
-    typed counter is its own, so U gets only the hidden account cap: the wrong-password answer, no wait."""
+    """An attacker who suspects that email E is account U's could fail 6 times as E and then try U. A wait shown to U
+    would confirm it, so U gets only the hidden refusal, which reads as a wrong password.
+    """
     client = app.test_client()
     a_session(client)
     baseline = answer(client, web_login(client, 'alice', 'wrong password'))
@@ -676,8 +672,8 @@ def test_rotating_variants_does_not_reset_the_delay(app, onion_guard_limits_alic
     assert onion_redis.hget(f'onion_login_fail:acct:{onion_guard_limits_alice.id}', 'count') == '7'
     onion_guard_limits_clock.t += 4
     assert logged_in(web_login(client, 'alice@example.com', PASSWORD))
-    assert not onion_redis.exists(f'onion_login_fail:acct:{onion_guard_limits_alice.id}')   # a success clears the account's counter
-    assert not onion_redis.exists('onion_login_fail:typed:alice@example.com')   # and the one it was typed as
+    assert not onion_redis.exists(f'onion_login_fail:acct:{onion_guard_limits_alice.id}')
+    assert not onion_redis.exists('onion_login_fail:typed:alice@example.com')
 
 
 def test_unknown_identifiers_behave_like_known_ones(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off):
@@ -717,16 +713,12 @@ def test_success_clears(app, onion_guard_limits_alice, onion_redis, onion_guard_
     assert not onion_redis.exists('onion_login_fail:typed:alice')
 
 
-# --------------------------------------------------------------------------
-# A default-domain account logging in over the onion, by its full handle
-# --------------------------------------------------------------------------
-
 FIRST_HANDLE = 'dora@test.piefed.local'
 
 
 @pytest.fixture
 def dora(onion_guard_limits_onion):
-    """An account of the PRIMARY domain: on the onion she is reached as dora@test.piefed.local."""
+    """An account of the primary domain, reached on the onion by its full handle."""
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'founder', local=True)   # id 1 is exempt from every ban check
     user = make_user(local, 'dora', local=True)
@@ -762,8 +754,7 @@ def test_failures_typed_as_a_handle_make_the_next_attempt_wait(app, dora, onion_
 
 
 def test_a_hot_primary_domain_account_answers_like_a_wrong_password(app, dora, onion_redis, onion_guard_limits_clock, ldap_off):
-    """The account is in backoff and her email is typed with the CORRECT password: no wait message, nothing linking
-    the email to the account, the same answer as an unknown email."""
+    """As with an onion account, nothing may link the email to an account in backoff."""
     account_failures(dora.id, 6)
     client = app.test_client()
     a_session(client)
@@ -803,10 +794,10 @@ def test_delay_onion_only(app, onion_guard_limits_alice, onion_redis, onion_guar
     response = client.post('/auth/login', base_url=CLEARNET_URL,
                            data={'user_name': 'alice@abc.onion', 'password': 'wrong password', **LOGIN})
     assert not logged_in(response)
-    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '10'   # a clearnet failure is not counted
+    assert onion_redis.hget('onion_login_fail:typed:alice', 'count') == '10'
     assert logged_in(client.post('/auth/login', base_url=CLEARNET_URL,
                                  data={'user_name': 'alice@abc.onion', 'password': PASSWORD, **LOGIN}))
-    assert onion_redis.exists('onion_login_fail:typed:alice')                  # nor does a clearnet success clear it
+    assert onion_redis.exists('onion_login_fail:typed:alice')
     api = client.post('/api/alpha/user/login', base_url=CLEARNET_URL,
                       json={'username': 'alice@abc.onion', 'password': PASSWORD})
     assert api.status_code == 200
@@ -818,7 +809,7 @@ def test_delay_covers_api(app, onion_guard_limits_alice, onion_redis, onion_guar
         response = onion_post(client, '/api/alpha/user/login', json={'username': 'Alice', 'password': 'wrong one'})
         assert response.status_code == 400
     refused = onion_post(client, '/api/alpha/user/login', json={'username': 'alice', 'password': PASSWORD})
-    # The app-wide 429 handler answers every 429 (the limiter's own too), in JSON under /api/, keeping the wait text
+    # the app-wide 429 handler answers this, in JSON under /api/, and must keep the wait text
     assert refused.status_code == 429
     assert refused.is_json
     assert re.search(r'in \d+ seconds?\.?$', refused.get_json()['message'])
@@ -832,13 +823,9 @@ def test_delay_covers_api(app, onion_guard_limits_alice, onion_redis, onion_guar
     assert onion_redis.hget('onion_login_fail:typed:nobody', 'count') == '1'
 
 
-# --------------------------------------------------------------------------
-# find_user's profile-URL lookup takes the name literally
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def profiled(onion_guard_limits_alice):
-    """Local accounts carry their actor URL. carol was renamed, so only her profile URL still says 'carol'."""
+    """Local accounts with their actor URLs. carol was renamed, so only her profile URL still says 'carol'."""
     onion_guard_limits_alice.ap_profile_id = 'http://abc.onion/u/alice'
     carol = make_user(None, 'carol2', local=True)
     carol.ap_profile_id = 'http://abc.onion/u/carol'
@@ -858,10 +845,11 @@ def test_a_profile_url_still_finds_its_account(app, profiled):
 
 
 def queries_run_by_find_user(typed):
+    """What find_user finds for `typed` on the onion, and the (statement, parameters) of each query it ran."""
     statements = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
-        # the domain list and the domain's settings are cached, whoever is typed, and not what is counted
+        # cached whoever is typed, so not part of what is counted
         if 'FROM site_domain' not in statement and 'FROM domain_config' not in statement:
             statements.append((statement, parameters))
 
@@ -874,7 +862,7 @@ def queries_run_by_find_user(typed):
 
 
 def test_find_user_runs_the_same_three_queries_whatever_matches(app, profiled):
-    """The query count must not tell which names have accounts; each lookup is its own, parameterised, equality."""
+    """The query count must not tell which names have accounts."""
     by_name, name_queries = queries_run_by_find_user('alice')
     by_email, email_queries = queries_run_by_find_user('Alice@Example.com')
     by_profile, profile_queries = queries_run_by_find_user('carol')
@@ -890,14 +878,13 @@ def test_find_user_runs_the_same_three_queries_whatever_matches(app, profiled):
 def test_find_user_prefers_a_name_then_an_email_then_a_profile_url(app, profiled):
     profiled.carol.email = 'alice'   # an email that is also alice's user name
     db.session.commit()
-    assert find_user('alice', domain_for_host('abc.onion')).id == profiled.alice.id   # the name beats the email
+    assert find_user('alice', domain_for_host('abc.onion')).id == profiled.alice.id
     profiled.alice.user_name = 'renamed'
     db.session.commit()
-    # the email beats alice's profile URL
     assert find_user('alice', domain_for_host('abc.onion')).id == profiled.carol.id
     profiled.carol.email = 'other@example.com'
     db.session.commit()
-    assert find_user('alice', domain_for_host('abc.onion')).id == profiled.alice.id   # only the profile URL is left
+    assert find_user('alice', domain_for_host('abc.onion')).id == profiled.alice.id
 
 
 def test_a_wildcard_cannot_log_in(app, profiled, ldap_off):
@@ -908,11 +895,8 @@ def test_a_wildcard_cannot_log_in(app, profiled, ldap_off):
                                  data={'user_name': 'alice@abc.onion', 'password': PASSWORD, **LOGIN}))
 
 
-# --------------------------------------------------------------------------
-# verify_credentials checks a password too
-# --------------------------------------------------------------------------
-
 def verify(client, username, password, onion=True):
+    """Post to verify_credentials, over the onion or over clearnet."""
     post = onion_post if onion else (lambda c, path, **kw: c.post(path, base_url=CLEARNET_URL, **kw))
     return post(client, '/api/alpha/user/verify_credentials', json={'username': username, 'password': password})
 
@@ -921,7 +905,7 @@ def test_verify_credentials_honours_the_delay(app, onion_guard_limits_alice, oni
     client = app.test_client(use_cookies=False)
     assert [verify(client, 'alice', 'wrong one').status_code for _ in range(6)] == [400] * 6
     assert verify(client, 'alice', PASSWORD).status_code == 429
-    assert verify(client, 'alice@abc.onion', PASSWORD, onion=False).status_code == 200   # clearnet is not delayed
+    assert verify(client, 'alice@abc.onion', PASSWORD, onion=False).status_code == 200
     onion_guard_limits_clock.t += 2
     assert verify(client, 'alice', PASSWORD).status_code == 200
     assert not onion_redis.exists('onion_login_fail:typed:alice')
@@ -929,7 +913,8 @@ def test_verify_credentials_honours_the_delay(app, onion_guard_limits_alice, oni
 
 def test_verify_credentials_counts_with_login(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off, alpha_api):
     """Guesses here slow down /user/login and the other way round, and an account in backoff answers as a wrong
-    password does."""
+    password does.
+    """
     client = app.test_client(use_cookies=False)
     for _ in range(3):
         verify(client, 'alice', 'wrong one')
@@ -946,28 +931,26 @@ def test_verify_credentials_counts_with_login(app, onion_guard_limits_alice, oni
     assert not onion_redis.exists('onion_login_fail:typed:alice@example.com')
 
 
-# --------------------------------------------------------------------------
-# A hidden refusal costs what a wrong password costs
-# --------------------------------------------------------------------------
-
 def hidden_web(app, client):
+    """Log in on the web as alice by email, with the right password; whether it worked."""
     a_session(client)
     return logged_in(web_login(client, 'alice@example.com', PASSWORD))
 
 
 def hidden_api(app, client):
+    """As hidden_web, through the API's login."""
     return onion_post(client, '/api/alpha/user/login',
                       json={'username': 'alice@example.com', 'password': PASSWORD}).status_code == 200
 
 
 def hidden_verify(app, client):
+    """As hidden_web, through the API's verify_credentials."""
     return verify(client, 'alice@example.com', PASSWORD).status_code == 200
 
 
 @pytest.mark.parametrize('attempt', [hidden_web, hidden_api, hidden_verify])
 def test_a_hidden_refusal_hashes_the_password_once(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off, alpha_api, attempt):
-    """The account is in backoff: the correct password is refused, but only after the same hash verification a wrong
-    password gets, because it goes through the same check_password, told to refuse."""
+    """The correct password is refused only after the hash check a wrong one gets, so the time taken tells nothing."""
     account_failures(onion_guard_limits_alice.id, 6)
     with patch('app.models.check_password_hash', wraps=models.check_password_hash) as verified:
         assert not attempt(app, app.test_client())
@@ -977,9 +960,10 @@ def test_a_hidden_refusal_hashes_the_password_once(app, onion_guard_limits_alice
 
 @pytest.mark.parametrize('attempt', [hidden_web, hidden_api, hidden_verify])
 def test_a_legacy_bcrypt_hash_costs_its_bcrypt_check(app, onion_guard_limits_alice, onion_redis, onion_guard_limits_clock, ldap_off, alpha_api, attempt):
-    """check_password falls back to bcrypt for a legacy hash, so the hidden refusal does too; and a refused match is
-    not re-saved, as an accepted one would be."""
-    legacy = app_bcrypt.generate_password_hash(PASSWORD, rounds=4).decode()   # bcrypt's cheapest cost: still bcrypt
+    """check_password falls back to bcrypt for a legacy hash, so the hidden refusal must too. A refused match is not
+    re-saved, as an accepted one would be.
+    """
+    legacy = app_bcrypt.generate_password_hash(PASSWORD, rounds=4).decode()   # bcrypt's cheapest cost
     onion_guard_limits_alice.password_hash = legacy
     db.session.commit()
     account_failures(onion_guard_limits_alice.id, 6)
@@ -999,6 +983,7 @@ def test_check_password_refuse_still_verifies(app, onion_guard_limits_alice):
 
 @pytest.fixture
 def bob(onion_guard_limits_alice):
+    """A second account, with a password of its own, to answer as a plain wrong password."""
     user = make_user(db.session.get(User, onion_guard_limits_alice.id).instance, 'bob', local=True)
     user.email = 'bob@example.com'
     user.verified = True
@@ -1010,9 +995,9 @@ def bob(onion_guard_limits_alice):
 @pytest.mark.parametrize('ldap', [True, False], ids=['ldap', 'no-ldap'])
 def test_a_hidden_refusal_runs_the_whole_wrong_password_flow(app, onion_guard_limits_alice, bob, onion_redis, onion_guard_limits_clock, monkeypatch,
                                                              request, ldap):
-    """alice's account is in backoff and her email is typed with her CORRECT password; bob's email is typed with a
-    wrong one. The two answers are the same in every part (status, Location, each flash with its category, body),
-    and with LDAP on each tries the directory bind once."""
+    """alice's account is in backoff and her email is typed with her correct password; bob's email is typed with a
+    wrong one. The two answers match in every part, and with LDAP on each tries the directory bind once.
+    """
     bind = request.getfixturevalue('directory') if ldap else None
     if not ldap:
         request.getfixturevalue('ldap_off')
@@ -1029,22 +1014,22 @@ def test_a_hidden_refusal_runs_the_whole_wrong_password_flow(app, onion_guard_li
     assert flashed[-1][0] == 'error' and 'Invalid user name' in text
     if ldap:
         assert len(flashed) == 1   # nothing about the directory
-    assert User.query.count() == 3   # the bind's success created no one
+    assert User.query.count() == 3   # the bind's success created no account
 
 
 def test_verify_password_hash_is_total(app):
     probe = User()
     probe.set_password('a good password')
     assert models.verify_password_hash(probe.password_hash, ' a good password ') == (True, False)
-    assert models.verify_password_hash(probe.password_hash, None) == (False, False)   # not a string: no match
+    assert models.verify_password_hash(probe.password_hash, None) == (False, False)
     assert models.verify_password_hash('not a hash', 'x') == (False, False)
 
 
 
 def test_an_onion_429_has_the_onion_policy_and_is_an_onion_response(limits):
-    """A real 429: /auth/login's limit, which Flask-Limiter checks as the view is called, once every before_request has
-    run. It has the onion's policy, with the request's own nonce, and is rewritten for the onion. A clearnet 429 is the
-    primary domain's, with no policy, as before."""
+    """/auth/login's limit is checked as the view is called, once every before_request has run, so the 429 has the
+    onion's policy with the request's own nonce, and its links are rewritten for the onion.
+    """
     client = limits.test_client()
     a_session(client)
     rewritten = []
@@ -1065,15 +1050,16 @@ def test_an_onion_429_has_the_onion_policy_and_is_an_onion_response(limits):
     clearnet = limits.test_client()
     refused = [fresh(lambda: clearnet.get('/auth/login', base_url=CLEARNET_URL)) for _ in range(11)][10]
     assert refused.status_code == 429
-    # the clearnet's own policy, the script policy every page has, signed in or not
+    # the script policy every clearnet page has
     nonce = re.search(r"'nonce-([^']+)'", refused.headers['Content-Security-Policy'])[1]
     assert refused.headers['Content-Security-Policy'] == SCRIPT_POLICY.format(nonce=nonce)
 
 
 @pytest.fixture
 def refused_first(limits):
-    """A limit Flask-Limiter checks in its own before_request (a default, application or blueprint limit: this app sets
-    none today), which runs before `resolve_storefront`: the 429 is made with no storefront resolved and no nonce."""
+    """A 429 raised before `resolve_storefront` runs, as a default, application or blueprint limit would raise it (the
+    app sets none): no storefront is resolved and there is no nonce.
+    """
     def over_the_limit():
         if request.path == '/auth/login':
             raise TooManyRequests()
@@ -1099,5 +1085,5 @@ def test_a_429_made_before_the_storefront_is_resolved_is_still_the_onions(refuse
         clearnet = refused_first.test_client().get('/auth/login', base_url=CLEARNET_URL)
     assert clearnet.status_code == 429
     assert 'Content-Security-Policy' not in clearnet.headers
-    with refused_first.app_context():   # an unregistered host is still refused as one, never given a storefront
+    with refused_first.app_context():   # an unregistered host is still refused, never given a storefront
         assert refused_first.test_client().get('/auth/login', base_url='https://unknown.example.org').status_code == 429

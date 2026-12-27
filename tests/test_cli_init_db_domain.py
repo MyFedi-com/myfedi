@@ -1,9 +1,5 @@
-"""`flask init-db` makes the default SiteDomain row, as migration f1c3a9d7b2e4 does for an upgraded site.
-
-init-db drops every table and builds the schema from the models, so the row the migration seeded is gone, and
-primary_domain() synthesises one with id 1 that no table holds. The first local row stamped with it -- the
-microblogs community, the admin account -- then failed its site_domain_id foreign key: a new install made with
-init-db could not create a community (found bringing the interop harness up fresh, 2026-10-28).
+"""`flask init-db` makes the default SiteDomain row. It drops every table, so the row a migration seeded is gone, and
+without a new one the first community or account would break its site_domain_id foreign key.
 """
 from unittest.mock import MagicMock, patch
 
@@ -15,12 +11,12 @@ from app.models import Instance, SiteDomain
 
 @pytest.fixture
 def commands(app, db_session):
-    cli.register(app)   # pyfedi.py registers the commands; the test app has none
+    cli.register(app)  # pyfedi.py registers the commands; the test app has none
     return app.test_cli_runner()
 
 
 def _added_by_init_db(commands, app, server_name):
-    """What init-db adds, with everything that would touch the real schema stood in, as test_cli_fetch_caps does."""
+    """The rows init-db adds, in order. The database is a stand-in, because init-db drops every table."""
     fake_db = MagicMock()
     fake_db.inspect.return_value.get_table_names.return_value = ['alembic_version']
     fake_db.session.execute.return_value.fetchone.return_value = ('UTF8',)

@@ -1,13 +1,9 @@
-"""Step 3, Task 4: the upload path, the processing state and its gating (spec A13).
+"""The upload path, the processing state and its gating. A video or audio file is taken only from a moderator of a
+`video_channel` or `podcast` community whom the upload switch admits. It is sniffed, stored under
+`app/static/media/posts/` and served from `Post.url` with no `File` row, and its post waits in POST_STATUS_PROCESSING,
+hidden like any unpublished post, until `probe_media` finishes.
 
-A video or audio file is taken only from a moderator of a `video_channel` or `podcast`
-community whom the upload switch admits (A13.6). It is sniffed, stored under
-`app/static/media/posts/`, served from `Post.url` with no `File` row (A13.4), and the
-post waits in `POST_STATUS_PROCESSING` (A13.1) until `probe_media` (Task 5) finishes.
-Every unpublished-post gate then hides it.
-
-`queue_probe` is patched in every test that stores media but one, the end-to-end test that
-runs the real probe_media eagerly. Every test that stores media removes the files (the static leak gate).
+`queue_probe` is patched in every test that stores media but the end-to-end one, which runs the real probe eagerly.
 """
 import io
 import os
@@ -55,7 +51,7 @@ def login(client, user):
 
 def csrf(app, client):
     with app.test_request_context():
-        g.pop('csrf_token', None)   # the app context, and with it generate_csrf's cache, outlives one client
+        g.pop('csrf_token', None)   # the app context, and generate_csrf's cache with it, outlives one client
         token = generate_csrf()
         raw = flask_session['csrf_token']
     with client.session_transaction() as session:
@@ -69,6 +65,7 @@ def stored_files():
 
 
 def remove_stored_media():
+    """Remove the stored file of every post."""
     for post in Post.query.all():
         path = media_local_path(post)
         if path and os.path.exists(path):
@@ -81,6 +78,7 @@ def submit_url(app, community, kind):
 
 
 def form_data(env, token, community, filename=None, payload=b'', **fields):
+    """The submit form's fields, with the upload when a filename is given."""
     data = {'title': 'A clip', 'body': 'about it', 'communities': str(community.id),
             'language_id': str(env.english.id), 'notify_author': 'y', 'timezone': 'Europe/London',
             'submit': 'Publish', 'csrf_token': token}
@@ -91,6 +89,7 @@ def form_data(env, token, community, filename=None, payload=b'', **fields):
 
 
 def submit(env, user, community, kind, filename=None, payload=b'', **fields):
+    """Post the submit form as this user."""
     client, token = env.client_for(user)
     return client.post(submit_url(env.app, community, kind),
                        data=form_data(env, token, community, filename, payload, **fields),
@@ -98,15 +97,13 @@ def submit(env, user, community, kind, filename=None, payload=b'', **fields):
 
 
 def stored_post(env, community, fixture='video_h264.mp4', kind='video', post_type=POST_TYPE_VIDEO, title='Processing'):
+    """A post with a stored upload, still waiting for its probe."""
     post = make_post(community, env.mod, ap_id=f'https://test.piefed.local/post/{title}', title=title)
     post.type = post_type
     upload = FileStorage(stream=io.BytesIO(fixture_bytes(fixture)), filename='upload.bin')
     assert store_uploaded_media(post, upload, kind) is None
     db.session.commit()
     return post
-
-
-# ---------------------------------------------------------------- 1, 2: a stored upload
 
 
 def test_a_video_upload_is_stored_and_waits_in_processing(media_upload_env):
@@ -152,13 +149,9 @@ def test_the_upload_field_is_offered_to_a_permitted_moderator(media_upload_env):
 
 
 def test_the_video_upload_hint_names_the_codecs_processing_accepts(media_upload_env):
-    """It said h.264 and mp3; processing checks only the video codec, H.264, VP9 or AV1."""
     client, _ = media_upload_env.client_for(media_upload_env.mod)
     page = client.get(submit_url(media_upload_env.app, media_upload_env.chan, 'video')).get_data(as_text=True)
     assert 'H.264, VP9 or AV1' in page and 'h.264 and mp3' not in page
-
-
-# ---------------------------------------------------------------- 3, 4: the bytes decide
 
 
 def test_a_file_that_is_not_media_is_refused_with_a_form_error(media_upload_env):
@@ -180,9 +173,6 @@ def test_an_mp3_sent_to_the_video_form_is_refused(media_upload_env):
     assert stored_files() == []
 
 
-# ---------------------------------------------------------------- 5, 6, 7: the size limit
-
-
 def test_a_file_over_the_limit_is_413(media_upload_env):
     set_setting('max_video_upload_bytes', 1000)
     response = submit(media_upload_env, media_upload_env.mod, media_upload_env.chan, 'video', 'clip.mp4', fixture_bytes('video_h264.mp4'))
@@ -193,12 +183,14 @@ def test_a_file_over_the_limit_is_413(media_upload_env):
 
 
 def oversized_video():
+    """A body past the request cap that still sniffs as MP4."""
     return fixture_bytes('video_h264.mp4')[:64] + b'\0' * BIG
 
 
 def test_a_body_past_the_cap_is_413_before_the_view_reads_it(media_upload_env, monkeypatch):
-    """The honest Content-Length is over the cap: Werkzeug refuses it before reading. The route's own exact
-    check is disabled, so the 413 can only come from the request cap."""
+    """Werkzeug refuses it on its honest Content-Length. The route's own exact check is disabled, so the 413 can only
+    come from the request cap.
+    """
     set_setting('max_video_upload_bytes', 1000)
     monkeypatch.setattr('app.community.routes.upload_byte_limit', lambda kind: 10 ** 12)
     response = submit(media_upload_env, media_upload_env.mod, media_upload_env.chan, 'video', 'clip.mp4', oversized_video())
@@ -219,7 +211,7 @@ class ChunkedBuilder(EnvironBuilder):
 
 
 def test_a_chunked_body_past_the_cap_is_413(media_upload_env, monkeypatch):
-    """No Content-Length (chunked, or a lying client): the cap stops the stream itself."""
+    """With no Content-Length (chunked, or a lying client) the cap must stop the stream itself."""
     set_setting('max_video_upload_bytes', 1000)
     monkeypatch.setattr('app.community.routes.upload_byte_limit', lambda kind: 10 ** 12)
     client, token = media_upload_env.client_for(media_upload_env.mod)
@@ -246,7 +238,6 @@ def test_a_file_exactly_at_the_limit_is_accepted_and_one_byte_more_is_413(media_
 
 
 def test_the_cap_applies_only_to_media_submissions(media_upload_env):
-    """The hook leaves every other request on the global limit."""
     with media_upload_env.app.test_request_context(submit_url(media_upload_env.app, media_upload_env.chan, 'image'), method='POST'):
         media_upload_env.app.preprocess_request()
         assert request.max_content_length == media_upload_env.app.config['MAX_CONTENT_LENGTH']
@@ -269,12 +260,14 @@ SMALL_GLOBAL = 64 * 1024   # the global cap, made small so a body over it stays 
 
 
 def padded_video(size=SMALL_GLOBAL + 32 * 1024):
+    """A body that sniffs as MP4 and is over SMALL_GLOBAL."""
     return fixture_bytes('video_h264.mp4')[:64] + b'\0' * size
 
 
 def test_the_cap_is_raised_only_for_a_permitted_moderator(media_upload_env, monkeypatch):
-    """Finding 1 (security): the media cap is above the global one, so it is given only to a user who may upload
-    media to the community the URL names. Everyone else keeps the global cap."""
+    """The media cap is above the global one, so only a user who may upload media to the community the URL names is
+    given it.
+    """
     monkeypatch.setitem(media_upload_env.app.config, 'MAX_CONTENT_LENGTH', SMALL_GLOBAL)
 
     response = submit(media_upload_env, media_upload_env.stranger, media_upload_env.chan, 'video', 'clip.mp4', padded_video())
@@ -304,11 +297,9 @@ def test_an_anonymous_upload_is_stopped_as_before(media_upload_env, monkeypatch)
     assert Post.query.count() == 0 and stored_files() == []
 
 
-# ---------------------------------------------------------------- 8, 9, 10: who may upload
-
-
 @pytest.fixture
 def linked_video(http_mock):
+    """The URL of a video on another site, which answers HEAD and GET."""
     link = 'https://example.com/clip.mp4'
     http_mock.head(link).respond(200, headers={'Content-Type': 'video/mp4'})
     http_mock.get(link).respond(200, html='')
@@ -316,6 +307,7 @@ def linked_video(http_mock):
 
 
 def assert_ignored_upload(env, response, link):
+    """The post was made from the link alone, and the upload left nothing."""
     post = Post.query.one()
     assert response.status_code == 302
     assert media_of(post) is None and post.status == POST_STATUS_PUBLISHED
@@ -377,9 +369,6 @@ def test_an_audio_link_is_an_ordinary_link_post(media_upload_env, http_mock):
     assert post.type == POST_TYPE_LINK and post.url == link and media_of(post) is None
 
 
-# ---------------------------------------------------------------- 11: no replacement on edit
-
-
 def ready_post(env):
     post = stored_post(env, env.chan)
     post.status = POST_STATUS_PUBLISHED
@@ -418,8 +407,9 @@ def test_editing_a_media_post_cannot_replace_its_file(media_upload_env):
 
 
 def test_a_url_edit_of_a_media_post_is_refused_out_loud(media_upload_env):
-    """Finding 3: a changed URL used to be dropped silently under a success flash. The field is read-only on the
-    form, and a changed URL is refused with a message; nothing is saved."""
+    """The field is read-only on the form, so a changed URL is a forged or mistaken request. It must not be dropped
+    silently under a success message.
+    """
     post = ready_post(media_upload_env)
     url, record = post.url, dict(media_of(post))
 
@@ -449,8 +439,7 @@ def test_an_unchanged_url_edit_of_a_media_post_is_saved(media_upload_env):
 
 
 def test_a_failure_after_the_store_leaves_no_file(media_upload_env, monkeypatch):
-    """Finding 4: when anything raises after store_uploaded_media wrote the file, make_post removes the post and
-    the file with it."""
+    """make_post removes the post and its file when anything raises after store_uploaded_media."""
     def fail(post_id):
         raise RuntimeError('probe queue down')
     monkeypatch.setattr('app.shared.post.queue_probe', fail)
@@ -463,8 +452,9 @@ def test_a_failure_after_the_store_leaves_no_file(media_upload_env, monkeypatch)
 
 
 def test_a_failure_after_the_file_has_gone_still_undoes_the_create(media_upload_env, monkeypatch, caplog):
-    """An eager probe_media can move the stored file to S3 before something after it raises. The cleanup then
-    finds no file: that must not replace the original error with FileNotFoundError, nor skip the database undo."""
+    """An eager probe_media can move the stored file to S3 before something after it raises. The cleanup's missing file
+    must not replace the original error, nor skip the database undo.
+    """
     def moved_then_fail(post_id):
         os.unlink(media_local_path(db.session.get(Post, post_id)))
         raise RuntimeError('notify broke after the probe')
@@ -491,9 +481,6 @@ def test_an_audio_media_post_edit_cannot_replace_its_file_either(media_upload_en
     assert db.session.get(Post, post.id).url == url
 
 
-# ---------------------------------------------------------------- 12: a processing post is hidden
-
-
 def page_for(env, user, path):
     if user is None:
         g.pop('_login_user', None)   # see client_for
@@ -518,7 +505,7 @@ def test_a_processing_post_is_seen_only_by_its_author_moderators_and_admins(medi
 
 def test_a_post_being_probed_shows_the_processing_notice(media_upload_env):
     post = stored_post(media_upload_env, media_upload_env.chan)
-    with_media(post, status='probing')   # probe_media has claimed it and is working on it
+    with_media(post, status='probing')   # probe_media has claimed it
     db.session.commit()
 
     author, _ = media_upload_env.client_for(media_upload_env.mod)
@@ -578,9 +565,6 @@ def test_send_post_delivers_nothing_until_the_media_is_ready(media_upload_env, m
     assert 'https://peer.example/inbox' in sent
 
 
-# ---------------------------------------------------------------- the helpers
-
-
 def test_store_uploaded_media_refuses_what_it_cannot_accept(media_upload_env):
     post = make_post(media_upload_env.chan, media_upload_env.mod, ap_id='https://test.piefed.local/post/x')
     bad = FileStorage(stream=io.BytesIO(fixture_bytes('not_media.mp4')), filename='x.mp4')
@@ -629,7 +613,7 @@ def test_media_local_path_refuses_a_url_it_did_not_write(media_upload_env, rest)
 def test_media_local_path_needs_a_media_record_and_a_local_post(media_upload_env):
     stored = stored_post(media_upload_env, media_upload_env.chan)
     link = make_post(media_upload_env.chan, media_upload_env.stranger, ap_id='https://test.piefed.local/post/link')
-    link.url = stored.url                       # another post's media, on a link post with no record
+    link.url = stored.url                       # another post's media, on a post with no record
     assert media_local_path(link) is None
     remote = recorded_post(media_upload_env, stored.url, ap_id='https://peer.example/post/1')
     assert media_local_path(remote) is None     # a remote post, whatever record it carries
@@ -647,7 +631,6 @@ def test_media_local_path_refuses_a_path_that_resolves_outside_the_media_tree(me
 
 
 def test_a_failed_link_post_never_deletes_another_posts_media(media_upload_env, monkeypatch):
-    """A link post naming another post's media URL, failing inside edit_post, must not unlink that file."""
     stored = stored_post(media_upload_env, media_upload_env.chan)
     path = media_local_path(stored)
 
@@ -680,7 +663,7 @@ def test_media_upload_kind_needs_the_kind_the_type_and_the_permission(media_uplo
 
 
 def test_a_video_sent_to_the_image_form_of_a_video_channel_takes_the_image_path(media_upload_env):
-    """The image form keeps its own extension list: a video there is refused, not stored as media."""
+    """The image form has its own list of extensions, so the video is refused, not stored as media."""
     response = submit(media_upload_env, media_upload_env.mod, media_upload_env.chan, 'image', 'clip.mp4', fixture_bytes('video_h264.mp4'))
 
     assert response.status_code == 302 and '/submit' not in response.headers['Location']
@@ -725,13 +708,10 @@ def test_an_audio_link_that_is_not_http_is_the_forms_ordinary_error(media_upload
     assert Post.query.count() == 0
 
 
-# ---------------------------------------------------------------- Task 5: the whole chain, eager
-
-
 def test_an_upload_is_probed_and_published_in_one_eager_request(media_upload_env, monkeypatch):
-    """The real queue_probe and probe_media, run eagerly inside the upload request. The create queues the probe
-    only after deciding not to federate or notify, so the published post is sent and announced once, by
-    probe_media, and not a second time by the request that saw it come back published."""
+    """The create queues the probe only after deciding not to federate or notify. So the published post is sent and
+    announced once, by probe_media, and not again by the request that sees it come back published.
+    """
     monkeypatch.setattr('app.shared.post.queue_probe', queue_probe)
     sent, notified = [], []
     for module in ('app.shared.post', 'app.shared.tasks.media'):
@@ -752,13 +732,9 @@ def test_an_upload_is_probed_and_published_in_one_eager_request(media_upload_env
     os.unlink(image.local_path_for_url(image.source_url))
 
 
-# ---------------------------------------------------------------- final review #1: a media post never repeats
-
-
 @pytest.mark.parametrize('repeat', ['daily', 'weekly', 'monthly'])
 def test_an_upload_with_a_repeating_schedule_is_a_form_error(media_upload_env, repeat):
-    """A repeat copies every column of the post, the media record and its file with them: an upload is refused a
-    repeat, on the form, and nothing is stored."""
+    """A repeat copies every column of the post, and the media record and its file with them."""
     response = submit(media_upload_env, media_upload_env.mod, media_upload_env.chan, 'video', 'clip.mp4', fixture_bytes('video_h264.mp4'),
                       scheduled_for='2099-01-01T10:00', repeat=repeat)
 
@@ -781,12 +757,10 @@ def test_an_edit_cannot_give_a_media_post_a_repeat(media_upload_env):
     assert db.session.get(Post, post.id).repeat in (None, '', 'none')
 
 
-# ---------------------------------------------------------------- final review #2: the untyped submit URL
-
-
 def test_the_untyped_submit_url_raises_the_cap_by_the_communitys_default_type(media_upload_env, monkeypatch):
     """The main "Create post" buttons link to /community/<x>/submit, which add_post serves as the community's default
-    post type. The cap follows the same rule: a permitted moderator's upload above the global cap is taken."""
+    post type. The cap must follow the same rule.
+    """
     monkeypatch.setitem(media_upload_env.app.config, 'MAX_CONTENT_LENGTH', SMALL_GLOBAL)
     media_upload_env.chan.default_post_type = 'video'
     db.session.commit()
@@ -815,12 +789,10 @@ def test_the_untyped_submit_url_keeps_the_global_cap_for_a_member(media_upload_e
     assert response.status_code == 413
 
 
-# ---------------------------------------------------------------- final review M1: no published stub during the copy
-
-
 def test_the_post_is_never_listable_while_its_file_is_copied(media_upload_env, monkeypatch):
-    """make_post commits the Post before store_uploaded_media copies the file, which can take a while for a large
-    upload. The row it commits is processing from the start, so no listing shows a stub meanwhile."""
+    """make_post commits the post before the file is copied, which can take a while. The row is processing from the
+    start, so no listing shows a stub meanwhile.
+    """
     seen = []
     real_store = post_module.store_uploaded_media
 
@@ -836,12 +808,8 @@ def test_the_post_is_never_listable_while_its_file_is_copied(media_upload_env, m
     assert seen == [POST_STATUS_PROCESSING]
 
 
-# ---------------------------------------------------------------- final review M2: sticky waits for the publish
-
-
 def test_a_sticky_upload_is_not_featured_while_it_is_processing(media_upload_env, monkeypatch):
-    """An Add to the featured collection, and a modlog row, would name a post nobody can fetch yet: add_post leaves an
-    unpublished post's sticky to the publish."""
+    """An Add to the featured collection and a modlog row would name a post nobody can fetch yet."""
     sent = []
     monkeypatch.setattr('app.shared.post.task_selector', lambda key, **kw: sent.append((key, kw)))
 
@@ -849,7 +817,7 @@ def test_a_sticky_upload_is_not_featured_while_it_is_processing(media_upload_env
 
     post = Post.query.one()
     assert response.status_code == 302 and post.status == POST_STATUS_PROCESSING
-    assert post.sticky is True   # marked: probe_media features it when it is published
+    assert post.sticky is True   # probe_media features it when it is published
     assert [key for key, _ in sent if key == 'sticky_post'] == []
     assert ModLog.query.count() == 0
 

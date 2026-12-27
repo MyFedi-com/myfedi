@@ -1,8 +1,7 @@
-"""The fork's `visibility` migration (interop D6/D17): what it leaves behind, and that it reverses cleanly.
+"""Migration a7e3f1c2b9d4: the `visibility` columns it leaves behind, and that it reverses cleanly.
 
-The round trip runs on a connection of its own and is rolled back, so it never touches the worker's database for
-the next test (Postgres DDL is transactional). `lock_timeout` turns a lock the session left behind into a failure
-rather than a hang.
+The round trip runs on a connection of its own and is rolled back, so the next test's database is untouched.
+`lock_timeout` turns a lock the session left behind into a failure rather than a hang.
 """
 import importlib.util
 from pathlib import Path
@@ -27,6 +26,7 @@ def load_migration():
 
 
 def visibility_state(connection, table):
+    """The table's `visibility` column, or None, and whether an index covers it alone."""
     inspector = inspect(connection)
     column = next((c for c in inspector.get_columns(table) if c['name'] == 'visibility'), None)
     indexed = any(i['column_names'] == ['visibility'] for i in inspector.get_indexes(table))
@@ -49,7 +49,7 @@ def test_downgrade_then_upgrade_restores_the_columns_and_backfills_public(app, d
     make_post_reply(post, author)
     post_id = post.id
     db.session.commit()
-    db.session.close()  # nothing of the session's may still hold a lock on post or post_reply
+    db.session.close()  # the session must hold no lock on post or post_reply
     migration = load_migration()
     assert migration.branch_labels == ('fork',)
 

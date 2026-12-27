@@ -1,8 +1,5 @@
-"""A block made from a post's or a comment's menu can be undone from its confirmation.
-
-Block author, Block community, Block domain and Hide every post from the author's instance act at once from a long
-menu, with no confirmation and, before this, no way back except Settings > Blocks & Filters. Each confirmation now
-carries an Undo button that posts to the matching unblock route and comes back to the page the block was made on.
+"""Blocking an author, community, domain or instance from a post's or comment's menu acts at once. The message that
+confirms it carries an Undo button, which posts to the matching unblock route and comes back to the same page.
 """
 import re
 from html import unescape
@@ -22,6 +19,9 @@ PAGE = 'https://test.piefed.local/post/'
 
 @pytest.fixture
 def world(app, db_session):
+    """A signed-in viewer, and a post with a comment, by an author on another instance, in a community, linking to a
+    domain: everything the menus can block.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -55,6 +55,7 @@ def _flashes(client):
 
 
 def _block(w, path, current_url=None):
+    """Block something as htmx does from the page `current_url`, and return the message shown."""
     headers = {'HX-Request': 'true'}
     if current_url:
         headers['HX-Current-Url'] = current_url
@@ -64,6 +65,7 @@ def _block(w, path, current_url=None):
 
 
 def _undo_form(message):
+    """The action and CSRF token of the Undo form in a message."""
     form = re.search(r'<form method="post" action="([^"]+)" class="d-inline"><input type="hidden" name="csrf_token" '
                      r'value="([^"]+)"><button type="submit" class="btn btn-link p-0 align-baseline">Undo</button>'
                      r'</form>', message)
@@ -146,7 +148,7 @@ def test_a_name_in_the_message_is_escaped(world):
 
 
 def test_an_undo_aimed_off_site_comes_back_to_the_domain_page(world):
-    """The domain's unblock now honours `redirect` for the Undo, through safe_redirect_target like its siblings."""
+    """`redirect` comes from the URL, so it must stay on this site."""
     _block(world, f'/post/{world.post.id}/block_domain', current_url=PAGE + '1')
 
     response = world.client.post(f'/d/{world.domain.id}/unblock?redirect=https://evil.example/',

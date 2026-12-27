@@ -1,7 +1,6 @@
-"""The alerts page names the kind of alert in its path, and its template includes that kind's partial by name
-(fuzz-routes finding, 2026-11-13): GET /alerts/remote.example/<x> raised TemplateNotFound('user/alerts/_remote.example
-.html'), a 500 to any signed-in person, and the path chose which template was included. A kind with no partial names
-no alerts: a 404."""
+"""The alerts page names the kind of alert in its path, and its template includes that kind's partial by name. A kind
+with no partial is a 404: otherwise the path would choose which template is included, and an unknown one would be a 500.
+"""
 import pytest
 
 from app import db

@@ -1,5 +1,6 @@
-"""Codes an admin made for a member to hand out (owner 2026-11-16), as the member's referral page lists them: each with
-what it gives, its link and QR code, and its uses. Not referrals: an ordinary gift or discount code."""
+"""Codes an admin made for a member to hand out, as the member's referral page lists them: each with what it gives, its
+link and QR code, and its uses. They are ordinary gift or discount codes, not referrals.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -23,6 +24,7 @@ PAGE = '/user/settings/referrals'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """The primary domain with paid membership, where `knight` (titled Furcas) is the tier that joining costs."""
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -51,12 +53,14 @@ def member(env, name='holder'):
 
 
 def login(env, user, base=None):
+    """Sign `user` in, on the domain at `base` when one is given."""
     with env.client.session_transaction(**({'base_url': base} if base else {})) as session:
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
 
 
 def code_for(env, user, text='hand-out-one', **values):
+    """A code made for `user`, or for nobody: a gift of one month of Furcas unless `values` says otherwise."""
     row = PromoCode(code=text, assigned_to=user.id if user else None,
                     **({'kind': 'gift', 'offer_id': env.knight.id, 'periods': 1} | values))
     db.session.add(row)
@@ -71,10 +75,12 @@ def page(env):
 
 
 def block(env, row):
+    """What the page shows for one code."""
     return page(env).find(id=f'assigned-{row.id}')
 
 
 class TestWhoSeesThePage:
+    """The page is there for a member who holds a code, and lists that member's codes only."""
     def test_a_member_holding_a_code_sees_it_without_referral_codes_on(self, env):
         holder = member(env)
         row = code_for(env, holder)
@@ -82,7 +88,7 @@ class TestWhoSeesThePage:
         assert 'hand-out-one' in block(env, row).get_text()
 
     def test_the_menu_leads_there(self, env, monkeypatch):
-        monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)   # the settings form renders its token
+        monkeypatch.setitem(current_app.config, 'WTF_CSRF_ENABLED', True)  # the settings form renders its token
         holder = member(env)
         code_for(env, holder)
         login(env, holder)
@@ -108,6 +114,7 @@ class TestWhoSeesThePage:
 
 
 class TestWhatEachSays:
+    """What a code gives, its uses, and whether it can be used."""
     def test_a_gift_says_its_tier_and_length(self, env):
         holder = member(env)
         row = code_for(env, holder)
@@ -148,6 +155,7 @@ class TestWhatEachSays:
 
 
 class TestItsLink:
+    """The link to join with a code, and its QR code."""
     def test_it_registers_with_the_code_on_the_primary_domain(self, env):
         holder = member(env)
         row = code_for(env, holder)
@@ -179,11 +187,12 @@ class TestItsLink:
         login(env, holder)
         shown = block(env, row)
         assert shown.find('svg') is None and shown.find('input', id=f'assigned-link-{row.id}') is None
-        assert 'Settings' in shown.get_text()   # where a member enters it instead
+        assert 'Settings' in shown.get_text()  # where a member enters it instead
         assert env.client.get(f'{PAGE}/codes/{row.id}/qr.png', base_url=env.base).status_code == 404
 
 
 class TestBesideTheirOwnReferralCode:
+    """Both kinds of code on one page, and what regenerating the referral code leaves alone."""
     @pytest.fixture
     def referrer(self, env):
         env.site.registration_mode = REFERRAL_MODE
@@ -216,7 +225,7 @@ class TestBesideTheirOwnReferralCode:
 
 
 def post(env, path, csrf=True):
-    """POST with a real CSRF token, checked (WTF_CSRF_ENABLED); csrf=False sends none."""
+    """POST with a real CSRF token, checked. `csrf=False` sends none."""
     data = {}
     if csrf:
         with env.app.test_request_context():
@@ -234,7 +243,7 @@ def delete_path(row):
 
 
 class TestTheMemberDeletesACode:
-    """Owner 2026-11-19: the member a gift code was made for can delete it."""
+    """The member a gift code was made for can delete it."""
 
     def test_their_gift_code_is_deleted(self, env):
         holder = member(env)
@@ -243,7 +252,7 @@ class TestTheMemberDeletesACode:
 
         response = post(env, delete_path(row))
 
-        assert response.status_code == 302 and response.headers['Location'].endswith(PAGE)   # one is left to show
+        assert response.status_code == 302 and response.headers['Location'].endswith(PAGE)
         assert db.session.get(PromoCode, row.id) is None and db.session.get(PromoCode, other.id) is not None
         listed = page(env)
         assert listed.find(id=f'assigned-{row.id}') is None
@@ -258,7 +267,7 @@ class TestTheMemberDeletesACode:
         response = post(env, delete_path(row))
 
         assert response.headers['Location'].endswith('/user/settings')
-        assert env.client.get(PAGE, base_url=env.base).status_code == 404   # nothing left: no referral page
+        assert env.client.get(PAGE, base_url=env.base).status_code == 404
 
     def test_whoever_used_it_keeps_what_it_gave(self, env):
         holder, joiner = member(env), member(env, 'joiner')
@@ -316,7 +325,7 @@ class TestTheMemberDeletesACode:
 
     def test_signed_out_nothing_is_deleted(self, env):
         row = code_for(env, member(env))
-        assert post(env, delete_path(row)).status_code == 302   # to the login
+        assert post(env, delete_path(row)).status_code == 302  # to the login
         assert db.session.get(PromoCode, row.id) is not None
 
 
@@ -332,7 +341,7 @@ def test_a_code_gone_before_it_is_deleted_is_no_error(env):
 
 
 def test_a_member_without_referral_codes_cannot_generate_one(env):
-    """Holding only codes an admin made, the referral page is theirs but their own referral code is not (RC1)."""
+    """A member who holds only codes an admin made sees the page, but has no referral code to generate."""
     holder = member(env)
     code_for(env, holder)
     login(env, holder)
@@ -341,8 +350,7 @@ def test_a_member_without_referral_codes_cannot_generate_one(env):
 
 
 class TestItsLinkIsOnTheDomainItWorksOn:
-    """Owner 2026-11-20: the link to join with a code names the domain the member is on when the code admits there,
-    else one it does."""
+    """The link names the domain the member is on when the code admits there, and otherwise one where it does."""
 
     SECOND = 'https://second.example'
 
@@ -375,11 +383,11 @@ class TestItsLinkIsOnTheDomainItWorksOn:
         db.session.add(own)
         db.session.flush()
         db.session.add(OfferDomain(offer_id=own.id, site_domain_id=second.id))
-        second.registration_offer_id = own.id   # the second domain sells its own tier only
+        second.registration_offer_id = own.id  # the second domain sells its own tier only
         db.session.commit()
         clear_domain_cache()
         holder = member(env)
-        row = code_for(env, holder)   # Furcas: the primary domain's
+        row = code_for(env, holder)  # Furcas, the primary domain's
         login(env, holder, self.SECOND)
         assert self.link_on(env, row, self.SECOND) == f'{env.base}/auth/register?code=hand-out-one'
 
@@ -395,6 +403,7 @@ class TestItsLinkIsOnTheDomainItWorksOn:
 
 
 class TestSoldOn:
+    """`sold_on` and `join_domain`: on which domains a code can be used."""
     def test_nowhere_joining_is_free(self, env):
         env.home.paid_membership = False
         db.session.commit()

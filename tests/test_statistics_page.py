@@ -1,13 +1,8 @@
-"""/statistics (v1.8.10): the instances this one knows that were active in the last month, busiest first, optionally
-of one software.
+"""/statistics: the instances this one knows that were active in the last month, busiest first, optionally of one
+software.
 
-Three defects in v1.8.10's page, fixed here:
-
-* it listed every instance row, a local-only domain's too, so the onion's row was on the clearnet's page (owner ruling,
-  plan C2 task 6: off its own storefront an onion's row is never listed);
-* its page links went to the moderation log (`main.modlog`), not to the next page of statistics;
-* it told shared caches to keep the page an hour whoever asked, though a signed-in reader's page carries their
-  account's menu; it is public for anonymous readers only, as the home and post pages are.
+An onion's own row is listed only on the onion, and only an anonymous reader's page may be kept by shared caches,
+because a signed-in one carries the account's menu.
 """
 from datetime import timedelta
 from types import SimpleNamespace

@@ -20,6 +20,7 @@ test('countUndescribed counts the Markdown images without a real description', (
     assert.equal(countUndescribed('[not an image](/a.png)'), 0, 'a link is not an image');
 });
 
+/** A form whose body textareas hold `bodies`. */
 class Form {
     constructor(bodies) {
         this.fields = bodies.map(value => ({ value }));
@@ -31,6 +32,7 @@ class Form {
     }
 }
 
+/** A document with the element that carries the question's words, unless `words` is null. */
 class Doc {
     constructor(words = { one: 'One?', many: '{num} images?' }) {
         this.words = words === null ? null : { dataset: words };
@@ -40,6 +42,7 @@ class Doc {
     addEventListener(type, fn, capture) { this.listeners[type] = fn; this.capture = capture; }
 }
 
+/** Send a submit event to the script's listener; returns the event, with what was done to it. */
 function submit(doc, form) {
     const event = { target: form, prevented: false, stopped: false,
                     preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } };

@@ -1,7 +1,7 @@
-"""Plain community names: without "Enable FediVerse instance details" (off by default, and for signed-out visitors)
-the web view names communities by name alone, and a bare name resolves local first, then joined, then any.
-
-Spec: docs/superpowers/specs/2026-11-19-plain-community-names-design.md
+"""Plain community names (app/plain_names.py). Unless a reader turned on "Enable FediVerse instance details", the web
+view names a community by its name alone, and several communities of one name are listed once or shown together. A
+bare name resolves to the local community first, then one the reader joined, then the one with the most subscribers
+here.
 """
 import inspect
 import re
@@ -22,12 +22,12 @@ from tests.factories import make_community, make_instance, make_post, make_user
 from tests.test_microblog_live import local_instance, login
 from tests.two_domains import request_on
 
-# fresh_cache: blocked_instances and the rest are memoized by user id, and ids repeat across tests
+# blocked_instances and the rest are memoized by user id, and ids repeat across tests
 pytestmark = pytest.mark.usefixtures('db_session', 'site', 'fresh_cache')
 
 
 def remote_community(name, host, subscribers=0, title=None, reported_total=0):
-    """`subscribers` are counted here; `reported_total` is what the remote server claims."""
+    """A community of another server. `subscribers` are counted here; `reported_total` is what that server claims."""
     instance = instance_for(host)
     community = Community(name=name, title=title or name.capitalize(), instance_id=instance.id, user_id=1,
                           ap_id=f'{name}@{host}', ap_profile_id=f'https://{host}/c/{name}',
@@ -61,6 +61,7 @@ def client(app):
 
 @pytest.fixture
 def world(app):
+    """A signed-up reader on a public site, with a founder before them who takes user id 1."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -99,6 +100,7 @@ def as_user(app, user):
 
 
 class TestPreference:
+    """Who sees instance details: only a reader who turned them on, and code that runs outside a request."""
 
     def test_outside_a_request_details_are_shown(self, app):
         with app.app_context():
@@ -130,6 +132,7 @@ class TestPreference:
 
 
 class TestResolve:
+    """Which community a bare name means."""
 
     def test_the_local_community_wins(self, app, world):
         local = make_community('memes')
@@ -236,6 +239,7 @@ class TestResolve:
 
 
 class TestNames:
+    """Names, labels and links of a community as a page shows them."""
 
     def test_display_name_drops_the_domain_only_while_a_web_page_renders(self, app, world):
         remote = remote_community('memes', 'lemmy.example')
@@ -281,6 +285,7 @@ class TestNames:
 
 
 class TestTheme:
+    """A community page takes its theme from the community its bare name means."""
 
     def test_a_remote_community_is_themed_as_the_local_one_of_its_name(self, app, world):
         local = make_community('memes')
@@ -304,6 +309,7 @@ class TestTheme:
 
 
 class TestDeduplication:
+    """Menus and the post chooser list each name or title once."""
 
     def test_each_name_once_across_sections_the_resolved_one_standing_for_all(self, app, world):
         small = remote_community('memes', 'small.example', subscribers=3)
@@ -445,6 +451,7 @@ class TestDeduplication:
 
 
 class TestMentions:
+    """!community mentions in a post's HTML, as a plain reader sees them."""
 
     def mentions(self, app, html):
         ctx = as_user(app, None)
@@ -534,6 +541,7 @@ class TestMentions:
 
 
 class TestCommunityPage:
+    """The community page and the post chooser reached by a bare name."""
 
     def test_a_bare_name_with_no_local_community_opens_the_resolved_one(self, client, world):
         remote_community('memes', 'lemmy.example', title='Dank Memes')
@@ -551,7 +559,7 @@ class TestCommunityPage:
         remote_community('memes', 'lemmy.example')
         login(client, world)
 
-        assert client.get('/c/memes').status_code == 302   # to add_local, as before
+        assert client.get('/c/memes').status_code == 302  # to add_local
 
     def test_a_picked_community_is_accepted_though_another_wins_its_name(self, client, world):
         """The post chooser lists the reader's communities, grouped among themselves; the pick is checked against
@@ -753,7 +761,7 @@ def test_a_page_renders_in_todays_view_when_the_reader_cannot_be_read(app, world
 
 
 class TestMergedView:
-    """A bare /c/<name> shows every same-named community together (spec, "The merged view")."""
+    """`merged_view_members`: a bare /c/<name> shows every same-named community together."""
 
     @staticmethod
     def members(app, user, name):
@@ -896,9 +904,11 @@ class TestMergedView:
 
 
 class TestMergedPage:
+    """The page /c/<name> when several communities have the name: posts, comments, flairs and links."""
 
     @staticmethod
     def two_memes(world):
+        """Two remote communities named memes, the first with more subscribers."""
         first = remote_community('memes', 'a.example', subscribers=2, title='Memes')
         second = remote_community('memes', 'b.example', subscribers=1, title='Memes')
         return first, second
@@ -1017,7 +1027,9 @@ class TestMergedPage:
 
 
 def csrf(app, client):
-    """login_required checks a POST's CSRF token itself, even with WTF_CSRF_ENABLED off."""
+    """A CSRF token as form data, its raw value stored in the client's session. login_required checks a POST's token
+    itself, even with WTF_CSRF_ENABLED off.
+    """
     from flask import g, session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -1031,9 +1043,11 @@ def csrf(app, client):
 
 
 class TestJoinAll:
+    """Joining every community of a merged view at once."""
 
     @pytest.fixture(autouse=True)
     def no_federation(self, monkeypatch):
+        """Collect the Follow activities that joining would send, instead of sending them."""
         sent = []
         monkeypatch.setattr('app.community.subscribe.send_post_request', lambda url, body, *a, **k: sent.append(body))
         return sent

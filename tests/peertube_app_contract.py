@@ -1,8 +1,6 @@
-"""Whether PeerTube's own app (Framasoft's, Flutter) can decode an answer (spec 2026-11-09-peertube-login-design §2).
-Its decoders throw on a missing, null or mistyped field, or an enum value they do not know, and one bad element fails
-a whole list. The models are read from the app's source into tests/fixtures/peertube_app_models.json
-(interop/apps/dart_models.py, which records the version read); `problems(value, 'VideoDetails')` lists each way an
-answer breaks the model it is decoded into, by path.
+"""Whether PeerTube's own app (Framasoft's, Flutter) can decode an answer. Its decoders throw on a missing, null or
+mistyped field, or an enum value they do not know, and one bad element fails a whole list. The models are read from the
+app's source into tests/fixtures/peertube_app_models.json (interop/apps/dart_models.py, which records the version read).
 
 A nullable field may be missing; when it is there it is decoded whole, so a nullable object's own required fields
 are checked too. An unknown type name (a model written by hand, outside json_serializable) is not checked."""
@@ -42,6 +40,7 @@ def _bound(kind: str, arguments: dict) -> str:
 
 
 def problems(value, kind: str, path: str = '') -> list[str]:
+    """Each way an answer breaks the model it is decoded into (`problems(answer, 'VideoDetails')`), by path."""
     name, arguments = _parse(kind)
     if name in ANYTHING:
         return []

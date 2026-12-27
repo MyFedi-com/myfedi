@@ -9,6 +9,7 @@ from tests.test_onion_media_fill import GIB, Remote, _real_getaddrinfo, free_dis
 
 @pytest.fixture
 def remote(app, db_session, onion_redis, tmp_path, monkeypatch):
+    """The remote web, answered by a Remote: names under .example resolve to a public address, and the disk has room."""
     def getaddrinfo(host, *args, **kwargs):
         if isinstance(host, str) and host.endswith('.example'):
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 0))]

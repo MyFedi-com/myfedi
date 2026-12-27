@@ -1,6 +1,7 @@
-"""PeerTube's administration where PieFed's admin pages do the same (app.peertube.admin; spec
-2026-11-30-peertube-pixelfed-completion §3.5): users, registration requests, reports and the server blocklist, each with
-its web page's permission on the row acted on, reached only by a token holding the admin scopes."""
+"""PeerTube's administration where PieFed's admin pages do the same (app.peertube.admin): users, registration requests,
+reports and the server blocklist. Each needs its web page's permission on the row acted on, and a token holding the
+admin scopes.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -29,6 +30,7 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer whose role holds EVERYTHING, a member with no role, and tokens for them with the admin scopes."""
     staff = _role('Staff', *EVERYTHING)
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('PeerTube admin', ['https://app.example/cb'], SCOPES, None)
@@ -50,17 +52,16 @@ def _call(world, method, path, headers=None, **kwargs):
 
 
 def _narrow(world, *permissions):
+    """Replace the staffer's admin role with one holding only these permissions."""
     role = _role('Narrow', *permissions)
     set_setting(admin_scopes.SETTING, role.id)
     grant_role(world['staffer'], role)
 
 
-# Who reaches it ------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('path', ['/api/v1/users', '/api/v1/users/registrations', '/api/v1/abuses',
                                   '/api/v1/server/blocklist/servers'])
 def test_the_local_clients_token_never_reaches_administration(world, path):
-    """PeerTube's own password grant asks for no scope, so its token holds no admin scope (spec §7 O12)."""
+    """PeerTube's own password grant asks for no scope, so its token holds no admin scope."""
     response = _call(world, 'get', path, token_for(world['staffer']))
     assert response.status_code == 403 and response.mimetype == 'application/problem+json'
 
@@ -72,13 +73,10 @@ def test_someone_outside_the_role_is_refused(world, path):
 
 
 def test_what_the_role_does_not_hold_is_refused(world):
-    """The role holds 'change instance settings' (the federation page's subscriptions), not 'remove and restore
-    content' (the blacklist)."""
+    """The role holds 'change instance settings' but not 'remove and restore content', which the blacklist needs."""
     assert _call(world, 'get', '/api/v1/server/blocklist/subscriptions').get_json() == {'total': 0, 'data': []}
     assert _call(world, 'get', '/api/v1/videos/blacklist').status_code == 403
 
-
-# Users ---------------------------------------------------------------------------------------------------------------
 
 def test_the_users_are_the_users_pages(world):
     body = _call(world, 'get', '/api/v1/users?count=100').get_json()
@@ -183,8 +181,6 @@ def test_a_domain_scoped_admin_sees_their_domain_alone(world):
     assert _call(world, 'get', '/api/v1/server/blocklist/servers', headers).status_code == 403   # instance-wide
 
 
-# Registration requests -----------------------------------------------------------------------------------------------
-
 def test_registrations_are_the_queues(world):
     waiting = make_user(None, 'ptwaiting', local=True)
     unwanted = make_user(None, 'ptunwanted', local=True)
@@ -223,8 +219,6 @@ def test_registrations_need_approve_registrations(world):
     assert _call(world, 'get', '/api/v1/users/registrations').status_code == 403
     assert _call(world, 'post', f'/api/v1/users/registrations/{application.id}/accept').status_code == 403
 
-
-# Reports -------------------------------------------------------------------------------------------------------------
 
 def _report(world, status=REPORT_STATE_NEW):
     report = Report(reasons='Spam', description='selling', type=REPORT_TYPE_USER, reporter_id=world['staffer'].id,
@@ -277,8 +271,6 @@ def test_abuses_need_administer_all_users(world):
     assert _call(world, 'get', f"/api/v1/users/{world['member'].id}").status_code == 403
 
 
-# The server blocklist ------------------------------------------------------------------------------------------------
-
 def test_the_server_blocklist_is_the_federation_pages(world):
     assert _call(world, 'post', '/api/v1/server/blocklist/servers', json={'host': 'Bad.Example.Test'}
                  ).status_code == 204
@@ -316,8 +308,9 @@ def test_unknown_users_are_not_found_for_every_write(world):
 
 
 def _hidden_reporter(world):
-    """A report filed by an account homed on a domain that does not federate: hidden on this one, as the web's
-    reporter_link hides it (the note alone), though the report itself stays in the queue."""
+    """A report filed by an account homed on a domain that does not federate. The reporter is hidden here, as on the
+    web, though the report itself stays in the queue.
+    """
     closed = SiteDomain(domain='closed.pt.example.test', scheme='https', federates=False)
     db.session.add(closed)
     db.session.commit()

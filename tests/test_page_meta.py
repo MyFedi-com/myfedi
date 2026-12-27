@@ -1,9 +1,7 @@
-"""app/page_meta.py -- the <title> and meta description search engines read.
+"""app/page_meta.py: the <title> and meta description that search engines read.
 
-Bing Webmaster Tools flagged a community page whose <title> was "Memes" (under its 15 characters) and whose
-description was "You know what to do." (under its 25). The admin's ruling: every title ends with the site's name, and a
-short or missing description starts with what the page is and where. These rows pin the helpers; the pages that use
-them are pinned below and in each page's own tests.
+Bing Webmaster Tools flags a title under 15 characters and a description under 25. So every title names the site, at its
+end unless it already does, and a short or missing description starts with what the page is and where.
 """
 import re
 from types import SimpleNamespace
@@ -19,12 +17,9 @@ from app.page_meta import (DESCRIPTION_CUT, DESCRIPTION_MAX, DESCRIPTION_MIN, co
 
 @pytest.fixture
 def named(monkeypatch):
+    """A site called Example."""
     monkeypatch.setattr(page_meta, 'current_branding', lambda: SimpleNamespace(name='Example'))
 
-
-# --------------------------------------------------------------------------
-# titles
-# --------------------------------------------------------------------------
 
 def test_a_title_ends_with_the_sites_name(app, named):
     with app.test_request_context():
@@ -39,7 +34,9 @@ def test_a_page_with_no_title_is_the_sites_name(app, named, title):
 
 @pytest.mark.parametrize('title', ['Example - a forum', 'About Example', 'about example'])
 def test_a_title_that_already_names_the_site_is_left_alone(app, named, title):
-    """The home page's title is "<name> - <description>" and the about page's "About <name>": no second name."""
+    """The home page's title is "<name> - <description>" and the about page's "About <name>", so neither needs the
+    name again.
+    """
     with app.test_request_context():
         assert page_title(title) == title
 
@@ -49,10 +46,6 @@ def test_a_site_with_no_name_falls_back_to_piefed(app, monkeypatch):
     with app.test_request_context():
         assert page_title('Memes') == 'Memes – PieFed'
 
-
-# --------------------------------------------------------------------------
-# descriptions
-# --------------------------------------------------------------------------
 
 def test_a_long_enough_description_is_kept_as_written(app, named):
     text = 'A place for the funniest pictures on the fediverse.'
@@ -96,11 +89,8 @@ def test_each_kind_of_page_says_what_it_is(app, named):
         assert topic_context('Fediverse') == 'Fediverse, a topic on Example.'
 
 
-# --------------------------------------------------------------------------
-# the pages: every base template writes the title through page_title
-# --------------------------------------------------------------------------
-
 def _head(html):
+    """The title and meta description of a page, the description None if there is none."""
     title = re.search(r'<title>(.*?)</title>', html, re.S).group(1)
     match = re.search(r'<meta name="description" content="([^"]*)"', html)
     return title, match.group(1) if match else None
@@ -108,6 +98,7 @@ def _head(html):
 
 @pytest.fixture
 def open_site(app):
+    """A site whose pages a visitor may read."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -136,11 +127,8 @@ def test_a_community_page_in_either_interface_gets_the_title_and_description(app
     assert '<meta property="og:title" content="Memes"' in html   # a link preview names the site separately
 
 
-# --------------------------------------------------------------------------
-# the other pages: each passes a description that says what it is
-# --------------------------------------------------------------------------
-
 def _world():
+    """A local instance with alice and the community "memes", neither with a description."""
     from tests.factories import make_community, make_instance, make_user
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'burnseat', local=True)
@@ -152,6 +140,7 @@ def _world():
 
 
 def _description(render):
+    """The description a page passed to its template."""
     return render.call_args.kwargs['description']
 
 
@@ -184,7 +173,7 @@ def test_a_post_with_no_title_and_no_body_still_gets_a_description(app, site, op
 
 
 def test_a_post_its_author_deleted_still_has_no_description(app, site, open_site):
-    """D1085: the placeholder page tells nothing about the post, a generated description included."""
+    """The placeholder page tells nothing about the post, so it must not carry a generated description either."""
     from unittest.mock import patch
     from tests.factories import make_post
     alice, community = _world()
@@ -233,10 +222,6 @@ def test_a_topic_page_has_a_description(app, site, open_site):
     assert description.startswith('Fediverse, a topic on ')
 
 
-# --------------------------------------------------------------------------
-# a community's description is its text, not its Markdown
-# --------------------------------------------------------------------------
-
 def test_a_community_description_is_read_from_its_rendered_html(app):
     from app.page_meta import community_text
     community = SimpleNamespace(description='About *art* and [links](https://example.com)',
@@ -246,7 +231,7 @@ def test_a_community_description_is_read_from_its_rendered_html(app):
 
 
 def test_a_community_with_only_markdown_is_rendered_first(app):
-    """A row whose description_html was never filled (an old or hand-made one) still reads as words."""
+    """A row whose description_html was never filled still reads as words."""
     from app.page_meta import community_text
     community = SimpleNamespace(description='**Bold** claims\n\n- one\n- two', description_html=None)
     with app.test_request_context():

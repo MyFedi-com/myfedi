@@ -1,22 +1,8 @@
-"""Round 237: the admin's two irreversible federation actions.
+"""Two admin actions that cannot be undone: replaying a stored inbox activity, which applies it again, and deleting a
+community, which bans it at once and leaves the slow part, removing it, for later.
 
-`app/admin/routes.py` holds the buttons that act on other servers' behalf or on this
-server's whole database. Two of them had no rows:
-
-    /admin/activity_json/<id>/replay   feeds a STORED inbox activity back through the
-                                       inbox as though it had just arrived
-    /admin/community/<id>/delete       bans the community immediately, then queues a task
-                                       that unsubscribes every member and deletes it
-
-Replay is worth rows because the activity it re-runs was written by a peer and has already
-been processed once: an admin clicking it a second time re-applies whatever that activity
-did. Delete is worth rows because the ban and the deletion are separate steps -- the ban
-exists so the community disappears from the UI while the slow half runs -- and because the
-remote and local arms of the task do different work.
-
-The task's remote arm also calls `sleep(5)` between unsubscribing and deleting, which is
-patched here: a row is not the place to wait five seconds, and what it is waiting for is
-outbound federation, not anything a test can observe.
+For a remote community the deletion task first unsubscribes the local members and waits five seconds for outbound
+federation. `sleep` is patched out here.
 """
 import json
 from types import SimpleNamespace
@@ -34,10 +20,8 @@ from tests.factories import (grant_permissions, COMMUNITY_ADMINISTRATION, grant_
 
 
 def csrf(app, client):
-    """A real CSRF token. `login_required(csrf=True)` validates the token itself,
-    independently of `WTF_CSRF_ENABLED` -- which conftest sets False -- so a POST without
-    one is refused BEFORE any authorization check, and an authorization row would pass for
-    the wrong reason.
+    """A CSRF token set in the client's session. `login_required(csrf=True)` checks it whatever `WTF_CSRF_ENABLED`
+    says, and before the permission, so without one a permission test would pass for the wrong reason.
     """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
@@ -70,11 +54,6 @@ def env(app, api_baseline):
                            anonymous=app.test_client(), baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# Replaying a stored activity
-# --------------------------------------------------------------------------
-
-
 class TestReplayingAStoredActivity:
 
     @pytest.fixture
@@ -91,10 +70,9 @@ class TestReplayingAStoredActivity:
         return env
 
     def test_the_stored_json_is_fed_back_through_the_inbox(self, stored):
-        """The whole point of the button: an activity that failed is re-run with the same
-        body it arrived with. The assertion is the PARSED json, not the string -- the route
-        is what deserializes it, and handing the raw string to `replay_inbox_request` would
-        be a different call that still 'worked'."""
+        """An activity that failed runs again as it arrived. The route parses the stored text, so the replay gets a
+        dict, not a string.
+        """
         replayed = []
 
         with patch('app.admin.routes.replay_inbox_request',
@@ -114,11 +92,9 @@ class TestReplayingAStoredActivity:
         'Precheck failed: Digest is incorrect',
     ])
     def test_an_activity_that_failed_signature_verification_is_not_replayed(self, stored, message):
-        """D45, fixed (owner ruling 2026-09-30). Replay skips every signature check
-        `shared_inbox` performs, so re-running a row the inbox logged as a signature
-        failure would process unverified peer content as though it had passed. Such a
-        row is now refused with a message saying why; the three messages are the ones
-        `shared_inbox` logs at its precheck, HTTP-signature and LD-signature refusals."""
+        """Replay checks no signature, so it would process what a peer could not prove it sent. The messages are the
+        ones `shared_inbox` logs for its refusals.
+        """
         stored.activity.exception_message = message
         db.session.commit()
         replayed = []
@@ -138,8 +114,9 @@ class TestReplayingAStoredActivity:
         'LD-signed activity dropped: the fetched object is not attributed to the Announced activity actor',
     ])
     def test_an_activity_accepted_on_an_ld_signature_is_not_replayed(self, stored, message):
-        """R-LDDOWNGRADE: an LD-accepted delivery is processed only after an origin refetch that replay does not
-        do, so every row such a delivery logged (log_incoming_ap marks them) is refused."""
+        """Such an activity is processed only after it is fetched again from its origin, which replay does not do.
+        `log_incoming_ap` marks every row that one logs.
+        """
         stored.activity.exception_message = message
         db.session.commit()
         replayed = []
@@ -154,7 +131,7 @@ class TestReplayingAStoredActivity:
         assert replayed == []
 
     def test_a_repeat_logged_before_its_signature_was_checked_is_not_replayed(self, stored):
-        """shared_inbox's early dedupe logs the body before any signature check: anyone can send it."""
+        """The inbox logs a repeated activity before it checks any signature, so anyone could have sent the body."""
         stored.activity.exception_message = 'Already aware of this activity (before any signature check)'
         db.session.commit()
         replayed = []
@@ -169,8 +146,7 @@ class TestReplayingAStoredActivity:
         assert replayed == []
 
     def test_an_activity_that_failed_for_another_reason_is_still_replayed(self, stored):
-        """D45's boundary: only signature failures are refused; any other failure
-        replays as before."""
+        """Only a signature failure is refused."""
         stored.activity.exception_message = 'Actor could not be found 1 - : x, actor object: None'
         db.session.commit()
         replayed = []
@@ -184,8 +160,6 @@ class TestReplayingAStoredActivity:
         assert len(replayed) == 1
 
     def test_an_activity_that_does_not_exist_is_a_404(self, stored):
-        """`or abort(404)`. The id comes from the URL, and the line below it would be
-        `AttributeError: 'NoneType' object has no attribute 'activity_json'`."""
         replayed = []
 
         with patch('app.admin.routes.replay_inbox_request',
@@ -196,9 +170,7 @@ class TestReplayingAStoredActivity:
         assert replayed == []
 
     def test_an_ordinary_account_cannot_replay_anything(self, stored):
-        """`@permission_required('change instance settings')`. Replaying re-applies whatever
-        the activity did -- a Delete, a ban, a vote -- so it is not a read-only admin page
-        with a harmless failure mode."""
+        """Replaying applies whatever the activity did: a delete, a ban or a vote."""
         ordinary = make_user(stored.baseline.instance_local, 'nosy', local=True)
         ordinary.verified = True
         db.session.commit()
@@ -214,11 +186,6 @@ class TestReplayingAStoredActivity:
 
         assert response.status_code == 302
         assert replayed == []
-
-
-# --------------------------------------------------------------------------
-# Deleting a community
-# --------------------------------------------------------------------------
 
 
 class TestDeletingACommunity:
@@ -239,9 +206,9 @@ class TestDeletingACommunity:
         return env
 
     def test_the_route_bans_the_community_and_leaves_the_slow_half_for_later(self, seeded):
-        """The ban is not incidental: the community stays hidden, and not joinable, through the grace period
-        (usability D8) and while it is torn down. It is committed by the click, which dispatches nothing: the daily
-        job does once the deletion is due."""
+        """The ban keeps the community hidden, with nobody joining, through the grace period and while it is torn down.
+        The click commits it and starts nothing: the daily job does that once the deletion is due.
+        """
         from sqlalchemy import text
         from app.models import CommunityDeletion
 
@@ -253,8 +220,8 @@ class TestDeletingACommunity:
 
         assert response.status_code == 302
         assert dispatch.call_count == 0
-        # Read through a SEPARATE connection: the route's own session would report the attribute whether or not it
-        # had been committed
+        # Read over a separate connection: the test's own session would show the attribute even if it had not been
+        # committed
         with db.engine.connect() as connection:
             assert connection.execute(text('SELECT banned FROM community WHERE id = :id'),
                                       {'id': seeded.remote.id}).scalar_one() is True
@@ -333,9 +300,9 @@ class TestTheDeletionTaskItself:
 
     def test_every_member_of_a_remote_community_is_unsubscribed_then_it_is_deleted(
             self, seeded):
-        """The remote arm. Each member gets an Undo/Follow sent to the community's own
-        server -- that is what `unsubscribe_from_community` does -- so the row asserts one
-        call PER MEMBER, not merely that the function was reached."""
+        """Each member's unsubscribing sends an Undo of their Follow to the community's own server, so one call per
+        member is expected.
+        """
         unsubscribed = []
         community_id = seeded.remote.id
 
@@ -345,15 +312,12 @@ class TestTheDeletionTaskItself:
             unsubscribe_everyone_then_delete_task(community_id)
 
         assert sorted(unsubscribed) == sorted(u.id for u in seeded.members)
-        # The task commits in its OWN session (`get_task_session`), so this session's
-        # identity map still holds the row it loaded earlier.
+        # The task may commit in a session of its own, so this one must forget the rows it holds.
         db.session.expire_all()
         assert db.session.get(Community, community_id) is None
 
     def test_a_local_community_is_deleted_without_unsubscribing_anyone(self, seeded):
-        """The `else`. A local community's members are on this instance, so there is
-        nobody to tell -- the `...` in that arm is a todo for federating the delete OUT,
-        and the row pins that nothing is sent today."""
+        """A local community's members are on this instance. Its deletion is not federated to its followers yet."""
         unsubscribed = []
         community_id = seeded.local.id
 
@@ -367,9 +331,7 @@ class TestTheDeletionTaskItself:
         assert db.session.get(Community, community_id) is None
 
     def test_the_membership_rows_go_with_it(self, seeded):
-        """`delete_dependencies()` before `session.delete(community)`. A CommunityMember
-        row left behind is a foreign key pointing at nothing, and the delete itself would
-        fail on it."""
+        """A membership left behind would break the community's own deletion, by its foreign key."""
         community_id = seeded.remote.id
 
         with patch('app.admin.routes.unsubscribe_from_community'), \
@@ -378,21 +340,12 @@ class TestTheDeletionTaskItself:
 
         db.session.expire_all()
         assert CommunityMember.query.filter_by(community_id=community_id).count() == 0
-        # The other community's membership is untouched.
+        # the other community's membership is untouched
         assert CommunityMember.query.filter_by(
             community_id=seeded.local.id).count() == 1
 
     def test_a_failure_rolls_back_rather_than_leaving_it_half_deleted(self, seeded):
-        """`except Exception: session.rollback(); raise`. The task deletes dependencies and
-        then the community in one transaction; a failure between them must not leave a
-        community whose memberships are gone.
-
-        The `session.rollback()` itself is an EQUIVALENT MUTANT: removing it changes
-        nothing, because `finally: session.close()` rolls the session back anyway. It is
-        kept because it states the intent at the point the decision is made, and because
-        `raise` -- which is NOT equivalent, and is killed by this row -- depends on the
-        session being clean. Recorded so the survivor is not read as a missing row.
-        """
+        """A failure before the end must not leave a community without its members, and must not be swallowed."""
         community_id = seeded.remote.id
 
         with patch('app.admin.routes.unsubscribe_from_community',

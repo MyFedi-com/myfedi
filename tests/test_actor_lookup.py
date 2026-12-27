@@ -1,6 +1,6 @@
 """`validate_remote_actor` with the actor already in hand (app/activitypub/actor_lookup.py).
 
-A podcast's Community shares its ActivityPub id with a User (D24). The Community is refused when that User is banned or
+A podcast's Community shares its ActivityPub id with a User. The Community is refused when that User is banned or
 deleted, so a ban of the podcast hides both, whether or not the Community's own row records it.
 """
 import pytest
@@ -16,6 +16,7 @@ PEER = 'casts.example'
 
 @pytest.fixture
 def podcast(app, db_session):
+    """A podcast's User and the Community of the same ActivityPub id."""
     make_site()
     owner = make_user(peer_instance(PEER), 'show')
     community = Community(name='show', title='The Show', ap_id=f'show@{PEER}', ap_profile_id=owner.ap_profile_id,
@@ -44,8 +45,8 @@ def test_a_podcast_community_whose_user_is_refused_is_refused_too(podcast, refus
 @pytest.mark.parametrize('refusal', ['UPDATE "user" SET banned = true WHERE id = :id',
                                      'UPDATE "user" SET deleted = true WHERE id = :id'], ids=['banned', 'deleted'])
 def test_a_refusal_written_past_the_orm_still_hides_the_community(podcast, refusal):
-    """A raw-SQL write skips the attribute events that mirror the flag, so the Community's own row still reads
-    unbanned: the twin's User is checked as well, which is what "cached or not" means."""
+    """A raw-SQL write skips the attribute events that mirror the flag, so the Community's own row still reads unbanned:
+    its User has to be checked as well."""
     owner, community = podcast
     db.session.execute(text(refusal), {'id': owner.id})
     db.session.commit()

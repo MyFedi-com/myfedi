@@ -1,7 +1,7 @@
-"""The web container's entrypoint (entrypoint.sh) starts the server whether or not data.lemmyverse.net answers:
-`flask populate_community_search` only refreshes the list of communities the web suggests, and a slow lemmyverse
-(more than 120 seconds, 2026-11-11) left the container exited and the instance down. A failed migration still stops
-it. Run with stand-ins for flask and gunicorn on PATH."""
+"""The web container's entrypoint starts the server even when the list of communities the web suggests cannot be
+fetched, because a slow or absent data.lemmyverse.net must not keep the instance down. A failed migration still stops
+it. Run with stand-ins for flask and gunicorn on PATH.
+"""
 import os
 import pathlib
 import subprocess
@@ -14,6 +14,8 @@ STAND_IN = '#!/usr/bin/env bash\necho "$(basename "$0") $*" >> "$CALLS"\n{body}\
 
 @pytest.fixture
 def run(tmp_path):
+    """Runs entrypoint.sh with `flask_body` as the body of the flask stand-in; gives the result and the commands it ran.
+    """
     def run_entrypoint(flask_body: str):
         bin_dir = tmp_path / 'bin'
         bin_dir.mkdir()

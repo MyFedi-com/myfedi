@@ -37,6 +37,7 @@ test('only the second answer is timed', async () => {
     assert.equal(await timeServer('a.example', failing('TypeError')), 'failed');
 });
 
+/** What cloning the server card's template gives: only the parts the script fills. */
 function newCard() {
     const texts = ['name', 'domain', 'speed', 'about'].map((text) => ({ dataset: { text }, textContent: '', hidden: false }));
     const links = ['', '/auth/register'].map((link) => ({ dataset: { link }, href: '' }));
@@ -47,6 +48,10 @@ function newCard() {
              querySelector: (selector) => ({ img: logo, '[data-href]': terms, '[data-text="speed"]': texts[2] })[selector] };
 }
 
+/**
+ * The chooser's page; `answers` are the replies to its searches, in order. A server whose name has "slow" in it takes
+ * longer to answer.
+ */
 function page(answers) {
     const on = {};
     const form = { addEventListener: (type, listener) => { on[type] = listener; } };

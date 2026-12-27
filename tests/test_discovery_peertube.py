@@ -1,4 +1,4 @@
-"""Interop D24: PeerTube channels from SepiaSearch, and the helpers every fetcher shares."""
+"""PeerTube channels from SepiaSearch, and the helpers in app/discovery/sources.py that every fetcher shares."""
 import json
 import logging
 from pathlib import Path
@@ -16,6 +16,7 @@ pytestmark = pytest.mark.usefixtures('no_real_sleeping')
 
 
 def a_page(size):
+    """A SepiaSearch page of `size` channels, each on a host of its own."""
     return {'total': size, 'data': [{'url': f'https://t{i}.example/video-channels/c{i}', 'host': f't{i}.example',
                                      'name': f'c{i}', 'followersCount': i} for i in range(size)]}
 
@@ -40,13 +41,13 @@ def test_a_channel_whose_url_is_not_on_its_host_is_dropped(app):
 
 def test_a_channel_whose_url_has_a_backslash_in_its_authority_is_dropped(app):
     """urlparse reads tube.example after the '@' of 'own.example\\@tube.example'; a browser reads the backslash as a
-    slash and visits own.example, so the row pointed the entry's actor_url at a host it does not name."""
+    slash and visits own.example.
+    """
     assert channel_to_entry({'url': 'https://own.example\\@tube.example/video-channels/x', 'host': 'tube.example',
                              'name': 'x'}) is None
 
 
 def test_malformed_rows_are_skipped_not_fatal(app, http_mock):
-    """Review focus 1."""
     rows = [None, 'a string', {'url': 42, 'host': 'tube.example'},
             {'url': 'https://[::1/x', 'host': 'tube.example'},
             {'url': 'http://tube.example/video-channels/plain', 'host': 'tube.example', 'name': 'plain'},
@@ -159,9 +160,9 @@ def test_as_count(value, expected):
                                              ('tube.0xa1', False), ('tube.0xyz', True),
                                              ('tube.example2', True), ('123.example', True)])
 def test_is_hostname(value, expected):
-    """A name whose last label is a number -- all digits, or '0x' and hex digits -- is an IPv4 address to a browser:
-    'https://1.02/' visits 1.0.0.2 and 'https://0x7f.0x1/' visits 127.0.0.1, so a SepiaSearch row naming such a host
-    got a video link to another address than the one its bans are checked on."""
+    """A name whose last label is a number, all digits or '0x' and hex digits, is an IPv4 address to a browser:
+    'https://1.02/' visits 1.0.0.2. A link to it would go to another address than the one its bans are checked on.
+    """
     assert sources.is_hostname(value) is expected
 
 

@@ -15,8 +15,9 @@ from app.nntp.server import PieFedNNTPServer, _post_to_info, _reply_to_info
 
 @pytest.mark.parametrize('user', ['a\x00b', '\x00'])
 def test_a_user_name_holding_nul_is_refused_as_a_failed_login(app, user):
-    """auth_user put the AUTHINFO USER value in a query, and psycopg2 raises ValueError for a NUL in a string
-    literal, before a login, from anyone who can reach the port."""
+    """psycopg2 raises ValueError for a NUL in a string, and anybody who can reach the port may send one before logging
+    in.
+    """
     with pytest.raises(NNTPAuthenticationError):
         PieFedNNTPServer.auth_user(SimpleNamespace(_app=app), user, 'secret')
 
@@ -43,8 +44,9 @@ def _a_reply():
 @pytest.mark.parametrize('info', [lambda: _post_to_info(_a_post(), 'piefed.example', 1),
                                   lambda: _reply_to_info(_a_reply(), 'piefed.example', 2)])
 def test_an_article_carries_every_header_rfc_5536_makes_mandatory(info):
-    """RFC 5536 §3.1: Date, From, Message-ID, Newsgroups, Path and Subject. The handler sends From, Subject, Date
-    and Message-ID itself and the rest from the article's headers, which had no Path."""
+    """RFC 5536 §3.1: Date, From, Message-ID, Newsgroups, Path and Subject. The handler sends From, Subject, Date and
+    Message-ID itself and the rest from the article's headers.
+    """
     headers = info().headers
     assert headers['Newsgroups'] == 'local.cats'
     # §3.1.5: the path-identity of the server the article entered by, then a tail-entry; not-for-mail, as servers

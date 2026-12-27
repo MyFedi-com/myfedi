@@ -1,4 +1,4 @@
-"""Interop D24 proactive sync: one discovery_sync row per synced community."""
+"""One discovery_sync row per synced community, and what deleting either end does to it."""
 import pytest
 from sqlalchemy.exc import IntegrityError
 

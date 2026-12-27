@@ -10,6 +10,7 @@ from tests.test_onion_pow import PASSWORD, PROXY
 
 @pytest.fixture
 def onion_pow_alice(onion_pow_onion):
+    """A verified account of the onion, with a password."""
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'founder', local=True)   # id 1 is exempt from every ban check
     user = make_user(local, 'alice', local=True)
@@ -37,6 +38,9 @@ def onion_pow_dora(onion_pow_onion):
 
 @pytest.fixture
 def onion_pow_onion(app, site, monkeypatch, onion_redis):
+    """The onion domain beside the primary one, with PROXY as the proxy its requests come from. Yields
+    the Redis double.
+    """
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the login and register forms render their token
     if not SiteDomain.query.filter_by(domain='test.piefed.local').first():

@@ -1,7 +1,7 @@
-"""app/tag/routes.py -- the tag page's sorts (the front page's Hot, Top, New, Live, Active, Scaled and Old, taken as
-?sort=), and its Live fragment.
+"""The tag page's sorts (the front page's Hot, Top, New, Live, Active, Scaled and Old, taken as ?sort=) and its Live
+fragment, in app/tag/routes.py.
 
-One request per test: flask_login answers a second one as the first one's user.
+A test sends requests as one user only: Flask-Login answers a second one as the first one's user.
 """
 import re
 from datetime import timedelta
@@ -56,7 +56,7 @@ def tagged(app, api_baseline):
 
 
 def rendered(tagged, query=''):
-    """The kwargs show_tag hands its template for /tag/solarstorm<query>."""
+    """What show_tag gives its template for /tag/solarstorm<query>."""
     with patch('app.tag.routes.render_template', return_value='rendered') as render:
         response = tagged.client.get(f'/tag/solarstorm{query}')
     assert response.status_code == 200

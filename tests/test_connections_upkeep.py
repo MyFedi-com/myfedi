@@ -1,5 +1,6 @@
-"""Connected accounts, the daily check of YouTube connections: access removed at Google is noticed, and what came from
-YouTube is deleted within the 30 days its policies allow (spec 2026-11-13-connected-accounts-design.md §20)."""
+"""Connected accounts: the daily check of YouTube connections. Access removed at Google is noticed, and what came from
+YouTube is deleted within the 30 days its policies allow.
+"""
 import time
 from datetime import timedelta
 
@@ -38,6 +39,7 @@ def channel(connections_world, monkeypatch):
 
 
 def after_the_check(connection_id):
+    """The connection as the daily check leaves it, or None if it deleted it."""
     upkeep.daily()
     db.session.expire_all()
     return db.session.get(SocialConnection, connection_id)

@@ -1,10 +1,6 @@
-"""The Live view of /c/microblogs: new posts arrive without a reload.
-
-Spec: docs/superpowers/specs/2026-10-07-microblog-live-feed-design.md
-
-Fixture notes, from tests/test_community_show.py: `Site.private_instance`
-defaults to True, so every test here makes the instance public; and a local
-community is reached at /c/<name>.
+"""The Live view of /c/microblogs and of a remote PieFed's microblogs, where new posts arrive without a reload: which
+communities and pages have it, the wake-up a stored post sends, the fragment that serves new posts, and the page itself.
+Also which home and media feeds are Live and which posts wake them.
 """
 import re
 from datetime import timedelta
@@ -30,16 +26,18 @@ def login(client, user):
 
 
 def local_instance():
+    """This server's own Instance row, made if it is missing."""
     existing = Instance.query.filter_by(domain='test.piefed.local').first()
     return existing if existing is not None else make_instance('test.piefed.local', software='piefed')
 
 
 def teaser_ids(html):
+    """The ids of the posts a page shows, in order."""
     return [int(found) for found in re.findall(r'id="post_(\d+)"', html)]
 
 
 class TestCommunityPostQuery:
-    """The filter chain show_community applied inline, now shared with the Live fragment."""
+    """The filters show_community and the Live fragment share."""
 
     def test_a_logged_in_viewer_does_not_see_a_blocked_authors_post(self, app, live):
         from flask_login import login_user
@@ -115,7 +113,7 @@ class TestLiveRules:
         seen = live.toot()
         older = live.toot(posted_at=utcnow() - timedelta(minutes=10))
         newer = live.toot()
-        live.toot(posted_at=utcnow() - timedelta(hours=2))      # a backfill: new id, old post
+        live.toot(posted_at=utcnow() - timedelta(hours=2))      # a backfill: a new id, an old post
         live.toot(sticky=True)
 
         result = live_posts(Post.query.filter(Post.community_id == live.microblogs.id), seen.id)
@@ -142,10 +140,11 @@ class TestLiveRules:
 
 
 class TestAnnounceLivePost:
-    """The SSE wake-up. The payload is empty on purpose: each client fetches its own filtered posts."""
+    """The SSE wake-up. Its payload is empty on purpose, as each client fetches its own filtered posts."""
 
     @pytest.fixture
     def published(self, app, monkeypatch):
+        """What was sent to Redis, in order, and the connections it took."""
         class Calls(list):
             connections = []
 
@@ -364,8 +363,8 @@ class TestLiveFragment:
         from app import create_app, limiter
         from tests.conftest import TestConfig
 
-        # The suite's app was built with the limiter off, and Flask-Limiter registers its
-        # request hook only while building an app with it on, so this builds one.
+        # The suite's app was built with the limiter off, and Flask-Limiter registers its request hook only while an app
+        # is built with it on, so this builds one.
         class LimitedConfig(TestConfig):
             RATELIMIT_ENABLED = True
 
@@ -487,7 +486,7 @@ class TestLivePage:
 
         html = microblog_live_client.get('/c/microblogs?sort=live').get_data(as_text=True)
 
-        # every domain's microblogs community wakes it (spec 2026-12-09-per-domain-microblogs-design.md PM5)
+        # Every domain's microblogs community wakes it.
         assert 'data-sse-url="https://notifs.example/live/stream?feed=microblog"' in html
 
     @pytest.mark.parametrize('path, as_viewer', [
@@ -550,7 +549,7 @@ def test_the_live_wake_up_is_registered_as_a_post_stored_hook():
 
 
 class TestPostNewAnnounces:
-    """new_post is where an inbound Create becomes a Post; the wake-up goes out after its commit."""
+    """new_post is where an inbound Create becomes a Post. Its hooks run after the commit."""
 
     PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
     AUTHOR = 'https://remote.test/u/tooter'
@@ -626,6 +625,7 @@ class TestPostNewAnnounces:
 
 
 def piefed_microblogs(host='piefed.social', software='piefed'):
+    """Another server's community named microblogs."""
     instance = make_instance(host, software=software)
     community = make_community('microblogs', host=host)
     community.ap_id = f'microblogs@{host}'
@@ -763,7 +763,7 @@ class TestHomeLiveRules:
 
 
 class TestGalleryLiveKeys:
-    """An image post wakes the Media tab where that tab lists it (spec 2026-10-30 G2)."""
+    """An image post wakes the Media tab where that tab lists it."""
 
     def keys(self, app, post, community):
         from app.community.live import live_feed_keys

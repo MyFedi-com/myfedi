@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RETRIES, RETRY_MS, createChatLive } from '../../app/static/js/chat_live.js';
 
+/** An open conversation 5 with fake fetch, EventSource and setTimeout; arrive() delivers a message on the stream. */
 function page({ ok = true, status = { textContent: '' } } = {}) {
     const fetched = [];
     const streams = [];

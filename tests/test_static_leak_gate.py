@@ -1,8 +1,7 @@
-"""The static-tree leak gate: tests/static_leak_gate.py and its conftest hooks.
+"""The static-tree leak gate: tests/static_leak_gate.py and its hooks in tests/conftest.py. It fails a test that leaves
+a file under app/static/{media,tmp,posts}.
 
-The gate fails a test that leaves a file under app/static/{media,tmp,posts}.
-These pin what it counts as a leak, what it does not, and that the hooks in
-tests/conftest.py fail, delete and report the way their comments say.
+These tests pin what counts as a leak, what does not, and that the hooks fail, delete and report.
 """
 import os
 import types
@@ -23,7 +22,7 @@ def tracker(tmp_path):
 
 
 def opened(tracker, path, mode='w'):
-    """What `open(path, mode)` raises, then the open itself."""
+    """Raise the audit event that `open(path, mode)` raises, then open the file."""
     tracker.audit('open', (path, mode, 0))
     open(path, mode).close()
 
@@ -40,7 +39,6 @@ def test_a_file_created_outside_every_root_is_not(tracker, tmp_path):
 
 
 def test_a_root_is_matched_as_a_directory_not_a_prefix(tracker, tmp_path):
-    """`static2/x` is not under `static`."""
     (tmp_path / 'static2').mkdir()
     opened(tracker, str(tmp_path / 'static2' / 'x.png'))
     assert tracker.stop() == []
@@ -94,8 +92,7 @@ def test_nothing_is_recorded_once_stopped(tracker, tmp_path):
 
 
 def test_the_suites_tracker_is_installed_and_recording_during_a_test():
-    """End to end, through the real audit hook: a file this test writes into
-    app/static/tmp is recorded, and removed here so the gate passes."""
+    """End to end, through the real audit hook. The file is removed here so that the gate passes."""
     path = os.path.join(conftest.REPO_ROOT, 'app/static/tmp', 'leak_gate_probe.txt')
     os.makedirs(os.path.dirname(path), exist_ok=True)   # a fresh checkout has none
     with open(path, 'w') as handle:
@@ -145,6 +142,7 @@ def test_a_failing_teardown_keeps_its_own_error_and_still_deletes(
 
 
 def fake_session(tmp_path, monkeypatch):
+    """A pytest session with an empty stash, whose static tree is under `tmp_path`."""
     monkeypatch.setattr(conftest, 'STATIC_TREES', (str(tmp_path / 'static'),))
     config = types.SimpleNamespace(stash=pytest.Stash())
     return types.SimpleNamespace(config=config, exitstatus=pytest.ExitCode.OK)
@@ -164,8 +162,6 @@ def test_the_session_sweep_fails_the_run_and_deletes_what_appeared(tmp_path, mon
     assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
     assert session.config.stash[conftest.STATIC_SWEEP_APPEARED] == [
         str(tmp_path / 'static' / 'ab' / 'cd' / 'new.png')]
-    # What was there before is untouched; what the run made is gone, empty
-    # directories included.
     assert sorted(os.listdir(tmp_path / 'static')) == ['kept']
     assert os.listdir(tmp_path / 'static' / 'kept') == ['old.png']
 
@@ -216,4 +212,4 @@ def test_remove_files_ignores_one_already_gone(tmp_path):
     there = tmp_path / 'there'
     there.write_text('x')
     static_leak_gate.remove_files([str(tmp_path / 'never-there'), str(there)])
-    assert not there.exists()   # the missing one did not stop the next
+    assert not there.exists()

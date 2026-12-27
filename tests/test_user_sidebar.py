@@ -1,6 +1,8 @@
-"""A signed-in user arranges the sidebars' boxes for themselves (app/sidebar.py, app/user/sidebar_routes.py; spec
-2026-11-22-user-sidebar-order): the boxes their domain shows, in their own order, some hidden. A box the domain hides
-stays hidden and is not offered; a user with no order of their own sees the domain's."""
+"""A signed-in user arranges the sidebars' boxes for themselves (app/sidebar.py, app/user/sidebar_routes.py): the boxes
+their domain shows, in their own order, some hidden.
+
+A box the domain hides stays hidden and is not offered. A user with no order of their own sees the domain's.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -32,9 +34,6 @@ PATH = '/user/settings/sidebar'
 pytestmark = pytest.mark.usefixtures('site')
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Reading a user's order
-
 def test_no_order_of_their_own_is_the_offered_boxes_as_offered():
     assert personal_layout(None, HOME, [('about', True), ('live_feed', False)]) == [('about', True), ('live_feed', False)]
 
@@ -60,9 +59,6 @@ def test_own_value(user, expected):
     assert own_value(user, HOME) == expected
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Which boxes a request shows
-
 @pytest.fixture
 def reader(branded):
     user = make_user(None, 'reader', local=True)
@@ -72,6 +68,7 @@ def reader(branded):
 
 
 def set_site(**values):
+    """Sets the site's own sidebar values, and drops the cached domain that holds them."""
     site = db.session.get(Site, 1)
     for field, value in values.items():
         setattr(site, field, value)
@@ -86,6 +83,7 @@ def set_reader(user, **values):
 
 
 def shown_for(app, user, area):
+    """The boxes of `area` that `user` (None for a visitor) sees on the primary domain."""
     forget_login()
     with primary_request(app):
         from flask_login import login_user
@@ -146,9 +144,6 @@ def test_the_order_follows_the_user_onto_another_domain_within_what_it_shows(app
     assert 'id="about_card"' not in body
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The buttons
-
 OFFERED = {HOME: shown(*HOME_DEFAULT), COMMUNITY: shown('actions', 'about_community')}
 
 
@@ -184,11 +179,9 @@ def test_a_button_the_page_has_not_is_refused(action):
     assert apply_action({HOME: None, COMMUNITY: None}, OFFERED, action) is None
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The settings page
-
 @pytest.fixture
 def signed_in(app, reader):
+    """A client signed in as `reader`, and a CSRF token for it."""
     forget_login()
     client = app.test_client()
     log_in(client, reader, DEFAULT_BASE)
@@ -202,6 +195,7 @@ def signed_in(app, reader):
 
 
 def press(signed_in, action, token=True):
+    """Presses one of the page's buttons; `token` False leaves out the CSRF token."""
     client, csrf_token = signed_in
     forget_login()
     data = {'action': action}
@@ -292,9 +286,6 @@ def test_a_change_shows_on_the_next_page(app, signed_in, reader):
     press(signed_in, 'home:toggle:about')
     assert 'id="about_card"' not in page(app, '/', user=reader, client=signed_in[0])
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
 
 def test_the_migration_adds_and_drops_the_users_sidebar_columns(db_session):
     migration = load_migration('*_user_sidebar_order.py')

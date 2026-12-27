@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DELETE, LIST, MediaPicker, UPLOAD, insertAt, markdownFor, setupMediaPicker, startEditor } from '../../app/static/js/media_picker.js';
 
+/** The few parts of an element the picker uses. */
 class Element {
     constructor(tag) {
         this.tag = tag;
@@ -25,6 +26,7 @@ const TEXT = {
     selectImage: 'Pick an image', uploading: 'Uploading', uploadError: 'Upload failed', uploadSuccess: 'Uploaded',
 };
 
+/** A textarea with its cursor at `at`. */
 function textarea(value = '', at = value.length) {
     return {
         value, selectionStart: at, focused: 0, range: null,
@@ -33,6 +35,7 @@ function textarea(value = '', at = value.length) {
     };
 }
 
+/** The picker's dialog, found by the selectors the script uses. */
 function dialog() {
     const parts = {
         '.m-media-list': new Element('ul'),
@@ -56,6 +59,7 @@ function answer(body, ok = true) {
     return { ok, status: ok ? 200 : 500, json: async () => body };
 }
 
+/** A fetch that gives `answers` in turn (an Error is thrown) and records its calls. */
 function recorder(...answers) {
     const calls = [];
     const fetch = async (url, options) => {
@@ -159,6 +163,7 @@ test('the row\'s delete button is wired to delete', async () => {
     assert.equal(remove.textContent, 'Delete for good?');
 });
 
+/** Stands in for FormData. */
 class Form {
     constructor() { this.fields = []; }
     append(name, value) { this.fields.push([name, value]); }
@@ -197,6 +202,7 @@ test('say clears with nothing to say', () => {
     assert.equal(box.parts['[aria-live]'].textContent, '');
 });
 
+/** The DownArea editor and its textarea, without its wrapper or its image tool if asked. */
 function editorParts({ wrapper = true, tool = true } = {}) {
     const made = [];
     function DownArea(args) { made.push(args); }
@@ -229,6 +235,9 @@ test('the editor without a picker, a toolbar or an image tool keeps its own', ()
     assert.equal(startEditor(parts.DownArea, parts.area, () => {}), false);
 });
 
+/**
+ * A page with the picker's button, textarea and dialog, each of which can be left out; `modal` is showModal support.
+ */
 function page({ button = true, area = true, box = true, modal = true, editor = false } = {}) {
     const trigger = new Element('button');
     trigger.hidden = true;

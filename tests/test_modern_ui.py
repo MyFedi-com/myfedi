@@ -1,8 +1,8 @@
-"""Modern UI P0 (spec docs/superpowers/specs/2026-11-29-modern-ui-design.md; plan 2026-11-30-modern-ui-p0.md): which
-UI a request gets, the template step and the compatibility shell, the chrome, switching, and the settings pages.
+"""The modern UI's foundations: which UI a request gets, the template step and the compatibility shell, the chrome,
+switching, scores, and the settings pages.
 
-The classic UI is the default everywhere and must not change: the golden page tests guard that; here, a page with
-the modern UI off is checked to carry none of the modern markup.
+The classic UI is the default everywhere and must not change: the golden page tests guard that, and here a page with the
+modern UI off is checked to carry none of the modern markup.
 """
 import json
 import re
@@ -41,6 +41,7 @@ def people(app, db_session):
 
 
 def configure(**values):
+    """Set columns of the default domain's config, and drop the cached copy."""
     row = default_config()
     for name, value in values.items():
         setattr(row, name, value)
@@ -49,6 +50,7 @@ def configure(**values):
 
 
 def client_for(app, user=None):
+    """A client signed in as `user`, or a visitor's."""
     forget_login()
     client = app.test_client()
     if user is not None:
@@ -57,6 +59,7 @@ def client_for(app, user=None):
 
 
 def page(client, path='/keyboard_shortcuts'):
+    """The parsed page, which must answer 200."""
     forget_login()
     response = client.get(path)
     assert response.status_code == 200, response.status_code
@@ -64,12 +67,12 @@ def page(client, path='/keyboard_shortcuts'):
 
 
 def is_modern(soup) -> bool:
+    """Whether the page is in the modern shell, compatibility pages included."""
     return 'm-ui' in (soup.html.get('class') or [])
 
 
-# --- which UI a request gets (§3.1) ---
-
 class TestResolving:
+    """The domain's default, the member's choice and the session override, and which of them wins."""
     def test_classic_is_the_default(self, app, people):
         assert not is_modern(page(client_for(app)))
         assert not is_modern(page(client_for(app, people['member'])))
@@ -110,7 +113,7 @@ class TestResolving:
         assert is_modern(page(client_for(app, admin)))
         forget_login()
         with app.test_request_context():
-            assert ui.modern_offered() is False   # a visitor is not offered it
+            assert ui.modern_offered() is False
 
     @pytest.mark.parametrize('value, expected', [('classic', False), ('modern', True), ('nonsense', False),
                                                  ('modern ', False), ('', False)])
@@ -158,7 +161,9 @@ class TestResolving:
         assert ui.domain_default(shop) == ui.CLASSIC and effective(shop)['offer_modern_ui'] is True
 
     def test_non_page_responses_never_ask(self, app, people, monkeypatch):
-        """Federation, the APIs, feeds and static files: only app.utils.render_template asks."""
+        """Federation, the APIs, feeds and static files never pay for working out the UI: only app.utils.render_template
+        asks.
+        """
         configure(default_ui='modern')
         asked = []
         monkeypatch.setattr(ui, 'resolve', lambda: asked.append(1) or ui.MODERN)
@@ -172,12 +177,11 @@ class TestResolving:
         assert asked == [1]
 
 
-# --- the template step and the shell (§3.2, MU11, MU20) ---
-
 class TestEveryPageIsModern:
-    """Pages that were always classic because their module called Flask's render_template: CMS pages and the not
-    found page (the 404 handler), the 401 and 413 pages, the admin role pages and the OAuth sign-up pages. Each
-    now goes through app.utils.render_template, and so follows the visitor's interface."""
+    """CMS pages, the error pages and the admin role pages follow the visitor's interface too, because they go through
+    app.utils.render_template. The 429 page does not, and an error page falls back to classic when the modern one cannot
+    be made.
+    """
 
     def test_a_cms_page_is_in_the_modern_shell_when_modern_is_on(self, app, people):
         from tests.test_cms_page_members_only import a_page
@@ -217,8 +221,9 @@ class TestEveryPageIsModern:
                 assert code == status and 'class="m-ui"' in response.get_data(as_text=True)
 
     def test_the_429_page_stays_standalone_and_off_the_database(self, app, people, monkeypatch):
-        """errors/429.html extends no base on purpose: it answers floods without a database round trip, so it never
-        goes through the app's renderer, which reads the viewer and the settings."""
+        """errors/429.html extends no base on purpose: it answers floods without a database round trip, so it never goes
+        through the app's renderer, which reads the viewer and the settings.
+        """
         import app.utils as utils
         from werkzeug.exceptions import TooManyRequests
         from app.errors.handlers import rate_limited_429
@@ -241,7 +246,7 @@ class TestEveryPageIsModern:
         from app.errors.handlers import page as error_page
         configure(default_ui='modern')
         with app.test_request_context('/somewhere'):   # no preprocess_request: no g.site
-            html = error_page('errors/404.html')   # the bare page, as the 404 handler answers there
+            html = error_page('errors/404.html')
         assert 'class="m-ui"' not in html and isinstance(html, str)
 
     def test_a_failing_modern_render_falls_back_to_the_classic_page(self, app, people, monkeypatch, caplog):
@@ -260,11 +265,12 @@ class TestEveryPageIsModern:
 
     def test_the_admin_role_pages_are_modern(self, app, people):
         configure(default_ui='modern')
-        founder = db.session.get(User, 1)   # roles are for the built-in Admin and user 1 alone (RB5)
+        founder = db.session.get(User, 1)   # roles are for the built-in Admin and user 1 alone
         assert is_modern(page(client_for(app, founder), '/admin/roles'))
 
 
 class TestRendering:
+    """Which template a request renders, and what the compatibility shell wraps round a classic one."""
     def test_a_classic_page_renders_in_the_shell(self, app, people, monkeypatch):
         monkeypatch.setattr(ui, 'has_modern', lambda name: False)   # a page nobody has ported, as a plugin's is
         configure(default_ui='modern')
@@ -273,7 +279,7 @@ class TestRendering:
         assert 'm-compat' in main['class']
         assert main.find(id='outer_container').find(string=re.compile('Keyboard shortcuts', re.I))
         assert soup.find('nav', class_='m-rail') and soup.find('nav', class_='m-modes')
-        assert not soup.find(id='navbarSupportedContent')   # classic chrome is gone
+        assert not soup.find(id='navbarSupportedContent')
         # modern.css fixes the layer order, so it comes first, before every linked sheet and the compat sheet
         sheets = soup.head.find_all(['style', 'link'])
         sheets = [tag for tag in sheets if tag.name == 'style' or 'stylesheet' in (tag.get('rel') or [])]
@@ -285,8 +291,9 @@ class TestRendering:
         assert any('bootstrap' in src for src in scripts) and any('js/scripts.js' in src for src in scripts)
 
     def test_each_imported_sheet_carries_its_own_version(self, app, people):
-        """Static files are cached immutable: an imported sheet that kept its URL across an upgrade was served stale
-        (the colour scheme button's three icons stacked, without components.css's new rules)."""
+        """Static files are cached as immutable: an imported sheet that kept its URL across an upgrade would be served
+        stale.
+        """
         configure(default_ui='modern')
         css = page(client_for(app)).head.find('style', id='m-modern-css').string
         static = Path(app.static_folder)
@@ -355,7 +362,7 @@ class TestRendering:
         ({'Sec-Fetch-Dest': 'iframe'}, 'ui/modern/keyboard_shortcuts.html'),
     ])
     def test_a_fragment_follows_the_page_that_asked(self, app, people, monkeypatch, headers, expected):
-        """P1 task 1: a classic page in the shell must get the classic fragment it can show."""
+        """A classic page in the shell must get the classic fragment it can show."""
         configure(default_ui='modern')
         monkeypatch.setattr(ui, 'has_modern', lambda name: name == 'keyboard_shortcuts.html')
         rendered = []
@@ -375,7 +382,7 @@ class TestRendering:
     @pytest.mark.parametrize('headers', [{}, {'HX-Request': 'true'}, {'Sec-Fetch-Dest': 'empty'},
                                          {'HX-Request': 'true', 'X-PF-UI': 'modern'}])
     def test_a_modern_answer_varies_on_every_header_that_picks_it(self, app, people, headers):
-        """Security review: a script's classic fragment must never be a cached page, nor a page a fragment."""
+        """A shared cache must never serve a script's classic fragment as the page, nor the page as a fragment."""
         configure(default_ui='modern')
         forget_login()
         assert set(ui.PAGE_HEADERS) <= set(client_for(app).get('/keyboard_shortcuts', headers=headers).vary)
@@ -439,7 +446,7 @@ class TestRendering:
             assert not ui.rendering_modern()
 
     def test_the_modern_page_has_no_domain_css_or_theme_script(self, app, people):
-        """MU4, MU11: a domain's raw CSS and JS and the classic theme stay with the classic UI."""
+        """A domain's own CSS and JS and the classic theme stay with the classic UI."""
         configure(default_ui='modern', additional_css='.domain-own { color: teal }', additional_js='window.domainOwn=1')
         html = page(client_for(app, people['member'])).decode()
         assert 'domain-own' not in html and 'domainOwn' not in html
@@ -456,16 +463,15 @@ class TestRendering:
         assert 'Try the modern interface' not in html
 
 
-# --- the chrome (task 4) ---
-
 class TestChrome:
+    """The header, the rail, the site menu and the phone's bar."""
     def test_the_mode_pill_marks_the_current_mode(self, app, people):
         configure(default_ui='modern')
         modes = page(client_for(app)).find('nav', class_='m-modes')
         current = modes.find(attrs={'aria-current': 'page'})
         assert current.get_text(strip=True) == 'Community'
-        assert modes.find('a', string='Microblog')['href'] == '/timeline'   # P2: Microblog mode's home
-        assert modes.find('a', string='Tube')['href'] == '/tube'   # P3: Tube mode's home
+        assert modes.find('a', string='Microblog')['href'] == '/timeline'
+        assert modes.find('a', string='Tube')['href'] == '/tube'
 
     @pytest.mark.parametrize('path, mode', [('/c/microblogs', 'microblog'), ('/c/microblogs/x', 'microblog'),
                                             ('/c/microblogsfans', 'community'), ('/', 'community')])
@@ -508,7 +514,6 @@ class TestChrome:
         db.session.commit()
         rail = page(client_for(app, member)).find('nav', class_='m-rail')
         badge = rail.find('a', href='/notifications').find(class_='m-badge')
-        # the number is what fits beside the word; "unread" is said, not shown
         assert badge.find(attrs={'aria-hidden': 'true'}).get_text() == '3'
         assert badge.find(class_='m-visually-hidden').get_text() == ', 3 unread'
         assert rail.find('a', href='/user/settings') and rail.find('a', href='/bookmarks')
@@ -527,7 +532,7 @@ class TestChrome:
         assert form.find('input', attrs={'name': 'csrf_token'})['value']
 
     def test_the_header_searches_and_the_site_menu_switches_too(self, app, people):
-        """P1 task 5: search in the header; the phone's tab bar hides the switch, so the site menu carries one too."""
+        """The phone's tab bar hides the switch, so the site menu carries one too."""
         configure(default_ui='modern')
         soup = page(client_for(app))
         search = soup.find('form', attrs={'role': 'search'})
@@ -539,7 +544,7 @@ class TestChrome:
         assert switch.find('input', attrs={'name': 'csrf_token'})['value']
 
     def test_the_footer_links_are_in_a_site_menu_beside_the_mode_pill(self, app, people):
-        """The footer is gone: its links are in a <details> menu after the mode pill, which works with scripts off."""
+        """The footer's links are in a <details> menu after the mode pill, which works with scripts off."""
         configure(default_ui='modern')
         soup = page(client_for(app))
         assert not soup.find('footer') and not soup.find(class_='m-footer')
@@ -571,7 +576,7 @@ class TestChrome:
         assert links[:2] == ['/about', '/rules'] and 'https://example.com/terms' in links
 
     def test_the_colour_scheme_button_is_drawn_hidden_for_the_script(self, app, people):
-        """Light/dark (and back to the system): shown by modern_chrome.js, so it is never a dead control (MU1)."""
+        """Light, dark, or as the system: shown by modern_chrome.js, so it is never a dead control."""
         configure(default_ui='modern')
         soup = page(client_for(app))
         button = soup.find(class_='m-tools').find('button', id='m-scheme')
@@ -585,7 +590,7 @@ class TestChrome:
         configure(default_ui='modern')
         rail = page(client_for(app, people['member'])).find('nav', class_='m-rail')
         toggle = rail.find('button', id='m-rail-toggle')
-        assert rail['id'] == 'm-rail' and toggle is rail.find(class_='m-nav')   # first in the rail
+        assert rail['id'] == 'm-rail' and toggle is rail.find(class_='m-nav')
         assert toggle.has_attr('hidden') and toggle['type'] == 'button' and 'm-nav-more' in toggle['class']
         assert toggle['data-collapsed'] == 'false' and toggle.find('span').get_text(strip=True) == 'Collapse menu'
         assert (toggle['data-collapse'], toggle['data-expand']) == ('Collapse menu', 'Expand menu')
@@ -609,7 +614,7 @@ class TestChrome:
         assert not page(client_for(app)).find('input', id='m-search-q').has_attr('value')
 
     def test_the_phone_bar_keeps_five(self, app, people):
-        """Mockup Mobile: Home, Search, Write, Alerts, Profile; the rest is marked to hide on a phone."""
+        """Home, Search, Write, Alerts and Profile; the rest is marked to hide on a phone."""
         configure(default_ui='modern')
         rail = page(client_for(app, people['member'])).find('nav', class_='m-rail')
         kept = [a['href'] for a in rail.find_all('a', class_='m-nav') if 'm-nav-more' not in a['class']]
@@ -627,9 +632,10 @@ class TestChrome:
         assert [p['class'][-1] for p in flashes.find_all('p')] == ['m-notice-error', 'm-notice-info']
 
 
-# --- the viewer's own settings (MU5) ---
-
 class TestViewer:
+    """The viewer's own font and text size, in the CSS layer `viewer`. The size comes from a cookie, so only a number in
+    range is taken.
+    """
     @pytest.mark.parametrize('cookie, expected', [('1.25', 125.0), ('0.5', 50.0), ('3', 300.0), ('0.49', None),
                                                   ('3.01', None), ('nan', None), ('inf', None), ('1}body{', None), ('1e400', None),
                                                   ('', None)])
@@ -660,10 +666,10 @@ class TestViewer:
         assert 'alert(1)' not in html and '@layer viewer' not in html
 
 
-# --- switching (task 7) ---
-
 class TestSwitch:
+    """`/ui/switch`: a visitor's choice lasts the browser session, a member's is saved."""
     def post(self, app, client, value, token=None):
+        """Post the choice; a token of the client's own unless `token` is given."""
         forget_login()
         return client.post('/ui/switch', data={'ui': value, 'csrf_token': token if token is not None else csrf(app, client)},
                            headers={'Referer': 'http://localhost/keyboard_shortcuts'})
@@ -723,11 +729,11 @@ class TestSwitch:
         assert form['action'] == '/ui/switch' and form.find('input', attrs={'name': 'ui'})['value'] == 'modern'
 
 
-# --- the settings pages (task 7) ---
-
 class TestUserSettings:
+    """The choice of interface on a member's settings page."""
     @pytest.fixture(autouse=True)
     def csrf_on(self, app, monkeypatch):
+        """The settings form needs its token to render."""
         monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders form.csrf_token
 
     def test_the_choice_is_shown_only_where_modern_is_offered(self, app, people):
@@ -739,6 +745,7 @@ class TestUserSettings:
         assert select.find_parent('section')['id'] == 'appearance'
 
     def settings_form(self, app, client):
+        """The page's form as a browser would send it unchanged."""
         soup = page(client, '/user/settings')
         form = soup.find('select', attrs={'name': 'theme'}).find_parent('form')
         data = {}
@@ -783,6 +790,9 @@ class TestUserSettings:
 
 
 class TestDomainSettings:
+    """The modern UI's fields on the admin's site page: the default domain always holds a value, another domain may
+    inherit.
+    """
     def test_the_fields_save_on_the_default_domain(self, app, admin_domain_branding_domains, admin_domain_branding_admin):
         from tests.test_admin_domain_branding import save
         first = admin_domain_branding_domains['first']
@@ -850,7 +860,7 @@ class TestDomainSettings:
         assert all(options[0][0] == '' for options in sister.values())
 
     def test_scores_save_and_show(self, app, admin_domain_branding_domains, admin_domain_branding_admin):
-        """MU23: the default domain's scores setting; a sister's inherits until set."""
+        """The default domain always has a value; another domain inherits until it sets one."""
         from app.domain_config import own_config
         from tests.test_admin_domain_branding import save
         first, shop = admin_domain_branding_domains['first'], admin_domain_branding_domains['shop']
@@ -868,7 +878,7 @@ class TestDomainSettings:
         save(admin_domain_branding_admin, shop, show_scores='')
         db.session.expire_all()
         assert own_config(shop.id).show_scores is None
-        save(admin_domain_branding_admin, first, show_scores='', contact_email=CONTACT)   # not offered on the first
+        save(admin_domain_branding_admin, first, show_scores='', contact_email=CONTACT)
         db.session.refresh(row)
         assert row.show_scores == 'after_vote'
 
@@ -882,15 +892,16 @@ class TestDomainSettings:
         assert row.show_scores == 'always'
 
 
-# --- scores (P1 task 2, MU23) ---
-
 class TestScores:
+    """`ui.score_visible`: when a viewer is shown an item's score."""
     @pytest.fixture
     def item(self, people):
+        """A post by the domain admin, in a community nobody moderates."""
         from types import SimpleNamespace
         return SimpleNamespace(user_id=people['admin'].id, community_id=4242)
 
     def visible(self, app, user, item, voted=False):
+        """Whether `user` (None for a visitor) sees the item's score."""
         with app.test_request_context():
             if user is not None:
                 __import__('flask_login').login_user(user)
@@ -914,14 +925,13 @@ class TestScores:
 
     def test_the_author_and_moderators_always_see_it(self, app, people, item, monkeypatch):
         configure(show_scores='after_vote')
-        assert self.visible(app, people['admin'], item)   # the author
+        assert self.visible(app, people['admin'], item)
         monkeypatch.setattr(ui.utils, 'moderating_communities_ids', lambda user_id: [4242])
         assert self.visible(app, people['member'], item)
 
 
-# --- the style guide (task 8) ---
-
 class TestStyleguide:
+    """The page that shows every component, for whoever builds with them."""
     def test_it_is_not_found_where_modern_is_not_offered(self, app, people):
         assert client_for(app).get('/ui/styleguide').status_code == 404
 
@@ -935,8 +945,6 @@ class TestStyleguide:
         assert len(soup.find_all('li', class_='m-swatch')) == len(ROLES)
         assert len(soup.find('table').find('tbody').find_all('tr')) == len(PAIRS)
 
-
-# --- direct renderers stay a decision ---
 
 def test_every_direct_flask_renderer_is_listed():
     pattern = re.compile(r'flask\.render_template\b|from flask import[^\n]*\brender_template\b')
@@ -967,8 +975,7 @@ def test_set_choice_and_forget_choice(app, people):
 
 
 class TestPageLanguage:
-    """<html lang> on classic and modern pages: it was lang="None" for a member who never chose a language, and
-    always "en" for a visitor, whatever language the page was translated into."""
+    """<html lang> on classic and modern pages: the language the member chose, else the one the page is shown in."""
 
     @pytest.mark.parametrize('choice', ['classic', 'modern'])
     def test_a_member_without_a_language_gets_the_page_locale(self, app, people, choice):

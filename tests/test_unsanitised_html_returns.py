@@ -1,46 +1,8 @@
-"""The HTML these four places build from values they do not control.
+"""HTML that a function or route builds as a string never meets Jinja's autoescaping, so values it does not control must
+be made safe where it is built. Covered here: `first_paragraph`, the translation routes and the AI check route.
 
-D1375 established the rule: a string a route returns never met Jinja's
-autoescaping, so it has to be escaped where it is built (fact 796). That round
-swept for `f"<` and `f'<` and fixed three typeahead endpoints -- and **the sweep's
-output was truncated with `head -20`**, so four more sites were never looked at.
-This round redid it as an AST sweep for every f-string HTML `return` in `app/`,
-which finds ten: two interpolate only an `<int:>` URL parameter, four are already
-sanitised, and these four were not.
-
-D1381.
-
-THE STORED XSS -- `first_paragraph` (app/utils.py). Rendered
-`{{ first_paragraph(post.body_html) | safe }}` in four post-teaser macros, which is
-the feed listing. Two branches build the same string one line apart and only the
-second sanitised it:
-
-    return f'<p>{second_paragraph.text}</p>'            # no allowlist_html
-    return allowlist_html(f'<p>{first_para.text}</p>')  # sanitised
-
-`.text` DECODES entities, so a body carrying `&lt;img src=x onerror=alert(1)&gt;`
--- which is exactly what `allowlist_html` produces from an author who typed a
-literal `<img ...>` -- came back out as live markup. Measured:
-
-    second.text = '<img src=x onerror=alert(1)>'
-    returned    = '<p><img src=x onerror=alert(1)></p>'
-
-Reached by any author, because the branch needs a first paragraph of `Summary`,
-`*Summary*`, `Comments`, or one starting `cross-posted from:` -- all of which they
-write. Every viewer of the listing gets it.
-
-THE THIRD-PARTY ANSWERS. `post_teaser_translate` and `post_translate` interpolate
-whatever the configured `TRANSLATE_ENDPOINT` returned, and `post_check_ai`
-whatever `DETECT_AI_ENDPOINT` returned. Both are network services whose responses
-were trusted verbatim. `post_teaser_translate` also puts `post.slug` inside
-`href="..."`, and a slug is built from `community.name`, which for a remote
-community comes from the peer's actor document and restricts no characters (fact
-797).
-
-WHAT IS ESCAPED AND WHAT IS SANITISED. A title, a slug and a detector's verdict
-are text, so they are escaped. A translated post BODY is meant to be HTML -- it is
-the translation of `body_html` -- so it goes through `allowlist_html`, the
-sanitiser every other reader of that column relies on.
+A title, a slug and a detector's verdict are text, so they are escaped. A translated body is HTML, so it goes through
+`allowlist_html`.
 """
 import pytest
 from unittest.mock import patch
@@ -56,16 +18,14 @@ TRIGGERS = ['Summary', '*Summary*', 'Comments',
             'cross-posted from: https://elsewhere.example/post/1']
 
 
-# --------------------------------------------------------------------------
-# first_paragraph
-# --------------------------------------------------------------------------
-
-
 class TestFirstParagraphsSecondParagraphBranch:
+    """`first_paragraph` skips a boilerplate opening such as 'Summary' and shows the second paragraph. Post teasers
+    render its result with `| safe`, and `.text` decodes entities, so an author's `&lt;img ...&gt;` would come back as
+    live markup if this branch were not sanitised.
+    """
+
     @pytest.mark.parametrize('trigger', TRIGGERS)
     def test_an_escaped_tag_does_not_come_back_live(self, app, trigger):
-        """The measured defect. Each trigger is a first paragraph an author can
-        write, and each takes the branch that skipped the sanitiser."""
         html = f'<p>{trigger}</p><p>{PAYLOAD_TEXT}</p>'
 
         result = first_paragraph(html)
@@ -88,18 +48,13 @@ class TestFirstParagraphsSecondParagraphBranch:
         assert 'javascript:' not in result
 
     def test_the_second_paragraph_is_still_shown(self, app):
-        """Not "the branch returns nothing": the whole point of the branch is to
-        skip a boilerplate first paragraph and show the real text. A fix that
-        emptied it would pass every row above."""
+        """A branch that returned nothing would pass the tests above."""
         result = first_paragraph('<p>Summary</p><p>The actual summary text.</p>')
 
         assert 'The actual summary text.' in result
 
     def test_the_two_branches_agree(self, app):
-        """The property, rather than a payload list: both branches build `<p>` +
-        text and must treat that text the same way. The defect was one line's
-        divergence from the line below it, so the invariant is that they agree.
-        """
+        """Both branches build a paragraph from the same kind of text and must treat it the same way."""
         body = PAYLOAD_TEXT
 
         via_second = first_paragraph(f'<p>Summary</p><p>{body}</p>')
@@ -116,22 +71,12 @@ class TestFirstParagraphsSecondParagraphBranch:
         assert first_paragraph('<div>no p here</div>') == ''
 
     def test_a_trigger_with_no_second_paragraph_falls_through(self, app):
-        """`if second_paragraph:` -- a post whose only paragraph is `Summary`
-        takes the sanitised line below instead."""
         assert 'Summary' in first_paragraph('<p>Summary</p>')
 
 
-# --------------------------------------------------------------------------
-# The translate routes
-# --------------------------------------------------------------------------
-
-
 def _translated(app, env, url, answer):
-    """Drive one translate route with the translation service doubled.
-
-    The two routes are `/post_teaser/<id>/translate` and `/post/<id>/translate`,
-    so the caller passes the whole URL -- guessing one path for both answered 404
-    and every "the payload is absent" assertion passed on the error page.
+    """The answer of one translate route, given by its url, with the translation service doubled. The status is checked
+    because an error page would pass every "the payload is absent" assertion.
     """
     from tests.test_post_fragments import as_user, csrf
 
@@ -149,9 +94,8 @@ def _translated(app, env, url, answer):
 
 @pytest.fixture
 def post_env(app, db_session):
-    """The seed tests/test_post_fragments.py uses for these same routes, built
-    here rather than imported: a fixture function imported from another module is
-    not registered as a fixture, and copying its body would drift from it.
+    """The same six values as the seed of tests/test_post_fragments.py, for the same routes. It is built here because a
+    fixture imported from another test module is not registered.
     """
     from app import db
     from app.models import Language, Site
@@ -163,7 +107,7 @@ def post_env(app, db_session):
     db.session.commit()
     local = make_instance('test.piefed.local')
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # User id 1 is an admin whatever its roles, so the founder takes it
     mod = make_user(local, 'mod', local=True, with_keys=True)
     mod.verified = True
     author = make_user(local, 'author', local=True, with_keys=True)
@@ -184,7 +128,7 @@ def post_env(app, db_session):
 
 
 class TestTheTranslationServicesAnswer:
-    """`libretranslate_string` returns whatever the configured endpoint said."""
+    """`libretranslate_string` returns whatever the configured endpoint said, so its answer is not trusted."""
 
     ANSWERS = ['<img src=x onerror=alert(1)>',
                '<script>alert(1)</script>',
@@ -193,14 +137,10 @@ class TestTheTranslationServicesAnswer:
 
     @staticmethod
     def _no_live_markup(fragment: bytes):
-        """The assertion that matters. `onerror` as a SUBSTRING is still present
-        after escaping -- `&lt;img src=x onerror=alert(1)&gt;` contains it -- so
-        asserting on the substring fails against a correct fix. What must be
-        absent is a live tag: an unescaped `<` starting one.
+        """No payload tag is left unescaped. A word such as `onerror` is no use as a check: it is still there,
+        harmlessly, after escaping.
         """
-        # The element's own `</a></h3>` is deliberately not in this list: it is
-        # the structure the route builds, not anything a payload put there. The
-        # `</a><svg ...>` payload is caught by `<svg`.
+        # The heading's own `</a></h3>` is the route's markup, so `</a` is not in this list.
         for tag in (b'<img', b'<script', b'<svg', b'<iframe'):
             assert tag not in fragment, fragment
 
@@ -221,10 +161,9 @@ class TestTheTranslationServicesAnswer:
         self._no_live_markup(title)
 
     def test_a_translated_body_keeps_its_formatting(self, app, post_env):
-        """The body is meant to be HTML, so it is sanitised rather than escaped
-        -- a fix that escaped it would show readers raw tags. Asserted on the body
-        div alone, because the double answers both calls and the title beside it
-        is escaped, which is the point."""
+        """The body is HTML, so escaping it would show readers raw tags. Only the body div is checked: the title beside
+        it gets the same doubled answer and is escaped.
+        """
         response = _translated(app, post_env, '/post/{id}/translate',
                                '<p>Bonjour <strong>le monde</strong></p>')
 
@@ -234,8 +173,7 @@ class TestTheTranslationServicesAnswer:
 
     def test_a_dangerous_translated_body_is_sanitised_not_escaped(self, app,
                                                                  post_env):
-        """The body's own payload case: `allowlist_html` keeps the `img` and
-        drops the handler, rather than showing the reader escaped text."""
+        """`allowlist_html` drops the handler and keeps the rest of the markup."""
         response = _translated(app, post_env, '/post/{id}/translate',
                                '<p>hi</p><img src=x onerror=alert(1)>')
 
@@ -250,11 +188,11 @@ class TestTheTranslationServicesAnswer:
 
 
 class TestThePostSlugInTheHref:
+    """The teaser route puts `post.slug` inside an href."""
+
     def test_a_remote_community_name_cannot_leave_the_attribute(self, app,
                                                                 post_env):
-        """`post.slug` is `/c/{community.name}@{community.ap_domain}/p/...`, and
-        a remote community's name is the peer's `preferredUsername`, unfiltered
-        (fact 797). It lands inside `href="..."`."""
+        """A slug contains the community's name, which a peer chose for a remote community and which nothing filters."""
         from app import db
 
         anon, community, post, mod, author, outsider = post_env
@@ -267,13 +205,11 @@ class TestThePostSlugInTheHref:
         assert b'&quot;' in response.data or b'&#34;' in response.data
 
 
-# --------------------------------------------------------------------------
-# post_check_ai
-# --------------------------------------------------------------------------
-
-
 class TestTheDetectorsAnswer:
+    """The AI detector is an outside service, and its verdict is shown in HTML."""
+
     def _checked(self, app, post_env, payload):
+        """The answer of the check_ai route when the detector returns `payload`."""
         from tests.test_post_fragments import as_user, csrf
 
         anon, community, post, mod, author, outsider = post_env
@@ -287,28 +223,20 @@ class TestTheDetectorsAnswer:
                                    data={'csrf_token': token})
 
     def test_the_verdict_string_is_escaped(self, app, post_env):
-        """`detection_result` is a string the detector chose, interpolated into
-        HTML. `.upper()` does not make it safe -- and it is why these assertions
-        are case-insensitive: the unfixed code produced
-        `<IMG SRC=X ONERROR=ALERT(1)>`, which no lowercase `onerror` check finds
-        and every browser still executes, HTML tag and attribute names being
-        case-insensitive. Two mutants survived a lowercase assertion here.
+        """The route upper-cases the verdict, and `<IMG ONERROR=...>` runs as well as the lower-case form, so the
+        assertions ignore case.
         """
         response = self._checked(app, post_env,
                                  {'detection_result': '<img src=x onerror=alert(1)>',
                                   'confidence': 0.5})
 
         lowered = response.data.lower()
-        # `<img` and not `onerror`: after escaping, `onerror` is still present as
-        # a SUBSTRING of `&lt;img src=x onerror=alert(1)&gt;`, which is inert. The
-        # live tag is what must be absent -- the same distinction the translate
-        # tests above make, and asserting the substring instead is what made this
-        # test fail against a correct fix.
+        # `<img` and not `onerror`, which is still there after escaping but does nothing.
         assert b'<img' not in lowered
         assert b'&lt;img' in lowered
 
     def test_an_attachment_verdict_is_escaped_too(self, app, post_env):
-        """The second, textually separate interpolation of the same value."""
+        """The attachment's verdict is put into the HTML separately."""
         response = self._checked(app, post_env, {
             'detection_result': 'ai', 'confidence': 0.9,
             'attachment': {'detection_result': '<script>alert(1)</script>',

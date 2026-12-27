@@ -1,6 +1,6 @@
-"""A domain id in a URL beyond PostgreSQL's integer (fuzz-routes finding, 2026-11-13): GET /d/99999999999999999999
-passed the id as text to the domain.id lookup and PostgreSQL refused it, NumericValueOutOfRange, a 500. An <int:>
-segment passes a Python int, which PostgreSQL compares with the column whatever its size: those stay 404s, as checked."""
+"""An id in a URL beyond PostgreSQL's integer is a 404, not a 500. PostgreSQL refuses such an id passed as text
+(NumericValueOutOfRange); an <int:> segment passes a Python int, which it compares with the column whatever its size.
+"""
 import pytest
 
 from app import db

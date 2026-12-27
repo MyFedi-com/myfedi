@@ -1,5 +1,6 @@
-"""A local person's boost (owner ruling 2026-11-08: build local boosts; plan W1.3): recorded, and federated as an
-Announce from their own actor to their followers' instances and a remote author; taken back with an Undo naming it."""
+"""A local person's boost of a post. It is recorded, and federated as an Announce from their own actor to their
+followers' servers and a remote author. Taking it back sends an Undo that names the same Announce.
+"""
 from itertools import count
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ _SERIAL = count()
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A local person with one remote follower, and a post by an author on another server."""
     booster = make_user(None, 'booster', local=True, with_keys=True)
     far = make_instance('far.example')
     far.inbox = 'https://far.example/inbox'
@@ -35,6 +37,7 @@ def world(app, api_baseline):
 
 
 def _sent(world, undo=False):
+    """What send_boost sends, as inbox to activity."""
     with patch.object(boosts, 'send_post_request') as send:
         boosts.send_boost(world['booster'].id, world['post'].id, undo)
     return {call.args[0]: call.args[1] for call in send.call_args_list}
@@ -85,7 +88,7 @@ def test_the_shared_functions_record_and_queue_once(world):
     auth = Authorised(world['booster'])
     with patch.object(boosts, 'queue_boost') as queued:
         shared_post.boost_post(world['post'].id, SRC_API, auth)
-        shared_post.boost_post(world['post'].id, SRC_API, auth)   # a second boost changes nothing
+        shared_post.boost_post(world['post'].id, SRC_API, auth)
         assert PostBoost.query.filter_by(user_id=world['booster'].id).count() == 1
         db.session.expire_all()
         assert len(world['post'].post_boosts) == 1
@@ -112,7 +115,7 @@ def test_queue_boost_runs_at_once_in_debug_and_as_a_task_otherwise(app, world, m
         boosts.queue_boost(1, 2)
         monkeypatch.setitem(app.config, 'DEBUG', False)
         boosts.queue_boost(1, 2, undo=True)
-        boosts.boost_task(3, 4)   # the task's body, run in place
+        boosts.boost_task(3, 4)  # the task's body, run in place
     at_once.assert_has_calls([((1, 2, False),), ((3, 4, False),)])
     later.assert_called_once_with(1, 2, True)
 
@@ -136,7 +139,7 @@ def test_a_failed_send_is_raised_for_the_task_to_retry(world):
 
 @pytest.mark.parametrize('what', ['followers-only', 'deleted', 'private-community'])
 def test_an_undo_goes_whatever_the_post_became(world, what):
-    """A retraction must reach the peers that hold the boost, even once the post may not be announced any more."""
+    """A retraction must reach the servers that hold the boost, even once the post may no longer be announced."""
     post = world['post']
     if what == 'followers-only':
         post.visibility = VISIBILITY_FOLLOWERS

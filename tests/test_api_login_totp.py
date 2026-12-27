@@ -1,14 +1,11 @@
-"""Every API password login asks an account with two-factor authentication for its code (owner ruling).
+"""Every API password login asks an account with two-factor authentication for its code. The rule is in
+`app.shared.auth.log_in_with_password`, which all of them call, and wrong codes count towards one limit per address
+whichever login they reach. tests/test_lemmy_site.py covers Lemmy's own logins.
 
-Lemmy's v3 and v4 logins asked it already (tests/test_lemmy_site.py); alpha's `/api/alpha/user/login` and the OAuth
-password grant (`/api/v1/users/token`, `/oauth/token`) logged such an account in with its password alone. The rule now
-lives in `app.shared.auth.log_in_with_password`, which every one of them calls, and the codes tried are counted in
-one bucket per address whichever login they reach (`TOTP_SCOPE`).
-
-Each protocol takes the code its own way and refuses in its own shape:
-- alpha: the `totp_2fa_token` field, Lemmy's name; `missing_totp_token` / `incorrect_totp_token` as its message.
-- OAuth: the `otp` field, or PeerTube's `X-PeerTube-OTP` header; `invalid_grant` described as `missing_totp_token` /
-  `incorrect_totp_token`, and on PeerTube's endpoint PeerTube's own `missing_two_factor` (401) / `invalid_two_factor`.
+Each protocol takes the code and refuses in its own way:
+- alpha: the `totp_2fa_token` field; `missing_totp_token` or `incorrect_totp_token` as the message.
+- OAuth: the `otp` field or PeerTube's `X-PeerTube-OTP` header; `invalid_grant` with the same two descriptions.
+- PeerTube's endpoint: the same fields; `missing_two_factor` (401) or `invalid_two_factor`.
 """
 import time
 
@@ -22,7 +19,7 @@ from app.shared.auth import log_in_with_password
 from tests.factories import make_user
 
 PASSWORD = 'a-good-password'
-AWAY = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}   # 127.0.0.1 is trusted, so never limited
+AWAY = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}  # 127.0.0.1 is trusted, so never limited
 
 
 def _person(name, two_factor=True):
@@ -40,8 +37,7 @@ def _person(name, two_factor=True):
 
 
 def _wrong(totp) -> str:
-    """A six-digit code that is none of the codes accepted now, or a step either side (and a step beyond, for a test
-    that crosses a step boundary)."""
+    """A six-digit code that is wrong now and for two steps either way, in case the test crosses into the next one."""
     now = time.time()
     taken = {totp.at(now + 30 * step) for step in range(-2, 3)}
     return next(code for code in ('123456', '654321', '111111', '222222', '333333', '444444') if code not in taken)
@@ -52,8 +48,6 @@ def world(app, api_baseline, monkeypatch):
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     return {'client': app.test_client(), 'flask': app}
 
-
-# alpha -------------------------------------------------------------------------------------------------------------
 
 def _alpha(client, name, code=None, **kwargs):
     body = {'username': name, 'password': PASSWORD}
@@ -73,11 +67,11 @@ def test_alpha_takes_the_code_in_its_schema():
     assert loaded['totp_2fa_token'] == '123456'
     assert 'totp_2fa_token' not in UserLoginRequest().load({'username': 'someone', 'password': 'pw'})
     assert UserLoginRequest().fields['totp_2fa_token'].required is False
-    # verify_credentials logs nobody in, but follows the login's rule on the code (owner ruling 2026-11-30)
+    # verify_credentials logs nobody in, but asks for the code as the login does
     assert UserCredentialsRequest().fields['totp_2fa_token'].required is False
     assert UserCredentialsRequest().load({'username': 'someone', 'password': 'pw', 'totp_2fa_token': '1'})[
         'totp_2fa_token'] == '1'
-    assert UserLoginRequest.__mro__[1] is UserCredentialsRequest   # still its own schema, the login's base
+    assert UserLoginRequest.__mro__[1] is UserCredentialsRequest  # still its own schema, the login's base
 
 
 @pytest.mark.parametrize('code', [None, '', '   '])
@@ -113,9 +107,8 @@ def test_alpha_a_wrong_password_is_still_incorrect_login_whatever_the_code(world
     _alpha_refused(response, 'incorrect_login')
 
 
-# alpha's verify_credentials --------------------------------------------------------------------------------------
-# It confirmed a password without the code, so it told anyone whether a two-factor account's password was right
-# (owner ruling 2026-11-30): it now asks for the code exactly as the login does.
+# Without asking for the code, verify_credentials would tell anyone whether the password of a two-factor account is
+# right.
 
 def _verify(client, name, code=None, password=PASSWORD, **kwargs):
     body = {'username': name, 'password': password}
@@ -139,7 +132,7 @@ def test_verify_credentials_with_the_right_code_is_accepted(world):
     person, totp = _person('verifyright')
     response = _verify(world['client'], 'verifyright', f' {totp.now()} ')
     assert response.status_code == 200, response.get_data(as_text=True)
-    assert 'jwt' not in (response.get_json() or {})   # still logs nobody in
+    assert 'jwt' not in (response.get_json() or {})  # still logs nobody in
     assert UserTotpSecret.query.filter_by(user_id=person.id).one().last_used_at is not None
 
 
@@ -158,7 +151,6 @@ def test_verify_credentials_a_wrong_password_says_nothing_of_the_code(world):
 
 
 def test_verify_credentials_codes_draw_on_the_login_bucket(limited):
-    """Six wrong codes at the login and four here use the bucket up: the right code then gets the limiter's 429."""
     _person_, totp = _person('verifylimit')
     client = limited.test_client()
     codes = [_alpha(client, 'verifylimit', _wrong(totp), **AWAY).status_code for _ in range(6)]
@@ -166,8 +158,6 @@ def test_verify_credentials_codes_draw_on_the_login_bucket(limited):
     assert codes == [400] * 10
     assert _verify(client, 'verifylimit', totp.now(), **AWAY).status_code == 429
 
-
-# OAuth's password grant ----------------------------------------------------------------------------------------------
 
 def _local(client):
     return client.get('/api/v1/oauth-clients/local').get_json()
@@ -214,7 +204,7 @@ def test_peertube_with_the_right_code_logs_in(world, how):
     local = _local(world['client'])
     if how == 'field':
         response = _grant(world['client'], local, person.user_name, otp=totp.now())
-    else:   # PeerTube's own apps send it in a header (x-peertube-otp)
+    else:  # PeerTube's own apps send it in a header
         response = _grant(world['client'], local, person.user_name, headers={'X-PeerTube-OTP': totp.now()})
     assert response.status_code == 200, response.get_data(as_text=True)
     assert OAuthToken.query.filter_by(user_id=person.id).count() == 1
@@ -250,10 +240,7 @@ def test_oauth_token_without_two_factor_logs_in(world):
     assert _grant(world['client'], _local(world['client']), 'oaplain', endpoint='/oauth/token').status_code == 200
 
 
-# the shared login --------------------------------------------------------------------------------------------------
-
 def test_a_caller_that_passes_no_code_cannot_log_a_two_factor_account_in(app, api_baseline):
-    """The rule is the login's own: a caller that forgets the code is refused, never let through."""
     _person('sharedmissing')
     with app.test_request_context('/'):
         with pytest.raises(Exception, match='^missing_totp_token$'):
@@ -261,7 +248,7 @@ def test_a_caller_that_passes_no_code_cannot_log_a_two_factor_account_in(app, ap
 
 
 def test_a_wrong_code_does_not_count_as_a_successful_login(app, api_baseline, monkeypatch):
-    """Only a login that passed both factors resets the onion gate and stamps activity."""
+    """A successful login also resets the onion login limit and marks the account active."""
     _person_, totp = _person('sharedwrong')
     succeeded = []
     monkeypatch.setattr('app.shared.auth.onion_login_succeeded', lambda *args: succeeded.append(args))
@@ -272,8 +259,6 @@ def test_a_wrong_code_does_not_count_as_a_successful_login(app, api_baseline, mo
         assert log_in_with_password('sharedwrong', PASSWORD, totp.now()).user_name == 'sharedwrong'
     assert len(succeeded) == 1
 
-
-# the limit -----------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
 def limited(onion_guard_limits_limited_app, api_baseline, monkeypatch):
@@ -293,7 +278,7 @@ def test_alpha_codes_are_limited(limited):
     client = limited.test_client()
     answers = [_alpha(client, 'alphalimit', _wrong(totp), **AWAY) for _ in range(10)]
     assert [answer.get_json()['message'] for answer in answers] == ['incorrect_totp_token'] * 10
-    last = _alpha(client, 'alphalimit', totp.now(), **AWAY)   # the right code too, once the bucket is empty
+    last = _alpha(client, 'alphalimit', totp.now(), **AWAY)  # the right code too, once the limit is reached
     assert last.status_code == 429 and 'jwt' not in last.get_json()
 
 
@@ -316,8 +301,7 @@ def test_a_missing_code_is_no_guess(limited):
 
 
 def test_every_api_login_draws_on_one_bucket_of_codes(limited):
-    """Codes spread over alpha, the OAuth grant and Lemmy's login are counted together: a bucket per API would give an
-    address a guessing oracle per API."""
+    """A limit per API would allow an address that many guesses at each."""
     _person_, totp = _person('sharedlimit')
     client = limited.test_client()
     local = _local(client)

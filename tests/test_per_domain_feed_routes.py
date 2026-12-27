@@ -1,5 +1,6 @@
 """`/f/name` opens this storefront's feed and `/f/name@domain` another hosted domain's, through one resolver,
-`actor_to_feed` (plan F4, task 4)."""
+`actor_to_feed`.
+"""
 import pytest
 from flask import g, session
 from flask_wtf.csrf import generate_csrf
@@ -250,7 +251,7 @@ def test_a_shop_feeds_menu_entries_name_it_at_shop_on_the_default_domain(app, th
     db.session.commit()
     cache.delete_memoized(menu_instance_feeds)
     client = app.test_client()
-    login(client, db.session.get(User, news[1].user_id))   # a shop account's menu is its home domain's (plan F4, task 5)
+    login(client, db.session.get(User, news[1].user_id))   # a shop account's menu is its home domain's
     html = client.get('/explore', base_url=f'https://{FIRST}').data.decode()
     assert 'href="/f/news@shop.example"' in html
     assert 'href="/f/news"' not in html
@@ -259,9 +260,9 @@ def test_a_shop_feeds_menu_entries_name_it_at_shop_on_the_default_domain(app, th
 
 
 def test_every_link_a_feed_renders_resolves_back_to_it(app, three_domains, news, three_domains_peer):
-    """A feed's `link()` is bare on its own storefront and `name@host` on another; each, on each storefront, names the
-    same row through actor_to_feed (the primary domain's feed on shop was `news@<first host>`, read as a remote one). The
-    onion's feed is found only where it is shown, on the onion (task 7): elsewhere its link names nothing."""
+    """A feed's `link()` is bare on its own storefront and `name@host` on another. Each, on each storefront, names the
+    same row through actor_to_feed. The onion's feed is found only on the onion; elsewhere its link names nothing.
+    """
     onion = three_domains.local_feed('onionfeed', three_domains.onion)
     remote = make_feed(three_domains_peer, 'faraway')
     seen = set()
@@ -308,9 +309,10 @@ def test_a_remote_feeds_path_names_it_as_remote_never_as_a_local_namesake(app, t
 
 
 def test_rss_of_a_public_child_is_not_hidden_by_a_private_feed_of_the_same_path(app, three_domains):
-    """A private feed is named `parent/kid` (parent, owned by user kid); a public child `kid` under `parent` has the
-    same path. A reader who may not read the private row gets the public child. Its owner gets the private feed: the
-    path spells that feed's name exactly, and it is the first candidate the owner may read."""
+    """A private feed is named `parent/kid` (parent, owned by user kid), and a public child `kid` under `parent` has the
+    same path. A reader who may not read the private feed gets the public child; the private feed's owner gets that
+    feed, whose name the path spells exactly.
+    """
     kid = three_domains.account('kid', three_domains.shop)
     kid.rss_token = 'kid-rss-token'
     parent = three_domains.local_feed('parent', three_domains.shop)

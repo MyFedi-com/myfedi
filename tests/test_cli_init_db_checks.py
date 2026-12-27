@@ -1,6 +1,9 @@
-"""`flask init-db`'s preconditions (app/cli.py): it refuses before `flask db upgrade` has run and on a database whose
-encoding is not UTF8, warns and carries on when the encoding cannot be read, and asks again for an admin password
-under 8 characters. Everything that would touch the real schema is stood in, as test_cli_fetch_caps.py does."""
+"""`flask init-db`'s preconditions (app/cli.py). It refuses to start before `flask db upgrade` has run, on a database
+that is not UTF8 and on a local SERVER_NAME. It carries on when the encoding cannot be read, and asks again for an
+admin password under 8 characters.
+
+The database is a stand-in, because init-db drops every table.
+"""
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,6 +15,9 @@ from tests.factories import make_site
 
 @pytest.fixture
 def init_db(app, db_session):
+    """Runs init-db and returns (its output, the rows it added). `answers` and `passwords` are what the operator types,
+    `extra` more arguments.
+    """
     cli.register(app)
 
     def run(*, tables=('alembic_version',), encoding=('UTF8',), interactive='no', answers=(), passwords=(), extra=()):
@@ -75,8 +81,9 @@ def test_an_admin_password_under_eight_characters_is_asked_for_again(app, init_d
 @pytest.mark.parametrize('server_name', ['127.0.0.1:8030', '127.0.0.1', 'localhost:5000', 'localhost', 'app.localhost',
                                          '10.0.0.5', '[::1]:8030', '[2001:db8::1]', 'LOCALHOST'])
 def test_a_loopback_or_bare_ip_server_name_is_refused_before_touching_anything(app, init_db, monkeypatch, server_name):
-    """`init-db` bakes SERVER_NAME into the first admin's ActivityPub URLs. Set up on a test address and renamed
-    later, the admin kept the old one, and every peer refused what it sent: refused unless asked for."""
+    """init-db writes SERVER_NAME into the first admin's ActivityPub URLs. An admin made on a test address keeps it
+    after a rename, and every peer refuses what that admin sends.
+    """
     monkeypatch.setitem(app.config, 'SERVER_NAME', server_name)
 
     output, added = init_db()

@@ -1,23 +1,8 @@
-"""The fragments and side doors of `app/post/routes.py`.
+"""The fragments and side doors of app/post/routes.py: the calendar file, the lazily loaded thread, the AI check,
+cross-posting, community suggestions and the Markdown source.
 
-Sub-project 82, slice E. Everything here is a page the post view delegates to,
-or an endpoint the front end calls directly -- and that is the theme of the
-round: **the checks live on the page, and the fragments it delegates to did
-not repeat them**. Eight defects, all measured:
-
-* `/ical` handed a private event's title, description and start time to
-  anyone, with no access decorator at all (D1105);
-* `/lazy_replies` -- where `show_post` defers the thread past a hundred
-  comments -- rendered a private community's whole conversation (D1106);
-* `post_check_ai` and `post_reply_check_ai` carried no decorator, so an
-  anonymous caller drove one outbound request per call (D1107), and read
-  `.ap_id` off a `db.session.get` that can answer None (D1108);
-* the cross-post page handed a non-member the post itself (D1109) and read a
-  cookie with `int()` (D1110);
-* the community-suggestion endpoint named PRIVATE communities, to anyone
-  (D1111);
-* the markdown-source fragments showed a private community's text, and fell
-  over on a post with no body (D1112).
+The post page delegates to these routes or the front end calls them directly, so each one must repeat the page's
+access checks itself.
 """
 from datetime import datetime
 from unittest.mock import patch
@@ -38,14 +23,16 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance of that domain, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def csrf(app, client):
-    """Facts 355, 515."""
+    """A CSRF token for this client, its raw value stored in the client's session. login_required checks a POST's
+    token even with WTF_CSRF_ENABLED off, and answers 400 without one.
+    """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -58,6 +45,7 @@ def csrf(app, client):
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -67,12 +55,15 @@ def as_user(app, user):
 
 @pytest.fixture
 def env(app, db_session):
+    """A public site with one post in one community: (signed-out client, community, post, moderator, author,
+    outsider).
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check, so nobody the tests act as may be it
     mod = make_user(local, 'mod', local=True, with_keys=True)
     mod.verified = True
     author = make_user(local, 'author', local=True, with_keys=True)
@@ -93,7 +84,7 @@ def env(app, db_session):
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """Fact 501."""
+    """A comment with rendered HTML and any other column set."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -103,6 +94,7 @@ def a_reply(post, user, body='a reply', **columns):
 
 
 def private_place(app, name='secret'):
+    """A private community with one member and one post by that member."""
     community = make_community(name)
     community.private = True
     db.session.commit()
@@ -119,12 +111,8 @@ def private_place(app, name='secret'):
     return community, post, member
 
 
-# --------------------------------------------------------------------------
-# D1105 -- the calendar feed
-# --------------------------------------------------------------------------
-
-
 def an_event(post, start=None, end=None):
+    """Turn `post` into an event, by default one hour long."""
     post.type = POST_TYPE_EVENT
     db.session.add(Event(post_id=post.id,
                          start=start or datetime(2026, 6, 1, 12, 0),
@@ -148,10 +136,6 @@ def test_an_event_can_be_downloaded_as_a_calendar(app, env):
 
 
 def test_a_private_communitys_event_is_not_downloadable(app, env):
-    """D1105. This route carries no access decorator of its own and made no
-    check, so a private community's event handed out its title, its
-    description and its start time. Measured: `PROBE an1 ical of a private
-    event: 200 | title: True`."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
     an_event(secret_post)
@@ -190,8 +174,7 @@ def test_a_post_that_is_not_an_event_has_no_calendar(app, env):
 
 
 def test_an_event_type_with_no_event_row_has_no_calendar(app, env):
-    """`post.type` and the Event row are separate, so a post that claims to be
-    an event without one was `AttributeError` on `post.event.start`."""
+    """The type and the Event row are stored separately, so a post can have one without the other."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_EVENT
     db.session.commit()
@@ -200,8 +183,6 @@ def test_an_event_type_with_no_event_row_has_no_calendar(app, env):
 
 
 def test_an_event_with_no_end_is_still_a_calendar_entry(app, env):
-    """`end` is only written when it is after `start`, so an open-ended event
-    -- or one whose end was federated wrong -- still serialises."""
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_EVENT
     db.session.add(Event(post_id=post.id, start=datetime(2026, 6, 1, 12, 0),
@@ -231,11 +212,6 @@ def test_an_unknown_post_has_no_calendar(app, env):
     assert anon.get('/post/999999/ical').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1106 -- the lazily loaded thread
-# --------------------------------------------------------------------------
-
-
 def test_the_lazy_thread_renders_the_replies(app, env):
     anon, community, post, mod, author, outsider = env
     a_reply(post, author, body='THEREPLY')
@@ -247,10 +223,7 @@ def test_the_lazy_thread_renders_the_replies(app, env):
 
 
 def test_the_lazy_thread_refuses_a_private_community(app, env):
-    """D1106. `show_post` defers the thread to this route past a hundred
-    comments, and this route made none of the checks `show_post` makes.
-    Measured: `PROBE an2 lazy_replies of a private post: 200 | reply:
-    True`."""
+    """The post page leaves a long thread to this route."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
     a_reply(secret_post, member, body='SECRETREPLY')
@@ -292,8 +265,7 @@ def test_the_lazy_thread_answers_a_cors_preflight(app, env):
 
 
 def test_the_lazy_thread_preflight_returns_nothing(app, env):
-    """The OPTIONS arm answers before the post is even looked up, so a
-    preflight for a post that does not exist is still a preflight."""
+    """A preflight is answered before the post is looked up."""
     anon, community, post, mod, author, outsider = env
 
     response = anon.open('/post/999999/lazy_replies/abc', method='OPTIONS')
@@ -303,8 +275,7 @@ def test_the_lazy_thread_preflight_returns_nothing(app, env):
 
 
 def test_an_archived_post_always_sorts_hot(app, env):
-    """An archived thread is rebuilt from stored data, which is only kept in
-    one order."""
+    """An archived thread is stored in one order only."""
     anon, community, post, mod, author, outsider = env
     post.archived = 'https://archive.example/p/1'
     db.session.commit()
@@ -423,11 +394,6 @@ def test_an_unknown_post_has_no_lazy_thread(app, env):
     assert anon.get('/post/999999/lazy_replies/abc').status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1107, D1108 -- the AI check
-# --------------------------------------------------------------------------
-
-
 def ai_says(result='ai', confidence=0.9):
     patcher = patch('app.post.routes.get_request')
     patcher.start()
@@ -471,10 +437,7 @@ def test_a_human_verdict_is_shown_differently(app, env):
 
 
 def test_an_anonymous_caller_cannot_drive_the_detector(app, env):
-    """D1107. This route carried no decorator, so an anonymous caller made
-    this instance issue one outbound request to the configured detector per
-    call. Measured: `PROBE an3 anonymous check_ai: 200 | outbound fetch:
-    True`. D1025's shape."""
+    """Each check makes this instance send a request to the configured detector."""
     anon, community, post, mod, author, outsider = env
 
     with patch.dict(app.config, {'DETECT_AI_ENDPOINT': 'https://ai.example/x'}):
@@ -501,8 +464,7 @@ def test_a_private_communitys_post_cannot_be_checked(app, env):
 
 
 def test_a_detector_that_declines_to_answer(app, env):
-    """`'none'` is the detector saying it would not look -- a blocked or
-    unreachable URL -- which is not a verdict about the text."""
+    """'none' means that the detector would not look, which is no verdict about the text."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -523,8 +485,7 @@ def test_a_detector_that_declines_to_answer(app, env):
     ('human', b'alert-success'),
 ])
 def test_a_link_post_is_judged_twice(app, env, verdict, expected):
-    """A link post has a body AND the page it points at, and the detector
-    answers about both: the attachment's verdict is reported separately."""
+    """The detector answers about the body and about the linked page, and the page's verdict is shown separately."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -545,8 +506,6 @@ def test_a_link_post_is_judged_twice(app, env, verdict, expected):
 
 
 def test_checking_an_unknown_post(app, env):
-    """D1108. `db.session.get` answers None, and the fetch reads `post.ap_id`:
-    `AttributeError: 'NoneType' object has no attribute 'ap_id'`."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -571,8 +530,6 @@ def test_the_ai_check_says_when_it_is_not_configured(app, env):
 
 
 def test_a_detector_that_fails_says_nothing(app, env):
-    """A non-200 from the detector is not an answer, and the button is left as
-    it was rather than claiming a verdict."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -622,9 +579,8 @@ def test_a_comment_judged_human(app, env):
 
 
 def test_a_short_comment_is_not_worth_checking(app, env):
-    """The floor is a hundred characters: below it the detector's verdict
-    means little, so the body is never sent. The row sits just under the
-    boundary rather than obviously short, or the boundary itself is untested.
+    """The verdict means little for a short text, so the body is never sent. 100 characters is the longest text that
+    counts as short.
     """
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author, body='x' * 100)
@@ -708,11 +664,6 @@ def test_a_detector_that_fails_on_a_comment_says_nothing(app, env):
     assert response.data == b''
 
 
-# --------------------------------------------------------------------------
-# D1109, D1110 -- cross-posting
-# --------------------------------------------------------------------------
-
-
 def test_the_cross_post_page(app, env):
     anon, community, post, mod, author, outsider = env
 
@@ -728,9 +679,6 @@ def test_the_cross_post_page(app, env):
 
 
 def test_the_cross_post_page_refuses_a_private_communitys_post(app, env):
-    """D1109. D998 fixed the community LIST on this same form; the post itself
-    was still handed over. Measured: `PROBE ao1 cross-post of a private post:
-    200 | post handed to the template: SECRETTITLE`."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
 
@@ -766,9 +714,7 @@ def test_the_last_community_is_remembered(app, env):
 
 
 def test_a_junk_cookie_is_ignored(app, env):
-    """D1110. A cookie is whatever the caller sends: `int('banana')` is
-    `ValueError: invalid literal for int() with base 10: 'banana'` -- a 500 on
-    a page that has a perfectly good answer without the convenience."""
+    """The cookie is a convenience and holds whatever the caller sends."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     client.set_cookie('cross_post_community_id', 'banana',
@@ -849,18 +795,12 @@ def test_the_list_of_cross_posts(app, env):
 
 @pytest.mark.parametrize('cross_posts', [None, []])
 def test_a_post_with_no_cross_posts_has_no_list(app, env, cross_posts):
-    """`cross_posts` is emptied rather than nulled when the last one goes, so
-    the test has to be truthiness and not `is not None`."""
+    """The column can be NULL or an emptied list."""
     anon, community, post, mod, author, outsider = env
     post.cross_posts = cross_posts
     db.session.commit()
 
     assert anon.get(f'/post/{post.id}/cross_posts').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# D1111 -- the community suggestions
-# --------------------------------------------------------------------------
 
 
 def test_the_suggestions_name_communities_you_have_joined(app, env):
@@ -877,11 +817,7 @@ def test_the_suggestions_name_communities_you_have_joined(app, env):
 
 
 def test_the_suggestions_do_not_name_private_communities(app, env):
-    """D1111. D998's shape at the other end of the same form: the fallback
-    search matched on name and `ap_id` with only `banned == False`, so it
-    named PRIVATE communities. A private community's EXISTENCE is what its
-    membership is meant to withhold. Measured: `PROBE ap1 anonymous
-    suggestions: 200 | private named: True`."""
+    """Even the existence of a private community is for its members only."""
     anon, community, post, mod, author, outsider = env
     secret = make_community('secretplace')
     secret.private = True
@@ -920,8 +856,7 @@ def test_the_suggestions_need_an_account(app, env):
 
 
 def test_a_community_you_have_not_joined_is_still_suggested(app, env):
-    """The joined and moderated lists come first; the database search behind
-    them is what makes a community you have never seen findable."""
+    """A database search follows the joined and moderated communities."""
     anon, community, post, mod, author, outsider = env
     make_community('generalstrangers')
     db.session.commit()
@@ -952,8 +887,7 @@ def test_a_banned_community_is_not_suggested(app, env):
 
 @pytest.mark.parametrize('query', ['', 'a'])
 def test_too_short_a_query_suggests_nothing(app, env, query):
-    """Two characters is the floor -- below it every community matches and the
-    list is noise."""
+    """Below two characters nearly every community would match."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, outsider)
     token = csrf(app, client)
@@ -966,7 +900,7 @@ def test_too_short_a_query_suggests_nothing(app, env, query):
 
 
 def test_the_other_field_name_is_accepted_too(app, env):
-    """The same endpoint backs two forms, which name the field differently."""
+    """Two forms use this endpoint and name the field differently."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
     token = csrf(app, client)
@@ -978,8 +912,7 @@ def test_the_other_field_name_is_accepted_too(app, env):
 
 
 def test_a_community_you_moderate_is_suggested_once(app, env):
-    """The moderating list and the joined list overlap, and `already_added` is
-    what stops a community being offered twice."""
+    """The search would find it again."""
     anon, community, post, mod, author, outsider = env
     client = as_user(app, mod)
     token = csrf(app, client)
@@ -989,11 +922,6 @@ def test_a_community_you_moderate_is_suggested_once(app, env):
                                  'csrf_token': token})
 
     assert response.data.count(b'general') == 1
-
-
-# --------------------------------------------------------------------------
-# D1112 -- the markdown source fragments
-# --------------------------------------------------------------------------
 
 
 def test_the_source_of_a_post(app, env):
@@ -1023,7 +951,6 @@ def test_the_source_fragment_is_for_htmx_only(app, env):
 
 
 def test_a_private_communitys_source_is_not_shown(app, env):
-    """D1112. The markdown source of a post IS the post."""
     anon, community, post, mod, author, outsider = env
     secret, secret_post, member = private_place(app)
 
@@ -1035,8 +962,7 @@ def test_a_private_communitys_source_is_not_shown(app, env):
 
 
 def test_a_post_with_no_body_has_no_source(app, env):
-    """Every link post has `body` None, and `'````' in None` is `TypeError:
-    argument of type 'NoneType' is not iterable`."""
+    """A link post has `body` None."""
     anon, community, post, mod, author, outsider = env
     post.body = None
     post.type = POST_TYPE_LINK
@@ -1079,8 +1005,6 @@ def test_a_deleted_posts_source_is_withheld(app, env):
 
 
 def test_an_admin_still_reads_a_deleted_posts_source(app, env):
-    """Two rows rather than one, because the first request in a test fixes
-    `current_user` for every request after it (fact 514)."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     db.session.commit()
@@ -1097,8 +1021,7 @@ def test_an_admin_still_reads_a_deleted_posts_source(app, env):
     ('````\ndouble fenced\n````', True),
 ])
 def test_source_rendering_survives_its_own_fences(app, env, body, escaped):
-    """Since v1.8.10 the source is always escaped into a literal `<pre><code>`, whatever fences the body
-    holds, so no body can break out of it."""
+    """The source is escaped into a literal `<pre><code>`, so no fence in the body can break out of it."""
     anon, community, post, mod, author, outsider = env
     post.body = body
     db.session.commit()

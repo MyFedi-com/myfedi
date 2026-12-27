@@ -1,7 +1,7 @@
-"""Ruling R6 (2026-11-30; spec 2026-11-30-peertube-pixelfed-completion §12.4): PeerTube's per-event notification settings
-mapped onto PieFed's real switches. Each event reports what PieFed does (the web bit when it makes such a notification,
-the email bit when `email_unread` mails the digest); a PUT changes only the email bits of the notified events, all
-together, through `email_unread`, and refuses (422) what no switch changes."""
+"""PeerTube's per-event notification settings mapped onto PieFed's real switches. Each event reports what PieFed does:
+the web bit when it makes such a notification, the email bit when `email_unread` mails the digest. A PUT changes only
+the email bits of the notified events, all together, through `email_unread`, and refuses (422) what no switch changes.
+"""
 import pytest
 
 from app import db
@@ -45,9 +45,9 @@ def test_the_email_bits_set_the_digest_switch(world):
     off = {name: 1 for name in NOTIFIED_EVENTS} | {name: 0 for name in SILENT_EVENTS}
     assert call(world, 'put', PATH, json=off).status_code == 204
     assert _me(world).email_unread is False
-    assert call(world, 'put', PATH, json={'newFollow': 3, 'commentMention': 3}).status_code == 204   # only some named
+    assert call(world, 'put', PATH, json={'newFollow': 3, 'commentMention': 3}).status_code == 204   # only some
     assert _me(world).email_unread is True
-    assert call(world, 'put', PATH, json={'notAPeerTubeEvent': 7}).status_code == 204   # ignored
+    assert call(world, 'put', PATH, json={'notAPeerTubeEvent': 7}).status_code == 204
     assert _me(world).email_unread is True
 
 

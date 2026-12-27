@@ -1,5 +1,6 @@
-"""An app's admin scopes (owner ruling 2026-11-09): accepted, granted only to a person holding the RBAC role an admin
-maps them to (Staff unless chosen; Admin too), and reaching no further than that role's permissions the person holds."""
+"""An app's admin scopes: accepted, granted only to a person holding the role an admin maps them to (Staff unless
+chosen; Admin too), and reaching no further than that role's permissions the person holds.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ CALLBACK = 'https://app.example/cb'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """The roles Staff and Helpers, and local people to give them to."""
     staff = Role(name='Staff')
     staff.permissions = [RolePermission(permission='manage users'), RolePermission(permission='moderate all communities')]
     other = Role(name='Helpers')
@@ -85,6 +87,7 @@ def test_admin_mapped_to_admin_reaches_every_permission_an_admin_holds(world):
 
 
 def _authorize(app, world, user, scope):
+    """(client, query) for `user` about to authorize an app that registered admin scopes."""
     registered, _secret = tokens.register_app('ModTool', [CALLBACK], 'read admin:read admin:write', None)
     client = app.test_client()
     login(client, user)
@@ -109,6 +112,7 @@ def test_a_holder_of_the_role_is_granted_them(app, world):
 
 
 def _csrf(client, query) -> str:
+    """The token in the consent page's form."""
     page = client.get('/oauth/authorize', query_string=query).get_data(as_text=True)
     return page.split('name="csrf_token" value="')[1].split('"')[0]
 

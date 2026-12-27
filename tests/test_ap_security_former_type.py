@@ -1,4 +1,4 @@
-"""S3.3: a deleted post's Tombstone names the type the post was federated as (spec 2026-10-10)."""
+"""A deleted post's Tombstone names the type the post was federated as."""
 from datetime import timedelta
 
 from app import db
@@ -38,7 +38,7 @@ def test_a_deleted_poll_is_a_question_tombstone(app, db_session):
 
 
 def test_a_deleted_poll_with_no_end_was_federated_as_a_page(app, db_session):
-    """post_to_page sends a poll without end_poll as a Page (D1330), so its Tombstone says Page."""
+    """post_to_page sends a poll without end_poll as a Page, so its Tombstone says Page."""
     post = _deleted_post(POST_TYPE_POLL)
     make_poll(post)
 

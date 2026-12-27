@@ -1,29 +1,21 @@
 """Fail a branch for every security lint finding on a line it added.
 
-ruff's `S` rules (flake8-bandit) find tens of thousands of patterns in code that
-predates this gate, most of it upstream's: a `noqa` on each would conflict with
-every upstream merge. So this gate judges only the lines a branch adds, as
-check_changed_line_coverage.py does for coverage, and the existing findings are
-worked off in changes of their own.
+ruff's `S` rules (flake8-bandit) find many patterns in code that predates this gate, most of it upstream's, where a
+`noqa` on each would conflict with every upstream merge. So this judges only the lines a branch adds, as
+check_changed_line_coverage.py does for coverage.
 
 Usage:
 
     python tests/check_new_lint_findings.py <base-ref> [paths...]
 
-It runs `ruff check --select S` over the given paths (the whole repository when
-none are given) and `git diff --unified=0 <base-ref>` over the same paths, and
-reports each finding that falls on an added line. That is the working tree, new
-files included, so a change is judged before it is committed; in CI's clean
-checkout it is what was pushed. `S101` (`assert`)
-is not reported under tests/, where assert is the point. A finding the author
-has judged safe takes `# noqa: S<code>` with the reason beside it, which ruff
-honours, so it never reaches this gate.
+It compares the working tree, new files included, with <base-ref> over the given paths (the whole repository when
+none are given), so a change is judged before it is committed. `S101` (`assert`) is not reported under tests/. A
+finding judged safe takes `# noqa: S<code>` with the reason beside it.
 
-This script FAILS CLOSED (exit 2): ruff missing or failing, unreadable ruff
-output, or a git failure is an error, never "no findings".
+This script FAILS CLOSED (exit 2): ruff missing or failing, unreadable ruff output, or a git failure is an error,
+never "no findings".
 
-Exit codes: 0 no finding on an added line, 1 at least one, 2 the gate could not
-reach a verdict.
+Exit codes: 0 no finding on an added line, 1 at least one, 2 the gate could not reach a verdict.
 """
 import json
 import os

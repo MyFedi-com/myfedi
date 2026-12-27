@@ -1,14 +1,8 @@
-"""D467, fixed: no request path rewrites Pillow's process-wide pixel ceiling.
+"""No request path rewrites Pillow's process-wide pixel ceiling.
 
-Eight upload and fetch paths assigned `Image.MAX_IMAGE_PIXELS = 89478485`, a
-class attribute shared by the whole process. That value is Pillow's own
-default, so the assignments widened nothing; what they did was silently undo
-any narrower ceiling a deployment (or a test) had set, on the first upload.
-They are gone, so the ceiling is whatever the process configured.
-
-And the process configures it once: app/__init__.py sets it at import, to half
-IMAGE_PIXEL_CAP, because Pillow raises DecompressionBombError only above TWICE
-the ceiling (and merely warns above it). That is the one assignment allowed.
+`Image.MAX_IMAGE_PIXELS` is a class attribute shared by the whole process, so an assignment in one upload path would
+undo the ceiling for every other. app/__init__.py sets it once, to half IMAGE_PIXEL_CAP, because Pillow raises
+DecompressionBombError only above twice the ceiling and merely warns above it.
 """
 import re
 from pathlib import Path
@@ -27,13 +21,14 @@ def test_no_app_code_assigns_the_pillow_pixel_ceiling():
 
 
 def _the_one_assignment():
+    """The line number of the one assignment allowed."""
     lines = (ROOT / 'app' / '__init__.py').read_text().splitlines()
     return next(number for number, line in enumerate(lines, start=1)
                 if 'Image.MAX_IMAGE_PIXELS = IMAGE_PIXEL_CAP // 2' in line)
 
 
 def test_pillow_refuses_exactly_above_the_cap():
-    """IMAGE_PIXEL_CAP is the largest image any decode path accepts: Pillow raises above twice MAX_IMAGE_PIXELS."""
+    """IMAGE_PIXEL_CAP is the largest image any decode path accepts."""
     import app  # NOQA  # the import is what sets the ceiling
     from PIL import Image
 

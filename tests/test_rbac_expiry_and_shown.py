@@ -1,6 +1,5 @@
-"""RBAC build step 10: expired grants are removed (RB11), and `shown as admin` (RB12).
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md: API and federation, O1.
+"""Role grants that expire, and the `shown as admin` permission, which names its holder among a domain's admins (/about,
+the API's site) and gives no power.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -22,6 +21,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session):
+    """Three domains, the first of them primary, and an account to grant roles to."""
     local = make_instance('test.piefed.local', software='piefed')
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
@@ -37,6 +37,7 @@ def world(app, db_session):
 
 
 def role_with(name, *permissions):
+    """A role with `permissions`, granted to nobody yet."""
     role = Role(name=name)
     db.session.add(role)
     db.session.commit()
@@ -52,10 +53,6 @@ def a_grant(user, role, expires_at):
     db.session.commit()
     return grant
 
-
-# --------------------------------------------------------------------------
-# RB11
-# --------------------------------------------------------------------------
 
 def test_an_expired_grant_is_removed_and_logged_and_a_live_one_kept(world):
     lapsed, kept, forever = role_with('Lapsed', 'ban users'), role_with('Kept', 'view modlog'), role_with('Always')
@@ -78,7 +75,7 @@ def test_with_nothing_expired_nothing_happens(world):
 
 
 def test_an_expired_grant_is_ignored_before_the_task_runs(world):
-    """RB11: the check itself reads `expires_at`."""
+    """The check reads `expires_at` itself, so the clean-up may be late."""
     a_grant(world.holder, role_with('Lapsed', 'ban users'), utcnow() - timedelta(minutes=1))
     assert user_access('ban users', world.holder.id) is False
 
@@ -93,7 +90,7 @@ def test_an_expired_admin_grant_refreshes_the_admin_list_and_tells_the_caches(wo
 
 
 def test_the_send_queue_removes_expired_grants(app, world):
-    """It runs every few minutes from cron: the project has no Celery beat."""
+    """There is no Celery beat, so the clean-up is part of this command, which cron runs every few minutes."""
     from app.cli import register
     if 'send-queue' not in app.cli.commands:
         register(app)
@@ -105,11 +102,8 @@ def test_the_send_queue_removes_expired_grants(app, world):
     assert RoleGrant.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# RB12
-# --------------------------------------------------------------------------
-
 def shown(world, name, *domains):
+    """A new account that is shown as admin on `domains`, or on all of them if there are none."""
     role = role_with(f'Shown {name}', 'shown as admin')
     if domains:
         limit_role(role, *domains)
@@ -132,7 +126,7 @@ def test_an_admin_or_an_expired_holder_is_not_a_holder_of_it(world):
 
 
 def test_a_sister_domain_names_the_admins_homed_on_it_and_its_holders(world):
-    """O1: another domain's admin would name that domain."""
+    """An admin whose home is another domain would give away that domain."""
     homed = make_user(world.local, 'homed', local=True)
     homed.site_domain_id = world.x.id
     elsewhere = make_user(world.local, 'elsewhere', local=True)
@@ -181,7 +175,6 @@ def test_the_api_site_and_user_view_say_so_on_that_domain(app, world):
 
 
 def test_about_names_them_on_that_domain(app, world):
-    """/about follows the same rule as the API's site admins (RB12, O1)."""
     on_x = shown(world, 'onx', world.x)
     def about(host):
         page = app.test_client().get('/about', base_url=f'https://{host}/').get_data(as_text=True)
@@ -191,7 +184,7 @@ def test_about_names_them_on_that_domain(app, world):
 
 
 def test_a_role_change_empties_the_cached_user_views(world):
-    """user_view is cached for ten minutes with its is_admin in it: RB15 wants the next request to see a change."""
+    """user_view is cached for ten minutes with `is_admin` in it, and a role change should show on the next request."""
     actor = make_user(world.local, 'boss', local=True)
     grant_role(actor, admin_role())
     role = role_with('Shown', 'shown as admin')

@@ -1,4 +1,4 @@
-"""C4: new_post maps Audio, Image, Document and Video objects onto post types."""
+"""new_post and update_post_from_activity map Audio, Image, Document and Video objects onto post types."""
 import contextlib
 
 import pytest
@@ -112,10 +112,11 @@ def test_audio_ingest_fetches_nothing(world, monkeypatch):
 
 
 class _RedisLockOnlyDouble:
+    """A Redis whose locks always open and which stores nothing."""
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
-    def set(self, *args, **kwargs):   # mark_site_active: new content stamps the site's ETag clock
+    def set(self, *args, **kwargs):   # mark_site_active stamps the site's ETag clock
         return True
 
     def get(self, *args, **kwargs):
@@ -128,6 +129,7 @@ def redis_lock_only_double(monkeypatch):
 
 
 def _stored(world, n, kind, **fields):
+    """The saved post of a Create of media object `n`."""
     community, author = world
     post = new_post(author, community, _create(_media(n, kind, **fields)))
     db.session.add(post)
@@ -136,6 +138,7 @@ def _stored(world, n, kind, **fields):
 
 
 def _update(post, n, kind, **fields):
+    """Apply an Update of media object `n` to the post."""
     update_post_from_activity(post, {'id': f'u{n}', 'type': 'Update', 'object': _media(n, kind, **fields)})
 
 

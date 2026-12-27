@@ -1,6 +1,5 @@
-"""Security track S0.2: /activities/<type>/<id> serves a logged outbound activity
-only to someone its own addressing entitles. It used to serve every logged
-activity -- DMs and followers-only ones included -- to anyone with the id.
+"""`/activities/<type>/<id>` serves a logged outbound activity, DMs included, only to someone its own addressing
+entitles. A refusal looks the same as a missing row.
 """
 import json
 
@@ -22,6 +21,7 @@ def _instance(domain):
 
 
 def _remote(domain, name):
+    """A user on `domain` with keys, able to sign a request."""
     return make_user(_instance(domain), name, with_keys=True)
 
 
@@ -33,6 +33,7 @@ def _local(name):
 
 
 def _log(kind, ident, **activity):
+    """Log an outbound activity with these fields and return the path that serves it."""
     activity_id = f'{SERVER}/activities/{kind}/{ident}'
     make_activitypub_log(activity_id, direction='out', activity_type=kind.title(),
                          activity_json=json.dumps({'id': activity_id, 'type': kind.title(), **activity}))
@@ -76,7 +77,7 @@ def test_a_dm_is_served_privately_to_its_signed_addressee(app, db_session):
     response = _get(app, path, signed_get_headers(path, recipient))
     assert response.status_code == 200
     assert response.headers['Cache-Control'] == 'private, no-store'
-    # the compression layer appends Accept-Encoding, so check the tokens rather than the exact string
+    # The compression layer appends Accept-Encoding, so check the tokens, not the exact string.
     assert {'Accept', 'Signature'} <= {token.strip() for token in response.headers['Vary'].split(',')}
     assert response.json['to'] == [recipient.ap_profile_id]
 
@@ -91,9 +92,9 @@ def test_a_dm_is_refused_to_a_signed_stranger_on_another_host(app, db_session):
 
 
 def test_a_peer_instance_actor_verifying_our_activity_is_served(app, db_session):
-    """Review Focus 2: a peer refetches one of our activities to verify it and
-    signs with ITS instance actor, not with the addressee. It already received
-    the activity through its shared inbox, so serving it exposes nothing new."""
+    """A peer that verifies one of our activities signs with its instance actor, not as the addressee. It already
+    received the activity through its shared inbox, so serving it exposes nothing new.
+    """
     make_site()
     author = _local('author')
     recipient = _remote('peer.example', 'bob')
@@ -122,8 +123,7 @@ def test_a_followers_addressed_activity_is_refused_to_a_non_follower_host(app, d
 
 
 def test_an_anonymous_request_right_after_an_entitled_one_is_still_refused(app, db_session):
-    """The view used to be @cache.cached on the URL alone, which would hand an
-    entitled requester's 200 to the next anonymous caller."""
+    """A cache keyed on the URL alone would hand an entitled requester's answer to the next anonymous caller."""
     make_site()
     author = _local('author')
     recipient = _remote('peer.example', 'bob')
@@ -140,7 +140,7 @@ def test_an_activity_with_no_addressing_is_refused(app, db_session):
 
 
 def test_an_activity_whose_actor_is_not_local_still_uses_its_addressing(app, db_session):
-    """local_actor is None, so rule 4 is off; rules 1-3 still decide."""
+    """No local actor is found, so there are no followers to match; the addressing still decides."""
     make_site()
     recipient = _remote('peer.example', 'bob')
     path = _log('create', 'noactor', actor='https://gone.example/u/x', to=[recipient.ap_profile_id])
@@ -148,8 +148,9 @@ def test_an_activity_whose_actor_is_not_local_still_uses_its_addressing(app, db_
 
 
 def test_a_stored_remote_community_actor_never_entitles_through_its_followers_collection(app, db_session):
-    """find_actor_by_url resolves stored remote actors too. Rule 4 counts OUR members of a community, which is
-    meaningless for a remote one: a signer hosting one of them must not be entitled."""
+    """find_actor_by_url finds stored remote actors too. We only know our own members of a remote community, so
+    hosting one of them must not entitle a signer.
+    """
     make_site()
     signer = _remote('peer.example', 'bob')  # first row: make_community owns itself to user 1 / instance 1
     community = make_community('far', host='other.example')
@@ -200,11 +201,9 @@ def test_a_missing_row_is_refused_identically(app, db_session):
 
 
 def test_a_vote_with_only_an_audience_is_served_to_the_audience_host_only(app, db_session):
-    """Pins today's spec rule for our outbound votes, which carry only
-    `audience: <community>` (app/shared/tasks/likes.py). The community's host
-    is entitled by rule 3; a third host that saw the vote through the
-    community's Announce is not. If the owner rules that a public community
-    audience counts as public, flip the second assertion."""
+    """Our outbound votes carry only `audience: <community>` (app/shared/tasks/likes.py). The community's host is
+    entitled by that. A third host that saw the vote through the community's Announce is not.
+    """
     make_site()
     voter = _local('voter')
     community_host_actor = _remote('lemmy.example', 'instanceactor')
@@ -216,8 +215,9 @@ def test_a_vote_with_only_an_audience_is_served_to_the_audience_host_only(app, d
 
 
 def test_a_served_activity_carries_no_blind_addressing(app, db_session):
-    """AS2 §7: bto and bcc are removed before an activity is shown to anyone. A logged Announce wraps what a peer sent,
-    so the peer's blind addressing could be inside it, at any depth of `object`."""
+    """AS2 §7: bto and bcc are removed before an activity is shown to anyone. A logged Announce wraps what a peer
+    sent, so the peer's blind addressing could be inside it, at any depth of `object`.
+    """
     make_site()
     author = _local('author')
     path = _log('announce', 'blind', actor=author.ap_profile_id, to=[PUBLIC], bto=['https://a.example/u/x'],

@@ -1,6 +1,7 @@
-"""`/community/<id>`: the community page reached by id, for a link that must work on whichever domain the viewer is on
-(follow-up F1). `/c/<name>` names a community on the current storefront, so a link built from a name reaches a namesake
-on another domain; an id names one community. The page and its visibility gates are `/c/<name>`'s."""
+"""`/community/<id>`: the community page reached by id, for a link that must work on whichever domain the viewer is on.
+`/c/<name>` names a community on the current storefront, so a link built from a name may reach a namesake on another
+domain. The page and its visibility gates are `/c/<name>`'s.
+"""
 import pytest
 
 from app import db
@@ -16,7 +17,7 @@ FROM_CADDY = {'REMOTE_ADDR': PROXY}
 
 @pytest.fixture
 def public(app, monkeypatch):
-    """The site is public (it defaults to private, which redirects an anonymous visitor to log in)."""
+    """The site is public; it defaults to private, which sends an anonymous visitor to log in."""
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)
     db.session.get(Site, 1).private_instance = False
     db.session.commit()
@@ -42,7 +43,7 @@ def test_a_default_domain_community_opens_by_id_on_the_onion(app, two_domains, p
     """The link stays on the domain the viewer is on and still names the one community."""
     first, onion = two_domains.domains
     community = two_domains.local_community('alpha', first)
-    two_domains.local_community('alpha', onion)      # a namesake: /c/alpha on the onion is that one
+    two_domains.local_community('alpha', onion)  # a namesake, which is what /c/alpha means on the onion
     response = on_onion(app.test_client(), f'/community/{community.id}')
     assert response.status_code == 200
     assert b'alpha' in response.data
@@ -52,11 +53,11 @@ def test_an_onion_community_is_hidden_from_a_visitor_who_is_not_logged_in(app, t
     first, onion = two_domains.domains
     community = two_domains.local_community('hidden', onion)
     assert on_onion(app.test_client(), f'/community/{community.id}').status_code == 404
-    assert on_onion(app.test_client(), '/c/hidden').status_code == 404      # the same answer /c/<name> gives
+    assert on_onion(app.test_client(), '/c/hidden').status_code == 404  # the same answer /c/<name> gives
 
 
 def test_an_onion_community_opens_by_id_for_a_logged_in_visitor_on_the_onion_only(app, two_domains, public):
-    """Follow-up F6: on the primary domain it is 404 to a logged-in visitor too."""
+    """On the primary domain it is not found, even for a logged-in visitor."""
     first, onion = two_domains.domains
     community = two_domains.local_community('hidden', onion)
     member = two_domains.local_user('visitor', first)

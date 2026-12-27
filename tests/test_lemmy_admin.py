@@ -1,6 +1,6 @@
-"""An admin's part of Lemmy's API (spec 2026-11-10-lemmy-v3-design §7, W3b): registration applications, admins,
-purging, every upload and the custom emoji, each needing what its web page needs and writing through that page's code,
-each answer in Lemmy 0.19.11's model."""
+"""An admin's part of Lemmy's API: registration applications, admins, purging, every upload and the custom emoji. Each
+needs the permission its web page needs, and answers in Lemmy 0.19.11's model.
+"""
 import uuid
 from unittest.mock import patch
 
@@ -19,6 +19,7 @@ def _bearer(user) -> dict:
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """An admin, whose headers are the default, and an ordinary person (`theirs`)."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     admin_role()
@@ -29,6 +30,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _call(world, method, path, body=None, model=None, headers=None, query=None):
+    """Make a request that must work, check the answer against Lemmy's `model`, and return its JSON."""
     kwargs = {'json': body} if method != 'get' else {'query_string': query or {}}
     response = getattr(world['client'], method)(path, headers=world['headers'] if headers is None else headers,
                                                 **kwargs)
@@ -39,6 +41,7 @@ def _call(world, method, path, body=None, model=None, headers=None, query=None):
 
 
 def _refused(world, method, path, body=None, headers=None, query=None):
+    """Make a request that must be refused, and return the error it names."""
     kwargs = {'json': body} if method != 'get' else {'query_string': query or {}}
     response = getattr(world['client'], method)(path, headers=world['headers'] if headers is None else headers,
                                                 **kwargs)
@@ -48,6 +51,7 @@ def _refused(world, method, path, body=None, headers=None, query=None):
 
 @pytest.fixture
 def applied(world):
+    """The world with a registration application waiting."""
     applicant = make_user(None, 'lemmyapplicant', local=True)
     registration = UserRegistration(user_id=applicant.id, answer='Let me in', status=0)
     db.session.add(registration)
@@ -109,7 +113,7 @@ def test_only_an_approver_approves(applied):
                     {'id': applied['registration'].id, 'approve': False}, applied['theirs'])
     assert db.session.get(User, applied['applicant'].id) is not None
     assert _refused(applied, 'put', '/api/v3/admin/registration_application/approve',
-                    {'id': applied['registration'].id})   # no approve
+                    {'id': applied['registration'].id})
 
 
 def test_an_admin_adds_and_removes_an_admin(world):
@@ -117,12 +121,12 @@ def test_an_admin_adds_and_removes_an_admin(world):
                   'AddAdminResponse')
     assert world['person'].id in [view['person']['id'] for view in added['admins']]
     assert _refused(world, 'post', '/api/v3/admin/add', {'person_id': world['person'].id, 'added': True}) == \
-        'couldnt_update_user'   # already one
+        'couldnt_update_user'
     removed = _call(world, 'post', '/api/v3/admin/add', {'person_id': world['person'].id, 'added': False},
                     'AddAdminResponse')
     assert world['person'].id not in [view['person']['id'] for view in removed['admins']]
     assert _refused(world, 'post', '/api/v3/admin/add', {'person_id': world['person'].id, 'added': False}) == \
-        'couldnt_update_user'   # no longer one
+        'couldnt_update_user'
 
 
 @pytest.mark.parametrize('body,error,theirs', [({'added': True}, 'not_an_admin', True),
@@ -151,6 +155,7 @@ def test_the_first_account_and_an_admin_are_not_purged_by_just_anyone(world, api
 
 @pytest.fixture
 def content(world):
+    """The world with a post and one comment to purge, by someone else."""
     author = make_user(None, 'lemmypurged', local=True)
     community = make_community('lemmypurged')
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex[:10]}')
@@ -163,7 +168,7 @@ def content(world):
 def test_an_admin_purges_a_deleted_comment_then_its_post(content):
     post_id, reply_id = content['post'].id, content['reply'].id
     assert _refused(content, 'post', '/api/v3/admin/purge/comment', {'comment_id': reply_id}) == \
-        'couldnt_update_comment'   # not deleted yet
+        'couldnt_update_comment'
     content['reply'].deleted = True
     db.session.commit()
     assert _refused(content, 'post', '/api/v3/admin/purge/comment', {'comment_id': reply_id},

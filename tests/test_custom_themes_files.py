@@ -1,8 +1,9 @@
-"""A custom theme's images and fonts (custom themes plan, Task 7; spec §3.7, Review Focus 4).
+"""A custom theme's images and fonts.
 
-An upload is taken only for what its content is, never its name: PNG, JPEG, GIF, WebP, AVIF, SVG, WOFF2, WOFF, TTF,
-OTF. It is stored as a random `.bin` name with the other local media, and served at /theme/<id>/files/<name> on the
-theme's own domain with its checked type; an SVG with a sandbox policy, so opened by itself it runs nothing."""
+An upload is taken only for what its content is, never its name: PNG, JPEG, GIF, WebP, AVIF, SVG, WOFF2, WOFF, TTF, OTF.
+It is stored as a random `.bin` name with the other local media, and served at /theme/<id>/files/<name> on the theme's
+own domain with its checked type; an SVG with a sandbox policy, so opened by itself it runs nothing.
+"""
 import glob
 import io
 import logging

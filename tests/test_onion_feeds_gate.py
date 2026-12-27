@@ -1,5 +1,6 @@
-"""The one route gate knows feeds (plan F4, task 7, controller ruling 2): a route naming an onion feed by id, or by a
-handle on the onion, answers off the onion exactly as one naming a feed nobody holds."""
+"""The route gate and feeds: a route naming an onion feed, by id or by its handle, answers off the onion exactly as
+one naming a feed nobody holds.
+"""
 import pytest
 
 from app import db
@@ -10,8 +11,6 @@ from tests.three_domains import FIRST, ONION
 
 pytestmark = pytest.mark.usefixtures('site')
 
-
-# --- the gate -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('path', ['/feed/{id}/edit', '/feed/{id}/copy'])
 @pytest.mark.parametrize('who', ['first_owner', 'onion_owner'])
@@ -33,8 +32,9 @@ def test_a_feed_name_route_answers_an_onion_handle_as_a_missing_one(app, onion_f
 
 
 def test_a_moderator_edits_and_deletes_an_rss_import_on_the_default_domain_while_an_onion_exists(app, onion_feeds_hidden_world, monkeypatch):
-    """Review I1: the RSS-import routes' id names an RssFeed, not a Feed, so the gate must not look it up as one (it
-    answered 404 for every RSS import with no visible Feed of the same id)."""
+    """These routes' id names an RssFeed, not a Feed. Looked up as a Feed, every RSS import without a visible Feed of
+    the same id would be a 404.
+    """
     monkeypatch.setitem(app.config, 'RSS_FEEDS', True)
     community = onion_feeds_hidden_world.d.local_community('somewhere', onion_feeds_hidden_world.d.first)
     db.session.add(CommunityMember(user_id=onion_feeds_hidden_world.first_owner.id, community_id=community.id, is_moderator=True))

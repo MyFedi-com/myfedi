@@ -1,6 +1,6 @@
 """The one-off commands that move stored media to S3 (app/cli.py): `move-files-to-s3` (community and user images) and
-`move-more-post-images-to-s3` (files still served from /static/media). The S3 client is a stand-in; nothing is
-uploaded."""
+`move-more-post-images-to-s3` (files still served from /static/media).
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -14,6 +14,7 @@ SERVER = 'test.piefed.local'
 
 
 class FakeS3:
+    """A boto3 S3 client that records its uploads, or fails each one when `refuse` is set."""
     def __init__(self, refuse=False):
         self.refuse = refuse
         self.uploads = []
@@ -30,6 +31,7 @@ class FakeS3:
 
 @pytest.fixture
 def s3(app, db_session, monkeypatch):
+    """The FakeS3 the commands will get, with S3 configured."""
     client = FakeS3()
     made = []
 
@@ -71,6 +73,7 @@ def test_move_files_to_s3_moves_community_and_recent_user_images(app, s3, monkey
 
 @pytest.fixture
 def stored(app, s3, monkeypatch, tmp_path):
+    """Three File records: one whose file is on disk, one whose file is gone, and one on another host."""
     monkeypatch.chdir(tmp_path)
     local = tmp_path / 'app' / 'static' / 'media' / 'posts' / 'ab'
     local.mkdir(parents=True)
@@ -101,8 +104,7 @@ def test_move_more_post_images_uploads_each_local_file_and_points_its_record_at_
 
 
 def test_a_failed_upload_keeps_the_local_file_and_its_record(app, s3, stored):
-    """The upload error was printed, and then the local file was deleted anyway and the record pointed at an S3
-    object that was never written: the image was lost. A failed upload now leaves both as they were."""
+    """Deleting the file or changing the record after a failed upload would lose the image."""
     s3.refuse = True
 
     result = app.test_cli_runner().invoke(args=['move-more-post-images-to-s3'])

@@ -1,21 +1,6 @@
-"""Which reported posts and comments a moderator may see.
-
-`reported_posts` and `reported_post_replies` in `app/utils.py`. The first is called
-from nine templates and route contexts, so the sidebar's report count comes from it.
-The second had no callers.
-
-D1366. The reply twin could not have run either way. It passed a LIST to an
-`IN :community_ids` parameter, which `text()` renders as a Postgres array literal
-rather than expanding into a value list, and it had no guard for a moderator who
-moderates nothing. Measured for a moderator of no communities:
-
-    reported_posts         -> []
-    reported_post_replies  -> ProgrammingError: (psycopg2.errors.SyntaxError)
-                              syntax error at or near "'{}'"
-
-Both take the user alone since RBAC step 8, and work out from their grants which communities' reports they may
-see: every one for an instance-wide holder of `administer all communities`, else the ones they moderate and those
-homed on the domains they hold it on.
+"""`reported_posts` and `reported_post_replies` in app/utils.py: which reported posts and comments a user may see.
+Someone holding `administer all communities` instance-wide sees every report. Others see those of the communities they
+moderate and of the domains they hold that permission on.
 """
 import pytest
 from flask import g
@@ -28,6 +13,7 @@ from tests.factories import limit_role
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A user with no community (`moderator`), an administrator, and two communities to report things in."""
     from types import SimpleNamespace
 
     g.admin_ids = [api_baseline.user1.id]
@@ -70,7 +56,7 @@ def a_reported_reply(env, community, reports=1):
 
 
 class TestAModeratorOfNothing:
-    """The empty-`IN` case. `reported_posts` returns `[]`; the reply twin raised."""
+    """An empty list of communities must give an empty answer, not an invalid `IN ()` query."""
 
     def test_posts(self, env):
         assert reported_posts(env.moderator.id) == []
@@ -85,6 +71,8 @@ class TestAModeratorOfNothing:
 
 
 class TestNoUser:
+    """Nobody is asking, so nothing is listed."""
+
     def test_posts(self, env):
         assert reported_posts(None) == []
 
@@ -92,13 +80,7 @@ class TestNoUser:
         assert reported_post_replies(None) == []
 
     def test_a_missing_user_claiming_admin_is_still_answered_first(self, env):
-        """`if user_id is None` comes before the admin branch, so an anonymous
-        caller cannot reach the unscoped query by passing `is_admin=True`.
-
-        Reported content has to EXIST for this to mean anything: with none, the
-        admin branch answers `[]` as well, and the mutant that removes the guard
-        survives. That is what it did on this round's first pass.
-        """
+        """Reported content must exist, or the answer would be empty even without the guard for a missing user."""
         a_reported_post(env, env.community)
         a_reported_reply(env, env.community)
 
@@ -107,6 +89,8 @@ class TestNoUser:
 
 
 class TestAModeratorOfOneCommunity:
+    """Only the reports in the communities they moderate are listed."""
+
     def test_a_reported_post_in_their_community(self, env):
         moderates(env.moderator, env.community)
         post = a_reported_post(env, env.community)
@@ -136,8 +120,7 @@ class TestAModeratorOfOneCommunity:
         assert reported_post_replies(env.moderator.id) == []
 
     def test_two_communities_are_both_included(self, env):
-        """More than one id in the `IN` list, which is what the list-versus-tuple
-        parameter got wrong: a single-element case can pass by accident."""
+        """More than one id, since a single one could pass even if the list were bound to the query wrongly."""
         moderates(env.moderator, env.community)
         moderates(env.moderator, env.other)
         first = a_reported_reply(env, env.community)
@@ -148,6 +131,8 @@ class TestAModeratorOfOneCommunity:
 
 
 class TestAnAdmin:
+    """Reports in every community are listed, or those of one domain for a holder scoped to it."""
+
     def test_every_reported_post(self, env):
         first = a_reported_post(env, env.community)
         second = a_reported_post(env, env.other)
@@ -156,8 +141,6 @@ class TestAnAdmin:
             sorted([first.id, second.id])
 
     def test_every_reported_reply(self, env):
-        """No community filter at all on this branch, which is why an admin sees
-        reports from a community they do not moderate."""
         first = a_reported_reply(env, env.community)
         second = a_reported_reply(env, env.other)
 
@@ -165,8 +148,7 @@ class TestAnAdmin:
             sorted([first.id, second.id])
 
     def test_a_holder_scoped_to_a_domain_sees_that_domains_reports(self, env):
-        """RBAC step 8: `administer all communities` on a domain reaches the reports in that domain's communities,
-        and no other community's the holder does not moderate."""
+        """The permission held on one domain reaches the reports in that domain's communities, and no others."""
         from app.models import Role, RolePermission, SiteDomain, role_grant
         from app.storefront import clear_domain_cache
         domain = SiteDomain(domain='x.reported.example', scheme='https', federates=True)
@@ -193,8 +175,7 @@ class TestAnAdmin:
 
 
 class TestTheTwoAgree:
-    """One question, two content types. Their signatures and their answers for the
-    same situation have to match, which is what D1366 was about."""
+    """One question for two content types: the two functions must take the same arguments and answer alike."""
 
     def test_the_same_shape_of_arguments(self):
         import inspect

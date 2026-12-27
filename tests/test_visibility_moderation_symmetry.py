@@ -1,6 +1,6 @@
-"""D2 (residuals WP-D, ruling D22): enforcement is not seeing. A moderator or admin may restore, lock, sticky, purge
-and block the image of a followers-only object they cannot view, exactly as they may remove it; what they are shown
-afterwards stays neutral. Anyone else is still answered 404 / not found."""
+"""Enforcement is not seeing: an admin may restore, lock, sticky, purge and block the image of a followers-only object
+they cannot view, just as they may remove it. What they are shown afterwards stays neutral.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -17,7 +17,9 @@ SECRET = 'SECRET-TITLE'
 
 
 def _send(app, user, url, data=None):
-    """As tests/test_visibility_interactions.send, but hands back the client so a test can read the flashes."""
+    """As `send` in tests/test_visibility_interactions.py, but returns the client too, so that a test can read its
+    flashes.
+    """
     client = client_as(app, user)
     g.pop('csrf_token', None)
     with app.test_request_context():
@@ -35,6 +37,7 @@ def _send(app, user, url, data=None):
 
 @pytest.fixture
 def hidden(visibility_moderation_world):
+    """The moderation world, with a followers-only post whose title and body must not be shown."""
     w = visibility_moderation_world
     w.post.title = SECRET
     w.post.body = 'secret body'
@@ -52,8 +55,6 @@ def _deleted_by_admin(obj, admin):
     obj.deleted_by = admin.id
     db.session.commit()
 
-
-# --- the web ---------------------------------------------------------------
 
 def test_an_admin_restores_a_followers_only_post_they_cannot_view(app, hidden):
     w = hidden
@@ -163,8 +164,9 @@ def test_an_admin_blocks_the_image_of_a_followers_only_post_without_recording_it
 
 
 def test_the_purge_page_lists_a_followers_only_post_without_its_content_or_image(app, hidden):
-    """D2: the purge list the admin lands on after blocking the image (the real query, not a stub) offers the post
-    for deletion and shows nothing of it: no title, body, author or image."""
+    """The purge list that the admin lands on after blocking the image offers the post for deletion and shows nothing
+    of it: no title, body, author or image. It runs the real query, not a stub.
+    """
     w = hidden
     grant_permission(w.admin, 'change instance settings')
     image = File(source_url='https://m.example/secret-cover.png', file_path='s.png', hash='1' * 256)
@@ -182,8 +184,6 @@ def test_the_purge_page_lists_a_followers_only_post_without_its_content_or_image
     for leaked in (SECRET, 'secret body', 'secret-cover', 'alice'):
         assert leaked not in html
 
-
-# --- the API ---------------------------------------------------------------
 
 def _api(app, user, path, body):
     with patch('app.shared.post.task_selector'), patch('app.shared.reply.task_selector'):

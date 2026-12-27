@@ -1,4 +1,4 @@
-// Tests of app/static/js/prose.js (calm reading spec §1). Run: npm run test:js.
+// Tests of app/static/js/prose.js: wide tables and footnotes in posts and comments. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../app/static/js/prose.js';
 import { Document, fakeWindow, h } from './fake_dom.mjs';
 
+/** A post with one footnote, and links that look like footnote links but are not. */
 function postWithFootnote(document) {
     const prose = h(document, ['div', { class: 'm-prose' },
         ['p', {}, ['sup', { class: 'footnote-ref', id: 'fnref-1-abc' }, ['a', { href: '#fn-1-abc' }]]],

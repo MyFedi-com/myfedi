@@ -1,4 +1,5 @@
-// Tests of app/static/js/form_errors.js. Run: npm run test:js.
+// Tests of app/static/js/form_errors.js: focus on the first invalid field, and hints named by their fields.
+// Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONTROLS, focusFirstInvalid, linkFieldHints } from '../../app/static/js/form_errors.js';
@@ -39,8 +40,7 @@ test('no active element at all still lets the field take focus', () => {
     assert.equal(field.focused, 1);
 });
 
-// --- linkFieldHints: a fake DOM of siblings, just what the function reads ---
-
+/** The few parts of an element that linkFieldHints reads. */
 class Element {
     constructor({ tag = 'div', id = '', name = '', type = '', classes = [], children = [], describedby = null } = {}) {
         Object.assign(this, { tag, id, name, type, children });
@@ -68,6 +68,7 @@ class Element {
     }
 }
 
+/** A document holding `elements` side by side. */
 function siblings(...elements) {
     elements.forEach((element, index) => { element.previousElementSibling = elements[index - 1] ?? null; });
     return { querySelectorAll: selector => {
@@ -93,7 +94,7 @@ test('a hint right after a bare control, and a second hint after the first, are 
     const first = hint();
     const second = hint('kept');
     assert.equal(linkFieldHints(siblings(field, first, second)), 2);
-    assert.equal(first.id, 'theme-note-0');   // no id on the field: its name
+    assert.equal(first.id, 'theme-note-0'); // no id on the field: its name
     assert.equal(field.getAttribute('aria-describedby'), 'theme-hint theme-note-0 kept');
 });
 

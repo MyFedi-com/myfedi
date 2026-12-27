@@ -1,26 +1,8 @@
-"""Two things a peer puts in a document that were read as if they had to be there.
+"""Two optional things in a peer's document: the markdown in `source`, read by `markdown_source`, and the `published`
+and `updated` timestamps, read by `parse_ap_timestamp` and `parse_ap_published`.
 
-`markdown_source` and the five `parse_ap_timestamp` calls in
-`app/activitypub/util.py`, plus the one in `app/models.py`'s `new_post`.
-
-D1346. Eleven sites preferred the markdown in an object's `source` over the HTML
-in its `content`, in three spellings, and every one subscripted `content`
-outright. `source` is optional in ActivityPub and its shape is the peer's choice,
-so each read was a way to lose the whole object. Measured against `new_post`:
-
-    source={}                                KeyError: 'mediaType'
-    source={'content': 'x'}                  KeyError: 'mediaType'
-    source={'mediaType': 'text/markdown'}    KeyError: 'content'
-    source={'mediaType': 'text/markdown',
-            'content': 5}                    TypeError: expected string or
-                                             bytes-like object, got 'int'
-
-D1347. Five columns took a peer's `published` or `updated` string directly:
-`User.created`, `Community.created_at`, `Community.last_active`,
-`Feed.created_at`, `Feed.last_edit`. Same shape as D1330 (a poll's endTime) and
-D1340 (a resolved post's published): a `DataError` at commit that also poisons
-the transaction, so an actor whose document says `published: "whenever"` could
-never be created here -- and nothing they ever posted could land either.
+Their shape is the peer's choice. An unreadable `source` falls back to the HTML; an unreadable timestamp falls back to
+now. Given to a column as it is, it would be a DataError at commit, and the actor or post could never be created.
 """
 from datetime import datetime
 
@@ -33,8 +15,7 @@ from tests.app_source import app_trees
 
 
 class TestTheMarkdownAPeerOffers:
-    """The helper directly. It is the whole of the repair, so it is asserted here
-    as well as through the paths that use it."""
+    """`markdown_source` called directly."""
 
     def test_a_proper_source(self):
         assert markdown_source({'source': {'mediaType': 'text/markdown',
@@ -67,16 +48,14 @@ class TestTheMarkdownAPeerOffers:
         assert markdown_source(document) is None
 
     def test_an_empty_string_is_markdown_the_peer_sent(self):
-        """Not the same as absent: the peer said the body is empty, and `None`
-        would make the caller fall back to the HTML instead."""
+        """Not the same as absent: the peer said the body is empty, and None would make the caller fall back to the
+        HTML.
+        """
         assert markdown_source({'source': {'mediaType': 'text/markdown',
                                            'content': ''}}) == ''
 
     def test_a_missing_media_type_can_be_accepted_where_there_is_no_fallback(self):
-        """`Feed(description=...)` has no HTML to fall back to -- its html comes
-        from `summary` -- and accepted a `source` with no `mediaType` before this
-        helper existed. The relaxation is a named argument rather than a second
-        reading of the same field."""
+        """A Feed's description has no HTML to fall back to, so its caller accepts a `source` with no `mediaType`."""
         document = {'source': {'content': 'the *source* only'}}
 
         assert markdown_source(document) is None
@@ -97,6 +76,7 @@ class TestTheMarkdownAPeerOffers:
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The baseline rows, with the site and admin ids that a request would set."""
     from flask import g
 
     g.admin_ids = []
@@ -105,10 +85,7 @@ def env(app, api_baseline):
 
 
 class TestAPostWhoseSourceIsUnusable:
-    """Through `new_post`, which is where the shape was measured. The post has to
-    arrive: the peer offered markdown this instance cannot read, and the HTML in
-    `content` is the fallback every one of these sites already had.
-    """
+    """Through `new_post`: the post must arrive, with the HTML in `content` as its body."""
 
     AUTHOR = 'https://remote.test/u/someone'
     PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
@@ -130,6 +107,7 @@ class TestAPostWhoseSourceIsUnusable:
         return SimpleNamespace(community=community, author=author)
 
     def post(self, author_and_community, source, counter=[0]):
+        """Receive a Page with this `source`, or none for None. `counter` gives each post its own id."""
         from app.models import Post
 
         counter[0] += 1
@@ -174,9 +152,7 @@ class TestAPostWhoseSourceIsUnusable:
 
 
 class TestWhenAPeerSaysItWasCreated:
-    """D1347, asserted on the three constructors through the models rather than
-    through a fetch: the columns are what the DataError came out of.
-    """
+    """What the constructors in `actor_json_to_model` are handed, and what a column does with a raw string instead."""
 
     def a_user(self, published):
         return User(user_name='someone', email='someone@remote.test',
@@ -195,8 +171,7 @@ class TestWhenAPeerSaysItWasCreated:
     @pytest.mark.parametrize('published', ['whenever', '', '2024-13-45T99:99:99Z',
                                            5, [], {}, None, True])
     def test_an_unreadable_published_falls_back_to_now(self, app, published):
-        """`parse_ap_timestamp(...) or utcnow()` is what each constructor does
-        now, and this is the value it hands over."""
+        """The constructors use `parse_ap_timestamp(...) or utcnow()`."""
         from app.models import utcnow
         from app.ap_values import parse_ap_timestamp
 
@@ -207,9 +182,9 @@ class TestWhenAPeerSaysItWasCreated:
 
     @pytest.mark.parametrize('published', ['0001-01-01T00:00+05:00', '9999-12-31T23:59-05:00'])
     def test_a_published_whose_utc_instant_is_past_the_calendar_is_unreadable(self, app, published):
-        """fromisoformat reads both, but their UTC instants fall before year 1 and after year 9999, and the
-        conversion raised OverflowError outside the try -- losing the post. They are unreadable, as any other
-        date is. Found by the models_timestamps fuzz target."""
+        """fromisoformat reads both, but their UTC instants fall before year 1 and after year 9999, so converting them
+        raises OverflowError.
+        """
         from app.ap_values import parse_ap_published, parse_ap_timestamp
 
         assert parse_ap_timestamp(published) is None
@@ -217,9 +192,7 @@ class TestWhenAPeerSaysItWasCreated:
 
     def test_the_column_refuses_the_raw_string_which_is_the_defect(self, app,
                                                                    db_session):
-        """What the constructors used to pass. Asserted rather than described,
-        because the whole of D1347 is that this reaches the database.
-        """
+        """Why the value has to be parsed: a raw string reaches the database and fails there."""
         import sqlalchemy.exc
 
         db.session.add(self.a_user('whenever'))
@@ -229,10 +202,8 @@ class TestWhenAPeerSaysItWasCreated:
 
     def test_a_readable_string_is_accepted_by_the_column_but_loses_its_offset(
             self, app, db_session):
-        """The other half of the defect, and the reason parsing is not merely
-        defensive: PostgreSQL casts an offset-bearing string into `timestamp
-        without time zone` by DISCARDING the offset, so a peer in +05:00 got a
-        row five hours wrong. `parse_ap_timestamp` converts instead.
+        """The other reason to parse: PostgreSQL drops the offset when it casts such a string to `timestamp without
+        time zone`, so a peer in +05:00 would get a row five hours wrong.
         """
         user = self.a_user('2024-01-01T00:00:00+05:00')
         db.session.add(user)
@@ -247,13 +218,10 @@ class TestWhenAPeerSaysItWasCreated:
 
 
 def code_lines(source, tree):
-    """Every line of a source file that is really code, numbered from 1.
+    """The (number, line) pairs of a source file, without lines that carry a comment or any part of a string literal,
+    so that prose quoting a forbidden pattern is not counted.
 
-    Lines inside a string literal and lines carrying a comment are left out.
-    Both matter for the two scans below: the production comments explaining these
-    repairs quote the patterns they forbid, and so do the docstrings of the tests
-    that do the forbidding (fact 706, extended to comments by a `#` in
-    `app/utils.py:2633` that the AST walk alone did not cover).
+    A subscript's key is a string literal too: a line holding `document['published']` is left out as well.
     """
     import ast
     import io
@@ -271,14 +239,8 @@ def code_lines(source, tree):
 
 
 class TestNoPeerStringReachesADateTimeColumnUnparsed:
-    """The property. D1330, D1340 and D1347 are the same defect found three
-    times, so this is the scan that says whether a fourth is waiting.
-
-    It looks for a peer document's key being assigned to a column in a
-    constructor call or an attribute assignment without going through
-    `parse_ap_timestamp`. String literals are excluded by walking the AST, not by
-    skipping lines that start with `#`: the production comments and this
-    docstring both quote the pattern they forbid (fact 706).
+    """A scan of app/ for a peer's timestamp key subscripted without `parse_ap_timestamp` on the same line. It sees
+    only the lines `code_lines` returns.
     """
 
     TIMESTAMP_KEYS = ('published', 'updated', 'endTime', 'startTime')
@@ -302,8 +264,7 @@ class TestNoPeerStringReachesADateTimeColumnUnparsed:
 
 
 class TestNoPeerSourceIsSubscriptedDirectly:
-    """The companion property for D1346. The eleven sites are gone; this is what
-    says an twelfth has not appeared."""
+    """The same kind of scan for `['source'][...]`."""
 
     def test_nothing_reads_a_source_content_by_subscript(self):
         from pathlib import Path
@@ -313,8 +274,8 @@ class TestNoPeerSourceIsSubscriptedDirectly:
             for number, line in code_lines(source, tree):
                 if "['source'][" not in line:
                     continue
-                # Writing INTO our own outgoing document is not reading a peer's:
-                # `comment_model_to_json` builds `source` itself a few lines above.
+                # Writing into our own outgoing document is not reading a peer's: `comment_model_to_json` builds
+                # `source` itself.
                 if line.strip().startswith("reply_data['source']['content'] ="):
                     continue
                 offenders.append(f'{path}:{number}: {line.strip()}')
@@ -322,8 +283,9 @@ class TestNoPeerSourceIsSubscriptedDirectly:
 
 
 class TestACommunityAndAFeedGetTheSameTreatment:
-    """The two constructors that take two timestamps each, so an unreadable
-    `updated` cannot be masked by a readable `published`."""
+    """Each row has two timestamps, and an unreadable one falls back to now without touching the other. The tests build
+    the rows with the expressions actor_json_to_model uses; they do not call it.
+    """
 
     def test_a_community_takes_both(self, app, db_session):
         from app.models import utcnow
@@ -359,14 +321,8 @@ class TestACommunityAndAFeedGetTheSameTreatment:
 
 
 class TestTheThreeConstructorsThemselves:
-    """D1347 and D1346 through `actor_json_to_model`, the function that holds all
-    five timestamp reads and two of the eleven source reads.
-
-    Asserted through this function rather than through the columns alone because
-    the defect is that the constructor is never reached: the DataError comes out
-    of the commit that follows, and the actor, community or feed is simply never
-    created. A remote instance whose actor document says `published: "whenever"`
-    could not federate with this one at all.
+    """Through `actor_json_to_model`, which builds the User, Community and Feed. An unreadable timestamp would fail
+    its commit, and the actor would never be created here.
     """
 
     PEER = 'peer.example'
@@ -430,8 +386,7 @@ class TestTheThreeConstructorsThemselves:
     ])
     def test_a_community_survives_either_timestamp_being_unreadable(
             self, peer, http_mock, published, updated):
-        """Two columns, so a readable `published` must not mask an unreadable
-        `updated`: `last_active` is NOT NULL and orders every listing."""
+        """`last_active` is NOT NULL and orders every listing."""
         from app.activitypub.util import actor_json_to_model
 
         community = actor_json_to_model(self.group(published=published,
@@ -455,8 +410,7 @@ class TestTheThreeConstructorsThemselves:
 
     def test_an_actors_source_markdown_wins_over_its_summary_html(self, peer,
                                                                  http_mock):
-        """The `about` half of D1346: a peer sends both, and the markdown is what
-        this instance edits and re-serves, so it is preferred."""
+        """A peer may send both. The markdown is what this instance edits and serves again, so it is preferred."""
         from app.activitypub.util import actor_json_to_model
 
         document = self.person(summary='<p>the html</p>',
@@ -477,8 +431,6 @@ class TestTheThreeConstructorsThemselves:
     ])
     def test_an_actor_whose_source_is_unusable_keeps_the_summary(self, peer,
                                                                 http_mock, source):
-        """The fallback, which is what a document with no `source` has always
-        done -- and what the eleven hand-written reads raised instead of doing."""
         from app.activitypub.util import actor_json_to_model
 
         document = self.person(summary='<p>the html</p>', source=source)
@@ -517,9 +469,10 @@ class TestTheThreeConstructorsThemselves:
 
 
 class TestAPublishedDateIsNeverInTheFuture:
-    """`posted_at` feeds the hot sort's `ranking`, so a peer that claims a far-future `published` would pin its
-    post to the top of every feed. `parse_ap_published` is `parse_ap_timestamp` clamped to now; an end time or an
-    expiry may be in the future and keeps the unclamped parser."""
+    """`posted_at` feeds the hot sort's `ranking`, so a far-future `published` would pin a post to the top of every
+    feed. `parse_ap_published` clamps it to now. An end time or an expiry may be in the future and keeps
+    `parse_ap_timestamp`.
+    """
 
     def test_a_past_date_is_kept(self, app):
         from datetime import datetime

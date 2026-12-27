@@ -1,6 +1,6 @@
-"""A text field a submitted form leaves out reads as empty text (fuzz-routes finding, 2026-11-13). WTForms 3 leaves
-its data None there, where 2 made it '', and PieFed's views read text fields as text: form.urls.data.strip() was a 500
-from POST /user/files/upload. Validation is as it was: DataRequired refuses '' as it refused None."""
+"""A text field that a submitted form leaves out reads as empty text, and not as the None that WTForms 3 leaves there:
+the views read text fields as text. DataRequired refuses '' as it refuses None.
+"""
 from werkzeug.datastructures import ImmutableMultiDict
 from wtforms import PasswordField, StringField, TextAreaField
 from wtforms.validators import DataRequired
@@ -37,9 +37,7 @@ def test_every_kind_of_text_field_is_covered():
         assert field.data == '', kind
 
 
-# A submitted form with no form data at all (fuzz-routes finding, 2026-11-13: POST /admin/instance/create_offline, its
-# CSRF token in a header and no body, was a 500 at form.domain.data.strip()): Flask-WTF hands WTForms no formdata
-# then, so no field reads any, and a text field's data stayed None. Submitted, it is empty text all the same.
+# Flask-WTF hands WTForms no form data at all for a POST without a body, so no field reads any.
 
 def test_a_text_field_of_a_post_with_no_form_data_is_empty_text(app):
     with app.test_request_context('/auth/login', method='POST'):

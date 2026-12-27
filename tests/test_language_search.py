@@ -1,9 +1,6 @@
-"""The content languages on the settings page get a search box (checklist_search.js).
-
-The list holds every language the site knows, well over a hundred checkboxes. The script draws the chosen ones as
-chips over a box that shows only the languages matching what is typed. The checkboxes stay the form's own: the list
-carries the words the script shows, translated here, and the classes its box and button take in each interface, and
-without scripts the plain list is shown as before.
+"""The search box over the long list of content languages on the settings page (checklist_search.js). The script finds
+everything it needs on the list itself: the translated words it shows and the classes for its box and button in each
+interface. Without scripts the plain checkboxes remain.
 """
 import pytest
 
@@ -31,6 +28,7 @@ WORDS = {
 
 @pytest.fixture
 def world(app, db_session):
+    """A signed-in member and a few languages to choose from."""
     world = build_world()
     for code, name in (('da', 'Danish'), ('en', 'English'), ('eo', 'Esperanto')):
         if not Language.query.filter_by(code=code).first():
@@ -79,7 +77,7 @@ def test_the_classic_settings_list_carries_the_search_words(app, world, monkeypa
 
 
 def test_what_is_sent_is_unchanged(app, world):
-    """The checkboxes keep their name and values, so saving reads them as before."""
+    """The checkboxes keep their name and values, so saving reads them whether or not the script ran."""
     english = Language.query.filter_by(code='en').first()
     response, soup = fetch(app, '/user/settings', world['member'])
     boxes = _list(soup).find_all('input', type='checkbox')

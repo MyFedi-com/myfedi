@@ -1,6 +1,6 @@
-"""Blocking an instance from a chat that names no instance (fuzz-routes finding, 2026-11-13): chat.block_instance
-inserted an InstanceBlock for any id, and an id with no instance broke its foreign key, a 500. As
-/instance/<id>/block does, an instance that does not exist is a 404."""
+"""Blocking an instance from a chat: an id with no instance is a 404, as at /instance/<id>/block, rather than a broken
+foreign key and a 500.
+"""
 import pytest
 
 from app import db

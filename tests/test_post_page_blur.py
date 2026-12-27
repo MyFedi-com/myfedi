@@ -1,6 +1,7 @@
-"""A sensitive image or gallery post is blurred on the post page, as it is in teasers, for
-everyone but a viewer who chose to see NSFW content as it is. Every picture of a gallery
-blurs (spec 2026-11-01 G-7)."""
+"""A sensitive image or gallery post is blurred on the post page, as it is in teasers, for everyone but a viewer who
+chose to see that kind of content (NSFW or NSFL) as it is. A flair that blurs images blurs them for that viewer too.
+Every picture of a gallery blurs.
+"""
 import re
 
 import pytest
@@ -15,8 +16,8 @@ from tests.test_gallery import a_jpeg
 IMAGES = [{'type': 'Document', 'mediaType': 'image/jpeg', 'url': f'https://m.example/{n}.jpg', 'name': n}
           for n in 'ab']
 
-# Ingesting an album writes the primary image's sizes under the checkout's static
-# media tree by relative path; without this every test left two files behind.
+# Ingesting an album writes the primary image's sizes into the static media tree by relative path, so each test gets a
+# scratch tree.
 pytestmark = pytest.mark.usefixtures('private_static_tree')
 
 
@@ -37,6 +38,7 @@ def community(db_session, author):
 
 
 def album_post(community, author, **extra):
+    """Ingest a two-picture album from a remote author, with `extra` added to its object."""
     with respx.mock(assert_all_called=False) as router:
         router.route(host='m.example').respond(200, headers={'Content-Type': 'image/jpeg'}, content=a_jpeg())
         post = ingest(community, author, activity(attachment=IMAGES, **extra))
@@ -49,6 +51,7 @@ _viewers = iter(range(1000))
 
 
 def viewer(hide_nsfw=None, hide_nsfl=None):
+    """A local reader with their own adult-content settings; None keeps the default."""
     user = make_user(make_instance(f'local{next(_viewers)}.example'), f'bob{next(_viewers)}', local=True)
     if hide_nsfw is not None:
         user.hide_nsfw = hide_nsfw
@@ -59,6 +62,7 @@ def viewer(hide_nsfw=None, hide_nsfl=None):
 
 
 def page_images(app, post, user):
+    """The `<img>` tags of the post's picture block, as `user` sees the post page."""
     client = app.test_client()
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)

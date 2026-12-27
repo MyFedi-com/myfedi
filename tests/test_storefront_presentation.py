@@ -1,8 +1,8 @@
-"""What a visitor sees follows the storefront their request named (onion storefront spec §3.4).
+"""What a visitor sees follows the storefront their request named, the domain it came in on.
 
-Pages, media URLs, RSS feeds and the emails sent during a request use `storefront_url()`. Federation
-(ActivityPub ids and the JSON a peer reads) stays on the canonical SERVER_URL, and a background job, which has no
-request, uses the primary storefront.
+Pages, media URLs and RSS feeds use the storefront's origin. ActivityPub ids and the JSON a peer reads stay on the
+canonical SERVER_URL. A background job has no request and uses the primary storefront, and so does mail to someone other
+than the requester. A password reset uses the account's home domain.
 """
 import json
 from datetime import timedelta
@@ -38,7 +38,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def on_onion(app, user=None):
-    # the suite's requests share the fixture's app context, so flask.g (and Flask-Login's user in it) carries over
+    """A client for the onion, with `user` signed in if given."""
+    # the suite's requests share the fixture's app context, and flask.g (with Flask-Login's user) carries over
     g.pop('_login_user', None)
     client = app.test_client()
     if user is not None:
@@ -67,7 +68,6 @@ def absolute_urls(html):
 
 def test_page_urls_stay_on_storefront(app, storefront_presentation_world):
     founder, author, community, post, image = storefront_presentation_world
-    # canonical sources (ActivityPub ids, stored content) are moved onto the storefront by the response rewrite
     pages = {'/': None, f'/c/general@{CANONICAL}': None, f'/post/{post.id}': None, f'/u/author@{CANONICAL}': None, '/auth/login': None,
              '/auth/register': None, '/user/settings': founder, '/search?q=x': None,
              f'/post/{post.id}/embed_code': None}
@@ -119,8 +119,7 @@ def test_served_by_us_knows_the_canonical_media_urls(app, storefront_presentatio
 
 
 def test_post_ap_json_image_is_canonical(app, storefront_presentation_world):
-    """The post is the canonical domain's, so the onion answers its ActivityPub fetch with a 404 (owner ruling, plan
-    C3 task 3), and the canonical document names the canonical image."""
+    """The post is the canonical domain's, so the onion answers its ActivityPub fetch with a 404."""
     founder, author, community, post, image = storefront_presentation_world
     response = on_onion(app).get(f'/post/{post.id}', headers={'Host': ONION, 'Accept': 'application/activity+json'})
     assert response.status_code == 404
@@ -132,7 +131,7 @@ def test_post_ap_json_image_is_canonical(app, storefront_presentation_world):
 def test_feed_on_storefront(app, storefront_presentation_onion, episode_post):
     db.session.get(Site, 1).private_instance = False
     db.session.commit()
-    response = on_onion(app).get(f'/community/pod@{CANONICAL}/feed', headers={'Host': ONION})   # The primary domain's, by handle (C1)
+    response = on_onion(app).get(f'/community/pod@{CANONICAL}/feed', headers={'Host': ONION})
     assert response.status_code == 200
     channel = ET.fromstring(response.data).find('channel')
     assert urlsplit(channel.findtext('link')).hostname == ONION
@@ -141,7 +140,7 @@ def test_feed_on_storefront(app, storefront_presentation_onion, episode_post):
     assert urlsplit(item.find('enclosure').get('url')).hostname == ONION
 
 
-# A bare name on the onion is the onion's own (plan C1): the primary domain's rows are named by their handle there
+# On the onion a bare name is the onion's own, so the primary domain's rows are named by their full handle.
 @pytest.mark.parametrize('path', ['/index/feed', '/d/{domain}/feed', '/tag/pics/feed', f'/u/author@{CANONICAL}/feed',
                                   f'/community/general@{CANONICAL}/feed'])
 def test_other_feeds_link_to_the_storefront(app, storefront_presentation_world, path):
@@ -149,7 +148,7 @@ def test_other_feeds_link_to_the_storefront(app, storefront_presentation_world, 
     domain = make_domain('pics.example')
     tag = Tag(name='pics', display_as='Pics')
     db.session.add(tag)
-    if path == '/index/feed':   # Local lists the visited domain's own communities, so the onion's holds this one
+    if path == '/index/feed':   # Local lists the visited domain's own communities
         onion = SiteDomain.query.filter_by(domain=ONION).one()
         community.site_domain_id, community.instance_id = onion.id, domain_for_host(ONION).instance_id
     post.domain_id = domain.id
@@ -165,7 +164,7 @@ def test_other_feeds_link_to_the_storefront(app, storefront_presentation_world, 
 
 def test_reset_email_uses_the_accounts_home_domain(app, storefront_presentation_world):
     founder = storefront_presentation_world[0]
-    founder.site_domain_id = SiteDomain.query.filter_by(domain=ONION).one().id   # an onion account (spec §3.2)
+    founder.site_domain_id = SiteDomain.query.filter_by(domain=ONION).one().id   # an account whose home is the onion
     db.session.commit()
     with patch('app.email.send_email') as send:
         response = on_onion(app).post('/auth/reset_password_request', data={'email': founder.email},
@@ -254,10 +253,8 @@ def test_template_storefront_values_are_computed_only_on_use():
     assert len(calls) == 3
 
 
-# --- mail to someone other than the requester follows the primary storefront (fix round 1, I1) ---------------------
-
 def post_on_onion(app, user, path, data=None, headers=None):
-    """A logged-in POST on the onion, carrying the CSRF token login_required checks."""
+    """A logged-in POST on the onion, carrying the CSRF token that login_required checks."""
     client = on_onion(app, user)
     with app.test_request_context(base_url=f'https://{ONION}'):
         token = generate_csrf()
@@ -269,6 +266,8 @@ def post_on_onion(app, user, path, data=None, headers=None):
 
 
 def _assert_on_primary(bodies):
+    """Each mail links to the canonical site and none names the onion: its reader is not the one who made the request.
+    """
     assert any(f'https://{CANONICAL}/' in body for body in bodies)
     assert not any(ONION in body for body in bodies)
 
@@ -353,8 +352,6 @@ def test_community_move_request_from_the_onion_links_to_the_default(app, storefr
     _assert_on_primary([send.call_args.args[3], send.call_args.args[4]])
 
 
-# --- page snippets that name the storefront's origin (fix round 1, I2) ---------------------------------------------
-
 def test_embed_code_names_the_storefront_origin(app, storefront_presentation_world):
     post = storefront_presentation_world[3]
     response = on_onion(app).get(f'/post/{post.id}/embed_code', base_url=f'https://{ONION}')
@@ -375,8 +372,6 @@ def test_share_bookmarklet_names_the_storefront_origin(app, storefront_presentat
     assert f'https://{ONION}' not in text
     assert f'Share on {ONION}</a>' in text and 'Share on PieFed' not in text   # the link names the domain it shares to
 
-
-# --- JSON-LD page metadata follows the storefront (final review item 9) -------------------------------------------
 
 def _json_ld_urls(html):
     """Every string value in the page's JSON-LD blocks that is an absolute or scheme-relative URL."""
@@ -405,7 +400,7 @@ def test_json_ld_urls_name_the_storefront(app, storefront_presentation_world, ho
     author.extra_fields.append(UserExtraField(label='home', text=f'https://{CANONICAL}/u/author'))
     community.ap_profile_id = None   # the fallback URL, built for the page rather than read from the row
     db.session.commit()
-    for path in (f'/post/{post.id}', f'/u/author@{CANONICAL}'):   # a hosted handle: the author is on the primary domain
+    for path in (f'/post/{post.id}', f'/u/author@{CANONICAL}'):   # a full handle: the author is on the primary domain
         response = on_onion(app).get(path, base_url=f'https://{host}')
         assert response.status_code == 200, (path, response.status_code)
         urls = _json_ld_urls(response.get_data(as_text=True))

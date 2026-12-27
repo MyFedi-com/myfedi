@@ -1,6 +1,6 @@
-"""gpodder.net sync's login (plan W4a; spec docs/superpowers/specs/2026-11-12-gpodder-sync-design.md §3, ruling G1):
-an app password is a token of a named app, made in settings and shown once, of the scope `gpodder` alone; the apps
-log in with it by HTTP Basic, and AntennaPod carries the session cookie its login sets."""
+"""gpodder.net sync's login: an app password is a token of a named app, made in settings and shown once, of the scope
+`gpodder` alone. The apps log in with it by HTTP Basic, and AntennaPod carries the session cookie its login sets.
+"""
 import base64
 import re
 
@@ -219,8 +219,9 @@ def test_an_app_password_is_this_domains_alone(world):
 
 
 class TestFailureLimit:
-    """Failed sign-ins per address are limited, checked before a password is tried, so it cannot be guessed rapidly;
-    good calls, which Kasts and gPodder make with Basic on every request, are never counted."""
+    """Failed sign-ins are limited, and the limit is checked before a password is tried, so it cannot be guessed
+    rapidly. Good calls are never counted, as Kasts and gPodder send Basic on every request.
+    """
 
     @pytest.fixture
     def few(self, world, monkeypatch):
@@ -234,8 +235,9 @@ class TestFailureLimit:
         assert response.status_code == 429 and int(response.headers['Retry-After']) > 0
 
     def test_failures_against_one_account_lock_out_no_other_from_the_address(self, few):
-        """Onion clients without a session share one address key, as people behind one NAT share an address: the
-        count is per account named, so guessing at bob locks out bob alone, not alice beside him."""
+        """People behind one NAT share an address, and onion clients without a session share one address key. So the
+        count is per account named: guessing at bob locks out bob alone, not alice beside him.
+        """
         bob_password = tokens.issue_app_password(few['bob'], 'Phone')
         for _ in range(3):
             assert _login(few, name='gpbob', password='a guess').status_code == 401

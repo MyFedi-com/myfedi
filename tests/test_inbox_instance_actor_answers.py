@@ -1,4 +1,6 @@
-"""Interop D24 proactive sync: an Accept or Reject of the instance actor's Follow changes only the sync row."""
+"""An Accept or Reject of a Follow sent by the instance actor, which follows remote communities for discovery. It
+changes only the community's DiscoverySync row and makes nobody a member.
+"""
 import uuid
 
 import pytest
@@ -24,6 +26,7 @@ def founder(db_session):
 
 @pytest.fixture
 def pending(app, db_session, monkeypatch):
+    """A remote community that the instance actor has asked to follow: (its DiscoverySync row, the community)."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('tube.example', software='peertube')
     community = make_community('zqchan', host='tube.example')
@@ -77,7 +80,7 @@ def test_an_answer_whose_follow_object_has_no_id_matches_by_target(pending):
 
 @pytest.mark.parametrize('kind', ['Accept', 'Reject'])
 def test_an_answer_signed_by_another_host_is_ignored(pending, kind):
-    """Review Focus 1: anyone can name our uuid; only the followed host may answer."""
+    """Anyone can name our Follow's id, so only the followed host may answer it."""
     row, community = pending
     other = make_instance('evil.example', software='peertube')
     impostor = make_community('impostor', host='evil.example')
@@ -106,7 +109,7 @@ def test_an_answer_to_an_instance_actor_follow_we_do_not_hold_is_ignored(pending
 
 
 def test_a_users_join_request_string_accept_still_takes_the_old_path(pending):
-    """Review Focus 2: same /activities/follow/ prefix, different table."""
+    """A user's Follow has the same '/activities/follow/' prefix, but its id is a join request's."""
     row, community = pending
     joiner = make_user(make_instance('people.example'), 'joiner')
     join_request = make_community_join_request(joiner, community)

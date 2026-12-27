@@ -1,6 +1,7 @@
-"""Pixelfed's extended status (`_pe=1`) for its own app (plan W1.4a; spec 2026-11-10-pixelfed-app-design §2, §3): the
-profile grid shows only photos, albums and videos by `pf_type`, posts show `reply_count`, and `liked_by` names nobody,
-since who voted is shown to moderators alone on PieFed. Without `_pe=1` a status is Mastodon's, unchanged."""
+"""Pixelfed's extended status (`_pe=1`) for its own app. The app's profile grid shows only what `pf_type` calls a
+photo, album or video, and `liked_by` names nobody, because PieFed shows votes to moderators alone. Without `_pe=1` a
+status is Mastodon's.
+"""
 import pytest
 
 from app import db
@@ -14,6 +15,7 @@ _post = status_tests._post
 
 
 def _extended(app, row, query='?_pe=1'):
+    """The status of `row` as built in a request with this query."""
     with app.test_request_context(f'/api/v1/timelines/home{query}'):
         return status(row, Page(None, [row]))
 

@@ -1,7 +1,9 @@
-"""Import a theme from one zip (theme code plan, Task 7; spec §3.5).
+"""Import a theme from one zip.
 
-Every check runs before anything is stored; each failure is a 400 naming the entry and the reason. An archive with
-templates or a script needs `manage theme code` on the domain; one without needs only theme-holder rights."""
+Every check runs before anything is stored. An archive that cannot be used is a 400 with the reason, naming the entry
+when one is at fault. One with templates or a script needs `manage theme code` on the domain; one without needs only
+theme-holder rights. Without them the answer is a 403.
+"""
 import io
 import json
 import struct
@@ -56,8 +58,6 @@ def coder(custom_themes_admin_world):
     grant_permission(custom_themes_admin_world['admin'].user, 'manage theme code')
     return custom_themes_admin_world['admin']
 
-
-# --- read_archive: what a zip may hold
 
 def test_a_whole_archive_is_read(app):
     found = read_archive(make_zip({'files/logo.png': PNG, 'templates/index.html': 'home', 'scripts.js': 'go();'}))
@@ -153,8 +153,9 @@ def test_the_number_of_entries_is_limited(app, monkeypatch):
 
 
 def patched(data: bytes, name: str, local: tuple, central: tuple) -> bytes:
-    """`data` with entry `name`'s local header field at `local` = (offset, bytes) and central directory field at
-    `central` replaced: what an archive made by other software could say, which zipfile itself will not write."""
+    """`data` with entry `name`'s local header field at `local` = (offset, bytes) and its central directory field at
+    `central` replaced. Makes archives that zipfile itself will not write.
+    """
     data = bytearray(data)
     for signature, (offset, value), name_at in ((b'PK\x03\x04', local, 30), (b'PK\x01\x02', central, 46)):
         at = data.find(signature)
@@ -184,8 +185,9 @@ def test_header_sizes_are_not_trusted(app):
 
 @pytest.mark.parametrize('seed, said', [('negative_seek_header', 'damaged'), ('unknown_zip_version', 'not a zip')])
 def test_what_the_fuzzer_found_is_refused(app, seed, said):
-    """Found by the theme_archive fuzz campaign: zipfile raised ValueError (a negative seek) and NotImplementedError
-    (an unknown zip version), not BadZipFile."""
+    """For these zipfile raises ValueError (a negative seek) and NotImplementedError (an unknown zip version), not
+    BadZipFile.
+    """
     crafted = (Path(__file__).parent / 'fuzz/corpus/theme_archive' / seed).read_bytes()
     with pytest.raises(ThemeCodeError) as refused:
         read_archive(crafted)
@@ -196,8 +198,6 @@ def test_a_directory_entry_is_ignored(app):
     found = read_archive(make_zip(infos=[(zipfile.ZipInfo('files/'), b'')]))
     assert found.files == {}
 
-
-# --- the import route
 
 def test_a_holder_imports_a_css_only_theme(custom_themes_admin_world):
     response = post(custom_themes_admin_world['holder'], custom_themes_admin_world['onion'], make_zip({'files/logo.png': PNG}))

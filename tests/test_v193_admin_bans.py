@@ -22,7 +22,10 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def admin(app, api_baseline, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the forms render form.csrf_token, as in production
+    """A member (`user`) who holds the admin permissions through roles and is not an administrator, and their browser
+    (`client`).
+    """
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the forms render form.csrf_token, as in production
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     user = make_user(api_baseline.instance_local, 'overseer', local=True)
@@ -35,13 +38,10 @@ def admin(app, api_baseline, monkeypatch):
 
 
 def visitor_flashes(admin):
+    """The messages waiting to be shown to the admin."""
     with admin.client.client.session_transaction(base_url=admin.client.base) as sess:
         return [message for _, message in sess.get('_flashes', [])]
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# get_mass_ban_ids and get_auto_ban_instance_ids
-# ----------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('typed, expected', [
     (None, []),
@@ -63,10 +63,6 @@ def test_auto_ban_instance_ids_are_the_known_listed_domains(db_session):
     assert sorted(get_auto_ban_instance_ids('one.example\ntwo.example\nunknown.example')) == sorted([first.id, second.id])
     assert get_auto_ban_instance_ids('') == []
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# /admin/users/mass_ban
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_the_mass_ban_page_renders(app, admin):
     response = admin.client.get('/admin/users/mass_ban')
@@ -113,7 +109,9 @@ def test_mass_ban_passes_over_an_account_this_admin_may_not_ban(app, admin):
 
 
 def test_mass_ban_deleting_content_purges_the_cdn_too(app, admin):
-    """The page has no box for the CDN, so an edge must not go on serving what it deleted."""
+    """The page has no box for the CDN, so the purge must always be asked for, or the CDN would go on serving what was
+    deleted.
+    """
     spammer = make_user(make_instance('spam.example'), 'spammer')
     db.session.commit()
 
@@ -136,10 +134,6 @@ def test_mass_ban_needs_the_permission(app, api_baseline):
     assert response.status_code == 302 and 'permission_denied' in response.headers['Location']
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /admin/users/auto_ban
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_auto_ban_with_nothing_saved_shows_empty_fields(app, admin):
     response = admin.client.get('/admin/users/auto_ban')
     assert response.status_code == 200
@@ -161,7 +155,7 @@ def test_auto_ban_saves_known_instances_and_lowercased_keywords(app, admin):
 
 
 def test_saving_auto_ban_with_no_instances_clears_the_list(app, admin):
-    """The instances field is optional; an empty one was get_mass_ban_ids' '' handed to IN (), a 500."""
+    """The field is optional. An empty list must not become an empty `IN ()`, which is a 500."""
     set_setting('auto_ban_instances', [make_instance('peer.example').id])
 
     response = admin.client.post('/admin/users/auto_ban', {'instances': '', 'keywords': ''})
@@ -196,10 +190,6 @@ def test_a_refused_auto_ban_shows_what_was_typed_and_saves_nothing(app, admin):
     assert get_setting('auto_ban_instances_keywords') == 'old keyword'
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /admin/user/<id>/reset_password
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_resetting_a_local_users_password_gives_a_reset_link(app, admin):
     member = admin.baseline.user2
     response = admin.client.post(f'/admin/user/{member.id}/reset_password')
@@ -228,10 +218,6 @@ def test_resetting_a_password_of_nobody_is_a_404(app, admin):
     assert admin.client.post('/admin/user/99999/reset_password').status_code == 404
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# /admin/votes_without_posting
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_votes_without_posting_lists_a_silent_heavy_voter_only(app, admin):
     peer = make_instance('peer.example')
     community = make_community('talk')
@@ -253,10 +239,6 @@ def test_votes_without_posting_lists_a_silent_heavy_voter_only(app, admin):
     assert 'silentvoter' in page
     assert 'postingvoter' not in page and 'lightvoter' not in page
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# The old silent voters report
-# ----------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('debug', [False, True])
 def test_the_old_silent_voters_report_is_emailed_to_the_admin(app, admin, monkeypatch, debug):

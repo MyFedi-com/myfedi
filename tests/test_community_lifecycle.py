@@ -1,19 +1,8 @@
-"""The community lifecycle: create, edit, move, delete.
+"""The community lifecycle in app/community/routes.py: creating one here (`add_local`), finding a remote one
+(`add_remote`), editing, deleting, and asking for a remote one to be moved here (`community_move`).
 
-Sub-project 80, slice C. Two defects:
-
-* `AddCommunityForm.validate` checked one string for uniqueness and
-  `add_local` stored another, because the route slugified AFTER validation --
-  so a name the form approved could collide on INSERT and answer 500 (D980);
-* `community_edit`'s POST branch ended with `else:`, so a refused submission was
-  overwritten from the database (D981) -- D907's shape for the fourth time in
-  this campaign.
-
-Two environment facts cost time here and are worth stating at the top:
-`approval_required` (app/utils.py:1892) redirects to `/auth/please_wait` unless
-the account has a `private_key`, because the `site` fixture leaves
-`registration_mode` at 'Closed'; and `add_local` is behind
-`site.community_creation_admin_only`, which the fixture leaves True.
+`creator`, `searcher`, `owner_client` and `remote_community` give a signed-in client and a CSRF token for each part.
+`_add` and `_edit` submit the two big forms with the template and Celery tasks patched out.
 """
 import io
 from unittest.mock import patch
@@ -30,7 +19,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made if it is missing."""
     from app.models import Instance
 
     existing = Instance.query.filter_by(domain=domain).first()
@@ -39,21 +28,12 @@ def instance(domain='test.piefed.local', software='piefed'):
 
 
 def able_to_create(user):
-    """Clear every gate stacked in front of `add_local`.
+    """Pass every gate in front of `add_local`. Each one redirects, and a 302 from the wrong gate looks like the
+    refusal a test is asking about:
 
-    The route carries four decorators beyond `login_required`, and each sends
-    the caller somewhere different:
-
-    * `validation_required` -> /auth/validation_required unless `verified`;
-    * `approval_required` -> /auth/please_wait unless the account has a
-      `private_key`, while `registration_mode` is 'RequireApplication' or
-      'Closed' -- and the `site` fixture leaves it 'Closed';
-    * `aged_account_required` -> /auth/not_trustworthy unless the account is in
-      `g.admin_ids` or is not `created_very_recently()`;
-    * the route's own `site.community_creation_admin_only` check.
-
-    A row that misses any of them gets a 302 that looks like the refusal it was
-    testing for.
+    * validation_required wants `verified`;
+    * approval_required wants a `private_key` while registration is closed or by application;
+    * aged_account_required wants an account that is not brand new.
     """
     from datetime import timedelta
 
@@ -74,7 +54,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A valid token, with its raw half put into the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -95,14 +75,7 @@ def url(app, endpoint, **values):
 
 @pytest.fixture
 def creator(app, db_session):
-    """An account that can actually reach `add_local`.
-
-    Two gates stand in front of it and neither is obvious from the route:
-    `approval_required` sends an account with no `private_key` to
-    `/auth/please_wait` while `registration_mode` is 'Closed' (which the `site`
-    fixture leaves it at), and `site.community_creation_admin_only` is True by
-    default. User 1 clears the second by being an admin (fact 347).
-    """
+    """User 1, an admin, past every gate of `add_local`, on a site where anybody may create communities."""
     local = instance()
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
@@ -129,12 +102,9 @@ def _add_payload(token, **overrides):
 
 
 def _add(app, client, token, **overrides):
-    """Multipart (fact 362) with render_template patched (fact 363).
-
-    `languages` is left out rather than passed as `[]`: werkzeug's multipart
-    builder produces a body the server cannot parse from an empty list, and the
-    request then arrives with no form fields at all -- which since D958 is a
-    400 for the missing CSRF token, not the validation failure it looks like.
+    """Submit the create form and return the response and the render mock. `languages` is left out and not sent as
+    `[]`: werkzeug's multipart builder makes a body the server cannot parse from an empty list, and the request arrives
+    with no fields at all.
     """
     with patch('app.community.routes.render_template', return_value='rendered') as render:
         with patch('app.community.routes.task_selector'):
@@ -144,11 +114,6 @@ def _add(app, client, token, **overrides):
     return response, render
 
 
-# --------------------------------------------------------------------------
-# D980: the validator and the route must agree about the name
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('typed, stored', [
     ('__general__', 'general'),
     ('test__name', 'test_name'),
@@ -156,30 +121,15 @@ def _add(app, client, token, **overrides):
     ('plain', 'plain'),
 ])
 def test_slugify_changes_strings_the_validator_accepts(typed, stored):
-    """The premise, asserted directly so the rows below cannot drift from it.
-
-    Every one of these passes `AddCommunityForm`'s regex -- `^[a-zA-Z0-9_]+$`
-    -- and only the last is a fixed point of `slugify(..., separator='_')`.
-    That gap is D980: the form checked uniqueness against the left column and
-    the route stored the right one.
+    """Why the form has to normalise a name before it checks that the name is free: these all pass its pattern, but
+    most are stored as something else.
     """
     assert slugify(typed.strip(), separator='_').lower() == stored
 
 
 def test_a_name_that_slugifies_onto_an_existing_one_is_refused(app, creator):
-    """D980's pin, inverted.
-
-    `general` exists; `__general__` passes the regex, and the uniqueness check
-    was asked about `__general__`, which is not taken. The route then slugified
-    it to `general` and the INSERT died:
-
-        psycopg2.errors.UniqueViolation: duplicate key value violates unique
-        constraint "ix_community_ap_profile_id"
-        DETAIL:  Key (ap_profile_id)=(https://test.piefed.local/c/general) already exists.
-
-    An unhandled IntegrityError is a 500 on community creation, reachable by
-    typing four extra underscores. The form now normalises first, so the
-    duplicate is reported as a field error.
+    """`__general__` is stored as `general`. Unless that is what the form checks, the duplicate is only found by the
+    INSERT, as a 500.
     """
     client, token, founder = creator
     make_community('general')
@@ -194,10 +144,7 @@ def test_a_name_that_slugifies_onto_an_existing_one_is_refused(app, creator):
 
 
 def test_a_name_that_slugifies_to_nothing_is_refused(app, creator):
-    """`___` slugifies to the empty string, which would be stored as a
-    community named `''` with `ap_profile_id` ending in `/c/` -- a row nothing
-    can route to. The emptiness check now runs on the normalised value, not
-    the typed one."""
+    """`___` normalises to the empty string, a name no URL can reach."""
     client, token, founder = creator
 
     response, render = _add(app, client, token, url='___')
@@ -208,9 +155,6 @@ def test_a_name_that_slugifies_to_nothing_is_refused(app, creator):
 
 
 def test_a_name_is_stored_exactly_as_the_validator_approved_it(app, creator):
-    """The other half: normalising in the validator must not stop a legitimate
-    name being created, and the stored name must be the normalised one rather
-    than what was typed."""
     client, token, founder = creator
 
     response, _render = _add(app, client, token, url='Test__Name',
@@ -224,8 +168,7 @@ def test_a_name_is_stored_exactly_as_the_validator_approved_it(app, creator):
 
 
 def test_a_url_typed_with_a_c_prefix_is_accepted(app, creator):
-    """`if form.url.data.strip().lower().startswith('/c/')` -- people paste the
-    path rather than the name."""
+    """People paste the path rather than the name."""
     client, token, founder = creator
 
     response, _render = _add(app, client, token, url='/c/pasted')
@@ -241,9 +184,6 @@ def test_a_url_typed_with_a_c_prefix_is_accepted(app, creator):
 ])
 def test_the_url_rules_are_reported_as_field_errors(app, creator, typed,
                                                     message):
-    """The three checks that run before normalisation. Each has its own
-    message, so each is asserted by message rather than by "there was an
-    error"."""
     client, token, founder = creator
 
     response, render = _add(app, client, token, url=typed)
@@ -253,8 +193,7 @@ def test_the_url_rules_are_reported_as_field_errors(app, creator, typed,
 
 
 def test_a_name_taken_by_a_user_is_refused(app, creator):
-    """A community and a local user share a namespace -- `/u/name` and
-    `/c/name` are both actors on this instance."""
+    """Communities and local users share one namespace."""
     client, token, founder = creator
     make_user(instance(), 'takenname', local=True)
     db.session.commit()
@@ -267,8 +206,7 @@ def test_a_name_taken_by_a_user_is_refused(app, creator):
 
 
 def test_a_name_taken_by_a_deleted_user_says_so(app, creator):
-    """The `if user.deleted:` arm -- a different message, because the name is
-    permanently spent rather than currently occupied."""
+    """The name is spent for good rather than in use, so the message is another one."""
     client, token, founder = creator
     gone = make_user(instance(), 'goneuser', local=True)
     gone.deleted = True
@@ -280,15 +218,8 @@ def test_a_name_taken_by_a_deleted_user_says_so(app, creator):
         'This name was used in the past and cannot be reused.'
 
 
-# --------------------------------------------------------------------------
-# add_local: what it creates
-# --------------------------------------------------------------------------
-
-
 def test_creating_a_community_makes_the_creator_its_owner(app, creator):
-    """A community with no owner cannot be administered by anyone but instance
-    staff, so the membership row is as much a part of creation as the
-    community itself."""
+    """Without an owner only the instance's staff could administer it."""
     client, token, founder = creator
 
     _add(app, client, token, url='mine')
@@ -300,9 +231,7 @@ def test_creating_a_community_makes_the_creator_its_owner(app, creator):
 
 
 def test_a_federating_community_gets_a_keypair(app, creator):
-    """`if form.local_only.data: private_key = None` -- a community that
-    federates signs its activities, and one that does not has nothing to sign
-    with."""
+    """It signs its activities."""
     client, token, founder = creator
 
     _add(app, client, token, url='federated')
@@ -312,8 +241,7 @@ def test_a_federating_community_gets_a_keypair(app, creator):
 
 
 def test_a_local_only_community_gets_no_keypair(app, creator):
-    """The true arm, which also makes `invitations` meaningful -- a local-only
-    community is the only kind that can require them."""
+    """It has nothing to sign. It may also restrict who can invite, which a federating community may not."""
     client, token, founder = creator
 
     _add(app, client, token, url='localonly', local_only='y', invitations='2')
@@ -325,9 +253,7 @@ def test_a_local_only_community_gets_no_keypair(app, creator):
 
 
 def test_a_private_community_is_local_only_and_hidden(app, creator):
-    """`if form.private.data:` forces three other settings. A private community
-    that appeared in the popular or all listings would defeat its own
-    purpose."""
+    """`private` forces the other three settings."""
     client, token, founder = creator
 
     _add(app, client, token, url='secret', private='y')
@@ -338,8 +264,7 @@ def test_a_private_community_is_local_only_and_hidden(app, creator):
 
 
 def test_a_public_community_shows_in_the_listings(app, creator):
-    """The false arm, and the `invitations` reset that goes with it: a public
-    community cannot require an invitation."""
+    """`invitations` is reset too, because a public community cannot restrict them."""
     client, token, founder = creator
 
     _add(app, client, token, url='public', invitations='4')
@@ -351,9 +276,6 @@ def test_a_public_community_shows_in_the_listings(app, creator):
 
 
 def test_creation_is_refused_when_restricted_to_admins(app, db_session):
-    """`site.community_creation_admin_only` -- the setting exists so an
-    instance can stop arbitrary users making communities, and it is checked
-    against `is_admin()`."""
     local = instance()
     make_user(local, 'founder', local=True)
     ordinary = make_user(local, 'ordinary', local=True)
@@ -397,9 +319,7 @@ def test_a_banned_user_cannot_create_a_community(app, db_session):
 
 @pytest.mark.parametrize('enable_nsfl, expected', [(True, True), (False, False)])
 def test_a_local_community_can_be_created_nsfl_where_the_site_allows_it(app, creator, enable_nsfl, expected):
-    """R203, fixed (owner ruling): the create form has an NSFL checkbox, which
-    Community.nsfl already had a column for and nothing set. The site's own
-    switch wins over the box, which is only disabled in the browser."""
+    """The site's switch has to win on the server, because the box is only disabled in the browser."""
     client, token, founder = creator
     site = db.session.get(Site, 1)
     site.enable_nsfl = enable_nsfl
@@ -420,13 +340,9 @@ def test_the_add_form_renders_on_a_get(app, creator):
     assert render.call_args.kwargs['form'] is not None
 
 
-# --------------------------------------------------------------------------
-# D981: a refused edit keeps what was typed
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def owned_community(app, db_session):
+    """A community with an owner, an ordinary user who is not in it, and English."""
     local = instance()
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
@@ -452,11 +368,7 @@ def owner_client(app, owned_community):
 
 
 def _edit_payload(token, english, **overrides):
-    # The SelectField choices are fixed lists in EditCommunityForm: layouts are
-    # ('', 'masonry', 'masonry_wide'), post types are lowercase ('link', not
-    # 'Link'), and `topic` is fed from topics_for_form(0) -- which is empty
-    # unless a Topic exists, so '0' is not a valid choice and the field has to
-    # be omitted rather than sent as zero.
+    # `topic` is left out: with no Topic in the database its only choice is none, and '0' is refused
     data = {'title': 'General', 'description': '', 'theme': 'disabled',
             'posting_warning': '', 'invitations': '0',
             'languages': str(english.id), 'default_layout': '',
@@ -481,8 +393,7 @@ def _edit(app, client, token, community, english, **overrides):
     (True, 'y', True), (True, None, False), (False, 'y', False)])
 def test_the_edit_form_sets_and_clears_nsfl(app, owned_community, owner_client,
                                             enable_nsfl, submitted, expected):
-    """R203, fixed (owner ruling): the edit form has an NSFL checkbox too, its
-    GET pre-fills it from the column, and the site's switch wins."""
+    """The site's switch wins, and a GET shows what was stored."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     site = db.session.get(Site, 1)
@@ -502,17 +413,7 @@ def test_the_edit_form_sets_and_clears_nsfl(app, owned_community, owner_client,
 
 def test_a_refused_edit_keeps_what_the_owner_typed(app, owned_community,
                                                    owner_client):
-    """D981's pin, inverted.
-
-    The POST branch ended with `else:`, so a submission the form refused fell
-    into the pre-fill arm and was overwritten from the database. Measured:
-
-        PROBE g3 errors: {'theme': [...], 'topic': [...], 'default_layout': [...]}
-        PROBE g3 title redisplayed as: 'Stored title'
-
-    D907's shape for the fourth time in this campaign: sub-project 79 slice A,
-    slice C's `admin_federation`, slice F's `admin_user_edit`, and here. Every
-    instance was found by covering the function, never by reading it.
+    """Only a GET may fill the form in from the database. Doing it for a refused POST would throw away what was typed.
     """
     community, owner, ordinary, english = owned_community
     client, token = owner_client
@@ -573,10 +474,9 @@ def test_an_edit_saves_the_settings(app, owned_community, owner_client):
 
 def test_an_edit_saves_every_field_the_form_carries(app, owned_community,
                                                    owner_client):
-    """D641 characterisation: pinned before the route was put through the
-    shared edit_community, and unchanged after. Every field the form carries,
-    the description rendered from what was typed with links in the same tab,
-    the rules and images left alone, the flash and the redirect."""
+    """What the form does not carry, the rules and the images, is left alone. Links in the description open in the same
+    tab.
+    """
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     icon = File(source_url='https://example.com/icon.png', file_path='icon.png')
@@ -616,9 +516,7 @@ def test_an_edit_saves_every_field_the_form_carries(app, owned_community,
 
 def test_making_a_community_private_forces_local_only(app, owned_community,
                                                       owner_client):
-    """The same coupling as on creation, enforced again on edit -- a community
-    made private after the fact must stop federating and stop appearing in the
-    listings."""
+    """A community made private later must stop federating and leave the listings too."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
 
@@ -632,10 +530,9 @@ def test_making_a_community_private_forces_local_only(app, owned_community,
 
 def test_an_edit_replaces_the_language_list(app, owned_community,
                                             owner_client):
-    """`DELETE FROM community_language` then re-append. The undetermined
-    language is always added back, because a post with no language would
-    otherwise be refused by a community that accepts every language the owner
-    listed."""
+    """The undetermined language is always added back. Without it the community would refuse a post that names no
+    language.
+    """
     community, owner, ordinary, english = owned_community
     client, token = owner_client
 
@@ -662,9 +559,7 @@ def test_an_ordinary_member_cannot_edit_the_community(app, owned_community):
 
 
 def test_a_moderator_can_edit_the_community(app, owned_community):
-    """`community.is_owner() or current_user.is_admin() or
-    community.is_moderator()` -- the third arm. A plain moderator may change
-    the settings, unlike the ownership routes, which require owner or staff."""
+    """Editing is open to any moderator, but deleting and ownership are not."""
     community, owner, ordinary, english = owned_community
     moderator = make_user(instance(), 'moderator', local=True)
     db.session.commit()
@@ -689,14 +584,7 @@ def test_editing_a_community_that_does_not_exist_is_a_404(app, owned_community,
     assert client.get(url(app, 'community.community_edit', community_id=999999)).status_code == 404
 
 
-# --------------------------------------------------------------------------
-# add_local: uploads, languages and the announcement
-# --------------------------------------------------------------------------
-
-
 def test_creating_a_community_saves_its_icon_and_banner(app, creator):
-    """`if file:` on both -- `save_icon_file` returns None for something it
-    will not accept, and assigning that would break the community page."""
     client, token, founder = creator
     icon = File(source_url='https://example.com/i.png', file_path='i.png')
     banner = File(source_url='https://example.com/b.png', file_path='b.png')
@@ -726,9 +614,7 @@ def test_an_upload_the_saver_rejects_leaves_the_community_without_one(app,
 
 
 def test_creating_a_community_stores_the_chosen_languages(app, creator):
-    """Plus the undetermined language, always -- a post with no language would
-    otherwise be refused by a community that lists every language its creator
-    picked."""
+    """The undetermined language is always added."""
     client, token, founder = creator
     english = Language.query.filter_by(code='en').one()
 
@@ -739,8 +625,7 @@ def test_creating_a_community_stores_the_chosen_languages(app, creator):
 
 
 def test_announcing_a_new_community_is_optional(app, creator):
-    """`publicize` posts the new community to an external feed community, so
-    the false arm is what keeps a private-ish community off it."""
+    """`publicize` posts the new community to another community that lists them."""
     client, token, founder = creator
 
     with patch('app.community.routes.publicize_community') as publicize:
@@ -750,11 +635,6 @@ def test_announcing_a_new_community_is_optional(app, creator):
     with patch('app.community.routes.publicize_community') as publicize:
         _add(app, client, token, url='loud', publicize='y')
     assert publicize.call_args.args[0].name == 'loud'
-
-
-# --------------------------------------------------------------------------
-# add_remote
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -783,14 +663,7 @@ def _search(app, client, token, address, **patches):
 def test_each_reachable_address_format_resolves_to_a_handle(app, searcher,
                                                             address,
                                                             expected_handle):
-    """The TWO reachable branches of the five.
-
-    `SearchRemoteCommunity.validate` refuses anything that does not start with
-    `!` or `http(s)://`, so the route's `elif address.startswith('@')`, its
-    `elif '@' in address` and its `else` -- the one that flashes the accepted
-    formats -- can never run. Registered as D983; the row below pins the form's
-    refusals, which is where those messages actually come from.
-    """
+    """The form lets only `!name@host` and URLs through to the route."""
     client, token, founder = searcher
     found = make_community('books', host='remote.example')
     db.session.commit()
@@ -810,9 +683,6 @@ def test_each_reachable_address_format_resolves_to_a_handle(app, searcher,
 ])
 def test_the_form_refuses_an_address_it_cannot_parse(app, searcher, address,
                                                      message):
-    """`SearchRemoteCommunity.validate`, which is where these messages come
-    from -- and the reason three of the route's own branches are unreachable
-    (D983). Each refusal has its own message, so each is asserted by message."""
     client, token, founder = searcher
 
     with patch('app.community.routes.search_for_community') as search:
@@ -837,9 +707,8 @@ def test_the_search_page_renders_on_a_get(app, searcher):
 
 
 def test_a_blocked_instance_says_so(app, searcher):
-    """`if 'is blocked.' in str(e)` -- `search_for_community` raises for an
-    instance this one has defederated, and the message points at Fediseer
-    rather than looking like a lookup failure."""
+    """search_for_community raises for an instance this one has blocked, and that must not look like a failed lookup.
+    """
     client, token, founder = searcher
 
     with patch('app.community.routes.search_for_community',
@@ -858,9 +727,6 @@ def test_a_blocked_instance_says_so(app, searcher):
     ('that instance is blocked.', 'Sorry, that instance is blocked'),
 ])
 def test_a_search_that_fails_says_why_and_not_also_not_found(app, searcher, error, expected):
-    """D720, fixed (owner ruling): add_remote's except arm flashes one message
-    saying why -- unreachable (and logged) or blocked -- never followed by
-    'Community not found'."""
     client, token, founder = searcher
 
     with patch('app.community.routes.search_for_community', side_effect=Exception(error)):
@@ -881,14 +747,8 @@ def test_a_search_that_fails_says_why_and_not_also_not_found(app, searcher, erro
 ])
 def test_a_community_that_cannot_be_found_says_why(app, searcher, enable_nsfw,
                                                    expected):
-    """The two `if new_community is None` messages. On an instance with NSFW
-    disabled, "not found" is often really "refused", and saying so is what
-    stops the operator hunting a bug that is a setting.
-
-    Asserted by EQUALITY, not `in`. The nsfw message begins with the plain one
-    -- 'Community not found. If you are searching for...' -- so a substring
-    check passes for both values of the setting, and the mutant forcing the
-    else branch survived every run.
+    """Where NSFW is off, "not found" often means "refused". The test compares whole messages because the longer one
+    begins with the shorter one.
     """
     client, token, founder = searcher
     site = db.session.get(Site, 1)
@@ -906,8 +766,7 @@ def test_a_community_that_cannot_be_found_says_why(app, searcher, enable_nsfw,
 
 
 def test_a_banned_community_is_flagged_when_found(app, searcher):
-    """`if new_community.banned:` -- the search succeeds and the result is
-    unusable, which is a different thing from not finding it."""
+    """The search succeeds, but the community cannot be used."""
     client, token, founder = searcher
     found = make_community('banned_one', host='remote.example')
     found.banned = True
@@ -924,8 +783,7 @@ def test_a_banned_community_is_flagged_when_found(app, searcher):
 
 
 def test_adding_remote_communities_can_be_restricted(app, db_session):
-    """`allow_default_user_add_remote_community` -- unlike `add_local`'s
-    equivalent this one uses `is_admin_or_staff()`, so staff are included."""
+    """The setting `allow_default_user_add_remote_community`."""
     from app.utils import set_setting
 
     local = instance()
@@ -959,16 +817,9 @@ def test_a_banned_user_cannot_search_for_remote_communities(app, db_session):
     assert render.call_args_list == []
 
 
-# --------------------------------------------------------------------------
-# community_delete
-# --------------------------------------------------------------------------
-
-
 def test_deleting_a_local_community_bans_it_and_records_the_reason(
         app, owned_community, owner_client):
-    """A local community is banned as well as deleted, and the modlog entry
-    names who did it -- deleting a community destroys everyone's posts in it,
-    so the trail is the point."""
+    """Deleting a community destroys everybody's posts in it, so the modlog has to say who did it."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
 
@@ -1013,8 +864,7 @@ def test_an_ordinary_member_cannot_delete_the_community(app, owned_community):
 
 
 def test_a_plain_moderator_cannot_delete_the_community(app, owned_community):
-    """`community.is_owner() or current_user.is_admin()` -- deletion needs
-    ownership, unlike editing, which any moderator may do."""
+    """Unlike editing, deleting needs an owner."""
     community, owner, ordinary, english = owned_community
     moderator = make_user(instance(), 'moderator', local=True)
     db.session.commit()
@@ -1055,11 +905,6 @@ def test_deleting_a_community_that_does_not_exist_is_a_404(app,
                           community_id=999999)).status_code == 404
 
 
-# --------------------------------------------------------------------------
-# community_edit: replacing the images, and the banned check
-# --------------------------------------------------------------------------
-
-
 def test_a_banned_owner_cannot_edit_the_community(app, owned_community):
     community, owner, ordinary, english = owned_community
     community.title = 'Stored title'
@@ -1082,10 +927,7 @@ def test_a_banned_owner_cannot_edit_the_community(app, owned_community):
 def test_replacing_an_image_removes_the_old_one(app, owned_community,
                                                 owner_client, field, column,
                                                 saver):
-    """The old row is deleted AND the file unlinked, and only after the new one
-    has been saved -- the route's own comment says so, because failing halfway
-    with the old one already gone would leave the community with no image at
-    all."""
+    """Both its row and its files go."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     old = File(source_url='https://example.com/old.png', file_path='old.png')
@@ -1113,8 +955,6 @@ def test_replacing_an_image_removes_the_old_one(app, owned_community,
 ])
 def test_an_upload_the_saver_rejects_leaves_the_old_image_alone(
         app, owned_community, owner_client, field, column, saver):
-    """`if file:` -- the guard that makes the ordering safe. A rejected upload
-    must not take the existing image with it."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     old = File(source_url='https://example.com/old.png', file_path='old.png')
@@ -1140,7 +980,6 @@ def test_an_upload_the_saver_rejects_leaves_the_old_image_alone(
 def test_adding_a_first_image_deletes_nothing(app, owned_community,
                                               owner_client, field, column,
                                               saver):
-    """`if old_icon_id:` -- a community that had no image yet."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
     new = File(source_url='https://example.com/new.png', file_path='new.png')
@@ -1159,9 +998,7 @@ def test_adding_a_first_image_deletes_nothing(app, owned_community,
 
 def test_changing_the_topic_updates_both_counts(app, owned_community,
                                                 owner_client):
-    """`if community.topic_id != old_topic_id:` -- the community leaves one
-    topic and joins another, and both `num_communities` have to be
-    recomputed. The old topic's count is the one a naive fix forgets."""
+    """The stored counts start out wrong, so only a real recount gives the right ones."""
     from app.models import Topic
 
     community, owner, ordinary, english = owned_community
@@ -1183,9 +1020,7 @@ def test_changing_the_topic_updates_both_counts(app, owned_community,
 
 def test_clearing_the_topic_updates_the_old_count(app, owned_community,
                                                   owner_client):
-    """`topics_for_form` offers `(-1, 'None')`, and the route stores None for
-    anything not greater than zero -- so the old topic still has to be
-    recounted."""
+    """The form offers -1 for no topic, which is stored as None."""
     from app.models import Topic
 
     community, owner, ordinary, english = owned_community
@@ -1205,9 +1040,7 @@ def test_clearing_the_topic_updates_the_old_count(app, owned_community,
 
 def test_an_edit_that_does_not_move_the_community_leaves_the_counts(
         app, owned_community, owner_client):
-    """The false arm. Recomputing on every save would be harmless but the
-    branch exists, and a row that never takes it cannot say the condition is
-    right."""
+    """The stored count is wrong on purpose, so a recount would show."""
     from app.models import Topic
 
     community, owner, ordinary, english = owned_community
@@ -1227,9 +1060,7 @@ def test_an_edit_that_does_not_move_the_community_leaves_the_counts(
 def test_an_edit_federates_and_clears_the_membership_caches(app,
                                                             owned_community,
                                                             owner_client):
-    """`task_selector('edit_community', ...)` is how peers learn the settings
-    changed, and the three memoized helpers decide what the owner's own
-    sidebar shows."""
+    """The task is how other servers learn of the change. The caches decide what the owner's own sidebar shows."""
     community, owner, ordinary, english = owned_community
     client, token = owner_client
 
@@ -1246,33 +1077,25 @@ def test_an_edit_federates_and_clears_the_membership_caches(app,
     assert delete_memoized.call_count >= 3
 
 
-# --------------------------------------------------------------------------
-# community_move
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def remote_community(app, db_session):
-    """`community_move` only exists for REMOTE communities -- it asks this
-    instance's admins to migrate one somebody else hosts, so a local community
-    is a 404."""
+    """`community_move` asks this instance's admins to take over a community hosted elsewhere, so it needs a remote
+    one.
+    """
     local = instance()
     founder = make_user(local, 'founder', local=True)
     assert founder.id == 1
     requester = make_user(local, 'requester', local=True)
     requester.email = 'requester@example.com'
     remote = make_community('elsewhere', host='remote.example')
-    # Community.is_local() is `ap_id is None or profile_id() startswith
-    # SERVER_URL` (app/models.py:795), so an ap_id is what makes it remote.
+    # a community with an ap_id that is not ours is remote
     remote.ap_id = 'elsewhere@remote.example'
     remote.instance_id = instance('remote.example', 'lemmy').id
     site = db.session.get(Site, 1)
     site.contact_email = 'admin@test.piefed.local'
     db.session.commit()
     assert not remote.is_local()
-    # actor_to_community resolves a REMOTE community by its qualified handle
-    # (`name@domain`), which is what Community.link() returns for one -- the
-    # bare name only resolves a local community.
+    # a remote community is only found by its full handle, which link() returns
     assert '@' in remote.link()
 
     client = app.test_client()
@@ -1282,9 +1105,7 @@ def remote_community(app, db_session):
 
 def test_requesting_a_move_emails_the_admins_and_notifies_them(
         app, remote_community):
-    """Both halves: the email carries the request, and the Notification plus
-    user 1's unread counter are what make anybody look at it. The counter is
-    bumped with raw SQL against id 1, so it is asserted rather than assumed."""
+    """User 1's unread counter is raised with raw SQL, separately from the Notification."""
     from app.models import Notification
 
     client, token, remote, requester = remote_community
@@ -1295,9 +1116,7 @@ def test_requesting_a_move_emails_the_admins_and_notifies_them(
             response = client.post(
                 url(app, 'community.community_move', actor=remote.link()),
                 data={'post_link': 'https://remote.example/post/1',
-                      # DataRequired() on a BooleanField means it must be
-                      # TICKED, not merely present -- the request is a claim
-                      # that the old community has already been locked.
+                      # DataRequired on a BooleanField means it must be ticked
                       'old_community_locked': 'y',
                       'submit': 'Request', 'csrf_token': token})
 
@@ -1313,9 +1132,6 @@ def test_requesting_a_move_emails_the_admins_and_notifies_them(
 
 
 def test_the_move_form_renders_on_a_get(app, remote_community):
-    """The `return render_template(...)` reached without a submission -- it
-    sits outside the `validate_on_submit` block, so a GET and a refused POST
-    both land on it."""
     client, token, remote, requester = remote_community
 
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -1329,9 +1145,7 @@ def test_the_move_form_renders_on_a_get(app, remote_community):
 
 
 def test_a_local_community_cannot_be_moved(app, remote_community):
-    """`if community is not None and not community.is_local()` -- there is
-    nothing to migrate, and the request would email the admins about their own
-    instance."""
+    """There is nothing to move, and the request would email the admins about their own instance."""
     client, token, remote, requester = remote_community
     local_community = make_community('ourown')
     db.session.commit()
@@ -1368,17 +1182,8 @@ def test_a_banned_user_cannot_request_a_move(app, remote_community):
 
 def test_add_local_falls_back_when_the_request_hook_has_not_set_g_site(
         app, creator):
-    """`try: site = g.site / except: site = db.session.get(Site, 1)`.
-
-    The fallback exists because `g.site` is populated by a before_request hook
-    that does not run for every dispatch path. It could not previously rescue
-    anything -- `g.site.enable_nsfw` was dereferenced three lines below it,
-    unguarded -- so this row is only possible now that the route uses the local
-    `site` throughout (D984).
-
-    `g` is patched rather than emptied: deleting the attribute from the real
-    request globals would leave it missing for the rest of the request,
-    including the template layer.
+    """The route reads site 1 itself when `g.site` is missing. `g` is patched only in the route's module, because
+    removing the attribute from the real one would break the rest of the request too.
     """
     from types import SimpleNamespace
 
@@ -1394,8 +1199,7 @@ def test_add_local_falls_back_when_the_request_hook_has_not_set_g_site(
 
 @pytest.mark.parametrize('field', ['icon_file', 'banner_file'])
 def test_an_image_that_is_not_accepted_is_a_400_not_a_500(app, creator, monkeypatch, field):
-    """The create form's icon and banner go through save_icon_file and save_banner_file, not process_upload: a file
-    either refuses is their 400, with the upload removed (open_upload_image), and no community is made."""
+    """The upload is removed, and no community is made."""
     import os
 
     client, token, founder = creator
@@ -1417,7 +1221,7 @@ def _a_png():
 
 
 def _use_s3(app, monkeypatch, bucket):
-    """The S3 settings store_files_in_s3 and File.delete_from_disk read, pointed at the moto bucket."""
+    """The S3 settings that storing and deleting files read, pointed at the moto bucket."""
     for key, value in (('S3_ACCESS_KEY', 'test-key'), ('S3_ACCESS_SECRET', 'test-secret'),
                        ('S3_ENDPOINT', 'https://s3.amazonaws.com'), ('S3_REGION', 'us-east-1'),
                        ('S3_BUCKET', bucket), ('S3_PUBLIC_URL', 'cdn.example.test')):
@@ -1425,9 +1229,9 @@ def _use_s3(app, monkeypatch, bucket):
 
 
 def _stored_anywhere(name, directory='communities'):
-    """Every file save_icon_file/save_banner_file would have written for the gibberish `name`: in its media
-    directory, or left in app/static/tmp on the way to S3. Exact directories, as app/static/media is too big to
-    walk."""
+    """Every file written for the random name `name`, in its media directory or left in app/static/tmp on the way to
+    S3. The directories are exact because app/static/media is too big to walk.
+    """
     import glob
 
     return (glob.glob(f'app/static/media/{directory}/{name[0:2]}/{name[2:4]}/{name}*')
@@ -1436,9 +1240,9 @@ def _stored_anywhere(name, directory='communities'):
 
 @pytest.mark.parametrize('storage', ['local', 's3'])
 def test_an_icon_stored_before_its_banner_is_refused_is_removed(app, creator, monkeypatch, request, storage):
-    """save_icon_file stores the icon (and its thumbnail), locally or in the bucket; then save_banner_file refuses
-    the banner with a 400 and the community is never made. Nothing refers to the stored icon, and it was left
-    behind, served from this origin for ever. It is deleted again now, every size of it, and the 400 stands."""
+    """The icon is stored first. When the banner is then refused no community is made and nothing refers to the icon,
+    so all its sizes have to go again.
+    """
     import boto3
 
     client, token, founder = creator
@@ -1459,7 +1263,6 @@ def test_an_icon_stored_before_its_banner_is_refused_is_removed(app, creator, mo
 
 
 def test_a_refused_banner_alone_deletes_nothing_else(app, creator, monkeypatch):
-    """No icon was uploaded, so there is nothing to delete when the banner is refused: still the 400."""
     client, token, founder = creator
     monkeypatch.setattr('app.community.util.gibberish', lambda length: 'refusedbanner00')
 
@@ -1471,7 +1274,7 @@ def test_a_refused_banner_alone_deletes_nothing_else(app, creator, monkeypatch):
 
 
 def _an_old_icon(storage, bucket=None):
-    """A stored icon of the community's, both sizes really present: on disk, or as objects in the moto bucket."""
+    """An icon the community already has, both sizes really present on disk or in the moto bucket."""
     import os
 
     import boto3
@@ -1511,11 +1314,9 @@ def _old_icon_still_stored(storage, bucket=None):
 @pytest.mark.parametrize('storage', ['local', 's3'])
 def test_a_refused_banner_leaves_the_edited_communitys_icon_as_it_was(app, owned_community, owner_client,
                                                                       monkeypatch, request, storage, uploads):
-    """The edit form stored the new icon, pointed the community at it and deleted the OLD icon's files; then
-    save_banner_file refused the banner with its 400 and the session rolled back. The community still named the
-    old icon, whose files were gone, and the new icon's files were left behind, referred to by nothing. Now
-    nothing old is touched until both new images are stored, and the new icon is deleted again when the banner
-    is refused: the community keeps its old icon, files and all, and nothing new is left behind."""
+    """The old files may only go once both new images are stored. Otherwise a refused banner would roll the community
+    back to an icon whose files are gone. The new icon is removed again.
+    """
     import os
 
     community, owner, ordinary, english = owned_community
@@ -1553,8 +1354,6 @@ def test_a_refused_banner_leaves_the_edited_communitys_icon_as_it_was(app, owned
 @pytest.mark.parametrize('storage', ['local', 's3'])
 def test_replacing_both_images_deletes_the_old_ones_once_the_new_ones_are_in(app, owned_community, owner_client,
                                                                              monkeypatch, request, storage):
-    """Both accepted: the community points at the two new images, and the old icon and banner go, rows and
-    files, only once the new ones have been committed."""
     import boto3
 
     community, owner, ordinary, english = owned_community

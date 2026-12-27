@@ -1,5 +1,6 @@
-"""app.user.profile_images: an upload that saved nothing changes nothing (plan W1.1, the web profile page's and
-update_credentials' shared avatar and banner replacement)."""
+"""app.user.profile_images, the avatar and banner replacement that the web profile page and the Mastodon API's
+update_credentials share: an upload that saved nothing changes nothing.
+"""
 from unittest.mock import patch
 
 from app import db

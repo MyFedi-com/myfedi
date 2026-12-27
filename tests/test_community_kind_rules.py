@@ -1,4 +1,6 @@
-"""Community.kind on create and edit, web and API (spec 2026-10-14 §3.2, §10 A15.1-2)."""
+"""Who may set Community.kind, to what and when: `apply_kind` itself, then the web add and edit forms, then the API.
+Only a local community with no posts can change kind, and microblogs is never a choice.
+"""
 import io
 from datetime import timedelta
 from types import SimpleNamespace
@@ -54,7 +56,7 @@ def test_a_community_with_a_post_keeps_its_kind(owner):
     db.session.commit()
     assert apply_kind(community, COMMUNITY_KIND_VIDEO_CHANNEL, owner) == OWN_REFUSAL
     assert community.kind == COMMUNITY_KIND_DISCUSSION
-    assert apply_kind(community, COMMUNITY_KIND_DISCUSSION, owner) is None   # unchanged is always fine
+    assert apply_kind(community, COMMUNITY_KIND_DISCUSSION, owner) is None  # unchanged is always fine
 
 
 def _remote(name='far'):
@@ -109,11 +111,6 @@ def test_a_podcast_does_not_set_an_owner(owner):
     assert community.user_id is None
 
 
-# --------------------------------------------------------------------------
-# The web forms
-# --------------------------------------------------------------------------
-
-
 def login(client, user):
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -135,6 +132,9 @@ def url(app, endpoint, **values):
 
 
 def _post(web, endpoint, payload, **values):
+    """POST a community form, with the template and Celery tasks patched out. Returns the response and the render mock,
+    which holds the form and its errors.
+    """
     payload = {'csrf_token': web.token, 'icon_file': (io.BytesIO(b''), ''), 'banner_file': (io.BytesIO(b''), ''),
                **payload}
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -194,6 +194,7 @@ def _get_form(web, endpoint, **values):
 
 
 def _kind_select(web, form):
+    """The opening tag of the form's kind select, and its whole HTML."""
     with web.app.test_request_context():
         html = str(form.kind())
     return html[:html.index('>')], html
@@ -303,17 +304,13 @@ def test_the_edit_form_keeps_the_microblogs_kind_when_none_is_sent(community_kin
     assert (stored.title, stored.kind) == ('Renamed', COMMUNITY_KIND_MICROBLOGS)
 
 
-# --------------------------------------------------------------------------
-# The API
-# --------------------------------------------------------------------------
-
-
 def auth(user):
     return {'Authorization': f'Bearer {user.encode_jwt_token()}'}
 
 
 @pytest.fixture
 def api(app, api_baseline, monkeypatch):
+    """An API client, a community owned by `moderator`, and `maker`, who creates communities."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')

@@ -1,16 +1,5 @@
-"""The feed API: listing feeds, reading one, following, creating, editing and
-deleting.
-
-Sub-project 84, slice B -- `app/api/alpha/utils/feed.py`. Two defects, both
-measured:
-
-* `post_feed_follow` asked nothing about who may see the feed. `get_feed`,
-  one function above it, refuses a private feed to anybody but its owner --
-  and `show_feed` (app/feed/routes.py:447) serves a private feed to anyone
-  for whom `feed.subscribed(...)` is true, so following by id walked around
-  the restriction entirely (D1173);
-* `get_feed`'s `name` form split on `@` and took `parts[1]` without checking
-  there was one: every bare feed name was `IndexError` (D1174).
+"""The feed functions of the API (app/api/alpha/utils/feed.py): listing, reading, following, creating, editing and
+deleting feeds, and who may do each. They are called directly with a bearer token.
 """
 import pytest
 from flask import g
@@ -46,47 +35,33 @@ def in_feed(feed, community):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`owner` has a public feed and a private one; `stranger` has neither,
-    which is what D1173 is about."""
+    """`owner` has a public feed and a private one; `stranger` has neither."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)  # edit_feed reads it
-    # `edit_feed` writes feed.nsfw only when the instance allows NSFW at all
-    # (app/shared/feed.py:377), so a row about that flag has to enable it or
-    # it is asserting on a write that never happens (fact 551).
+    # `edit_feed` leaves the NSFW and NSFL flags unset on a site that doesn't allow them
     g.site.enable_nsfw = True
     g.site.enable_nsfl = True
     db.session.commit()
     owner = api_baseline.user2
     stranger = api_baseline.user3
     public = a_feed(owner, 'publicfeed', public=True)
-    # A private feed is named `<url>/<owner>`: that is what `post_feed` writes
-    # and what `edit_feed` renames to when a feed is made private, and
-    # `feed_view` takes the part after the slash for a private feed's
-    # actor_id. A bare name here would be a state the product cannot reach.
+    # A private feed is named `<url>/<owner>`, by `post_feed` and by an edit that makes a feed private
     private = a_feed(owner, f'secretfeed/{owner.user_name.lower()}',
                      public=False)
     return owner, stranger, public, private
 
 
-# --------------------------------------------------------------------------
-# D1173 -- following a feed nobody said you could see
-# --------------------------------------------------------------------------
-
-
 def test_a_stranger_may_not_read_a_private_feed(app, env):
-    """The end that was guarded. Measured: `PROBE bb1 outcome: Exception:
-    access_denied`; since per-domain feeds Task 7 the missing feed's answer."""
     owner, stranger, public, private = env
 
     with pytest.raises(Exception) as refused:
         get_feed(token(stranger), {'id': private.id})
 
-    assert str(refused.value) == 'feed_not_found'   # as for a feed nobody holds (per-domain feeds Task 7)
+    assert str(refused.value) == 'feed_not_found'  # as for a feed that does not exist
 
 
 def test_a_stranger_may_not_follow_a_private_feed(app, env):
-    """D1173. The end that was not. `post_feed_follow` took the id and
-    joined. Measured: `PROBE bb2 outcome: accepted | member now: True`."""
+    """Following by id must not get around the refusal to show it."""
     from app.api.alpha.utils.feed import post_feed_follow
 
     owner, stranger, public, private = env
@@ -95,15 +70,12 @@ def test_a_stranger_may_not_follow_a_private_feed(app, env):
         post_feed_follow(token(stranger), {'feed_id': private.id,
                                            'follow': True})
 
-    assert str(refused.value) == 'could not find feed'   # as for a missing id (per-domain feeds Task 7, review I2)
+    assert str(refused.value) == 'could not find feed'  # as for a feed that does not exist
     assert FeedMember.query.filter_by(user_id=stranger.id,
                                       feed_id=private.id).first() is None
 
 
 def test_following_does_not_make_a_private_feed_readable(app, env):
-    """What made D1173 more than an unwanted row: `show_feed` serves a
-    private feed to anyone for whom `feed.subscribed(current_user.id)` is
-    true. Measured: `PROBE bb7 subscribed before: 0 | after: 1`."""
     from app.api.alpha.utils.feed import post_feed_follow
 
     owner, stranger, public, private = env
@@ -116,8 +88,6 @@ def test_following_does_not_make_a_private_feed_readable(app, env):
 
 
 def test_the_owner_may_follow_their_own_private_feed(app, env):
-    """The guard lets the owner through, or it has broken the thing it
-    protects."""
     from app.api.alpha.utils.feed import post_feed_follow
 
     owner, stranger, public, private = env
@@ -139,15 +109,13 @@ def test_anybody_may_follow_a_public_feed(app, env):
 
 
 def test_somebody_may_always_leave_a_feed(app, env):
-    """Leaving is not gated on being allowed to see it: a feed made private
-    after somebody joined it must still be escapable."""
+    """A feed may be made private after somebody joined it."""
     from app.api.alpha.utils.feed import post_feed_follow
 
     owner, stranger, public, private = env
     post_feed_follow(token(stranger), {'feed_id': public.id, 'follow': True})
-    # An UPDATE rather than an attribute write: `join_feed` commits inside the
-    # call above, and an attribute set on the expired object afterwards did
-    # not reach the row the endpoint then re-read (fact 552).
+    # An UPDATE, as `join_feed` commits in the call above and an attribute set afterwards did not reach the row that
+    # the endpoint reads again
     db.session.query(Feed).filter_by(id=public.id).update({'public': False})
     db.session.commit()
     assert db.session.get(Feed, public.id).public is False
@@ -169,11 +137,6 @@ def test_following_a_feed_that_does_not_exist(app, env):
     assert str(refused.value) == 'could not find feed'
 
 
-# --------------------------------------------------------------------------
-# D1174 -- reading one feed
-# --------------------------------------------------------------------------
-
-
 def test_a_feed_can_be_read_by_id(app, env):
     owner, stranger, public, private = env
 
@@ -191,9 +154,7 @@ def test_a_feed_can_be_read_by_name(app, env):
 
 
 def test_a_bare_feed_name_is_the_storefronts_own_feed(app, env):
-    """D1174. `parts[1]` on a name carrying no `@` was `IndexError: list
-    index out of range` (PROBE bb4). A bare name is now the request host's
-    own feed (per-domain feeds, spec goal 11)."""
+    """Without an `@`, the name means a feed of the domain the request is for."""
     owner, stranger, public, private = env
 
     with app.test_request_context('/'):
@@ -234,8 +195,7 @@ def test_the_owner_reads_their_own_private_feed(app, env):
 
 
 def test_an_anonymous_reader_gets_the_public_feed(app, env):
-    """`auth` is None for an unauthenticated call, and the blocked and
-    subscribed lists are empty rather than looked up."""
+    """There is no user to look up blocked or subscribed communities for."""
     owner, stranger, public, private = env
 
     assert get_feed(None, {'id': public.id})['id'] == public.id
@@ -247,12 +207,7 @@ def test_an_anonymous_reader_is_refused_a_private_feed(app, env):
     with pytest.raises(Exception) as refused:
         get_feed(None, {'id': private.id})
 
-    assert str(refused.value) == 'feed_not_found'   # as for a feed nobody holds (per-domain feeds Task 7)
-
-
-# --------------------------------------------------------------------------
-# The feed list
-# --------------------------------------------------------------------------
+    assert str(refused.value) == 'feed_not_found'  # as for a feed that does not exist
 
 
 def test_the_list_carries_the_public_feeds(app, env):
@@ -291,7 +246,7 @@ def test_an_anonymous_reader_sees_the_public_list(app, env):
 
     owner, stranger, public, private = env
 
-    with app.test_request_context('/'):   # no token: the list is the request's storefront's (per-domain feeds)
+    with app.test_request_context('/'):  # no token: the list is the one of the request's domain
         listed = get_feed_list(None, {})
 
     assert [f['name'] for f in listed['feeds']] == ['publicfeed']
@@ -333,8 +288,6 @@ def test_the_communities_can_be_left_out_of_the_list(app, env):
 
 
 def test_a_blocked_community_is_left_out_of_a_feed(app, env):
-    """The list is built for the reader: a community they have blocked is not
-    part of what they are shown."""
     from unittest.mock import patch
 
     from app.api.alpha.utils.feed import get_feed_list
@@ -347,11 +300,6 @@ def test_a_blocked_community_is_left_out_of_a_feed(app, env):
         listed = get_feed_list(token(stranger), {})
 
     assert listed['feeds'][0]['communities'] == []
-
-
-# --------------------------------------------------------------------------
-# Creating, editing, deleting
-# --------------------------------------------------------------------------
 
 
 def test_a_feed_is_created(app, env):
@@ -369,9 +317,7 @@ def test_a_feed_is_created(app, env):
 
 
 def test_a_feed_whose_url_is_taken_is_refused_by_name(app, env):
-    """D681, fixed. `Feed.name` is unique and nothing checked it, so a
-    second feed with the same url was an IntegrityError. `make_feed` now
-    refuses it first with a message the API returns as a 400."""
+    """`Feed.name` is unique, so without this check the caller would get a database error."""
     from app.api.alpha.utils.feed import post_feed
 
     owner, stranger, public, private = env
@@ -383,8 +329,7 @@ def test_a_feed_whose_url_is_taken_is_refused_by_name(app, env):
 
 
 def test_a_private_feed_is_named_after_its_owner(app, env):
-    """A private feed's url carries the owner's name, so two people may each
-    have one of the same name."""
+    """Two people may each have a private feed of the same name."""
     from app.api.alpha.utils.feed import post_feed
 
     owner, stranger, public, private = env
@@ -416,9 +361,6 @@ def test_a_feed_is_created_with_what_it_was_given(app, env):
 
 @pytest.mark.parametrize('flag, switch', [('nsfw', 'enable_nsfw'), ('nsfl', 'enable_nsfl')])
 def test_creating_a_flagged_feed_where_the_site_forbids_it_is_refused(app, env, flag, switch):
-    """D708, fixed (owner ruling): the API create path applies the site's
-    NSFW/NSFL policy as the web does, with a clear error -- it reached
-    make_feed without consulting the site at all."""
     from app.api.alpha.utils.feed import post_feed
 
     owner, stranger, public, private = env
@@ -442,8 +384,6 @@ def test_a_feed_is_edited(app, env):
 
 
 def test_editing_keeps_what_was_not_sent(app, env):
-    """Every field defaults to what the feed already holds, so a partial
-    update is not a silent reset."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -459,8 +399,7 @@ def test_editing_keeps_what_was_not_sent(app, env):
 
 
 def test_editing_keeps_the_communities_that_were_not_sent(app, env):
-    """The community list is rebuilt from the feed's own items when the
-    caller does not send one -- otherwise a title change would empty it."""
+    """Without this a change of title would empty the feed."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -474,8 +413,9 @@ def test_editing_keeps_the_communities_that_were_not_sent(app, env):
 
 
 def test_editing_keeps_another_domains_community_not_its_namesake(app, env):
-    """The rebuilt list names a local community by its own domain: written as `name@<the feed's domain>`, an onion
-    community in a primary-domain feed was swapped for the primary domain's namesake (plan C1)."""
+    """Two local domains may each have a community with the same name, so the rebuilt list has to name each by its own
+    domain.
+    """
     owner, stranger, public, private = env
     if db.session.query(SiteDomain).filter_by(is_primary=True).first() is None:
         db.session.add(SiteDomain(domain='test.piefed.local', scheme='https', is_primary=True))
@@ -500,8 +440,7 @@ def test_editing_keeps_another_domains_community_not_its_namesake(app, env):
 
 
 def test_a_stranger_may_not_edit_a_feed(app, env):
-    """The ownership check lives in `edit_feed`; this endpoint has none of
-    its own, which is what that check's comment records."""
+    """The endpoint has no check of its own; `edit_feed` does it."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -570,7 +509,6 @@ def test_deleting_a_feed_that_does_not_exist(app, env):
 
 
 def test_editing_replaces_the_communities_that_were_sent(app, env):
-    """The other arm: a caller who names communities gets exactly those."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -585,11 +523,6 @@ def test_editing_replaces_the_communities_that_were_sent(app, env):
                                     community_id=was_in.id).first() is None
     assert FeedItem.query.filter_by(feed_id=public.id,
                                     community_id=now_in.id).first() is not None
-
-
-# --------------------------------------------------------------------------
-# A parent feed must be one the caller owns (the web form's rule)
-# --------------------------------------------------------------------------
 
 
 def test_creating_a_feed_under_somebody_elses_feed_is_refused(app, env):
@@ -694,8 +627,7 @@ def test_editing_a_feed_to_no_parent_is_allowed(app, env):
 
 
 def test_an_admin_editing_somebody_elses_feed_may_put_it_under_the_owners_feed(app, env):
-    """F10: the parent must be one of the FEED OWNER's feeds, as the web edit form offers (feed/routes.py,
-    feeds_for_form(feed_id, feed_to_edit.user_id)), not one of the editing admin's."""
+    """The parent must be one of the feed owner's feeds, as in the web form, not one of the admin's."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -708,9 +640,7 @@ def test_an_admin_editing_somebody_elses_feed_may_put_it_under_the_owners_feed(a
 
 
 def test_an_admin_may_not_edit_somebody_elses_private_feed(app, env):
-    """O5 (owner ruling 2026-11-03, spec 2026-11-03-rbac-design.md): an API edit of a private feed is refused to all
-    but its owner, admins included. It used to be saved, and the reply (get_feed, which shows a private feed to its
-    owner alone) then raised feed_not_found, after the write."""
+    """Only its owner can read a private feed, so the reply to such an edit would fail after the change was saved."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
@@ -736,13 +666,12 @@ def test_an_admin_may_not_put_somebody_elses_feed_under_the_admins_own(app, env)
 
 
 def test_a_stranger_naming_the_owners_feed_as_parent_is_refused_as_a_stranger(app, env):
-    """F10b: the caller is authorised before the parent is checked. Checked first against the owner's feeds, the
-    parent's answer (parent_feed_not_allowed or not) told a stranger which feed ids are the owner's."""
+    """The caller is checked before the parent, or the answer would tell a stranger which feed ids are the owner's."""
     from app.api.alpha.utils.feed import put_feed
 
     owner, stranger, public, private = env
     mine = a_feed(owner, 'ownchild')
-    for parent in (public.id, 987654):   # the owner's feed, and one nobody has: the same answer
+    for parent in (public.id, 987654):  # the owner's feed, and one nobody has: the same answer
         with pytest.raises(Exception, match='incorrect_login'):
             put_feed(token(stranger), {'feed_id': mine.id, 'parent_feed_id': parent})
     db.session.expire_all()

@@ -1,7 +1,8 @@
-"""Connected accounts P1: the framework every service plugs into (spec 2026-11-13-connected-accounts-design.md).
+"""Connected accounts: the framework every service plugs into, which sends a member's post to their accounts elsewhere.
 
-The service here is tests/connections_fake.py's: each of its calls is an HTTP request respx answers, so these tests run
-the real paths, from the post routes through dispatch and tokens down to app.connections.http.
+The service here is tests/connections_fake.py's. Each of its calls is an HTTP request that respx answers, so these
+tests run the real paths, from the post routes through dispatch and tokens down to app.connections.http. A call with no
+route set fails the test.
 """
 import gzip
 import os
@@ -50,6 +51,7 @@ _numbers = iter(range(1, 10_000))
 
 
 def a_post(connections_world, **columns) -> Post:
+    """A post by the world's author in its community, with a new `ap_id` each time so a test can make several."""
     number = next(_numbers)
     post = make_post(connections_world.community, connections_world.author, f'https://test.piefed.local/post/{number}', title=f'hello {number}')
     for name, value in columns.items():
@@ -59,6 +61,7 @@ def a_post(connections_world, **columns) -> Post:
 
 
 def a_row(connections_world, post, state='queued', **columns) -> SocialCrosspost:
+    """A copy of `post` for the world's connection. A row in a state that is work is due now."""
     row = SocialCrosspost(post_id=post.id, connection_id=connections_world.connection.id, service='fake', state=state,
                           next_attempt_at=utcnow() if state in dispatch.WORK else None, **columns)
     db.session.add(row)
@@ -67,13 +70,10 @@ def a_row(connections_world, post, state='queued', **columns) -> SocialCrosspost
 
 
 def fresh(row) -> SocialCrosspost:
+    """The row read again from the database, since dispatch commits in its own steps."""
     db.session.expire_all()
     return db.session.get(SocialCrosspost, row.id)
 
-
-# --------------------------------------------------------------------------
-# sealing
-# --------------------------------------------------------------------------
 
 def test_a_sealed_value_opens_under_any_key_of_the_ring(app, monkeypatch):
     old, new = generate_key(), generate_key()
@@ -95,10 +95,6 @@ def test_no_usable_key_means_no_keyring(app, monkeypatch, value):
     with pytest.raises(SealUnavailable):
         unseal_with('TEST_RING', 'x')
 
-
-# --------------------------------------------------------------------------
-# the registry
-# --------------------------------------------------------------------------
 
 def test_a_service_is_on_with_its_key_credentials_and_switch(app, fake_service, monkeypatch):
     assert enabled(fake_service) and enabled_services() == [fake_service]
@@ -151,10 +147,6 @@ def test_the_base_service_defaults(app):
     assert len(ServiceError('x' * 300).message) == 255
 
 
-# --------------------------------------------------------------------------
-# HTTP answers
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('response, failure, message', [
     (httpx.Response(429, headers={'Retry-After': '30'}), Transient, 'HTTP 429'),
     (httpx.Response(503, text='down'), Transient, 'HTTP 503'),
@@ -206,6 +198,7 @@ def server(monkeypatch):
 
 
 def _raw_deflate(data: bytes) -> bytes:
+    """A deflate stream without the zlib wrapper."""
     compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
     return compressor.compress(data) + compressor.flush()
 
@@ -227,8 +220,9 @@ def test_a_compressed_answer_is_inflated(app, server, encoding, body):
 
 @pytest.mark.parametrize('encoding', ['gzip', 'deflate'])
 def test_a_decompression_bomb_is_refused_holding_no_more_than_the_cap(app, server, monkeypatch, encoding):
-    """A megabyte of zeros arrives as about a kilobyte: it is refused at the cap, and no inflating step ever made
-    more than the room left plus one byte."""
+    """A megabyte of zeros arrives as about a kilobyte. It is refused at the cap, and no inflating step makes more than
+    the room left plus one byte.
+    """
     zeros = b'\0' * 1_000_000
     body = gzip.compress(zeros) if encoding == 'gzip' else zlib.compress(zeros)
     assert len(body) < 2000
@@ -344,10 +338,6 @@ def test_progress_saves_a_copy_of_its_data():
     Progress().save()   # none to save to: nothing happens
 
 
-# --------------------------------------------------------------------------
-# tokens
-# --------------------------------------------------------------------------
-
 def test_fresh_tokens_are_used_as_they_are(connections_world):
     assert usable_tokens(connections_world.connection.id, connections_world.service) == {'access': 'tok-1', 'expires_at': None}
 
@@ -377,10 +367,6 @@ def test_a_refused_refresh_asks_the_member_to_reconnect_once(connections_world, 
     assert len(notes) == 1 and notes[0].user_id == connections_world.author.id
     assert notes[0].url == '/user/settings/connections' and '@me@fake' in notes[0].title
 
-
-# --------------------------------------------------------------------------
-# eligibility (spec §5)
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('change, expected', [
     ({}, None),
@@ -413,8 +399,9 @@ def test_private_places_and_other_shapes_never_go(connections_world, where):
 
 
 def test_a_site_that_requires_login_to_browse_still_sends(connections_world):
-    """Requiring login to browse gates the website, not federation: the post goes out over ActivityPub all the same,
-    so its copies go too. The default domain's setting stands for every domain's here (multitenant domain config)."""
+    """Requiring login to browse gates the website, not federation: the post goes out over ActivityPub all the same, so
+    its copies go too. The default domain's setting stands for every domain's here.
+    """
     db.session.get(Site, 1).private_instance = True
     db.session.commit()
     assert refusal(a_post(connections_world), connections_world.connection, connections_world.service) is None
@@ -451,10 +438,6 @@ def test_videos_and_pictures_of_a_post(connections_world):
     assert image_files(post) == [picture, second]
 
 
-# --------------------------------------------------------------------------
-# choosing (C3)
-# --------------------------------------------------------------------------
-
 def test_what_the_author_ticked(app):
     assert form_choice(SimpleNamespace(crosspost_to=SimpleNamespace(data=[3, '4'])), web=True) == [3, 4]
     assert form_choice(SimpleNamespace(crosspost_to=SimpleNamespace(data=None)), web=True) == []
@@ -482,10 +465,6 @@ def test_choices_wait_for_the_publish(connections_world):
                                                                                             quiet.id]
     assert offered_connections(connections_world.author, 99) == []
 
-
-# --------------------------------------------------------------------------
-# sending
-# --------------------------------------------------------------------------
 
 def test_a_published_post_is_sent(connections_world, http_mock):
     route = http_mock.post(f'{BASE}/posts').respond(200, json=SENT)
@@ -653,10 +632,6 @@ def test_the_sweep_starts_due_work(connections_world, http_mock, app, monkeypatc
     assert fresh(due).state == 'sent' and fresh(waiting).state == 'queued'
 
 
-# --------------------------------------------------------------------------
-# edits, deletes, restores (C4, spec §7)
-# --------------------------------------------------------------------------
-
 def test_an_edit_reaches_the_copy(connections_world, http_mock):
     route = http_mock.put(f'{BASE}/posts/r1').respond(200, json={})
     post = a_post(connections_world)
@@ -766,6 +741,7 @@ def test_no_answer_to_a_send_is_tried_again_carrying_its_progress(connections_wo
 
 
 def _due(row):
+    """Make the row due, perform it, and return it read again."""
     row = fresh(row)
     row.next_attempt_at = utcnow() - timedelta(seconds=1)
     db.session.commit()
@@ -975,10 +951,6 @@ def test_purging_an_account_deletes_its_copies_and_connections(connections_world
     assert fresh(row).state == 'deleted' and SocialConnection.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# the post paths
-# --------------------------------------------------------------------------
-
 def test_the_post_form_offers_the_accounts_and_sends_the_ticked_ones(connections_world, http_mock, monkeypatch):
     monkeypatch.setitem(connections_world.app.config, 'WTF_CSRF_ENABLED', True)   # the form renders form.csrf_token
     http_mock.post(f'{BASE}/posts').respond(200, json=SENT)
@@ -1074,10 +1046,6 @@ def scheduled_world(app, db_session, monkeypatch, fake_service):
     return connections_world
 
 
-# --------------------------------------------------------------------------
-# the member's pages
-# --------------------------------------------------------------------------
-
 def test_the_connections_page(connections_world, monkeypatch):
     page = connections_world.client.get('/user/settings/connections')
     assert page.status_code == 200
@@ -1118,6 +1086,7 @@ def test_the_connect_buttons_say_what_a_service_needs_and_link_the_sites_guide(c
 
 
 def _connect(connections_world, http_mock, variant=''):
+    """Start connecting an account and return the state its callback must carry."""
     http_mock.get(f'{BASE}/ping').respond(200)
     response = connections_world.client.post('/user/settings/connections/fake/connect',
                                  data={'csrf_token': connections_world.token, 'variant': variant})
@@ -1267,10 +1236,6 @@ def test_the_author_sees_where_the_post_went(connections_world, monkeypatch):
     db.session.commit()
     assert b'Your connected accounts' not in connections_world.client.get(f'/post/{post.id}').data
 
-
-# --------------------------------------------------------------------------
-# the admin page
-# --------------------------------------------------------------------------
 
 def test_the_admin_switches_services(connections_world, app, monkeypatch):
     client, token = connections_world.client, connections_world.token   # one client per test: g keeps the first CSRF token

@@ -1,8 +1,9 @@
-"""Profile privacy (app.profile_privacy, spec 2026-11-26-profile-privacy): a local user's profile shows other people
-their microblog posts, and their community posts, comments and followers only as they choose.
+"""Profile privacy (app.profile_privacy): a local user's profile shows other people their microblog posts, and their
+community posts, comments and followers only as they choose.
 
-The rules first, then each surface: the web profile, its RSS feed, the alpha API, the Mastodon account, the
-ActivityPub followers collection, the counts, the settings page and the migration."""
+The rules first, then each surface: the web profile, its RSS feed, the alpha API, the Mastodon account, the ActivityPub
+followers collection, the counts, the settings page and the migration.
+"""
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +29,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -73,6 +75,7 @@ def env(app, db_session):
 
 
 def profile(app, client, actor='subject'):
+    """The arguments that the profile page gives its template."""
     with patch('app.user.routes.render_template', return_value='rendered') as render:
         response = client.get(f'/u/{actor}')
     assert response.status_code == 200
@@ -80,16 +83,13 @@ def profile(app, client, actor='subject'):
 
 
 def titles(kwargs):
+    """The titles of the posts on the Posts tab."""
     return sorted(post.title for post in kwargs['posts'].items)
 
 
 def overview(kwargs):
+    """The titles and comment bodies on the Overview tab."""
     return sorted(getattr(item, 'title', None) or item.body for item in kwargs['overview_items'])
-
-
-# --------------------------------------------------------------------------
-# The rules
-# --------------------------------------------------------------------------
 
 
 def test_every_viewer_but_the_person_and_their_staff_is_bound(app, env):
@@ -141,11 +141,6 @@ def test_the_filters_pass_other_authors(app, env):
     assert env.subject_community not in posts
     replies = PostReply.query.filter(profile_privacy.hidden_replies_clause(env.subject, None)).all()
     assert replies == [env.remote_comment]
-
-
-# --------------------------------------------------------------------------
-# The web profile
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('signed_in', [False, True])
@@ -249,11 +244,6 @@ def test_the_page_shows_what_is_opted_in(app, env):
     assert 'followers-pill' in page and 'Followers: 1' not in page
 
 
-# --------------------------------------------------------------------------
-# RSS
-# --------------------------------------------------------------------------
-
-
 def _feed(app):
     from app import cache
     cache.clear()   # the route is cached for ten minutes
@@ -276,17 +266,13 @@ def test_the_feed_carries_community_posts_when_opted_in(app, env):
     assert 'subject microblog' in feed and 'subject books' in feed
 
 
-# --------------------------------------------------------------------------
-# The alpha API
-# --------------------------------------------------------------------------
-
-
 def auth(user):
     return {'Authorization': f'Bearer {user.encode_jwt_token()}'}
 
 
 @pytest.fixture
 def api(app, env, monkeypatch):
+    """A client for the alpha API, with the API switched on and the site data it needs."""
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
     site = db.session.get(Site, 1)
     g.site = site
@@ -391,11 +377,6 @@ def test_the_api_person_counts_and_content(app, env, api):
     assert body['comments'] == []
 
 
-# --------------------------------------------------------------------------
-# Counts, the Mastodon account and ActivityPub
-# --------------------------------------------------------------------------
-
-
 def test_the_counts_follow_the_settings(app, env):
     from app.reads.users import listable_counts
     remote, subject = env.remote, env.subject
@@ -439,11 +420,6 @@ def test_the_activitypub_followers_collection(app, env, setting, total):
     assert collection['orderedItems'] == []
 
 
-# --------------------------------------------------------------------------
-# The settings page
-# --------------------------------------------------------------------------
-
-
 def test_the_settings_open_on_the_stored_values_and_save(app, env):
     client = as_user(app, env.subject)
     env.subject.profile_followers = 'count'
@@ -482,11 +458,6 @@ def test_the_settings_page_renders_the_fields(app, env, monkeypatch):
     page = as_user(app, env.subject).get('/user/settings').get_data(as_text=True)
     for field in ('profile_community_posts', 'profile_comments', 'profile_followers'):
         assert f'name="{field}"' in page
-
-
-# --------------------------------------------------------------------------
-# The migration
-# --------------------------------------------------------------------------
 
 
 def _migration():

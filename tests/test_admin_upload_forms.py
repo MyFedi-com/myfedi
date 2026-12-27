@@ -1,27 +1,8 @@
-"""The admin screens that take a file, submitted without one.
+"""The admin forms that take a file, submitted without one.
 
-Sub-project 108 -- a sweep, not a module. `request.files['name']` raises
-`werkzeug.exceptions.BadRequestKeyError` -- a 400 -- for a submission that does
-not carry that field. A browser always sends the input, empty or not, so this
-only shows up for every OTHER client: a script, a curl, a form whose file input
-is rendered conditionally, or an edit screen where the input was left out of the
-template.
-
-That shape was found once before and fixed in one place: D1047, in
-`app/user/routes.py`, whose comment says exactly this. Fifteen other sites kept
-it. They are all `.get` now, and every one of them is followed by an
-`if x and x.filename != '':` that already handled None (D1299).
-
-The sites, by file: `app/admin/routes.py` (the site icon, the ban-list import,
-a community's icon and banner, an account's avatar and banner),
-`app/community/routes.py` (a new community's icon and banner, an edited one's,
-and the image on a post being created), `app/feed/routes.py` (a feed's icon and
-banner), `app/post/routes.py` (the image on a post being edited).
-
-These tests drive the three admin ones, which is where the edit screens are; the
-others are reached through forms whose own sub-projects cover them, and the
-shape is asserted absent from all six files at the end.
-"""
+A browser always sends a file input, empty or not; other clients may leave it out, and `request.files['name']` answers
+those with a 400. These tests post the community, account and ban list forms each way, and the last class checks that
+the route files read no file field by key without testing for it first."""
 import io
 import json
 import os
@@ -38,13 +19,12 @@ from tests.factories import (grant_permission, make_community,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A community with a member, an unused client, and the languages the edit form needs."""
     from types import SimpleNamespace
 
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
-    # The community edit route always appends the 'und' language, and
-    # `.append(None)` is a FlushError -- a seeded instance has this row, and a
-    # test database only has it if the test puts it there.
+    # The community edit route always appends the 'und' language, which a test database does not have.
     from app.models import Language
     for code, name in (('en', 'English'), ('und', 'Undetermined')):
         db.session.add(Language(code=code, name=name))
@@ -59,6 +39,7 @@ def env(app, api_baseline):
 
 
 def an_admin(env, permission):
+    """Log the client in as a new account holding only `permission`."""
     user = make_user(env.baseline.instance_local,
                      permission.replace(' ', '')[:20], local=True)
     user.verified = True
@@ -92,6 +73,8 @@ def a_png():
 
 
 class TestEditingACommunityAsAnAdmin:
+    """The community edit form: its files are optional, and a refused image changes nothing."""
+
     def payload(self, env, token, **overrides):
         data = {'title': 'A community', 'url': env.community.name,
                 'description': '', 'rules': '', 'content_retention': '-1',
@@ -101,11 +84,8 @@ class TestEditingACommunityAsAnAdmin:
         return data
 
     def test_a_submission_with_no_file_fields_at_all(self, env):
-        """D1299. `request.files['icon_file']` was a 400 for every client that
-        does not send an empty file input -- which is every client that is not
-        a browser."""
         make_community_member(an_admin(env, 'administer communities pages'), env.community,
-                              is_moderator=True)   # its text is its moderators'
+                              is_moderator=True)  # its text is its moderators' to change
         token = csrf(env.app, env.client)
         response = env.client.post(f'/admin/community/{env.community.id}/edit',
                                    data=self.payload(env, token))
@@ -115,7 +95,6 @@ class TestEditingACommunityAsAnAdmin:
             'A community'
 
     def test_one_with_the_fields_present_but_empty(self, env):
-        """What a browser sends."""
         an_admin(env, 'administer communities pages')
         token = csrf(env.app, env.client)
         data = self.payload(env, token)
@@ -167,11 +146,8 @@ class TestEditingACommunityAsAnAdmin:
     @pytest.mark.parametrize('storage', ['local', 's3'])
     def test_a_refused_banner_leaves_the_communitys_images_as_they_were(self, env, monkeypatch, request, storage,
                                                                         uploads):
-        """The admin form deleted the old icon's files, stored the new icon, deleted the old banner's files and
-        only then had save_banner_file refuse the banner with its 400: the session rolled back, so the community
-        still named its old icon and banner, whose files were gone, and the new icon was left behind. Now both
-        new images are stored before anything old is touched, a refused banner deletes the new icon again, and
-        the old files go only once the edit is committed."""
+        """Both new images are stored before anything old is touched, and the old files go only once the edit is
+        committed: otherwise a refused banner would leave the community naming deleted files."""
         old = _an_old_icon_and_banner(env, monkeypatch, request, storage)
         an_admin(env, 'administer communities pages')
         names = iter(['storediconfile', 'refusedbanner0'] if uploads == 'icon and banner' else ['refusedbanner0'])
@@ -196,7 +172,6 @@ class TestEditingACommunityAsAnAdmin:
 
     @pytest.mark.parametrize('storage', ['local', 's3'])
     def test_new_images_replace_the_old_ones_whose_files_go_after(self, env, monkeypatch, request, storage):
-        """Both accepted: the community points at the new pair, and the old pair's files are deleted."""
         old = _an_old_icon_and_banner(env, monkeypatch, request, storage)
         an_admin(env, 'administer communities pages')
         names = iter(['newiconfile000', 'newbannerfile0'])
@@ -222,9 +197,8 @@ class TestEditingACommunityAsAnAdmin:
 
 
 def _stored_anywhere(name, directory='communities'):
-    """Every file save_icon_file/save_banner_file would have written for the gibberish `name`: in its media
-    directory, or left in app/static/tmp on the way to S3. Exact directories, as app/static/media is too big to
-    walk."""
+    """Every file that save_icon_file or save_banner_file would have written under the name `name`, in the media
+    directory or left in app/static/tmp. Looks in those exact directories, as app/static/media is too big to walk."""
     import glob
 
     return (glob.glob(f'app/static/media/{directory}/{name[0:2]}/{name[2:4]}/{name}*')
@@ -232,8 +206,8 @@ def _stored_anywhere(name, directory='communities'):
 
 
 def _an_old_icon_and_banner(env, monkeypatch, request, storage):
-    """The community's current icon and banner, every file of them really present: on disk, or as objects in the
-    moto bucket (with the S3 settings pointed at it)."""
+    """Gives the community an icon and a banner whose files exist, on disk or in the mock S3 bucket. The result says
+    which are still stored, and removes them."""
     from types import SimpleNamespace
 
     import boto3
@@ -283,6 +257,8 @@ def _an_old_icon_and_banner(env, monkeypatch, request, storage):
 
 
 class TestEditingAnAccountAsAnAdmin:
+    """The account edit form saves the rest when its image fields are missing or empty."""
+
     def payload(self, env, token, **overrides):
         data = {'about': '', 'matrix_user_id': '', 'hide_nsfw': '1',
                 'hide_nsfl': '1', 'role': '0', 'csrf_token': token}
@@ -290,7 +266,6 @@ class TestEditingAnAccountAsAnAdmin:
         return data
 
     def test_a_submission_with_no_file_fields_at_all(self, env):
-        """D1299, the avatar and banner sites."""
         an_admin(env, 'administer all users')
         token = csrf(env.app, env.client)
         response = env.client.post(f'/admin/user/{env.member.id}/edit',
@@ -299,7 +274,7 @@ class TestEditingAnAccountAsAnAdmin:
         self.saved_without_images(env)
 
     def saved_without_images(self, env):
-        """The rest of the form was saved, and no avatar or banner came out of the missing files."""
+        """The rest of the form was saved, and no avatar or banner was made."""
         member = db.session.get(User, env.member.id)
         assert member.hide_nsfw == 2
         assert (member.avatar_id, member.cover_id) == (None, None)
@@ -325,9 +300,9 @@ class TestEditingAnAccountAsAnAdmin:
 
 
 class TestImportingABanList:
+    """The ban list form's import and export."""
+
     def test_a_submission_with_no_file_at_all(self, env):
-        """D1299. The import button with nothing attached was a 400 rather
-        than a form that says nothing was chosen."""
         an_admin(env, 'change instance settings')
         token = csrf(env.app, env.client)
         response = env.client.post('/admin/federation/ban_lists',
@@ -359,9 +334,8 @@ class TestImportingABanList:
         assert response.status_code == 400
 
     def test_a_list_that_names_instances_to_ban(self, env):
-        """The route saves the upload into `app/static/media` before handing
-        it to the import task, so this cleans up after itself --
-        tests/test_admin_federation.py asserts that directory holds no json."""
+        """Asserts only that the upload is accepted: the import runs in a task. Its effects are tested in
+        test_admin_federation.py."""
         import glob
         an_admin(env, 'change instance settings')
         before = set(glob.glob('app/static/media/*.json'))
@@ -401,12 +375,8 @@ class TestImportingABanList:
 
 
 class TestTheShapeIsGoneEverywhere:
-    """The property, so that the sixteenth site is caught when it is written.
-
-    `app/community/forms.py` keeps one `request.files['image_file']`, and that
-    one is guarded by `if 'image_file' in request.files:` on the line above it
-    -- which is the other correct way to write this.
-    """
+    """Reads the route files' own source, so a new `request.files['name']` fails when it is written. One guarded by
+    `'name' in request.files` on a line just above is allowed."""
 
     FILES = ['app/admin/routes.py', 'app/admin/theme_routes.py', 'app/community/routes.py',
              'app/feed/routes.py', 'app/post/routes.py',

@@ -1,9 +1,7 @@
-"""Every translation catalog passes Babel's own checks -- the ones `pybabel compile` runs at image build.
+"""Every translation catalog passes Babel's own checks, the ones `pybabel compile` runs when the image is built.
 
-A translation whose placeholders do not match its msgid is not only noise in the build log: a non-fuzzy one is
-compiled into the .mo, and `_('... %(author_name)s ...', author_name=x)` then formats a string that asks for
-`%(user_name)s` -- a KeyError on the page that shows it. Fuzzy entries are left out of the .mo, but Weblate's stale
-suggestions with another string's placeholders still fail the check, so they are held to it too.
+A translation whose placeholders do not match its msgid is compiled into the .mo and raises KeyError on the page that
+shows it. Fuzzy entries are left out of the .mo but still fail the check, so they are held to it too.
 """
 from pathlib import Path
 

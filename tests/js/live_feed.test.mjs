@@ -24,6 +24,7 @@ class FakeNode {
     remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
 }
 
+/** The feed's list; ids() gives its order from the top. */
 class FakeList {
     constructor(ids = []) { this.children = []; for (const id of ids) this.adopt(new FakeNode(id), false); }
     adopt(node, atFront) { node.parent = this; if (atFront) this.children.unshift(node); else this.children.push(node); }
@@ -38,6 +39,7 @@ class FakeTarget {
     fire(type) { for (const fn of this.listeners[type] ?? []) fn(); }
 }
 
+/** Timers under the test's control: advance() runs those due, in order, letting promises settle after each. */
 function fakeClock() {
     let time = 0;
     let sequence = 0;
@@ -65,11 +67,13 @@ function fakeClock() {
     };
 }
 
+/** A fetch response, with the cursor header the feed reads. */
 function response(status, { body = '', cursor = null, redirected = false } = {}) {
     return { status, redirected, headers: { get: name => (name === 'X-Live-Cursor' ? cursor : null) },
              text: async () => body };
 }
 
+/** An EventSource class, and the instances it made. */
 function makeEventSource() {
     const instances = [];
     class FakeEventSource {
@@ -79,8 +83,8 @@ function makeEventSource() {
     return { FakeEventSource, instances };
 }
 
-// Builds a feed. `replies` is consumed one per fetch; once empty, every fetch answers 204.
-// A reply that is an Error makes the fetch reject.
+// Builds a feed. `replies` is consumed one per fetch: an Error makes the fetch reject, a function is called for its
+// answer. Once empty, every fetch answers 204.
 function setup({ replies = [], ids = ['post_1'], sseUrl = '', EventSource, lowBandwidth = false,
                  hidden = false, scrollY = 0, withHelpers = true, compact = undefined, itemClass = undefined,
                  postsUrl = '/live/posts', announcer = undefined } = {}) {
@@ -136,8 +140,6 @@ test('teaserNodes keeps post_teaser nodes in order and drops the rest', () => {
     items[1].classList.add('live_item');
     assert.deepEqual(teaserNodes(items, 'live_item').map(node => node.id), ['b']);
 });
-
-// The sidebar box (spec 2026-11-22-sidebar-live-feed)
 
 test('compact: inserted at once even when scrolled down, with no pill and no teaser setup', async () => {
     const { feed, list, pill, calls, window } = setup({
@@ -513,8 +515,6 @@ test('the held buffer is capped at MAX_TEASERS, keeping the newest', async () =>
     assert.equal(list.ids()[MAX_TEASERS - 1], `n${MAX_TEASERS - 1}`);
 });
 
-// Microblog mode's timelines (modern UI): the list is the timeline's <ol>, found by data-live-feed, its posts are the
-// entries (data-live-item), its fragment URL already carries the tab, and its non-entry items stay put.
 test('liveUrl adds the cursor to a URL with or without a query', () => {
     assert.equal(liveUrl('/live/posts', 7), '/live/posts?after=7');
     assert.equal(liveUrl('/home/live_posts/subscribed?timeline=following', 7),
@@ -568,8 +568,8 @@ test('with an item class, only items count against the cap and only items go', a
     assert.deepEqual(list.ids().slice(0, 2), ['n1', 'n2']);
 });
 
-// The pill's count, announced politely (modern UI spec §9): through a separate status element, only when the count
-// changes, at most once per ANNOUNCE_MS, the latest count at the end of a quiet spell; cleared when the posts go in.
+// The pill's count goes to a separate status element for screen readers: only when it changes, and at most once per
+// ANNOUNCE_MS, with the latest count.
 test('held posts are announced once per count, throttled, and the announcement clears on flush', async () => {
     const said = [];
     const announcer = { get textContent() { return said.at(-1) ?? ''; }, set textContent(v) { said.push(v); } };
@@ -646,8 +646,8 @@ test('a held buffer at its cap does not announce the same count again', async ()
     assert.deepEqual(said, [`New posts: ${MAX_TEASERS}`]);
 });
 
-// Following's cursor is `<post id>.<reply id>` (replies arrive live there): the cursor is the server's string, kept as
-// it came, and anything else in the header leaves the old one.
+// Following's cursor is `<post id>.<reply id>`, as replies arrive live there too. It is kept as the string the server
+// sent.
 test('nextCursor takes an id or a post and reply pair, and nothing else', () => {
     assert.equal(nextCursor('42', '1'), '42');
     assert.equal(nextCursor('42.7', '1.0'), '42.7');

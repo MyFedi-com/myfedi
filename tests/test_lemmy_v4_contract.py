@@ -1,6 +1,7 @@
-"""lemmy-js-client 1.0's contract (spec 2026-11-30-lemmy-v4-design §8): its generator (interop/apps/ts_models.py) reads
-ts-rs's `.d.ts` types, and its checker (tests/lemmy_v4_contract.py) names every way an answer breaks one, strictly:
-a field without `?` must be there, none may be null, none undeclared."""
+"""The types of lemmy-js-client 1.0 that the /api/v4 tests check answers against. Covers the generator that reads them
+from ts-rs's `.d.ts` files (interop/apps/ts_models.py) and the checker (tests/lemmy_v4_contract.py). The checker is
+strict: a field without `?` must be there, none may be null, and none may be undeclared.
+"""
 import json
 from pathlib import Path
 
@@ -36,6 +37,7 @@ export type Post = {
 
 @pytest.fixture
 def types(tmp_path):
+    """The types the generator reads from TYPES, starting from Paged, Either and LemmyErrorType."""
     for name, source in TYPES.items():
         (tmp_path / name).write_text(source)
     return ts_models.reached(ts_models.read(str(tmp_path)), ['Paged', 'Either', 'LemmyErrorType'])
@@ -61,6 +63,7 @@ def test_the_fixture_is_the_library_the_spec_names():
 
 
 def _person(**changes):
+    """A valid Person with `changes`; the value 'gone' leaves a field out."""
     person = {'id': 1, 'name': 'a', 'published_at': '2026-01-02T03:04:05.123456Z', 'ap_id': 'x', 'local': True,
               'last_refreshed_at': '2026-01-02T03:04:05Z',
               'deleted': False, 'bot_account': False, 'instance_id': 1, 'post_count': 0, 'comment_count': 0}
@@ -91,7 +94,7 @@ def test_a_time_is_an_rfc_3339_date_time(moment):
                          ids=['word', 'empty', 'offset-and-z', 'no-zone', 'space', 'date-only', 'feb-30', 'hour-24',
                               'two-digit-year', 'offset-without-colon', 'minute-61'])
 def test_a_time_that_is_not_rfc_3339_is_a_problem(moment):
-    """Lemmy sends `*_at` as RFC 3339 in UTC; the library types them only as string, so any string passed."""
+    """The library types a time only as a string, so the checker must check its form itself."""
     assert contract.problems(_person(last_refreshed_at=moment), 'Person') == \
         [f'.last_refreshed_at: {moment!r}, not an RFC 3339 date-time']
 

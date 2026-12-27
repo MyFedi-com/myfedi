@@ -1,3 +1,10 @@
+"""The HTML and markdown helpers around markdown_to_html in app/utils.py: images, links with parentheses, links to
+actors, autocompleted handles, spoilers, videos, emphasis, and the stash that keeps code and links out of the way.
+
+Remote servers and members write this text, so the helpers with a regex must read it in linear time: `pump` repeats a
+fragment that made an earlier regex backtrack. Where a regex was replaced, random and corpus texts check that the new
+code finds what the old one found.
+"""
 import re
 
 from app import utils
@@ -13,7 +20,7 @@ from tests.test_markdown_to_html import corpus_texts, random_texts
 
 
 def old_stash(pattern, text, placeholder):
-    """A stash as it was before its regex was made linear: re.sub over `pattern`, numbering each snippet."""
+    """A stash made with re.sub over `pattern`, numbering each snippet: what the linear stashes are compared with."""
     snippets = []
 
     def store(match):
@@ -24,7 +31,7 @@ def old_stash(pattern, text, placeholder):
 
 
 class TestRemoveImages:
-    """Fails if either decompose() loop is removed."""
+    """Images and videos go, and everything else stays."""
 
     def test_img_tags_are_removed(self):
         assert '<img' not in remove_images('<p>text</p><img src="x.png">')
@@ -40,6 +47,8 @@ class TestRemoveImages:
 
 
 class TestEscapeImg:
+    """Where images are not allowed, each img tag becomes a placeholder."""
+
     def test_img_becomes_a_placeholder(self):
         result = escape_img('before <img src="x.png"> after')
         assert '<img' not in result
@@ -49,9 +58,7 @@ class TestEscapeImg:
         assert escape_img('no images here') == 'no images here'
 
     def test_matches_what_it_matched(self):
-        """<img.+?> scanned to the end of the line from every '<img' when no '>' followed (fuzz:
-        markdown_preprocessors/escape_img_pump). Held to the old matches on single-line, lower-case tags, which
-        is all markdown2 itself writes."""
+        """Compared on single-line, lower-case tags only, which is all the old pattern handled."""
         old = re.compile(r"<img.+?>")
         fragments = ['<img', '<img src=x>', '>', 'a', ' ', '<']
         for text in random_texts(fragments, 3000, 12, seed=9) + corpus_texts('markdown_preprocessors', 300):
@@ -59,9 +66,7 @@ class TestEscapeImg:
                 assert escape_img(text) == old.sub(r"<code><image placeholder></code>", text), repr(text)
 
     def test_an_upper_case_or_multi_line_img_tag_is_escaped_too(self):
-        """The notification pages render markdown with allow_img=False, and a raw <IMG src=...> or an <img whose
-        attributes start on the next line got past <img.+?> and loaded (fuzz: markdown_to_html/no_images_*,
-        markdown_preprocessors/escape_img_uppercase, escape_img_multiline)."""
+        """The notification pages render markdown without images, and a raw tag in either form would load one."""
         assert escape_img('a <IMG src="x.png"> b') == 'a <code><image placeholder></code> b'
         assert escape_img('a <img\nsrc="x.png"> b') == 'a <code><image placeholder></code> b'
 
@@ -70,6 +75,8 @@ class TestEscapeImg:
 
 
 class TestPiefedMarkdownToLemmyMarkdown:
+    """Lemmy needs two spaces before a line break."""
+
     def test_soft_break_gains_two_spaces(self):
         assert piefed_markdown_to_lemmy_markdown('a\r\nb') == 'a  \r\nb'
 
@@ -78,42 +85,22 @@ class TestPiefedMarkdownToLemmyMarkdown:
 
 
 class TestMastodonExtraFieldLink:
+    """The link in a remote profile's extra field. The value is whatever the remote server sent, and the callers use the
+    answer as a str, so every input must give one.
+    """
+
     def test_returns_the_first_href(self):
         html = '<a href="https://example.com/">example</a>'
         assert mastodon_extra_field_link(html) == 'https://example.com/'
 
     def test_no_anchor_returns_the_input_unchanged(self):
-        """WAS A BUG, now fixed: this used to fall off the end and return None.
-
-        Both live callers (app/activitypub/util.py:648, :1157) only invoke this
-        function when '<a ' already appears in the raw string, so this exact path
-        looked guarded. But that guard is a naive substring check, not real HTML
-        validation, so malformed remote input (e.g. an unclosed '<a href...' with
-        no '>') reached here anyway. The caller then does
-        `field_data['value'].strip()` on the result with no None-check, so the
-        None return became an unhandled AttributeError while processing a remote
-        actor's profile fields -- and `activity_json['attachment']` is entirely
-        remote-instance-controlled, so that was a remote-triggerable crash in
-        deployed software.
-
-        The contract now: a str in every path, so both call sites' .strip() is
-        safe without either of them being touched. When there is no anchor
-        carrying an href, the extra field is returned unchanged -- the caller
-        stores the field's own text, which is the closest thing to what the
-        remote instance meant.
-        """
+        """The callers check only for the text '<a ', so input without a real anchor does get here."""
         assert mastodon_extra_field_link('<p>no link</p>') == '<p>no link</p>'
 
     def test_unclosed_anchor_returns_the_input_unchanged(self):
-        """The exact input that used to become AttributeError at the call site."""
         assert mastodon_extra_field_link('text <a ') == 'text <a '
 
     def test_anchor_without_an_href_returns_the_input_unchanged(self):
-        """WAS A BUG, now fixed: `tag['href']` raised KeyError('href') here.
-
-        Same reachability as above -- '<a ' appears in the raw string, so the
-        call sites' substring guard lets it through.
-        """
         assert mastodon_extra_field_link('<a class="x">link</a>') == '<a class="x">link</a>'
         assert mastodon_extra_field_link('<a name="anchor">y</a>') == '<a name="anchor">y</a>'
 
@@ -122,8 +109,6 @@ class TestMastodonExtraFieldLink:
         assert mastodon_extra_field_link(html) == 'https://example.com/'
 
     def test_an_empty_href_is_returned_as_the_empty_string(self):
-        """Pre-existing behaviour, pinned: an href that is present but empty is
-        still an href, and returning '' keeps the return type a str."""
         assert mastodon_extra_field_link('<a href="">e</a>') == ''
 
     def test_the_return_is_always_a_str(self):
@@ -133,7 +118,7 @@ class TestMastodonExtraFieldLink:
 
 
 class TestLinksWithParens:
-    """Fails if either paren-balancing arm is removed."""
+    """An unbalanced ')' at the end of a link is moved into or out of it, in the href and in the text."""
 
     def test_trailing_paren_outside_the_link_is_pulled_in(self):
         html = '<a href="https://en.wikipedia.org/wiki/Foo_(bar">Foo_(bar</a>)'
@@ -146,17 +131,14 @@ class TestLinksWithParens:
         assert 'href="https://example.com/x"' in result
 
     def test_an_anchor_without_an_href_is_left_alone(self):
-        """An <a name=...> has no URL to balance. links_with_parens read href.count on None, so one such anchor in a
-        post's markdown raised AttributeError out of markdown_to_html (fuzz: markdown_preprocessors/
-        links_with_parens_no_href, markdown_to_html/anchor_without_href)."""
+        """There is no URL to balance."""
         html = '<a name="x">y)</a>)'
         assert links_with_parens(html) == html
 
     def test_a_link_nested_in_a_moved_link_is_kept(self):
-        """Moving a ')' out of a link used to rewrite its content as text, which dropped a link nested in it (and,
-        reaching that detached link, insert_after raised ValueError: fuzz markdown_preprocessors/
-        links_with_parens_nested_unbalanced). Owner ruling 2026-10-13: the inner markup stays. The outer link's
-        ')' is the one in the inner link's text; the inner href still loses its unbalanced ')'."""
+        """The inner markup stays. The outer link's ')' is the one in the inner link's text; the inner href still loses
+        its unbalanced ')'.
+        """
         assert links_with_parens('<a href="x)">a<a href="y)">b)</a></a>') == '<a href="x">a<a href="y">b</a></a>)'
 
     def test_markup_inside_a_link_survives_a_pulled_in_paren(self):
@@ -168,8 +150,7 @@ class TestLinksWithParens:
         assert links_with_parens(html) == '<a href="https://x.example/c"><strong>c</strong></a>)'
 
     def test_link_text_without_a_trailing_paren_keeps_its_last_character(self):
-        """The href's unbalanced ')' is still dropped, but the text showed no ')', so none is moved: it used to
-        lose its last character ('labe') and gain a ')' after the link."""
+        """The href's unbalanced ')' is dropped, but the text shows none, so nothing is moved."""
         html = '<a href="https://x.example/a)">label</a>'
         assert links_with_parens(html) == '<a href="https://x.example/a">label</a>'
 
@@ -178,14 +159,8 @@ class TestLinksWithParens:
         assert links_with_parens(html) == html
 
     def test_a_pushed_out_paren_leaves_a_following_comment_a_comment(self):
-        """The push-out arm with a node FOLLOWING the link: the `)` goes in front of it when it is text, and as a
-        new sibling otherwise.
-
-        bs4's Comment subclasses NavigableString, so an HTML comment after the link took the text arm, and
-        `")" + comment` -- a plain str -- replaced the Comment: the comment's text became visible content. It is
-        left a comment now and the `)` goes in before it (owner ruling 2026-10-14). Ordinary following text is
-        the other arm, below; a test with only that would not tell the two arms apart, because prepending `)` to
-        a text node and inserting it as a sibling render the same.
+        """bs4's Comment is a kind of string, and adding the ')' to it would turn the comment into visible text.
+        Ordinary text after the link is the next test.
         """
         html = '<a href="https://example.com/x)">x)</a><!-- note -->'
         assert links_with_parens(html) == '<a href="https://example.com/x">x</a>)<!-- note -->'
@@ -195,16 +170,17 @@ class TestLinksWithParens:
         assert links_with_parens(html) == '<a href="https://example.com/x">x</a>) after'
 
     def test_a_comment_after_a_link_is_not_read_as_its_dropped_paren(self):
-        """The pull-in arm: a link whose href lost its trailing `)` takes it back from the text after the link.
-        A comment starting with `)` was read as that text, and replacing it with its own remainder made the rest
-        of the comment visible. A comment is not text: the link and the comment are left as they are."""
+        """A link whose href lost its trailing ')' takes it back from the text after it. A comment is not that text, and
+        cutting its first character would make the rest visible.
+        """
         html = '<a href="https://example.com/(x">x</a><!--) note -->'
         assert links_with_parens(html) == html
 
 
 class TestActorLinkHelpers:
-    """The uncovered line in each is the `current_app.config` fallback branch,
-    reached only when server_name_override is not passed."""
+    """Handles become links to this server's lookup pages. The host comes from the configuration unless
+    `server_name_override` is given.
+    """
 
     def test_community_link_uses_the_configured_server_name(self, app):
         result = community_link_to_href('!news@lemmy.world')
@@ -224,10 +200,9 @@ class TestActorLinkHelpers:
 
 
 class TestActorLinksLeaveTagsAlone:
-    """Owner ruling 2026-10-13: a filter never rewrites inside a tag. markdown2 turns '![shot of @u@h](img)' into
-    <img alt="shot of @u@h" ...>, and the filters linked the handle inside the alt text, which broke the tag open
-    (fuzz: markdown_actor_links/handle_in_alt_text, handles_in_attribute_values). The alt text keeps the plain
-    handle; a handle in the text around the tag is still linked."""
+    """markdown2 puts a picture's description into `alt`, and a handle linked in there would break the tag open. A
+    handle in the text beside the tag is still linked.
+    """
 
     HTML = ('<p><img alt="shot of @u@h.example !c@h.example ~f@h.example" src="https://x.example/i.png" '
             'title="@t@h.example"></p>')
@@ -251,10 +226,9 @@ class TestActorLinksLeaveTagsAlone:
 
 
 class TestActorLinksNeverNestALink:
-    """The filters run over allowlist_html output, which keeps class and id and attribute order. They stashed only
-    <a href=...> and plain <code>, so a handle inside <a class=... href=...>, inside an <a> left with no href, or
-    inside <code class=...> was linked again, nesting one link in another or in code (fuzz:
-    markdown_actor_links/handle_inside_*)."""
+    """The filters run on allowlist_html's output, where a link or code may have other attributes, or a link no href. A
+    handle inside any of them must not be linked again.
+    """
 
     HTML = ('<p><a class="m" href="https://x.example/@p">@p@q.example</a> <a id="z">!c@t.example</a> '
             '<a>~f@u.example</a></p><pre><code class="x">@a@b.example</code></pre>')
@@ -269,10 +243,9 @@ class TestActorLinksNeverNestALink:
                                'rel="nofollow noindex">@bob@lemmy.world</a></p>')
 
     def test_a_handle_right_before_a_link_or_code_keeps_both(self):
-        """The stashed link or code is replaced by a placeholder of letters and digits, which a handle's host
-        pattern went on reading: '@bob@lemmy.world<code>x</code>' -- what markdown2 makes of '@bob@lemmy.world`x`'
-        -- became a lookup link to 'lemmy.world' plus the placeholder, and the code was lost with the placeholder
-        text left in its place (fuzz: markdown_actor_links/handle_before_a_stashed_link)."""
+        """A stashed link or code is replaced by letters and digits, which must not be read as the end of the handle's
+        host.
+        """
         result = person_link_to_href('<p>@bob@lemmy.world<code>x</code></p>', server_name_override='s.example')
         assert result == ('<p><a href="https://s.example/user/lookup/bob/lemmy.world" rel="nofollow noindex">'
                           '@bob@lemmy.world</a><code>x</code></p>')
@@ -282,8 +255,8 @@ class TestActorLinksNeverNestALink:
                           '<a href="https://x.example/">y</a></p>')
 
     def test_a_comment_opener_is_not_a_community_handle(self):
-        """COMMUNITY_PATTERN read the '!' of '<!--' as a handle's sigil, so '<!--@dd@ex-->' became '<<a ...>!--@dd</a>'
-        and the comment's text was rendered (fuzz: markdown_actor_links/comment_opener_read_as_a_handle)."""
+        """The '!' of '<!--' looks like the start of a community's handle, and linking it would show the comment's text.
+        """
         html = '<p>x</p><!--@dd@ex-->'
         assert community_link_to_href(html, server_name_override='s.example') == html
 
@@ -293,6 +266,8 @@ class TestActorLinksNeverNestALink:
 
 
 class TestHandleLemmyAutocomplete:
+    """Lemmy's autocomplete writes a markdown link, which becomes the bare handle."""
+
     def test_autocompleted_community_link_becomes_bare_handle(self):
         text = '[!news@lemmy.world](https://lemmy.world/c/news)'
         assert handle_lemmy_autocomplete(text) == '!news@lemmy.world'
@@ -307,8 +282,7 @@ class TestHandleLemmyAutocomplete:
 
 
 class TestLemmyAutocompleteIsLinear:
-    """A line of '[!' (or '[@', '[~') scanned to the end of the line from every one, and from every '](' when no
-    ')' followed (fuzz: markdown_preprocessors/lemmy_autocomplete_pump)."""
+    """An unclosed '[!' must not be searched to the end of the line from each one."""
 
     def test_matches_what_it_matched(self):
         old = re.compile(r"\[((!|@|~).*?)\]\(.*?\)")
@@ -323,8 +297,7 @@ class TestLemmyAutocompleteIsLinear:
 
 
 class TestRedditSpoilersAreLinear:
-    """A line of '>!' scanned to the end of the line from every one (fuzz: markdown_preprocessors/
-    reddit_spoilers_pump)."""
+    """An unclosed '>!' must not be searched to the end of the line from each one."""
 
     def test_matches_what_it_matched(self):
         old = re.compile(r'>!\s?(.+?)\s?!<', re.M)
@@ -340,9 +313,7 @@ class TestRedditSpoilersAreLinear:
 
 
 class TestVideoEmbedsAreLinear:
-    """handle_video_embeds' !\\[(.*?)\\]\\((\\S*?)\\) retried every '](' on the line from every '![' and scanned
-    the rest of the word from each: 11 s for 4 KiB of '![](' (fuzz: markdown_preprocessors/
-    video_embeds_pump_open_links, video_embeds_pump_open_images)."""
+    """Unclosed images must not each search the rest of the line."""
 
     def test_finds_the_images_the_regex_found(self):
         old = re.compile(r'!\[(.*?)\]\((\S*?)\)', re.M)
@@ -361,8 +332,7 @@ class TestVideoEmbedsAreLinear:
 
 
 class TestBoldAndEmphasisAreLinear:
-    """handle_bold_em's two regexes scanned to the end of the text from every unclosed delimiter: 12 s for 64 KiB
-    of '**x ' (fuzz: markdown_preprocessors/bold_pump_unclosed_runs, em_bold_pump_unclosed_runs)."""
+    """An unclosed delimiter must not be searched to the end of the text from each one."""
 
     OLD_EM_BOLD = re.compile(r"(\*\*\*|___)(?=\S)(.+?)(?<=\S)\1", re.S | re.X)
     OLD_BOLD = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", re.S | re.X)
@@ -378,46 +348,34 @@ class TestBoldAndEmphasisAreLinear:
 
 
 class TestAllowlistHtmlResidue:
-    """Closes the remaining uncovered lines in allowlist_html (387, 392, 407, 471,
-    479, 494) that survive after tests/test_allowlist_html.py. Always pass
-    test_env={'fn_string': 'fn-test'} to avoid the DB-backed
-    get_emoji_replacements()/fediverse_domains() calls.
-
-    Lines 387 and 392 (the :emoji: substitution body) and line 479 (the
-    instance-domain href rewrite) cannot be reached this way: passing any
-    test_env value that is not the literal singleton `False` forces
-    emoji_replacements to None (line 385: `test_env is False`) and forces
-    instance_domains to [] (line 442: `if not test_env`), so those branches
-    are structurally dead without a real database. See task-3-report.md.
+    """Branches of allowlist_html that tests/test_allowlist_html.py does not reach. `test_env` keeps the emoji and
+    domain lookups away from the database, so the emoji replacement and the rewriting of instance domains are not
+    covered here.
     """
 
     def test_empty_angle_brackets_are_escaped(self):
-        """Covers line 407: tag_content == '' after stripping whitespace-only
-        bracket contents, e.g. a stray '< >' that isn't a real HTML tag."""
         html = '<p>a < > b</p>'
         result = allowlist_html(html, test_env={'fn_string': 'fn-test'})
         assert '&lt; &gt;' in result
 
     def test_mastodon_invisible_span_is_stripped(self):
-        """Covers line 471: spans with class="invisible" (mastodon's link-shortening
-        markup) are extracted entirely, not just stripped of attributes."""
+        """Mastodon shortens a link by hiding part of it in such a span, which goes with its text."""
         html = '<a href="https://example.com/"><span class="invisible">https://</span>example.com</a>'
         result = allowlist_html(html, test_env={'fn_string': 'fn-test'})
         assert '<span' not in result
         assert 'invisible' not in result
 
     def test_table_gets_table_class(self):
-        """Covers line 494: any surviving <table> tag is given class="table"
-        for Bootstrap styling."""
+        """The class is Bootstrap's styling."""
         html = '<table><tr><td>x</td></tr></table>'
         result = allowlist_html(html, test_env={'fn_string': 'fn-test'})
         assert '<table class="table">' in result
 
 
 class TestCodeAndLinkStashesAreLinear:
-    """The stashes run on every rendered body, several times each. A tag with no closing tag after it scanned to
-    the end of the text from every later opener too (fuzz: markdown_code_stash/unclosed_*_pump,
-    the link stash in redos_allowlist_html/empty_anchor_pump)."""
+    """The stashes run several times on every rendered body, so an unclosed tag must not be searched to the end of the
+    text from each one.
+    """
 
     def test_the_code_stash_stashes_what_it_stashed(self):
         fragments = ['<code>', '</code>', '<code>x</code>', 'a', ' ', '\n', '<', '>']
@@ -437,10 +395,9 @@ class TestCodeAndLinkStashesAreLinear:
 
 
 class TestCodeStashRoundTrip:
-    """stash_code_md lifts fenced blocks first, then inline code from what is left, so an inline span can hold a
-    fenced block's placeholder. pop_code restored snippets in stash order, so the fenced block's placeholder was
-    put back after it had been looked for, and the random placeholder text reached the rendered post in place of
-    the code (fuzz: markdown_code_stash/inline_code_around_fenced_block)."""
+    """Fenced blocks are stashed before inline code, so an inline span can hold a fenced block's placeholder. pop_code
+    must restore that one too, or the placeholder reaches the rendered post.
+    """
 
     def test_inline_code_around_a_fenced_block_round_trips(self):
         text = '`x ```y``` z`'
@@ -452,8 +409,7 @@ class TestCodeStashRoundTrip:
         assert handle_bold_em('`a ```**b**``` c`') == '`a ```**b**``` c`'
 
     def test_thousands_of_snippets_are_restored_in_linear_time(self):
-        """One str.replace over the whole text per snippet: 2 s for one preprocessor over 64 KiB of `a` spans
-        (fuzz: markdown_preprocessors/many_code_spans, many_html_code_spans, markdown_code_stash/fence_pump)."""
+        """Replacing one snippet at a time over the whole text would take seconds."""
         assert_linear(self, [pump('`a` ')], handle_bold_em)
         assert grows_linearly(lambda stash: pop_link(*stash, 'PH'),
                               lambda size: stash_link_html(pump('<a href=x>y</a> ', size), 'PH'), small=16 * 1024)

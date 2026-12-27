@@ -1,6 +1,5 @@
-"""Server views in the All Communities list (/communities).
-
-Spec: docs/superpowers/specs/2026-10-08-server-views-in-community-list-design.md
+"""Server views (microblogs@<host>, one per server with microblogs here) in the All Communities list, /communities: the
+query that makes their rows, its union with the communities, and the page's filters.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -31,6 +30,7 @@ def server(live, host, posts=1):
 
 
 def community(name, post_count):
+    """A local community with `post_count` posts, to sort by."""
     row = make_community(name)
     row.post_count = post_count
     db.session.commit()
@@ -42,11 +42,13 @@ from app.community.server_view_list import (ServerView, _hydrate, like_pattern, 
 
 
 def view_rows(app, live, **kwargs):
+    """The server views the select returns, by title."""
     with app.test_request_context():
         return {row.title: row for row in db.session.execute(server_view_select(live.microblogs.id, **kwargs)).all()}
 
 
 def page(app, live, sort_by='post_count desc', n=1, per_page=50, view=True, query=None, **kwargs):
+    """One page of the union, and the links of its items."""
     with app.test_request_context():
         communities = query if query is not None else Community.query.filter_by(banned=False)
         views = server_view_select(live.microblogs.id, **kwargs) if view else None
@@ -55,6 +57,7 @@ def page(app, live, sort_by='post_count desc', n=1, per_page=50, view=True, quer
 
 
 class TestServerViewSelect:
+    """The rows for the server views: which servers get one, and its counts."""
 
     def test_one_row_per_server_with_its_counts(self, app, live):
         live.toot()
@@ -127,6 +130,7 @@ class TestServerViewSelect:
 
 
 class TestHydrate:
+    """Turning union rows back into communities and server views."""
 
     def test_skips_a_union_row_whose_community_is_gone(self, app, live):
         first = community('first', 2)
@@ -142,6 +146,7 @@ class TestHydrate:
 
 
 class TestPaginateUnion:
+    """The page of the union: its order, totals and page numbers."""
 
     def test_a_non_empty_page_runs_the_union_once(self, app, live):
         live.toot()
@@ -227,6 +232,7 @@ class TestPaginateUnion:
 
 
 class TestHelpers:
+    """The sort and search parsing, and which filters leave server views out."""
 
     @pytest.mark.parametrize('sort_by, expected', [
         ('post_count desc', ('post_count', 'desc')),
@@ -295,8 +301,7 @@ class TestTheList:
         assert VIEW_LINK in microblog_live_client.get('/communities').get_data(as_text=True)
 
     def test_a_view_row_joins_the_server_view(self, microblog_live_client, live):
-        # It joins the server view, never the microblogs community (spec 2026-10-13, which
-        # reverses this spec's non-goal); tests/test_server_view_join.py covers Leave.
+        # it joins the server view, never the microblogs community; tests/test_server_view_join.py covers Leave
         live.toot()
         login(microblog_live_client, live.viewer)
 
@@ -418,7 +423,7 @@ class TestTheList:
 
 
 class TestWithoutInstanceDetails:
-    """Spec 2026-11-19, plain community names: every server view reads "microblogs", so none is listed."""
+    """Every server view would read "microblogs", so none is listed."""
 
     def test_a_visitor_sees_no_server_view(self, microblog_live_client, live):
         live.toot()

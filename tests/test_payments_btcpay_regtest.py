@@ -1,11 +1,9 @@
 """The adapter against a real BTCPay Server on Bitcoin regtest, end to end. Skipped unless that server can be reached:
-
-    CONTAINER_CONNECTION=remote-gpu podman-compose -f tests/compose.btcpay-regtest.yaml up -d
-
-then the test runner joins its network, `podman network connect pf_btcpay pyfedi_test-runner_1`. Regtest coins are worth nothing.
-
-BTCPay won't deliver a webhook to a private address, so this reads what it stored for delivery, signs it as the docs say,
-and posts it to the route. So what's proved is everything but the signature's format and the delivery itself.
+  podman-compose -f tests/compose.btcpay-regtest.yaml up -d
+  podman network connect pf_btcpay pyfedi_test-runner_1
+Regtest coins are worth nothing. BTCPay won't deliver a webhook to a private address, so this reads what it stored for
+delivery, signs it as its documentation says, and posts it to the route. The signature's format and the delivery itself
+are therefore not proved here.
 """
 import hashlib
 import hmac
@@ -43,7 +41,8 @@ def reachable() -> bool:
 @pytest.fixture(scope='module', autouse=True)
 def real_network_to_these_two():
     """Lets these two hosts through, and skips the module when the regtest stack is not up. Asked here rather than at
-    import, so collecting the suite (or any other file) never makes a network call."""
+    import, so collecting the suite never makes a network call.
+    """
     with respx.mock(assert_all_called=False) as router:
         router.route(host__in=['btcpayserver', 'bitcoind']).pass_through()
         if not reachable():
@@ -52,6 +51,7 @@ def real_network_to_these_two():
 
 
 def rpc(method, *params):
+    """Call bitcoind's wallet; fails the test on an RPC error."""
     response = httpx.post(BITCOIND, auth=('regtest', 'regtest'), timeout=30,
                           json={'jsonrpc': '1.0', 'id': 'test', 'method': method, 'params': list(params)})
     assert response.json()['error'] is None, response.text
@@ -59,6 +59,7 @@ def rpc(method, *params):
 
 
 def wait_for(check, seconds=90):
+    """Poll `check` until it returns something true, and return that."""
     deadline = time.time() + seconds
     while time.time() < deadline:
         found = check()
@@ -70,6 +71,9 @@ def wait_for(check, seconds=90):
 
 @pytest.fixture(scope='module')
 def server():
+    """A new store with a regtest wallet, a webhook, and a second API key (`least`) with only the permissions we ask
+    for.
+    """
     client = httpx.Client(base_url=SERVER, timeout=30)
     client.post('/api/v1/users', json={'email': ADMIN[0], 'password': ADMIN[1], 'isAdministrator': True})
     key = client.post('/api/v1/api-keys', auth=ADMIN, json={'label': 'test', 'permissions': [
@@ -90,6 +94,7 @@ def server():
 
 @pytest.fixture
 def env(app, api_baseline, server, monkeypatch):
+    """A site connected to that store with the least-privileged key, one prepaid plan and one member."""
     from cryptography.fernet import Fernet
     monkeypatch.setitem(current_app.config, 'PAYMENT_SECRETS_KEY', Fernet.generate_key().decode())
     g.admin_ids = []
@@ -99,7 +104,7 @@ def env(app, api_baseline, server, monkeypatch):
     plan = Offer(provider_kind='btcpay', kind='subscription', title='Prepaid', offer_group='plans', amount_minor=500, currency='usd',
                  interval='month', grants_donor=True)
     db.session.add(plan)
-    # The day's price fixed already, so the invoice is in BTC without the server's rate source (plan 2026-11-15 B2)
+    # Fix the day's price, so the invoice is in BTC without the server's rate source.
     db.session.add(BtcDailyRate(day=utcnow().date() - timedelta(days=1), currency='usd', rate=50000, fixed_at=utcnow()))
     member = make_user(api_baseline.instance_local, 'member', local=True)
     db.session.commit()
@@ -115,7 +120,7 @@ def pay_on_chain(server, invoice_id):
 
 
 def stored_hook(server, invoice_id, kind):
-    """What the server would have delivered."""
+    """What the server would have delivered: its stored request of this kind for this invoice."""
     base = f"/api/v1/stores/{server.store}/webhooks/{server.webhook['id']}/deliveries"
 
     def find():

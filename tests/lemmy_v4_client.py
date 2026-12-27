@@ -1,5 +1,5 @@
-"""Calling Lemmy 1.0's API in a test (spec 2026-11-30-lemmy-v4-design §8): every answer that succeeds is checked
-against the type lemmy-js-client declares for it, every refusal is Lemmy 1.0's error shape."""
+"""Calling Lemmy 1.0's API in a test: every answer that succeeds is checked against the type lemmy-js-client declares
+for it, and every refusal is Lemmy 1.0's error shape."""
 from app import cache, db
 from tests import lemmy_v4_contract as contract
 from tests.factories import make_user

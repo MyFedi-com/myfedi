@@ -1,7 +1,8 @@
-"""Amendment B, S7.1: a local user can publish a followers-only post, in the local `microblogs` community only.
+"""A local user can publish a followers-only post, in the local `microblogs` community only.
 
 Visibility is chosen at creation and never changes. The web form offers the choice only in local microblogs, the API
-accepts `visibility` and refuses `followers` anywhere else, and an edit that tries to change it is refused.
+accepts `visibility` and refuses `followers` anywhere else, and an edit that tries to change it is refused. A
+followers-only post is never prefilled into a form and never cross-posted, for anyone.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -20,11 +21,6 @@ from tests.test_shared_post_edit import _api_input
 from tests.test_shared_post_make import seed_make_context
 
 
-# --------------------------------------------------------------------------
-# is_local_microblogs
-# --------------------------------------------------------------------------
-
-
 def test_the_local_microblogs_community_counts(db_session):
     make_user(make_instance('local.example', software='piefed'), 'founder', local=True)   # community.user_id = 1
     assert is_local_microblogs(make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS)) is True
@@ -41,11 +37,6 @@ def test_a_remote_community_called_microblogs_does_not(db_session):
     community.ap_id = 'microblogs@peer.example'
     db.session.commit()
     assert is_local_microblogs(community) is False
-
-
-# --------------------------------------------------------------------------
-# requested_visibility: the one decision both producers share
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -79,19 +70,14 @@ def test_followers_outside_microblogs_is_invalid(two_communities, src, input_):
 @pytest.mark.parametrize('value', ['unlisted', 'direct', 'everyone', ''])
 def test_any_other_value_is_invalid(two_communities, value):
     if value == '':
-        # '' is falsy, so it reads as "not given" -- public, the default
         assert requested_visibility({'visibility': value}, SRC_API, two_communities.microblogs) == VISIBILITY_PUBLIC
         return
     with pytest.raises(Exception, match='invalid visibility'):
         requested_visibility({'visibility': value}, SRC_API, two_communities.microblogs)
 
 
-# --------------------------------------------------------------------------
-# make_post stores it (SRC_API, as tests/test_local_post_url_scheme.py drives it)
-# --------------------------------------------------------------------------
-
-
 def _api_seed(monkeypatch, community_name):
+    """A postable community and its author, with the tasks, the resizer and the API's token check stubbed."""
     s = seed_make_context(community_name)
     monkeypatch.setattr('app.shared.post.task_selector', lambda *a, **k: None)
     monkeypatch.setattr('app.shared.post.make_image_sizes', lambda *a, **k: None)
@@ -117,11 +103,6 @@ def test_make_post_refuses_followers_elsewhere_before_writing_anything(db_sessio
         make_post(_api_input(visibility='followers'), s.community, POST_TYPE_ARTICLE, SRC_API, auth='t')
     assert Post.query.count() == 0
     assert s.community.post_count == 0
-
-
-# --------------------------------------------------------------------------
-# The HTTP API: create refusal, edit immutability
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -186,17 +167,14 @@ def test_api_edit_repeating_the_same_visibility_is_accepted(api_client):
     assert db.session.get(Post, post.id).visibility == VISIBILITY_FOLLOWERS
 
 
-# --------------------------------------------------------------------------
-# The web form
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def web(app, db_session, site, monkeypatch):
+    """An author signed in as `client`, a member of the local microblogs and of an ordinary community."""
     # the form templates call form.csrf_token(), which the test config's WTF_CSRF_ENABLED = False leaves undefined
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1
     author = able_to_post(make_user(local, 'author', local=True))
     microblogs = make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS)
     general = make_community('general')
@@ -257,11 +235,6 @@ def test_the_edit_form_never_offers_visibility(app, web):
     post = Post.query.filter_by(title='Edit me').one()
     body = web.client.get(url(app, 'post.post_edit', post_id=post.id)).get_data(as_text=True)
     assert 'name="visibility"' not in body
-
-
-# --------------------------------------------------------------------------
-# R-CROSSPOST: a followers-only post is never prefilled into a form and never cross-posted, for anyone
-# --------------------------------------------------------------------------
 
 
 def _make_web_post(app, web, title, visibility):

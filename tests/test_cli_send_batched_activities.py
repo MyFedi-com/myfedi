@@ -1,6 +1,6 @@
-"""`flask send-batched-activities` (app/cli.py), which flushes the queued
-`ActivityBatch` rows for each (instance, community) pair as Announces of a
-list of objects."""
+"""`flask send-batched-activities` (app/cli.py), which sends the queued `ActivityBatch` rows of each (instance,
+community) pair as Announces of a list of objects.
+"""
 from app import cli, db
 from app.models import ActivityBatch
 from tests.factories import make_community, make_instance
@@ -8,12 +8,7 @@ from tests.test_actor_profiles import seed_actors
 
 
 def test_a_flush_sends_at_most_100_objects_per_announce(app, db_session, monkeypatch):
-    """D54, fixed (owner ruling). The flush put every queued row for a pair
-    into ONE Announce, however many there were, while the inbound side now
-    processes at most 100 objects of an announced list. 101 queued rows are
-    now sent as two Announces, of 100 and 1, each with its own id, and every
-    row is deleted.
-    """
+    """The inbound side processes at most 100 objects of an announced list, so a peer would drop the rest."""
     seed_actors()
     peer = make_instance('batch-peer.example', 'piefed')
     peer.inbox = 'https://batch-peer.example/inbox'
@@ -27,7 +22,7 @@ def test_a_flush_sends_at_most_100_objects_per_announce(app, db_session, monkeyp
     sent = []
     monkeypatch.setattr('app.cli.send_post_request', lambda inbox, body, *args, **kwargs: sent.append((inbox, body)))
 
-    cli.register(app)   # pyfedi.py registers the commands; the test app has none
+    cli.register(app)  # pyfedi.py registers the commands; the test app has none
     result = app.test_cli_runner().invoke(args=['send-batched-activities'])
 
     assert result.exception is None
@@ -40,8 +35,6 @@ def test_a_flush_sends_at_most_100_objects_per_announce(app, db_session, monkeyp
 
 
 def test_each_community_of_one_instance_gets_its_own_announce(app, db_session, monkeypatch):
-    """Rows are grouped by (instance, community): two communities queued for one peer are two Announces, each from
-    its own community, to that peer's inbox (the instance is looked up once for both)."""
     seed_actors()
     peer = make_instance('batch-peer.example', 'piefed')
     peer.inbox = 'https://batch-peer.example/inbox'

@@ -1,9 +1,9 @@
-"""`hidden_here` and its SQL forms (follow-up F6). Owner rulings 2026-10-26: "yes, hide onion from logged-in clearnet
-viewers too", admins with "No exception". A local-only domain's accounts, communities and content are shown only on
-its own storefront, and there only to a signed-in reader; a logged-out reader never sees them (plan C2).
+"""`hidden_here` and its SQL forms. A local-only domain's accounts, communities and content are shown only on its own
+storefront, and there only to a signed-in reader. Admins are no exception.
 
 The row test, the SQLAlchemy clause and the raw SQL must agree on every row, on every storefront, for both kinds of
-reader: a page gate and a list over the same row never disagree."""
+reader, so that a page gate and a list over the same row never disagree.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -68,9 +68,9 @@ def world(app, twins, two_domains):
     rows.remote_post, _ = write(remote, first_art, 'remote-in-first')
     rows.first_under_onion = make_post_reply(rows.onion_in_first, first_bob)   # the first's reply to an onion post
     rows.first_under_onion.local_only = content_local_only(first_bob, first_art, None, rows.onion_in_first)
-    # review I6: the onion's reply under the first's post, and the first's reply to that one, deeper down
+    # the onion's reply under the first's post, and the first's reply to that one, deeper down
     rows.onion_under_first, rows.first_under_onion_reply = reply_chain(rows.first_post, onion_bob, first_bob)
-    # N-m3: a local-only reply whose path names an ancestor nobody holds any more
+    # a local-only reply whose path names an ancestor nobody holds any more
     rows.orphaned = reply_to(rows.first_post, None, first_bob)
     rows.orphaned.local_only, rows.orphaned.path = True, [0, 2 ** 30, rows.orphaned.id]
     # and one built under a parent that had no path: `[0, id]` though it answers a reply
@@ -83,8 +83,9 @@ def world(app, twins, two_domains):
 
 
 def add_feeds(rows, peer):
-    """Feeds on each domain, by each domain's account, a remote one, and legacy rows filed under no domain: one an onion
-    account owns (ruling N-m8), one with no owner, and a primary-domain feed an onion account owns."""
+    """Feeds on each domain, by each domain's account, and a remote one. Also a primary-domain feed an onion account
+    owns, and two feeds filed under no domain: one an onion account owns, and one with no owner.
+    """
     first, onion, shop = (domain_for_host(host) for host in (FIRST, ONION, SHOP))
     rows.onion_feed = make_local_feed('onionfeed', True, onion, rows.onion_bob)
     rows.first_feed = make_local_feed('firstfeed', True, first, rows.first_bob)
@@ -114,8 +115,9 @@ def two_onions(world):
 
 @pytest.fixture
 def closed_primary(world):
-    """The primary domain itself does not federate: it owns the rows no domain was stamped on (`legacy`). Set past the
-    lock that keeps a domain with accounts from changing it, as a site configured so from the start would have it."""
+    """The primary domain itself does not federate: it owns the rows no domain was stamped on (`legacy`). Set by SQL,
+    past the lock that keeps a domain with accounts from changing it.
+    """
     db.session.execute(text('UPDATE site_domain SET federates = false WHERE is_primary'))
     db.session.commit()
     clear_domain_cache()
@@ -178,11 +180,11 @@ ALL = ('first_bob', 'first_art', 'onion_bob', 'onion_art', 'shop_bob', 'remote',
        'remote_post', 'first_under_onion', 'onion_under_first', 'first_under_onion_reply', 'orphaned', 'parentless',
        'onion_feed', 'first_feed', 'shop_feed', 'onion_owned_first_feed', 'remote_feed', 'legacy_onion_feed',
        'legacy_feed')
-# a reply to an onion post goes with its post (follow-up F5's rule), and one further down an onion reply goes with
-# that reply (review I6): it could only have been written on the onion
+# A reply to an onion post goes with its post, and one further down an onion reply goes with that reply, as it could
+# only have been written on the onion.
 ONIONS = {'onion_bob', 'onion_art', 'onion_post', 'onion_reply', 'onion_in_first', 'onion_in_first_reply',
           'first_in_onion', 'first_under_onion', 'onion_under_first', 'first_under_onion_reply', 'orphaned', 'parentless',
-          'onion_feed', 'onion_owned_first_feed', 'legacy_onion_feed'}   # a feed goes with its domain and its owner (N-m8)
+          'onion_feed', 'onion_owned_first_feed', 'legacy_onion_feed'}  # a feed goes with its domain and its owner
 
 
 @pytest.mark.parametrize('host', [FIRST, SHOP])
@@ -215,7 +217,7 @@ def test_a_closed_primary_domains_legacy_rows_are_hidden_off_it_only(app, closed
 
 
 def test_a_stamped_row_that_belongs_to_no_onion_is_hidden_from_a_logged_out_reader_only(app, world):
-    """Plan B's rule stands for a local-only row no local-only domain owns: a signed-in reader sees it anywhere."""
+    """A signed-in reader sees a local-only row anywhere if no local-only domain owns it."""
     world.first_post.local_only = True
     db.session.commit()
     for host in (FIRST, ONION):
@@ -233,7 +235,7 @@ def test_with_no_local_only_domain_nothing_is_hidden_and_no_condition_is_added(a
                 query = db.session.query(model)
                 assert without_hidden_here(query, model, False) is query
                 assert hidden_here_sql('t', model, False) == 'false'
-    with request_on(app, domain_for_host(FIRST)):   # a stamped row stays the logged-out reader's to miss (plan C2)
+    with request_on(app, domain_for_host(FIRST)):  # a stamped row stays hidden from a logged-out reader
         assert hidden_here_sql('t', Post, False) == '((t.site_hidden_at IS NOT NULL) OR t.local_only)'
         # a post hidden from the whole site is hidden everywhere, so a post's condition is never 'false'
         assert hidden_here_sql('t', Post, True) == '(t.site_hidden_at IS NOT NULL)'
@@ -267,7 +269,7 @@ def test_the_clause_is_never_null_so_its_negation_keeps_every_other_row(app, two
 
 
 def test_a_reply_further_down_an_onion_reply_is_hidden_with_it(app, world):
-    """Review I6: the first's reply, three levels down, to the onion's reply under the first's own post."""
+    """The primary domain's reply, three levels down, to the onion's reply under the primary domain's own post."""
     deeper = reply_to(world.first_post, world.first_under_onion_reply, world.first_bob)
     above = reply_to(world.first_post, None, world.first_bob)   # the control: a reply above the onion's is the first's
     rows = {'deeper': deeper, 'above': above, 'first_post': world.first_post}
@@ -278,8 +280,9 @@ def test_a_reply_further_down_an_onion_reply_is_hidden_with_it(app, world):
 
 @pytest.mark.parametrize('path', [None, [], [0], 'self only', 'no self'])
 def test_a_local_only_reply_whose_path_cannot_be_read_is_hidden_off_the_onion(app, world, path):
-    """Fail closed (ruling, N-m3): a clearnet reply is only ever stamped local-only under an onion ancestor, so one
-    whose ancestry is unreadable is hidden off the onion. A reply that is not local-only is not touched."""
+    """Fail closed: a clearnet reply is stamped local-only only under an onion ancestor, so one whose ancestry is
+    unreadable is hidden off the onion. A reply that is not local-only is not touched.
+    """
     reply = world.first_under_onion_reply
     if isinstance(path, str):   # it answers a reply
         path = [0, reply.id] if path == 'self only' else [0, reply.parent_id]
@@ -293,7 +296,7 @@ def test_a_local_only_reply_whose_path_cannot_be_read_is_hidden_off_the_onion(ap
 
 
 def test_a_local_only_reply_whose_ancestor_was_purged_is_hidden_off_the_onion(app, world):
-    """The onion reply above it is gone, so nothing can say whose thread it was: fail closed (N-m3)."""
+    """Nothing can say whose thread it was, so it fails closed."""
     deeper = reply_to(world.first_post, world.first_under_onion_reply, world.first_bob)
     gone = world.onion_under_first.id
     world.first_under_onion_reply.path = [0, 2 ** 30, world.first_under_onion_reply.id]   # an ancestor nobody holds
@@ -320,8 +323,9 @@ def test_the_federating_filters_drop_a_local_only_domains_accounts_only(app, wor
 
 
 def test_a_closed_primary_domains_accounts_do_not_federate_with_its_legacy_rows(app, closed_primary):
-    """The primary domain owns the local rows no domain was stamped on (legacy), so when it does not federate those
-    are dropped too, by the arm for an unstamped row; a remote account never is."""
+    """The primary domain owns the local rows no domain was stamped on, so when it does not federate those are dropped
+    too.
+    """
     assert closed_primary.legacy.site_domain_id is None and closed_primary.legacy.ap_id is None
     kept = federating_ids()
     assert closed_primary.remote.id in kept

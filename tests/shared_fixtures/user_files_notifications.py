@@ -14,7 +14,7 @@ def user_files_notifications_env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     owner = make_user(local, 'owner', local=True)
     other = make_user(local, 'other', local=True)
     db.session.commit()

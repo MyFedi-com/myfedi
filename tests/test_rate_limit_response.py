@@ -10,6 +10,7 @@ from app.errors.handlers import rate_limited_429
 
 
 def _limited(app, path, retry_after=None):
+    """The error handler's response to a 429 on `path`."""
     error = TooManyRequests('3 per 1 minute')
     if retry_after:
         error.retry_after = retry_after
@@ -38,7 +39,7 @@ def test_web_429_stays_html(app):
 
 
 def test_api_429_message_comes_from_abort_data(app):
-    """flask_smorest's abort() keeps the reason in `data`, as in the onion login delay's "try again in N seconds"."""
+    """flask_smorest's abort() keeps the reason in `data`, as the onion login delay does."""
     error = TooManyRequests('generic')
     error.data = {'message': 'try again in 4 seconds.'}
     with app.test_request_context('/api/alpha/user/login'):
@@ -47,7 +48,7 @@ def test_api_429_message_comes_from_abort_data(app):
 
 
 def test_api_429_survives_a_limiter_storage_failure(app, caplog):
-    """The window read behind Retry-After is a storage round trip: if it fails, the client still gets its 429."""
+    """Retry-After is read from the limiter's storage. If that fails, the client still gets its 429."""
     class Broken:
         breached = True
 

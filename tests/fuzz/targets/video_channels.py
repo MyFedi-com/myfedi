@@ -1,18 +1,10 @@
-"""Property checks for the video channel surface (tier T8): the ffprobe JSON that decides what an uploaded file's
-media record holds, and the PeerTube Video a local video_channel post is sent and fetched as.
+"""Property checks for video channels: ffprobe's JSON about an upload, and the PeerTube Video a post is sent as.
 
-validate_probe reads ffprobe's JSON about a file an author uploaded, so any JSON value can reach it. MediaToolError
-is its one refusal; anything else is a finding. peertube_video turns a post and its media record into an object
-PeerTube accepts or rejects whole, so for any record uses_peertube_video lets through, the object must keep the
-limits PeerTube enforces (Global Constraints, "PeerTube limits"): name 3-120 characters, duration PT<n>S, content
-absent or 3+ characters, hashtags 2-30, the file Link's height and size, the icon's width and height, and the
-public audience in full.
+Any JSON value can reach validate_probe, and MediaToolError is its one refusal. PeerTube accepts or rejects an object
+whole, so whatever the media record holds, a post that uses_peertube_video accepts must build a Video within
+PeerTube's limits.
 
-The record is fuzzed freely -- missing keys, odd types -- and the builder is called whenever uses_peertube_video
-accepts the post; a record it rejects is a Page, which is fine.
-
-No database and no network. The post is built unsaved and never added to a session; the builder target needs an app
-for SERVER_URL.
+No database and no network. The post is never added to a session; the builder target needs an app for SERVER_URL.
 """
 
 import re
@@ -31,14 +23,12 @@ from tests.fuzz.targets.signatures import _fields, _json_or_text, _text
 
 DURATION = re.compile(r'PT\d+S')
 MAX_TAGS = 8
-# tags_for_activitypub looks a body's :tokens: up in the emoji table; no database here, so that query finds none.
+# tags_for_activitypub looks a body's :tokens: up in the emoji table; here that query finds none.
 _NO_EMOJI = {'return_value.filter.return_value.order_by.return_value.all.return_value': []}
 
 
 def check_validate_probe(data: bytes) -> None:
-    """validate_probe, over any JSON value, either refuses with MediaToolError or returns a record: a positive int
-    duration_s, a codec string, and for video positive int width and height. Anything else raised is a finding.
-    _is_cover_art over each raw stream answers a bool whatever the stream is."""
+    """A probe is refused with MediaToolError or gives a record with a usable duration, codec and dimensions."""
     probe = _json_or_text(data)
     streams = probe.get('streams') if isinstance(probe, dict) else None
     for stream in streams if isinstance(streams, list) else ():
@@ -56,6 +46,7 @@ def check_validate_probe(data: bytes) -> None:
 
 
 def _video_post(record, title: str, body: str, tags: list[str], flags: int) -> Post:
+    """An unsaved video-channel post. Flag bits: 1 comments enabled, 2 NSFW."""
     server = current_app.config['SERVER_URL']
     community = Community(name='chan', kind=COMMUNITY_KIND_VIDEO_CHANNEL, ap_followers_url=f'{server}/c/chan/followers')
     author = User(user_name='alice')
@@ -69,9 +60,11 @@ def _video_post(record, title: str, body: str, tags: list[str], flags: int) -> P
 
 
 def check_peertube_video(data: bytes) -> None:
-    """Fields: the media record (JSON, merged over a ready record, so a key can be overwritten with anything or the
-    whole record replaced by a non-dict), the title, the body, newline-separated tag names. A post
-    uses_peertube_video rejects is a Page, which is fine; one it accepts must build a Video within the limits."""
+    """The Video keeps PeerTube's limits, whatever the media record holds.
+
+    Fields: the media record (a JSON object merged over a ready record), the title, the body, newline-separated tag
+    names.
+    """
     record_bytes, title_bytes, body_bytes, tag_bytes = _fields(data, 4)
     title, body = _text(title_bytes), _text(body_bytes)
     tags = _text(tag_bytes).split('\n')[:MAX_TAGS]
@@ -103,7 +96,7 @@ def check_peertube_video(data: bytes) -> None:
     assert video['commentsPolicy'] in (1, 2)
 
 
-# None is budgeted: both are linear in the input. Only the builder needs an app (SERVER_URL).
+# None is budgeted: both are linear in the input.
 TARGETS = [
     Target(name='validate_probe', check=check_validate_probe, surface='video_channels', budget_ms=None,
            needs_app=False),

@@ -1,10 +1,9 @@
-"""The `/onion_media` route and the Celery fill (onion media proxy spec 2026-10-19, sections 3.2 to 3.4 and 3.6).
+"""The `/onion_media` route and the Celery fill.
 
 The route answers from the disk cache with an `X-Accel-Redirect` that Caddy serves. On a miss an image is filled in
 the request, at most two at once (a Redis semaphore), and video, audio and images beyond the two are queued to the
-`onion_media` Celery queue with a 503. The fill itself is stubbed (`app.onion_media_routes.fill`), so no test reaches
-the network; tests/test_onion_media_fill.py covers it. Redis is the `onion_redis` fakeredis. An onion request is one
-from Caddy's address with the onion marker, as in tests/test_onion_pow.py.
+`onion_media` Celery queue with a 503. The fill itself is stubbed, so no test reaches the network;
+tests/test_onion_media_fill.py covers it. An onion request is one from Caddy's address with the onion marker.
 """
 import hashlib
 import logging
@@ -35,6 +34,7 @@ SANDBOX = "default-src 'none'; sandbox"
 
 @pytest.fixture
 def onion(app, site, monkeypatch, onion_redis, tmp_path):
+    """An onion storefront with an empty media cache; yields the onion store."""
     monkeypatch.setitem(app.config, 'ONION_PROXY_IP', PROXY)
     monkeypatch.setitem(app.config, 'MEDIA_PROXY_DIR', str(tmp_path))
     if not SiteDomain.query.filter_by(domain='test.piefed.local').first():
@@ -56,6 +56,7 @@ def queued(monkeypatch):
 
 @pytest.fixture
 def no_fetch(monkeypatch):
+    """Fails the test if a request fetches anything."""
     def fill(remote, *, max_seconds):
         raise AssertionError(f'fetched {remote}')
     monkeypatch.setattr(onion_media_routes, 'fill', fill)
@@ -63,7 +64,7 @@ def no_fetch(monkeypatch):
 
 @pytest.fixture
 def fills(monkeypatch, tmp_path):
-    """The in-request fill: writes the file as the real fill would and records (remote, max_seconds)."""
+    """The in-request fill: writes the file as the real one would, and records (remote, max_seconds)."""
     calls = []
 
     def fill(remote, *, max_seconds):
@@ -76,10 +77,12 @@ def fills(monkeypatch, tmp_path):
 
 
 def onion_get(client, path):
+    """GET `path` as Caddy passes an onion request on, with the onion marker."""
     return client.get(path, base_url=ONION_URL, headers=MARKER, environ_base=FROM_CADDY)
 
 
 def assert_served(response, remote, content_type='image/png'):
+    """Assert that a response hands Caddy the cached file for `remote`, with its safety headers."""
     assert response.status_code == 200
     assert response.data == b''
     assert response.headers['X-Accel-Redirect'] == '/' + cache_name(remote, content_type)
@@ -88,7 +91,7 @@ def assert_served(response, remote, content_type='image/png'):
 
 
 def _flip(text):
-    """`text` with its first character changed (a base64 key's last character can carry only padding bits)."""
+    """`text` with its first character changed. A base64 key's last character can carry only padding bits."""
     return ('b' if text[0] != 'b' else 'c') + text[1:]
 
 
@@ -136,8 +139,9 @@ def test_hit_answers_accel_redirect_and_refreshes_mtime(app, onion, no_fetch, qu
 
 
 def test_a_hit_within_the_hour_leaves_the_mtime_so_the_browser_can_revalidate(app, onion, no_fetch, queued, tmp_path):
-    """Caddy builds the ETag and Last-Modified from the mtime: touching it on every hit made every revalidation a full
-    download. Eviction runs every 15 minutes, so an hour's precision is enough for least recently used."""
+    """Caddy builds the ETag and Last-Modified from the mtime, so touching it on every hit would make every
+    revalidation a full download. An hour's precision is enough for finding the least recently used.
+    """
     path = tmp_path / cache_name(IMAGE, 'image/png')
     path.write_bytes(b'png')
     recent = time.time() - 3500
@@ -159,7 +163,7 @@ def test_a_hit_on_a_file_evicted_as_it_is_found_still_answers(app, onion, no_fet
 
 
 def test_hit_keeps_its_sandbox_csp_for_a_signed_in_viewer(app, onion, no_fetch, tmp_path):
-    make_instance('test.piefed.local', software='piefed')    # user.instance_id FK target
+    make_instance('test.piefed.local', software='piefed')    # user.instance_id needs it
     user = make_user(None, 'viewer', local=True)
     client = app.test_client()
     with client.session_transaction(base_url=ONION_URL) as session:
@@ -173,7 +177,7 @@ def test_image_miss_fills_in_request(app, onion, fills, queued):
     assert_served(response, IMAGE)
     assert fills == [(IMAGE, 15)]
     assert queued == []
-    assert onion.keys('onion_media:inflight:*') == []        # the slot is given back
+    assert onion.keys('onion_media:inflight:*') == []
 
 
 def test_unknown_extension_miss_fills_in_request_as_an_image(app, onion, fills, queued):
@@ -200,7 +204,7 @@ def test_slot_is_given_back_when_the_fill_raises(app, onion, monkeypatch):
 
 
 def test_a_slot_retaken_after_it_expired_is_not_given_back(app, onion, monkeypatch, tmp_path):
-    """A fill that outlived its slot's 20 s leaves the slot to whichever request took it since."""
+    """A fill that outlived its slot's 20 s leaves the slot to whichever request has taken it since."""
     def fill(remote, *, max_seconds):
         onion.set('onion_media:inflight:0', 'another request')
         path = tmp_path / cache_name(remote, 'image/png')
@@ -327,7 +331,7 @@ def test_fill_task_fills_video_with_a_ten_minute_deadline_and_an_image_with_one_
     assert background == [(VIDEO, 600, {BG_SLOT_KEY: 630, HOST: 630})]
     fill_task(IMAGE)                                            # an image holds the one background slot too
     assert background[1] == (IMAGE, 60, {BG_SLOT_KEY: 90, HOST: 90})
-    assert onion_redis.keys('*') == []                         # every slot given back
+    assert onion_redis.keys('*') == []
     assert requeued == []
 
 
@@ -420,7 +424,7 @@ def test_give_back_with_the_onion_store_down_is_silent_and_takes_nothing(app, st
 
 
 def test_a_fill_that_raises_with_the_store_down_still_frees_what_it_can(app, onion, monkeypatch, caplog):
-    """The slots were taken, then the store went down mid-fill: give_back must not turn the 404 into a 500."""
+    """The slots were taken, then the store went down mid-fill: giving them back must not turn the 404 into a 500."""
     taken = []
 
     def fill(remote, *, max_seconds):

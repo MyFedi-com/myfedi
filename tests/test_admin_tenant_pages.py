@@ -1,5 +1,4 @@
-"""The Sidebar, Chooser and Themes admin pages are for the picked domain (spec 2026-11-20-multitenant-domain-config,
-MT4): one page each, with the domain picker, where each domain had a page of its own."""
+"""The Sidebar, Chooser and Themes admin pages edit the picked domain."""
 import re
 
 import pytest
@@ -28,9 +27,6 @@ def post(admin, path, **data):
     return client.post(path, data={'csrf_token': token, **data})
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Sidebar
-
 def test_the_old_domain_sidebar_address_opens_the_sidebar_page_with_the_domain_picked(admin_domain_branding_admin,
                                                                                     admin_domain_branding_domains):
     shop = admin_domain_branding_domains['shop']
@@ -43,7 +39,7 @@ def test_the_sidebar_page_is_the_picked_domains(admin_domain_branding_admin, adm
     shop = admin_domain_branding_domains['shop']
     body = get(admin_domain_branding_admin[0], f'/admin/sidebar?domain={shop.id}')
     assert 'Sidebar boxes: shop.example.org' in body
-    assert body.count(f'<input type="hidden" name="domain" value="{shop.id}">') == 2   # each sidebar's form
+    assert body.count(f'<input type="hidden" name="domain" value="{shop.id}">') == 2
     assert 'Sidebar boxes: ' not in get(admin_domain_branding_admin[0], '/admin/sidebar?domain=0')
 
 
@@ -72,9 +68,6 @@ def test_a_branding_holder_elsewhere_is_turned_away(app, admin_domain_branding_d
     assert response.status_code == 302 and '/auth/permission_denied' in response.headers['Location']
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Chooser
-
 def test_a_sisters_chooser_entry_is_its_own_or_the_default_domains(admin_domain_branding_admin,
                                                                  admin_domain_branding_domains):
     shop = admin_domain_branding_domains['shop']
@@ -94,7 +87,7 @@ def test_a_sisters_chooser_entry_is_its_own_or_the_default_domains(admin_domain_
         (True, 3, '', None)
     assert effective(domain_for_host(SHOP))['elevator_pitch'] == 'The first pitch'
     from app.utils import get_setting
-    assert get_setting('main_instance_list', 'piefed.social') == 'piefed.social'   # instance-wide: not from a sister
+    assert get_setting('main_instance_list', 'piefed.social') == 'piefed.social'
 
 
 def test_the_default_domains_chooser_saves_the_list_settings(admin_domain_branding_admin, admin_domain_branding_domains):
@@ -109,9 +102,6 @@ def test_the_default_domains_chooser_saves_the_list_settings(admin_domain_brandi
     assert 'value="list.example"' in body and 'value="Ours"' in body
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Themes
-
 def test_the_themes_tab_opens_the_picked_domains_themes(admin_domain_branding_admin, admin_domain_branding_domains):
     shop, first = admin_domain_branding_domains['shop'], admin_domain_branding_domains['first']
     response = admin_domain_branding_admin[0].get(f'/admin/themes?domain={shop.id}')
@@ -119,14 +109,14 @@ def test_the_themes_tab_opens_the_picked_domains_themes(admin_domain_branding_ad
     body = get(admin_domain_branding_admin[0], f'/admin/domains/{first.id}/themes')
     assert 'id="themes-tab"' in body and re.search(r'class="nav-link active"[^>]*id="themes-tab"', body)
     with admin_domain_branding_admin[0].session_transaction() as session:
-        assert session[SESSION_KEY] == first.id   # the themes page is its domain's: the other pages follow
+        assert session[SESSION_KEY] == first.id
     picker = re.search(r'<form method="get" action="/admin/themes"[^>]*id="domain-picker"[^>]*>', body)
     shop_body = get(admin_domain_branding_admin[0], f'/admin/domains/{shop.id}/themes')
     assert picker or re.search(r'<form method="get" action="/admin/themes"', shop_body)
 
 
 def test_the_themes_tab_turns_away_a_user_with_no_domain_whose_themes_they_manage(app, admin_site_profile_admin_client):
-    """No site_domain row: no domain has themes of its own to manage."""
+    """Without a site_domain row, no domain has themes of its own to manage."""
     client, _token = admin_site_profile_admin_client
     assert db.session.query(SiteDomain).count() == 0
     response = client.get('/admin/themes')

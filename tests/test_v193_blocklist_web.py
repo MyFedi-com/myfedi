@@ -1,5 +1,6 @@
-"""v1.9.3's blocklists on the web: app/blocklist/routes.py, its forms and app/blocklist/util.py, and the /b/ actor's
-ActivityPub documents (app/activitypub/routes.py)."""
+"""v1.9.3's blocklists on the web: app/blocklist/routes.py, its forms and app/blocklist/util.py, and the ActivityPub
+documents of the /b/ actor.
+"""
 from types import SimpleNamespace
 
 import httpx
@@ -25,7 +26,7 @@ AP = {'Accept': 'application/activity+json'}
 
 
 class Visitor:
-    """A browser signed in as `user`, its session holding the CSRF token each POST carries."""
+    """A browser signed in as `user`, or signed out. Its session holds the CSRF token that each POST carries."""
 
     def __init__(self, app, user=None):
         self.client = app.test_client()
@@ -53,7 +54,10 @@ class Visitor:
 
 @pytest.fixture
 def world(app, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the pages render form.csrf_token
+    """`mylist`, which `owner` made and which blocks `troll`, and `theirs`, a peer's list. `bob` and `carol` are other
+    members. Nothing is sent or fetched.
+    """
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the pages render form.csrf_token
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'burnseat', local=True)
     peer = make_instance(PEER, software='piefed')
@@ -78,8 +82,6 @@ def world(app, monkeypatch):
     return w
 
 
-# ----- /blocklists -----
-
 def test_the_blocklists_page_shows_mine_subscribed_and_others(app, world):
     db.session.add(BlocklistMember(user_id=world.bob.id, blocklist_id=world.theirs.id))
     db.session.commit()
@@ -93,8 +95,6 @@ def test_the_blocklists_page_searches_by_title(app, world):
     body = response.get_data(as_text=True)
     assert 'Theirs' in body and 'My list' not in body
 
-
-# ----- /b/<actor> -----
 
 def test_a_blocklist_page_asks_an_anonymous_visitor_to_log_in(app, world):
     response = Visitor(app).get('/b/mylist')
@@ -171,8 +171,6 @@ def test_webfinger_finds_a_blocklist_by_its_percent_name(app, world):
     missing = Visitor(app).get('/.well-known/webfinger?resource=acct:%25nosuchlist@test.piefed.local')
     assert missing.status_code == 404
 
-
-# ----- new / copy / edit / delete -----
 
 def test_a_banned_account_is_shown_the_ban_message_on_every_form(app, world):
     world.bob.banned = True
@@ -269,8 +267,6 @@ def test_deleting_a_blocklist_on_the_web(app, world):
     assert Blocklist.query.filter_by(machine_name='mylist').count() == 0
 
 
-# ----- add_remote -----
-
 def test_the_find_a_blocklist_form_is_shown(app, world):
     assert Visitor(app, world.bob).get('/blocklist/add_remote').status_code == 200
 
@@ -310,8 +306,6 @@ def test_any_other_search_failure_propagates(app, world, monkeypatch):
     with pytest.raises(RuntimeError, match='unexpected'):
         Visitor(app, world.bob).post('/blocklist/add_remote', {'address': '%list@x.example'})
 
-
-# ----- subscribe / unsubscribe -----
 
 def test_subscribing_returns_to_the_referrer(app, world):
     visitor = Visitor(app, world.bob)
@@ -358,9 +352,8 @@ def test_the_owner_unsubscribing_by_htmx_gets_nothing(app, world):
     assert BlocklistMember.query.filter_by(user_id=world.owner.id, is_owner=True).count() == 1
 
 
-# ----- apply_blocklist_url_rules -----
-
 def rules(url):
+    """What the url rules make of `url`: whether it passes, the cleaned name, and the errors."""
     field = SimpleNamespace(data=url, errors=[])
     ok = blocklist_util.apply_blocklist_url_rules(field)
     return ok, field.data, [str(e) for e in field.errors]
@@ -392,9 +385,9 @@ def test_the_form_validates_its_fields_then_the_url_rules(app, world, monkeypatc
         assert AddCopyBlocklistForm().validate() is False
 
 
-# ----- search_for_blocklist -----
-
 class _Response:
+    """What a fetch of an ActivityPub document returns."""
+
     def __init__(self, status, document=None):
         self.status_code, self.document = status, document
 
@@ -406,7 +399,7 @@ class _Response:
 
 
 def serve(monkeypatch, *answers):
-    """Each get_request call takes the next answer: a response, or an exception to raise."""
+    """Each get_request call takes the next answer: a response, or an exception to raise. Returns the URLs asked for."""
     queue, asked = list(answers), []
 
     def fake_get(url, params=None, headers=None):
@@ -472,8 +465,6 @@ def test_searching_answers_none_when_the_remote_list_cannot_be_had(app, world, m
     with app.test_request_context(base_url=BASE):
         assert blocklist_util.search_for_blocklist(f'%new@{PEER}') is None
 
-
-# ----- resolving the members box -----
 
 def test_resolving_member_lines(app, world, monkeypatch):
     found = {f'https://{PEER}/users/troll': world.troll, 'troll@peer.example': world.troll,

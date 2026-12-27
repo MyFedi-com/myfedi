@@ -1,7 +1,7 @@
-"""A JPEG of our own WebP/AVIF/HEIC upload, converted on first request (Pixelfed interop R3, amended 2026-10-29).
+"""/media/jpeg/<file id>.jpg, a JPEG made on first request from an uploaded WebP, AVIF or HEIC image.
 
-Pixelfed takes only JPEG, PNG and GIF attachments by default and drops a whole post for one it cannot take, so an
-outbound attachment of any other image type names /media/jpeg/<file id>.jpg instead of the original.
+By default Pixelfed takes only JPEG, PNG and GIF, and drops the whole post for any other image. So a post we send names
+the JPEG in place of the original.
 """
 import io
 import os
@@ -41,8 +41,6 @@ def _get(app, file_id):
     return app.test_client().get(f'/media/jpeg/{file_id}.jpg')
 
 
-# --- which images need one ---
-
 @pytest.mark.parametrize('ext,expected', [('webp', True), ('avif', True), ('heic', True),
                                           ('jpg', False), ('jpeg', False), ('png', False), ('gif', False),
                                           ('svg', False)])
@@ -51,21 +49,20 @@ def test_only_types_pixelfed_refuses_need_a_jpeg(app, db_session, ext, expected)
 
 
 def test_an_api_posts_image_does(app, db_session):
-    """An app uploads through /upload/image, then posts the URL: that post's File has no file_name (shared/post.py
-    sets it only for the web form's upload), but its URL names our own media. Found by the Pixelfed harness."""
+    """An app uploads the image first and then posts its URL, so the File has no `file_name`. Its URL is still in our
+    own media folder.
+    """
     assert needs_jpeg(_upload('webp', write=False, ours=False)) is True
 
 
 def test_an_image_elsewhere_never_does(app, db_session):
-    """Only a file in our own media folders or bucket is converted: anything else would make the route a proxy."""
+    """Converting any other file would make the route a proxy."""
     peer = File(source_url='https://peer.example/static/media/posts/ab/cd/x.webp')
     outside = File(source_url=f'https://{HOST}/static/images/logo.webp', file_name='logo.webp')
     db.session.add_all([peer, outside])
     db.session.commit()
     assert (needs_jpeg(peer), needs_jpeg(outside), needs_jpeg(None)) == (False, False, False)
 
-
-# --- the outbound attachment ---
 
 def _image_post(file):
     instance = make_instance(HOST, software='piefed')
@@ -92,8 +89,6 @@ def test_a_jpeg_post_image_goes_out_as_itself(app, db_session):
 
     assert (attachment['url'], attachment['mediaType']) == (file.source_url, 'image/jpeg')
 
-
-# --- the route ---
 
 def test_the_route_converts_the_original_once(app, db_session, monkeypatch):
     file = _upload('webp')
@@ -174,7 +169,7 @@ def test_an_s3_original_is_read_from_the_bucket(app, db_session, monkeypatch):
 
 
 def test_an_s3_original_round_trips_through_the_bucket(app, db_session, s3_bucket, monkeypatch):
-    """Nothing stood in: the key comes from s3_key_from_url and the bytes from read_from_s3 (moto)."""
+    """Uses a real client against a fake bucket (moto), where the test above replaces the functions."""
     for key, value in (('S3_ACCESS_KEY', 'key'), ('S3_ACCESS_SECRET', 'secret'),
                        ('S3_ENDPOINT', 'https://s3.us-east-1.amazonaws.com'), ('S3_REGION', 'us-east-1'),
                        ('S3_BUCKET', s3_bucket), ('S3_PUBLIC_URL', 'cdn.jpeg.test')):
@@ -194,8 +189,7 @@ def test_an_s3_original_round_trips_through_the_bucket(app, db_session, s3_bucke
 
 
 def test_an_upload_from_before_s3_is_read_from_disk(app, db_session, monkeypatch):
-    """With S3 on, a URL that names no object in our bucket (an upload stored on disk before the switch) is read
-    from the media folders as without S3."""
+    """With S3 turned on, a URL that names nothing in the bucket was uploaded before the switch."""
     monkeypatch.setattr('app.jpeg.views.store_files_in_s3', lambda: True)
     monkeypatch.setattr('app.jpeg.views.s3_key_from_url', lambda url: None)
     file = _upload('webp')
@@ -216,8 +210,6 @@ def test_a_missing_bucket_object_is_a_404(app, db_session, monkeypatch):
     assert not os.path.exists(jpeg_rendition_path(file.id))
 
 
-# --- deletion ---
-
 def test_deleting_the_file_removes_its_jpeg(app, db_session):
     file = _upload('webp')
     assert _get(app, file.id).status_code == 200
@@ -228,7 +220,7 @@ def test_deleting_the_file_removes_its_jpeg(app, db_session):
 
 
 def test_a_jpeg_gone_between_the_check_and_the_unlink_is_no_error(app, db_session, monkeypatch):
-    """Another worker may remove the cached JPEG first: the race is no error (D1349's `isfile` then `unlink`)."""
+    """Another worker may delete the JPEG first."""
     file = _upload('webp')
     assert _get(app, file.id).status_code == 200
     real_unlink = os.unlink

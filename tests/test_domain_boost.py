@@ -1,9 +1,9 @@
-"""Hot feeds on each domain lift that domain's own posts, then its sister domains' (plan C2, task 7).
+"""Hot feeds on each domain lift that domain's own posts, then its sister domains'.
 
-A post's `instance_id` says where it lives. On the storefront for instance row N it adds OWN_DOMAIN_BOOST to
-`ranking`, a sister domain's row adds SISTER_DOMAIN_BOOST, and a remote row adds nothing. `ranking` is a reddit-hot
-score (one unit is about 12.5 hours or a tenfold score), so the boost is a lift and not an override. Only `hot` and
-`scaled` use it; every other feed sort, and every list, uses the tier only as its last sort key.
+A post's `instance_id` says where it lives. On the storefront for instance row N it adds OWN_DOMAIN_BOOST to `ranking`,
+a sister domain's row adds SISTER_DOMAIN_BOOST, and a remote row adds nothing. `ranking` is a reddit-hot score (one unit
+is about 12.5 hours or a tenfold score), so the boost is a lift and not an override. Only `hot` and `scaled` use it; the
+other feed sorts ignore the domain. Community lists and search use the tier only as their last sort key.
 """
 import re
 import uuid
@@ -35,6 +35,7 @@ BASE = {'first': 'https://test.piefed.local', 'onion': f'http://{ONION}'}
 
 
 def seed(community, author, title, **fields):
+    """A post whose text says who wrote it, with neutral ranking fields unless `fields` sets them."""
     now = utcnow()
     post = make_post(community, author, f'https://{title}.example/{uuid.uuid4().hex}')
     post.title = title
@@ -47,8 +48,9 @@ def seed(community, author, title, **fields):
 
 @pytest.fixture
 def world(app, two_domains):
-    """Posts by a primary-domain account, an onion account and a remote one, all in the primary domain's community, and a viewer on each
-    domain. `put` seeds a post with exactly the ranking fields a test names."""
+    """Posts by a primary-domain account, an onion account and a remote one, all in the primary domain's community, and
+    a viewer on each domain. `put` seeds a post with exactly the ranking fields a test names.
+    """
     first, onion = two_domains.domains
     peer = make_instance('peer.example', software='piefed')
     authors = {'first': two_domains.local_user('firstling', first), 'onion': two_domains.local_user('onionist', onion),
@@ -93,7 +95,7 @@ def test_an_onion_post_just_below_a_first_post_leads_on_the_onion_only(world, so
 
 @pytest.mark.parametrize('sort, field', [('hot', 'ranking'), ('scaled', 'ranking_scaled')])
 def test_a_domains_own_post_leads_a_remote_post_a_little_above_it(world, sort, field):
-    """Without the boost the remote post (5.3) leads; with it the primary domain's (6.0) does, and the onion's (5.5) does not."""
+    """Without the boost the remote post would lead on both domains."""
     world.put('first', **{field: 5.0})
     world.put('onion', **{field: 5.0})
     world.put('remote', **{field: 5.3})
@@ -102,7 +104,7 @@ def test_a_domains_own_post_leads_a_remote_post_a_little_above_it(world, sort, f
 
 
 def test_a_remote_post_a_whole_boost_above_still_leads(world):
-    """The lift is bounded: a unit of ranking is about twelve and a half hours."""
+    """The lift is bounded."""
     world.put('first', ranking=5.0)
     world.put('remote', ranking=6.1)
     assert titles(world.ids('first', 'hot')) == ['remote', 'first']
@@ -130,9 +132,8 @@ def test_the_other_sorts_do_not_depend_on_the_storefront(world, sort):
         'top_all': ['onion', 'remote', 'first']}[sort]
 
 
-# ------------------------------------------------------------------------ the API sorts
-
 def api_titles(world, domain, function, sort, **data):
+    """The post titles an API list function gives to `domain`'s viewer, in order."""
     viewer = world.viewers[domain]
     with request_on(world.app, world.on[domain]):
         g.site = db.session.get(Site, 1)
@@ -143,6 +144,7 @@ def api_titles(world, domain, function, sort, **data):
 
 @pytest.fixture
 def api(world, app):
+    """An onion post ranked just below a primary-domain one, so the boost decides the order."""
     world.put('first', ranking=5.0, ranking_scaled=5.0)
     world.put('onion', ranking=4.8, ranking_scaled=4.8)
     return world
@@ -160,8 +162,6 @@ def test_the_api_lists_order_as_the_feeds_do(api, sort, function, extra):
     assert api_titles(api, 'first', function, sort, **extra) == ['first', 'onion']
 
 
-# ------------------------------------------------------------------------ community lists and search
-
 def test_a_community_list_puts_its_own_domains_community_first(app, two_domains):
     first, onion = two_domains.domains
     user = two_domains.local_user('lister', first)
@@ -177,7 +177,7 @@ def test_a_community_list_puts_its_own_domains_community_first(app, two_domains)
             return [c['community']['name'] for c in get_community_list(f'Bearer {user.encode_jwt_token()}',
                                                                       {'type_': 'All'})['communities']]
 
-    assert listing(first) == ['b_first']   # follow-up F6: the onion's community is not listed off the onion
+    assert listing(first) == ['b_first']  # the onion's community is not listed off the onion
     assert listing(onion) == ['a_onion', 'b_first']
 
 
@@ -207,15 +207,13 @@ def test_a_search_tie_goes_to_the_domains_own_content(world, app, sort_by, kind)
     assert [t.split()[0] for t in shown('onion')][0] == 'onion'
 
 
-# ------------------------------------------------------------------------ no request, and no sisters
-
 def raw_order(alias_sql):
     return [r[0] for r in db.session.execute(text(alias_sql[0]), alias_sql[1]).all()]
 
 
 def test_outside_a_request_row_one_is_own_and_the_boost_is_exactly_one_unit(app, db_session):
-    """A celery task has no storefront: row 1 is the current domain. A row-1 post of 5.0 beats a remote 5.9 and loses
-    to a remote 6.1, in the SQL and in its SQLAlchemy twin alike."""
+    """A celery task has no storefront, so row 1 is the current domain. Checked in the SQL and in its SQLAlchemy twin.
+    """
     home = make_instance('test.piefed.local', software='piefed')
     peer = make_instance('peer.example', software='piefed')
     mine, theirs = make_user(home, 'mine', local=True), make_user(peer, 'theirs')
@@ -235,12 +233,11 @@ def test_outside_a_request_row_one_is_own_and_the_boost_is_exactly_one_unit(app,
     assert 'sister_instances' not in params and ' IN ' not in boost
 
 
-# ------------------------------------------------------------------------ the merge of tiers
-
 @pytest.fixture
 def crowd(world):
-    """More posts than a page, remote, own and sister alike, with rankings close enough that the boosts interleave
-    the tiers, and no two posts equal on any sort key."""
+    """More posts than a page, remote, own and sister alike, with rankings close enough that the boosts interleave the
+    tiers, and no two posts equal on any sort key.
+    """
     now = utcnow()
     for index in range(18):
         who = ('remote', 'first', 'onion')[index % 3]
@@ -305,8 +302,6 @@ def test_the_merge_of_tiers_pages_as_the_naive_order_does(crowd, domain, rank, t
         assert [p.id for p in boosted_posts(Post.query, rank, tail, 4, '>1~2')] == naive
 
 
-# ------------------------------------------------------------------------ the web community list
-
 def test_the_community_list_puts_its_own_domains_community_first(app, two_domains):
     first, onion = two_domains.domains
     stamp = utcnow()
@@ -324,12 +319,11 @@ def test_the_community_list_puts_its_own_domains_community_first(app, two_domain
     assert listing(onion) == ['a_onion', 'b_first']
 
 
-# ------------------------------------------------------------------------ ties at a page boundary
-
 @pytest.fixture
 def tied(world):
-    """Posts equal on every sort key but the id: five remote ones, then (for `mixed`) the primary domain's and the onion's whose
-    boosted ranking equals the remote ones', so a tie runs across the tiers too."""
+    """Posts equal on every sort key but the id: five remote ones and a lower one. A test adds local posts whose boosted
+    ranking equals the remote ones' to make the tie run across the tiers too.
+    """
     stamp = utcnow().replace(microsecond=0) - timedelta(minutes=5)
     for _ in range(5):
         world.put('remote', ranking=6.0, ranking_scaled=6.0, posted_at=stamp)
@@ -360,13 +354,11 @@ def test_a_tie_on_every_key_does_not_cost_a_keyset_page_its_rows(tied, mixed, do
     assert walked == naive and len(naive) == 6 + 6 * mixed
 
 
-# ------------------------------------------------------------------------ the route
-
 @pytest.mark.parametrize('domain', ['first', 'onion'])
 def test_the_communities_page_lists_its_own_domains_community_first(app, two_domains, domain):
     first, onion = two_domains.domains
     viewer = two_domains.local_user('reader', first if domain == 'first' else onion)
-    viewer.show_instance_details = True   # both are titled 'same': without details they are listed once (plain names)
+    viewer.show_instance_details = True  # both are titled 'same': without details they are listed once
     stamp = utcnow()
     for name, home in (('a_onion', onion), ('b_first', first)):
         community = two_domains.local_community(name, home)
@@ -380,11 +372,9 @@ def test_the_communities_page_lists_its_own_domains_community_first(app, two_dom
         response = client.get('/communities?sort_by=last_active%20desc', base_url=BASE[domain])
     assert response.status_code == 200
     names = [c.name for c in render.call_args.kwargs['communities'].items if c.name.endswith(('_first', '_onion'))]
-    # follow-up F6: the onion's community is not listed off the onion
+    # The onion's community is not listed off the onion.
     assert names == (['b_first'] if domain == 'first' else ['a_onion', 'b_first'])
 
-
-# ------------------------------------------------------------------------ a hot-sort cursor that was not handed out
 
 STAMP = 'dt:2026-10-21 22:57:00.381112'
 
@@ -411,12 +401,11 @@ def test_a_cursor_of_the_wrong_types_is_a_bad_request_not_a_database_error(api, 
     assert not [r for r in caplog.records if 'sqlalchemy' in r.name or 'psycopg2' in r.name]
 
 
-# ------------------------------------------------------------------------ a page boundary among the stickies
-
 @pytest.fixture
 def pinned(world):
-    """Six stickies (community and instance stickies both) ranked below six other posts, remote, own and sister
-    alike, so that a page boundary among the stickies has every later non-sticky post ranked above its cursor."""
+    """Six stickies (community and instance stickies both) ranked below six other posts, remote, own and sister alike,
+    so that a page boundary among the stickies has every later non-sticky post ranked above its cursor.
+    """
     now = utcnow()
     for index in range(12):
         who = ('remote', 'first', 'onion')[index % 3]
@@ -474,12 +463,11 @@ def test_the_api_walks_a_sticky_led_feed_to_its_end_in_the_boosted_order(pinned,
     assert walked == naive and len(naive) == 12 and len(cursors) == 5
 
 
-# ------------------------------------------------------------------------ two sticky leads
-
 @pytest.fixture
 def two_pins(world):
-    """Twelve posts, community stickies and instance stickies apart and together, ranked so that the boosts
-    interleave the tiers within each of the four lead groups."""
+    """Twelve posts, community stickies and instance stickies apart and together, ranked so that the boosts interleave
+    the tiers within each of the four lead groups.
+    """
     now = utcnow()
     for index in range(12):
         who = ('remote', 'first', 'onion')[index % 3]
@@ -518,8 +506,6 @@ def test_the_api_walks_a_feed_led_by_both_stickies_in_the_boosted_order(two_pins
     assert walked == naive and len(naive) == 12 and len(cursors) == 5
 
 
-# ------------------------------------------------------------------------ a cursor number no float can hold
-
 HUGE = 'i:' + '9' * 400
 
 
@@ -550,8 +536,6 @@ def test_the_route_answers_a_cursor_number_no_float_holds_with_a_400(api, monkey
     assert response.get_json()['message'] == 'invalid page_cursor'
 
 
-# ------------------------------------------------------------------------ the legacy list's page number
-
 def api_pages(world, domain, sort, pages, limit=2, **data):
     """The post ids of get_post_list's numbered pages, in order."""
     viewer = world.viewers[domain]
@@ -577,8 +561,9 @@ def test_the_legacy_lists_pages_inside_the_window_are_the_naive_boosted_order(cr
 
 @pytest.mark.parametrize('sort', ['Hot', 'Scaled'])
 def test_a_legacy_page_past_the_window_reads_no_tier(crowd, sort):
-    """A page number a client chose: past BOOST_WINDOW rows the list is the plain order, read straight to its OFFSET,
-    and no tier is read that deep."""
+    """A client chooses the page number. Past BOOST_WINDOW rows the list is the plain order, read straight to its
+    OFFSET, and no tier is read that deep.
+    """
     with patch('app.storefront.tiered_post_ids', side_effect=AssertionError('a tier read past the window')):
         assert api_pages(crowd, 'first', sort, [10 ** 6], community_name='art@test.piefed.local') == []
         assert api_pages(crowd, 'first', sort, [BOOST_WINDOW // 2 + 1], community_name='art@test.piefed.local') == []

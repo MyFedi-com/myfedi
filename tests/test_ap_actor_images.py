@@ -1,24 +1,8 @@
-"""The `icon` and `image` a peer offers on an actor, in every shape it can take.
+"""The `icon` and `image` of an actor, in the many shapes peers send: `image_url_from`, and the tasks and
+actor_json_to_model that read the two keys through it.
 
-Sub-project 117 -- `image_url_from` in `app/activitypub/util.py`, and the six
-places that used to read those two keys by hand: `refresh_user_profile_task`,
-`refresh_community_profile_task` and `refresh_feed_profile_task`, each for both
-keys.
-
-All six read the same way, and five of them guarded the dict case but not the
-list they indexed into:
-
-    elif isinstance(activity_json['icon'], list) and 'url' in activity_json['icon'][-1]:
-
-`icon: []` is `IndexError` there, and `icon: [5]` is `TypeError: argument of type
-'int' is not iterable`. The sixth -- the user task's `image` -- had no guards at
-all. The task rolls back and re-raises, so a peer serving one of those documents
-is never refreshed again while it keeps serving it, and
-`refresh_user_profile_task` is what picks up a rotated `publicKey`.
-
-Which end of a list is read is unchanged: the LAST entry for an icon, the FIRST
-for an image.
-"""
+An icon is taken from the last entry of a list and an image from the first. A shape that raised would roll the whole
+refresh back, and the refresh is also what picks up a rotated `publicKey`."""
 import httpx
 import pytest
 
@@ -36,8 +20,7 @@ PEER = 'peer.example'
 A_PNG = 'https://peer.example/media/a.png'
 B_PNG = 'https://peer.example/media/b.png'
 
-# Every shape a peer can put in `icon` or `image`, with the url each one names
-# when read from the front of a list and from the back of it.
+# (name, value, the url read from the front of a list, the url read from the back)
 SHAPES = [
     ('a dict', {'type': 'Image', 'url': A_PNG}, A_PNG, A_PNG),
     ('a dict with no url', {'type': 'Image'}, None, None),
@@ -47,9 +30,6 @@ SHAPES = [
     ('a one-entry list', [{'url': A_PNG}], A_PNG, A_PNG),
     ('a two-entry list', [{'url': A_PNG}, {'url': B_PNG}], A_PNG, B_PNG),
     ('an empty list', [], None, None),
-    # A bare url string, in the list or on its own. `actor_json_to_model` has
-    # always taken these for `icon`; the refresh tasks ignored them, so an actor
-    # created with one had an avatar until its first refresh. One reading now.
     ('a list of strings', [A_PNG], A_PNG, A_PNG),
     ('a list of two strings', [A_PNG, B_PNG], A_PNG, B_PNG),
     ('a list of numbers', [5], None, None),
@@ -67,6 +47,8 @@ SHAPES = [
 
 
 class TestReadingTheUrlOutOfIt:
+    """image_url_from reads each shape, from either end of a list, and never raises."""
+
     @pytest.mark.parametrize('label,value,from_front,_from_back',
                              SHAPES, ids=[shape[0] for shape in SHAPES])
     def test_from_the_front(self, label, value, from_front, _from_back):
@@ -78,16 +60,12 @@ class TestReadingTheUrlOutOfIt:
         assert image_url_from(value, prefer_last=True) == from_back
 
     def test_the_two_ends_differ_for_a_list(self):
-        """The property that makes `prefer_last` worth having: an icon takes the
-        last entry, where the largest is conventionally offered, and an image the
-        first."""
+        """The largest icon is conventionally the last entry."""
         value = [{'url': A_PNG}, {'url': B_PNG}]
         assert image_url_from(value) == A_PNG
         assert image_url_from(value, prefer_last=True) == B_PNG
 
     def test_it_never_raises_whatever_it_is_given(self):
-        """The defect was an exception, not a wrong answer, so the property is
-        that nothing gets out."""
         for _label, value, _front, _back in SHAPES:
             image_url_from(value)
             image_url_from(value, prefer_last=True)
@@ -106,9 +84,8 @@ def _remote_user(name='wakko'):
 
 
 def _person(username='wakko', **fields):
-    """`username` is the preferredUsername; a `name=` in `fields` is the DISPLAY
-    name, which the task writes to `user.title`. They are separate keys and
-    cannot share one argument."""
+    """`username` is the preferredUsername; a `name=` in `fields` is the display name, which the task stores as the
+    title."""
     document = {'type': 'Person', 'id': f'https://{PEER}/u/{username}',
                 'preferredUsername': username,
                 'publicKey': {'publicKeyPem': '-----BEGIN PUBLIC KEY-----refreshed'}}
@@ -120,8 +97,7 @@ def _serve(http_mock, url, document):
     return http_mock.get(url).mock(return_value=httpx.Response(200, json=document))
 
 
-# Shapes that used to raise inside a refresh task and name no image at all, so a
-# refresh must now finish and store nothing.
+# Shapes that name no image: a refresh must finish and store nothing.
 BROKEN_SHAPES = [
     ('an empty list', []),
     ('a list of numbers', [5]),
@@ -130,7 +106,7 @@ BROKEN_SHAPES = [
     ('a number', 5),
 ]
 
-# Shapes that used to raise and DO name an image, so a refresh must now store it.
+# Bare urls: a refresh must store the image, as actor_json_to_model does.
 BARE_STRING_SHAPES = [
     ('a bare string', A_PNG),
     ('a list of strings', [A_PNG]),
@@ -138,10 +114,6 @@ BARE_STRING_SHAPES = [
 
 
 class TestRefreshingAUser:
-    """`refresh_user_profile_task`. Its `image` arm is the one that had no
-    guards at all, so a document a peer can serve took the whole refresh down --
-    including the `publicKey` it carries."""
-
     @pytest.mark.parametrize('label,shape', BROKEN_SHAPES,
                              ids=[shape[0] for shape in BROKEN_SHAPES])
     @pytest.mark.parametrize('key', ['icon', 'image'])
@@ -164,8 +136,6 @@ class TestRefreshingAUser:
                              ids=[shape[0] for shape in BARE_STRING_SHAPES])
     def test_a_bare_url_is_taken_as_the_avatar(self, app, db_session, http_mock,
                                               label, shape):
-        """These used to raise in the refresh task and are accepted by
-        `actor_json_to_model`, so a refresh now agrees with the creation."""
         user = _remote_user()
         _serve(http_mock, user.ap_public_url, _person(icon=shape))
 
@@ -175,8 +145,7 @@ class TestRefreshingAUser:
         assert user.avatar.source_url == A_PNG
 
     def test_the_public_key_is_still_applied(self, app, db_session, http_mock):
-        """Why the crash mattered: this is the column that makes a peer's
-        signatures verifiable, and a refresh that raises never writes it."""
+        """Without the key the peer's signatures cannot be verified."""
         user = _remote_user()
         user.public_key = 'stale key'
         db.session.commit()
@@ -329,22 +298,13 @@ class TestRefreshingAFeed:
 
 class TestTheHandReadingIsGone:
     def test_no_code_indexes_into_an_icon_or_image_by_hand(self):
-        """The property. Six copies of this read existed in
-        `app/activitypub/util.py`; a seventh sat in `app/models.py`'s Video branch
-        and survived this test for seven rounds, because the test read one file
-        (D1341). It reads all of them now -- fact 687 is about exactly this, and
-        the scan was still narrower than the defect.
-        """
+        """Every reader of an actor's icon or image must go through image_url_from. Scans the lines of app/ for the
+        subscripts, leaving out comments and the lines of string literals."""
         import ast
         from pathlib import Path
 
         def prose_lines(tree):
-            """Every line held by a string literal -- docstrings included.
-
-            Skipping lines that merely START with `#` is not enough: this test
-            found its own docstring, which quotes the pattern it forbids, and the
-            production fix quotes it too in the comment that explains itself.
-            """
+            """Every line that a string literal covers. Docstrings may quote the pattern."""
             held = set()
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -365,8 +325,7 @@ class TestTheHandReadingIsGone:
 
 
 class TestAnActorBecomingARowForTheFirstTime:
-    """`actor_json_to_model` reads the same two keys, and had the same six
-    copies of the hand-written read."""
+    """actor_json_to_model reads the same two keys when an actor is first seen."""
 
     def test_a_new_user_takes_its_avatar_from_the_last_entry(self, app, db_session):
         from app.activitypub.util import actor_json_to_model
@@ -392,8 +351,7 @@ class TestAnActorBecomingARowForTheFirstTime:
                              ids=[shape[0] for shape in BROKEN_SHAPES])
     @pytest.mark.parametrize('key', ['icon', 'image'])
     def test_a_document_that_used_to_raise(self, app, db_session, key, label, shape):
-        """`icon: []` was an IndexError here too, and this is the path a peer
-        reaches simply by being mentioned for the first time."""
+        """A peer reaches this path just by being mentioned for the first time."""
         from app.activitypub.util import actor_json_to_model
         from tests.factories import peer_actor_json
 

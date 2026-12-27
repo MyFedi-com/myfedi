@@ -1,12 +1,9 @@
-"""Each domain's pages show its own branding (project 4, Task 2).
+"""Each domain's pages show that domain's branding (`branding` in templates, app/branding.py).
 
-Pages read the Jinja value `branding`, the current domain's effective `Branding` (app/branding.py), never `g.site`'s
-branding fields. The default domain's branding is `Site` row 1, so its pages do not change by a byte: the golden copies in
-tests/golden/branding/ were captured from the code before this task (BASE 74e2e82f6), for one fixed fixture. Only what
-varies per request or per checkout is masked (`stable`): the script nonce, a static file's mtime and the release.
-
-A missing golden file is written from the served page and the test fails, so a capture is always deliberate: delete
-the file, run once, review the diff and commit it."""
+The default domain's pages are compared with golden copies in tests/golden/branding/, with only what varies per request
+or checkout masked (`stable`). A missing golden file is written from the page served and the test fails, so a capture is
+always deliberate: delete the file, run the test once, review the diff and commit it.
+"""
 import re
 from datetime import datetime
 from pathlib import Path
@@ -53,6 +50,7 @@ PAGES = {'index.html': '/', 'about.html': '/about', 'community.html': '/c/goldar
 
 
 def onion_branding(two_domains, **values):
+    """Set branding fields on the onion's own row."""
     configure(two_domains.domains[1], **values)
     db.session.commit()
     clear_domain_cache()
@@ -65,7 +63,8 @@ def log_in(client, user, base_url=None):
 
 
 def visit(app, path, onion=False, user=None, client=None):
-    forget_login()   # each visit is its own caller
+    """Load a page on the onion or on the default domain, optionally signed in."""
+    forget_login()  # the suite keeps one app context, which would remember the last login
     client = client or app.test_client()
     if not onion:
         if user is not None:
@@ -74,7 +73,7 @@ def visit(app, path, onion=False, user=None, client=None):
     if user is not None:
         log_in(client, user, f'http://{ONION}')
     response = None
-    for _ in range(3):   # a cookieless onion request is sent out and back for its session cookie (app/onion_guard.py)
+    for _ in range(3):  # a cookieless onion request is sent out and back for its session cookie (app/onion_guard.py)
         response = client.get(path, base_url=f'http://{ONION}', headers=ONION_HEADERS,
                               environ_base={'REMOTE_ADDR': PROXY})
         if response.status_code != 303:
@@ -84,14 +83,14 @@ def visit(app, path, onion=False, user=None, client=None):
 
 
 def page(app, path, **kwargs) -> str:
+    """The page's HTML. It must answer 200."""
     response = visit(app, path, **kwargs)
     assert response.status_code == 200, (path, response.headers.get("Location"))
     return response.get_data(as_text=True)
 
 
 def stable(app, body: str) -> str:
-    """The page with what varies per request or per checkout masked: the nonce, the CSRF token, mtimes and the
-    release."""
+    """The page with what varies masked: the nonce, the CSRF token, file times and the release."""
     token = re.search(r'<meta name="csrf-token" content="([^"]*)">', body)
     if token:
         body = body.replace(token.group(1), '{CSRF}')
@@ -103,8 +102,7 @@ def stable(app, body: str) -> str:
 
 @pytest.fixture
 def clock_before_utc_midnight(monkeypatch):
-    """A new row's `created_at` default reads 23:59:59 UTC on the last day of 2026, so the date a row is created on
-    differs from the one the golden was captured on."""
+    """Make new rows' `created_at` a date other than the one the golden copy was captured on."""
     default = Instance.__table__.c.created_at.default
     monkeypatch.setattr(default, 'arg', lambda ctx: datetime(2026, 12, 31, 23, 59, 59))
 
@@ -116,7 +114,7 @@ def test_about_golden_does_not_depend_on_the_creation_date(app, clock_before_utc
 
 @pytest.mark.parametrize('name, path', sorted(PAGES.items()))
 def test_default_domain_pages_unchanged(app, branded, name, path):
-    onion_branding(branded, **ONION_VALUES)   # the onion's own branding changes nothing on the default domain
+    onion_branding(branded, **ONION_VALUES)  # the onion's own branding must change nothing here
     body = stable(app, page(app, path))
     golden = GOLDEN / name
     if not golden.exists():
@@ -130,13 +128,13 @@ def test_onion_header_title_logo_sidebar_about_css_are_its_own(app, branded):
     onion_branding(branded, **ONION_VALUES)
     home = page(app, '/', onion=True)
     assert '<title>Onion Branded - The onion tagline</title>' in home
-    assert '/static/media/onion_logo.svg' in home            # the header logo, an SVG, and og:image
-    assert 'Onion Branded</a>' in home                       # the header's name
+    assert '/static/media/onion_logo.svg' in home  # the header logo, an SVG, and og:image
+    assert 'Onion Branded</a>' in home
     for icon in ('onion_180.png', 'onion_152.png', 'onion_32.png', 'onion_16.png'):
         assert f'/static/media/{icon}' in home
     assert '.onion-own { color: purple; }' in home
     assert '<p>The onion sidebar</p>' in home
-    assert '<meta name="description" content="The onion about" />' in home   # from its own About text
+    assert '<meta name="description" content="The onion about" />' in home  # from its own About text
     assert 'About Onion Branded' in home
     assert '<strong>The onion tagline</strong>' in home
     about = page(app, '/about', onion=True)
@@ -173,19 +171,20 @@ def test_domain_theme_beats_site_theme_for_visitors(app, branded):
 
 
 def test_a_domain_can_choose_the_piefed_theme(app, branded):
-    """PieFed is the first theme the branding form offers. It has no theme directory, so it is never 'shipped', but a
-    domain that picks it renders in it, over a site default of pyroclast."""
+    """PieFed has no theme directory, so no stylesheet is linked, but choosing it must still override the site's
+    default.
+    """
     onion_branding(branded, default_theme='piefed')
     with onion_request(app):
         g.site = db.session.get(Site, 1)
         assert current_theme() == 'piefed'
     onion_home = page(app, '/', onion=True)
     assert re.search(r'/static/themes/[^/"]+/styles\.css\?changed', onion_home) is None
-    assert 'themes/pyroclast/styles.css' in page(app, '/')   # the default domain keeps the site default
+    assert 'themes/pyroclast/styles.css' in page(app, '/')
 
 
 def test_unknown_stored_theme_falls_back(app, branded):
-    """Review Focus 3: a domain's stored theme no longer shipped renders with the next one in theme order, no 500."""
+    """The next theme in order is used, and the page still loads."""
     onion_branding(branded, default_theme='gone-theme')
     home = page(app, '/', onion=True)
     assert 'gone-theme' not in home
@@ -195,23 +194,23 @@ def test_unknown_stored_theme_falls_back(app, branded):
     db.session.commit()
     clear_domain_cache()
     with onion_request(app):
-        g.site = db.session.get(Site, 1)   # as before_request sets it
+        g.site = db.session.get(Site, 1)  # as before_request sets it
         assert current_theme() == 'piefed'
     for onion in (True, False):
         home = page(app, '/', onion=onion)
         assert 'also-gone' not in home
         assert 'gone-theme' not in home
-        # piefed, the last in theme order, has no stylesheet of its own
+        # The piefed theme, the last in order, has no stylesheet of its own.
         assert re.search(r'/static/themes/[^/"]+/styles\.css\?changed', home) is None
 
 
 def test_no_template_reads_site_branding_directly():
-    """A ratchet: pages and emails read `branding` (or `current_branding()` in a macro file), the domain's, never
-    `g.site`'s or the bare `site` value's branding fields. An email renders under the recipient's home domain (Task 3),
-    so its `branding` is that domain's."""
+    """Pages and emails must read `branding` (or `current_branding()` in a macro file), never the site's own fields,
+    which are only the default domain's. An email's `branding` is that of the recipient's home domain.
+    """
     fields = 'name|description|logo|logo_180|logo_152|logo_32|logo_16|default_theme|additional_css|sidebar|' \
              'sidebar_html|about|about_html'
-    pattern = re.compile(rf'(?<![\w.])(g\.)?site\.({fields})\b')   # g.site and the bare `site` context value
+    pattern = re.compile(rf'(?<![\w.])(g\.)?site\.({fields})\b')
     hits = [f'{path.relative_to(TEMPLATES)}:{number}: {line.strip()}'
             for path in sorted(TEMPLATES.rglob('*')) if path.is_file()
             for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1) if pattern.search(line)]
@@ -219,7 +218,9 @@ def test_no_template_reads_site_branding_directly():
 
 
 def test_a_macro_imported_without_context_reads_the_domains_branding(app, branded):
-    """An imported macro file sees only Jinja globals, not context-processor values: `current_branding` is one."""
+    """An imported macro file sees Jinja globals but not the values of context processors, and `current_branding` is a
+    global.
+    """
     onion_branding(branded, name='Onion Branded')
     env = app.jinja_env.overlay(loader=ChoiceLoader([DictLoader({
         'macro.html': '{% macro shop_name() %}{{ current_branding().name }}{% endmacro %}'}), app.jinja_env.loader]))
@@ -231,18 +232,16 @@ def test_a_macro_imported_without_context_reads_the_domains_branding(app, brande
         assert re.search(r'(?<![\w.])branding\.', path.read_text()) is None, path
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# A site-settings save shows on the next page load: the default domain's branding is memoised (app/branding.py), so each
-# save of a Site branding field clears it.
-
 @pytest.fixture
 def real_cache(app, monkeypatch):
+    """A cache that stores. The test app's own does not, so no test would notice a memo that is never cleared."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     clear_domain_cache()
 
 
 @pytest.fixture
 def settings_admin(app, branded):
+    """A client signed in as an admin of the site's settings, and its CSRF token."""
     admin = branded.local_user('settingsadmin', branded.domains[0])
     grant_permission(admin, 'change instance settings')
     db.session.add(Language(id=2, code='en', name='English'))
@@ -259,7 +258,7 @@ def settings_admin(app, branded):
 
 def test_site_profile_save_shows_on_next_page_load(app, branded, real_cache, settings_admin):
     client, token = settings_admin
-    assert 'Golden Site' in page(app, '/about')   # memoised now
+    assert 'Golden Site' in page(app, '/about')  # memoised now
     forget_login()
     with patch('app.admin.routes.render_template', return_value='rendered'):
         response = client.post('/admin/site', content_type='multipart/form-data',
@@ -275,9 +274,9 @@ def test_site_profile_save_shows_on_next_page_load(app, branded, real_cache, set
 
 
 def test_the_default_domains_look_saved_shows_on_next_page_load(app, branded, real_cache, settings_admin):
-    """The default domain's theme and CSS are on the Site page (MT4), and its save clears the memo too."""
+    """The default domain's theme and CSS are saved on the Site page too."""
     client, token = settings_admin
-    assert '.golden-site' in page(app, '/')   # memoised now
+    assert '.golden-site' in page(app, '/')  # memoised now
     forget_login()
     with patch('app.admin.routes.render_template', return_value='rendered'):
         response = client.post('/admin/site', content_type='multipart/form-data', data={
@@ -291,6 +290,7 @@ def test_the_default_domains_look_saved_shows_on_next_page_load(app, branded, re
 
 
 def json_ld(body: str) -> dict:
+    """The page's one block of JSON-LD."""
     blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
     assert len(blocks) == 1
     return __import__('json').loads(blocks[0])
@@ -305,13 +305,14 @@ def test_the_home_and_about_pages_name_the_site_for_search_engines(app, branded,
     assert website == {'@type': 'WebSite', '@id': f'{DEFAULT_BASE}/#website', 'name': 'Golden Site',
                        'url': f'{DEFAULT_BASE}/', 'description': 'The golden tagline',
                        'publisher': {'@id': f'{DEFAULT_BASE}/#organization'}}
-    onion_organization, onion_website = json_ld(page(app, path, onion=True))['@graph']   # each domain names itself
+    onion_organization, onion_website = json_ld(page(app, path, onion=True))['@graph']
     assert onion_organization['name'] == onion_website['name'] == 'Onion Branded'
     assert onion_organization['url'] == f'http://{ONION}/'
     assert onion_organization['logo'] == f'http://{ONION}/static/media/onion_logo.svg'
 
 
 def default_branding(**values):
+    """Set branding fields on the default domain."""
     site = db.session.get(Site, 1)
     for name, value in values.items():
         setattr(site, name, value)
@@ -322,7 +323,7 @@ def default_branding(**values):
 def test_the_site_data_leaves_out_what_the_branding_does_not_state(app, branded):
     default_branding(logo='https://cdn.example/logo.png', description='')
     organization, website = json_ld(page(app, '/'))['@graph']
-    assert organization['logo'] == 'https://cdn.example/logo.png'   # already absolute: kept as it is
+    assert organization['logo'] == 'https://cdn.example/logo.png'
     assert 'description' not in website
 
 
@@ -373,8 +374,9 @@ def test_an_about_cms_page_describes_it_with_its_first_paragraph(app, branded):
 
 
 def test_the_onion_names_its_own_site_pages(app, branded):
-    """A sister domain's copy of the site's own pages names the default domain's as canonical (owner ruling
-    2026-12-20), but an onion page names only onion URLs, its canonical too, and its sitemap still lists them."""
+    """A sister domain names the default domain's copy of these pages as canonical, but an onion page may name only
+    onion addresses.
+    """
     about = page(app, '/about', onion=True)
     assert re.search(rf'<link rel="canonical" href="http://{re.escape(ONION)}/about"', about)
     from app import cache

@@ -11,6 +11,7 @@ from tests import conftest, private_static, worker_exit
 
 @pytest.fixture
 def collection_restored():
+    """Turn garbage collection on again after a test that switched it off."""
     yield
     gc.unfreeze()
     gc.enable()
@@ -24,6 +25,7 @@ def test_finishing_freezes_everything_and_stops_collection(collection_restored):
 
 
 def fake_config(worker: bool):
+    """A pytest config of an xdist worker, or of the controller."""
     config = types.SimpleNamespace(pluginmanager=MagicMock(), invocation_params=types.SimpleNamespace(args=()),
                                    option=types.SimpleNamespace(dist='no'))
     if worker:
@@ -42,8 +44,9 @@ def test_only_a_worker_registers_it(monkeypatch):
 
 
 def test_it_runs_before_xdist_says_the_worker_finished(request):
-    """xdist sends `workerfinished` after its wrapper's yield, which pluggy runs after every plain hookimpl: ours, and
-    the others' first (trylast). In the controller, or a run without workers, there is none."""
+    """xdist sends `workerfinished` after its wrapper's yield, which pluggy runs after every plain hookimpl. Ours is
+    trylast, so it is the last of those. The controller, and a run without workers, have none.
+    """
     impls = request.config.hook.pytest_sessionfinish.get_hookimpls()
     ours = [impl for impl in impls if isinstance(impl.plugin, worker_exit.QuietExit)]
     if not os.environ.get('PYTEST_XDIST_WORKER'):

@@ -1,9 +1,8 @@
-"""app/'s import cycles are a ratchet: they only shrink (tests/import_graph.py draws the graph and says what an edge is).
+"""app/'s import cycles are a ratchet: they only shrink. tests/import_graph.py draws the graph and says what an edge is.
 
-415 of 516 modules used to be one cycle, so nothing in the code said what depends on what. Most of it came from modules
-taking `db` and the other shared objects from `app`, whose `__init__` imports every blueprint; they are in
-app/extensions.py now. The numbers below are what is left. Lower them when a change shrinks a cycle; never raise one:
-import the module you need from a lower layer, or move what you need down to one.
+The numbers below are what is left. Lower them when a change shrinks a cycle, and never raise one: import the module you
+need from a lower layer, or move what you need down to one. Take `db` and the other shared objects from
+app/extensions.py, as `app` itself imports every blueprint.
 """
 import ast
 import re

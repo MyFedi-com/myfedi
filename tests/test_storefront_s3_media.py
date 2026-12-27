@@ -1,8 +1,8 @@
-"""Media on the S3 public host is not loaded on the onion (owner ruling 2026-10-18, "Hide S3 media").
+"""Media on the S3 public host is not loaded on the onion.
 
-With `S3_PUBLIC_URL` set, uploaded media is served from that clearnet host, which the storefront rewrite never moves.
-On an onion storefront the response rewrite replaces whatever points at that host with a placeholder, so the onion
-never makes a request to it. Clearnet is unchanged, and with S3 unset nothing is parsed or changed.
+With `S3_PUBLIC_URL` set, uploaded media is served from that clearnet host, which the storefront rewrite never moves. On
+an onion storefront the rewrite replaces whatever points at that host with a placeholder, however the host is spelled,
+so an onion page makes no request to it. Clearnet pages are unchanged.
 """
 from unittest.mock import patch
 
@@ -34,6 +34,7 @@ def s3(app, monkeypatch):
 
 
 def hide(body, mimetype='text/html'):
+    """`body` as a response comes out of the rewrite on the onion."""
     context = in_onion_request(current_app._get_current_object())
     try:
         return rewrite_response_for_storefront(Response(body, mimetype=mimetype)).get_data(as_text=True)
@@ -62,7 +63,7 @@ def hide(body, mimetype='text/html'):
     (f'<img src="https:\\\\{S3}/x.jpg"/>', HIDDEN),   # a browser reads the backslashes as slashes
     (f'<link rel="preconnect" href="{S3}"/><link rel="preconnect" href="{S3}/prefix"/>', ''),
     (f'<iframe src="https://{S3}/x.html"></iframe>', HIDDEN),
-    # spellings a browser reads as the S3 host (review I1)
+    # spellings a browser reads as the S3 host
     (f'<img src="https:{S3}/x"/>', HIDDEN),
     (f'<img src="https:/{S3}/x"/>', HIDDEN),
     (f'<img src="https:///{S3}/x"/>', HIDDEN),
@@ -80,7 +81,7 @@ def hide(body, mimetype='text/html'):
     (f'<img src="https://{S3.replace("c", "&#99;")}/x"/>', HIDDEN),
     (f'<img src="https://u:p@{S3}:8443/x"/>', HIDDEN),
     (f'<img src="ht\ntps://{S3}/x"/>', HIDDEN),
-    # C0 controls a browser strips from the ends, and characters UTS-46 maps to nothing (re-review I-A, I-B)
+    # C0 controls a browser strips from the ends, and characters UTS-46 maps to nothing
     (f'<img src="&#x1;https://{S3}/x"/>'.replace('&#x1;', chr(1)), HIDDEN),
     (f'<img src="{chr(0x1b)}https://{S3}/x{chr(0x1f)}"/>', HIDDEN),
     (f'<img src="https://cdn.exampl{chr(0xfe00)}e.test/x"/>', HIDDEN),
@@ -92,29 +93,28 @@ def hide(body, mimetype='text/html'):
     (f'<img src="https://cdn.exampl{chr(0xe0100)}e.test/x"/>', HIDDEN),
     (f'<img src="https://cdn.example.test{chr(0xfffe)}/x"/>', HIDDEN),   # cannot be mapped: hidden, never kept
     (f'<img src="https://{S3}/first" src="/second.jpg"/>', HIDDEN),   # a browser uses the first of two attributes
-    # a peer's source_url inside a style attribute (re-review 2, I-1): a later layer must still be found
+    # a peer's source_url inside a style attribute: a later layer must still be found
     (f'<div style="background-image: url(https://evil.test/a);--a:\'url(\';background:url(https://{S3}/x);">t</div>',
      '<div>t</div>'),
     (f'<div style="background-image: url(https://evil.test/a\'b);background:image-set(\'https://{S3}/y\' 1x);">t</div>',
      '<div>t</div>'),
     (f'<div style="background-image: url(https://evil.test/{chr(0x130)}),url(https://{S3}/y);">t</div>', '<div>t</div>'),
     (f'<div style="/* url( */ background: URL( https://{S3}/x )">t</div>', '<div>t</div>'),
-    # IDN spellings of one host (re-review 2, M-2) are the other tests' business: see test_an_idn_s3_host
-    # CSS is tokenised raw: an escaped quote or `*/` opens and closes nothing (security review)
+    # CSS is tokenised raw: an escaped quote or `*/` opens and closes nothing
     (f'<div style="--a:\\22 ;background:url(https://{S3}/x);--b:\\22 ">t</div>', '<div>t</div>'),
     (f'<div style="/* \\2a/ */background:url(https://{S3}/x)">t</div>', '<div>t</div>'),
     (f'<div style="--a:\'x&#13;url(https://{S3}/x)">t</div>', '<div>t</div>'),
     (f'<div style="--a:\'x&#12;url(https://{S3}/x)">t</div>', '<div>t</div>'),
     (f'<div style="--a:\\2f* ;background:url(https://{S3}/x) */">t</div>', '<div>t</div>'),
-    # the backstop: the host is still named in a style value, so the element goes. In the first two the url( is inside
-    # a string that never closes, so a browser loads nothing (test_css_urls_are_read_in_one_pass has their scan)
+    # the backstop: the host is still named in a style value, so the element goes. In the first two the url( is inside a
+    # string that never closes, so a browser loads nothing (test_css_urls_are_read_in_one_pass has their scan)
     (f'<div style="--a:\'\\27 ;background:url(https://{S3}/x);">t</div>', '<div>t</div>'),
     (f'<div style="--a:"x\\"y;background:url(https://{S3}/x);">t</div>'.replace('"x', "'x").replace('\\"y', "\\'y"), '<div>t</div>'),
     (f'<div style="font-family: \'{S3}\'">t</div>', '<div>t</div>'),
     (f'<div style="--x: {S3.replace(".", "%2e")}">t</div>', '<div>t</div>'),
     ('<div style="--x: \\63 dn.example.test">t</div>', '<div>t</div>'),
-    # round 3 I-1, the six the review loaded in Chromium: a url( spelled with escapes, or after a function whose name
-    # ends in "url", with a spelling of the host only a browser's host reading sees. Then three more of those shapes.
+    # a url( spelled with escapes, or after a function whose name ends in "url", with a spelling of the host only a
+    # browser's host reading sees
     ('<div style="background-image:u\\72l(https://cdn%2eexample.test/x)">t</div>', '<div>t</div>'),
     ('<div style="background-image:\\75 rl(https://%63dn.example.test/x)">t</div>', '<div>t</div>'),
     ('<div style="background-image:\\url(https://cdn.exa\\9 mple.test/x)">t</div>', '<div>t</div>'),
@@ -124,12 +124,12 @@ def hide(body, mimetype='text/html'):
     (f'<div style="background-image:ur\\l(https://{chr(0xff43)}dn.example.test/x)">t</div>', '<div>t</div>'),
     ('<div style="--a:1url(a\')\' );background-image:url(https://cdn.exa%C2%ADmple.test/x)">t</div>', '<div>t</div>'),
     ('<div style="--a:@url(a\')\' );background-image:url(https://cdn.exampl%\\9 65.test/x)">t</div>', '<div>t</div>'),
-    # round 3 I-3: an escape a browser reads as U+FFFD, never as a lone surrogate: hidden, and nothing raises
+    # an escape a browser reads as U+FFFD, never as a lone surrogate: hidden, and nothing raises
     ('<div style="background:url(https://a\\d800 .test/x)">t</div>', '<div>t</div>'),
-    # srcset splits on ASCII white space only (M-6)
+    # srcset splits on ASCII white space only
     (f'<img srcset="https://a{chr(0xa0)}b@{S3}/x 1x"/>', HIDDEN),
     (f'<img srcset="https://a{chr(0x1c)}b@{S3}/x 1x"/>', HIDDEN),
-    # style: url(), image-set() and quoted strings, with CSS escapes (review M2)
+    # style: url(), image-set() and quoted strings, with CSS escapes
     (f'<div style="background-image:image-set(\'https://{S3}/x\' 1x)">t</div>', '<div>t</div>'),
     (f'<div style="background-image:image-set(url(https://{S3}/x) 1x)">t</div>', '<div>t</div>'),
     (f'<div style="background:url(https\\3a //{S3}/x)">t</div>', '<div>t</div>'),
@@ -145,7 +145,7 @@ def test_s3_media_is_hidden_on_the_onion(app, storefront_presentation_onion, s3,
     f'<p>{S3} and https://{S3}/x.jpg as text</p>',
     f'<img src="/static/{S3}/x.jpg" class="a b"/>',
     '<img src="/static/x.jpg" class="a b"/>',
-    # only URL-bearing attributes count (review M1): a text value is never requested
+    # only URL-bearing attributes count: a text value is never requested
     f'<img src="/a.jpg" alt="{S3}" title="https://{S3}/x"/>',
     f'<input type="text" name="link_url" value="https://{S3}/v.mp4"/>',
     f'<input type="text" value="{S3}"/>',
@@ -160,14 +160,14 @@ def test_what_is_not_on_the_s3_host_is_left_alone(app, storefront_presentation_o
 
 
 @pytest.mark.parametrize('src', [
-    'https://\u212a.test/x',                    # a different host
-    f'https://{S3}.evil.test/x.jpg',            # a host that merely starts with ours
-    f'https://evil.test/{S3}/x.jpg',            # ours in a path
-    f'https://evil.test/?u=https://{S3}/x.jpg',   # ours in a query
+    'https://\u212a.test/x',
+    f'https://{S3}.evil.test/x.jpg',
+    f'https://evil.test/{S3}/x.jpg',
+    f'https://evil.test/?u=https://{S3}/x.jpg',
     f'https://user@evil.test/{S3}',
 ])
 def test_a_remote_host_that_is_not_the_s3_host_is_proxied_not_hidden(app, storefront_presentation_onion, s3, src):
-    assert hide(f'<img src="{src}"/>') == f'<img src="{proxy_url(src)}"/>'   # the onion media proxy, not hidden
+    assert hide(f'<img src="{src}"/>') == f'<img src="{proxy_url(src)}"/>'
 
 
 def test_a_page_without_s3_media_is_still_parsed_once_when_s3_is_set(app, storefront_presentation_onion, s3):
@@ -195,6 +195,9 @@ def test_the_s3_host_is_read_from_the_public_url_as_a_host(app, storefront_prese
 
 
 def test_nothing_is_parsed_when_s3_is_not_configured(app, storefront_presentation_onion, monkeypatch):
+    """With S3 unset its host is just another remote host, so the image loads through the onion proxy. The one parse is
+    the link rewrite's own.
+    """
     monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', '')
     body = f'<img src="https://{S3}/x.jpg"/><a href="https://{CANONICAL}/x">x</a>'
     context = in_onion_request(current_app._get_current_object())
@@ -203,9 +206,8 @@ def test_nothing_is_parsed_when_s3_is_not_configured(app, storefront_presentatio
             out = rewrite_response_for_storefront(Response(body, mimetype='text/html')).get_data(as_text=True)
     finally:
         context.pop()
-    # not hidden: with S3 unset its host is just another remote host, so the image loads through the onion proxy
     assert out == f'<img src="{proxy_url(f"https://{S3}/x.jpg")}"/><a href="http://{ONION}/x">x</a>'
-    assert parser.call_count == 1   # the link rewrite's own parse
+    assert parser.call_count == 1
 
 
 def test_s3_media_is_hidden_and_the_links_move(app, storefront_presentation_onion, s3):
@@ -243,7 +245,7 @@ def test_a_clearnet_alias_keeps_s3_media(app, storefront_presentation_onion, s3)
 
 
 def test_s3_host_that_is_one_of_ours_is_not_hidden(app, storefront_presentation_onion, monkeypatch):
-    # the host is served by this site, so the rewrite moves it onto the onion: nothing leaves it
+    # the host is served by this site, so the rewrite moves it onto the onion
     monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', CANONICAL)
     assert hide(f'<img src="https://{CANONICAL}/x.jpg"/>') == f'<img src="http://{ONION}/x.jpg"/>'
 
@@ -265,7 +267,7 @@ def test_a_feed_entry_on_the_onion_hides_s3_media(app, storefront_presentation_o
 
 
 def page(app, base_url, rewrite=True):
-    # a small page that extends base.html, so the layout's preconnect is under test too
+    """A small page that extends base.html, so that the layout's preconnect is under test too."""
     with app.test_request_context(base_url=base_url):
         app.preprocess_request()
         body = render_template_string("{% extends 'base.html' %}{% block app_content %}<p>look</p>"
@@ -423,10 +425,10 @@ def test_another_idn_is_not_the_s3_host(app, storefront_presentation_onion, monk
     ('/* \\2a/ */ url(c)', ['c']),
     ("'a\rurl(c)", ['a', 'c']), ("'a\furl(c)", ['a', 'c']), ("'a\r\nurl(c)", ['a', 'c']),
     ('url(a\\)b)', ['a)b']),
-    # the url( of the two backstop rows above is inside a string that never closes: no token (round 3 M-1)
+    # the url( of the two backstop rows above is inside a string that never closes: no token
     ("--a:'\\27 ;background:url(https://x/y);", ["';background:url(https://x/y);"]),
     ("--a:'x\\'y;background:url(https://x/y);", ["x'y;background:url(https://x/y);"]),
-    # a name is a whole ident, escapes undone, compared with url case-insensitively (round 3 I-1)
+    # a name is a whole ident, escapes undone, compared with url case-insensitively
     ('u\\72l(a)', ['a']), ('\\75 rl(a)', ['a']), ('\\url(a)', ['a']), ('ur\\l(a)', ['a']), ('\\55 RL(a)', ['a']),
     ("xurl(a')' ) url(b)", [')', 'b']),                 # xurl( is a function: its quotes are strings
     ('xurl(a) url(b)', ['b']), ('1url(a)', []), ('-url(a)', []), ('@url(a)', []), ('#url(a)', []),
@@ -435,7 +437,7 @@ def test_another_idn_is_not_the_s3_host(app, storefront_presentation_onion, monk
     ('\\" url(a) \\"', ['a']),                         # an escaped quote is an ident: it opens no string
     ('url\\(a)', []),
     ("src('a') -webkit-image-set('b' 1x) im\\61ge-set(\"c\" 2x)", ['a', 'b', 'c']),
-    # an escape of no code point is U+FFFD (round 3 I-3)
+    # an escape of no code point is U+FFFD not decodable: plain spelling only
     ('url(\\110063 )', ['\ufffd']), ('url(\\d800 )', ['\ufffd']), ('url(\\dfff)', ['\ufffd']), ('url(\\0 )', ['\ufffd']),
     ('url(\\10ffff)', ['\U0010ffff']),
 ])
@@ -449,7 +451,6 @@ def test_a_host_with_no_unicode_spelling_is_still_looked_for_in_a_style():
 
 
 @pytest.mark.parametrize('text', [
-    # every spelling a browser reads as the host (round 3 I-2)
     'cdn%2eexample.test', '%63dn.example.test', '%2563dn.example.test', 'cdn\u3002example\uff0etest',
     '\uff43dn.example.test', 'CDN.EXAMPLE.TEST', 'cdn.exa\\ad mple.test', 'cdn.exa%C2%ADmple.test',
     'cdn.exa\u200bmple.test', 'cdn.exampl\ufe0fe.test', 'cdn.exa\u3164mple.test', 'cdn.exa\\9 mple.test',
@@ -531,15 +532,14 @@ def test_the_uts46_table_stops_growing():
 
 @pytest.mark.parametrize('text', ['cdn.exa\\\fmple.test', 'cdn.exa\\\r\nmple.test', 'cdn.exa\\\rmple.test'])
 def test_the_backstop_reads_a_css_line_continuation(text):
-    # CSS turns \f, \r and \r\n into \n before it reads an escape, so a backslash before any of them joins the halves
-    # (round 4 M-1). The backstop alone, without the scan, which reads these strings too.
+    # CSS turns \f, \r and \r\n into \n before it reads an escape, so a backslash before any of them joins the halves.
+    # The backstop is called alone here, because the scan reads these strings too.
     assert storefront_links._read_as_a_host(text) == S3
     assert storefront_links._names_host(text, S3)
 
 
 @pytest.mark.parametrize('text', ['\u13a0x.test', '\uab70x.test', '%E1%8E%A0x.test'])
 def test_the_backstop_does_not_lower_case_what_uts46_keeps(text):
-    # UTS-46 maps lower-case Cherokee to upper case, so str.lower() after it would turn the host into another text
-    # (round 4 M-2: the step was removed, with the final tab and line-break strip that nothing could need)
+    # UTS-46 maps lower-case Cherokee to upper case, so str.lower() after it would turn the host into another text.
     host = storefront_links.browser_host('https://\u13a0x.test/')
     assert host.startswith('xn--') and storefront_links._names_host(text, host)

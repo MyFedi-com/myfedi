@@ -1,9 +1,9 @@
-"""A URL on one of our own domains is looked up in the database, never fetched (plan C4 task 3).
+"""A URL on one of our own domains is looked up in the database, never fetched.
 
-One server hosts every SiteDomain row and SERVER_NAME, over one database, so a post, comment, account, community or
-feed named by a URL on any of them is a row here already. `federation_urls.local_object_for_url` finds it, and every
-caller that used to fetch such a URL stops at the database: a miss is a miss, never a GET of ourselves. Each test with
-a hosted URL watches the HTTP layer (`wire`, as test_no_http_to_hosted.py does) and asserts nothing reached it.
+One server hosts every SiteDomain row and SERVER_NAME, over one database, so a post, comment, account, community or feed
+named by a URL on any of them is a row here already. `federation_urls.local_object_for_url` finds it, and a miss is a
+miss, never a GET of ourselves. Nearly every test watches the HTTP layer (`wire`, as test_no_http_to_hosted.py does) and
+asserts nothing reached it.
 """
 import json
 import socket
@@ -43,8 +43,6 @@ def lookup(url):
     return federation_urls.local_object_for_url(url)
 
 
-# -- local_object_for_url ---------------------------------------------------------------------------------------------
-
 def test_every_path_form_resolves_to_its_row_on_either_domain(hosted_url_lookup_env, hosted_url_lookup_wire):
     p, r = hosted_url_lookup_env.post.id, hosted_url_lookup_env.reply.id
     expected = {
@@ -72,7 +70,7 @@ def test_every_path_form_resolves_to_its_row_on_either_domain(hosted_url_lookup_
 
 @pytest.mark.parametrize('sub', ['replies', 'context', 'likes', 'dislikes', 'shares', 'edit', 'embed', 'oembed'])
 def test_a_sub_resource_of_a_post_is_not_the_post(hosted_url_lookup_env, hosted_url_lookup_wire, sub):
-    """/post/<id>/replies and the rest are other routes of ours (a collection, a page): only a slug is the post."""
+    """They are other routes of ours (a collection, a page): only a slug is the post."""
     assert lookup(f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}/{sub}') is None
     assert lookup(f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}/{sub}-of-a-slug') is hosted_url_lookup_env.post
     assert hosted_url_lookup_wire.calls.call_count == 0
@@ -106,16 +104,15 @@ def test_a_url_on_no_domain_of_ours_is_none(hosted_url_lookup_env, hosted_url_lo
 
 
 def test_a_name_in_a_url_with_userinfo_names_nobody(hosted_url_lookup_env, hosted_url_lookup_wire):
-    """httpx would connect to shop with userinfo, so it is ours (is_hosted_uri), but no domain row's authority names
-    it: its ids still resolve, its names do not."""
+    """httpx would connect to shop with userinfo, so it is ours (is_hosted_uri), but no domain row's authority names it:
+    its ids still resolve, its names do not.
+    """
     assert lookup(f'https://x@{SHOP}/u/alice') is None
     assert lookup(f'https://x@{SHOP}/post/{hosted_url_lookup_env.post.id}') is hosted_url_lookup_env.post
     for url in (f'https://[@{SHOP}/post/{hosted_url_lookup_env.post.id}', f'https://x]@{SHOP}/post/{hosted_url_lookup_env.post.id}'):
         assert lookup(url) is None, url   # httpx reads shop as the host; urllib refuses the authority
     assert hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- resolve_remote_post_from_search: the search page, the discovery view, an inbox Move ------------------------------
 
 def test_a_hosted_post_url_resolves_from_the_database(hosted_url_lookup_env, hosted_url_lookup_wire):
     assert resolve_remote_post_from_search(f'https://{SHOP}/c/den/p/{hosted_url_lookup_env.post.id}/slug') is hosted_url_lookup_env.post
@@ -147,7 +144,8 @@ def post_as_alice(app, env, path, data):
 
 def search_for(app, env, address):
     """The retrieve_remote_post page's answer to `address`, asked by the primary domain's alice: the page text, or the
-    path she is sent to (a hosted post she may open, follow-up F2)."""
+    path of the hosted post she may open.
+    """
     response = post_as_alice(app, env, '/retrieve_remote_post', {'address': address})
     if response.status_code == 302:
         return response.headers['Location']
@@ -192,7 +190,8 @@ def _unpublished(env):
                                   _local_only_post, _unpublished])
 def test_a_hosted_post_no_peer_may_fetch_is_not_found_by_url(app, hosted_url_lookup_env, hosted_url_lookup_wire, hide):
     """Our ActivityPub post route serves none of these to a peer, so the resolver a peer's Move reaches finds nothing
-    either (security review of dbbb74c91). The viewer's search is not the peer gate: see the next test."""
+    either. The viewer's search is not held to the peer gate: see the next test.
+    """
     hide(hosted_url_lookup_env)
     db.session.commit()
     for url in (f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}', f'https://{SERVER}/c/den/p/{hosted_url_lookup_env.post.id}/slug'):
@@ -250,16 +249,13 @@ def test_a_remote_post_found_by_its_stored_url_is_returned_as_before(hosted_url_
 
 
 def test_the_discovery_view_opens_a_hosted_post_from_the_database(app, hosted_url_lookup_env, hosted_url_lookup_wire):
-    """A hosted URL is never fetched: the discovery view opens the local post on the domain the viewer is on
-    (follow-up F2)."""
+    """It opens the local post on the domain the viewer is on."""
     response = post_as_alice(app, hosted_url_lookup_env, '/discovery/video/resolve',
                              {'q': 'x', 'url': f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}'})
     assert response.status_code == 302
     assert response.headers['Location'] == f'/post/{hosted_url_lookup_env.post.id}'
     assert hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- a boost of a hosted object ---------------------------------------------------------------------------------------
 
 @pytest.fixture
 def booster(hosted_url_lookup_env):
@@ -292,8 +288,9 @@ def test_a_boost_of_a_sister_post_by_its_path_is_recorded_without_a_fetch(hosted
 
 @pytest.mark.parametrize('hide', [_local_only_post, _unpublished])
 def test_a_boost_by_path_of_a_post_we_would_not_serve_is_ignored(hosted_url_lookup_env, hosted_url_lookup_wire, booster, ap_logs, hide):
-    """Before C4 the URL was fetched from our own post route, which refuses a local-only (404) or unpublished (403)
-    post: a peer's boost of one by its guessable URL records nothing (review I1)."""
+    """Our post route refuses a peer a local-only or unpublished post, so a boost of one by its guessable URL records
+    nothing.
+    """
     hide(hosted_url_lookup_env)
     db.session.commit()
     assert process_microblog_announce(boost(booster, f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}'), 'b3', False) is None
@@ -308,8 +305,6 @@ def test_a_boost_of_a_hosted_object_we_lack_is_dropped_without_a_fetch(hosted_ur
     assert ap_logs == [(APLOG_ANNOUNCE, APLOG_IGNORED, f'Boosted object is on a domain of ours and not here: {uri}')]
     assert hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- a relayed object -------------------------------------------------------------------------------------------------
 
 def test_a_relayed_hosted_object_we_lack_is_dropped_without_a_fetch(hosted_url_lookup_env, hosted_url_lookup_wire, monkeypatch):
     lines = []
@@ -326,8 +321,6 @@ def test_a_relayed_hosted_object_we_have_is_left_alone(hosted_url_lookup_env, ho
     inbound.process_relayed_announce(make_relay().id, f'https://{SHOP}/c/den/p/{hosted_url_lookup_env.post.id}/slug')
     assert lines == [] and hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- a local community's moderators, outbox and featured posts --------------------------------------------------------
 
 @pytest.fixture
 def fetches(monkeypatch):
@@ -362,8 +355,7 @@ def test_an_empty_local_community_added_to_a_feed_is_not_fetched(hosted_url_look
 
 
 def test_an_empty_local_community_imported_in_settings_is_not_fetched(app, hosted_url_lookup_env, hosted_url_lookup_wire, fetches, monkeypatch):
-    """The settings import's follow of an empty community runs its backfill (user/routes.py import_settings_task):
-    for one of ours, nothing is fetched."""
+    """The settings import follows the community, which runs its backfill."""
     quiet = make_community('quiet', host=SHOP)
     quiet.site_domain_id = hosted_url_lookup_env.shop_row.id
     _with_collections(quiet, SHOP)
@@ -383,8 +375,6 @@ def test_an_empty_local_community_imported_in_settings_is_not_fetched(app, hoste
     assert backfilled == [quiet.id]
     assert fetches == [] and hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- discovery --------------------------------------------------------------------------------------------------------
 
 def test_our_own_hosts_are_excluded_from_discovery(hosted_url_lookup_env):
     assert host_is_excluded(SHOP, frozenset())
@@ -409,8 +399,6 @@ def test_discovery_sync_never_adds_a_hosted_community(hosted_url_lookup_env, hos
     assert db.session.query(DiscoverySync).count() == 0
     assert fetches == [] and hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- podcast credits --------------------------------------------------------------------------------------------------
 
 PODCAST = SimpleNamespace(ap_profile_id='https://pod.example/@show', ap_public_url=None)
 
@@ -437,8 +425,6 @@ def test_a_credit_naming_a_hosted_url_we_do_not_store_is_not_fetched(hosted_url_
     assert credits.verified_credit_user(f'https://{SHOP}/post/{hosted_url_lookup_env.post.id}', PODCAST) is None
     assert actor_fetches == [] and hosted_url_lookup_wire.calls.call_count == 0
 
-
-# -- the instance chooser ---------------------------------------------------------------------------------------------
 
 def test_the_instance_chooser_never_asks_our_own_domains(hosted_url_lookup_env, http_mock, monkeypatch):
     nodes = [{'domain': d, 'uptime_alltime': 99, 'monthsmonitored': 12} for d in (SHOP, SERVER, 'peer.example')]

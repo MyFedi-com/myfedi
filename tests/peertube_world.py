@@ -1,5 +1,5 @@
 """A world for PeerTube API tests: a local person with the local client's token, a video's author, a readable video in a
-community, and a client to call with that token (as tests/test_peertube_actions.py builds its own)."""
+community, and a client to call with that token."""
 import uuid
 
 from app import db
@@ -10,6 +10,7 @@ from tests.factories import make_community, make_post, make_user
 
 
 def a_video(app, community, author, title='A video'):
+    """A local video post whose media is ready to serve."""
     server = app.config['SERVER_URL']
     post = make_post(community, author, ap_id=f'{server}/post/ptw{uuid.uuid4().hex[:8]}', title=title)
     post.type = POST_TYPE_VIDEO
@@ -27,6 +28,7 @@ def token_for(person) -> dict:
 
 
 def build(app, prefix: str) -> dict:
+    """The world; `prefix` keeps its names apart from another's."""
     person = make_user(None, f'{prefix}me', local=True, with_keys=True)
     author = make_user(None, f'{prefix}author', local=True, with_keys=True)
     community = make_community(prefix)
@@ -38,5 +40,6 @@ def build(app, prefix: str) -> dict:
 
 
 def call(world, method, path, headers=True, **kwargs):
+    """A request with the person's token, or with `headers` instead (None: signed out)."""
     chosen = world['headers'] if headers is True else (headers or {})
     return getattr(world['client'], method)(path, headers=chosen, **kwargs)

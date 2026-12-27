@@ -1,5 +1,6 @@
-"""Interop D24: Castopod podcasts from index.castopod.org's public export. Publishing on Castopod is the opt-in,
-so every live podcast in the export whose page is a Castopod actor (https://host/@handle) is listed."""
+"""Castopod podcasts from index.castopod.org's public export. Publishing on Castopod is the opt-in, so a live podcast in
+the export is listed when its page is a Castopod actor (https://host/@handle) and its host is not excluded.
+"""
 import json
 from pathlib import Path
 
@@ -16,6 +17,7 @@ FIXTURE = Path(__file__).resolve().parent.parent / 'app' / 'discovery' / 'fixtur
 
 
 def podcast(handle='show', host='pod.example', **changes):
+    """One row of the export; `changes` overrides its fields."""
     values = {'id': 1, 'title': f'Show {handle}', 'url': f'https://{host}/@{handle}/feed.xml',
               'link': f'https://{host}/@{handle}', 'host': host, 'imageUrl': f'https://{host}/{handle}.jpg',
               'explicit': 0, 'dead': 0, 'popularityScore': 1, 'generator': 'Castopod - https://castopod.org/'}
@@ -180,8 +182,9 @@ def test_the_whole_index_is_kept_past_the_usual_per_source_cap(app, db_session, 
 
 
 def test_the_index_keeps_up_to_100_podcasts_per_server(app, db_session, http_mock, monkeypatch):
-    """Owner's ruling 2026-10-05: big Castopod hosts list 60-90 podcasts (pod.graffitiradio.fr has 86); the default
-    20-per-host cap dropped 346 of the index's 1859. Other sources keep 20."""
+    """Big Castopod hosts list far more podcasts than the default per-host cap allows, so this source has its own. The
+    others keep the default.
+    """
     for source in list(refresh.FETCHERS):
         monkeypatch.setitem(refresh.FETCHERS, source, lambda exclude: [])
     monkeypatch.setitem(refresh.FETCHERS, castopod.SOURCE, fetch_castopod_podcasts)

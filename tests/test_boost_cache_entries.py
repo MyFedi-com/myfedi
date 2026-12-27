@@ -1,3 +1,6 @@
+"""`boost_cache_entries`: the JSON kept in a post's `post_boosts` column, made from rows of (user id, ap_id, display
+name, boosted at).
+"""
 import unittest
 from datetime import datetime
 
@@ -5,9 +8,10 @@ from app.utils import boost_cache_entries
 
 
 class TestBoostCacheEntries(unittest.TestCase):
+    """The rows are plain tuples, so no database is needed."""
 
     def test_single_remote_booster(self):
-        """A remote user's ap_id and ISO timestamp are carried into the cache"""
+        """The timestamp becomes ISO text, since the cache is JSON."""
         rows = [(7, 'alice@m.example', 'alice', datetime(2026, 8, 23, 12, 30, 0))]
         self.assertEqual(boost_cache_entries(rows), [{
             'user_id': 7,
@@ -17,17 +21,16 @@ class TestBoostCacheEntries(unittest.TestCase):
         }])
 
     def test_local_booster_has_no_ap_id(self):
-        """A local user has ap_id None; the cache stores an empty string"""
+        """A local user has no ap_id, and the cache holds an empty string for it."""
         rows = [(3, None, 'bob', datetime(2026, 8, 23, 9, 0, 0))]
         self.assertEqual(boost_cache_entries(rows)[0]['ap_id'], '')
 
     def test_missing_timestamp(self):
-        """A null created_at becomes an empty string rather than raising"""
         rows = [(3, None, 'bob', None)]
         self.assertEqual(boost_cache_entries(rows)[0]['created_at'], '')
 
     def test_order_preserved(self):
-        """Input order is preserved; the caller decides the ordering"""
+        """The caller decides the order."""
         rows = [
             (1, None, 'first', datetime(2026, 8, 23, 10, 0, 0)),
             (2, None, 'second', datetime(2026, 8, 23, 11, 0, 0)),
@@ -36,5 +39,4 @@ class TestBoostCacheEntries(unittest.TestCase):
         self.assertEqual(names, ['first', 'second'])
 
     def test_empty(self):
-        """No boosts yields an empty list, not None"""
         self.assertEqual(boost_cache_entries([]), [])

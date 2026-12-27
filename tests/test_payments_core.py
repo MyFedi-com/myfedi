@@ -1,4 +1,4 @@
-"""Core turns neutral events into the ledger, subscriptions and the Donor label (plan phase 1, Task 4)."""
+"""app.payments.core: how the neutral events of every provider become the ledger, subscriptions and the Donor label."""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -20,6 +20,7 @@ def member(app, db_session):
 
 @pytest.fixture(autouse=True)
 def cancelled():
+    """Stands in for the task that cancels at the provider, so tests can see what was cancelled."""
     with patch('app.payments.core.cancel_at_provider') as cancel:
         yield cancel
 

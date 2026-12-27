@@ -1,6 +1,6 @@
-"""A community's wiki pages and flair page asked about a community that does not exist (fuzz-routes finding,
-2026-11-13): each view ran only `if community is not None:` and then returned nothing, which Flask makes a 500.
-They are 404s, as the community's own page is."""
+"""A community's wiki pages and flair page answer 404 for a community that does not exist, as the community's own page
+does.
+"""
 import pytest
 
 from app import db

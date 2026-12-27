@@ -1,5 +1,6 @@
-"""Galleries on the People pages (spec 2026-10-30 G3): `?filter=galleries` lists the Pixelfed accounts known here,
-the search still applying, and the page offers it beside the search box."""
+"""Galleries on the People pages: `?filter=galleries` lists the Pixelfed accounts known here, the search still applies,
+and the page offers it beside the search box.
+"""
 import re
 from unittest.mock import patch
 
@@ -22,6 +23,7 @@ def people(app, db_session):
 
 
 def names(client, path):
+    """The user names the page lists, and everything its template was given."""
     with patch('app.instance.routes.render_template', return_value='rendered') as render:
         assert client.get(path).status_code == 200
     return sorted(user.user_name for user in render.call_args.kwargs['people'].items), render.call_args.kwargs

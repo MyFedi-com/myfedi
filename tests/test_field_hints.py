@@ -1,4 +1,4 @@
-"""Hints written after a field are tied to it (usability A9, WCAG 1.3.1).
+"""Hints written after a field are tied to it (WCAG 1.3.1).
 
 Templates put many hints below `render_field` as `<p class="small field_hint">` (or `<small>`): the input is drawn
 before the hint exists, so the form macro cannot name it. form_errors.js's linkFieldHints does, by the rule its
@@ -22,6 +22,9 @@ def is_control(element):
 
 
 def controls_before(hint):
+    """The controls `hint` belongs to, by the rule of form_errors.js's `controlsBefore`; none when it follows no one
+    field.
+    """
     element = hint.find_previous_sibling()
     while element is not None and 'field_hint' in (element.get('class') or []):
         element = element.find_previous_sibling()
@@ -56,6 +59,7 @@ def test_the_rule_matches_the_script():
 
 @pytest.fixture
 def admin(app, db_session):
+    """A client signed in as an administrator who may open the settings pages."""
     from tests.test_admin_routes_entry import _language, _seed, _settings_admin, login
     instance, _ordinary = _seed()
     user = _settings_admin(instance)

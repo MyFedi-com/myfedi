@@ -1,5 +1,6 @@
-"""Step 3 media pipeline, task 1: the audio upload switch, the shared
-`upload_access_allows` rule and the three admin settings (spec §3.5, §5.1)."""
+"""The upload switches and size limits: `upload_access_allows`, which both switches share, and the admin form that saves
+them.
+"""
 import pytest
 from unittest.mock import patch
 
@@ -11,7 +12,7 @@ from tests.test_admin_routes_entry import (_language, _seed, _settings_admin, _v
 
 
 def _users():
-    """'first' is id 1, 'admin' holds a real Admin role, 'plain' is an ordinary local user."""
+    """Three local users: `first` has id 1, `admin` the Admin role, and `plain` neither."""
     instance = make_instance('test.piefed.local', software='piefed')
     first = make_user(instance, 'first', local=True)
     assert first.id == 1
@@ -80,6 +81,7 @@ def csrf_enabled(app, monkeypatch):
 
 @pytest.fixture
 def misc_admin(app, db_session):
+    """A signed-in admin's client, a CSRF token and a language the form accepts."""
     instance, _ordinary = _seed()
     admin = _settings_admin(instance)
     language = _language()

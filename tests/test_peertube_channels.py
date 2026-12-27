@@ -1,6 +1,7 @@
-"""A person's channels from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2, O2): made, edited
-and deleted as communities are on the web, their images, their moderators as collaborators (read-only), their
-followers to their moderators alone, and every channel listed."""
+"""A person's channels from PeerTube's app: made, edited and deleted as communities are on the web, their images, their
+moderators as read-only collaborators, their followers shown to their moderators alone, and the list of channels,
+private ones left out.
+"""
 import io
 from datetime import timedelta
 from unittest.mock import patch
@@ -21,7 +22,7 @@ def world(app, api_baseline):
             db.session.add(Language(code=code, name=name))
     built = build(app, 'ptch')
     for person in (built['person'], built['author']):
-        person.created = utcnow() - timedelta(days=2)   # a day old, as making a community asks
+        person.created = utcnow() - timedelta(days=2)   # old enough to make a community
     db.session.add(CommunityMember(user_id=built['person'].id, community_id=built['community'].id, is_moderator=True,
                                    is_owner=True))
     db.session.commit()
@@ -66,7 +67,7 @@ def test_a_channel_is_edited_by_its_moderators(world):
                                           'support': 'x'}).status_code == 204
     community = db.session.get(Community, world['community'].id)
     assert community.title == 'Renamed' and community.description == 'New words'
-    assert call(world, 'put', path, json={}).status_code == 204   # nothing asked, nothing changed
+    assert call(world, 'put', path, json={}).status_code == 204
     assert call(world, 'put', path, json={'displayName': '  '}).status_code == 400
     assert call(world, 'put', path, json={'description': 5}).status_code == 400
     stranger = call(world, 'put', path, headers=token_for(world['author']), json={'displayName': 'Mine'})

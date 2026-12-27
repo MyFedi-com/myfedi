@@ -1,4 +1,4 @@
-"""Theme code: a preview shows a code theme's overrides to the previewing holder alone (theme code plan, Task 3)."""
+"""Theme code: a preview shows a theme's template overrides to the previewing holder alone."""
 import pytest
 
 from app import db

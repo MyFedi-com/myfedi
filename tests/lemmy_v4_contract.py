@@ -1,13 +1,11 @@
-"""Whether an answer of Lemmy's API v4 is what lemmy-js-client 1.0 declares (spec 2026-11-30-lemmy-v4-design §8). The
-types are read from the library's own `dist/types/*.d.ts` into tests/fixtures/lemmy_v4_models.json
-(interop/apps/ts_models.py, which records the version read). Lemmy's server leaves out a field it has no value for,
-so the check is strict both ways:
+"""Whether an answer of Lemmy's API v4 is what lemmy-js-client 1.0 declares. The types are read from the library's own
+`dist/types/*.d.ts` into tests/fixtures/lemmy_v4_models.json (interop/apps/ts_models.py, which records the version
+read). Lemmy's server leaves out a field it has no value for, so the check is strict both ways:
 - a field without `?` must be there, and no field may be null (Lemmy never sends one);
 - a field the type does not declare is a mistake too (a v3 name left behind, `published` for `published_at`);
 - a tagged union's object carries its tag and is checked as the type that tag names;
-- a string field named `*_at` is a time, which Lemmy sends as an RFC 3339 date-time in UTC (`...Z`): the library
-  types it only as `string`, so this is checked here (an aware time through isoformat() + 'Z' made '+00:00Z').
-`problems(value, 'PagedResponse<PostView>')` lists each way an answer breaks the type, by path."""
+- a string field named `*_at` is a time, which Lemmy sends as an RFC 3339 date-time: the library types it only as
+  `string`, so this is checked here."""
 import json
 import re
 from datetime import datetime
@@ -69,6 +67,8 @@ def _fields(value: dict, fields: list[dict], bound: dict, path: str, tag: str | 
 
 
 def problems(value, kind: str, path: str = '', bound: dict | None = None, tag: str | None = None) -> list[str]:
+    """Each way `value` breaks the type (`problems(answer, 'PagedResponse<PostView>')`), by path. `bound` and `tag` are
+    for its own recursion: the type parameters in scope, and the tag of the union it came through."""
     bound = bound or {}
     kind = bound.get(kind, kind)
     name, arguments = _split(kind)
@@ -104,5 +104,5 @@ def problems(value, kind: str, path: str = '', bound: dict | None = None, tag: s
 
 
 def check(value, kind: str):
-    """Asserts that `value` is a `kind`, naming every problem."""
+    """Assert that `value` is a `kind`, naming every problem."""
     assert (found := problems(value, kind)) == [], found

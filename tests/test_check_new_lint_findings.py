@@ -1,8 +1,7 @@
 """tests/check_new_lint_findings.py: the gate that fails a branch for a security lint finding on a line it added.
 
-git and ruff are replaced with stubs of subprocess.run (the test container has no git history), except in the last
-tests, which run the real ruff over a file written here, so the rule selection and the tests/ exemption are checked
-against ruff itself.
+git and ruff are stubs of subprocess.run (the test container has no git history), except in the last tests, which run
+the real ruff so that the rule selection and the tests/ exemption are checked against ruff itself.
 """
 import json
 import shutil
@@ -20,6 +19,7 @@ def diff_for(path, start, count):
 
 
 def finding(path, row, code='S608', message='Possible SQL injection'):
+    """One finding as ruff's JSON output gives it."""
     return {'filename': path, 'location': {'row': row, 'column': 1}, 'code': code, 'message': message}
 
 
@@ -76,7 +76,7 @@ def test_ruff_runs_the_security_rules_with_the_tests_exemption_over_the_given_pa
     assert gate.TEST_IGNORES in ruff and '--exit-zero' in ruff
     assert ruff[-2:] == ['app/', 'tests/']
     git = next(c for c in stub['calls'] if c[0] == 'git')
-    assert 'base' in git and 'base..HEAD' not in git   # the working tree
+    assert 'base' in git and 'base..HEAD' not in git  # so uncommitted work is judged too
     assert git[-2:] == ['app/', 'tests/']
 
 

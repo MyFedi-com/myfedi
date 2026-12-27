@@ -1,9 +1,7 @@
-"""app/utils.py: the arms the per-topic suites never reached (coverage-floor work).
+"""Branches of app/utils.py that the suites for each topic do not reach.
 
-Each test names the decision the arm makes. Several are guards that fail
-closed on something a remote peer controls (the nodeinfo and blocklist
-readers, the capped fetcher), so the useful assertion is always "what
-happened to the bad input", never "it ran".
+Several are guards against something a remote peer controls (nodeinfo, blocklists, capped fetches), so the tests assert
+what became of the bad input.
 """
 import httpx
 import pytest
@@ -19,15 +17,15 @@ PEER = 'nodeinfo.example'
 
 
 def test_get_request_capped_refuses_an_invalid_uri_without_fetching(app):
-    """`.local` hosts are refused before any socket is opened (the SSRF guard); the refusal is the same
-    `httpx.HTTPError` every other failure of this function is normalised to, so callers need one handler."""
+    """A `.local` host is refused before any connection is made. The refusal is an `httpx.HTTPError` like every other
+    failure of this function, so callers need one handler.
+    """
     with pytest.raises(httpx.HTTPError, match='invalid uri'):
         get_request_capped('https://printer.local/feed.xml', 1000)
 
 
 def test_get_request_capped_normalises_a_transport_level_oddity_to_http_error(app, http_mock):
-    """A URL httpx itself rejects (InvalidURL, a ValueError subclass family) must not escape as a different
-    exception type from a best-effort fetch."""
+    """httpx's InvalidURL is not an HTTPError, and must not escape from a best-effort fetch as something else."""
     http_mock.get('https://peer.example/feed.xml').mock(side_effect=httpx.InvalidURL('bad url'))
 
     with pytest.raises(httpx.HTTPError, match='bad url'):
@@ -36,9 +34,7 @@ def test_get_request_capped_normalises_a_transport_level_oddity_to_http_error(ap
 
 @pytest.mark.parametrize('declared', [b'\xb2', '\u00b2'.encode('utf-8')])
 def test_get_request_capped_reads_a_content_length_of_non_ascii_digits_as_undeclared(app, http_mock, declared):
-    """get_request_capped repeats _read_capped_body's declared-length check, and had the same fault: httpx hands
-    over a superscript two whose isdigit() is true and which int() rejects, so the fetch failed as an
-    HTTPError. Fixed with _read_capped_body's (capped_body fuzz target)."""
+    """isdigit() is true of a superscript two, which int() rejects."""
     http_mock.get('https://peer.example/feed.xml').respond(200, content=iter([b'ok']),
                                                            headers=[(b'Content-Length', declared)])
 
@@ -82,9 +78,9 @@ def test_login_required_calls_the_view_directly_when_the_app_has_no_ensure_sync(
 
 def test_can_create_post_refuses_a_banned_instance_even_when_the_memoised_ban_list_is_stale(app, db_session,
                                                                                            monkeypatch):
-    """`communities_banned_from` is memoised for a day, so right after an admin bans an instance for a user the
-    cached community list can still omit that instance's communities. `banned_instances` is the independent
-    backstop that stops the post."""
+    """`communities_banned_from` is cached for a day, so just after an instance ban it can still leave out that
+    instance's communities. `banned_instances` is the check that stops the post then.
+    """
     make_instance('test.piefed.local', software='piefed')
     remote = make_instance('communityinstance.example')
     make_user(None, 'filler', local=True)
@@ -120,8 +116,7 @@ DEFED_DOMAIN = 'faraway.test'
 
 
 def test_a_defederation_answer_that_is_json_but_not_an_object_is_a_failed_fetch(db_session, http_mock):
-    """A peer answering `[]` where an object is expected is an answer this cannot read; None keeps the
-    subscription's existing bans rather than clearing them."""
+    """None keeps the subscription's bans, where an empty list would clear them."""
     from app.utils import instance_software
     make_instance(DEFED_DOMAIN, software='lemmy')
     http_mock.get(f'https://{DEFED_DOMAIN}/api/v3/federated_instances').respond(200, json=['nasty.test'])
@@ -147,8 +142,9 @@ def test_nodeinfo2_that_is_not_json_is_reported_as_no_software(app, http_mock):
 
 
 def test_a_read_with_no_time_left_does_not_start_another_request(app, http_mock):
-    """The timeout caps every request together: once the budget is spent the next read is refused outright, not
-    given a zero-second request."""
+    """One time limit covers all the requests together, so once it is spent the next one is refused and not given zero
+    seconds.
+    """
     with pytest.raises(httpx.HTTPError, match='no time left'):
         _nodeinfo_json(f'https://{PEER}/.well-known/nodeinfo', deadline=0.0)
 

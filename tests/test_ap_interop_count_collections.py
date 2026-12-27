@@ -1,5 +1,6 @@
-"""Interop C5 (spec 2026-10-12): count-only `following` on a Group, `liked` on a Person, and inline `likes`,
-`dislikes` and `shares` on local posts and comments, each also served at its own id."""
+"""Collections that give a count and no items: `following` on a Group, `liked` on a Person, and the inline `likes` and
+`dislikes` of local posts and comments and `shares` of posts, each also served at its own id.
+"""
 import pytest
 
 from app import db
@@ -260,7 +261,7 @@ def test_a_post_collection_is_refused_exactly_as_its_post(app, db_session, refus
 
 @pytest.mark.parametrize('name', POST_COLLECTIONS)
 def test_a_post_collection_is_served_to_an_instance_the_author_blocked(app, db_session, name):
-    """As the post is (tests/test_ap_content_objects.py): v1.8.10's drop of the author-block 401."""
+    """A user's block of an instance does not hide their posts from it, so neither are the counts refused."""
     community, author, post = seed_local_post()
     make_instance_block(author, make_instance('blocked.example'))
 

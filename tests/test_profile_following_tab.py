@@ -10,6 +10,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def following_tab(page: str) -> str:
+    """The Following tab's part of the page."""
     start = page.index('id="following_tab"')
     return page[start:page.index('</ul>', start)]
 

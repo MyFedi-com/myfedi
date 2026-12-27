@@ -1,21 +1,8 @@
-"""What this instance tells the rest of the fediverse about itself.
+"""What this instance tells other servers about itself: nodeinfo and host-meta, Mastodon's `/api/v1/instance`
+and its domain blocks, and Lemmy's `/api/v3/site` and `/api/v3/federated_instances`. Also that it does not
+tell anyone whether an address is banned here.
 
-Sub-project 106 -- the metadata routes in `app/activitypub/routes.py`:
-`.well-known/nodeinfo`, `host-meta`, both nodeinfo documents, Mastodon's
-`/api/v1/instance` and `/api/v1/instance/domain_blocks`, Lemmy's
-`/api/v3/site` and `/api/v3/federated_instances`, and the two
-unauthenticated POST endpoints that answer whether an IP or an email address
-is banned here.
-
-Those last two are what another instance calls to share a blocklist, so they
-are open to anyone and rate-limited rather than authenticated.
-
-One defect: both of them read `request.form.get(...).split(',')`, and `.get`
-answers None when the field is absent -- an `AttributeError`, which is a 500
-from a POST anybody can make (D1298).
-
-Every route here is `@cache.cached`, so each test clears the cache first:
-without that the second test in a class reads the first one's body (fact 633).
+The routes are cached, so a test clears the cache before it reads a document it has changed.
 """
 import pytest
 from flask import current_app, g

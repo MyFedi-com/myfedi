@@ -1,4 +1,4 @@
-"""Interop D24 proactive sync: the admin Discovery tab sets the sync up and shows what is synced."""
+"""The admin discovery page's channel and podcast sync: its settings, the Sync now button and the status table."""
 import pytest
 
 from app import db

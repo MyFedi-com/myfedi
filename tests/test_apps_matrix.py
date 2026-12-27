@@ -24,11 +24,13 @@ UNSUPPORTED = {'outcome': 'unsupported', 'reason': 'no API'}
 
 
 def _result(app, version='1.0', **steps):
+    """One app's results: every step passed unless `steps` says otherwise."""
     return {'app': app, 'version': version,
             'steps': {step: {'outcome': steps.get(step, 'passed'), 'detail': ''} for step in ('login', 'comment', 'edit')}}
 
 
 def _catalog(**changes):
+    """A copy of CATALOG with parts of its one family replaced."""
     catalog = copy.deepcopy(CATALOG)
     for key, value in changes.items():
         catalog['families']['fam'][key] = value
@@ -181,6 +183,7 @@ def test_summary_of_an_app_that_did_not_run_and_a_family_with_no_apps():
 
 @pytest.fixture
 def fake_gate(monkeypatch):
+    """The gate reads APP and CATALOG instead of the committed files."""
     monkeypatch.setattr(gate, 'load_matrix', lambda: {'a': APP})
     monkeypatch.setattr(gate, 'load_features', lambda: CATALOG)
 

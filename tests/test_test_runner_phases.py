@@ -1,6 +1,7 @@
-"""The test runners' two owner-ruled behaviours (2026-11-09): a whole-suite run leaves the `serial` tests out of its
-parallel phase and runs them alone afterwards, and a run that crashed reruns its failed tests once, alone. Read from
-the scripts themselves, as tests/test_parallel_workers.py reads run_tests.sh's worker setup."""
+"""How the test runners handle serial tests and crashes, read from the scripts' text. A whole-suite run leaves the
+`serial` tests out of its parallel phase and runs them alone afterwards. A remote run that crashed reruns its failed
+tests once, alone, or the whole run when a worker crashed.
+"""
 import ast
 import configparser
 import re
@@ -61,8 +62,9 @@ def test_a_crashed_run_reruns_its_failed_tests_once_alone():
 
 
 def test_a_crashed_worker_reruns_the_whole_run_never_only_what_it_listed():
-    """`--max-worker-restart 0`: one crashed worker stops the whole parallel phase, so the tests it never reached are
-    not listed as failed. Rerunning only the listed ones passed a run in which 105 of 32 000 tests ran (2026-11-09)."""
+    """With `--max-worker-restart 0` one crashed worker stops the whole parallel phase, and the tests it never reached
+    are not listed as failed. Rerunning only the listed ones could pass a run in which most tests never ran.
+    """
     script = _script('run_tests_remote.sh')
     worker = script.index('worker restarting disabled')
     listed = script.index("grep -E '^(FAILED|ERROR) tests/'")

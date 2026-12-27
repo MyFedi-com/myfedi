@@ -1,4 +1,4 @@
-"""Per-domain branding storage and the effective-branding loader (project 4, Task 1)."""
+"""A domain's branding (app/branding.py): where it is stored, and what a domain shows for a field it leaves blank."""
 import importlib.util
 from pathlib import Path
 
@@ -33,6 +33,7 @@ ONION_VALUES = {field: f'onion {field}' for field in Branding._fields}
 
 @pytest.fixture
 def site_values(site):
+    """Give the default domain a value in every branding field, and return those values."""
     for field, value in SITE_VALUES.items():
         setattr(site, field, value)
     db.session.commit()
@@ -41,6 +42,7 @@ def site_values(site):
 
 
 def set_branding(domain, **values):
+    """Set branding fields on the domain's own row."""
     row = config_of(domain)
     for field, value in values.items():
         setattr(row, field, value)
@@ -51,7 +53,7 @@ def set_branding(domain, **values):
 def test_primary_domain_is_the_site(two_domains, site_values):
     default, _onion = two_domains.domains
     assert branding_for(default)._asdict() == site_values
-    assert own_row(default) is default_config()   # the default domain's own row is the first row (MT1)
+    assert own_row(default) is default_config()
 
 
 def test_blank_fields_inherit_per_field(two_domains, site_values):
@@ -65,8 +67,9 @@ ICON_FIELDS = ('logo_180', 'logo_152', 'logo_32', 'logo_16')
 
 
 def test_an_own_logo_takes_its_icon_sizes_from_its_own_row_only(two_domains, site_values):
-    """A domain with a logo of its own never shows it beside the default domain's icons: each icon size is its own, and
-    a blank one is PieFed's default (the page's fallback), as the manifest's icons are. An SVG upload stores no sizes."""
+    """A domain's own logo must never appear beside the default domain's icons, so a blank size falls back to PieFed's
+    icon. An SVG upload stores no sizes.
+    """
     _default, onion = two_domains.domains
     set_branding(onion, logo='/static/media/logo_Own01.svg', logo_180='', logo_152=None, logo_32='', logo_16='')
     effective = branding_for(onion)
@@ -120,15 +123,16 @@ def test_current_branding_follows_the_storefront(app, two_domains, site_values):
 
 
 def test_a_saved_change_is_seen_once_committed(app, two_domains, site_values, monkeypatch):
+    """The branding is memoised, and the commit that writes it clears the memo. The test needs a real cache for that."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     clear_domain_cache()
     onion = two_domains.domains[1]
     assert branding_for(onion).name == site_values['name']
     config_of(onion).name = 'Later'
     db.session.flush()
-    assert branding_for(onion).name == site_values['name']   # memoised until the commit
+    assert branding_for(onion).name == site_values['name']
     db.session.commit()
-    assert branding_for(onion).name == 'Later'   # a commit that writes a configuration clears it
+    assert branding_for(onion).name == 'Later'
 
 
 def test_deleting_a_domain_deletes_its_branding(two_domains, site_values):
@@ -141,6 +145,7 @@ def test_deleting_a_domain_deletes_its_branding(two_domains, site_values):
 
 
 def load_migration(pattern):
+    """Import a migration by its file name, to run its upgrade and downgrade by hand."""
     path = next(Path(__file__).parent.parent.glob(f'migrations/versions/{pattern}'))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     migration = importlib.util.module_from_spec(spec)
@@ -149,17 +154,17 @@ def load_migration(pattern):
 
 
 def restore_registration_check():
-    """Put back site_domain's registration check as the current schema has it. Replaying d6a1f4c8e2b3's upgrade (as
-    the role tests do) remakes it as it was then, without 'paid', which a later revision added: left so, a later test
-    on the same database that makes a paid domain fails on the constraint. Call inside the replay's Operations context."""
+    """Put `site_domain`'s registration check back as the current schema has it. A test that replays the upgrade of
+    d6a1f4c8e2b3 makes the check without 'paid', which a later revision added, and any later test on the same database
+    that makes a paid domain would fail. Call it inside the replay's Operations context.
+    """
     from alembic import op
     op.drop_constraint('ck_site_domain_registration', 'site_domain', type_='check')
     op.create_check_constraint('ck_site_domain_registration', 'site_domain', "registration IN ('anyone','closed','paid')")
 
 
 def test_migration_creates_and_drops_the_table(db_session):
-    """The table, then its icon columns (Task 5), then its dark logo and sidebar order columns, each dropped and made again in revision
-    order: the database is left as `flask db upgrade` made it."""
+    """Every step is undone and made again in revision order, so the database is left as it was found."""
     migration = load_migration('*_domain_branding.py')
     icons = load_migration('*_domain_branding_icons.py')
     dark = load_migration('*_dark_mode_logo.py')
@@ -171,7 +176,7 @@ def test_migration_creates_and_drops_the_table(db_session):
         return {column['name'] for column in inspect(db.session.connection()).get_columns('domain_branding')}
     try:
         with Operations.context(MigrationContext.configure(db.session.connection())):
-            later.downgrade()   # the table was folded into domain_config
+            later.downgrade()  # this one folded the table into domain_config
             sidebar.downgrade()
             dark.downgrade()
             icons.downgrade()

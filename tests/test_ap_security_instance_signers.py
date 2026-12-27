@@ -1,8 +1,8 @@
-"""Secure mode and a peer server's own actor as a signer (spec 2026-12-10-secure-mode-instance-signers-design.md).
+"""Secure mode and a peer server's own actor as a signer.
 
-Before: secure mode identified only signers stored as a User or Community, and a server actor (Lemmy's site actor at
-https://host/, Mastodon's /actor) is never stored as one, so Lemmy, which signs every fetch with its site actor, was
-always treated as unsigned: a minimal actor document and a 401 for every post and comment.
+A server actor (Lemmy's site actor at https://host/, Mastodon's /actor) is never stored as a User or Community. Lemmy
+signs every fetch with its site actor, so unless secure mode learns those actors' keys it refuses Lemmy every post and
+comment.
 """
 import json
 from types import SimpleNamespace
@@ -65,8 +65,6 @@ def get_post(app, peers, signer, key_id=None):
     return signed_ap_get(app, f'/post/{peers.post.id}', signer, UA, key_id=key_id)
 
 
-# --- learning a server actor under secure mode ---
-
 def test_lemmys_site_actor_is_learned_and_served(app, peers):
     response = get_post(app, peers, peers.lemmy_signer)
 
@@ -84,8 +82,8 @@ def test_mastodons_instance_actor_is_learned_too(app, peers):
 
 
 def test_a_gotosocial_instance_actor_signing_with_its_path_key_id_is_learned(app, peers):
-    """Audit F5. GoToSocial's instance actor is '/users/<its host>' and its keyId '<actor>/main-key'; the keyId was
-    refused as no server actor's shape, so its signed fetches were treated as unsigned under secure mode."""
+    """GoToSocial's instance actor is '/users/<its host>' and its keyId '<actor>/main-key', a path and not a fragment.
+    """
     gts_actor = 'https://gts.example/users/gts.example'
     gts_key_id = f'{gts_actor}/main-key'
     gts_private, gts_public = a_keypair()
@@ -115,7 +113,7 @@ def test_a_server_actor_gets_the_full_actor_document(app, peers):
 
 def test_a_rotated_key_is_fetched_again(app, peers, redis_double):
     peers.lemmy.server_actor_id = LEMMY
-    peers.lemmy.server_actor_public_key = a_keypair()[1]   # an old key
+    peers.lemmy.server_actor_public_key = a_keypair()[1]
     db.session.commit()
 
     assert get_post(app, peers, peers.lemmy_signer).status_code == 200
@@ -131,8 +129,6 @@ def test_a_key_stored_for_another_actor_of_that_server_is_not_used(app, peers):
     peers.fetch.assert_called_once()   # learned afresh for the keyId's own actor
     assert db.session.get(Instance, peers.lemmy.id).server_actor_id == LEMMY
 
-
-# --- refusals ---
 
 def test_a_server_never_met_is_not_fetched(app, peers):
     private_key, _public = a_keypair()
@@ -211,9 +207,9 @@ def test_one_fetch_per_server_per_window(app, peers):
 
 
 def test_the_fetch_budget_is_shared_by_every_server(app, peers, monkeypatch):
-    """The budget is counted per clock minute, so with the real clock the two requests could fall in different
-    minutes and each get a fresh budget (CI, 2026-12-11). A minute of its own: no boundary, and no count from any
-    other test or worker."""
+    """The budget is counted per clock minute, so with the real clock the two requests could fall in different minutes
+    and each get a fresh budget. A minute of its own has no boundary, and no count from any other test or worker.
+    """
     from app import redis_client
     minute = 7_777_777
     monkeypatch.setattr(entitlement, 'time', SimpleNamespace(time=lambda: minute * 60 + 30))
@@ -232,8 +228,6 @@ def test_without_secure_mode_nothing_is_fetched(app, peers):
     assert get_post(app, peers, peers.lemmy_signer).status_code == 200   # public: served to anyone
     peers.fetch.assert_not_called()
 
-
-# --- instance_signer and server_actor_key, unit level ---
 
 def _signed_context(app, signer, key_id=None):
     with patch('app.activitypub.signature.is_invalid_get_request_uri', return_value=False):
@@ -300,8 +294,6 @@ def test_mastodons_actor_counts_as_a_server_actor_by_its_name(app, db_session):
     assert server_actor_key(server_actor(MASTODON, 'PEM'), MASTODON, f'{MASTODON}#main-key') == 'PEM'
 
 
-# --- what an InstanceSigner is entitled to ---
-
 def test_an_instance_signer_gets_the_host_rules_of_its_server(app, db_session):
     signer = InstanceSigner(LEMMY, 1)
 
@@ -310,8 +302,6 @@ def test_an_instance_signer_gets_the_host_rules_of_its_server(app, db_session):
     assert not audience_entitles(['https://other.example/u/bob'], signer)
     assert audience_entitles([LEMMY], signer)
 
-
-# --- which keyIds may be fetched at all ---
 
 @pytest.mark.parametrize('key_id, expected', [
     ('https://lemmy.example/#main-key', 'https://lemmy.example/'),

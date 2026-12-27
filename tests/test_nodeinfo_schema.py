@@ -1,9 +1,8 @@
-"""The NodeInfo documents validate against the NodeInfo 2.0 and 2.1 JSON schemas (audit 2026-12-12, H3 and L8).
+"""The NodeInfo documents validate against the NodeInfo 2.0 and 2.1 JSON schemas.
 
-The 2.0 document had neither `services` nor `metadata`, both required by its schema, so a schema-validating consumer
-refused it, and the golden copy froze the gap. The schemas are embedded below, their rules exactly as published in
-the NodeInfo repository (schemas/2.0/schema.json and schemas/2.1/schema.json, JSON Schema draft-04) with only the
-`description` texts left out, and checked by a validator of the keywords they use; nothing is fetched.
+The schemas are embedded below, their rules exactly as published in the NodeInfo repository (schemas/2.0/schema.json and
+schemas/2.1/schema.json, JSON Schema draft-04) with only the `description` texts left out, and checked by a validator of
+the keywords they use; nothing is fetched.
 """
 import re
 
@@ -24,6 +23,9 @@ COUNT = {'type': 'integer', 'minimum': 0}
 
 
 def nodeinfo_schema(version: str, software_extra: dict) -> dict:
+    """The published schema of this version; `software_extra` holds the properties `software` may have besides its name
+    and version.
+    """
     return {
         'type': 'object', 'additionalProperties': False,
         'required': ['version', 'software', 'protocols', 'services', 'openRegistrations', 'usage', 'metadata'],
@@ -88,6 +90,7 @@ def violations(document, schema, path='$') -> list[str]:
 
 @pytest.fixture
 def served(app, api_baseline):
+    """A function that GETs a path afresh, optionally as this user agent."""
     g.site = db.session.get(Site, 1)
     cache.clear()
 
@@ -104,8 +107,9 @@ def served(app, api_baseline):
 @pytest.mark.parametrize('user_agent', [None, 'Jerboa/0.0.80', 'PixelDroid/1.0'],
                          ids=['any agent', 'Jerboa', 'PixelDroid'])
 def test_each_nodeinfo_document_is_valid_against_its_schema(served, path, version, user_agent):
-    """Every path, and every agent that is told another software's name, gets a document its schema accepts, with
-    the media type naming that schema (L8: the NodeInfo protocol's `profile` parameter)."""
+    """Every path, and every agent that is told another software's name, gets a document its schema accepts, with the
+    media type naming that schema (the NodeInfo protocol's `profile` parameter).
+    """
     response = served(path, user_agent)
 
     assert response.status_code == 200
@@ -121,7 +125,7 @@ def test_the_two_point_oh_document_says_it_connects_to_no_third_party_services(s
     assert served('/nodeinfo/2.0').get_json()['metadata'] == {}
 
 
-# The validator itself: the document the 2.0 route served before, and a sample of each rule broken.
+# The validator itself: a valid document, and a sample of each rule broken.
 VALID_20 = {'version': '2.0', 'software': {'name': 'piefed', 'version': '1.0'}, 'protocols': ['activitypub'],
             'services': {'inbound': [], 'outbound': []}, 'openRegistrations': False,
             'usage': {'users': {'total': 1, 'activeHalfyear': 1, 'activeMonth': 1}, 'localPosts': 0,

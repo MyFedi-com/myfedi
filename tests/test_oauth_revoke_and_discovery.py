@@ -1,5 +1,6 @@
-"""POST /oauth/revoke ends a token (RFC 7009); GET /.well-known/oauth-authorization-server says where everything is
-(RFC 8414), which Mastodon 4.3+ apps read (plan W0.2 step 5; spec 2026-11-07-mastodon-client-api-design §3.1)."""
+"""POST /oauth/revoke ends a token (RFC 7009); GET /.well-known/oauth-authorization-server says where everything is (RFC
+8414), which Mastodon 4.3+ apps read.
+"""
 from base64 import b64encode
 
 import pytest
@@ -11,6 +12,7 @@ from tests.factories import make_user
 
 @pytest.fixture
 def world(app, api_baseline):
+    """An app, its secret, and a person's access and refresh tokens for it."""
     registered, secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write', None)
     user = make_user(None, 'oauthrevoke', local=True)
     access, refresh = tokens.issue_token(registered, user, 'read write')
@@ -18,6 +20,8 @@ def world(app, api_baseline):
 
 
 def _revoke(world, token, **fields):
+    """Post the token to be revoked with the app's credentials; `fields` replaces parameters, and None leaves one out.
+    """
     data = {'token': token, 'client_id': world['app'].client_id, 'client_secret': world['secret']}
     data.update(fields)
     return world['client'].post('/oauth/revoke', data={name: value for name, value in data.items() if value is not None})
@@ -34,7 +38,7 @@ def test_revoking_either_token_ends_both(world, which, hint):
 
 
 def test_revoking_a_token_nobody_knows_is_not_an_error(world):
-    """RFC 7009 2.2: the client cannot do anything about it."""
+    """RFC 7009 §2.2: the client cannot do anything about it."""
     assert _revoke(world, 'nothing-like-a-token').status_code == 200
     assert tokens.token_for(world['access']) is not None
 

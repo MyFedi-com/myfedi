@@ -1,8 +1,10 @@
-"""The links and redirects a page builds name the row it shows, from either storefront (plan C1, final fix wave).
+"""The links and redirects a page builds name the row it shows, from either storefront.
 
-`bob` and `art` are on the primary domain and on the onion (`world`, from test_per_domain_html_routes). Each test reads a URL
-the app built, from the page or the redirect, and follows it: a link built from the bare name names the storefront's
-own namesake, so following it acts on, or shows, the wrong row on one of the two storefronts."""
+`bob` and `art` exist on the primary domain and on the onion (the `per_domain_html_routes_world` fixture). Most tests
+read a URL the app built and check or follow it: a link made from the bare name would reach the storefront's own
+namesake, so it would act on, or show, the wrong row on one of the two. On the primary domain the onion's rows are
+unknown, which is why many tests expect a 404 or plain text there.
+"""
 import glob
 import os
 import re
@@ -33,15 +35,18 @@ def hx_posts(page: str, action: str) -> list[str]:
 
 
 def blocked(viewer) -> set[int]:
+    """The ids of the accounts `viewer` blocks."""
     return {b.blocked_id for b in UserBlock.query.filter_by(blocker_id=viewer.id)}
 
 
 @pytest.mark.parametrize('host', [ONION, FIRST])
 def test_the_profiles_block_and_unblock_buttons_act_on_the_profiles_account(app, per_domain_html_routes_world, host):
-    """Critical 1: on one storefront, the other domain's bob's profile blocks and unblocks that bob."""
+    """On the onion, the primary domain's bob is blocked and unblocked by his own profile's buttons, not the onion's
+    bob.
+    """
     viewer, theirs = per_domain_html_routes_world.viewers[host], per_domain_html_routes_world.bob[other(host)]
     client = signed_in(app, viewer, host)
-    if host == FIRST:   # follow-up F6: off the onion its rows are unknown
+    if host == FIRST:
         assert client.get(f'/u/bob@{other(host)}').status_code == 404
         return
     page = client.get(f'/u/bob@{other(host)}').get_data(as_text=True)
@@ -62,7 +67,7 @@ def test_the_block_lists_unblock_button_unblocks_that_account(app, per_domain_ht
     db.session.commit()
     client = signed_in(app, viewer, host)
     page = client.get('/user/settings/filters').get_data(as_text=True)
-    if host == FIRST:   # follow-up F6: off the onion its rows are unknown: the list names no onion account, so there is nothing to unblock there
+    if host == FIRST:
         assert hx_posts(page, 'unblock') == []
         return
     [unblock] = hx_posts(page, 'unblock')
@@ -71,6 +76,7 @@ def test_the_block_lists_unblock_button_unblocks_that_account(app, per_domain_ht
 
 
 def profile_links(html: str) -> list[str]:
+    """The `/user/<id>` links in `html`, in page order."""
     return re.findall(r'href="(/user/\d+)"', html)
 
 
@@ -82,6 +88,7 @@ def shows(app, world, host, path) -> set[str]:
 
 @pytest.fixture
 def titled(per_domain_html_routes_world):
+    """The world with a title on each bob that tells them apart on a page."""
     for domain, bob in per_domain_html_routes_world.bob.items():
         bob.title = f'Bob of {domain}'
     db.session.commit()
@@ -90,13 +97,14 @@ def titled(per_domain_html_routes_world):
 
 @pytest.mark.parametrize('reporter_host', [ONION, FIRST])
 def test_a_report_about_the_onions_bob_links_to_the_onions_bob_on_first(app, titled, reporter_host):
-    """Important 3. A report written on either storefront about the onion's bob: the admin queue on the primary domain links
-    to the onion's bob, not the primary domain's namesake. (Written on the onion, a storefront-relative spelling stores it bare.)"""
+    """The admin's report links to the onion's bob, not to his namesake. On the primary domain both onion accounts are
+    text with a note, because a link there would be a 404.
+    """
     world = titled
     client = signed_in(app, world.viewers[reporter_host], reporter_host)
     target = 'bob' if reporter_host == ONION else f'bob@{ONION}'
     response = client.post(f'/u/{target}/report', data={'reasons': '7', 'description': 'spam'})
-    if reporter_host == FIRST:   # follow-up F6: off the onion its bob is unknown, so he cannot be reported there
+    if reporter_host == FIRST:
         assert response.status_code == 404
         return
     assert response.status_code == 302
@@ -106,7 +114,7 @@ def test_a_report_about_the_onions_bob_links_to_the_onions_bob_on_first(app, tit
     suspect, reporter = profile_links(html)
     assert shows(app, world, ONION, suspect) == {ONION}
     assert reporter == f'/user/{world.viewers[reporter_host].id}'
-    with primary_request(app):   # follow-up F6: on the primary domain both onion accounts are text, with the note
+    with primary_request(app):
         html = render_template('admin/reports/user_report.html', report=report)
     assert profile_links(html) == [] and 'Open this on the onion to see it.' in html
 
@@ -117,12 +125,13 @@ def test_a_follow_notification_from_the_onions_bob_links_to_the_onions_bob(app, 
     follower = signed_in(app, world.bob[ONION], ONION)
     assert follower.post(f'/u/{watcher.user_name}@{FIRST}/follow').status_code in (200, 302)
     page = signed_in(app, watcher, FIRST).get('/notifications').get_data(as_text=True)
-    # follow-up F6: on the primary domain the onion's bob is named as text, with the note
     assert f'/user/{world.bob[ONION].id}"' not in page and 'Open this on the onion to see it.' in page
 
 
 def test_a_stored_name_is_the_same_on_every_storefront(app, per_domain_html_routes_world):
-    """Bare on the primary domain (the primary domain's stored data stays byte-identical), `name@domain` on another."""
+    """Stored text is read on both storefronts, so a name goes in bare for the primary domain and as `name@domain` for
+    the other.
+    """
     for request_on in (primary_request, onion_request):
         with request_on(app):
             assert per_domain_html_routes_world.bob[FIRST].stored_link() == 'bob'
@@ -132,7 +141,7 @@ def test_a_stored_name_is_the_same_on_every_storefront(app, per_domain_html_rout
 
 
 def test_an_archived_reply_by_the_onions_bob_links_to_the_onions_bob(app, per_domain_html_routes_world):
-    """An archive keeps the author's name; the author it is read back into links by the domain the archive kept."""
+    """An archive keeps the author's name and domain, and the author read back from it links by that domain."""
     post = make_post(per_domain_html_routes_world.art[FIRST], per_domain_html_routes_world.viewers[FIRST], f'https://{FIRST}/post/archived')
     post.body, post.body_html = 'x' * 300, '<p>archived</p>'
     make_post_reply(post, per_domain_html_routes_world.bob[ONION], body='a reply from the onion')
@@ -151,16 +160,16 @@ def test_an_archived_reply_by_the_onions_bob_links_to_the_onions_bob(app, per_do
         assert reply.author.link() == f'bob@{ONION}'
 
 
-# Important 2: links and redirects the app builds. Each follows the URL the app built and reads which row it shows.
-
 def community_shown(app, world, host, path) -> set[str]:
+    """Which art the page at `path` shows, read by its title, as a viewer on `host` sees it."""
     page = signed_in(app, world.viewers[host], host).get(path).get_data(as_text=True)
     return {domain for domain, art in world.art.items() if art.title in page}
 
 
 def test_creating_a_community_on_the_onion_lands_on_the_new_community(app, per_domain_html_routes_world, two_domains):
-    """A primary-domain account creating on the onion makes an onion community (owner 2026-11-19), and the redirect
-    lands on it, not on the primary domain's community of the same name."""
+    """A primary-domain account creating on the onion makes an onion community, and the redirect lands on it, not on
+    the primary domain's community of the same name.
+    """
     creator = per_domain_html_routes_world.viewers[FIRST]
     able_to_create(creator)
     two_domains.local_community('fresh', two_domains.domains[0]).title = 'First fresh'
@@ -186,7 +195,7 @@ def test_a_profiles_pagination_stays_on_the_profiles_account(app, titled, host):
         make_post(world.art[theirs], world.bob[theirs], f'{BASE[theirs]}/post/paged-{number}', title=f'paged {number}')
     db.session.commit()
     response = signed_in(app, world.viewers[host], host).get(f'/u/bob@{theirs}?overview_page=2')
-    if host == FIRST:   # follow-up F6: off the onion its bob is unknown
+    if host == FIRST:
         assert response.status_code == 404
         return
     page = response.get_data(as_text=True)
@@ -202,7 +211,7 @@ def test_deleting_a_post_returns_to_its_own_community(app, per_domain_html_route
     db.session.commit()
     with patch('app.shared.post.task_selector'):
         response = signed_in(app, author, host).post(f'/post/{post.id}/delete', data={'reason': ''})
-    if host == FIRST:   # follow-up F6: a post in the onion's community is unknown off the onion, its author's too
+    if host == FIRST:
         assert response.status_code == 404
         return
     assert response.status_code == 302
@@ -216,25 +225,24 @@ def test_the_block_lists_community_link_names_that_domains_community(app, per_do
     db.session.add(CommunityBlock(user_id=viewer.id, community_id=per_domain_html_routes_world.art[other(host)].id))
     db.session.commit()
     page = signed_in(app, viewer, host).get('/user/settings/filters').get_data(as_text=True)
-    if host == FIRST:   # follow-up F6: the list names no onion community there
+    if host == FIRST:
         assert re.findall(r'href="(/c/art[^"]*)"', page) == []
         return
     [link] = re.findall(r'href="(/c/art[^"]*)"', page)
     assert community_shown(app, per_domain_html_routes_world, host, link) == {other(host)}
 
 
-# Minors
-
 def test_the_posting_pattern_counts_only_this_accounts_posts(app, per_domain_html_routes_world):
-    """Minor 5: the hour-of-day graphs counted every account with the name, now another domain's too. The graph is
-    an admin's, so the values are read where the view hands them to the template."""
+    """The hour-of-day graph must not count a namesake on another domain. Only an admin sees the graph, so the values
+    are read where the view hands them to the template.
+    """
     for number in range(3):
         make_post(per_domain_html_routes_world.art[ONION], per_domain_html_routes_world.bob[ONION], f'{BASE[ONION]}/post/hours-{number}', title=f'hours {number}')
     db.session.commit()
 
     def posts_per_hour(path):
         with patch('app.user.routes.render_template', return_value='rendered') as render:
-            signed_in(app, per_domain_html_routes_world.viewers[ONION], ONION).get(path)   # the onion's bob is shown there only (F6)
+            signed_in(app, per_domain_html_routes_world.viewers[ONION], ONION).get(path)
         return render.call_args.kwargs['posting_pattern_values']
 
     assert posts_per_hour(f'/u/bob@{FIRST}') == [0] * 24
@@ -242,8 +250,9 @@ def test_the_posting_pattern_counts_only_this_accounts_posts(app, per_domain_htm
 
 
 def test_a_communitys_alternate_link_is_lower_case_whatever_its_stored_name(app, two_domains):
-    """The ActivityPub document's `Link: rel=alternate` header, byte-identical to before C1 for a name stored with
-    capitals (one made through the API)."""
+    """A community made through the API can hold capitals in its name; the ActivityPub document's alternate link is
+    lower case all the same.
+    """
     two_domains.local_community('Art', two_domains.domains[0])
     response = app.test_client().get('/c/ART', headers={'Accept': 'application/activity+json'},
                                      base_url=f'https://{FIRST}')

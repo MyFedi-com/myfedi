@@ -1,7 +1,7 @@
-"""The dillo theme's teasers show a post's content warning in place of its body
-preview, as the default theme's do (tests/test_content_warning.py). The listing is
-/home/<sort>/<view_filter>, the one route that reaches dillo's macros (see
-tests/test_dillo_video_teaser.py)."""
+"""The dillo theme's teasers show a post's content warning in place of its body preview, as the default theme's do
+(tests/test_content_warning.py). The listing is /home/<sort>/<view_filter>, the home page, whose dillo template uses
+dillo's own teasers (see tests/test_dillo_video_teaser.py).
+"""
 import pytest
 
 from app import db
@@ -13,6 +13,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def dillo_listing(db_session):
+    """A viewer on the dillo theme, and an article, a link and an image post that each carry a content warning."""
     make_instance('test.piefed.local', software='piefed')
     author = make_user(make_instance('cw.example'), 'cwauthor')
     viewer = make_user(None, 'dillocwviewer', local=True)

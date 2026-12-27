@@ -1,29 +1,7 @@
-"""Property checks for the files a user uploads to import (tier T6, app/user/routes.py and app/instance/util.py).
+"""Property checks for the files people upload to import: a settings export, a Mastodon follows CSV, a ban list.
 
-Two uploads drive outbound work on a user's behalf, and a third writes an instance's bans:
-
-* the settings import (user settings, Import & Export): a JSON file stored in Redis and read back by
-  import_settings_task, whose every entry becomes an actor lookup, a block or a bookmark;
-* the Mastodon follows CSV (Add people): a CSV export whose first column is a handle to follow;
-* the admin's ban list (Federation, ban lists): a JSON file whose entries become instance, domain, tag and user bans.
-
-Properties:
-
-* settings_import -- what the task reads out of the stored file never raises, whatever the bytes: anything that is
-  not a JSON object is no entries at all, and the entries under each key are a list of at most
-  IMPORT_MAX_ENTRIES, each of the shape the task uses it as -- a string, or for user_notes an object with a
-  string target and a string text, read from 'note' (what the export writes) when present, else from 'body' -- in
-  file order, taken from the first IMPORT_MAX_ENTRIES the file lists.
-* mastodon_csv -- mastodon_csv_handles either raises csv.Error (which the view answers with a message) or returns
-  at most one string per row, each passing is_fedi_handle and made of characters of the file's text as decoded
-  (UTF-8, else Latin-1).
-* ban_list -- ban_list_entries never raises: it is None exactly when the bytes are not UTF-8 JSON with an object at
-  the top, and otherwise holds every section, each the file's own entries of the shape the import task writes into
-  a column -- a non-empty name of at most 255 characters, or for banned_tags an object with such a name and a
-  display_as that is one or null -- in file order. An instance or domain entry that is an IPv6 literal, bracketed or
-  not, is in its compressed unbracketed spelling (the one every ban lookup compares); every other name is as listed.
-
-No database and no network: these are the parse steps only, before any lookup.
+The first two drive outbound work on a user's behalf; the third, an admin's, writes the instance's bans. These are
+the parse steps alone, before any lookup, so there is no database and no network.
 """
 
 import csv
@@ -36,17 +14,16 @@ from app.instance.util import is_fedi_handle, mastodon_csv_handles
 from app.user.routes import import_entries, import_note_text, settings_import_contents
 from tests.fuzz.targets._target import Target
 
-# A settings export is a few kilobytes and the upload cap is 5 MiB; a longer fuzz input says nothing a shorter one
-# does not. The same goes for a follows CSV.
+# A longer input says nothing a shorter one does not.
 MAX_INPUT = 64 * 1024
 
-# Every key import_settings_task reads, and whether its entries are actor/domain strings or note objects.
+# Every key import_settings_task reads
 SETTINGS_KEYS = ('followed_communities', 'blocked_communities', 'blocked_users', 'user_notes', 'blocked_instances',
                  'followed_users', 'saved_posts', 'saved_comments')
 
 
 def well_formed_entry(key: str, entry) -> bool:
-    """The shape the task uses an entry of `key` as."""
+    """Whether `entry` has the shape the task uses an entry of `key` as."""
     if key == 'user_notes':
         if not isinstance(entry, dict) or not isinstance(entry.get('target'), str):
             return False
@@ -56,6 +33,7 @@ def well_formed_entry(key: str, entry) -> bool:
 
 
 def _reference_contents(data: bytes) -> dict:
+    """An independent reading of the file: its JSON object, or an empty one."""
     try:
         value = json.loads(data)
     except (ValueError, RecursionError):
@@ -64,10 +42,11 @@ def _reference_contents(data: bytes) -> dict:
 
 
 def check_settings_import(data: bytes) -> None:
+    """Whatever the bytes, the task gets capped lists of well-formed entries, in file order."""
     data = data[:MAX_INPUT]
     contents = settings_import_contents(data)
     assert isinstance(contents, dict), f'settings_import_contents gave a {type(contents).__name__}'
-    # Keys, not equality: a NaN in the file is a float that is unequal to itself.
+
     assert list(contents) == list(_reference_contents(data)), 'a JSON object was not read as itself'
     for key in SETTINGS_KEYS:
         entries = import_entries(contents, key)
@@ -79,6 +58,7 @@ def check_settings_import(data: bytes) -> None:
 
 
 def check_mastodon_csv(data: bytes) -> None:
+    """Every handle is a valid fediverse handle made of the file's own characters; csv.Error is the one refusal."""
     data = data[:MAX_INPUT]
     try:
         handles = mastodon_csv_handles(data)
@@ -93,7 +73,7 @@ def check_mastodon_csv(data: bytes) -> None:
     assert len(handles) <= rows, f'{len(handles)} handles out of at most {rows} rows'
     for handle in handles:
         assert isinstance(handle, str) and is_fedi_handle(handle), f'{handle!r} is not a fediverse handle'
-        # A field's quoting is gone from the handle, so it need not appear in the text as one run; its characters must.
+        # A field's quoting is gone from the handle, so it need not appear in the text as one run.
         assert set(handle) <= characters, f'{handle!r} holds characters the file does not'
 
 
@@ -102,7 +82,7 @@ BAN_LIST_HOST_SECTIONS = ('allowed_instances', 'banned_instances', 'banned_domai
 
 
 def _one_spelling(host: str) -> str:
-    """An IPv6 literal's compressed spelling, without brackets; anything else unchanged."""
+    """An IPv6 literal's compressed spelling without brackets, the one ban lookups compare; anything else unchanged."""
     literal = host[1:-1] if host[:1] == '[' and host[-1:] == ']' else host
     try:
         return ipaddress.IPv6Address(literal).compressed
@@ -111,15 +91,17 @@ def _one_spelling(host: str) -> str:
 
 
 def _ban_list_name(entry) -> bool:
+    """Whether `entry` fits a ban list's name column."""
     return isinstance(entry, str) and 1 <= len(entry) <= 255
 
 
 def check_ban_list(data: bytes) -> None:
+    """The entries are the file's own well-formed ones, or None when the file is not a UTF-8 JSON object."""
     data = data[:MAX_INPUT]
     entries = ban_list_entries(data)
     try:
         value = json.loads(data.decode('utf-8'))
-    except (ValueError, RecursionError):   # UnicodeDecodeError is a ValueError
+    except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
         value = None
     if not isinstance(value, dict):
         assert entries is None, f'{entries!r:.300} out of a file that is not a JSON object'

@@ -1,4 +1,6 @@
-"""Roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md, T1-T5, D1-D7)."""
+"""Roles carried by subscription tiers: when a member gets and loses them, how they meet roles an admin gave, and who
+may attach which role to a tier.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -129,7 +131,7 @@ class TestHoldingTheTiersRoles:
         assert holds(user, env.supporter)
 
     def test_a_role_with_permissions_ends_as_the_lock_begins(self, env):
-        """PM5: a role holder never locks. The grant's end is the lock's start, so neither outlives the other."""
+        """A role holder is never locked out, so the grant ends exactly when the lock starts."""
         charge_for_joining(env)
         set_offer_roles(env.admin, env.knight, [env.helper])
         user = member(env)
@@ -295,8 +297,9 @@ class TestSettingATiersRoles:
 
 
 class TestWhoMayAttachWhat:
-    """T5: a non-admin with manage monetization attaches or removes only roles whose every permission they hold, on at
-    least the same domains."""
+    """A non-admin with `manage monetization` attaches or removes only roles whose every permission they hold, on at
+    least the same domains.
+    """
 
     @pytest.fixture
     def treasurer(self, env):
@@ -348,7 +351,7 @@ class TestWhoMayAttachWhat:
 
 
 class TestOnlyLastingPowersCount:
-    """Security review 2026-11-16: a power held for a while, or through a tier, can't be attached to a tier for good."""
+    """A power held for a while, or through a tier, cannot be attached to a tier for good."""
 
     @pytest.fixture
     def treasurer(self, env):
@@ -370,8 +373,9 @@ class TestOnlyLastingPowersCount:
 
 
 class TestCodesMadeBeforeAPowerWasAdded:
-    """Security review 2026-11-16: a code a manager made for a tier before an admin gave the tier a power they lack
-    would hand that power out. Adding the role turns such codes off; an admin's own stay."""
+    """A code a manager made for a tier would hand out a power an admin later gives that tier. Adding the role turns off
+    the codes of managers who lack the power; an admin's own stay.
+    """
 
     @pytest.fixture
     def treasurer(self, env):

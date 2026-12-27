@@ -9,11 +9,8 @@ from tests.factories import make_community, make_post
 
 @pytest.fixture
 def main_front_page_env(app, api_baseline):
-    """A public instance with one post on its front page.
-
-    `api_baseline`'s Site is PRIVATE, which redirects every anonymous page to
-    the login screen -- so a test of the public front page has to say
-    otherwise, and a test of the gate has to put it back.
+    """A public instance with one post on its front page. `api_baseline`'s site is private, which sends every visitor to
+    the login screen, so a test of that gate has to turn it back on.
     """
     from types import SimpleNamespace
 

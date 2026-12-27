@@ -1,7 +1,7 @@
-"""Security track S0: who signed a GET, and may that signer see an audience.
+"""Who signed a GET, and whether that signer may see an audience.
 
-Signatures are made by production's signer (tests/factories.py:
-signed_get_headers) and checked by production's verifier; neither is patched.
+Signatures are made by production's signer (tests/factories.py: signed_get_headers) and checked by production's
+verifier; neither is patched. The "rules" in test names are those of audience_entitles.
 """
 import time
 from unittest.mock import patch
@@ -42,8 +42,6 @@ def _requester_for(app, path, headers):
         return signed_requester_actor()
 
 
-# ---- signed_requester_actor -------------------------------------------------
-
 def test_a_validly_signed_get_names_its_signer(app, db_session):
     make_site()
     signer = _remote('peer.example', 'alice')
@@ -51,7 +49,7 @@ def test_a_validly_signed_get_names_its_signer(app, db_session):
 
 
 def test_a_signed_get_with_a_stale_date_names_nobody(app, db_session):
-    """A captured signed GET must not be replayable forever: a Date 2 h old is anonymous."""
+    """A captured signed GET must not be replayable forever."""
     make_site()
     signer = _remote('peer.example', 'alice')
     with patch('app.activitypub.signature.http_date', lambda: http_date(time.time() - 7200)):
@@ -100,7 +98,7 @@ def test_a_signed_path_other_than_the_requested_one_names_nobody(app, db_session
 
 
 def test_a_gotosocial_style_main_key_path_names_its_owner(app, db_session):
-    """Review Focus 1: GoToSocial keyIds are '<actor>/main-key', no fragment."""
+    """GoToSocial keyIds are '<actor>/main-key', with no fragment."""
     make_site()
     signer = _remote('peer.example', 'alice')
     headers = signed_get_headers('/post/1', signer, key_id=f'{signer.ap_profile_id}/main-key')
@@ -113,7 +111,6 @@ def test_a_gotosocial_style_main_key_path_names_its_owner(app, db_session):
     'HTTPS://PEER.EXAMPLE/users/alice#main-key',
 ])
 def test_a_keyid_host_differing_only_by_case_or_default_port_names_its_owner(app, db_session, key_id):
-    """Review Focus 3."""
     make_site()
     signer = _remote('peer.example', 'alice')
     headers = signed_get_headers('/post/1', signer, key_id=key_id)
@@ -157,8 +154,9 @@ def test_a_malformed_signature_header_does_not_break_a_public_get(app, db_sessio
 @pytest.mark.parametrize('left_out', ['date', '(request-target)'])
 def test_a_signed_get_leaving_a_required_header_unsigned_names_nobody(app, db_session, monkeypatch, enforce,
                                                                       left_out):
-    """Authorized fetch is a new privilege, so GET_REQUIRED is enforced whatever SIG_REQUIRED_HEADERS_ENFORCE
-    says: with `date` unsigned the checked Date could be swapped, and a replay could never expire."""
+    """Authorized fetch is a privilege, so GET_REQUIRED is enforced whatever SIG_REQUIRED_HEADERS_ENFORCE says: with
+    `date` unsigned the checked Date could be swapped, and a replay would never expire.
+    """
     monkeypatch.setitem(app.config, 'SIG_REQUIRED_HEADERS_ENFORCE', enforce)
     make_site()
     signer = _remote('peer.example', 'alice')
@@ -193,8 +191,6 @@ def test_a_banned_signer_names_nobody(app, db_session):
     assert _requester_for(app, '/post/1', signed_get_headers('/post/1', signer)) is None
 
 
-# ---- addressees_of ----------------------------------------------------------
-
 def test_addressees_are_the_union_of_every_addressing_field():
     doc = {'to': 'https://a.example/u/x', 'cc': ['https://b.example/u/y', {'id': 'https://c.example/u/z'}],
            'audience': 'https://d.example/c/g', 'bto': ['https://e.example/u/w'], 'bcc': 'https://f.example/u/v'}
@@ -209,8 +205,6 @@ def test_non_string_and_empty_addressees_are_dropped():
 def test_a_document_that_is_not_a_dict_has_no_addressees():
     assert addressees_of(['https://a.example/u/x']) == []
 
-
-# ---- audience_entitles ------------------------------------------------------
 
 @pytest.mark.parametrize('public', [PUBLIC, 'as:Public', 'Public'])
 def test_rule_1_a_public_audience_entitles_anyone(public):
@@ -355,8 +349,6 @@ def test_private_headers_are_the_contract_values():
     assert PRIVATE_HEADERS == {'Cache-Control': 'private, no-store', 'Vary': 'Accept, Signature'}
 
 
-# ---- R-SECUREACTORS (c): keyIds whose actor id is a root URL or carries a query ----
-
 @pytest.mark.parametrize('actor_id, key_id', [
     ('https://lemmy.example/', 'https://lemmy.example/#main-key'),            # Lemmy's site actor
     ('https://blog.example/?author=1', 'https://blog.example/?author=1#main-key'),   # WordPress ActivityPub
@@ -373,9 +365,9 @@ def test_a_root_or_query_actor_id_names_its_owner(app, db_session, actor_id, key
 
 
 def test_a_keyid_with_no_scheme_names_no_owner():
-    """A network-path keyId ('//host/path') has a host but no scheme, and the candidates built from it began
-    '://host', which names no host at all, against the docstring's "all on the keyId's own host". A keyId that
-    is not an absolute URL names nobody. Found by the ap_entitlement fuzz target."""
+    """A network-path keyId ('//host/path') has a host but no scheme, so the candidates built from it would begin
+    '://host' and name no host at all.
+    """
     assert _owner_candidates('//peer.example/users/alice#main-key') == []
 
 

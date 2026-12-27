@@ -1,25 +1,13 @@
-"""No code treats instance row 1 alone as "hosted here" (plan C2, task 3).
+"""No code takes instance row 1 to mean "hosted here". Every domain this server hosts has its own instance row, and row
+1 is only the primary domain's. Code that skips only row 1 would treat the other hosted domains as peers. "Hosted here"
+is `app.storefront.hosted_instance_ids()`, and the request's own domain is `current_instance_id()`.
 
-Each hosted domain has its own instance row (spec 2026-10-19 §3.1): row 1 is the primary domain's, and the onion and
-any other domain have rows of their own. So `instance_id == 1` and `Instance.id != 1` no longer mean "ours" and "a
-peer": a peer list, a delivery fan-out or a health check that skips only row 1 takes in a sister domain's row, links
-it to the primary domain in public and sends requests to its host. "Hosted here" is
-`app.storefront.hosted_instance_ids()`; "the request's domain" is `current_instance_id()`.
+The tests search app/ for an instance id compared with, assigned or bound to a literal 1: Python by syntax tree, SQL
+text and templates by pattern. The spellings they find are listed in test_the_sweep_sees_each_spelling and
+test_the_template_sweep_sees_each_spelling.
 
-This sweep finds the spellings of an instance id compared with, assigned or bound to the literal 1, in app/ Python (by
-AST) and in the templates (by pattern):
-- a comparison `x.instance_id == 1`, `x.instance_id != 1`, `Instance.id != 1`, `instance.id == 1`, `instance_id != 1`;
-- an assignment `x.instance_id = 1`, a keyword `instance_id=1` (a constructor or `filter_by`), a parameter default
-  `admin_instance_id=1` and a dict entry `'source_instance_id': 1`;
-- membership of 1: `x.instance_id in (1,)`, `Instance.id.in_([1])`, `x.instance_id.not_in((1,))`;
-- `db.session.get(Instance, 1)`, `Instance.query.get(1)` and `filter_by(id=1)` on an Instance query;
-- SQL text naming `instance_id = 1`, `instance_id != 1`, `instance_id IN (1, ...)`, or the id of the instance table, by
-  name (`instance.id = 1`, `"instance".id <> 1`) or by the alias the text gives it (`JOIN "instance" as i` ... `i.id = 1`);
-- in a template, `instance_id == 1` and `instance_id != 1`.
-
-A site where row 1 is meant is in ALLOWED with the count of its findings and a one-line reason: `row 1 is the default
-domain's: <why>`. Never add
-a "hosted here" site to make the sweep pass; test it against `hosted_instance_ids()`.
+Code that does mean row 1 is listed in ALLOWED, with the number of findings and a reason. Never list code that means
+"hosted here".
 """
 import ast
 import re
@@ -224,8 +212,7 @@ def test_no_template_compares_an_instance_id_with_a_literal_one():
 
 
 def test_every_allowed_site_is_still_there():
-    """An entry outlives its site only by mistake: a site moved onto hosted_instance_ids takes its entry out, and a
-    count above the findings left would let a new literal 1 in."""
+    """A count higher than what is left would let a new literal 1 in unnoticed."""
     counts = _counts()
     assert sorted(site for site, (count, _reason) in ALLOWED.items() if counts.get(site, 0) != count) == []
     assert sorted(set(TEMPLATES_ALLOWED) - set(template_findings())) == []

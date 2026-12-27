@@ -1,5 +1,4 @@
-"""Daily error counts that name nothing and no one, kept 21 days (project 5, task 5; spec goal 5, section 5
-"Daily counts"). The journal keeps an hour; this is what a week-long log search used to be."""
+"""Daily error counts that name nothing and no one, kept 21 days, for looking further back than the logs reach."""
 import gc
 import logging
 import os
@@ -30,6 +29,7 @@ URL = 'https://example.org/u/alice-secret-name?token=hunter2'
 
 
 class ATask:
+    """Stands in for a Celery task as the sender of a `task_failure` signal."""
     name = 'app.shared.tasks.x'
 
 
@@ -39,6 +39,7 @@ def raise_from_app_file(message='boom', name='fake_module.py'):
 
 
 def counted():
+    """Flush the handler and return the stored counts, by kind, level and unit."""
     for handler in logging.getLogger('app').handlers:
         if isinstance(handler, ErrorCountHandler):
             handler.flush()
@@ -124,11 +125,13 @@ def test_info_lines_are_not_counted(log):
 
 
 def a_handler(engine, **kwargs):
+    """A handler that no logger uses."""
     handler = ErrorCountHandler(engine, **kwargs)
     return handler
 
 
 def a_record(level=logging.ERROR):
+    """A record as a line in app/x.py would log it."""
     return logging.LogRecord('app', level, os.path.join(APP_DIR, 'x.py'), 1, 'm', (), None)
 
 
@@ -418,8 +421,9 @@ def test_a_test_app_has_no_handler_unless_it_asks(app):
 
 @pytest.fixture
 def exploding_task(monkeypatch):
-    """A real task on the project's Celery app, run in-process by `.apply()` (the eager tracer the worker's own
-    `build_tracer` builds, with `task_eager_propagates` off). It fails in a frame whose file lives in app/."""
+    """A real task on the project's Celery app, failing in a frame whose file lives in app/. `.apply()` runs it in this
+    process with the tracer a worker uses, so `task_eager_propagates` has to be off.
+    """
     monkeypatch.setitem(celery.conf, 'task_eager_propagates', False)
 
     @celery.task(name='tests.exploding_task')
@@ -442,8 +446,7 @@ def test_a_real_celery_task_failure_is_counted_once(counting_app, exploding_task
 
 
 def test_the_worker_start_names_the_unit_before_the_first_failure_is_counted(counting_app, exploding_task, monkeypatch):
-    """celery_worker_docker.py builds the app with create_app, so this module is imported and its receiver connected;
-    the worker then sends `celeryd_init` (sender: its node name, with the instance, conf and options) before a task."""
+    """A worker builds the app first, which connects the receiver, and then sends `celeryd_init` before any task."""
     monkeypatch.delenv('PIEFED_UNIT', raising=False)
     receivers = [receiver for receiver, _ in celeryd_init.send(
         sender='celery@worker-1', instance=None, conf=celery.conf, options={})]

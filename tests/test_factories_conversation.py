@@ -1,19 +1,12 @@
-"""tests/test_factories_conversation.py"""
+"""The conversation factory writes what the code reads."""
 from app.models import Conversation
 from tests.factories import make_conversation, make_instance, make_user
 
 
 def test_make_conversation_is_findable_by_the_lookup_process_chat_uses(app, db_session):
-    """`Conversation.find_existing_conversation` (app/models.py:254) joins
-    `conversation_member` TWICE and requires a row for each party, so a
-    conversation built without both members is invisible to the very lookup
-    `process_chat` performs. This test asserts through that staticmethod rather
-    than through `.members`, because being findable is the only property the
-    dispatcher cares about.
-
-    It is also asserted symmetrically: the staticmethod takes (recipient,
-    sender) in that order, and a factory that only registered one direction
-    would pass one call and fail the other.
+    """`Conversation.find_existing_conversation`, which `process_chat` uses, joins `conversation_member` twice and needs
+    a row for each party. It is called both ways round, because a factory that wrote only one row would be invisible to
+    it.
     """
     instance = make_instance('peer.example')
     sender = make_user(instance, 'sender')

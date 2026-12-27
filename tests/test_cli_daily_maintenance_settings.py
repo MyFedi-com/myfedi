@@ -1,7 +1,8 @@
-"""The two optional steps of the daily maintenance commands (app/cli.py): refreshing the instance chooser and adding
-remote communities run only when their settings (`enable_instance_chooser`, `auto_add_remote_communities`) are on.
-`flask daily-maintenance` is daily.sh's; `flask daily-maintenance-celery` is the queued variant (debug mode runs the
-steps in place). tests/test_daily_maintenance_resilience.py covers the settings off and the failure handling.
+"""The two optional steps of the daily maintenance commands (app/cli.py), refreshing the instance chooser and adding
+remote communities, run only when their settings are on.
+
+`daily-maintenance` is what daily.sh runs; `daily-maintenance-celery` is the queued variant, which runs the steps in
+place in debug mode. tests/test_daily_maintenance_resilience.py covers failures.
 """
 import inspect
 import re

@@ -1,6 +1,6 @@
-"""The C2S timeline and Tube reads, stage 16 (spec docs/superpowers/specs/2026-12-21-c2s-timelines-read-design.md §5):
-the owner reads the website's Following, Local and Federated, the posts of their front-page communities, and Tube's
-four lists, each as its own collection."""
+"""The C2S timeline and Tube reads: the owner reads the website's Following, Local and Federated, the posts of their
+front-page communities, and Tube's four lists, each as its own collection.
+"""
 from datetime import timedelta
 from itertools import count
 
@@ -25,6 +25,9 @@ TUBES = [f'tube/{name}' for name in TUBE_TERMS.values()]
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people and two remote ones, of whom `me` follows `friend`, with a microblogs community, another
+    community and tokens for `me` with one scope each.
+    """
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'tlme', local=True, with_keys=True)
     other = make_user(None, 'tlother', local=True, with_keys=True)
@@ -56,6 +59,7 @@ def _post(community, author, minutes_ago, **columns):
 
 
 def _video(world, minutes_ago, **columns):
+    """A video post, by `friend` unless an author is given."""
     return _post(world['group'], columns.pop('author', world['friend']), minutes_ago,
                  **{'type': POST_TYPE_VIDEO, 'url': f'https://videos.example/{next(_SERIAL)}.mp4', **columns})
 
@@ -89,10 +93,12 @@ def _page(world, suffix, query) -> dict:
 
 
 def _first(world, suffix) -> str:
+    """The query of a list's first page. Tube's pages are numbered; a timeline's follow a cursor."""
     return '?page=1' if suffix.startswith('tube/') else '?page=true'
 
 
 def _all(world, suffix) -> list[dict]:
+    """Every item of a list, following `next` from page to page."""
     seen, query = [], _first(world, suffix)
     while True:
         page = _page(world, suffix, query)
@@ -105,9 +111,6 @@ def _all(world, suffix) -> list[dict]:
 
 def _objects(items) -> list[str]:
     return [item['object']['id'] for item in items]
-
-
-# ------------------------------------------------------------------------------------------------------- T1 and T2
 
 
 def test_the_person_names_every_list_and_defines_the_terms(world):
@@ -136,15 +139,12 @@ def test_a_name_that_is_no_list_is_404(world):
         assert _get(world, _path(world, suffix), world['statuses']).status_code == 404
 
 
-# ------------------------------------------------------------------------------------------------------- T3 and T4
-
-
 def test_following_is_the_websites_people_only_and_the_owners_own(world):
     make_community_member(world['me'], world['group'])
     mine = _post(world['microblogs'], world['me'], 1)
     theirs = _post(world['microblogs'], world['friend'], 2)
     _post(world['microblogs'], world['stranger'], 3)
-    _post(world['group'], world['friend'], 4)   # a joined community's post: the communities' list has it
+    _post(world['group'], world['friend'], 4)  # a joined community's post, which the communities' list has
     items = _all(world, 'timelines/following')
     assert _objects(items) == [mine.public_url(), theirs.public_url()]
     assert [item['type'] for item in items] == ['Create', 'Create']
@@ -177,7 +177,7 @@ def test_a_boost_is_the_boosters_announce_holding_the_post(world):
     boosted = _post(world['group'], world['stranger'], 60)
     row = _boost(world['friend'], boosted, 5)
     item, = _all(world, 'timelines/following')
-    assert item['type'] == 'Announce' and item['actor']['id'] == world['friend'].public_url()   # inline (media M3)
+    assert item['type'] == 'Announce' and item['actor']['id'] == world['friend'].public_url()
     assert item['id'] == f"{_base(world)}/timelines/following#boost-{row.id}"
     assert item['published'].startswith(row.created_at.isoformat()[:19])
     assert item['object']['id'] == boosted.public_url() and item['object']['type'] == 'Page'
@@ -185,6 +185,7 @@ def test_a_boost_is_the_boosters_announce_holding_the_post(world):
 
 
 def test_folded_replies_are_each_listed_in_their_own_place(world):
+    """The website folds replies under their post. An app gets each as an item of its own."""
     host = _post(world['microblogs'], world['friend'], 60)
     replies = []
     for minutes in (30, 10):
@@ -193,7 +194,7 @@ def test_folded_replies_are_each_listed_in_their_own_place(world):
         replies.append(reply)
     db.session.commit()
     between = _post(world['microblogs'], world['friend'], 20)
-    assert len(timeline.following(world['me']).entries) == 2   # the website folds both under the post
+    assert len(timeline.following(world['me']).entries) == 2  # the website folds both under the post
     items = _all(world, 'timelines/following')
     assert _objects(items) == [replies[1].ap_id, between.public_url(), replies[0].ap_id, host.public_url()]
 
@@ -210,7 +211,7 @@ def test_pages_continue_past_the_last_entry_whatever_its_kind(world, monkeypatch
     same[0].posted_at = same[1].posted_at
     db.session.commit()
     whole = _all(world, 'timelines/following')
-    assert len(whole) == 7   # the post, its three replies, the boost and the two of one time
+    assert len(whole) == 7  # the post, its three replies, the boost and the two of one time
     for size in (1, 2, 3):
         monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', size)
         assert _all(world, 'timelines/following') == whole
@@ -222,9 +223,6 @@ def test_what_is_no_cursor_is_the_first_page(world):
         for name in ('following', 'federated'):
             page = _page(world, f'timelines/{name}', f'?page=true&max_id={cursor}')
             assert _objects(page['orderedItems']) == [post.public_url()] and page['id'].endswith('?page=true')
-
-
-# ------------------------------------------------------------------------------------------------------------- T5
 
 
 def test_the_communities_list_is_the_front_page_ones_posts(world, monkeypatch):
@@ -250,16 +248,13 @@ def test_the_communities_list_is_the_front_page_ones_posts(world, monkeypatch):
     assert _objects(_all(world, 'timelines/communities')) == [post.public_url() for post in shown]
 
 
-# ------------------------------------------------------------------------------------------------------- T6 and T7
-
-
 def test_each_tube_list_is_the_websites_kiosk(world):
     make_community_member(world['me'], world['group'])
     elsewhere = make_community('tlelsewhere')
     old_favourite = _video(world, 50, ranking=90)
     newest = _video(world, 1, ranking=1, author=world['other'])
     _post(elsewhere, world['stranger'], 20, type=POST_TYPE_LINK, url='https://cast.example/ep.mp3', ranking=5)
-    _post(world['group'], world['friend'], 2)   # no video
+    _post(world['group'], world['friend'], 2)  # no video
     _video(world, 3, extensions={'media': {'status': 'processing'}})
     listed = {name: _objects(_all(world, f'tube/{name}')) for name in tube.KIOSKS}
     for name in tube.KIOSKS:
@@ -299,7 +294,7 @@ def test_a_tube_item_says_its_length_when_known(world, media, duration):
       'source_url': 'https://videos.example/p.jpg'}, 'https://test.piefed.local/static/media/posts/t.webp'),
     ({'file_path': 'app/static/media/posts/f.webp'}, 'https://test.piefed.local/static/media/posts/f.webp'),
     ({'thumbnail_path': 'https://files.example/t.webp'}, 'https://files.example/t.webp'),
-    ({'source_url': 'https://videos.example/p.jpg'}, None),   # only the other server has it
+    ({'source_url': 'https://videos.example/p.jpg'}, None),  # only the other server has it
     (None, None)])
 def test_a_tube_item_previews_only_a_picture_stored_here(world, columns, preview):
     post = _video(world, 1)
@@ -311,9 +306,6 @@ def test_a_tube_item_previews_only_a_picture_stored_here(world, columns, preview
         db.session.commit()
     item, = _all(world, 'tube/recent')
     assert item['object'].get('preview') == ({'type': 'Image', 'url': preview} if preview else None)
-
-
-# ------------------------------------------------------------------------------------------------------------- T8
 
 
 @pytest.mark.parametrize('suffix', TIMELINES + TUBES)

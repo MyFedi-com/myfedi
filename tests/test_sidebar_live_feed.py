@@ -1,7 +1,8 @@
 # ruff: noqa: F811 -- the fixtures imported below are named again as test parameters, which is how pytest uses them
-"""The sidebar's live feed box (spec 2026-11-22-sidebar-live-feed): an optional box, hidden until shown, offered to
-every user; signed-in readers see the newest posts of the home page's All tab, or of its Subscribed tab when they
-chose followed people and communities, kept current by static/js/live_feed.js."""
+"""The sidebar's live feed box: optional, hidden until shown, and offered to every signed-in user. It lists the newest
+posts of the home page's All tab and microblog posts that tab leaves out, or those of its Subscribed tab for readers who
+chose that. static/js/live_feed.js keeps it current.
+"""
 import re
 from datetime import timedelta
 from types import SimpleNamespace
@@ -35,9 +36,6 @@ pytestmark = pytest.mark.usefixtures('site')
 def item_ids(html):
     return [int(found) for found in re.findall(r'id="sidebar_live_(\d+)"', html)]
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# An optional box
 
 def test_it_is_hidden_until_shown():
     assert dict(layout('', HOME))['live_feed'] is False
@@ -103,13 +101,10 @@ def test_shows_box(app, branded, reader):
 
 
 def test_the_dillo_theme_has_no_box(app, branded, reader):
-    """dillo is for browsers without JavaScript, so it does not take the box."""
+    """dillo is for browsers without JavaScript."""
     set_site(default_theme='dillo', home_sidebar='live_feed')
     assert 'id="live_feed_card"' not in page(app, '/', user=reader)
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The fragment
 
 def test_new_posts_come_back_as_titles_with_the_cursor(home):
     first = home.post(title='First news')
@@ -194,9 +189,10 @@ def test_followed_only_includes_a_followed_persons_post_in_a_community_not_joine
     assert post.id in item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
 
 
-# All posts takes in every microblog, which the All tab leaves out (amendment A)
-
 def microblog(home, community, **columns):
+    """A microblog post by the home author in `community`. The box's All takes in microblogs that the All tab leaves
+    out.
+    """
     post = make_post(community, home.author, f'https://test.piefed.local/m/{community.name}/{len(columns)}', microblog=True)
     for name, value in columns.items():
         setattr(post, name, value)
@@ -284,6 +280,7 @@ def test_a_post_the_teaser_would_blur_is_left_out_but_the_cursor_passes_it(home)
 
 
 def test_the_rate_budget_is_its_own(home):
+    """The limiter is off in the test config, so this builds a second app with it on."""
     from app import create_app, limiter
     from tests.conftest import TestConfig
 
@@ -304,9 +301,6 @@ def test_the_rate_budget_is_its_own(home):
     assert 429 not in every[:12] and every[12] == 429
     assert home_tab != 429
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# What it leaves out, and which tab
 
 def viewer(**columns):
     values = dict(id=1, hide_nsfw=0, hide_nsfl=0, ignore_bots=0, ignore_reposters=0, hide_gen_ai=0)
@@ -345,9 +339,6 @@ def test_sidebar_live_filter(value, tab):
     assert sidebar_live_filter(SimpleNamespace(sidebar_live_feed=value)) == tab
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The choice
-
 def test_a_new_user_sees_all_posts():
     assert User.__table__.c.sidebar_live_feed.default.arg == 'all'
 
@@ -379,9 +370,6 @@ def test_showing_the_box_is_an_ordinary_toggle(app, signed_in):
     press(signed_in, 'home:toggle:live_feed')
     assert dict(layout(reader_row().home_sidebar, HOME))['live_feed'] is True
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
 
 def test_the_migration_adds_and_drops_the_column(db_session):
     migration = load_migration('*_user_sidebar_live_feed.py')

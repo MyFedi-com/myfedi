@@ -1,6 +1,7 @@
-"""The site, errors and paging of Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4, §6): the site document in
-Lemmy 1.0's shape for everyone, cached per domain; refusals in Lemmy 1.0's shape and codes; cursors that are page
-numbers; a path not served is not_found."""
+"""The site, errors and paging of Lemmy 1.0's API. The site document is the same for everyone. Refusals have Lemmy
+1.0's shape and codes, and a path not served is not_found. The cursors tested here are page numbers;
+tests/test_lemmy_v4_bounded_reads.py covers those that name an entry.
+"""
 import pytest
 from flask import abort as flask_abort
 from flask_smorest import abort as smorest_abort
@@ -25,7 +26,7 @@ def test_the_site_document_is_lemmy_1s_for_everyone(lemmy_v4, app):
         ('closed', 'require_application')
     assert admin.id in [view['person']['id'] for view in body['admins']]
     assert 'en' in [language['code'] for language in body['all_languages']]
-    assert call(lemmy_v4, 'get', '/site', model='GetSiteResponse') == body   # the person's own data is /account's
+    assert call(lemmy_v4, 'get', '/site', model='GetSiteResponse') == body  # the person's own data is at /account
 
 
 def test_the_site_document_is_served_where_alpha_is_not(lemmy_v4, monkeypatch, app):
@@ -89,7 +90,7 @@ def test_logins_share_v3_s_bucket_and_are_refused_as_lemmy_1_refuses(onion_guard
         client = onion_guard_limits_limited_app.test_client()
         limiter.reset()
         limiter.enabled = True
-        away = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}   # 127.0.0.1 is trusted, as alpha's
+        away = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}  # the default 127.0.0.1 is exempt from limits
         wrong = {'username_or_email': 'lemmyfourlimit', 'password': 'wrong'}
         try:
             codes = [client.post(path, json=wrong, **away).status_code
@@ -123,8 +124,9 @@ def test_a_page_names_the_pages_either_side(app):
 
 
 def test_nodeinfo_2_1_is_served_where_the_client_asks_for_it(lemmy_v4):
-    """lemmy-js-client calls /nodeinfo/2.1 outside /api/v4: the existing document, which carries more than the
-    client declares (nodeinfo's own fields), and every field it declares as the client reads it."""
+    """lemmy-js-client calls /nodeinfo/2.1 outside /api/v4 and gets the ordinary document. That has fields the client
+    does not declare, which is fine, but every field it does declare must be as it reads it.
+    """
     response = lemmy_v4['client'].get('/nodeinfo/2.1')
     assert response.status_code == 200
     found = [problem for problem in contract.problems(response.get_json(), 'NodeInfo')

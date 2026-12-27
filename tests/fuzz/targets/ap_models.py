@@ -1,16 +1,9 @@
-"""Property checks for the peer-document coercers in app/models.py (tier T2).
+"""Property checks for the coercers in app/ap_values.py that turn a peer's values into column values, and for
+markdown_source and is_local_url in app/models.py.
 
-Every column PieFed fills from a peer's actor or object document goes through one of these: the `_as_*` readers
-that turn a JSON value into something its column can hold, the icon/image, 'More info', name, key, language and
-markdown readers, the PropertyValue fields, and the timestamp readers in front of every DateTime column. Each
-was written after a peer's value crashed a refresh or lost a post (the D13xx comments), so each check asserts the
-documented contract -- the type out, the column width, the http(s) scheme -- for any JSON value at all, and a
-raise is a finding.
-
-Python's json module, like Flask's get_json, accepts NaN and Infinity, so those reach the readers as floats.
-
-No database and no network. is_local_url reads SERVER_URL from the app config, so its target alone runs in an app
-context; nothing in any check touches the database.
+Each check asserts the documented contract (type out, column width, http(s) scheme) for any JSON value, NaN and
+Infinity included. A raise is a finding: it would crash an actor's refresh or lose a post. No database and no
+network.
 """
 
 import math
@@ -28,13 +21,11 @@ from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.ap_json import _as_object, _is_http_url
 from tests.fuzz.targets.signatures import _fields, _json_or_text, _text
 
-# The keys a document is read under, so a fuzzed value reaches each reader whatever its top-level type.
 _SLOTS = ('icon', 'image', 'attachment', 'preferredUsername', 'name', 'publicKey', 'language', 'source', 'url')
 
 
 def _values(value):
-    """The value itself and, when it is a list or dict, each of its members: one input exercises a reader on the
-    whole value and on every element a peer could have put in it."""
+    """The value itself and each member of a list or dict, so one input exercises a reader on all of them."""
     yield value
     if isinstance(value, list):
         yield from value
@@ -43,6 +34,7 @@ def _values(value):
 
 
 def _check_scalars(value) -> None:
+    """Assert the five `_as_*` readers' contracts on one value."""
     for default in (None, 7):
         number = _as_int(value, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -55,7 +47,7 @@ def _check_scalars(value) -> None:
         real = _as_float(value, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             assert real is default, f'_as_float({value!r}) = {real!r}, not the default'
-        elif isinstance(value, int) and abs(value) >= 2 ** 1024 - 2 ** 970:   # rounds past the largest float
+        elif isinstance(value, int) and abs(value) >= 2 ** 1024 - 2 ** 970:  # rounds past the largest float
             assert real is default, f'_as_float of a {len(str(value))}-digit integer = {real!r}'
         else:
             assert type(real) is float
@@ -76,28 +68,23 @@ def _check_scalars(value) -> None:
 
 
 def check_coercers(data: bytes) -> None:
-    """_as_int, _as_float, _as_text, _as_url and _as_dict, on the value and on each of its members.
-
-    _as_int and _as_float give the default for anything that is not a number, and for a bool -- True is an int in
-    Python, and never a count. _as_int gives an int only for a finite number. _as_text gives a non-empty string
-    cut to the limit, or None; _as_url that string only when it starts http:// or https:// (any case)."""
+    """The `_as_*` readers. A bool is not a number to them, though True is an int in Python."""
     value = _json_or_text(data)
     for member in _values(value):
         _check_scalars(member)
 
 
 def _assert_url(url, what: str) -> None:
+    """Assert `url` is None or an http(s) URL that fits File.source_url."""
     assert url is None or (_is_http_url(url) and len(url) <= 1024), f'{what} gave {url!r}'
 
 
 def check_actor_fields(data: bytes) -> None:
-    """image_url_from, more_info_url_from, actor_name_from_ap, property_value_fields, public_key_pem,
-    language_from_ap and markdown_source over any JSON value.
+    """The readers of an actor's image, link, name, PropertyValue, key, language and markdown fields.
 
-    Every URL out is http(s) and fits File.source_url (1024). A name is non-empty, unpadded at the front and at
-    most its limit. PropertyValue pairs are strings of at most 1024. A PEM is a non-empty string; a language is a
-    code of at most 5 and a name of at most 50, both non-empty; markdown is a string, and only from a `source`
-    whose mediaType is text/markdown unless that is waived."""
+    What comes out has the right type and fits its column; markdown comes only from a `source` whose mediaType allows
+    it.
+    """
     value = _json_or_text(data)
     document = _as_object(value)
     for slot in _SLOTS:
@@ -138,10 +125,7 @@ def check_actor_fields(data: bytes) -> None:
 
 
 def check_timestamps(data: bytes) -> None:
-    """parse_ap_timestamp and parse_ap_published, for any JSON value and any ISO-shaped string.
-
-    Each is None or a NAIVE datetime (the columns are timestamp without time zone, and an offset is converted to
-    UTC first), and a published time is never later than now. Neither raises: a raise loses the post."""
+    """Every timestamp is None or naive, as the columns are, and a published time is never in the future."""
     value = _json_or_text(data)
     for member in _values(value):
         timestamp = parse_ap_timestamp(member)
@@ -159,9 +143,7 @@ _LOOKALIKE_SUFFIXES = ('', '/', '.', '.evil.example', '@evil.example', ':8443', 
 
 
 def check_local_url(data: bytes) -> None:
-    """is_local_url: True exactly for SERVER_URL itself or a URL that continues it with '/', and never for a URL
-    whose host is another than SERVER_URL's -- a look-alike host (SERVER_URL plus a suffix, a userinfo trick) is
-    never this instance. The fuzzed text is tried alone and appended to SERVER_URL."""
+    """A look-alike host (SERVER_URL plus a suffix, or a userinfo trick) is never taken for this instance."""
     base = current_app.config['SERVER_URL']
     base_host = host_of(base)
     first, second = _fields(data, 2)
@@ -182,6 +164,5 @@ TARGETS = [
     Target(name='models_actor_fields', check=check_actor_fields, surface='ap_models', budget_ms=None,
            needs_app=False),
     Target(name='models_timestamps', check=check_timestamps, surface='ap_models', budget_ms=None, needs_app=False),
-    # The only one with an app: SERVER_URL is config. No database is touched.
     Target(name='models_local_url', check=check_local_url, surface='ap_models', budget_ms=None, needs_app=True),
 ]

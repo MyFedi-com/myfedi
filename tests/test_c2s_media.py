@@ -1,6 +1,6 @@
-"""The C2S media step, stage 17 (spec docs/superpowers/specs/2026-12-21-c2s-media-design.md §5): an owner's reads name
-pictures only as this server's copies, authors inline, our own videos and episodes with their files, and how many
-notifications and conversations are unread."""
+"""Media in an owner's C2S reads: pictures are named only as this server's copies, authors are inline, and our own
+videos and episodes carry their files. It also covers the unread counts of notifications and conversations.
+"""
 from datetime import timedelta
 from itertools import count
 
@@ -22,12 +22,13 @@ HERE = 'https://test.piefed.local'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """`me` follows a remote person and has joined a community. The token reads statuses, notifications and follows."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'mdme', local=True, with_keys=True)
     other = make_user(None, 'mdother', local=True, with_keys=True)
     for person in (me, other):
         person.ap_profile_id = f'{HERE}/u/{person.user_name}'
-        person.created = person.created.replace(year=2020)   # a new account may not message yet
+        person.created = person.created.replace(year=2020)  # a new account may not message yet
     remote = make_instance('mdremote.example', software='mastodon')
     friend = make_user(remote, 'mdfriend')
     make_follow(me, friend)
@@ -53,10 +54,12 @@ def _file(**columns) -> File:
 
 
 def _ours(name='f.webp', **columns) -> File:
+    """A file this server holds a copy of."""
     return _file(file_path=f'app/static/media/posts/{name}', source_url=f'https://mdremote.example/{name}', **columns)
 
 
 def _theirs(name='p.jpg', **columns) -> File:
+    """A file only another server holds."""
     return _file(source_url=f'https://mdremote.example/{name}', **columns)
 
 
@@ -86,10 +89,8 @@ def _url(path) -> str:
     return f'{HERE}/static/media/posts/{path}'
 
 
-# ---------------------------------------------------------------------------------------------------------------- M2
-
-
 def test_a_picture_only_another_server_holds_is_left_out(world):
+    """An address on another server would let that server see who reads the post."""
     post = _post(world, type=POST_TYPE_IMAGE)
     post.image_id = _theirs(alt_text='a cat').id
     db.session.commit()
@@ -119,6 +120,7 @@ def test_a_gallery_keeps_its_copied_pictures_in_order_and_its_link(world, monkey
 
 
 def test_pictures_that_do_not_pair_with_the_files_are_all_dropped():
+    """With no file to match it, a picture cannot be shown to be ours."""
     attachments = [{'type': 'Document', 'mediaType': 'image/jpeg', 'url': 'https://elsewhere.example/a.jpg'},
                    {'type': 'Link', 'href': 'https://elsewhere.example/page'}]
     assert reader_media.reader_attachments(attachments, [], HERE) == [attachments[1]]
@@ -126,7 +128,7 @@ def test_pictures_that_do_not_pair_with_the_files_are_all_dropped():
 
 def test_a_picture_whose_address_has_no_extension_is_still_left_out(world, monkeypatch):
     post = _post(world, type=POST_TYPE_GALLERY)
-    pictures = [_theirs('photo')]   # guessed application/octet-stream: still another server's picture
+    pictures = [_theirs('photo')]  # no picture type to guess from its name
     monkeypatch.setattr(type(post), 'album_images', lambda self: pictures)
     assert _only_object(world)['attachment'] == [{'href': post.public_url(), 'type': 'Link'}]
 
@@ -214,9 +216,6 @@ def test_a_message_names_only_our_copies(world):
     assert attachment['url'] == _url('m1.png') and attachment['name'] == 'mine'
 
 
-# ---------------------------------------------------------------------------------------------------------------- M3
-
-
 def test_the_author_is_inline_with_only_our_copy_of_their_avatar(world):
     world['friend'].title = 'Friend Name'
     world['friend'].avatar = _ours('avatar.png')
@@ -261,9 +260,6 @@ def test_a_boosters_announce_names_them_inline(world):
     assert boost['actor']['id'] == world['friend'].public_url() and boost['actor']['type'] == 'Person'
 
 
-# ---------------------------------------------------------------------------------------------------------------- M4
-
-
 def test_a_communitys_icon_is_only_our_copy(world):
     world['group'].icon = _theirs('icon.png')
     other = make_community('mdcopied')
@@ -287,10 +283,8 @@ def test_a_participants_avatar_is_only_our_copy(world):
     assert 'icon' not in participant
 
 
-# ---------------------------------------------------------------------------------------------------------------- M5
-
-
 def _upload(world, mime, url, **media):
+    """A post with an uploaded video or episode, ready to play."""
     return _post(world, author=world['other'], type=POST_TYPE_VIDEO if mime.startswith('video/') else POST_TYPE_LINK,
                  url=url, extensions={'media': {'status': 'ready', 'mime': mime, **media}})
 
@@ -334,9 +328,6 @@ def test_a_post_without_a_media_record_has_no_file(world):
     assert reader_media.media_document(type('Plain', (), {'extensions': None, 'url': None})(), HERE) is None
 
 
-# ---------------------------------------------------------------------------------------------------------------- M6
-
-
 def _notify(world, kind, read=False):
     post = _post(world, author=world['me'])
     targets = {} if kind == NOTIF_FOLLOW else {'post_id': post.id, 'comment_id': make_post_reply(post, world['other']).id}
@@ -350,7 +341,7 @@ def test_notifications_say_how_many_unread_ones_their_pages_list(world):
     first = _get(world, f"/u/{world['me'].user_name}/notifications")
     assert first['unreadItems'] == 0 and first['@context'][-1]['unreadItems']['@id'] == 'c2s:unreadItems'
     for kind, read in ((NOTIF_REPLY, False), (NOTIF_MENTION, False), (NOTIF_FOLLOW, False), (NOTIF_REPLY, True),
-                       (NOTIF_USER, False)):   # a bell's new post is listed too, and so counted (C2S stage 24, W3)
+                       (NOTIF_USER, False)):  # a bell's new post is listed too, and so counted
         _notify(world, kind, read)
     assert _get(world, f"/u/{world['me'].user_name}/notifications")['unreadItems'] == 4
 
@@ -365,7 +356,7 @@ def test_conversations_say_how_many_have_an_unread_message(world):
     assert _get(world, address)['unreadItems'] == 0
     third = make_user(None, 'mdthird', local=True)
     fourth = make_user(None, 'mdfourth', local=True)
-    talk(world['other'], world['me'], False)   # unread, to the owner
-    talk(third, world['me'], True)             # read
-    talk(world['me'], fourth, False)           # unread, but by the other person
+    talk(world['other'], world['me'], False)  # unread, to the owner
+    talk(third, world['me'], True)  # read
+    talk(world['me'], fourth, False)  # unread, but by the other person
     assert _get(world, address)['unreadItems'] == 1

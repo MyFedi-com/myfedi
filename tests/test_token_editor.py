@@ -1,5 +1,6 @@
-"""The plain-form token editor (modern UI plan P5 task 3): the form's conversions, and the four pages: who may open
-them, saving a draft, publishing with contrast failures named, discarding, restoring and removing."""
+"""The plain-form token editor: the form's conversions, and the four pages: who may open them, saving a draft,
+publishing with contrast failures named, discarding, restoring and removing.
+"""
 import pytest
 from bs4 import BeautifulSoup
 
@@ -34,7 +35,7 @@ class TestConversions:
         data, failures = editor.data_from(form_of(default_data()))
         assert failures == []
         expected = default_tokens()
-        # an unticked box cannot say "explicitly not reduced", and it need not: motion only ever reduces (§5.1)
+        # an unticked box cannot say "explicitly not reduced", and it need not: motion only ever reduces
         assert sets.parse(data)[0] == type(expected)(**{**expected.__dict__, 'flags': {}})
 
     def test_an_empty_set_shows_blank_fields_and_the_colours_beneath(self):

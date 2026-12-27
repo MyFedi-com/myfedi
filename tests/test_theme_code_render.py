@@ -1,8 +1,9 @@
-"""Theme code: pages render a code theme's overrides (theme code plan, Task 3; spec §3.3).
+"""Theme code: pages render a theme's template overrides.
 
 An override replaces the app's template of the same name wherever the page renders it: as the page itself, or as a
 partial another template includes, extends or imports. A page that raises inside a code theme renders again without
-theme code, and the failure is kept for the theme's holders."""
+theme code, and the failure is kept for the theme's holders.
+"""
 from datetime import timedelta
 
 import pytest

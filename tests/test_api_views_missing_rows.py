@@ -1,34 +1,6 @@
-"""What the API's view helpers do with an id nobody holds.
-
-Ten functions in `app/api/alpha/views.py` are annotated to take a model OR an
-integer, and every caller that has only an id relies on that -- `build_removed_comments`
-in `app/api/alpha/utils/misc.py` passes `entry.reply.user_id` and `entry.reply.post_id`,
-for instance.
-
-D1367. Four resolved the id in a way that reports a missing row -- `post_view` with
-`db.session.get` plus an explicit `raise NoResultFound`, and `community_view`,
-`flair_view` and `instance_view` with `.filter_by(id=...).one()`, which raises the
-same thing. The other six used `db.session.get` and then read attributes off the
-result, so an id nobody holds was
-
-    AttributeError: 'NoneType' object has no attribute '__table__'
-
-`shared_error_handler` in `app/api/alpha/__init__.py` turns `NoResultFound` into a
-400 `{"status": "Not found"}`; an AttributeError is not handled there, so those six
-answered a 500 (and a Sentry event) for a request that is simply about something
-that does not exist.
-
-Measured before the repair:
-
-    post_view                      NoResultFound
-    community_view                 NoResultFound
-    flair_view                     NoResultFound
-    instance_view                  NoResultFound
-    user_view                      AttributeError: ... has no attribute '__table__'
-    reply_view                     AttributeError: ... has no attribute '__table__'
-    conversation_information_view  AttributeError: ... has no attribute 'id'
-    conversation_report_view       AttributeError: ... 'suspect_conversation_id'
-    feed_view, topic_view          the same `get` with no guard
+"""What the helpers in app/api/alpha/views.py do with an id nobody holds. Many take a model or an id. For a missing row
+they must raise NoResultFound, which `shared_error_handler` answers with a 400; reading an attribute of None would be
+a 500.
 """
 import pytest
 from flask import g
@@ -50,8 +22,7 @@ def env(app, api_baseline):
 
 
 class TestAnIdNobodyHolds:
-    """Every one of the ten, so the rule is "this file answers NoResultFound" rather
-    than "these four do"."""
+    """The helpers called one by one. TestThePropertyForTheWholeFile covers any others."""
 
     @pytest.mark.parametrize('call', [
         pytest.param(lambda: views.post_view(MISSING, 1), id='post_view'),
@@ -70,8 +41,7 @@ class TestAnIdNobodyHolds:
             call()
 
     def test_feed_view(self, env):
-        """Its signature takes eight more positional arguments, all of which are
-        read after the id is resolved, so the guard has to come first."""
+        """The other arguments are all None: they are read only after the id is resolved."""
         import inspect
 
         parameters = list(inspect.signature(views.feed_view).parameters)
@@ -91,8 +61,7 @@ class TestAnIdNobodyHolds:
 
 
 class TestTheErrorThatReachesTheClient:
-    """Why `NoResultFound` rather than any other exception: it is the one
-    `shared_error_handler` knows."""
+    """Why NoResultFound and no other exception."""
 
     def test_the_handler_maps_it_to_a_400(self, app):
         from app.api.alpha import shared_error_handler
@@ -104,8 +73,7 @@ class TestTheErrorThatReachesTheClient:
         assert response.get_json()['status'] == 'Not found'
 
     def test_an_attribute_error_is_not_mapped(self, app):
-        """The other half: nothing in the handler recognises it, which is how these
-        six became 500s."""
+        """The handler does not take an AttributeError for a missing row."""
         from app.api.alpha import shared_error_handler
 
         with app.test_request_context():
@@ -116,7 +84,7 @@ class TestTheErrorThatReachesTheClient:
 
 
 class TestAModelStillWorks:
-    """The guards are on the int path only; passing a model must be untouched."""
+    """The guard is on the id path only."""
 
     def test_post_view(self, env):
         from app.models import Post
@@ -136,14 +104,14 @@ class TestAModelStillWorks:
         assert views.reply_view(reply, 1)['id'] == reply.id
 
     def test_an_id_that_does_exist(self, env):
-        """The int path itself, so the guard is known not to have broken it."""
+        """The same path with a row to find."""
         assert views.user_view(env.user1.id, 1)['id'] == env.user1.id
         assert views.post_view(env.post1.id, 1)['id'] == env.post1.id
         assert views.reply_view(env.reply1.id, 1)['id'] == env.reply1.id
 
 
 class TestThePropertyForTheWholeFile:
-    """A seventh helper appearing without the guard is what this catches."""
+    """Reads the source, to catch a new helper that resolves an id without the guard."""
 
     def test_every_get_on_a_resolved_id_is_followed_by_a_none_check(self):
         import ast
@@ -163,7 +131,7 @@ class TestThePropertyForTheWholeFile:
                 continue
             body = ast.unparse(node)
             if 'db.session.get' not in body:
-                continue   # `.one()` raises NoResultFound by itself
+                continue  # `.one()` raises NoResultFound by itself
             after = body.split('db.session.get', 1)[1][:400]
             if 'is None' not in after or 'NoResultFound' not in after:
                 offenders.append(f'{node.name} (line {node.lineno})')

@@ -1,4 +1,7 @@
-"""Referral-code registration (spec docs/superpowers/specs/2026-10-31-referral-codes-design.md, rulings RC1-RC13)."""
+"""Registration by referral code (app/referral.py): the code, who may make one and how many people it admits, the
+domains it works on, and signing up with it through the web form, OAuth and the alpha API. Also the admin and settings
+pages, and the larger quota of a member who pays for the organizer's offer.
+"""
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -26,6 +29,7 @@ SERVER = 'test.piefed.local'
 
 
 def _mode(mode=REFERRAL_MODE):
+    """Set the site's registration mode, on an open instance with the referral question."""
     site = db.session.get(Site, 1)
     site.registration_mode = mode
     site.private_instance = False
@@ -37,7 +41,7 @@ def _mode(mode=REFERRAL_MODE):
 def _role(user, name, weight):
     role = staff_role() if name == 'Staff' else Role.query.filter_by(name=name).first()
     if role is None:
-        role = Role(name=name, built_in=name == 'Admin')   # Admin is the built-in role (RB16)
+        role = Role(name=name, built_in=name == 'Admin')   # Admin is the built-in role
         db.session.add(role)
         db.session.commit()
     db.session.execute(role_grant.insert().values(user_id=user.id, role_id=role.id))
@@ -61,14 +65,11 @@ def people(app, db_session):
 
 
 def _code(user):
+    """Make a new code for `user` and return it."""
     generate_code(user)
     db.session.commit()
     return user.referral_code
 
-
-# --------------------------------------------------------------------------
-# RC2: the code
-# --------------------------------------------------------------------------
 
 def test_the_namespace_is_uuid5_of_the_server_name(app):
     with app.app_context():
@@ -83,7 +84,7 @@ def test_the_code_is_a_uuid5_of_name_and_nonce(app):
 
 
 def test_the_bare_username_uuid_is_not_the_code(people):
-    """RC2: uuid5(ns, username) is computable by anyone, so it must not be a working code."""
+    """Anyone could compute a uuid5 of the username."""
     code = _code(people['plain'])
     assert code != str(uuid.uuid5(referral_namespace(), 'plainuser'))
     assert referrer_for(str(uuid.uuid5(referral_namespace(), 'plainuser')), primary_domain()) is None
@@ -98,10 +99,6 @@ def test_regenerating_changes_the_code_and_kills_the_old_one(people):
     assert referrer_for(first, primary_domain()) is None
     assert referrer_for(second, primary_domain()).id == user.id
 
-
-# --------------------------------------------------------------------------
-# RC8: who may generate, checked at use time
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize('setting, allowed', [
     ('admins', {'founder', 'admin'}),
@@ -150,11 +147,8 @@ def test_a_code_is_read_case_and_space_insensitively(people):
     assert referrer_for(f'  {code.upper()} ', primary_domain()).id == people['admin'].id
 
 
-# --------------------------------------------------------------------------
-# RC4: caps
-# --------------------------------------------------------------------------
-
 def _referred(referrer, name):
+    """A new account that `referrer` referred."""
     user = make_user(Instance.query.filter_by(domain=SERVER).one(), name, local=True)
     record_referral(referrer, user)
     db.session.commit()
@@ -252,11 +246,8 @@ def test_record_referral_stores_the_code_used(people):
     assert (row.referrer_id, row.code) == (admin.id, code)
 
 
-# --------------------------------------------------------------------------
-# RC9 / RC10 (2026-11-19): the domain the code is used on
-# --------------------------------------------------------------------------
-
 def _shop(registration_mode=None, paid=False):
+    """A second domain, shop.example."""
     row = SiteDomain(domain='shop.example', is_primary=False, registration_mode=registration_mode, paid_membership=paid)
     db.session.add(row)
     db.session.commit()
@@ -265,7 +256,7 @@ def _shop(registration_mode=None, paid=False):
 
 
 def test_the_link_uses_the_domain_it_is_made_on(people):
-    """RC9: the link registers people where the member is browsing, not only on the member's home domain."""
+    """The link registers people where the member is browsing, not only on the member's home domain."""
     shop = _shop()
     admin = people['admin']   # a default-domain member
     code = _code(admin)
@@ -277,7 +268,6 @@ def test_the_link_uses_the_domain_it_is_made_on(people):
 
 
 def test_the_link_falls_back_to_home_where_codes_are_not_taken(people):
-    """A domain that refuses codes (RC11a) links the member's home domain instead."""
     shop = _shop('Closed')
     shop.referral_codes = False
     db.session.commit()
@@ -291,7 +281,7 @@ def test_the_link_falls_back_to_home_where_codes_are_not_taken(people):
 
 
 def test_a_code_works_on_any_domain(people):
-    """RC10: a code is not tied to its referrer's home domain."""
+    """A code is not tied to its referrer's home domain."""
     shop = _shop()
     admin = people['admin']
     admin.site_domain_id = shop.id
@@ -301,7 +291,7 @@ def test_a_code_works_on_any_domain(people):
 
 
 def test_a_code_is_refused_where_codes_are_not_taken(people):
-    """No code on a domain that refuses them (RC11a), paid for or not."""
+    """The domain's own setting decides, whether its membership is paid or not."""
     shop = _shop('Closed')
     shop.referral_codes = False
     db.session.commit()
@@ -316,8 +306,6 @@ def test_a_code_is_refused_where_codes_are_not_taken(people):
 
 
 def test_a_paid_domain_that_takes_codes_takes_one(people):
-    """Owner 2026-11-20 (was the primary domain alone, G4): a paid domain with codes on takes a referral code, and its
-    link names that domain."""
     shop = _shop(paid=True)
     admin = people['admin']
     code = _code(admin)
@@ -327,8 +315,7 @@ def test_a_paid_domain_that_takes_codes_takes_one(people):
 
 
 def test_the_api_refuses_a_code_that_gives_nothing_on_a_paid_domain(app, people, monkeypatch):
-    """The API signup on a paid domain: a code that has nothing to give there (no tier on offer) does not make a free
-    account (R5, X2)."""
+    """No tier is on offer there, so the code has nothing to give, and must not make a free account."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     _shop(paid=True)
     code = _code(people['admin'])
@@ -342,7 +329,7 @@ def test_the_api_refuses_a_code_that_gives_nothing_on_a_paid_domain(app, people,
 
 
 def test_a_primary_domain_code_registers_on_the_domain_used(app, people, no_captcha):
-    """RC10: the account belongs to the domain the code was used on, wherever its referrer lives."""
+    """The account belongs to the domain where the code was used, wherever its referrer's home is."""
     shop = _shop('ReferralCode')
     admin = people['admin']   # home: the primary domain
     code = _code(admin)
@@ -378,14 +365,10 @@ def test_the_qr_is_an_svg_of_the_link():
 
 
 def test_the_qr_svg_has_its_own_white_background():
-    """A transparent QR is unreadable on the dark theme: the light modules and the quiet zone are painted white."""
+    """A transparent QR code can't be read on the dark theme."""
     svg = referral_qr_svg('https://test.piefed.local/auth/register?ref=x')
     assert '<path fill="#fff"' in svg
 
-
-# --------------------------------------------------------------------------
-# RC6: what is advertised
-# --------------------------------------------------------------------------
 
 def test_referral_mode_advertises_require_application_and_closed_registrations(people):
     site = db.session.get(Site, 1)
@@ -404,10 +387,6 @@ def test_nodeinfo_says_registrations_are_not_open(app, people):
     assert body['openRegistrations'] is False
 
 
-# --------------------------------------------------------------------------
-# RC3 / RC5 / RC7: the web form
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def no_captcha():
     with patch('app.auth.forms.captcha_enabled', return_value=False):
@@ -415,6 +394,7 @@ def no_captcha():
 
 
 def _register(client, question, name='newperson', **extra):
+    """Submit the web registration form, with no mail and no LDAP."""
     data = {'user_name': name, 'hp_field': '', 'real_email': f'{name}@example.com', 'password': 'a-good-password',
             'password2': 'a-good-password', 'timezone': 'UTC', 'question': question, 'submit': 'Register'}
     data.update(extra)
@@ -460,7 +440,7 @@ def test_a_capped_code_is_refused_at_the_form(app, people, no_captcha):
 
 
 def test_other_gates_still_apply(app, people, no_captcha):
-    """RC7: a valid code does not get past the honeypot."""
+    """A valid code does not get past the honeypot."""
     code = _code(people['admin'])
     _register(app.test_client(), code, hp_field='bot@example.com')
     assert User.query.filter_by(user_name='newperson').first() is None
@@ -485,7 +465,7 @@ def test_the_form_shows_in_referral_mode(app, people, monkeypatch):
 
 
 def test_a_referral_opens_a_staff_only_domain(app, people, no_captcha):
-    """RC11: a valid code lets someone sign up where public registration is off; RC10: the account lands there."""
+    """A valid code lets someone sign up where public registration is off, and the account belongs to that domain."""
     shop = _shop('ReferralCode')
     admin = people['admin']
     admin.site_domain_id = shop.id
@@ -502,6 +482,7 @@ def test_a_referral_opens_a_staff_only_domain(app, people, no_captcha):
 
 
 def _shop_refusing_codes():
+    """A closed second domain that takes no referral codes."""
     shop = _shop('Closed')
     shop.referral_codes = False
     db.session.commit()
@@ -510,7 +491,7 @@ def _shop_refusing_codes():
 
 
 def test_a_closed_domain_that_refuses_codes_refuses_a_valid_one(app, people, no_captcha):
-    """RC11a: with the domain's referral_codes off, its own member's code does not open it."""
+    """Not even the code of the domain's own member opens it."""
     shop = _shop_refusing_codes()
     admin = people['admin']
     admin.site_domain_id = shop.id
@@ -532,7 +513,6 @@ def test_a_closed_domain_that_refuses_codes_says_it_is_closed(app, people, monke
 
 
 def test_codes_still_show_the_form_on_a_closed_domain_that_allows_them(app, people, monkeypatch):
-    """RC11 is the default: a closed domain offers the form, for a code."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     _shop('ReferralCode')
     text = app.test_client().get('/auth/register', base_url='https://shop.example').get_data(as_text=True)
@@ -543,8 +523,8 @@ def test_codes_still_show_the_form_on_a_closed_domain_that_allows_them(app, peop
     (None, False, False, True),        # public (the default domain's mode): codes have no say
     (None, False, True, True),
     ('Closed', True, False, False),    # no referral mode, nothing opens it
-    ('Closed', True, True, True),      # RC11
-    ('Closed', False, True, False),    # RC11a
+    ('Closed', True, True, True),      # a code opens it
+    ('Closed', False, True, False),    # unless the domain takes none
 ])
 def test_signup_open_to(people, registration_mode, codes_allowed, referral_mode, expected):
     from app.storefront import signup_open_to
@@ -566,10 +546,6 @@ def test_a_staff_only_domain_stays_closed_without_a_code(app, people, no_captcha
         client.post('/auth/register', data=data, base_url='https://shop.example')
     assert User.query.filter_by(user_name='shopper').count() == 0
 
-
-# --------------------------------------------------------------------------
-# RC5: OAuth
-# --------------------------------------------------------------------------
 
 def test_oauth_signup_is_refused_without_a_session_code(app, people):
     from app.auth.oauth_util import refuse_new_oauth_account
@@ -594,12 +570,9 @@ def test_oauth_signup_with_a_session_code_is_allowed_and_recorded(app, people):
     assert Referral.query.filter_by(referred_id=user.id).one().referrer_id == admin.id
 
 
-# --------------------------------------------------------------------------
-# Admin UI
-# --------------------------------------------------------------------------
-
 @pytest.fixture
 def admin_client(app, people):
+    """A client signed in as the founder, with its CSRF token in `client.token`."""
     client = app.test_client()
     login(client, people['founder'])
     client.token = csrf(app, client)   # before any request: generate_csrf caches its token on g
@@ -671,10 +644,6 @@ def test_the_admin_referral_list_is_refused_to_ordinary_users(app, people):
     assert 'listed1' not in response.get_data(as_text=True)
 
 
-# --------------------------------------------------------------------------
-# User settings
-# --------------------------------------------------------------------------
-
 def test_the_settings_page_is_refused_to_someone_not_allowed(app, people):
     client = app.test_client()
     login(client, people['plain'])
@@ -712,10 +681,6 @@ def test_generate_needs_csrf(app, people):
     client.post('/user/settings/referrals/generate', data={})
     assert db.session.get(User, people['admin'].id).referral_code is None
 
-
-# --------------------------------------------------------------------------
-# Outside referral mode nothing changes
-# --------------------------------------------------------------------------
 
 def test_an_open_registration_records_no_referral(app, people, no_captcha):
     _mode('Open')
@@ -759,7 +724,7 @@ def test_oauth_signup_outside_referral_mode_is_unchanged(app, people):
 
 
 def test_oauth_account_creation_without_a_usable_code_is_refused(app, people):
-    """initialize_new_user asks again under the row lock; a code that stopped working in between makes no account."""
+    """initialize_new_user checks the code again under a row lock, in case it stopped working in the meantime."""
     from app.auth.oauth_util import initialize_new_user
     with app.test_request_context('/'):
         g.site = db.session.get(Site, 1)
@@ -773,10 +738,6 @@ def test_the_qr_png_needs_a_code(app, people):
     login(client, people['admin'])
     assert client.get('/user/settings/referrals/qr.png').status_code == 404
 
-
-# --------------------------------------------------------------------------
-# Every branch of the two new templates
-# --------------------------------------------------------------------------
 
 def test_the_settings_page_shows_counts_against_the_caps_for_a_capped_user(app, people):
     set_setting('referral_generators', 'all')
@@ -860,7 +821,7 @@ def test_the_admin_navs_link_the_list_only_in_referral_mode(app, admin_client):
 
 
 def test_a_google_callback_without_a_code_makes_no_account(app, people):
-    """RC5 through the provider callback, not only the helper."""
+    """Through the provider's callback, not only the helper."""
     client = app.test_client()
     with patch('app.auth.oauth_util.get_token_and_user_info',
                return_value=('a-token', {'id': 'g-1', 'email': 'fromgoogle@example.com', 'username': 'Goo'})):
@@ -891,15 +852,11 @@ def test_the_mastodon_email_step_without_a_code_makes_no_account(app, people):
     assert User.query.filter_by(email='tooter@example.com').count() == 0
 
 
-# --------------------------------------------------------------------------
-# RC5: the API's register endpoint (a stub today, D1181) must never become a way round referral mode
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('with_code', [False, True])
 def test_api_register_never_creates_an_account_in_referral_mode(app, people, monkeypatch, with_code):
-    """POST /api/alpha/user/register refuses everything while it is unimplemented. Whoever implements it must check
-    `answer` with app.referral.referrer_for and call record_referral on success, as the web form does: without a code
-    no account may be made, and an account made with one must carry its Referral row."""
+    """The API must not be a way round referral mode: without a code there is no account, and an account made with one
+    has its Referral row.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     code = _code(people['admin']) if with_code else ''
     before = User.query.count()
@@ -907,18 +864,18 @@ def test_api_register_never_creates_an_account_in_referral_mode(app, people, mon
         'username': 'apiperson', 'password': 'a-good-password', 'password_verify': 'a-good-password',
         'email': 'apiperson@example.com', 'answer': code})
     created = User.query.filter_by(user_name='apiperson').first()
-    assert response.status_code != 404   # the route is really there: a 404 would pass every row below vacuously
+    assert response.status_code != 404   # a 404 would pass every check below
     if not with_code:
         assert created is None and User.query.count() == before
         assert response.status_code >= 400
-    elif created is not None:   # an implemented endpoint: a valid code may create the account, but only as a referral
+    elif created is not None:   # a valid code may create the account, but only as a referral
         assert Referral.query.filter_by(referred_id=created.id).one().referrer_id == people['admin'].id
     else:
         assert response.status_code >= 400
 
 
 def test_misc_saves_the_role_for_apps_admin_scopes(app, admin_client):
-    """The role an app's admin scopes map to (owner ruling 2026-11-09; app.oauth_server.admin_scopes), chosen here."""
+    """The role that an app's admin scopes map to (app.oauth_server.admin_scopes)."""
     helpers = Role(name='Helpers')
     db.session.add(helpers)
     db.session.commit()
@@ -929,10 +886,6 @@ def test_misc_saves_the_role_for_apps_admin_scopes(app, admin_client):
     assert rt.call_args.kwargs['form'].errors == {}
     assert get_setting(admin_scopes.SETTING) == helpers.id
 
-
-# --------------------------------------------------------------------------
-# Organizer quota (spec 2026-12-17-organizer-referral-reward-design.md D3, OR2, OR8)
-# --------------------------------------------------------------------------
 
 def _organizer(user, provider='btcpay', status='active'):
     """Make the organizer reward's qualifying offer and give `user` a subscription to it."""
@@ -953,7 +906,7 @@ def _organizer(user, provider='btcpay', status='active'):
 @pytest.mark.parametrize('per_code, per_user, quota, lifetime, expected', [
     (10, 20, None, None, (110, 110)),   # the defaults: quota 110, lifetime cap the quota
     (10, 20, 50, None, (50, 50)),
-    (10, 20, 50, 500, (50, 500)),       # OR8: the lifetime cap may be set higher
+    (10, 20, 50, 500, (50, 500)),       # the lifetime cap may be set higher
     (10, 20, 50, 0, (50, 0)),           # 0: unlimited
     (0, 0, None, None, (0, 0)),         # the site's unlimited caps are never lowered to the quota
     (10, 0, None, None, (110, 0)),
@@ -1034,6 +987,7 @@ def test_admins_stay_exempt_with_the_organizer_quota(people):
 
 
 def _page(app, user, path='/user/settings/referrals'):
+    """A page as `user` sees it, with its whitespace collapsed."""
     client = app.test_client()
     login(client, user)
     return ' '.join(client.get(path).get_data(as_text=True).split())
@@ -1052,7 +1006,7 @@ def test_an_organizer_sees_how_many_of_their_referred_members_pay(app, people):
     text = _page(app, user)
     assert 'Referred members paying: 1 of 4' in text
     assert 'Signups with this code: 2 / 110' in text
-    assert 'payer1' not in text and 'freeloader1' not in text   # never who (RC13)
+    assert 'payer1' not in text and 'freeloader1' not in text   # never who
 
 
 @pytest.mark.parametrize('qualifies', [False, True])
@@ -1096,6 +1050,7 @@ def test_the_admin_referral_list_shows_each_referrers_paying_count(app, admin_cl
 
 
 def _free_until(user, offer_id, days=20, status='active'):
+    """Give `user` the free membership that the organizer reward grants, for `days` days."""
     until = utcnow() + timedelta(days=days)
     db.session.add(MemberSubscription(user_id=user.id, offer_id=offer_id, provider_kind='reward',
                                       provider_reference=f'reward:{user.id}:{days}:{status}', status=status,
@@ -1115,7 +1070,7 @@ def test_a_rewarded_organizer_is_told_how_long_it_is_free(app, people):
     text = _page(app, user)
     assert f"Your membership is free until {until.strftime('%Y-%m-%d')} while 4 of the members you referred keep " \
            'paying.' in text
-    assert 'payer9' not in text and payer is not None   # never who (RC13)
+    assert 'payer9' not in text and payer is not None   # never who
 
 
 @pytest.mark.parametrize('case', ['none', 'ended', 'reward off'])

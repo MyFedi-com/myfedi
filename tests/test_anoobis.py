@@ -1,8 +1,5 @@
-"""The bot challenge (app/anoobis.py): a signed challenge, its proof checked on the server, and a signed pass cookie.
-
-Before it, the challenge page solved a puzzle nobody checked and set `anoobis3=ok` itself, and `check_anoobis` only
-asked whether the cookie existed: any client could send the cookie and skip the work.
-"""
+"""The bot challenge (app/anoobis.py): a signed challenge, its proof of work checked on the server, a signed pass
+cookie, and who is challenged at all."""
 import re
 from hashlib import sha256
 from http.cookies import SimpleCookie
@@ -22,7 +19,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'
 PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
-# The shared vector: tests/js/anoobis.test.mjs (and onion_pow.test.mjs) find the same nonce in the browser's solver.
+# Shared with tests/js/anoobis.test.mjs and onion_pow.test.mjs, which find the same nonce with the browser's solver.
 SHARED_SALT = '00112233445566778899aabbccddeeff'
 SHARED_BITS = 12
 SHARED_NONCE = '11y'
@@ -30,6 +27,7 @@ SHARED_NONCE = '11y'
 
 @pytest.fixture
 def on(app, monkeypatch):
+    """The app with the challenge switched on, low difficulties and a public site."""
     monkeypatch.setitem(app.config, 'ANOOBIS', True)
     monkeypatch.setitem(app.config, 'ANOOBIS_DIFFICULTY_DESKTOP', 12)
     monkeypatch.setitem(app.config, 'ANOOBIS_DIFFICULTY_MOBILE', 4)
@@ -58,8 +56,6 @@ def solve(salt, bits):
         nonce += 1
     return f'{nonce:x}'
 
-
-# --- the proof ---------------------------------------------------------------------------------------------------------
 
 def test_the_shared_vector(on):
     with context(on):
@@ -118,7 +114,7 @@ def test_a_forged_altered_or_oversized_challenge_is_refused(on, monkeypatch):
         good = signed(anoobis.CHALLENGE_SALT, {'salt': 'x', 'bits': 0})
         assert anoobis.verify(good, '0')
         assert not anoobis.verify(good[:-2] + ('AA' if not good.endswith('AA') else 'BB'), '0')
-        assert not anoobis.verify(signed(anoobis.PASS_SALT, {'salt': 'x', 'bits': 0}), '0')   # another salt's
+        assert not anoobis.verify(signed(anoobis.PASS_SALT, {'salt': 'x', 'bits': 0}), '0')  # signed with another salt
         assert not anoobis.verify(None, '0')
         assert not anoobis.verify('x' * (anoobis.MAX_TOKEN_LENGTH + 1), '0')
 
@@ -135,8 +131,8 @@ def test_a_stale_challenge_is_refused(on):
 
 
 def test_a_phones_challenge_does_not_pass_from_a_desktop(on):
-    """The server picks the bits; a phone's easy challenge, solved and then presented by a desktop browser, falls
-    short of what the desktop is asked now. So does any challenge once the difficulty is raised."""
+    """The server picks the bits and checks them against what this browser would be asked now, so an easy challenge
+    solved for a phone does not serve a desktop."""
     with context(on, user_agent=PHONE):
         phone = anoobis.issue_challenge()
     nonce = solve(phone.salt, phone.bits)
@@ -145,8 +141,6 @@ def test_a_phones_challenge_does_not_pass_from_a_desktop(on):
     with context(on):
         assert not anoobis.verify(phone.token, nonce)
 
-
-# --- the pass ---------------------------------------------------------------------------------------------------------
 
 def test_a_signed_pass_lets_a_browser_through_until_it_expires(on):
     with context(on), patch.object(anoobis, '_now', return_value=2_000_000):
@@ -172,8 +166,6 @@ def test_a_pass_from_another_salt_is_refused(on):
         assert not anoobis.passed()
 
 
-# --- who is challenged ------------------------------------------------------------------------------------------------
-
 def test_nobody_is_challenged_while_it_is_off(on, monkeypatch):
     monkeypatch.setitem(on.config, 'ANOOBIS', False)
     with context(on):
@@ -191,7 +183,7 @@ def test_a_signed_in_member_is_not_challenged(on):
 
 
 def test_an_onion_visitor_is_not_challenged(on):
-    """Tor Browser's safer modes run no script, so the onion would be closed to them."""
+    """Tor Browser's safer modes run no script, so the challenge would shut them out."""
     with context(on), patch('app.anoobis.is_onion_request', return_value=True):
         assert not anoobis.challenge_needed()
 
@@ -216,9 +208,8 @@ def test_others_are_challenged(on, user_agent):
         assert anoobis.challenge_needed()
 
 
-# --- the routes -------------------------------------------------------------------------------------------------------
-
 def _set_cookie(response):
+    """The response's cookies, parsed, and its raw Set-Cookie headers."""
     cookie = SimpleCookie()
     for header in response.headers.getlist('Set-Cookie'):
         cookie.load(header)
@@ -226,7 +217,6 @@ def _set_cookie(response):
 
 
 def test_a_browser_solves_the_challenge_and_reads_on(on):
-    """The whole round: the guarded page sends it to the challenge, the answer gets the pass, and the page opens."""
     client = on.test_client()
     first = client.get('/modlog', headers={'User-Agent': DESKTOP})
     assert first.status_code == 302 and first.headers['Location'] == '/anoobis?next=/modlog'
@@ -302,8 +292,9 @@ def thread(on):
 @pytest.mark.parametrize('path', ['/post/{post}/options_menu', '/post/{post}/True/options_menu',
                                   '/post/{post}/comment/{reply}/options_menu', '/post/{post}/embed_code'])
 def test_the_fragments_crawlers_follow_are_challenged(on, thread, path):
-    """Most of a proxy-rotating crawler's requests were these menus: their URLs are in the page's hx-get, which it
-    follows as links. A browser with a pass gets them as before."""
+    """Crawlers follow the menus' URLs, which are in the page's hx-get attributes, as if they were links. The embed code
+    page is a link in the post's menu.
+    """
     post, reply = thread
     url = path.format(post=post.id, reply=reply.id)
     client = on.test_client()

@@ -1,10 +1,10 @@
-"""An account's or community's ActivityPub document names its own domain (plan C3, task 2).
+"""An account's or community's ActivityPub document names its own domain.
 
-shop.example federates beside the primary domain. Owner ruling: nothing a sister domain federates names the primary domain, so every
-URL in a shop account's or community's document, its collections, the Group Update it sends and the shop's instance
-actor is on shop.example, and none of those bodies holds the primary domain's host (the test app's SERVER_NAME) at all.
-The primary domain's own documents are pinned byte for byte in tests/test_c3_golden_documents.py. The onion never federates,
-so its instance actor answers no other server."""
+shop.example federates beside the primary domain. Nothing it federates may name the primary domain, so every URL in a
+shop account's or community's document, its collections, the Group Update it sends and the shop's instance actor is on
+shop.example. The primary domain's own documents are pinned byte for byte in tests/test_c3_golden_documents.py. The
+onion never federates, so its instance actor answers no other server.
+"""
 import json
 from unittest.mock import MagicMock, patch
 
@@ -35,15 +35,16 @@ def onion_proxy(app, monkeypatch):
 
 @pytest.fixture
 def real_cache(app, monkeypatch):
-    """A working cache for one test: conftest's NullCache stores nothing, so a cached copy answering the wrong host
-    could not show (as tests/test_per_domain_discovery.py's)."""
+    """A working cache for one test. conftest's NullCache stores nothing, so a cached copy answering the wrong host
+    could not show.
+    """
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
 
 
 @pytest.fixture
 def site_named_first(app):
-    """Site row 1 named as prod's is (Site.name 'the primary domain'), so a document that copies the site name onto a sister
-    domain names the primary domain and the full-body check sees it."""
+    """The site named after the primary domain, so a document that copies the site name onto a sister domain is caught.
+    """
     db.session.get(Site, 1).name = FIRST
     db.session.commit()
     cache.clear()
@@ -56,7 +57,7 @@ def served(app, path, host=SHOP):
 
 
 def assert_on_shop(body: bytes):
-    assert FIRST.encode() not in body   # the primary domain's host is nowhere in the document, in any field
+    assert FIRST.encode() not in body   # the primary domain's host is nowhere in the document
 
 
 def on_shop(url: str) -> bool:
@@ -70,11 +71,11 @@ def test_a_shop_accounts_document_names_only_shop(app, shop_rows):
     for field in ('id', 'inbox', 'outbox', 'followers', 'following', 'liked'):
         assert on_shop(document[field]), field
     assert document['id'] == f'{SHOP_BASE}/u/goldie'
-    assert document['endpoints'] == {'sharedInbox': f'{SHOP_BASE}/inbox',   # C2S: the OAuth server of its domain
+    assert document['endpoints'] == {'sharedInbox': f'{SHOP_BASE}/inbox',
                                      'oauthAuthorizationEndpoint': f'{SHOP_BASE}/oauth/authorize',
                                      'oauthTokenEndpoint': f'{SHOP_BASE}/oauth/token',
-                                     'uploadMedia': f'{SHOP_BASE}/u/goldie/media',   # C2S stage 20, on its domain
-                                     'proxyUrl': f'{SHOP_BASE}/u/goldie/proxy'}   # C2S stage 26, likewise
+                                     'uploadMedia': f'{SHOP_BASE}/u/goldie/media',
+                                     'proxyUrl': f'{SHOP_BASE}/u/goldie/proxy'}
     assert document['publicKey']['id'] == f'{SHOP_BASE}/u/goldie#main-key'
     assert document['publicKey']['owner'] == f'{SHOP_BASE}/u/goldie'
     assert document['icon']['url'] == f'{SHOP_BASE}/static/media/users/sh/op/avatar.webp'
@@ -138,8 +139,7 @@ def test_the_shops_site_outbox_is_the_shops(app, shop_rows):
 
 @pytest.mark.parametrize('first', [FIRST, SHOP])
 def test_the_application_document_is_cached_per_host(app, shop_rows, site_named_first, real_cache, first):
-    """With a working cache (conftest's NullCache stores nothing), whichever host is asked first, the other's copy
-    is its own: the primary domain's never answers the shop, nor the shop's first."""
+    """Whichever host is asked first, the other's copy is its own."""
     second = SHOP if first == FIRST else FIRST
     copies = {host: served(app, '/', host=host).data for host in (first, second)}
     assert json.loads(copies[FIRST])['id'] == f'https://{FIRST}/' and json.loads(copies[SHOP])['id'] == f'{SHOP_BASE}/'
@@ -149,7 +149,7 @@ def test_the_application_document_is_cached_per_host(app, shop_rows, site_named_
 
 def test_the_shops_application_document_is_the_shops(app, shop_rows, site_named_first):
     shop = shop_rows[0]
-    first_first = served(app, '/', host=FIRST).data   # The primary domain's first, then the shop's (per-host cache: above)
+    first_first = served(app, '/', host=FIRST).data   # the primary domain's first, then the shop's
     response = served(app, '/')
     assert_on_shop(response.data)
     document = json.loads(response.data)
@@ -157,7 +157,7 @@ def test_the_shops_application_document_is_the_shops(app, shop_rows, site_named_
     assert document['inbox'] == f'{SHOP_BASE}/inbox'
     assert document['outbox'] == f'{SHOP_BASE}/site_outbox'
     assert document['icon']['url'] == f'{SHOP_BASE}/static/images/piefed_logo_icon_t_75.png'
-    assert document['summary'] == f'{SHOP} - Fixed for the golden copies'   # the site name is the domain's own
+    assert document['summary'] == f'{SHOP} - Fixed for the golden copies'   # the name is the domain's own
     assert document['publicKey'] == {'id': f'{SHOP_BASE}/#main-key', 'owner': f'{SHOP_BASE}/',
                                      'publicKeyPem': db.session.get(SiteDomain, shop.id).public_key}
     assert document['publicKey']['publicKeyPem']
@@ -172,15 +172,10 @@ def test_the_onions_instance_actor_answers_no_other_server(app, path):
 
 
 def test_default_domains_feed_is_default_domains_and_unknown_to_the_shop(app, shop_rows):
-    """A feed has no domain of its own: its owner is the primary domain (Task 1's owner_domain). Fetched through the
-    shop it is another of our domains' object, so the shop answers the 404 of an unknown one (owner ruling, Task 3)."""
+    """A feed on the primary domain is an unknown one to the shop."""
     assert json.loads(served(app, '/f/goldfeed', host=FIRST).data)['id'] == f'https://{FIRST}/f/goldfeed'
     assert app.test_client().get('/f/goldfeed', headers=AP, base_url=SHOP_BASE).status_code == 404
 
-
-# --------------------------------------------------------------------------
-# the Group Update a moderator's edit sends, from a Celery worker (no request)
-# --------------------------------------------------------------------------
 
 def test_the_group_update_names_the_shop(app, shop_rows, monkeypatch):
     shop, user, community = shop_rows
@@ -211,8 +206,9 @@ def test_the_group_update_names_the_shop(app, shop_rows, monkeypatch):
 
 
 def test_a_shop_moderators_edit_of_a_remote_group_is_sent_nowhere(app, shop_rows, monkeypatch):
-    """A remote Group is its home server's: a moderator's edit of our copy is not federated (plan C3 ruling), so no
-    domain of ours names it and its home never applies our possibly stale copy."""
+    """A remote Group is its home server's. A moderator's edit of our copy is not federated, so its home never applies
+    our possibly stale copy.
+    """
     shop, user, _ = shop_rows
     user.private_key, user.public_key = a_keypair()
     peer = Instance(domain='peer.example', software='lemmy', inbox='https://peer.example/inbox')
@@ -236,10 +232,6 @@ def test_a_shop_moderators_edit_of_a_remote_group_is_sent_nowhere(app, shop_rows
 
     assert sent == []
 
-
-# --------------------------------------------------------------------------
-# what the models fall back to when a local row has no stored URL
-# --------------------------------------------------------------------------
 
 def test_a_shop_rows_fallback_urls_are_the_shops(app, shop_rows):
     shop, user, community = shop_rows
@@ -267,10 +259,6 @@ def test_a_first_rows_fallback_urls_are_unchanged(app):
     assert (community.profile_id(), community.public_url()) == (f'{server_url}/c/goldart',
                                                                 f'{server_url}/c/goldart')
 
-
-# --------------------------------------------------------------------------
-# creation paths
-# --------------------------------------------------------------------------
 
 def test_the_feed_bot_is_made_on_the_primary_domain(app):
     cli.register(app)

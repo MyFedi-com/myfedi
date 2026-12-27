@@ -1,6 +1,7 @@
-"""A web form posted a JSON body that is not an object (fuzz-routes finding, 2026-11-13): Flask-WTF built the form's
-data from it with ImmutableMultiDict, and a number or a list there raised TypeError, a 500 from every form of the site.
-Such a body is a malformed submission: a 400. A JSON object still fills the form, as Flask-WTF has it fill one."""
+"""A web form posted a JSON body. One that is not an object is a malformed submission, a 400: Flask-WTF would raise a
+TypeError building the form's data from it. A JSON object still fills the form, with each value read as text, as no
+browser sends anything else.
+"""
 import pytest
 from flask import request
 
@@ -29,9 +30,6 @@ def test_a_form_posted_a_json_object_is_still_read(app):
     response = app.test_client().post('/auth/login', json={'user_name': 'nobody-here', 'password': 'x'})
     assert response.status_code == 200 and 'nobody-here' in response.get_data(as_text=True)
 
-
-# A JSON object's values as a form posts them (fuzz-routes finding, 2026-11-13: POST /user/files/upload with
-# {"urls": null} raised AttributeError, form.urls.data being None): text, as no browser sends anything else
 
 def test_a_json_object_fills_a_form_with_text_only(app):
     with app.test_request_context('/auth/login', method='POST',

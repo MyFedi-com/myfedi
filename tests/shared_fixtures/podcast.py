@@ -1,4 +1,4 @@
-"""Fixtures from tests/podcast_fixtures.py that other test modules request (registered in tests/conftest.py)."""
+"""Podcast episode fixtures that test modules request by name (registered in tests/conftest.py)."""
 import uuid
 from types import SimpleNamespace
 
@@ -42,6 +42,7 @@ def podcast_env(request, app, db_session, monkeypatch):
 
 @pytest.fixture
 def episode_post(db_session):
+    """A ready audio episode in a podcast community with a Mastodon and a Lemmy follower."""
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True, with_keys=True)
     community = make_community('pod', kind=COMMUNITY_KIND_PODCAST)

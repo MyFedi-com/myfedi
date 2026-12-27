@@ -1,6 +1,7 @@
-"""The Mastodon reads apps asked of PieFed and were answered 404 (the app behavior matrix's unserved calls): accounts
-by id, account search, an account's followers and following, familiar followers, featured tags, identity proofs,
-announcements, the notification policy, a hashtag and the instance's rules; and PeerTube's quota used."""
+"""The smaller Mastodon reads that apps ask for: accounts by id, account search, an account's followers and following,
+familiar followers, featured tags, identity proofs, announcements, the notification policy, a hashtag and the instance's
+rules. Also PeerTube's quota used.
+"""
 import pytest
 
 from app import db
@@ -46,9 +47,9 @@ def test_account_search(world):
 
 def test_followers_and_following_follow_the_persons_profile_setting(world):
     alex, blair, casey = world['alex'], world['blair'], world['casey']
-    make_follow(blair, alex)   # blair follows alex
+    make_follow(blair, alex)
     make_follow(casey, alex)
-    make_follow(alex, casey)   # alex follows casey
+    make_follow(alex, casey)
     db.session.commit()
     assert sorted(_ids(_get(world, f'/api/v1/accounts/{alex.id}/followers'))) == sorted([str(blair.id),
                                                                                        str(casey.id)])
@@ -60,7 +61,7 @@ def test_followers_and_following_follow_the_persons_profile_setting(world):
     alex.profile_followers = 'count'
     db.session.commit()
     assert _ids(_get(world, f'/api/v1/accounts/{alex.id}/followers')) == []
-    # whom a person follows is theirs alone (no setting shows it; ActivityPub answers a count): theirs, not others'
+    # Whom a person follows is shown to nobody else, and no setting changes that.
     assert _ids(_get(world, f'/api/v1/accounts/{alex.id}/following')) == []
     assert _ids(_get(world, f"/api/v1/accounts/{world['me'].id}/following")) == []
     make_follow(world['me'], alex)
@@ -71,13 +72,14 @@ def test_followers_and_following_follow_the_persons_profile_setting(world):
 
 
 def test_familiar_followers_are_people_i_follow_who_follow_them(world):
+    """Casey's own setting does not hide whom casey follows: alex's setting decides who sees alex's followers."""
     me, alex, blair, casey = world['me'], world['alex'], world['blair'], world['casey']
     make_follow(me, blair)
     make_follow(me, casey)
     make_follow(blair, alex)
     make_follow(casey, alex)
     db.session.commit()
-    casey.profile_followers = 'none'   # does not hide whom casey follows; alex's setting decides alex's followers
+    casey.profile_followers = 'none'
     alex_entry, blair_entry = _get(world, '/api/v1/accounts/familiar_followers',
                                    **{'id[]': [str(alex.id), str(blair.id)]}).get_json()
     assert alex_entry['id'] == str(alex.id)
@@ -152,7 +154,7 @@ def test_a_follower_list_names_whom_the_follower_count_counts(world):
     alex, blair, casey = world['alex'], world['blair'], world['casey']
     remote = make_user(make_instance('far.example'), 'farfollower')
     gone = make_user(None, 'gonefollower', local=True)
-    make_follow(alex, remote, is_inward=True)   # remote follows alex
+    make_follow(alex, remote, is_inward=True)   # the remote person follows alex
     for follower in (blair, casey, gone):
         make_follow(follower, alex)
     blair.banned, gone.deleted = True, True

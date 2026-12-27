@@ -1,4 +1,4 @@
-"""New local accounts and communities are created on their domain, with ActivityPub URLs built from it (plan B task 2)."""
+"""New local accounts and communities are created on their domain, with ActivityPub URLs built from it."""
 import io
 from datetime import timedelta
 from types import SimpleNamespace
@@ -152,7 +152,7 @@ def _create(app, user, host, **overrides):
     """Create a community as `user`, over a request addressed to `host`."""
     base_url = f'http://{host}'
     client = app.test_client()
-    g.pop('_login_user', None)   # g outlives a request here, and holds the previous request's user
+    g.pop('_login_user', None)   # g outlives a request here and holds the previous user
     with app.test_request_context():
         g.pop('csrf_token', None)   # generate_csrf caches in g, which the app context keeps between calls
         token = generate_csrf()
@@ -169,8 +169,9 @@ def _create(app, user, host, **overrides):
 
 
 def test_a_community_belongs_to_the_domain_it_is_created_on(app, creators, per_domain_creation_domains):
-    """Owner 2026-11-19: a member creating a community on another of our domains makes it that domain's, its local
-    community there, whatever their own home domain is."""
+    """Whatever their own home domain is, a member who creates a community on another of our domains makes it that
+    domain's.
+    """
     default, onion = per_domain_creation_domains
     founder, other = creators
     base = app.config['SERVER_URL']
@@ -192,7 +193,7 @@ def test_a_community_belongs_to_the_domain_it_is_created_on(app, creators, per_d
 
 
 def test_a_community_created_on_a_local_only_domain_is_local_only(app, creators, per_domain_creation_domains):
-    """By its domain (spec 3.4): the creator's own federating home does not make it federate."""
+    """It is local-only by its domain; the creator's own federating home does not make it federate."""
     founder, _other = creators
     made = _create(app, founder, 'abc.onion', url='hidden')
     assert community_local_only(made) is True
@@ -203,7 +204,7 @@ def test_a_community_created_on_a_local_only_domain_is_local_only(app, creators,
 def _api_creator(name, domain):
     user = make_user(db.session.get(Instance, 1), name, local=True, with_keys=True)
     user.site_domain_id = domain.id
-    user.created = utcnow() - timedelta(days=2)   # a day old, as creating a community asks (web and API)
+    user.created = utcnow() - timedelta(days=2)   # old enough to create a community
     db.session.commit()
     return user
 
@@ -289,9 +290,9 @@ AP = {'Accept': 'application/activity+json'}
 
 
 def test_a_storefront_home_community_and_user_resolve_by_name(app, creators, per_domain_creation_domains):
-    """A community and an account owned by a domain other than the default resolve by their local name. On a
-    federating storefront, because the onion's are local-only and answer an ActivityPub request 404 (plan B task 8,
-    tests/test_local_only_invisible.py)."""
+    """On a federating storefront, because the onion's rows are local-only and answer an ActivityPub request with a 404
+    (tests/test_local_only_invisible.py).
+    """
     founder, other = creators
     shop = SiteDomain(domain='shop.example', federates=True)
     db.session.add(shop)
@@ -316,5 +317,5 @@ def test_a_primary_domain_community_document_is_unchanged(app, creators, per_dom
     response = app.test_client().get('/c/clearnet', headers={**AP, 'Host': 'default.example'})
     assert response.status_code == 200
     assert response.json['id'] == f"{app.config['SERVER_URL']}/c/clearnet" == made.ap_profile_id
-    # a bare name is the storefront's own (plan C1): the onion has no `clearnet`
+    # A bare name is the storefront's own, and the onion has no `clearnet`.
     assert app.test_client().get('/c/clearnet', headers={**AP, 'Host': 'abc.onion'}).status_code == 404

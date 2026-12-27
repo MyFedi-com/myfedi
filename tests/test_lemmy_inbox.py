@@ -1,6 +1,6 @@
-"""A person's inbox in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2): unread counts, replies,
-mentions and private messages answer Lemmy 0.19.11's models from alpha's handlers, and marking one read marks its
-notification; sending a message shares alpha's limit."""
+"""A person's inbox in Lemmy's API for the Jerboa app: unread counts, replies, mentions and private messages, answered
+in Lemmy 0.19.11's models by the alpha API's handlers. Marking a reply or mention read marks its notification.
+"""
 import uuid
 from datetime import timedelta
 
@@ -17,6 +17,8 @@ from tests.factories import make_community, make_post, make_post_reply, make_use
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in local person, and the author of a post with two comments: one to be a reply to them, one a mention.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, author = make_user(None, 'lemmyinbox', local=True), make_user(None, 'lemmysender', local=True)
@@ -33,6 +35,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _notify(world, comment, subtype, notif_type):
+    """Tell the person of `comment`, as a real reply or mention would."""
     db.session.add(Notification(title='something', url=f'/post/1#comment_{comment.id}', user_id=world['person'].id,
                                 author_id=world['author'].id, notif_type=notif_type, subtype=subtype, read=False,
                                 targets={'gen': '0', 'comment_id': comment.id}))
@@ -42,12 +45,14 @@ def _notify(world, comment, subtype, notif_type):
 
 @pytest.fixture
 def told(world):
+    """The world with one unread reply and one unread mention."""
     _notify(world, world['reply'], 'new_reply_on_followed_comment', NOTIF_REPLY)
     _notify(world, world['mention'], 'comment_mention', NOTIF_MENTION)
     return world
 
 
 def _call(world, method, path, model, headers=None, **kwargs):
+    """Make a request that must work, check the answer against Lemmy's `model`, and return its JSON."""
     response = getattr(world['client'], method)(path, headers=headers or world['headers'], **kwargs)
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_json()

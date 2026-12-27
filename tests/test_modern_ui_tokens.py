@@ -1,7 +1,8 @@
-"""Modern UI design tokens (spec §5; plan P0 task 6): the format, validation with WCAG contrast, the compiler, storage,
-the stylesheet route's visibility rules, precedence on the page, the CLI, and the migrations.
+"""Modern UI design tokens: the format, validation with WCAG contrast, the compiler, storage, the stylesheet route's
+visibility rules, precedence on the page, the CLI, the stylesheets themselves and the migrations.
 
-A token set is untrusted input from whoever owns it: every test of the compiler feeds it what an attacker would.
+A token set is untrusted input from whoever owns it: the tests of `parse` and `compile_css` include what an attacker
+would send.
 """
 import copy
 import importlib.util
@@ -32,24 +33,26 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def default_data() -> dict:
+    """The shipped token set, fresh for a test to change."""
     with open(DEFAULT_PATH, encoding='utf-8') as handle:
         return json.load(handle)
 
 
 def colour(hex_value: str) -> dict:
+    """A colour token for `#rrggbb`."""
     return {'$type': 'color', '$value': {'colorSpace': 'srgb',
                                          'components': [int(hex_value[i:i + 2], 16) / 255 for i in (1, 3, 5)]}}
 
 
 def failures_of(data) -> list:
+    """What `parse` finds wrong with the set; it must answer tokens or failures, never both."""
     tokens, failures = parse(data)
     assert (tokens is None) == bool(failures)
     return failures
 
 
-# --- the format and validation ---
-
 class TestValidation:
+    """`parse`: every rule of the format, and the contrast of each pair of colours."""
     def test_the_defaults_pass(self):
         assert failures_of(default_data()) == []
         assert set(default_tokens().colors) == set(ROLES)
@@ -188,17 +191,18 @@ class TestValidation:
         schema = json_schema()
         assert set(schema['properties']['color']['required']) == set(ROLES)
         family = schema['properties']['type']['properties']['body']['properties']['$value']['anyOf']
-        assert family[0]['enum'] == sorted(FONTS) and family[1]['pattern'] == '^asset:[0-9]{1,12}$'   # P8 uploads
+        assert family[0]['enum'] == sorted(FONTS) and family[1]['pattern'] == '^asset:[0-9]{1,12}$'
         assert schema['additionalProperties'] is False
 
 
-# --- the compiler: nothing an author wrote reaches the CSS ---
+# nothing an author wrote may reach the CSS
 
 HOSTILE = ['red; } body { display: none } :root {', '</style><script>alert(1)</script>', 'url(https://evil.example/x)',
            'expression(alert(1))', '\\3c /style\\3e', '@import "x";', '"evil"', "'evil'", 'nul\x00byte']
 
 
 class TestCompiling:
+    """`compile_css`: only values it formats itself reach the stylesheet."""
     def test_the_default_stylesheet_is_generated_from_the_json(self):
         assert Path(DEFAULT_CSS_PATH).read_text(encoding='utf-8') == default_css()
 
@@ -244,9 +248,8 @@ class TestCompiling:
         assert '--m-type-scale: 1;' in compile_css(tokens, 'user')
 
 
-# --- loading and storing ---
-
 class TestStoring:
+    """Loading a stored set and saving a new version of one."""
     def test_load_refuses_what_is_not_a_valid_set(self):
         assert load(b'{') == (None, ['not JSON'])
         assert load(b' ' * (MAX_BYTES + 1))[1][0].startswith('a token set is at most')
@@ -274,10 +277,9 @@ class TestStoring:
         assert stylesheet(row) == '/* this token set no longer validates */\n@layer tokens.context {}\n'
 
 
-# --- who sees which set, and in what order (§5.3, MU28) ---
-
 @pytest.fixture
 def world(app, db_session):
+    """A domain, communities and people with token sets, some of them hidden from an outsider."""
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'founder', local=True)
     member = make_user(instance, 'member', local=True)
@@ -303,6 +305,7 @@ def world(app, db_session):
 
 
 def css_get(app, path, user=None):
+    """The response for a stylesheet as `user` or a visitor."""
     forget_login()
     client = app.test_client()
     if user is not None:
@@ -312,6 +315,7 @@ def css_get(app, path, user=None):
 
 
 class TestTheRoute:
+    """`/tokens/<kind>/<id>.css`: caching, and who is told that a set exists."""
     def test_the_current_version_is_cached_for_good(self, app, world):
         domain = css_get(app, '/tokens/domain/1.css?v=1')
         assert domain.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
@@ -319,7 +323,7 @@ class TestTheRoute:
         assert response.status_code == 200 and response.mimetype == 'text/css'
         # who may see a community's set depends on the reader: never one shared answer
         assert response.headers['Cache-Control'] == 'private, max-age=31536000, immutable'
-        # a signed-in answer varies on the cookie (a signed-out one has it stripped, app.StripCookieVaryForAnonymous)
+        # a signed-out answer has the cookie stripped from Vary (app.StripCookieVaryForAnonymous)
         signed_in = css_get(app, f"/tokens/community/{world['public'].id}.css?v=1", world['member'])
         assert signed_in.headers['Cache-Control'].startswith('private') and 'Cookie' in signed_in.headers['Vary']
         assert response.headers['X-Content-Type-Options'] == 'nosniff'
@@ -362,8 +366,7 @@ class TestTheRoute:
         assert response.status_code == 200 and response.get_json()['title'] == 'Modern UI token set'
 
     def test_the_schema_is_open_on_a_domain_that_requires_login(self, app, world):
-        """A customizer fetches the schema with no session; a members-only domain sent it to the login page, so its
-        editor could not open (a 302 for the schema)."""
+        """An editor fetches the schema with no session, so a members-only domain must not send it to the login page."""
         from app.models import Site
         db.session.get(Site, 1).private_instance = True
         db.session.commit()
@@ -374,7 +377,9 @@ class TestTheRoute:
 
 
 class TestPrecedence:
+    """Which sets a page links, and in what order."""
     def links(self, app, context=None, user=None):
+        """The token stylesheets a page with this context links for `user`."""
         with app.test_request_context():
             if user is not None:
                 from flask_login import login_user
@@ -382,7 +387,7 @@ class TestPrecedence:
             return token_stylesheets(context)
 
     def test_a_visitor_sees_the_domain_and_the_context(self, app, world):
-        """MU28: logged-out visitors see community and profile themes, as in the classic UI; no user theme."""
+        """Signed-out visitors see community and profile themes, as in the classic UI; no user theme."""
         links = self.links(app, ('community', world['public'].id))
         assert links == ['/tokens/domain/1.css?v=1', f"/tokens/community/{world['public'].id}.css?v=1"]
 
@@ -425,11 +430,10 @@ class TestPrecedence:
         assert modern.find_next('link', href='/tokens/domain/1.css?v=1')
 
 
-# --- the stylesheets themselves ---
-
 def test_every_rule_in_modern_css_is_in_a_layer():
-    """Only the viewer's own unlayered CSS may beat the layers (MU5): modern.css's imports all name a layer, and the
-    files it imports into no layer wrap themselves in one."""
+    """Only the viewer's own unlayered CSS may beat the layers: modern.css's imports all name a layer, and the files it
+    imports into no layer wrap themselves in one.
+    """
     folder = REPO / 'app' / 'static' / 'css' / 'modern'
     entry = (folder / 'modern.css').read_text()
     body = re.sub(r'/\*.*?\*/', '', entry, flags=re.S)
@@ -446,10 +450,10 @@ def test_every_rule_in_modern_css_is_in_a_layer():
 
 
 def test_classic_pages_in_the_modern_shell_keep_their_spacing_and_contrast():
-    """The modern reset zeroes heading and paragraph margins from a later layer than Bootstrap's, so on every
-    compatibility-shell page they ran together (the admin themes page, usability review 2026-12-05). The compat
-    sheet puts Bootstrap's spacing back inside the classic content, lifts the faint grey outline button text, and lets
-    a wide admin table opt out of the reading measure."""
+    """The modern reset zeroes heading and paragraph margins from a later layer than Bootstrap's, so on a page in the
+    compatibility shell they would run together. The compat sheet puts Bootstrap's spacing back inside the classic
+    content, lifts the faint grey outline button text, and lets a wide admin table opt out of the reading measure.
+    """
     folder = REPO / 'app' / 'static' / 'css' / 'modern'
     compat = re.sub(r'/\*.*?\*/', '', (folder / 'classic-compat.css').read_text(), flags=re.S)
     layer = compat[compat.index('@layer components {'):]
@@ -494,11 +498,11 @@ def test_fonts_are_served_from_this_site_with_their_licences():
         assert 'fonts.googleapis' not in css.read_text() and 'https://' not in css.read_text()
 
 
-# --- the CLI ---
-
 class TestCli:
+    """`flask tokens`: setting, clearing and building."""
     @pytest.fixture(autouse=True)
     def commands(self, app):
+        """Registers the commands unless an earlier test did: the app is shared."""
         from app.tokens.cli import register_token_commands
         if 'tokens' not in app.cli.commands:
             register_token_commands(app)
@@ -526,9 +530,10 @@ class TestCli:
         assert result.exit_code == 0 and target.read_text() == default_css()
 
 
-# --- the migrations: DDL recorded, not run (the suite's workers share the database) ---
+# The migrations' DDL is recorded, not run: the suite's workers share the database.
 
 def load_migration(name):
+    """The migration's module, by its file name."""
     path = REPO / 'migrations' / 'versions' / name
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
@@ -537,6 +542,7 @@ def load_migration(name):
 
 
 def record(monkeypatch, migration, connection=None):
+    """The list of DDL calls the migration makes from now on, recorded in place of running them."""
     ddl = []
     for name in ('add_column', 'drop_column', 'create_table', 'drop_table'):
         monkeypatch.setattr(migration.op, name, lambda *args, _name=name, **kwargs: ddl.append((_name, args)),
@@ -584,7 +590,7 @@ def test_the_user_and_token_set_migrations(app, monkeypatch):
 
 
 def test_the_show_scores_migration_gives_the_default_domain_always(app, db_session, monkeypatch):
-    """P1 task 2 (MU23): the default domain shows scores as classic does; a sister inherits."""
+    """The default domain shows scores as classic does; another inherits."""
     from app.models import SiteDomain
     migration = load_migration('d6a0f4b2c8e3_domain_config_show_scores.py')
     assert (migration.revision, migration.down_revision) == ('d6a0f4b2c8e3', 'c5f9e3a1b7d2')
@@ -605,7 +611,7 @@ def test_the_show_scores_migration_gives_the_default_domain_always(app, db_sessi
 
 
 def test_the_timeline_seen_at_migration(app, monkeypatch):
-    """P2 task 4: when a member last saw the top of their Following timeline; NULL until they first open it."""
+    """When a member last saw the top of their Following timeline; NULL until they first open it."""
     migration = load_migration('e7b1c5d3a9f4_user_timeline_seen_at.py')
     assert (migration.revision, migration.down_revision) == ('e7b1c5d3a9f4', 'd6a0f4b2c8e3')
     ddl = record(monkeypatch, migration)
@@ -617,7 +623,7 @@ def test_the_timeline_seen_at_migration(app, monkeypatch):
 
 
 def test_the_media_caption_migration(app, monkeypatch):
-    """P3 task 5: caption tracks, gone with their post."""
+    """Caption tracks, which go with their post."""
     migration = load_migration('f1a8c3e6b2d9_media_caption.py')
     assert (migration.revision, migration.down_revision) == ('f1a8c3e6b2d9', 'e7b1c5d3a9f4')
     ddl = record(monkeypatch, migration)
@@ -632,7 +638,7 @@ def test_the_media_caption_migration(app, monkeypatch):
 
 
 def test_the_profile_customization_migration(app, monkeypatch):
-    """P4 task 1: ordered and verified fields, pins, the featured section, the profile's style."""
+    """Ordered and verified fields, pins, the featured section and the profile's style."""
     migration = load_migration('a2c4e6b8d1f3_profile_customization.py')
     assert (migration.revision, migration.down_revision) == ('a2c4e6b8d1f3', 'f1a8c3e6b2d9')
     ddl = record(monkeypatch, migration)
@@ -651,7 +657,7 @@ def test_the_profile_customization_migration(app, monkeypatch):
 
 
 def test_the_community_theming_migration(app, monkeypatch):
-    """P5 task 1: drafts and history, a community's appearance, default sort and mode."""
+    """Drafts and history, a community's appearance, default sort and mode."""
     migration = load_migration('b3d5f7a9c2e4_community_theming.py')
     assert (migration.revision, migration.down_revision) == ('b3d5f7a9c2e4', 'a2c4e6b8d1f3')
     ddl = record(monkeypatch, migration)
@@ -668,12 +674,11 @@ def test_the_community_theming_migration(app, monkeypatch):
     assert len([args for kind, args in ddl if kind == 'drop_column']) == 6
     assert [(name, k.get('nullable')) for name, a, k in other if name == 'alter_column'] == [('alter_column', True),
                                                                                            ('alter_column', False)]
-    # drafts alone go before published is required again
     assert [name for name, a, k in other][-2:] == ['execute', 'alter_column']
 
 
 def test_the_merged_view_theme_migration(app, monkeypatch):
-    """P7 task 1: which theme a merged community page shows."""
+    """Which theme a merged community page shows."""
     migration = load_migration('c4e6a8b0d2f5_merged_view_theme.py')
     assert (migration.revision, migration.down_revision) == ('c4e6a8b0d2f5', 'b3d5f7a9c2e4')
     ddl = record(monkeypatch, migration)

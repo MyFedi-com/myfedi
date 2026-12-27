@@ -1,22 +1,5 @@
-"""The rest of `app/auth/util.py`: where a visitor is from, who is told about
-a registration, and the steps a registration goes through.
-
-Sub-project 83, slice F. Five defects, all measured:
-
-* `ip2location` let `httpx.HTTPError` escape, and `get_country` -- its only
-  caller -- runs on every registration, every login and every OAuth callback,
-  so an ipinfo.io outage took the authentication surface down with it
-  (D1159);
-* the same function read `data['city']` off an answer that carries no city:
-  ipinfo replies `{"ip": ..., "bogon": true}` for any private address
-  (D1160);
-* `no_admins_logged_in_recently` compared a null `last_seen` with a datetime
-  (D1161);
-* somebody holding both the admin and the staff role was told TWICE about one
-  application, and their unread counter moved by two (D1162);
-* and every registration wrote the LDAP directory twice, because
-  `finalize_user_registration` repeated the call `register_new_user` had
-  already made (D1163).
+"""app/auth/util.py: where a visitor is from, who is told about an application, the steps of a registration, and where a
+login lands. A few tests at the end cover the routes that use it.
 """
 from unittest.mock import MagicMock, patch
 
@@ -39,7 +22,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance row for `domain`, made if the `site` fixture has not made it already."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
@@ -47,6 +30,7 @@ def instance(domain='test.piefed.local', software='piefed'):
 
 @pytest.fixture
 def env(app, db_session):
+    """An anonymous client, and the founder, who is user id 1."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.registration_mode = 'Open'
@@ -55,25 +39,28 @@ def env(app, db_session):
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1
     db.session.commit()
     cache.delete('ip_1.2.3.4')
     return app.test_client(), founder
 
 
 def with_token(app, **overrides):
+    """Configure an ipinfo token, without which nothing is looked up, and no country header."""
     config = {'IPINFO_TOKEN': 'a-token', 'COUNTRY_SOURCE_HEADER': ''}
     config.update(overrides)
     return patch.dict(app.config, config)
 
 
 def answering(payload, status_code=200):
+    """Make the lookup service answer with `payload`."""
     response = MagicMock(status_code=status_code)
     response.json.return_value = payload
     return patch('app.auth.util.get_request', return_value=response)
 
 
 def give_role(user, role_id, name):
+    """Give the user the role with this id, making the role if it is not there."""
     role = db.session.get(Role, role_id) or Role(id=role_id, name=name, built_in=name == 'Admin')
     db.session.add(role)
     db.session.commit()
@@ -81,11 +68,6 @@ def give_role(user, role_id, name):
                                                  role_id=role.id))
     db.session.commit()
     return role
-
-
-# --------------------------------------------------------------------------
-# D1159, D1160 -- where the visitor is from
-# --------------------------------------------------------------------------
 
 
 def test_no_address_is_no_location(app, env):
@@ -96,7 +78,7 @@ def test_no_address_is_no_location(app, env):
 
 
 def test_an_instance_with_no_token_looks_nothing_up(app, env):
-    """The service is optional, and without a token there is nothing to ask."""
+    """The service is optional."""
     client, founder = env
 
     with patch.dict(app.config, {'IPINFO_TOKEN': ''}):
@@ -127,8 +109,7 @@ def test_an_answer_with_no_postcode_is_still_an_answer(app, env):
 
 
 def test_localhost_is_looked_up_as_a_real_address(app, env):
-    """'127.0.0.1' is rewritten, because the service has nothing to say about
-    it and a developer still wants an answer."""
+    """The service knows nothing about 127.0.0.1, so a developer gets the answer for a public address instead."""
     client, founder = env
 
     with with_token(app):
@@ -140,10 +121,9 @@ def test_localhost_is_looked_up_as_a_real_address(app, env):
 
 
 def test_a_lookup_service_that_is_down_is_not_a_failed_login(app, env):
-    """D1159. `get_request` raises httpx.HTTPError for every transport
-    failure, and nothing caught it. `get_country` runs on every registration,
-    every login and every OAuth callback. Measured: `PROBE az1 outcome:
-    HTTPError: boom`."""
+    """The country is looked up at every registration, login and OAuth callback, so an outage of the service must not
+    stop them.
+    """
     client, founder = env
 
     with with_token(app):
@@ -171,10 +151,9 @@ def test_a_refusal_from_the_service_is_no_location(app, env):
 
 
 def test_a_private_address_has_no_location(app, env):
-    """D1160. ipinfo answers `{"ip": ..., "bogon": true}` for a private or
-    reserved address -- no city, region, country or timezone -- and every LAN
-    address reaches this, since only 127.0.0.1 is rewritten. Measured: `PROBE
-    az2 outcome: KeyError: 'city'`."""
+    """For a private or reserved address ipinfo answers with `bogon` and no city, region or country. Every LAN address
+    gets here, since only 127.0.0.1 is rewritten.
+    """
     client, founder = env
 
     with with_token(app):
@@ -183,9 +162,7 @@ def test_a_private_address_has_no_location(app, env):
 
 
 def test_a_location_already_known_is_not_asked_for_again(app, env):
-    """The answer is cached for a day, which keeps a busy instance from paying
-    for a lookup per request. The test app's cache is a null one, so the store
-    has to be stood in for (fact 545)."""
+    """The answer is kept for a day. The test app's cache stores nothing, so a dict stands in for it."""
     client, founder = env
     store = {'ip_1.2.3.4': {'city': 'Leeds', 'region': 'England',
                             'country': 'GB', 'timezone': 'Europe/London'}}
@@ -215,8 +192,7 @@ def test_a_location_just_looked_up_is_remembered(app, env):
 
 
 def test_the_country_header_is_taken_when_it_is_configured(app, env):
-    """A proxy that already knows the country says so in a header, and then
-    there is nothing to look up."""
+    """A proxy that already knows the country puts it in a header."""
     client, founder = env
 
     with with_token(app, COUNTRY_SOURCE_HEADER='CF-IPCountry'):
@@ -237,7 +213,6 @@ def test_no_address_answers_with_the_fallback(app, env):
 
 
 def test_a_country_that_cannot_be_looked_up_is_the_fallback(app, env):
-    """Which is what D1159 and D1160 both come back as now."""
     client, founder = env
 
     with with_token(app):
@@ -245,11 +220,6 @@ def test_a_country_that_cannot_be_looked_up_is_the_fallback(app, env):
             with patch('app.auth.util.get_request',
                        side_effect=httpx.HTTPError('boom')):
                 assert get_country('1.2.3.4', fallback='XX') == 'XX'
-
-
-# --------------------------------------------------------------------------
-# D1161 -- who has been here lately
-# --------------------------------------------------------------------------
 
 
 def test_an_instance_nobody_administers(app, env):
@@ -276,7 +246,7 @@ def test_an_admin_who_was_here_this_week(app, env):
 
 
 def test_a_staff_member_who_was_here_this_week(app, env):
-    """The second loop: staff count as somebody watching the place."""
+    """Staff count as somebody watching the site."""
     client, founder = env
     give_role(founder, 4, 'Admin')
     founder.last_seen = utcnow_a_month_ago()
@@ -288,11 +258,7 @@ def test_a_staff_member_who_was_here_this_week(app, env):
 
 
 def test_an_admin_who_has_never_logged_in_has_not_logged_in_recently(app, env):
-    """D1161. `user.last_seen > a_week_ago` on a column that can be null.
-    The caller is `handle_abandoned_open_instance`, on the registration page,
-    so the exception closed registration by crashing it. Measured: `PROBE az3
-    outcome: TypeError: '>' not supported between instances of 'NoneType' and
-    'datetime.datetime'`."""
+    """`last_seen` can be NULL. This runs on the registration page, where an exception would stop every sign-up."""
     client, founder = env
     give_role(founder, 4, 'Admin')
     founder.last_seen = None
@@ -313,12 +279,8 @@ def test_a_staff_member_who_has_never_logged_in_either(app, env):
     assert no_admins_logged_in_recently() is True
 
 
-# --------------------------------------------------------------------------
-# D1162 -- who is told about an application
-# --------------------------------------------------------------------------
-
-
 def an_application(name='applicant', verified=True):
+    """A new local account and its application, already in the queue."""
     applicant = make_user(instance(), name, local=True)
     applicant.verified = verified
     db.session.commit()
@@ -341,7 +303,7 @@ def test_the_admins_are_told(app, env):
 
 
 def test_the_holders_of_approve_registrations_are_told(app, env):
-    """RBAC step 8: the seeded Staff role holds the permission, so its holders are told, as they were."""
+    """The seeded Staff role holds that permission."""
     client, founder = env
     give_role(founder, 4, 'Admin')
     staff = make_user(instance(), 'staff', local=True)
@@ -369,10 +331,7 @@ def test_a_role_without_approve_registrations_is_not_told(app, env):
 
 
 def test_somebody_who_is_both_is_told_once(app, env):
-    """D1162. Two loops, one notification each: the founder of a small
-    instance is usually both, and was told twice about one application with
-    their unread counter moved by two. Measured: `PROBE az4 notifications: 2 |
-    unread counter: 2`."""
+    """The founder of a small site is often both."""
     client, founder = env
     give_role(founder, 4, 'Admin')
     grant_role(founder, staff_role())
@@ -396,8 +355,7 @@ def test_the_plugins_are_told_too(app, env):
 
 
 def test_an_application_waits_for_the_email_to_be_verified(app, env):
-    """status -1: an application cannot be approved before the address behind
-    it is proved, so nobody is asked to look at it yet."""
+    """Status -1 means the address is not proved yet, so nobody is asked to look at the application."""
     client, founder = env
     give_role(founder, 4, 'Admin')
     applicant = make_user(instance(), 'applicant', local=True)
@@ -426,11 +384,6 @@ def test_a_verified_application_goes_straight_to_the_queue(app, env):
     assert Notification.query.filter_by(user_id=founder.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# The registration steps
-# --------------------------------------------------------------------------
-
-
 def test_a_token_is_the_length_it_was_asked_for(app, env):
     client, founder = env
 
@@ -439,8 +392,7 @@ def test_a_token_is_the_length_it_was_asked_for(app, env):
 
 
 def test_a_name_with_special_letters_is_normalised(app, env):
-    """NFKC: `ﬁ` is one codepoint that means two letters, and the account has
-    to answer to the name it is given."""
+    """`ﬁ` is one character that NFKC turns into two letters."""
     client, founder = env
     form = MagicMock()
     form.user_name.data = 'ﬁrstperson'
@@ -556,7 +508,7 @@ def test_an_applicant_whose_email_is_unproved_is_sent_to_check_it(app, env):
 
 
 def test_the_application_question_is_asked_as_written(app, env):
-    """The question is markdown, and the label carries the rendered form."""
+    """The question is Markdown, and the label carries it rendered."""
     client, founder = env
     site = db.session.get(Site, 1)
     site.registration_mode = 'RequireApplication'
@@ -574,8 +526,8 @@ def test_the_application_question_is_asked_as_written(app, env):
 
 
 class AForm:
-    """`render_registration_form` does `del form.terms`, which a MagicMock
-    swallows silently -- so the row that pins it needs a real object."""
+    """A form with real attributes. `render_registration_form` does `del form.terms`, which a MagicMock would swallow.
+    """
 
     def __init__(self):
         self.terms = 'the terms box'
@@ -624,11 +576,6 @@ def test_the_registration_form_is_handed_the_site(app, env):
     assert rendered.call_args.kwargs['site'] is g.site
 
 
-# --------------------------------------------------------------------------
-# Where a login lands
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('low_bandwidth,expected', [(True, '1'), (False, '0')])
 def test_the_bandwidth_choice_is_remembered(app, env, low_bandwidth, expected):
     client, founder = env
@@ -640,14 +587,8 @@ def test_the_bandwidth_choice_is_remembered(app, env, low_bandwidth, expected):
     assert f'low_bandwidth={expected}' in response.headers['Set-Cookie']
 
 
-# --------------------------------------------------------------------------
-# The account a directory login creates
-# --------------------------------------------------------------------------
-
-
 def test_an_ldap_account_is_created_verified(app, env):
-    """It has already proved itself to the directory; there is no address
-    here to verify."""
+    """The directory has already vouched for the account, so there is no address to verify."""
     client, founder = env
 
     with app.test_request_context('/'):
@@ -678,11 +619,6 @@ def test_an_ldap_account_on_a_warning_instance_sees_everything(app, env):
     assert user.hide_nsfw == 0
 
 
-# --------------------------------------------------------------------------
-# The registration itself, end to end
-# --------------------------------------------------------------------------
-
-
 def register(client, **overrides):
     data = {'user_name': 'newperson', 'email': '',
             'real_email': 'new@example.com', 'password': 'a-good-password',
@@ -693,11 +629,12 @@ def register(client, **overrides):
 
 
 def no_captcha():
-    """Fact 529."""
+    """Use this around every post of the registration form, which otherwise refuses it for want of a captcha."""
     return patch('app.auth.forms.captcha_enabled', return_value=False)
 
 
 def verification(on):
+    """Set whether the site verifies email addresses, leaving every other setting at its default."""
     def setting(name, default=None):
         return on if name == 'email_verification' else default
     return patch('app.auth.util.get_setting', side_effect=setting)
@@ -718,7 +655,6 @@ def test_an_instance_that_verifies_addresses_sends_you_to_your_inbox(app, env):
 
 
 def test_an_instance_that_does_not_sends_you_to_onboarding(app, env):
-    """And the account is set up and signed in on the way."""
     client, founder = env
 
     with no_captcha():
@@ -734,10 +670,7 @@ def test_an_instance_that_does_not_sends_you_to_onboarding(app, env):
 
 
 def test_the_directory_is_written_once_per_registration(app, env):
-    """D1163. `register_new_user` syncs, and `finalize_user_registration` used
-    to sync again with the same three arguments -- a second bind, search and
-    modify for every registration. Measured: `PROBE az5 sync_user_to_ldap
-    calls: 2`."""
+    """Each extra sync would be another bind, search and modify on the directory server."""
     client, founder = env
 
     with no_captcha():
@@ -750,8 +683,7 @@ def test_the_directory_is_written_once_per_registration(app, env):
 
 
 def test_a_directory_that_refuses_does_not_stop_a_registration(app, env):
-    """The instance's own account is made whatever the directory says; the
-    failure goes to the log."""
+    """The local account is made whatever the directory says, and the failure is logged."""
     client, founder = env
 
     with no_captcha():
@@ -779,14 +711,8 @@ def test_a_warning_instance_registers_you_seeing_everything(app, env):
     assert User.query.filter_by(user_name='newperson').first().hide_nsfw == 0
 
 
-# --------------------------------------------------------------------------
-# Where a login lands, continued
-# --------------------------------------------------------------------------
-
-
 def test_a_safe_next_page_is_taken_as_it_is(app, env):
-    """`?next=` is attacker-supplied, so an off-origin one is dropped -- but a
-    safe one is used as it is."""
+    """`next` comes from the URL, so only a path on this site is used. The next test covers the other kind."""
     from app.auth.util import determine_next_page
 
     client, founder = env
@@ -869,8 +795,7 @@ def test_the_login_form_carries_the_configured_providers(app, env):
 
 
 def test_a_registration_that_needs_approval_waits(app, env):
-    """The third arm of `register_new_user`: the account exists, the
-    application is filed, and nobody is signed in."""
+    """The account exists and its application is filed, but nobody is signed in."""
     client, founder = env
     site = db.session.get(Site, 1)
     site.registration_mode = 'RequireApplication'
@@ -888,8 +813,7 @@ def test_a_registration_that_needs_approval_waits(app, env):
 
 
 def test_an_account_still_waiting_is_not_signed_in(app, env):
-    """`finalize_user_registration` does nothing for an account that is
-    unverified or still waiting on a moderator."""
+    """Neither an unverified account nor one waiting for approval is set up or signed in."""
     from app.auth.util import finalize_user_registration
 
     client, founder = env
@@ -907,9 +831,9 @@ def test_an_account_still_waiting_is_not_signed_in(app, env):
 
 
 def test_a_door_somebody_else_already_closed_is_left_alone(app, env):
-    """D1137's guard: `g.site` is a transient copy, so it can say Open while
-    the row says otherwise -- another worker having just closed it, for
-    instance. Nothing is written then, and the memoized copy is left alone."""
+    """`g.site` is a copy, so it can still say Open after another worker has closed the row. Nothing is written then,
+    and the cached copy is kept.
+    """
     from app.auth.util import handle_abandoned_open_instance
 
     client, founder = env
@@ -928,14 +852,8 @@ def test_a_door_somebody_else_already_closed_is_left_alone(app, env):
     cached.delete_memoized.assert_not_called()
 
 
-# --------------------------------------------------------------------------
-# The last of app/auth/routes.py
-# --------------------------------------------------------------------------
-
-
 def test_verifying_an_address_for_somebody_already_in_communities(app, env):
-    """The other arm of the landing choice: an account that has joined
-    something goes to the home page rather than back to onboarding."""
+    """An account that has joined something skips onboarding."""
     client, founder = env
     person = make_user(instance(), 'person', local=True)
     person.verified = False
@@ -953,7 +871,7 @@ def test_verifying_an_address_for_somebody_already_in_communities(app, env):
 
 
 def test_a_resend_keeps_the_token_the_account_already_has(app, env):
-    """Replacing it would invalidate the link already in somebody's inbox."""
+    """A new token would break the link already in somebody's inbox."""
     client, founder = env
     person = make_user(instance(), 'person', local=True)
     person.email = 'person@example.com'
@@ -968,8 +886,7 @@ def test_a_resend_keeps_the_token_the_account_already_has(app, env):
 
 
 def test_an_account_with_no_token_is_given_one(app, env):
-    """"or else verification is impossible" -- an OAuth-created account has
-    an empty token."""
+    """An account made through OAuth has an empty token, and a link needs one."""
     client, founder = env
     person = make_user(instance(), 'person', local=True)
     person.email = 'person@example.com'
@@ -986,8 +903,7 @@ def test_an_account_with_no_token_is_given_one(app, env):
 @pytest.mark.parametrize('provider', ['google', 'mastodon', 'discord'])
 def test_connecting_a_provider_asks_it_for_an_authorization(app, env,
                                                             provider):
-    """The six connect routes' own bodies: the redirect out to the provider,
-    naming the callback it should come back to."""
+    """The provider is told which callback to come back to."""
     client, founder = env
     signed_in = app.test_client()
     with signed_in.session_transaction() as session:

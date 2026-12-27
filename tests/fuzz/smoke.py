@@ -1,36 +1,18 @@
-"""Smoke campaign: every fuzz target for a few seconds each. NOT collected by pytest.
+"""Runs every fuzz target for a few seconds each. Never collected by pytest.
 
     python -m tests.fuzz.smoke [--seconds N] [--jobs J] [targets...]
 
-Run it in the test container, from the repository root, like run_campaign:
+Run it in the test container, from the repository root:
 
     podman-compose -f compose.test.yaml exec -T -w /app test-runner \\
         python -m tests.fuzz.smoke --seconds 20
 
-With no target names it runs every target in tests.fuzz.targets.REGISTRY.
-Each target is its own `python -m tests.fuzz.run_campaign <name>` subprocess,
-for three reasons: atheris.Fuzz() exits the process when libFuzzer finishes, so
-one process cannot run two campaigns; a target that crashes the interpreter
-outright takes only its own run down; and every campaign starts from a fresh
-import, instrumented by run_campaign exactly as a hand-run campaign is. Like
-run_campaign it runs outside the coverage run -- this file is not test_*.py
-and holds no test functions.
+Each target is its own run_campaign subprocess, because atheris.Fuzz() exits the process and a crash must not take
+the other targets down. It exits non-zero when a target left a crash-, timeout-, oom- or leak- artifact, exited
+non-zero or did not finish in time. tests/test_fuzz_smoke.py tests this file without starting libFuzzer.
 
-Exits non-zero, listing each failing target, when a target left a crash-,
-timeout-, oom- or leak- artifact, or its campaign exited non-zero, or it did not
-finish in time. tests/test_fuzz_smoke.py tests the argument handling, the
-command line and the result logic without starting libFuzzer.
-
-ARTIFACTS DO NOT GO TO THE COMMITTED CORPUS. A hand-run campaign writes a
-finding straight into tests/fuzz/corpus/<target>/ so it is picked up by the
-replay; a smoke run is a check, and leaving SHA-named crash files in the
-committed tree for someone to notice in `git status` is the wrong way to report
-one. So each target gets -artifact_prefix=tests/fuzz/.work/smoke/<target>/
-(gitignored, emptied before every run so a stale artifact cannot fail a clean
-run), which tests.fuzz.campaign.campaign_argv lets override its default. The
-coverage corpus still goes to tests/fuzz/.work/<target>/, shared with
-run_campaign, so a smoke run also extends the next campaign's starting point.
-The libFuzzer output of each run is kept beside its artifacts as campaign.log.
+Artifacts and each run's campaign.log go to the gitignored tests/fuzz/.work/smoke/<target>/, emptied before every
+run, not to the committed corpus. The coverage corpus is shared with run_campaign.
 """
 
 import argparse
@@ -48,16 +30,12 @@ from tests.fuzz.targets import REGISTRY
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SMOKE_ROOT = pathlib.Path('tests/fuzz/.work/smoke')
 
-# libFuzzer's artifact kinds that mean a finding. slow-unit- is deliberately
-# absent: libFuzzer writes it for any unit slower than -report_slow_units (10 s
-# by default) without failing the run, and a budgeted target's real slowness
-# limit is -timeout, which produces timeout-.
+# libFuzzer's artifacts that mean a finding. Not slow-unit-: it is written without failing the run, and a budgeted
+# target's real limit is -timeout.
 FAILURE_PREFIXES = ('crash-', 'timeout-', 'oom-', 'leak-')
 
-# How long past --seconds a campaign may run before it is killed and failed.
-# -max_total_time starts counting after libFuzzer has loaded and replayed the
-# seed corpus, and that load (import of app, instrumentation, the work corpus a
-# previous run grew) takes a while on its own.
+# Allowed past --seconds before a campaign is killed: -max_total_time starts counting only after libFuzzer has loaded
+# and replayed the corpus.
 GRACE_SECONDS = 120
 
 # libFuzzer's final stats line, e.g. "#90984\tDONE   cov: 90 ft: 513 corp: ...".
@@ -66,10 +44,11 @@ _DONE_LINE = re.compile(r'^#\d+\s+DONE\b.*$', re.MULTILINE)
 
 @dataclass(frozen=True)
 class Result:
+    """One target's outcome."""
     name: str
-    returncode: int | None   # None: killed after the grace period
+    returncode: int | None  # None: killed after the grace period
     artifacts: tuple[str, ...]
-    summary: str              # libFuzzer's DONE line, or '' if it never printed one
+    summary: str  # libFuzzer's DONE line, or '' if it never printed one
 
     @property
     def failed(self) -> bool:
@@ -77,6 +56,7 @@ class Result:
 
 
 def parse_args(argv):
+    """The command line, with unknown targets and non-positive numbers refused. No targets means all of them."""
     parser = argparse.ArgumentParser(
         prog='python -m tests.fuzz.smoke',
         description='Run every fuzz target (or the named ones) for a short campaign each.')
@@ -103,18 +83,19 @@ def parse_args(argv):
 
 
 def artifact_dir(name: str) -> pathlib.Path:
+    """Where one target's artifacts and log go, relative to the repository root."""
     return SMOKE_ROOT / name
 
 
 def campaign_command(name: str, seconds: int) -> list[str]:
-    """The run_campaign invocation for one target. Paths are relative: it runs
-    with the repository root as its working directory, as run_campaign expects."""
+    """The run_campaign invocation for one target. Its paths are relative to the repository root."""
     return [sys.executable, '-m', 'tests.fuzz.run_campaign', name,
             f'-max_total_time={seconds}',
             f'-artifact_prefix={artifact_dir(name)}/']
 
 
 def find_artifacts(directory: pathlib.Path) -> tuple[str, ...]:
+    """The names of the finding artifacts in `directory`, sorted."""
     if not directory.is_dir():
         return ()
     return tuple(sorted(p.name for p in directory.iterdir()
@@ -122,6 +103,7 @@ def find_artifacts(directory: pathlib.Path) -> tuple[str, ...]:
 
 
 def last_done_line(log: str) -> str:
+    """libFuzzer's last DONE line in `log`, or ''."""
     matches = _DONE_LINE.findall(log)
     return matches[-1].strip() if matches else ''
 
@@ -130,8 +112,7 @@ def run_target(name: str, seconds: int, root: pathlib.Path = REPO_ROOT,
                run=subprocess.run) -> Result:
     """Run one target's campaign and read back what it left behind.
 
-    `run` is a parameter so tests/test_fuzz_smoke.py can stand in for
-    subprocess.run without starting libFuzzer.
+    `run` is a parameter so tests can stand in for subprocess.run.
     """
     directory = root / artifact_dir(name)
     shutil.rmtree(directory, ignore_errors=True)
@@ -149,6 +130,7 @@ def run_target(name: str, seconds: int, root: pathlib.Path = REPO_ROOT,
 
 
 def describe(result: Result) -> str:
+    """The report line for one target."""
     if not result.failed:
         return f'ok    {result.name}: {result.summary or "(no DONE line)"}'
     if result.returncode is None:
@@ -163,6 +145,7 @@ def describe(result: Result) -> str:
 
 
 def run_all(targets, seconds: int, jobs: int, runner=run_target) -> list[Result]:
+    """Run every target, `jobs` at a time, printing each result in the order given."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = [pool.submit(runner, name, seconds) for name in targets]
         results = []
@@ -174,6 +157,7 @@ def run_all(targets, seconds: int, jobs: int, runner=run_target) -> list[Result]
 
 
 def main(argv=None, runner=run_target) -> int:
+    """Run the smoke campaign and return the exit status: 1 when any target failed."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
     print(f'smoke: {len(args.targets)} target(s), {args.seconds}s each, {args.jobs} at a time',
           flush=True)

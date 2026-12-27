@@ -1,3 +1,7 @@
+"""interop/conformance/baseline.py: reading the results of the external conformance suites (TAP, aptest and feditest
+files) and comparing them with the committed baseline. Any outcome other than a pass must be in the baseline, with a
+reason, and a test that improves or goes missing fails until the baseline follows.
+"""
 import json
 import re
 from pathlib import Path
@@ -140,6 +144,7 @@ def feditest_transcript(*run_tests, run_result=None, session_result=None):
 
 
 def run_test(result=None, run_steps=None):
+    """One entry of a transcript's `run_tests`, for the first test of the plan."""
     return {'plan_test_index': 0, 'result': result, 'run_steps': run_steps}
 
 
@@ -201,6 +206,7 @@ TESTS_DIR = '/opt/feditest-tests-fediverse/tests/system2'
 
 
 def failure_at(*frames):
+    """A test failure whose stack trace is the given (file, line) frames of the feditest tests directory."""
     return {'type': 'AssertionFailure', 'stacktrace': [[f'{TESTS_DIR}/{name}', line] for name, line in frames]}
 
 

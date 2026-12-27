@@ -1,9 +1,6 @@
-"""Entity-tags and If-None-Match as RFC 9110 defines them (audit 2026-12-12, H6).
-
-Every view sent its validator unquoted (`5hot_0`), which RFC 9110 section 8.8.3 does not allow
-(`entity-tag = [ weak ] opaque-tag`, `opaque-tag = DQUOTE *etagc DQUOTE`), and request_etag_matches compared the
-whole If-None-Match field with it as one string, so a weakened validator (`W/"x"`, as a compressing proxy sends), a
-list (`"a", "x"`) and `*` never matched (section 13.1.2).
+"""Entity-tags and If-None-Match as RFC 9110 defines them: a tag is quoted (section 8.8.3), and If-None-Match is a list,
+compared weakly, in which `*` matches anything (section 13.1.2). A compressing proxy weakens a tag to `W/"x"`, so an
+exact comparison would lose the match.
 """
 import pytest
 
@@ -45,8 +42,7 @@ def test_only_etagc_characters_reach_the_header(state, opaque):
 ], ids=['strong', 'weak', 'weak lowercase prefix', 'in a list', 'weak in a list', 'star',
         'unquoted as sent before', 'another', 'a longer one', 'list of others', 'empty'])
 def test_if_none_match_is_a_list_compared_weakly(app, if_none_match, matches):
-    """Section 13.1.2: If-None-Match uses the weak comparison over a list, and `*` matches any current
-    representation. An unquoted validator, as this app sent before, still matches, so no cached page is lost."""
+    """An unquoted validator still matches, so that a page a client cached under one is not fetched again."""
     with app.test_request_context('/', headers={'If-None-Match': if_none_match}):
         assert request_etag_matches(CURRENT) is matches
 
@@ -64,7 +60,7 @@ def test_a_state_with_escaped_characters_matches_its_own_tag(app):
 
 @pytest.mark.parametrize('if_none_match', ['*', '"other", W/"5hot_0"'])
 def test_a_304_carries_the_current_quoted_etag_not_the_field_sent(app, if_none_match):
-    """The 304 echoed the If-None-Match field back as the ETag, so a `*` or a list became the validator."""
+    """A `*` or a list in the request must not come back as the validator."""
     forget_login()   # an anonymous caller: the session-wide app context still holds whoever an earlier test logged in
     with app.test_request_context('/', headers={'If-None-Match': if_none_match}):
         response = return_304(CURRENT, 'application/rss+xml')

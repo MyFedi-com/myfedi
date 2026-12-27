@@ -1,31 +1,7 @@
-"""D1411: a private instance's posts, readable through the embed and calendar routes.
+"""A private instance's embeds and calendars are closed to an anonymous reader, like the post's own page.
 
-The same sweep as D1410. `Site.private_instance` is enforced by the
-`login_required_if_private_instance` decorator -- there is no `before_request` doing the
-same job -- so a route is gated only where someone remembered to write it. D1410 fixed the
-six RSS endpoints; the remaining GET routes carrying neither that decorator nor
-`login_required` were read one at a time, and five of them serve a post.
-
-Measured, anonymous, with `private_instance` on and one post titled SECRET TITLE. The
-post's OWN page is gated, and these were not:
-
-    /post/1/embed              200  title in body
-    /post/1/embed_code         200  title in body
-    /post/1/oembed             200  title in body
-    /post/1                    302  -> /auth/login
-
-`/post/<id>/ical` and `/community/<name>/ical` are the other two. Neither carried the
-title in the probe -- the seeded post is not an event, so the calendar came back empty --
-which is exactly why they are fixed on the argument rather than on the measurement: they
-exist to serve an event's date, place and description, and nothing about them consulted
-whether the instance is private.
-
-THE DECORATOR, NOT THE UNCONDITIONAL `abort(404)` THE RSS ROUTES GOT. An RSS reader cannot
-log in, so `index_rss` refuses everyone; a person following an embed link in a browser CAN
-log in, and a member of a private instance should be able to see their own instance's
-embeds and calendars. `login_required_if_private_instance` is the codebase's own idiom for
-that, it already short-circuits ActivityPub requests, and using it keeps these five routes
-behaving like `/post/<id>` itself rather than like the feeds.
+They use `login_required_if_private_instance`, not the 404 that the RSS routes give: a feed reader can't log in, but a
+person who follows an embed link can, and a member may see their own instance's embeds.
 """
 import pytest
 
@@ -39,6 +15,7 @@ SECRET = 'SECRET TITLE'
 
 @pytest.fixture
 def seeded(app, db_session):
+    """A local author's post in a public community."""
     from types import SimpleNamespace
 
     make_site()
@@ -56,6 +33,7 @@ def seeded(app, db_session):
 
 
 def _urls(seeded):
+    """Each embed and calendar route by name, for the seeded post and community."""
     p = seeded.post.id
     return {
         'the embed page': f'/post/{p}/embed',
@@ -67,6 +45,7 @@ def _urls(seeded):
 
 
 class TestAPrivateInstance:
+    """An anonymous reader is sent to the login page; a member is not."""
     @pytest.mark.parametrize('name', list(_urls.__wrapped__ if hasattr(_urls, '__wrapped__')
                                           else ['the embed page', 'the embed code',
                                                 'the oembed document',
@@ -83,8 +62,7 @@ class TestAPrivateInstance:
         assert SECRET not in response.get_data(as_text=True)
 
     def test_that_is_what_the_posts_own_page_already_did(self, app, seeded):
-        """The twin these five now match. A row asserting only the new behaviour would not
-        say what the new behaviour was copied FROM."""
+        """The page that the embeds and calendars have to match."""
         seeded.site.private_instance = True
         db.session.commit()
 
@@ -94,9 +72,8 @@ class TestAPrivateInstance:
         assert '/auth/login' in response.headers['Location']
 
     def test_a_logged_in_member_still_gets_the_embed(self, app, seeded):
-        """Why this is the decorator and not the RSS routes' unconditional refusal: a
-        member of a private instance may read their own instance. If this row ever has to
-        change, the choice between the two idioms is being revisited on purpose."""
+        """A member may read their own instance, which is why these routes don't refuse everyone as the RSS routes do.
+        """
         seeded.site.private_instance = True
         db.session.commit()
         client = app.test_client()
@@ -111,11 +88,10 @@ class TestAPrivateInstance:
 
 
 class TestAPublicInstance:
+    """The controls: refusing everyone would pass every test above."""
     @pytest.mark.parametrize('name', ['the embed page', 'the embed code',
                                       'the oembed document'])
     def test_the_three_that_carried_the_title_still_serve_it(self, app, seeded, name):
-        """The control. Without these rows a fix that refused everyone would pass every
-        row above and break embeds for every public instance."""
         seeded.site.private_instance = False
         db.session.commit()
 
@@ -126,11 +102,9 @@ class TestAPublicInstance:
 
     @pytest.mark.parametrize('name', ["a post's calendar", "a community's calendar"])
     def test_the_two_calendars_are_reached_rather_than_refused(self, app, seeded, name):
-        """The calendars are fixed on the argument, not on a leak that was measured: the
-        seeded post is not an event, so `/post/<id>/ical` answers 404 and the community
-        calendar answers an empty document. What these rows pin is that with privacy OFF
-        the request reaches the route's own logic -- neither is a login redirect -- so the
-        decorator is doing nothing on a public instance."""
+        """The seeded post is not an event, so its calendar is a 404 and the community's is empty. What matters is that
+        neither is a login redirect.
+        """
         seeded.site.private_instance = False
         db.session.commit()
 
@@ -141,13 +115,7 @@ class TestAPublicInstance:
 
 
 def test_the_five_routes_carry_the_decorator():
-    """Read out of the source, because the decorator is the whole fix and a future edit
-    that reorders decorators or drops one should fail here rather than in a probe.
-
-    `@block_bots` sits above two of them and must stay above: it is about crawlers, not
-    about privacy, and the order between them does not matter -- but the privacy decorator
-    must be present on all five.
-    """
+    """Read from the source, so a dropped decorator fails here by name."""
     import ast
     import pathlib
 

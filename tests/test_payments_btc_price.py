@@ -1,4 +1,6 @@
-"""BTCPay prices are fixed once a day, at midnight UTC (plan 2026-11-15-btc-daily-price.md, B1-B5)."""
+"""BTCPay prices are fixed once a day, at midnight UTC: the arithmetic, which day's rate holds, and invoices made and
+settled in bitcoin.
+"""
 import json
 from datetime import date, datetime
 from decimal import Decimal
@@ -68,7 +70,7 @@ def rates_answer(rate='50000.00', errors=None):
 
 class TestArithmetic:
     def test_sats_are_rounded_down(self):
-        # $6.66 at $50,000: 0.0001332 BTC exactly; at $30,000: 22200 sats exactly; at $70,000: 9514.28... -> 9514
+        # $6.66 is exactly 13320 sats at $50,000, and 9514.28... at $70,000
         assert sats_for(666, 'usd', Decimal('50000')) == 13320
         assert sats_for(666, 'usd', Decimal('70000')) == 9514
 
@@ -135,7 +137,7 @@ class TestFixingToday:
     @respx.mock
     def test_the_job_fixes_it(self, env):
         respx.get(RATES).mock(return_value=rates_answer('50000'))
-        cli.register(env.app)   # pyfedi.py registers the commands; the test app has none
+        cli.register(env.app)   # pyfedi.py registers the commands, and the test app does not run it
         result = env.app.test_cli_runner().invoke(args=['fix_btc_price'])
         assert result.exit_code == 0 and BtcDailyRate.query.count() == 1
 
@@ -241,6 +243,9 @@ class TestSettling:
 
     @respx.mock
     def test_an_invoice_made_before_this_release_is_read_as_before(self, env):
+        """An invoice with no record of its own is priced in the site's currency and names its offer and user in its
+        metadata.
+        """
         events = self.events(env, settled_invoice('6.66', currency='USD',
                                                    metadata={'offer_id': str(env.plan.id), 'user_id': str(env.member.id)}))
         assert (events[0].amount_minor, events[0].currency) == (666, 'USD')

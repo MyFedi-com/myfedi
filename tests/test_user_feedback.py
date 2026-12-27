@@ -25,8 +25,9 @@ def people(app, db_session):
 
 
 def csrf(app, client):
-    """A CSRF token for `client`'s session. Unlike test_account_migration's, good for each of several clients in one
-    test: generate_csrf keeps its token on `g`, which outlives one request context here, so it is dropped first."""
+    """A CSRF token for `client`'s session. generate_csrf keeps its token on `g`, which outlives a request context in
+    these tests, so it is dropped first; otherwise a second client in the same test would get the first one's token.
+    """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -41,7 +42,8 @@ def csrf(app, client):
 
 def submit(app, user, **data):
     """`user` posts the form. Flask-Login keeps the signed-in user on `g`, which outlives a request in these tests, so
-    it is dropped first: otherwise a second person's post in one test would run as the first."""
+    it is dropped first; otherwise a second person's post would run as the first.
+    """
     g.pop('_login_user', None)
     with app.test_client() as client:
         login(client, user)
@@ -52,10 +54,13 @@ def submit(app, user, **data):
 
 
 def messages_to(user):
+    """The direct messages `user` has received, oldest first."""
     return ChatMessage.query.filter_by(recipient_id=user.id).order_by(ChatMessage.id).all()
 
 
 class TestThePage:
+    """The form's page, in both interfaces, and the way to it."""
+
     def test_it_shows_the_form_and_warns_about_passwords(self, app, people):
         _, member = people
         with app.test_client() as client:
@@ -92,6 +97,8 @@ class TestThePage:
 
 
 class TestSending:
+    """Who gets the message, and what the member is told when nobody can."""
+
     @pytest.mark.parametrize('kind, heading', [('bug', 'Bug report'), ('feature', 'Feature request'),
                                                ('improvement', 'Suggested improvement')])
     def test_feedback_reaches_the_admin_and_the_member_is_thanked(self, app, people, kind, heading):

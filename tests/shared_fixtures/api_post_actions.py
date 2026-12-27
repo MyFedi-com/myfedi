@@ -9,12 +9,8 @@ from tests.factories import a_keypair, make_community, make_community_member, ma
 
 @pytest.fixture
 def api_post_actions_env(app, api_baseline):
-    """`author` wrote `post` in the local community `probeland`, which
-    `moderator` moderates and `stranger` has nothing to do with.
-
-    Every account that writes here carries keys: `can_create_post` refuses a
-    local account with no `private_key`, which surfaces as "You are not
-    permitted to make posts in this community".
+    """`author` wrote `post` in the local community `probeland`, which `moderator` moderates and `stranger` has nothing
+    to do with. All three have keys: `can_create_post` refuses a local account without a `private_key`.
     """
     from types import SimpleNamespace
 

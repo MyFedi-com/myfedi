@@ -1,5 +1,6 @@
-"""Mastodon's Web Push subscription (owner ruling 2026-11-09: push notifications, clearnet only): subscribe, read,
-change and end one per token; refused on an onion; the VAPID key published on a clearnet domain alone."""
+"""Mastodon's Web Push subscription: subscribe, read, change and end one per token. It is refused on an onion domain,
+and the VAPID key is published on a clearnet domain alone.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -103,7 +104,7 @@ def test_the_vapid_key_is_in_v2_instance_on_clearnet(world):
 
 
 def test_on_an_onion_there_is_no_push(world, monkeypatch):
-    """Clearnet only: a notification sent from an onion would leave through a third party's service."""
+    """A notification sent from an onion would leave through a third party's service."""
     _call(world, 'post', json=_json_body(mention=True))   # made on clearnet
     monkeypatch.setattr(push_module, 'current_storefront', lambda: SimpleNamespace(is_onion=True))
     for method, body in (('post', _json_body()), ('put', {'data': {'policy': 'none'}})):

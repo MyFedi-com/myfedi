@@ -1,23 +1,8 @@
-"""Round 261: the decorators that refuse a request, and four helpers beside them.
+"""The decorators in `app/utils.py` that can stop a request before the route runs. The tests of a refusal check that the
+wrapped function did not run, since a decorator that lets everything through is a route with no gate.
 
-Six decorators in `app/utils.py` wrap routes and decide whether a request is answered at all.
-Each one's refusal is a single `return redirect(...)`, and none of those lines had a row:
-
-    validation_required          an account that has not confirmed its email
-    trustworthy_account_required an account too new or too quiet to be trusted
-    aged_account_required        an account younger than the instance allows
-    login_required_if_private_instance   the private-instance gate (rounds 229-230 used it; its
-                                 own content-warning arm did not have a row)
-    check_anoobis               the proof-of-work challenge
-    login_required              this module's own copy, which validates a CSRF token itself
-
-A decorator that fails OPEN is a route with no gate at all, so each row asserts the redirect AND
-that the wrapped function did not run.
-
-Also here: `notify_admin`, which is how an admin hears about anything; `user_filters_home` and
-`user_filters_posts`, the home and post halves of the keyword filters round 245 covered for replies;
-`site_language_id` / `site_language_code`; and `days_to_add_for_next_month`, the date arithmetic
-behind a monthly schedule.
+Also `notify_admin`, the home and post keyword filters, the site's language, and the date arithmetic of a monthly
+schedule.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -51,18 +36,9 @@ def signed_in_client(app, user):
     return client
 
 
-# --------------------------------------------------------------------------
-# The decorators that refuse
-# --------------------------------------------------------------------------
-
-
 class TestTheDecoratorsThatRefuse:
-    """Each decorator is wrapped around a probe function and called inside a request context.
-
-    NOT through a registered route: `app.add_url_rule` raises once the app has handled a request
-    ("can no longer be called on the application"), and under xdist another file in the same
-    worker has already made one. The decorators read `current_user` from this module's own
-    binding, so the acting account is supplied by patching it.
+    """Each decorator wraps a small function called inside a request context, not a route: Flask refuses new routes once
+    the app has handled a request. The acting account is supplied by patching `current_user` in `app.utils`.
     """
 
     @staticmethod
@@ -81,8 +57,6 @@ class TestTheDecoratorsThatRefuse:
         return patch('app.utils.current_user', user)
 
     def test_an_unverified_account_is_sent_to_the_validation_page(self, env):
-        """`validation_required` guards everything an account may do before confirming its
-        email, which is the gate against a signup flood."""
         from app.utils import validation_required
 
         user = make_user(env.baseline.instance_local, 'unverified', local=True)
@@ -98,7 +72,7 @@ class TestTheDecoratorsThatRefuse:
         assert reached == []
 
     def test_a_verified_account_is_let_through(self, env):
-        """The control -- without it a decorator that refused everybody would pass."""
+        """The control for the refusal above."""
         from app.utils import validation_required
 
         user = make_user(env.baseline.instance_local, 'verified', local=True)
@@ -112,8 +86,7 @@ class TestTheDecoratorsThatRefuse:
         assert reached == [True]
 
     def test_an_untrustworthy_account_is_refused(self, env):
-        """`trustworthy_account_required` is the anti-spam gate: an account with too little
-        history may not do whatever it wraps."""
+        """An account with too little history could be a spammer."""
         from app.utils import trustworthy_account_required
 
         user = make_user(env.baseline.instance_local, 'brandnew', local=True)
@@ -131,8 +104,6 @@ class TestTheDecoratorsThatRefuse:
         assert reached == []
 
     def test_a_young_account_is_refused(self, env):
-        """`aged_account_required`. An account created this minute is refused; one created a week
-        ago is not."""
         from app.utils import aged_account_required
 
         user = make_user(env.baseline.instance_local, 'young', local=True)
@@ -163,9 +134,6 @@ class TestTheDecoratorsThatRefuse:
         assert reached == [True]
 
     def test_a_private_instance_refuses_a_stranger(self, env):
-        """`login_required_if_private_instance`'s login redirect. The routes carrying this
-        decorator were covered in earlier rounds; this is the decorator itself, including that
-        the view behind it does not run."""
         from app.utils import login_required_if_private_instance
 
         env.site.private_instance = True
@@ -182,8 +150,7 @@ class TestTheDecoratorsThatRefuse:
 
     @pytest.mark.parametrize('path, expected', [('/c/news?sort=new', '/c/news?sort=new'), ('/', '/')])
     def test_a_stranger_is_sent_back_to_the_page_they_asked_for(self, env, path, expected):
-        """Not to the page before it: from the login page itself, that nested the login URL in its own `next` on
-        every click of the logo."""
+        """Not to the page before it: that would nest the login URL in its own `next` on every click of the logo."""
         from app.utils import login_required_if_private_instance
 
         env.site.private_instance = True
@@ -230,8 +197,7 @@ class TestTheDecoratorsThatRefuse:
         assert reached == [True]
 
     def test_a_peers_activitypub_request_is_never_gated(self, env):
-        """The first line of that decorator: an ActivityPub request is answered whatever the
-        instance's privacy setting says, because federation is not a browser session."""
+        """Federation is not a browser session, so an instance's privacy setting does not apply."""
         from app.utils import login_required_if_private_instance
 
         env.site.private_instance = True
@@ -245,16 +211,11 @@ class TestTheDecoratorsThatRefuse:
         assert reached == [True]
 
 
-# --------------------------------------------------------------------------
-# How an admin hears about something
-# --------------------------------------------------------------------------
-
-
 class TestHowAnAdminHearsAboutSomething:
+    """`notify_admin`."""
 
     def test_every_admin_gets_a_notification_and_a_badge(self, env):
-        """`notify_admin` is the only way several code paths reach a person. The badge is what
-        an admin actually sees, so the row asserts the counter as well as the row."""
+        """An admin sees the badge, so the counter is checked as well as the row."""
         admin = make_user(env.baseline.instance_local, 'siteadmin', local=True)
         db.session.commit()
         g.admin_ids = [admin.id]
@@ -275,8 +236,6 @@ class TestHowAnAdminHearsAboutSomething:
         assert admin.unread_notifications == before + 1
 
     def test_two_admins_both_hear(self, env):
-        """The loop. An instance with two admins must tell both, or the one who happens to be
-        first in the list becomes the only one who ever knows."""
         first = make_user(env.baseline.instance_local, 'admin_one', local=True)
         second = make_user(env.baseline.instance_local, 'admin_two', local=True)
         db.session.commit()
@@ -303,15 +262,9 @@ class TestHowAnAdminHearsAboutSomething:
         assert Notification.query.count() == 0
 
 
-# --------------------------------------------------------------------------
-# The other two halves of the keyword filters
-# --------------------------------------------------------------------------
-
-
 class TestTheHomeAndPostFilters:
-    """Round 245 covered `user_filters_replies`. These are its two siblings, reading
-    `filter_home` and `filter_posts` -- the same Filter row can apply to one surface and not
-    another, which is the whole point of the three columns.
+    """The home and post halves of the keyword filters; tests/test_coverage_tail_245.py covers replies. One filter can
+    apply to some surfaces and not others.
     """
 
     @pytest.fixture
@@ -348,20 +301,16 @@ class TestTheHomeAndPostFilters:
 
     @pytest.mark.parametrize('which', [user_filters_home, user_filters_posts])
     def test_a_hide_completely_filter_goes_under_minus_one(self, env, real_cache, which):
-        """Both siblings collect `hide_type == 1` keywords under `'-1'`, so the caller can tell
-        "hide with a warning" from "do not render at all" -- the same convention as the reply
-        filter, and a separate copy of the code in each."""
+        """The key tells the caller not to show the item at all, instead of hiding it with a warning. Each function has
+        its own copy of this.
+        """
         user = self._filter(env, filter_home=True, filter_posts=True, hide_type=1)
 
         assert which(user.id) == {'-1': {'football', 'cricket'}}
 
 
-# --------------------------------------------------------------------------
-# Two small helpers
-# --------------------------------------------------------------------------
-
-
 class TestTheSitesLanguage:
+    """`site_language_id` and `site_language_code` for the current site."""
 
     def test_the_configured_language_is_reported(self, env):
         language = Language(code='fr', name='French')
@@ -374,8 +323,7 @@ class TestTheSitesLanguage:
         assert site_language_code() == 'fr'
 
     def test_an_instance_with_no_language_falls_back(self, env):
-        """The columns are nullable, and both helpers are read when a post arrives with no
-        language of its own -- so the fallback is what stops an ingest raising."""
+        """Both columns can be empty when a post arrives without a language of its own."""
         env.site.language_id = None
         db.session.commit()
 
@@ -383,14 +331,10 @@ class TestTheSitesLanguage:
 
 
 class TestSteppingToTheNextMonth:
-    """`days_to_add_for_next_month` is the arithmetic behind a monthly schedule: how many days
-    from this date to the same day next month, with the month-end cases that make it awkward.
-    """
+    """How many days from this date to the same day next month."""
 
     def test_a_mid_month_date_steps_to_the_same_day(self, env):
-        """The argument is a DATETIME, not a date -- the function calls `.date()` on it, and the
-        comment beside that call says why: taking `.day` off a datetime lost the remainder and
-        answered one day short, moving a post scheduled for noon on the 15th to the 14th."""
+        """It takes a datetime and compares dates: keeping the time would come out one day short."""
         from datetime import datetime
 
         start = datetime(2026, 1, 15, 12, 0)
@@ -399,9 +343,7 @@ class TestSteppingToTheNextMonth:
             days=days_to_add_for_next_month(start))).date().isoformat() == '2026-02-15'
 
     def test_the_thirty_first_steps_into_a_shorter_month(self, env):
-        """31 January has no counterpart in February, and the answer has to land on a real date
-        rather than overflowing -- which is what the "try and backtrack" in the docstring is
-        for."""
+        """The answer has to land on a real date in February."""
         from datetime import datetime
 
         start = datetime(2026, 1, 31, 12, 0)
@@ -419,10 +361,7 @@ class TestSteppingToTheNextMonth:
 
 
 class TestTheContentWarningAndTheChallenge:
-    """Two more arms on the same decorators. These call the wrapped function INSIDE a request
-    context rather than through a route: Flask refuses `add_url_rule` once the app has handled a
-    request, and by this point in the file it has.
-    """
+    """Two more gates, called the same way as in the class above."""
 
     @staticmethod
     def _wrap(decorator):
@@ -436,9 +375,7 @@ class TestTheContentWarningAndTheChallenge:
         return view, reached
 
     def test_a_content_warning_intercepts_before_the_login_gate(self, env, monkeypatch):
-        """`if current_app.config['CONTENT_WARNING'] and request.cookies.get('warned') is None`.
-        It runs BEFORE the private-instance test, so an instance showing a warning shows it to
-        everybody -- including accounts that would otherwise be let straight through."""
+        """The warning comes before the privacy check, so everybody sees it, accounts included."""
         from app.utils import login_required_if_private_instance
 
         monkeypatch.setitem(env.app.config, 'CONTENT_WARNING', 'be careful')
@@ -453,8 +390,7 @@ class TestTheContentWarningAndTheChallenge:
         assert reached == []
 
     def test_a_reader_who_has_acknowledged_it_is_let_through(self, env, monkeypatch):
-        """`request.cookies.get('warned')`. The acknowledgement is a cookie, so it belongs to a
-        browser rather than to an account -- which is what makes the warning per browser."""
+        """The acknowledgement is a cookie, so it belongs to the browser, not to an account."""
         from app.utils import login_required_if_private_instance
 
         monkeypatch.setitem(env.app.config, 'CONTENT_WARNING', 'be careful')
@@ -471,8 +407,9 @@ class TestTheContentWarningAndTheChallenge:
         assert reached == [True]
 
     def test_an_ordinary_browser_is_challenged(self, env, monkeypatch):
-        """`check_anoobis` sends an anonymous visitor to a proof-of-work page when `ANOOBIS` is
-        on and they carry no cookie -- the scraper defence round 230's honeypot complements."""
+        """With `ANOOBIS` on, an anonymous visitor without a pass goes to a proof-of-work page, as a defence against
+        scrapers.
+        """
         from app.utils import check_anoobis
 
         monkeypatch.setitem(env.app.config, 'ANOOBIS', True)
@@ -487,9 +424,7 @@ class TestTheContentWarningAndTheChallenge:
         assert reached == []
 
     def test_a_known_federation_agent_is_not_challenged(self, env, monkeypatch):
-        """The allowlist. Mastodon, Lemmy and the rest cannot solve a proof of work, so
-        challenging them would break federation -- which is why the list exists and why a row for
-        it matters more than the challenge itself."""
+        """Other servers cannot solve a proof of work, so challenging them would break federation."""
         from app.utils import check_anoobis
 
         monkeypatch.setitem(env.app.config, 'ANOOBIS', True)
@@ -504,9 +439,7 @@ class TestTheContentWarningAndTheChallenge:
         assert reached == [True]
 
     def test_a_cookie_the_server_did_not_sign_is_challenged(self, env, monkeypatch):
-        """It used to be enough to carry the cookie, whatever its value, so any client could
-        skip the work by sending `anoobis3=solved`. The value is a pass signed by
-        /anoobis/pass now (app/anoobis.py; tests/test_anoobis.py has the signed one)."""
+        """Otherwise any client could skip the work by making up a value. tests/test_anoobis.py covers a signed pass."""
         from app.utils import check_anoobis
 
         monkeypatch.setitem(env.app.config, 'ANOOBIS', True)
@@ -522,11 +455,10 @@ class TestTheContentWarningAndTheChallenge:
 
 
 class TestTheLanguageOfAGivenSite:
+    """The same readers when a site is passed in."""
 
     def test_a_site_passed_in_wins_over_the_request_one(self, env):
-        """Both helpers take an optional `site`, because they are called from celery tasks that
-        have no `g.site` -- and the argument has to win, or a task would report the language of
-        whatever request happened to be in flight."""
+        """Celery tasks have no `g.site`, so they pass the site in."""
         english = Language.query.filter_by(code='en').first() or Language(code='en',
                                                                          name='English')
         french = Language(code='fr', name='French')

@@ -1,8 +1,5 @@
-"""Connected accounts P2: Bluesky (spec 2026-11-13-connected-accounts-design.md §2, §6; C5).
-
-respx plays the PLC directory, the handle resolver and a PDS that is its own authorization server, answering as the
-PDS did in the P0 spike (interop/spike_bluesky/report.json). interop/test_bluesky.py runs the same code against a
-real PDS.
+"""Connected accounts: Bluesky. respx plays the PLC directory, the handle resolver and a PDS that is its own
+authorization server. interop/bluesky/test_bluesky.py runs the same code against a real PDS.
 """
 import io
 import json
@@ -46,6 +43,9 @@ DOCUMENT = {'id': DID, 'alsoKnownAs': ['at://alice.example'],
 
 @pytest.fixture
 def bsky(app, db_session, monkeypatch):
+    """Bluesky switched on and configured against the fake servers, with no DPoP nonce remembered. `key` is the
+    client's key.
+    """
     key = new_key_jwk()
     for name, value in (('BLUESKY_OAUTH_KEY', key), ('BLUESKY_PLC_URL', PLC), ('BLUESKY_RESOLVER', RESOLVER),
                         ('BLUESKY_DEFAULT_SERVER', PDS), ('CONNECTIONS_SECRETS_KEY', generate_key())):
@@ -56,6 +56,7 @@ def bsky(app, db_session, monkeypatch):
 
 
 def tokens(**changes) -> dict:
+    """An OAuth session's stored tokens, valid for an hour. `changes` replace any of them."""
     return {'access_token': 'at-1', 'refresh_token': 'rt-1', 'expires_at': time.time() + 3600,
             'dpop_jwk': new_key_jwk(), 'pds': PDS, 'issuer': PDS, 'token_endpoint': f'{PDS}/oauth/token',
             'revocation_endpoint': f'{PDS}/oauth/revoke', 'did': DID, **changes}
@@ -69,7 +70,7 @@ MICROBLOGS = SimpleNamespace(kind=COMMUNITY_KIND_MICROBLOGS, is_local=lambda: Tr
 
 
 def a_post(**changes):
-    """A post in the local microblogs (a full post, A5) unless `community` says otherwise."""
+    """A post in the local microblogs, which is sent as a full post, unless `community` says otherwise."""
     post = SimpleNamespace(title='', body='', ap_id='https://piefed.example/post/7', content_warning=None,
                            nsfw=False, nsfl=False, gallery_count=0, gallery=[], image_id=None, image=None,
                            extensions=None, language=None, type=POST_TYPE_ARTICLE, url=None, community=MICROBLOGS)
@@ -79,10 +80,12 @@ def a_post(**changes):
 
 
 def serve_identity(http_mock, did=DID):
+    """Answer for the account's DID document at the PLC directory."""
     http_mock.get(f'{PLC}/{did}').respond(200, json=DOCUMENT)
 
 
 def serve_server(http_mock, prm=True):
+    """Answer for the PDS's authorization metadata. `prm` False leaves out the protected-resource document."""
     if prm:
         http_mock.get(f'{PDS}/.well-known/oauth-protected-resource').respond(
             200, json={'authorization_servers': [PDS]})
@@ -92,10 +95,6 @@ def serve_server(http_mock, prm=True):
 def form_of(request) -> dict:
     return {name: values[0] for name, values in parse_qs(request.read().decode()).items()}
 
-
-# --------------------------------------------------------------------------
-# the client: its key, metadata, assertions and proofs
-# --------------------------------------------------------------------------
 
 def test_the_client_is_configured_by_an_es256_private_key(app, monkeypatch):
     service = BlueskyService()
@@ -116,7 +115,7 @@ def test_the_metadata_names_the_main_domain_and_the_public_key(app, bsky):
     assert metadata['client_id'] == 'https://test.piefed.local/connections/bluesky/client-metadata.json'
     assert metadata['redirect_uris'] == ['https://test.piefed.local/user/settings/connections/bluesky/callback']
     assert metadata['token_endpoint_auth_method'] == 'private_key_jwt' and metadata['dpop_bound_access_tokens']
-    assert metadata['scope'] == bluesky.IDENTITY_SCOPE   # the most any sign-in asks for (ATProto spec §5)
+    assert metadata['scope'] == bluesky.IDENTITY_SCOPE   # the most any sign-in asks for
     assert len(keys) == 1 and 'd' not in keys[0] and keys[0]['alg'] == 'ES256' and keys[0]['kid']
 
 
@@ -126,7 +125,7 @@ def test_the_public_documents_are_served_only_when_bluesky_is_on(app, bsky, monk
     assert metadata.status_code == 200 and metadata.json['client_name'] == 'test.piefed.local'
     assert metadata.headers['Cache-Control'] == 'public, max-age=600'
     assert client.get('/connections/bluesky/jwks.json').json['keys'][0]['kty'] == 'EC'
-    with monkeypatch.context() as patched:   # a domain that switched Bluesky off serves no client (C12)
+    with monkeypatch.context() as patched:   # a domain that switched Bluesky off serves no client
         patched.setattr('app.user.connections.current_storefront', lambda: SimpleNamespace(id=7))
         patched.setattr('app.connections.apps.domain_switch', lambda service, domain_id: 'off' if domain_id == 7 else None)
         assert client.get('/connections/bluesky/jwks.json').status_code == 404
@@ -149,10 +148,6 @@ def test_a_client_assertion_and_a_dpop_proof(app, bsky):
     assert claims['htu'] == f'{PDS}/xrpc/x' and claims['nonce'] == 'n-1' and claims['ath']
     assert 'nonce' not in jwt.decode(dpop_proof(key, 'GET', PDS, None), options={'verify_signature': False})
 
-
-# --------------------------------------------------------------------------
-# identity
-# --------------------------------------------------------------------------
 
 def test_a_handle_resolves_by_its_well_known_answer(app, bsky, http_mock):
     http_mock.get('https://alice.example/.well-known/atproto-did').respond(200, text=f'{DID}\n')
@@ -216,11 +211,8 @@ def test_a_server_claiming_another_issuer_is_refused(app, bsky, http_mock):
         authorization_server(PDS)
 
 
-# --------------------------------------------------------------------------
-# connecting
-# --------------------------------------------------------------------------
-
 def _par(http_mock, nonce_first=False):
+    """The pushed-authorization endpoint. `nonce_first` refuses the first request and asks for a DPoP nonce."""
     route = http_mock.post(f'{PDS}/oauth/par')
     answers = [httpx.Response(201, json={'request_uri': 'urn:req-1'}, headers={'DPoP-Nonce': 'n-2'})]
     if nonce_first:
@@ -275,11 +267,13 @@ def test_a_hint_that_is_neither_handle_nor_server(app, bsky):
 
 
 def _pending():
+    """What the sign-in kept for its callback."""
     return {'issuer': PDS, 'did': DID, 'verifier': 'v', 'dpop_jwk': new_key_jwk(), 'token_endpoint': f'{PDS}/oauth/token',
             'revocation_endpoint': f'{PDS}/oauth/revoke'}
 
 
 def _token_answer(**changes):
+    """A token endpoint's answer to a sign-in that succeeded."""
     return {'access_token': 'at-1', 'refresh_token': 'rt-1', 'token_type': 'DPoP', 'expires_in': 3599,
             'scope': bluesky.SCOPE, 'sub': DID, **changes}
 
@@ -314,10 +308,6 @@ def test_a_callback_that_is_refused(app, bsky, http_mock, case):
     with app.test_request_context(), pytest.raises(Permanent):
         bsky.service.finish(None, args, 'ignored', _pending())
 
-
-# --------------------------------------------------------------------------
-# tokens
-# --------------------------------------------------------------------------
 
 def test_a_refresh(app, bsky, http_mock):
     http_mock.post(f'{PDS}/oauth/token').respond(200, json=_token_answer(access_token='at-2', refresh_token='rt-2'))
@@ -364,10 +354,6 @@ def test_nonces_twice_refused_end_in_the_failure(app, bsky, http_mock):
         with pytest.raises(AuthFailed):
             bsky.service.delete(tokens(), f'at://{DID}/app.bsky.feed.post/3k')
 
-
-# --------------------------------------------------------------------------
-# what a post becomes
-# --------------------------------------------------------------------------
 
 def test_the_text_of_a_post(app):
     assert plain_text(a_post(title='Hello', body='The [docs](https://d.example/x) say so.')) == \
@@ -435,6 +421,7 @@ def test_self_labels(app):
 
 
 def _png(size=(40, 30), mode='RGBA') -> bytes:
+    """A PNG picture, with transparency unless `mode` says otherwise."""
     out = io.BytesIO()
     Image.new(mode, size, (200, 30, 30, 128) if mode == 'RGBA' else (200, 30, 30)).save(out, 'PNG')
     return out.getvalue()
@@ -464,6 +451,7 @@ def test_a_pictures_bytes(app, tmp_path, http_mock):
 
 
 def _upload(http_mock):
+    """The upload endpoint, which takes any picture."""
     return http_mock.post(f'{PDS}/xrpc/com.atproto.repo.uploadBlob').respond(200, json={'blob': {
         '$type': 'blob', 'ref': {'$link': 'bafk'}, 'mimeType': 'image/jpeg', 'size': 99}})
 
@@ -506,16 +494,13 @@ def test_an_uploaded_video_goes_as_text_and_link(app, bsky):
     assert 'embed' not in record and record['text'] == 'my clip\n\nhttps://piefed.example/post/7'
 
 
-# --------------------------------------------------------------------------
-# video (spec 19.5)
-# --------------------------------------------------------------------------
-
 UPLOAD_BLOB = f'{PDS}/xrpc/com.atproto.repo.uploadBlob'
 VIDEO = bytes(range(256)) * 40
 BLOB = {'$type': 'blob', 'ref': {'$link': 'bafvideo'}, 'mimeType': 'video/mp4', 'size': len(VIDEO)}
 
 
 def a_video_post(monkeypatch, tmp_path, **media):
+    """A post with a stored video of `VIDEO`'s bytes. `media` adds to its media record."""
     path = tmp_path / 'v.mp4'
     path.write_bytes(VIDEO)
     monkeypatch.setattr('app.connections.content.media_local_path', lambda post: str(path))
@@ -590,10 +575,6 @@ def test_a_video_post_whose_video_cannot_go_is_text_and_link(app, bsky, http_moc
     assert 'embed' not in record and record['text'] == 'my clip\n\nhttps://piefed.example/post/7'
     assert progress.data['video'] is None   # not tried again on a later attempt
 
-
-# --------------------------------------------------------------------------
-# sending and deleting
-# --------------------------------------------------------------------------
 
 def test_sending_and_deleting(app, bsky, http_mock):
     create = http_mock.post(f'{PDS}/xrpc/com.atproto.repo.createRecord')
@@ -670,10 +651,6 @@ def test_the_key_command_prints_a_usable_key(app):
     key = ECAlgorithm.from_jwk(result.output.strip())
     assert key.curve.name == 'secp256r1' and hasattr(key, 'private_numbers')
 
-
-# --------------------------------------------------------------------------
-# an identity (ATProto spec 2026-11-23 §5, A8): the wider scope
-# --------------------------------------------------------------------------
 
 def test_an_identity_sign_in_asks_for_the_wider_scope(app, bsky, http_mock):
     serve_identity(http_mock)

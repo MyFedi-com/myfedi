@@ -1,4 +1,4 @@
-// Tests of app/static/js/admin_domain_picker.js. Run: npm run test:js.
+// Tests of app/static/js/admin_domain_picker.js: the domain picker submits itself. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDomainPicker } from '../../app/static/js/admin_domain_picker.js';

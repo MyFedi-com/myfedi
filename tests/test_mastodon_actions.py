@@ -1,5 +1,6 @@
-"""Favourite, unfavourite, bookmark and unbookmark a status from a Mastodon app (plan W1.3; M5: a favourite is an
-upvote). Each goes through the shared functions, is idempotent as Mastodon's are, and answers the status."""
+"""Favourite (an upvote), bookmark and reblog (a boost) a status from a Mastodon app, and undo each. All go through the
+shared functions, are idempotent as Mastodon's are, and answer the status.
+"""
 from itertools import count
 
 import pytest
@@ -43,11 +44,11 @@ def test_favourite_is_an_upvote_and_twice_is_once(world, which):
     first = _do(world, row, 'favourite')
     assert first.status_code == 200, first.get_data(as_text=True)
     assert first.get_json()['favourited'] is True and first.get_json()['favourites_count'] >= 1
-    assert _do(world, row, 'favourite').get_json()['favourited'] is True   # not toggled off
+    assert _do(world, row, 'favourite').get_json()['favourited'] is True
     assert [vote.effect > 0 for vote in _votes(world, model, column, row)] == [True]
     undone = _do(world, row, 'unfavourite')
     assert undone.get_json()['favourited'] is False and _votes(world, model, column, row) == []
-    assert _do(world, row, 'unfavourite').status_code == 200   # nothing to undo is no error
+    assert _do(world, row, 'unfavourite').status_code == 200
 
 
 @pytest.mark.parametrize('which', ['post', 'reply'])
@@ -91,7 +92,7 @@ def test_reblog_boosts_a_post_and_answers_mastodons_reblog_status(world, monkeyp
     status = response.get_json()
     assert status['reblog']['id'] == ids.status_id(world['post']) and status['reblog']['reblogged'] is True
     assert status['account']['username'] == 'actor' and status['reblog']['reblogs_count'] == 1
-    assert _do(world, world['post'], 'reblog').status_code == 200   # twice is once
+    assert _do(world, world['post'], 'reblog').status_code == 200
     assert PostBoost.query.filter_by(user_id=world['me'].id).count() == 1
     undone = _do(world, world['post'], 'unreblog')
     assert undone.get_json()['reblogged'] is False and PostBoost.query.filter_by(user_id=world['me'].id).count() == 0

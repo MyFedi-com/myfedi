@@ -1,8 +1,7 @@
-"""A post not yet published (scheduled, a draft, held for review) through /api/alpha and Lemmy's /api/v3: its author's,
-its community's moderators' and staff's who moderate every community, as its web page and the Mastodon API's
-`readable()` show it, and nobody else's (spec 2026-11-30-lemmy-v4-design §9 V7, §10). The finding: alpha's single
-post read and the actions alpha's `a_visible_post` gates asked nothing of a post's status, so a post id read and acted
-on a scheduled post for anyone. It predates the v4 branch."""
+"""A post not yet published (scheduled, a draft, held for review) through the alpha API and Lemmy's /api/v3. It is
+there only for its author, its community's moderators and staff who moderate every community, as on its web page.
+Nobody else may read it or act on it by guessing its id.
+"""
 from itertools import count
 
 import pytest
@@ -19,6 +18,7 @@ SHOWN = ('author', 'moderator', 'staff')
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A post, published until a test calls `_unpublish`, and the headers of everyone who might ask for it."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     community, elsewhere = make_community('unpubv3'), make_community('elsewherev3')
     people = {name: make_user(None, f'unpubv3{name}', local=True)

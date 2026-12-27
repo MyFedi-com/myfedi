@@ -1,11 +1,9 @@
-"""A login naming no account costs what a wrong password costs (gap G1a).
+"""A login that names no account costs what a wrong password costs, so the response time does not tell a caller which
+names have accounts. The same holds for an account with no stored hash (OAuth or LDAP only).
 
-When nothing matched the typed username or email, web login, API login, verify_credentials and NNTP AUTHINFO used to
-fail without any password-hash work, so the response time alone told a caller which names have accounts, clearnet and
-onion alike. So did an account with no stored hash (OAuth or LDAP only). Both now run
-`verify_password_hash(dummy_password_hash(), password)`, the same verification a real check does, and then fail
-exactly as before. Each test counts the hash verifications by wrapping werkzeug's
-`check_password_hash` where app.models calls it, and compares the answer with a wrong password's.
+Web login, API login, verify_credentials and NNTP AUTHINFO each run `verify_password_hash(dummy_password_hash(),
+password)` in that case. The tests count hash verifications by wrapping werkzeug's `check_password_hash` where
+app.models calls it, and compare the answer with a wrong password's.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -26,6 +24,7 @@ CLEARNET = {'REMOTE_ADDR': '203.0.113.9'}
 
 
 def counted():
+    """Counts the real password-hash verifications made inside the block."""
     return patch('app.models.check_password_hash', wraps=models.check_password_hash)
 
 
@@ -36,7 +35,9 @@ def test_the_dummy_hash_uses_set_passwords_method():
 
 
 def test_the_dummy_hash_is_made_on_first_use_and_kept():
-    """Not at import: one scrypt there cost every process that imports app.models, whether or not it logs anyone in."""
+    """Not at import: one scrypt there would cost every process that imports app.models, whether or not it logs anyone
+    in.
+    """
     dummy_password_hash.cache_clear()
     with patch('app.models.generate_password_hash', wraps=models.generate_password_hash) as made:
         first = dummy_password_hash()
@@ -50,6 +51,7 @@ def flashed(client, **where):
 
 
 def clearnet_attempt(app, typed):
+    """One web login with a wrong password from a clearnet address: the response and what it flashed."""
     client = app.test_client()
     response = client.post('/auth/login', data={'user_name': typed, 'password': 'a wrong password', **LOGIN},
                            environ_base=CLEARNET)
@@ -83,6 +85,7 @@ def test_onion_web_login_for_an_unknown_name_verifies_a_hash_and_answers_as_a_wr
 
 
 def api_attempt(app, typed):
+    """One API login with a wrong password: the type and text of the error it raises."""
     with app.test_request_context('/', environ_base=CLEARNET):
         with pytest.raises(Exception) as raised:
             api_log_user_in({'username': typed, 'password': 'a wrong password'})
@@ -100,6 +103,7 @@ def test_api_login_for_an_unknown_name_verifies_a_hash_and_answers_as_a_wrong_pa
 
 
 def verify_attempt(app, typed):
+    """One verify_credentials call with a wrong password: the text of its error."""
     with app.test_request_context('/', environ_base=CLEARNET):
         with pytest.raises(BlockingIOError) as raised:
             post_user_verify_credentials({'username': typed, 'password': 'a wrong password'})
@@ -116,10 +120,6 @@ def test_verify_credentials_for_an_unknown_name_verifies_a_hash_and_answers_as_a
     verified.assert_called_once()
     assert unknown == wrong
 
-
-# --------------------------------------------------------------------------
-# An account with no password (OAuth or LDAP only) costs the same as well
-# --------------------------------------------------------------------------
 
 @pytest.fixture(params=[None, ''], ids=['null', 'empty'])
 def passwordless(request, onion_guard_limits_alice):
@@ -157,11 +157,8 @@ def test_verify_credentials_for_a_passwordless_account_verifies_a_hash_and_answe
     assert none == verify_attempt(app, 'alice')
 
 
-# --------------------------------------------------------------------------
-# NNTP AUTHINFO
-# --------------------------------------------------------------------------
-
 def nntp_attempt(app, typed):
+    """One NNTP AUTHINFO with a wrong password: the text of its error."""
     with pytest.raises(NNTPAuthenticationError) as raised:
         PieFedNNTPServer.auth_user(SimpleNamespace(_app=app), typed, 'a wrong password')
     return str(raised.value)

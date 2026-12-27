@@ -1,6 +1,7 @@
-"""OAuth login/connect and Stripe checkout are unavailable on the onion (onion storefront spec §3): their
-redirect_uri / success_url would name the onion host to the provider. The buttons are hidden and the routes refuse
-without building a provider URL. Clearnet is unchanged."""
+"""OAuth login and connect, and Stripe checkout, are unavailable on the onion, because their redirect_uri or
+success_url would name the onion host to the provider. The buttons are hidden, and the routes refuse without building
+a provider URL. Clearnet keeps them.
+"""
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -23,6 +24,9 @@ STRIPE_CONFIG = {'STRIPE_SECRET_KEY': 'sk_test'}
 
 @pytest.fixture
 def configured(app, db_session, monkeypatch):
+    """A site with an onion, open registration, every OAuth provider, and Stripe with one plan. Yields a verified
+    account.
+    """
     if SiteDomain.query.filter_by(domain='test.piefed.local').first() is None:   # the canonical host stays served
         db.session.add(SiteDomain(domain='test.piefed.local', scheme='https', is_primary=True))
     db.session.add(SiteDomain(domain='abc.onion', scheme='http', federates=False))
@@ -46,6 +50,7 @@ def configured(app, db_session, monkeypatch):
 
 
 def visit(app, user, path, onion):
+    """GET `path` on the onion or on clearnet, signed in as `user` unless it is None."""
     client = app.test_client()
     if user is not None:
         with client.session_transaction(base_url='http://abc.onion' if onion else None) as session:
@@ -53,7 +58,7 @@ def visit(app, user, path, onion):
             session['_fresh'] = True
     if not onion:
         return client.get(path)
-    # a cookieless onion request is sent out and back to pick up its session cookie (app/onion_guard.py)
+    # a cookieless onion request is sent out and back to pick up its session cookie
     response = None
     for _ in range(3):
         response = client.get(path, base_url='http://abc.onion', headers=ONION_HEADERS,
@@ -65,8 +70,9 @@ def visit(app, user, path, onion):
 
 
 def rendered_flags(app, path, onion):
-    """The OAuth flags the login or registration page is rendered with (render_template is patched: the suite
-    runs without CSRF, so the real form template cannot render)."""
+    """The OAuth flags a login or registration page is rendered with. render_template is patched because the suite
+    runs without CSRF, and the real form template needs its token.
+    """
     with patch('app.auth.util.render_template', return_value='rendered') as render:
         visit(app, None, path, onion)
     return {key: bool(render.call_args.kwargs.get(key)) for key in ('google_oauth', 'mastodon_oauth', 'discord_oauth')}
@@ -149,6 +155,7 @@ def test_the_onion_shows_no_subscriptions_or_card_button_with_a_link_on_offer(ap
 
 
 def onion_post(app, user, path):
+    """POST to `path` on the onion, signed in as `user`."""
     client = app.test_client()
     with client.session_transaction(base_url='http://abc.onion') as session:
         session['_user_id'] = str(user.id)
@@ -166,7 +173,7 @@ def test_the_onion_shows_no_plans_page_even_to_a_subscriber(app, configured):
 @pytest.mark.parametrize('path', ['/donations/checkout/{offer}', '/donations/subscriptions/{sub}/cancel',
                                   '/donations/billing'], ids=['checkout', 'cancel', 'billing'])
 def test_the_onion_refuses_every_payment_action(app, configured, path):
-    configured.stripe_customer_id = 'cus_test'   # so the billing portal would be reached without the refusal
+    configured.stripe_customer_id = 'cus_test'   # or the billing portal would refuse anyway
     subscription = MemberSubscription(user_id=configured.id, provider_kind='stripe', provider_reference='sub_1',
                                       status='active')
     db.session.add(subscription)

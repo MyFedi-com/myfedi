@@ -1,4 +1,4 @@
-"""S3.2: deleted local actors answer 410 Tombstone; bans stay a reversible 404 (spec 2026-10-10)."""
+"""A deleted local user answers 410 Tombstone. A ban, which can be undone, stays a 404."""
 from app import db
 from tests.factories import make_community, make_instance, make_user
 from tests.test_actor_profiles import seed_actors
@@ -62,8 +62,9 @@ def test_an_unknown_local_name_is_still_404(app, db_session):
 
 
 def test_a_deleted_or_banned_community_still_answers_404(app, db_session):
-    """Local community deletion sets banned=True and stays restorable for 7 days (app/shared/community.py:653),
-    so a 410 would tell peers to purge a community that may come back."""
+    """Deleting a local community sets banned=True and it stays restorable for a while, so a 410 would tell peers to
+    purge a community that may come back.
+    """
     seed_actors('test.piefed.local')
     community = make_community(name='dead')
     community.banned = True
@@ -73,8 +74,7 @@ def test_a_deleted_or_banned_community_still_answers_404(app, db_session):
 
 
 def test_a_deleted_remote_user_sharing_the_name_is_not_tombstoned_by_us(app, db_session):
-    """We only vouch for our own accounts: a remote row named 'gone' must not turn /u/gone into a Tombstone.
-    resolve_remote_handle returns None for a bare name, so nothing touches the network."""
+    """We only vouch for our own accounts: a remote row named 'gone' must not turn /u/gone into a Tombstone."""
     seed_actors('test.piefed.local')
     remote = make_user(make_instance('other.example'), 'gone')
     remote.deleted = True

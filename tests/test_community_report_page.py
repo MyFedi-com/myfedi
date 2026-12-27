@@ -1,6 +1,6 @@
-"""The community report page (fuzz-routes finding, 2026-11-13): community_report rendered
-community/community_report.html, a template PieFed never had, so the page itself and every submission that failed
-validation was TemplateNotFound, a 500. It renders as its siblings, the post and user report pages, do."""
+"""The page for reporting a community: it renders, it renders again when validation fails, and it is refused to anyone
+who may not see the community, because the page names it.
+"""
 import pytest
 
 from app import db
@@ -33,12 +33,9 @@ def test_a_report_that_fails_validation_renders_the_page_again(app, db_session):
     response = client.post(f'/community/community/{community.id}/report',
                            data={'csrf_token': token, 'description': 'x' * 300})
     assert response.status_code == 200
-    assert 'reportedcomm' in response.get_data(as_text=True)   # the page, with the form, again
+    assert 'reportedcomm' in response.get_data(as_text=True)
     assert Report.query.count() == 0
 
-
-# The page names the community, so it shows only a community its reader may see, as the community's own page does
-# (security review of the fix above): a banned community is no page, a private one only its members'.
 
 def test_a_banned_community_has_no_report_page(app, db_session):
     client, community = _signed_in(app)

@@ -1,10 +1,10 @@
-"""The administration facts on a profile page (audit H3): the account's IP address and country, its referrer and its
-reputation. Both profile templates (classic `user/show_profile.html`, modern `ui/modern/user/show_profile.html`) show
-them only inside `user_access('administer all users', ..., on=user)`, and coverage does not measure Jinja, so these
-tests are what would catch the gate being loosened (to `current_user.is_authenticated`, say).
+"""The administration facts on a profile page: the account's IP address and country, its referrer and its reputation.
+Both profile templates show them only to someone who may administer that account. Coverage does not measure Jinja, so a
+loosened check in a template shows only when a test renders the page.
 
-The account is homed on domain X. A visitor, a member, and a holder of 'administer all users' on domain Y see none of
-the facts; a holder of it on X and an Admin see all of them, in both UIs."""
+The account's home is domain X. A visitor, a member, and a holder of 'administer all users' on domain Y see none of the
+facts; a holder of it on X and an Admin see all of them, in both UIs.
+"""
 import re
 
 import pytest
@@ -35,6 +35,7 @@ def shows(page, fact):
 
 @pytest.fixture
 def world(app, db_session):
+    """Domains X and Y, and an account on X that has all of the facts."""
     local = make_instance('test.piefed.local', software='piefed')
     founder = make_user(local, 'founder', local=True)
     x = SiteDomain(domain='x.facts.example', scheme='https', federates=True)
@@ -68,6 +69,7 @@ def holder(world, name, domain=None):
 
 
 def viewer(world, kind):
+    """The account that `kind` names, or None for a visitor."""
     if kind == 'visitor':
         return None
     if kind == 'member':
@@ -86,6 +88,7 @@ def viewer(world, kind):
 
 
 def profile(world, ui, kind):
+    """The HTML of the account's profile page in `ui`, as `kind` sees it."""
     configure(default_ui=ui)
     user = viewer(world, kind)
     forget_login()

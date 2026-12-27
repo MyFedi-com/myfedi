@@ -1,7 +1,7 @@
-"""Uploading an image as Lemmy does, for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2): images[] posted to
-/pictrs/image with the token as the jwt cookie are stored by alpha's upload, each named by a signed token that
-/pictrs/image/<token> redirects from, to that image only; a post linking one stores the image's own URL; the upload
-shares alpha's limit."""
+"""Uploading an image the way Lemmy's clients do. images[] is posted to /pictrs/image with the token as the jwt cookie,
+and stored by the alpha API's upload. Each image is named by a signed token that /pictrs/image/<token> redirects from,
+to that image only. A post linking one stores the image's own URL.
+"""
 import io
 import uuid
 
@@ -19,6 +19,7 @@ STORED = 'https://test.piefed.local/static/media/posts/ab/cd/abcdefghijklmno.png
 
 @pytest.fixture
 def stored(monkeypatch):
+    """Replaces the storing of an upload, so no file is written. Gives the list of names it was asked to store."""
     names = []
 
     def store(image_file, user=None, **_kwargs):
@@ -30,6 +31,7 @@ def stored(monkeypatch):
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch, stored):
+    """A signed-in local person who can post in a community, with `stored` in place."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person = make_user(None, 'lemmypictrs', local=True, with_keys=True)
@@ -45,12 +47,13 @@ def _images(count=1):
 
 
 def _with_cookie(client, flask_app, jwt):
-    """As Jerboa's library sends it: the token as the jwt cookie (the test client sends its own jar's cookies only)."""
+    """Send the token as Jerboa does. It must be put in the test client's cookie jar: a Cookie header is ignored."""
     client.set_cookie('jwt', jwt, domain=flask_app.config['SERVER_NAME'])
     return client
 
 
 def _upload(world, count=1):
+    """Upload `count` images as the signed-in person."""
     return _with_cookie(world['client'], world['flask'], world['jwt']).post(
         '/pictrs/image', data=_images(count), content_type='multipart/form-data')
 
@@ -85,7 +88,7 @@ def test_a_token_this_server_did_not_sign_leads_nowhere(world):
 
 
 def test_a_post_linking_an_upload_stores_the_images_own_url(world, monkeypatch):
-    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: url.endswith('.png'))   # no fetching its type
+    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: url.endswith('.png'))  # no fetch to learn its type
     token = _upload(world).get_json()['files'][0]['file']
     headers = {'Authorization': f"Bearer {world['jwt']}"}
     for url, kept in ((f'https://test.piefed.local/pictrs/image/{token}', STORED),

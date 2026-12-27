@@ -1,5 +1,6 @@
-"""Signing up with an address that already has an account (docs/CHANGES-since-v1.9.6.md, 3.5): where the site checks
-addresses by email the answer is any other sign-up's, and only the address's holder is told, by email."""
+"""Signing up with an address that already has an account. Where the site checks addresses by email, the answer is the
+same as for any other sign-up, and only the address's holder is told, by email.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -21,6 +22,9 @@ TOLD = 'This email address cannot be registered at this time.'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A site that verifies addresses, with one account holding the taken address. Mail and the directory (LDAP) are
+    mocks.
+    """
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     site = db.session.get(Site, 1)
     site.registration_mode, site.private_instance, site.tos_url = 'Open', False, None
@@ -94,7 +98,7 @@ def test_neither_the_name_nor_the_password_tells_afterwards(world):
 
 @pytest.fixture
 def signed_up(world):
-    """Both sign-ups made, the holder's own password another one."""
+    """Both sign-ups made: one with the taken address, one with a free one. The holder's own password is different."""
     world['holder'].set_password('the-holders-own')
     db.session.commit()
     sign_up(world, TAKEN, 'first')

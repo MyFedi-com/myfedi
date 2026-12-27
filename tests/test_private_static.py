@@ -1,4 +1,6 @@
-"""Each xdist worker's own copy of app/static (tests/private_static.py)."""
+"""Each xdist worker's own copy of the served static files (tests/private_static.py): what is copied, when it is on, and
+that a write in the copy stays in its process.
+"""
 import os
 import subprocess
 import sys
@@ -12,6 +14,7 @@ NAMESPACE = ['/usr/bin/unshare', '--user', '--map-root-user', '--mount']
 
 
 def a_tree(root):
+    """A small static tree with uploads and temporary files that an earlier run left in it."""
     for path in ('css/site.css', 'media/posts/ab/left.png', 'tmp/left.txt', 'posts/left.png', 'js/media/kept.js'):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(path)

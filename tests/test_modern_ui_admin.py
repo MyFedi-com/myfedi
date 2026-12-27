@@ -19,6 +19,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world` with one of everything the admin pages list: a registration waiting, a remote server and user, a
+    ban, an activity log and a report of each kind.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     world = build_world()
     community, member, post = world['community'], world['member'], world['post']

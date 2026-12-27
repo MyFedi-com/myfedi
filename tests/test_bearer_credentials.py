@@ -1,6 +1,6 @@
-"""app.bearer.bearer_credentials: the token an `Authorization: Bearer` header carries. RFC 9110 §11.1 makes the
-auth-scheme case-insensitive, and its credentials follow after one or more spaces (`auth-scheme 1*SP token68`), as
-Mastodon's Doorkeeper reads it (/^Bearer /i). Every place that reads a Bearer header goes through it."""
+"""`app.bearer.bearer_credentials`: the token in an `Authorization: Bearer` header, which every reader of such a header
+goes through. RFC 9110 §11.1 makes the scheme case-insensitive, with one or more spaces before the token.
+"""
 import pytest
 
 from app.bearer import bearer_credentials
@@ -15,8 +15,7 @@ def test_the_scheme_in_any_case_and_any_number_of_spaces(header):
 @pytest.mark.parametrize('header', [None, '', 'Bearer', 'Bearer ', 'Bearer    ', 'Basic abc', 'Bearerabc',
                                     'Bearer\tabc', 'Token abc', 'XBearer abc', 'Bеarer abc'])
 def test_no_bearer_credentials(header):
-    """No header, no token after the scheme, another scheme, a tab where a space belongs, or a look-alike letter
-    (a Cyrillic e) in the scheme: none of them is a Bearer token."""
+    """The odd ones are a tab where a space belongs, and a look-alike letter (a Cyrillic e) in the scheme."""
     assert bearer_credentials(header) is None
 
 

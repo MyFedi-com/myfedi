@@ -1,8 +1,8 @@
-"""API and script configuration follow the storefront (onion storefront spec §3.4, Task 4c).
+"""The JSON APIs and the script configuration follow the storefront, the domain a request came in on.
 
-Identifiers a client may federate or compare (`ap_id`, `actor_id`) stay on the canonical origin. Addresses a client
-shows or fetches (media, the site icon, the OpenAPI server) and the notification stream a page opens follow the
-host the request named.
+Identifiers that a client may federate or compare (`ap_id`, `actor_id`) stay on the canonical origin. Addresses that a
+client shows or fetches (media, the site icon, the OpenAPI server) and the notification stream follow the host the
+request named.
 """
 import io
 import logging
@@ -30,6 +30,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def restores_the_shared_logger():
+    """Remove the handlers that a second create_app adds to the `app` logger, which every app shares."""
     logger = logging.getLogger('app')
     before = list(logger.handlers)
     yield
@@ -60,6 +61,7 @@ def test_openapi_servers_follow_the_storefront(storefront_api_onion, restores_th
 
 @pytest.fixture
 def api(app, storefront_api_onion, api_baseline, monkeypatch):
+    """An image post whose uploaded file is stored under the canonical origin, with the alpha API on."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -140,14 +142,12 @@ def test_add_local_hint_names_the_storefront(app, storefront_api_onion):
     assert f'Only people using {ONION} can post or reply' in response.get_data(as_text=True)
 
 
-# --- JSON an onion page reads with JavaScript (final review Important 1) -----------------------------------------
-
 UPLOADED = f'https://{CANONICAL}/static/media/posts/zz/yy/zzyyuploaded.png'
 
 
 @pytest.fixture
 def uploader(app, storefront_api_onion, monkeypatch):
-    """A logged-in local user owning one uploaded File, stored canonical as process_upload stores it."""
+    """A local user and the id of the one uploaded File they own, its url canonical as process_upload stores it."""
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
     g.site = db.session.get(Site, 1)
     user = make_user(make_instance(CANONICAL, software='piefed'), 'uploader', local=True)
@@ -161,6 +161,7 @@ def uploader(app, storefront_api_onion, monkeypatch):
 
 
 def session_client(app, user, origin):
+    """A client with `user` signed in at `origin`."""
     client = app.test_client()
     with client.session_transaction(base_url=origin) as session:
         session['_user_id'] = str(user.id)

@@ -1,19 +1,5 @@
-"""Round 244: what this instance fetches, who it recommends, and who it restricts.
-
-Four clusters in `app/utils.py`, none of which had rows.
-
-    retrieve_block_list          fetches a domain blocklist from a GitHub raw URL. An admin
-    retrieve_peertube_block_list pastes the answer into the ban list, so what these return
-                                 on a failure decides whether a fetch error empties it.
-    jaccard_similarity           the post recommender: how alike two accounts' upvotes are,
-                                 with a cache and a minimum-activity floor.
-    libretranslate_string        an outbound translation call, cached for a day.
-    user_in_restricted_country   whether an account is in a country the admin has
-                                 restricted NSFW content for.
-
-The two blocklist fetches matter most: both reach a third party, and a bare `except:`
-deciding between `None` and `''` is the difference between "leave the list alone" and "the
-list is empty now".
+"""Helpers in app/utils.py: the two blocklists this instance downloads, how alike two accounts' upvotes are,
+translation by LibreTranslate, and which accounts are in a country where NSFW content is restricted.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -45,15 +31,9 @@ PEERTUBE_URL = ('https://peertube_isolation.frama.io/list/'
                 'peertube_isolation.json')
 
 
-# --------------------------------------------------------------------------
-# The two blocklists this instance downloads
-# --------------------------------------------------------------------------
-
-
 class TestDownloadingTheDomainBlockList:
-    """An admin fetches this list and pastes it into the site's banned domains. The
-    function returns the raw text, or None when the fetch fails -- and the caller can tell
-    those apart, which is what stops a network error from being read as an empty list.
+    """`retrieve_block_list` returns the list's text, from which `flask init-db` fills the banned domains, or None when
+    there is none to read.
     """
 
     def test_the_body_is_returned_when_the_fetch_succeeds(self, env, http_mock):
@@ -63,17 +43,13 @@ class TestDownloadingTheDomainBlockList:
 
     def test_a_failed_request_answers_none_rather_than_an_empty_list(self, env,
                                                                     http_mock):
-        """The bare `except:`. A network failure must not look like a list with nothing in
-        it, because the difference decides whether an admin's ban list is replaced with
-        nothing."""
         http_mock.get(BLOCK_LIST_URL).mock(
             side_effect=httpx.ConnectError('no route to host'))
 
         assert retrieve_block_list() is None
 
     def test_a_body_over_the_cap_answers_none(self, env, http_mock):
-        """The list is 33 KB; one over FETCH_MAX_BYTES is refused (ResponseTooLarge, into the bare `except:`)
-        rather than buffered whole."""
+        """It is refused rather than buffered whole."""
         http_mock.get(BLOCK_LIST_URL).respond(200, content=b'x' * (FETCH_MAX_BYTES + 1))
 
         assert retrieve_block_list() is None
@@ -86,18 +62,13 @@ class TestDownloadingTheDomainBlockList:
         assert route.calls[0].request.extensions['timeout']['read'] == 1
 
     def test_a_non_200_answers_nothing_at_all(self, env, http_mock):
-        """`if response and response.status_code == 200` -- with no `else`, so the function
-        falls off the end and returns None for a 404 or a 500. The same answer as a
-        refused connection, which is the conservative one."""
         http_mock.get(BLOCK_LIST_URL).respond(404, text='not found')
 
         assert retrieve_block_list() is None
 
 
 class TestDownloadingThePeertubeBlockList:
-    """The same idea in JSON: a list of `{'value': domain}` rows, joined into one
-    newline-separated string.
-    """
+    """The list is JSON: rows of `{'value': domain}`, joined into one domain per line."""
 
     def test_the_values_are_joined_into_one_list(self, env, http_mock):
         http_mock.get(PEERTUBE_URL).respond(
@@ -107,9 +78,6 @@ class TestDownloadingThePeertubeBlockList:
         assert retrieve_peertube_block_list() == 'one.example\ntwo.example'
 
     def test_the_trailing_newline_is_stripped(self, env, http_mock):
-        """`list.strip()`. Each row appends its own newline, so without the strip the last
-        entry is followed by a blank line -- and a blank line in a ban list is a domain
-        nobody typed."""
         http_mock.get(PEERTUBE_URL).respond(200, json={'data': [{'value': 'one.example'}]})
 
         assert retrieve_peertube_block_list() == 'one.example'
@@ -133,24 +101,17 @@ class TestDownloadingThePeertubeBlockList:
         assert retrieve_peertube_block_list() is None
 
     def test_a_non_200_answers_an_empty_string(self, env, http_mock):
-        """The asymmetry between the two functions, pinned rather than smoothed over: this
-        one initialises `list = ''` BEFORE the status check, so a 404 returns `''` where
-        `retrieve_block_list` returns None. A caller that treats them the same is wrong
-        about one of them."""
+        """None means no answer at all, and an empty string any other status. The PeerTube filter takes both as a list
+        that could not be read.
+        """
         http_mock.get(PEERTUBE_URL).respond(500, json={})
 
         assert retrieve_peertube_block_list() == ''
 
 
-# --------------------------------------------------------------------------
-# How alike two accounts are
-# --------------------------------------------------------------------------
-
-
 class TestHowAlikeTwoAccountsAre:
-    """`jaccard_similarity` powers "people who liked this also liked". It compares two sets
-    of upvoted things -- posts and replies, keyed `post/<id>` and `reply/<id>` -- and
-    answers a percentage, or zero for an account that has not upvoted enough to judge.
+    """`jaccard_similarity` compares the things two accounts upvoted, keyed `post/<id>` and `reply/<id>`, and answers a
+    percentage, or 0 for an account with too few upvotes to judge.
     """
 
     @pytest.fixture
@@ -179,33 +140,30 @@ class TestHowAlikeTwoAccountsAre:
 
     def test_two_accounts_that_upvoted_the_same_things_are_a_hundred_percent(self,
                                                                             seeded):
-        """Identical sets: the intersection and the union are the same size."""
         self._upvote(seeded, seeded.other, seeded.posts[:13])
         mine = {f'post/{post.id}' for post in seeded.posts[:13]}
 
         assert jaccard_similarity(mine, seeded.other.id) == 100
 
     def test_a_half_overlap_is_a_third(self, seeded):
-        """Jaccard is intersection over UNION, not over either set -- ten shared out of
-        sixteen between them is 10/16, not 10/13. The row uses numbers where the two
-        answers differ."""
+        """Jaccard divides by the union: ten shared out of sixteen is 62.5%, where dividing by one account's thirteen
+        would give 77%.
+        """
         self._upvote(seeded, seeded.other, seeded.posts[:13])
         mine = {f'post/{post.id}' for post in seeded.posts[3:16]}
 
         assert jaccard_similarity(mine, seeded.other.id) == pytest.approx(62.5)
 
     def test_an_account_with_too_few_upvotes_scores_zero(self, seeded):
-        """`if len(user2_upvoted) > 12`. Twelve upvotes is not enough to say anything about
-        somebody's taste, and a small set makes a high similarity trivially easy -- two
-        accounts sharing one upvote would otherwise read as 100%."""
+        """Among a few upvotes a high similarity means nothing: two accounts that share a single one would score 100%.
+        """
         self._upvote(seeded, seeded.other, seeded.posts[:12])
         mine = {f'post/{post.id}' for post in seeded.posts[:12]}
 
         assert jaccard_similarity(mine, seeded.other.id) == 0
 
     def test_replies_count_as_well_as_posts(self, seeded):
-        """The two id lists are prefixed `post/` and `reply/` so they cannot collide -- a
-        post and a reply that happen to share an id are different things."""
+        """The prefixes keep a post and a reply with the same id apart."""
         reply_ids = []
         for n in range(13):
             reply = make_post_reply(seeded.posts[0], seeded.author, body=f'reply {n}')
@@ -218,9 +176,9 @@ class TestHowAlikeTwoAccountsAre:
         assert jaccard_similarity(mine, seeded.other.id) == 100
 
     def test_the_second_accounts_upvotes_are_cached(self, seeded):
-        """`user2_cache` is a plain module-level dict, not flask-caching, so it survives
-        for the life of the process. The row proves the cache is READ by changing the
-        database behind it."""
+        """`user2_cache` is a module-level dict that lives as long as the process. The votes behind it are changed,
+        which shows that it is read.
+        """
         self._upvote(seeded, seeded.other, seeded.posts[:13])
         mine = {f'post/{post.id}' for post in seeded.posts[:13]}
         first = jaccard_similarity(mine, seeded.other.id)
@@ -230,11 +188,6 @@ class TestHowAlikeTwoAccountsAre:
         assert jaccard_similarity(mine, seeded.other.id) == first
         user2_cache.clear()
         assert jaccard_similarity(mine, seeded.other.id) != first
-
-
-# --------------------------------------------------------------------------
-# Translation, and the country restriction
-# --------------------------------------------------------------------------
 
 
 class TestTranslatingAString:
@@ -259,16 +212,13 @@ class TestTranslatingAString:
 
     def test_a_failure_is_logged_and_answered_with_an_empty_string(self, env,
                                                                    real_cache):
-        """The endpoint is somebody else's server. An exception here would otherwise
-        propagate into whatever page asked for the translation, so the answer is '' and the
-        traceback goes to the log."""
+        """The endpoint is somebody else's server, and its failure must not break the page that asked."""
         with patch('app.utils.LibreTranslateAPI',
                    side_effect=Exception('the endpoint is down')):
             assert libretranslate_string('hello', 'en', 'fr') == ''
 
     def test_a_rejected_request_is_one_error_line_without_a_traceback(self, env, real_cache, endpoint, http_mock, caplog):
-        """LibreTranslate answers 400 for a language pair it has no model for. That is its
-        answer, not a bug here: one error line with its reason, no traceback."""
+        """LibreTranslate answers 400 for a language pair it has no model for. That is its answer, not a bug here."""
         http_mock.post(endpoint).respond(
             400, json={'error': 'zz is not supported'})
 
@@ -294,8 +244,7 @@ class TestTranslatingAString:
 
     def test_a_json_rejection_that_is_not_an_object_logs_its_body(self, env, real_cache, endpoint, http_mock,
                                                                  caplog):
-        """A proxy in front of LibreTranslate may answer with any JSON; reading its reason must not raise
-        out of the except block."""
+        """A proxy in front of LibreTranslate may answer with any JSON. Reading its reason must not raise."""
         http_mock.post(endpoint).respond(400, json=['unexpected'])
 
         assert libretranslate_string('hello', 'en', 'fr') == ''
@@ -317,9 +266,7 @@ class TestTranslatingAString:
         assert 'connection refused' in record.getMessage()
 
     def test_the_answer_is_cached_per_string_and_language_pair(self, env, real_cache):
-        """`@cache.memoize`. A translation is an outbound request per string, so the
-        memoize key has to include the languages -- otherwise asking for French returns
-        the German answer."""
+        """The languages must be part of the cache key, or asking for French could return the German answer."""
         with patch('app.utils.LibreTranslateAPI') as api:
             api.return_value.translate.side_effect = ['bonjour', 'hallo']
 
@@ -333,8 +280,8 @@ class TestTranslatingAString:
 
 
 class TestTheNsfwCountryRestriction:
-    """An admin can list country codes where NSFW content is not shown. The check reads the
-    account's geolocated country, which may be unset.
+    """An admin can list country codes where NSFW content is not shown. The account's country comes from its address,
+    and may be unset.
     """
 
     def _user(self, env, country):
@@ -345,7 +292,7 @@ class TestTheNsfwCountryRestriction:
         return user
 
     def _restrict(self, env, value):
-        """A newline-separated list of country codes."""
+        """`value` is the setting: country codes, one per line."""
         from app.utils import set_setting
 
         set_setting('nsfw_country_restriction', value)   # the default domain's (app.domain_config)
@@ -361,16 +308,12 @@ class TestTheNsfwCountryRestriction:
         assert user_in_restricted_country(self._user(env, 'DE')) is False
 
     def test_surrounding_whitespace_in_the_setting_is_ignored(self, env):
-        """`country_code.strip()`. The setting is a textarea, so a trailing space on a line
-        is ordinary -- and without the strip that country is never matched."""
+        """The setting is a textarea, so stray spaces are ordinary."""
         self._restrict(env, ' GB \n FR ')
 
         assert user_in_restricted_country(self._user(env, 'GB')) is True
 
     def test_an_account_with_no_country_is_not_restricted(self, env):
-        """`user.ip_address_country and ...`. The column is NULL for anybody whose address
-        was never geolocated, and `None in [...]` is False anyway -- but the guard is what
-        makes the function return a falsy value rather than None."""
         self._restrict(env, 'GB')
 
         assert not user_in_restricted_country(self._user(env, None))

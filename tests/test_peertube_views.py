@@ -1,7 +1,8 @@
-"""A video's views (spec 2026-11-30-peertube-pixelfed-completion §14.11): PeerTube's `POST videos/{id}/views` counts a
-signed-in viewer once in a window, after they have watched as long as PeerTube asks; the count is the video's
-`views`, its `-views` sort and the server's local views. Nobody signed out, and no author of their own video, is
-counted, and nothing names who watched. Player settings take what already holds."""
+"""A video's views. PeerTube's `POST videos/{id}/views` counts a signed-in viewer once in a window, after they have
+watched as long as PeerTube asks. The count is the video's `views`, its `-views` sort and the server's local views.
+Nobody signed out, and no author of their own video, is counted, and nothing names who watched. Also the player
+settings, which take only the value that already holds, and the count's migration.
+"""
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -53,6 +54,7 @@ def _video(world, duration=60, title='Counted video', when=None):
 
 
 def _watch(world, post, who, seconds=None, **extra):
+    """Report `seconds` watched by `who`, or by a signed-out viewer for None."""
     body = {'currentTime': seconds, **extra} if seconds is not None else None
     headers = world['headers'][who.id] if who is not None else None
     return world['client'].post(f'/api/v1/videos/{post.id}/views', headers=headers, json=body)
@@ -64,6 +66,7 @@ def _views(post):
 
 
 def _forget_windows():
+    """Let every viewer be counted again."""
     for key in views.redis_keys():
         views.app_redis().delete(key)
 
@@ -165,15 +168,13 @@ def test_the_count_is_the_videos_views_its_sort_and_the_servers(world):
 
 
 def test_two_viewers_at_once_are_both_counted(world):
-    """The count is one UPDATE that adds one, not a read and a write: no view is lost to another."""
+    """The count is one UPDATE that adds one, not a read and a write, so no view is lost to another."""
     post = _video(world)
     with patch.object(views, '_add_one', wraps=views._add_one) as added:
         _watch(world, post, world['person'], 30)
         _watch(world, post, world['other'], 30)
     assert added.call_count == 2 and _views(post) == 2
 
-
-# player settings
 
 def test_a_videos_player_settings_take_what_already_holds(world):
     post = _video(world)

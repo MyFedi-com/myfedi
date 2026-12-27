@@ -1,9 +1,7 @@
-"""How many images a local album post may hold: an admin setting, default 4 (Pixelfed interop R7).
+"""How many images a local album post may hold: an admin setting.
 
-Mastodon shows 4 attachments and Pixelfed's MAX_ALBUM_LENGTH defaults to 4; an admin may raise it, accepting that
-Mastodon drops the rest. The ceiling is 9: each image may be 10 MB (R207) and a request may be MAX_CONTENT_LENGTH,
-100 MB by default, so ten images could not be posted in one form.
-"""
+The default is 4 because Mastodon shows only 4 attachments; an admin may raise it, accepting that Mastodon drops the
+rest. The ceiling is what fits in one request: each image may be 10 MB, and MAX_CONTENT_LENGTH is 100 MB by default."""
 from unittest.mock import patch
 
 import pytest
@@ -22,8 +20,7 @@ def test_the_default_is_four(app, db_session):
 
 @pytest.mark.parametrize('stored,expected', [(6, 6), (1, 1), (50, 9), (0, 1), (-3, 1), (None, 4)])
 def test_a_stored_value_is_held_to_the_range(app, db_session, stored, expected):
-    """A value written by hand, or by an older form, cannot make albums empty or larger than one request can carry. The
-    column is an integer, so nothing else can be stored (migration c3f7a1e9d5b8 drops a key that was not one)."""
+    """A value written by hand must not make albums empty, or larger than one request can carry."""
     set_setting('max_album_images', stored)
     assert max_album_images() == expected
 

@@ -1,5 +1,6 @@
-"""Mastodon's accounts for a client app: verify_credentials, accounts/:id and accounts/lookup (plan W1.1; spec
-docs/superpowers/specs/2026-11-07-mastodon-client-api-design.md §3.2; the fields Tusky requires are in plan W1.0)."""
+"""Mastodon's accounts for a client app: verify_credentials, accounts/:id and accounts/lookup. TUSKY_REQUIRED lists the
+fields the Tusky app cannot do without.
+"""
 import re
 
 import pytest
@@ -51,7 +52,6 @@ def test_verify_credentials_is_the_signed_in_account_with_its_source(world):
     assert account['header'].startswith('http') and account['avatar_static'] == account['avatar']
     assert account['bot'] is False and account['locked'] is False and account['group'] is False
     assert account['emojis'] == [] and account['roles'] == []
-    # modern UI P4: shown as Mastodon writes it, a link with rel="me"; the source as written
     assert account['fields'] == [{'name': 'Site', 'verified_at': None,
                                   'value': '<a href="https://me.example" rel="me nofollow noopener noreferrer" target="_blank">me.example</a>'}]
     assert account['source']['note'] == 'Hello **there**'

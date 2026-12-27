@@ -1,4 +1,6 @@
-"""Interop D24: `flask refresh_discovery`, run daily from daily.sh and never on a request."""
+"""The `flask refresh_discovery` and `flask sync_discovery` commands, and the job scripts that run them and the other
+nightly and mail commands.
+"""
 import subprocess
 from pathlib import Path
 
@@ -74,9 +76,9 @@ def test_sync_discovery_says_none_when_no_host_failed(app, db_session, monkeypat
 
 
 def _run_job_script(script, tmp_path, failing):
-    """Run a job script with a stand-in `flask` that records each command and
-    exits 1 for the one named `failing`. The script runs in an empty directory,
-    so its `source venv/bin/activate` fails, as it does inside the container."""
+    """Run a job script with a stand-in `flask` that records each command and exits 1 for the one named `failing`. The
+    script runs in an empty directory, so its `source venv/bin/activate` fails, as it does inside the container.
+    """
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     log = tmp_path / 'ran'
@@ -89,9 +91,9 @@ def _run_job_script(script, tmp_path, failing):
 
 
 def test_daily_sh_fails_when_a_step_fails_but_still_runs_the_rest(tmp_path):
-    """On the primary domain `flask daily-maintenance` crashed every night from
-    2026-10-12, yet daily.sh exited 0 because its last command succeeded, so
-    the systemd unit reported success and its OnFailure email never fired."""
+    """If the script returned only its last command's status, a crash earlier on would look like success to whatever
+    runs it, and nobody would be told.
+    """
     code, ran = _run_job_script('daily.sh', tmp_path, failing='daily-maintenance')
 
     assert code != 0

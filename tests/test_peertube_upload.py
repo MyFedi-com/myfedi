@@ -1,7 +1,8 @@
-"""Uploading a video from PeerTube's app (plan W2.3; spec 2026-11-10-peertube-upload-design, rulings U1-U3): the
-resumable upload in parts, the post made when the details come, its privacy (public, unlisted made public, internal a
-local-only post; private and password refused), the web's rule for who may upload where and how much, resuming,
-cancelling, editing and deleting."""
+"""Uploading a video from PeerTube's app, in parts or in one request. The post is made when the video's details come.
+Public and unlisted become public and internal a local-only post; private and password are refused. The web's rules hold
+for who may upload where and how much. Also resuming, cancelling, editing, deleting, chapters, and the copy sent to the
+uploader's connected YouTube channel.
+"""
 import io
 import json
 import os
@@ -41,6 +42,9 @@ def _clip(name='video_h264.mp4') -> bytes:
 
 @pytest.fixture
 def env(app, db_session, monkeypatch):
+    """Two video uploaders' accounts: `mod` moderates a video community and a discussion, `stranger` is only a member of
+    both.
+    """
     db.session.get(Site, 1).private_instance = False
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'founder', local=True)
@@ -56,7 +60,7 @@ def env(app, db_session, monkeypatch):
         make_community_member(stranger, community)
     set_setting('allow_video_file_uploads', 'users')
     db.session.commit()
-    monkeypatch.setattr('app.shared.post.queue_probe', lambda post_id: None)   # the media pipeline is its own tests'
+    monkeypatch.setattr('app.shared.post.queue_probe', lambda post_id: None)   # the media pipeline has its own tests
     local_client, _secret = tokens.local_client()
 
     def headers(user):
@@ -67,6 +71,7 @@ def env(app, db_session, monkeypatch):
 
 
 def _start(env, data=b'', headers=None, **fields):
+    """Open a resumable upload for `data`; more `fields` go in its details."""
     body = {'filename': 'clip.mp4', 'name': 'My upload', 'channelId': env.chan.id, **fields}
     return env.client.post(UPLOAD, json=body, headers={**(headers or env.headers),
                                                        'X-Upload-Content-Length': str(len(data) or 1000),
@@ -79,6 +84,7 @@ def _upload_id(response) -> str:
 
 
 def _part(env, upload_id, data, first, total, headers=None):
+    """Send one part of the upload, starting at byte `first`."""
     last = first + len(data) - 1
     return env.client.put(f'{UPLOAD}?upload_id={upload_id}', data=data,
                           headers={**(headers or env.headers), 'Content-Range': f'bytes {first}-{last}/{total}',
@@ -86,6 +92,7 @@ def _part(env, upload_id, data, first, total, headers=None):
 
 
 def _uploaded(env, data, **fields) -> dict:
+    """Upload `data` in two parts. Gives the video in the answer and its upload_id."""
     upload_id = _upload_id(_start(env, data, **fields))
     middle = len(data) // 2
     held = _part(env, upload_id, data[:middle], 0, len(data))
@@ -115,7 +122,7 @@ def test_a_video_uploaded_in_parts_becomes_a_post_when_its_details_come(env):
     assert (post.title, post.body, post.type, post.status) == ('Renamed', 'About it', POST_TYPE_VIDEO,
                                                                POST_STATUS_PROCESSING)
     assert not post.local_only and sorted(tag.name for tag in post.tags) == ['one', 'two']
-    assert not os.path.exists(upload.path)   # the parts' file went into the media store
+    assert not os.path.exists(upload.path)   # the file went into the media store
     again = _details(env, video['uuid'], name='Named again')   # the upload's uuid names its post from then on
     assert again.status_code == 204 and db.session.get(Post, post.id).title == 'Named again'
 
@@ -180,8 +187,8 @@ def test_a_short_part_is_taken_back(env):
 
 
 def test_only_where_the_web_takes_an_upload(env):
-    assert _start(env, headers=env.stranger_headers).status_code == 403   # no moderator
-    assert _start(env, channelId=env.talk.id).status_code == 403   # no video community
+    assert _start(env, headers=env.stranger_headers).status_code == 403   # not a moderator
+    assert _start(env, channelId=env.talk.id).status_code == 403   # not a video community
     assert _start(env, channelId=999999).status_code == 403
     assert _start(env, channelId='x').status_code == 403
     set_setting('allow_video_file_uploads', 'no')
@@ -202,7 +209,7 @@ def test_the_limits_are_the_webs_per_file_and_unfinished_ones(env):
     assert too_big.status_code == 413 and too_big.get_json()['code'] == 'max_file_size_reached'
     for _ in range(3):
         _upload_id(_start(env, b'x' * 600))
-    assert _start(env, b'x' * 10).status_code == 429   # three unfinished already (U2)
+    assert _start(env, b'x' * 10).status_code == 429   # three unfinished already
     VideoUpload.query.filter_by(user_id=env.mod.id).delete()
     _upload_id(_start(env, b'x' * 1000))
     _upload_id(_start(env, b'x' * 1000))   # 2000 together: twice the limit, allowed
@@ -245,8 +252,9 @@ def test_a_finished_upload_asked_again_answers_its_video(env):
 
 
 def test_a_videos_privacy_may_change_while_it_processes_and_is_fixed_once_published(env):
-    """The app sends the details twice: on its own as the upload ends (the defaults), then the person's choice. The
-    post is not published nor federated while its media processes, so until then its privacy may change."""
+    """The app sends the details twice: the defaults on its own as the upload ends, then the person's choice. The post
+    is neither published nor federated while its media processes, so until then its privacy may change.
+    """
     video = _uploaded(env, _clip(), privacy=1)
     post = _post_of(video['upload_id'])
     assert _details(env, video['uuid'], privacy=4).status_code == 204
@@ -310,14 +318,14 @@ def test_the_hourly_sweep_removes_what_no_post_came_of(env):
 
 
 def test_chapters_are_kept_and_read_back(env):
-    """Modern UI P3 task 6: the app sends them with the details, and they are kept, checked as the web form's are."""
+    """The app sends them with the details, and they are checked as the web form's are."""
     video = _uploaded(env, _clip(), privacy=1)
     chapters = [{'timecode': 0, 'title': 'Tools'}, {'timecode': 134, 'title': 'Marking out'}]
     sent = env.client.put(f"/api/v1/videos/{video['uuid']}/chapters", json={'chapters': chapters}, headers=env.headers)
     assert sent.status_code == 204
     from app.media_captions import chapters_of
     from app.models import Post
-    post = Post.query.order_by(Post.id.desc()).first()   # still processing, so the readers' GET does not show it yet
+    post = Post.query.order_by(Post.id.desc()).first()   # still processing, so a GET does not show it yet
     db.session.refresh(post)
     assert chapters_of(post) == [{'start_s': 0, 'title': 'Tools'}, {'start_s': 134, 'title': 'Marking out'}]
     assert env.client.put(f"/api/v1/videos/{video['uuid']}/chapters", json={'chapters': []},
@@ -339,7 +347,7 @@ def test_the_upload_forms_lists(env):
 
 
 def test_the_channels_offered_are_where_an_upload_goes(env):
-    """A moderated video community is offered; a moderated discussion is not (the web takes no upload there)."""
+    """The web takes no upload in a moderated discussion, so it is not offered."""
     me = env.client.get('/api/v1/users/me', headers=env.headers).get_json()
     assert [channel['name'] for channel in me['videoChannels']] == ['ptchan']
     assert env.client.get('/api/v1/users/me', headers=env.stranger_headers).get_json()['videoChannels'] == []
@@ -367,8 +375,9 @@ def test_an_internal_upload_never_leaves_this_server(env):
 
 
 def test_finished_uploads_no_post_came_of_count_against_the_limits(env):
-    """Their file is held until the sweep as an unfinished one's is: finishing upload after upload with no details
-    must not get round U2's limits (security review)."""
+    """Their files are held until the sweep, as an unfinished upload's are. Finishing upload after upload without
+    details must not get round the limits.
+    """
     for _ in range(3):
         _uploaded(env, _clip())   # finished, no details: no post
     refused = _start(env, b'x' * 10)
@@ -376,8 +385,7 @@ def test_finished_uploads_no_post_came_of_count_against_the_limits(env):
 
 
 def test_choosing_public_never_unstamps_a_local_only_domains_video(env, monkeypatch):
-    """A local-only domain's (the onion's) content is stamped local-only whatever is asked: Public must not clear it
-    (security review)."""
+    """On a local-only domain everything is stamped local-only, whatever is asked."""
     monkeypatch.setattr('app.shared.post.content_local_only', lambda *_args: True)
     monkeypatch.setattr('app.peertube.upload.content_local_only', lambda *_args: True)
     video = _uploaded(env, _clip(), privacy=4)
@@ -425,9 +433,8 @@ def test_a_refused_delete_is_peertubes_400(env, monkeypatch):
     assert response.status_code == 400 and 'not permitted' in response.get_json()['detail']
 
 
-# the older single-request upload (spec 2026-11-30-peertube-pixelfed-completion §3.3)
-
 def _whole(env, headers=None, clip=None, **form):
+    """Upload the clip in PeerTube's older single request; clip=False leaves the file out."""
     fields = {'channelId': str(env.chan.id), 'name': 'In one go', **form}
     if clip is not False:
         fields['videofile'] = (io.BytesIO(clip if clip is not None else _clip()), 'clip.mp4', 'video/mp4')
@@ -497,7 +504,7 @@ def test_a_whole_upload_refused_as_its_post_is_made_is_removed(env, monkeypatch)
 
 
 def test_someone_banned_from_posting_cannot_edit_chapters(env):
-    """Modern UI P3 security review: as for the web's captions page."""
+    """As on the web's captions page."""
     video = _uploaded(env, _clip(), privacy=1)
     env.mod.ban_posts = True
     db.session.commit()
@@ -506,14 +513,12 @@ def test_someone_banned_from_posting_cannot_edit_chapters(env):
     assert refused.status_code == 403
 
 
-# a member's connected YouTube channel (spec 2026-11-13-connected-accounts-design.md §17)
-
 GOOGLE_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3'
 
 
 @pytest.fixture
 def youtube_channel(env, redis_double, monkeypatch):
-    """The uploader's YouTube channel, connected, and the media pipeline run for real up to what it tells others."""
+    """The uploader's YouTube channel, connected. The media pipeline runs for real, except for what it tells others."""
     for name, value in (('CONNECTIONS_SECRETS_KEY', generate_key()), ('YOUTUBE_OAUTH_CLIENT_ID', 'client-1'),
                         ('YOUTUBE_OAUTH_SECRET', 'secret-1'), ('YOUTUBE_DAILY_UPLOADS', 100),
                         ('MEDIA_IMAGE_FORMAT', 'WEBP')):

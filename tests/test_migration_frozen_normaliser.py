@@ -1,9 +1,9 @@
 """Migrations never import app code, and migration 6d1a8f4c2e95's frozen normaliser agrees with app.email_address.
 
-A migration's backfill must give the same result when replayed from scratch whatever the app later becomes, so it carries
-its own copy of the logic it needs. While the app's normaliser is meant to agree with that copy, this test holds them
-equal over a varied corpus: a change to either shows up here, and the change is then made on purpose (a new migration
-for a new normal form), never silently."""
+A backfill must give the same result whenever it is replayed, whatever the app has become, so it carries its own copy of
+the logic. This test holds the two equal over a varied corpus, so that a change to either is made on purpose, with a new
+migration for a new normal form.
+"""
 import ast
 from pathlib import Path
 
@@ -50,8 +50,9 @@ def test_the_frozen_ip_agrees_with_the_app(frozen, raw):
 
 
 def test_the_corpus_reaches_every_branch_the_copy_has(frozen):
-    """The corpus is varied enough to mean something: parsed and lenient domains, no domain at all, no local part, and
-    single, ranged, mapped and unreadable IPs all occur."""
+    """The corpus holds parsed and lenient domains, no domain, no local part, and single, ranged, mapped and unreadable
+    IPs.
+    """
     domains = [frozen.stored_domain(address) for address in ADDRESSES]
     assert 'xn--bcher-kva.example.test' in domains and 'single' in domains and None in domains
     assert frozen.canonical_hash('+only@example.test') is None
@@ -59,6 +60,7 @@ def test_the_corpus_reaches_every_branch_the_copy_has(frozen):
 
 
 def _app_imports(path: Path) -> list[str]:
+    """The app modules the file imports, in either form."""
     found = []
     for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
         if isinstance(node, ast.ImportFrom) and node.module and (node.module == 'app' or node.module.startswith('app.')):

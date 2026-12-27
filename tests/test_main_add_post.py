@@ -1,14 +1,8 @@
-"""`main.add_post`: the "Create post" button outside any community.
+"""`main.add_post`, the "Create post" button outside any community. It lists the user's communities as the main menu
+does and preselects none, because the compose form's post types depend on the community. `?community=<id>` goes on to
+that community's form and keeps `&type=`. A quick post box for microblogs sits above the list.
 
-It used to pick a community for the user -- the `cross_post_community_id` cookie's, else the first joined one -- and
-redirect to its compose form. That form's post-type buttons are built from the community it opened on (Poll and Event
-are left out for a Lemmy community, Audio shows only for a podcast), so the user posted with the wrong community's
-choices. The route now shows the main menu's list of communities (favorites, moderating, joined) with its search box,
-none preselected (owner ruling 2026-10-17), plus links to find or create another; `?community=<id>` sends the user on
-to that community's form, keeping `&type=` when the compose form's own picker comes back through here.
-
-A HARNESS NOTE. `client.set_cookie(key, value)` defaults the domain to `localhost`, while this app's `SERVER_NAME` is
-`test.piefed.local`, so a cookie set without `domain=HOST` is never sent.
+`client.set_cookie` defaults to the domain `localhost`, so a cookie needs `domain=HOST` to be sent.
 """
 import re
 from unittest.mock import patch
@@ -28,13 +22,13 @@ HOST = 'test.piefed.local'
 
 @pytest.fixture
 def env(app, db_session):
-    """Alice has joined `general`; `elsewhere` exists and she has not."""
+    """alice, signed in, has joined `general` but not `elsewhere`."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.community_creation_admin_only = False
     db.session.commit()
     local = make_instance(HOST)
-    make_user(local, 'founder', local=True)          # id 1, the admin trap
+    make_user(local, 'founder', local=True)  # id 1 counts as an admin
     alice = make_user(local, 'alice', local=True)
     alice.verified = True
     joined = make_community('general')
@@ -51,7 +45,6 @@ def env(app, db_session):
 
 
 def picks(html):
-    """The community ids the picker links to, in page order."""
     return [int(found) for found in re.findall(r'href="/add_post\?community=(\d+)', html)]
 
 
@@ -60,6 +53,7 @@ def sections(html):
 
 
 class TestTheChooser:
+    """The list of communities, and the links to find or create another."""
     def test_the_button_shows_the_joined_communities_instead_of_opening_one(self, app, env):
         client, joined, elsewhere = env
 
@@ -71,7 +65,7 @@ class TestTheChooser:
     def test_the_communities_are_grouped_like_the_main_menu(self, app, env):
         client, joined, elsewhere = env
         alice = User.query.filter_by(user_name='alice').one()
-        alice.show_instance_details = True   # without them each name is listed once (plain community names)
+        alice.show_instance_details = True  # without them each name is listed once
         modded = make_community('modded')
         make_community_member(alice, modded, is_moderator=True)
         db.session.add(CommunityFavorite(user_id=alice.id, community_id=joined.id))
@@ -104,7 +98,7 @@ class TestTheChooser:
         assert f'data-community-name="{joined.title.lower()}"' in html
 
     def test_no_community_is_preselected(self, app, env):
-        """Owner ruling: the user picks every time, so a stale guess cannot send a post to the wrong place."""
+        """A stale guess could send a post to the wrong place."""
         client, joined, elsewhere = env
         client.set_cookie('cross_post_community_id', str(joined.id), domain=HOST)
 
@@ -147,7 +141,7 @@ class TestTheChooser:
         assert 'href="/community/add_local"' in html
 
     def test_a_user_who_has_joined_nothing_is_offered_finding_or_creating_one(self, app, env):
-        """This was a bare 204, which a browser shows as the button doing nothing."""
+        """An empty answer would look as if the button did nothing."""
         client, joined, elsewhere = env
         CommunityMember.query.delete()
         db.session.commit()
@@ -161,6 +155,7 @@ class TestTheChooser:
 
 
 class TestChoosingACommunity:
+    """`?community=<id>`, which goes on to that community's form or back to the list."""
     def test_a_chosen_community_opens_its_compose_form(self, app, env):
         client, joined, elsewhere = env
 
@@ -171,7 +166,7 @@ class TestChoosingACommunity:
 
     @pytest.mark.parametrize('kind', ['link', 'discussion', 'image', 'video', 'audio', 'poll', 'event'])
     def test_the_type_the_compose_form_was_on_is_kept(self, app, env, kind):
-        """The compose form's community select sends its current type, so switching community keeps it."""
+        """The compose form's community select comes back through here and sends its current type."""
         client, joined, elsewhere = env
 
         response = client.get(f'/add_post?community={elsewhere.id}&type={kind}')
@@ -189,7 +184,7 @@ class TestChoosingACommunity:
 
     @pytest.mark.parametrize('value', ['', 'abc', '1.5', '-1', '0', '999999', '٢', ' '])
     def test_a_value_naming_no_community_shows_the_chooser_again(self, app, env, value):
-        """`'٢'` is an Arabic-Indic digit: str.isdigit() accepts it, so it pins that no int() parse can raise."""
+        """`'٢'` is an Arabic-Indic digit, which str.isdigit() accepts."""
         client, joined, elsewhere = env
 
         response = client.get('/add_post', query_string={'community': value})
@@ -198,7 +193,7 @@ class TestChoosingACommunity:
         assert picks(response.get_data(as_text=True)) == [joined.id]
 
     def test_a_private_community_the_user_is_not_in_is_not_a_destination(self, app, env):
-        """possible_communities() leaves it out of the chooser, so the redirect must not reach it by id either."""
+        """The list leaves it out, so its id must not reach it either."""
         client, joined, elsewhere = env
         secret = make_community('secret')
         secret.private = True
@@ -211,8 +206,8 @@ class TestChoosingACommunity:
 
 
 class TestWhoMayUseIt:
+    """The route needs an account."""
     def test_an_anonymous_visitor_is_sent_to_the_login(self, app, env):
-        """`@login_required` -- the route reads `possible_communities()`, which needs a user."""
         response = app.test_client().get('/add_post')
 
         assert response.status_code in (302, 401)
@@ -222,8 +217,9 @@ class TestWhoMayUseIt:
 
 @pytest.fixture
 def poster(app, env):
-    """Alice, able to post (validation_required, approval_required and can_create_post want a key), who has joined
-    the local microblogs community, so the picker would otherwise list it."""
+    """alice with a key, so that she may post, and a member of the local microblogs community, so that the picker would
+    otherwise list it.
+    """
     client, joined, elsewhere = env
     alice = User.query.filter_by(user_name='alice').one()
     alice.private_key = 'a private key'
@@ -252,9 +248,7 @@ def quick_post(app, client, body):
 
 
 class TestQuickPost:
-    """A quick post box for the local microblogs community sits above the chooser: a 250-character box, a Post
-    button and a link to that community's full compose form. Microblogs leaves the picker, since the box stands
-    for it."""
+    """The box posts to the local microblogs community, so microblogs leaves the picker."""
 
     def test_the_box_is_above_the_chooser_and_microblogs_leaves_it(self, app, poster):
         client, joined, microblogs = poster
@@ -269,7 +263,7 @@ class TestQuickPost:
         assert picks(html) == [joined.id]
 
     def test_a_user_who_may_not_post_there_gets_no_box(self, app, env):
-        """`env`'s alice has no key, so can_create_post refuses her: no box."""
+        """`env`'s alice has no key, so can_create_post refuses her."""
         client, joined, elsewhere = env
 
         html = client.get('/add_post').get_data(as_text=True)
@@ -277,7 +271,9 @@ class TestQuickPost:
         assert 'id="quick_post"' not in html
 
     def test_a_quick_post_is_a_microblog_post_as_a_mastodon_one_is(self, app, poster):
-        """Stored as an incoming Note is: microblog, titled from its text ('[Microblog] ' when that is short)."""
+        """It is stored as an incoming Note is, with a title made from its text, after '[Microblog] ' when that is
+        short.
+        """
         client, joined, microblogs = poster
         alice = User.query.filter_by(user_name='alice').one()
 
@@ -287,7 +283,7 @@ class TestQuickPost:
         assert response.status_code == 302 and response.headers['Location'].endswith(post.slug)
         assert post.community_id == microblogs.id
         assert post.microblog is True and post.is_microblog()
-        assert post.title == '[Microblog] Hello fediverse'   # the incoming Note's rule drops the full stop
+        assert post.title == '[Microblog] Hello fediverse'  # the rule for Notes drops the full stop
         assert 'A second paragraph.' in post.body
 
     def test_a_longer_first_sentence_is_the_title_alone(self, app, poster):
@@ -298,7 +294,7 @@ class TestQuickPost:
         assert Post.query.one().title == 'This first sentence is long enough to stand alone'
 
     def test_its_note_is_its_text_alone(self, app, poster):
-        """A Mastodon post has no title, so the derived one is not sent."""
+        """A Mastodon post has no title, so the one made from the text is not sent."""
         from app.activitypub.serializers.microblog import note_content
         client, joined, microblogs = poster
 
@@ -308,8 +304,7 @@ class TestQuickPost:
         assert '[Microblog]' not in content and 'Hi' in content
 
     def test_a_before_post_create_plugin_sees_and_can_rewrite_it(self, app, poster):
-        """The quick post fires the hook community.add_post and the API fire, so a content-filter plugin is not
-        bypassed by posting through the box."""
+        """Otherwise posting through the box would bypass a content-filter plugin."""
         client, joined, microblogs = poster
         seen = []
 
@@ -336,7 +331,7 @@ class TestQuickPost:
         assert Post.query.count() == 0
 
     def test_a_user_who_may_not_post_there_is_refused(self, app, env):
-        """`env`'s alice may not post in microblogs (no key): the box is absent, and posting to it anyway is refused."""
+        """`env`'s alice has no key. The box is not shown to her, and posting to it anyway is refused."""
         client, joined, elsewhere = env
 
         response = quick_post(app, client, 'hello')
@@ -346,8 +341,7 @@ class TestQuickPost:
 
 
 class TestAQuickPostRefused:
-    """The quick post's own refusals, past the decorators: a banned poster, one who may not post in microblogs, and a
-    post that fails to be made."""
+    """Refusals made by the view itself, after its decorators."""
 
     def test_a_banned_poster_gets_the_ban_message(self, app, poster):
         client, joined, microblogs = poster
@@ -365,8 +359,7 @@ class TestAQuickPostRefused:
         assert Post.query.count() == 0
 
     def test_a_post_that_cannot_be_made_is_logged_not_shown(self, app, poster, caplog):
-        """As community.add_post: the error text can name internals, so it goes to the log and the chooser says only
-        that the post was not accepted."""
+        """The error text can name internals, so it goes to the log only."""
         client, joined, microblogs = poster
         with patch('app.shared.post.make_post', side_effect=RuntimeError('internal detail')):
             response = quick_post(app, client, 'hello')
@@ -378,12 +371,13 @@ class TestAQuickPostRefused:
 
 
 class TestTheMicroblogsComposeForm:
-    """`/community/microblogs/submit`, the "Additional Microblogging Options": the title is optional there, and a
-    post without one is a microblog post, as the quick post is."""
+    """The full compose form for microblogs. Its title is optional, and a post without one is a microblog post, as a
+    quick post is.
+    """
 
     def payload(self, app, client, microblogs, **overrides):
         english = Language.query.filter_by(code='en').first()
-        if english is None:   # languages_for_form offers no 'und'
+        if english is None:  # languages_for_form does not offer 'und'
             english = Language(code='en', name='English')
             db.session.add(english)
             db.session.commit()
@@ -394,8 +388,9 @@ class TestTheMicroblogsComposeForm:
         return data
 
     def post(self, app, client, microblogs, actor='microblogs', **overrides):
-        """The form as it would be redisplayed, or None when the post was made. The compose page needs a CSRF
-        token field that the test config leaves out, so its rendering is captured, as test_community_add_post does."""
+        """The form as it would be shown again, or None when the post was made. render_template is patched because the
+        page needs a CSRF token field, which the test config turns off.
+        """
         with patch('app.shared.post.notify_about_post'), \
                 patch('app.community.routes.render_template', return_value='rendered') as rendered:
             client.post(f'/community/{actor}/submit/discussion', data=self.payload(app, client, microblogs, **overrides))
@@ -442,8 +437,9 @@ class TestTheMicroblogsComposeForm:
 
 
 class TestAQuickPostsConnectedAccounts:
-    """The quick post box has no ticks of its own: its post goes to the author's connected accounts the full
-    compose form would have ticked for it (C3), not to none of them."""
+    """The quick post box has no ticks of its own, so its post goes to the connected accounts that the full form would
+    have ticked.
+    """
 
     def connect(self, alice, default_on):
         from app.connections.tokens import seal_tokens
@@ -479,7 +475,8 @@ class TestAQuickPostsConnectedAccounts:
         assert self.copies(alice) == []
 
     def test_it_goes_where_a_microblog_post_is_always_ticked(self, app, poster, fake_service, monkeypatch):
-        """As Bluesky: ticked on every local microblog post whatever the connection's default (ATProto spec A5)."""
+        """Some services, such as Bluesky, are ticked on every local microblog post whatever the connection's default.
+        """
         client, _joined, _microblogs = poster
         alice = User.query.filter_by(user_name='alice').one()
         monkeypatch.setattr(fake_service, 'ticks_microblog', True, raising=False)

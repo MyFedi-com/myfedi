@@ -1,12 +1,6 @@
-"""build_instance_list (v1.8.10): the known_instances.json this instance serves other instances' choosers.
-
-It lists this instance, the PieFed instances it knows (1.6.0 or later, not dormant or gone), and the PieFed
-instances each of those links to. Two defects in v1.8.10's version, fixed here:
-
-* versions were compared as strings, so 1.10.0 sorted below 1.6.0 and every PieFed past 1.9 was left out, in the
-  SQL filter and in the linked list alike;
-* one malformed entry in a peer's federated_instances (no domain, not an object, `linked` not a list) raised out
-  of the whole task, so one peer could stop the list being written at all.
+"""`build_instance_list`: writes the known_instances.json that other instances' choosers read. It lists this instance,
+the PieFed instances it knows (recent enough, and not dormant or gone), and the recent enough PieFed instances each of
+those links to.
 """
 import json
 
@@ -23,6 +17,7 @@ LISTED = 'app/static/media/known_instances.json'
 
 
 def piefed(domain, version, **columns):
+    """A known PieFed instance of this version."""
     instance = make_instance(domain, software='piefed')
     instance.version = version
     for column, value in columns.items():
@@ -32,10 +27,12 @@ def piefed(domain, version, **columns):
 
 
 def linked(*entries):
+    """The federated_instances answer of a peer linked to `entries`."""
     return {'federated_instances': {'linked': list(entries)}}
 
 
 def listed():
+    """The domains in the file that was written."""
     with open(LISTED) as handle:
         return [entry['domain'] for entry in json.load(handle)]
 
@@ -46,6 +43,7 @@ def listed():
     (None, '1.6.0', False), ('unknown', '1.6.0', False),
 ], ids=lambda value: repr(value))
 def test_versions_are_compared_as_numbers(version, minimum, expected):
+    """As text, 1.10.0 would sort below 1.6.0."""
     assert version_at_least(version, minimum) is expected
 
 
@@ -75,7 +73,7 @@ def test_known_and_linked_piefed_instances_are_listed(app, db_session, http_mock
     {'status_code': 503},
 ], ids=['bad-entries', 'linked-not-a-list', 'no-linked', 'not-json', 'unavailable'])
 def test_a_peers_bad_answer_costs_only_what_it_says(app, db_session, http_mock, answer):
-    """Whatever one peer answers, the list is still written with everything else in it."""
+    """One peer must not be able to stop the list being written."""
     piefed('peer.example', '1.8.0')
     piefed('other.example', '1.8.0')
     http_mock.get(FEDERATED.format('peer.example')).respond(**answer)

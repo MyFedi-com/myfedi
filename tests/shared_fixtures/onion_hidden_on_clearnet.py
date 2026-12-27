@@ -16,8 +16,9 @@ def onion_hidden_on_clearnet_alpha(app, onion_hidden_on_clearnet_onion, monkeypa
 
 @pytest.fixture
 def onion_hidden_on_clearnet_onion(app, local_only_actors_hidden_world, instance_visible_here_scene, two_domains):
-    """The onion's bob and art, his post ONIONPOST in art (from `scene`) with a reply, and his post ONIONINFIRST in the
-    primary domain's art; the primary domain's bob, its admin, and the primary domain's own post FIRSTPOST."""
+    """The onion's bob and art, his post ONIONPOST in art with a reply, and his post ONIONINFIRST in the primary
+    domain's art; the primary domain's bob, its admin, and the primary domain's own post FIRSTPOST.
+    """
     first = two_domains.domains[0]
     local_only_actors_hidden_world.post = Post.query.filter_by(title='ONIONPOST').one()
     local_only_actors_hidden_world.reply = stamped(make_post_reply(local_only_actors_hidden_world.post, local_only_actors_hidden_world.onion_bob), local_only_actors_hidden_world.onion_bob, local_only_actors_hidden_world.onion_art, None,

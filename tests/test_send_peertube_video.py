@@ -1,5 +1,6 @@
-"""send_post for a ready video in a local video_channel community pushes the Video peertube_video builds (spec
-2026-10-14 §6.1, amended §10 A15.5)."""
+"""send_post for a ready video in a local video channel: which instance gets the Video as the author's Create, which as
+the community's Announce, and which gets nothing. The post and its audience are in tests/peertube_video_fixtures.py.
+"""
 from app import db
 from app.activitypub.serializers import peertube_video
 from app.constants import POST_TYPE_ARTICLE
@@ -88,8 +89,8 @@ def test_an_undeliverable_author_follower_instance_is_skipped(peertube_video_sen
 
 def test_a_feed_of_microblog_posts_only_keeps_the_video_from_the_authors_followers(peertube_video_sent,
                                                                                   peertube_video_video_post):
-    """The microblog feed setting (app.microblog_feed): a video channel is a community, so by default the author's
-    followers are not sent it. The users it mentions still are, and the community's followers still get theirs."""
+    """A video channel is a community, so with this setting the author's followers are not sent its posts. The users the
+    post mentions still are, and so are the community's followers."""
     peertube_video_video_post.author.microblog_feed = 'microblog'
     db.session.commit()
     send_post(peertube_video_video_post.id, session=db.session)

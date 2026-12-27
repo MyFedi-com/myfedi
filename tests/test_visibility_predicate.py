@@ -1,3 +1,7 @@
+"""The predicate of who may see an object, in its three forms: can_view in Python, visible_to_clause in the ORM and
+visible_to_sql in raw SQL. They must agree. Also the listing clauses, and mark_restricted, which puts a placeholder
+where a reply may not be seen.
+"""
 from sqlalchemy import text
 
 from app import db
@@ -32,13 +36,11 @@ def test_followers_only_rules(db_session):
 
 
 def test_pending_follow_does_not_unlock(db_session):
-    """Review focus 1."""
     w = make_visibility_world()
     assert not can_view(w.post, w.pending.id)
 
 
 def test_direct_and_unknown_values_are_never_visible(db_session):
-    """Review focus 4."""
     w = make_visibility_world()
     for value in ('direct', 'bogus'):
         w.post.visibility = value
@@ -46,7 +48,7 @@ def test_direct_and_unknown_values_are_never_visible(db_session):
 
 
 def test_unknown_value_denies_the_author_and_an_accepted_follower(db_session):
-    """Only `followers` unlocks for the author or a follower; a value nothing knows about is shut to everyone."""
+    """Only `followers` unlocks for the author or a follower. A value nothing knows about is shut to everyone."""
     w = make_visibility_world()
     for obj in (w.post, w.reply):
         for value in ('direct', 'bogus', ''):
@@ -89,9 +91,10 @@ def test_sql_matches_python_predicate(db_session):
 
 
 def test_an_inward_follow_opens_nothing_in_any_form(db_session):
-    """Audit M1: the remote author following the viewer (an inward follow, accepted) is not the viewer following the
-    author. The parity tests compare the three forms with each other, so dropping `is_inward IS FALSE` from all three
-    at once passed them; this asks each form on its own."""
+    """The remote author following the viewer (an inward follow) is not the viewer following the author. The parity
+    tests only compare the three forms with each other and would pass if all three dropped `is_inward IS FALSE`, so
+    this asks each form on its own.
+    """
     w = make_visibility_world()
     viewer = w.followed.id
     assert can_view(w.post, w.follower.id) and can_view(w.reply, w.follower.id)   # the control: an outward follow does
@@ -105,7 +108,7 @@ def test_an_inward_follow_opens_nothing_in_any_form(db_session):
 
 
 def test_sql_treats_null_visibility_as_public(db_session):
-    # post.visibility is NOT NULL, so feed the predicate a derived table that yields NULL.
+    # post.visibility is NOT NULL, so the predicate gets a derived table that yields NULL.
     w = make_visibility_world()
     query = text("SELECT p.id FROM (SELECT id, user_id, CAST(NULL AS VARCHAR) AS visibility FROM post) p "
                  f"WHERE {visible_to_sql('p')}")
@@ -135,18 +138,18 @@ def test_mark_restricted_keeps_children(db_session):
 
 
 def test_mark_restricted_takes_a_replys_own_path(db_session):
-    """Audit L4: every reply new_reply makes has a path, and that is the branch the placeholder's path comes from
-    in production. The world's replies carry one now, so this is the branch the tests take."""
+    """Every reply that new_reply makes has a path, so this is the usual source of the placeholder's path."""
     w = make_visibility_world()
     marked = mark_restricted([{'comment': w.reply, 'replies': []}], w.stranger.id)
     assert marked[0]['comment'].path == (0, w.reply.id) == tuple(w.reply.path)
 
 
 def test_mark_restricted_builds_a_path_for_a_reply_without_one(db_session):
-    """Archived and legacy rows can lack a path: under a parent whose path is known it extends that one, else it is
-    built from the parent id, else from the reply's own id."""
+    """Archived and legacy rows can lack a path. It then extends the parent's path when that is known, or is built from
+    the parent id, or from the reply's own id.
+    """
     w = make_visibility_world()
-    w.public_child.visibility = 'followers'   # restricted too (its author is the stranger; the pending follower asks)
+    w.public_child.visibility = 'followers'  # its author is the stranger, and the pending follower asks
     w.public_child.path = None
     w.reply.path = None
     db.session.commit()

@@ -1,40 +1,9 @@
-"""Saving a community's icon and banner.
+"""Saving a community's icon and banner: `save_icon_file` and `save_banner_file` in app/community/util.py, which also
+serve feeds and the site itself. The extension, the bytes and the size are all the uploader's choice.
 
-Sub-project 95 -- `save_icon_file` and `save_banner_file` in
-`app/community/util.py`, the two functions behind every icon and banner an
-admin or a moderator uploads for a community, a feed or the site itself. They
-take a file straight off a form, so the extension, the bytes and the size are
-all somebody else's choice.
-
-What they decide, in order: whether the extension is one of the nine allowed;
-whether an SVG survives sanitising; which of three processing paths the image
-takes (SVG untouched, animated GIF through `scale_gif`, everything else
-through Pillow); whether the instance's configured output format and quality
-are applied; and whether the result is left on disk or pushed to S3.
-
-Two defects, both in the banner half:
-
-* `.svg` is in the allowed-extension list, which is shared with
-  `save_icon_file`, and THAT function has an `.svg` branch that skips the
-  Pillow work. `save_banner_file` has none, so every SVG banner reached
-  `Image.open` and raised `UnidentifiedImageError` -- a 500, with the
-  uploaded bytes left sitting in the media root. It is a 400 refusal now,
-  with the sanitiser still run on the way past so a hostile SVG is destroyed
-  rather than merely refused (D1283);
-* the banner path also checks what Pillow says the image ACTUALLY is against
-  the same list of extensions, and Pillow names the format of a `.heic` file
-  HEIF. So every HEIC banner was refused, though `.heic` is an allowed
-  extension and an icon may be one (D1284).
-
-Every image here is a real one built with Pillow, because both functions
-decode what they are given -- a stub would exercise the error path instead.
-The S3 arm runs against moto, so nothing leaves the container.
-
-One equivalent mutant: removing the extension check at the top of
-`save_icon_file` survives, because the `if file_ext.lower() in
-allowed_extensions:` that wraps its body has an `else: abort(400)` with the
-identical condition. No input can tell the two apart, which is also why that
-`else` shows as uncovered.
+The images here are real, because both functions decode what they are given and a stub would only reach the error path.
+The S3 tests run against moto. Whatever is refused must be a 400 that leaves no upload behind in the media root, from
+where it would be served from this instance's own origin.
 """
 import io
 import os
@@ -54,8 +23,7 @@ from tests.image_samples import MALFORMED_EXIF, assert_no_metadata, jpeg_with_gp
 SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
        b'<rect width="10" height="10"/></svg>')
 
-# An SVG py-svg-hush refuses; `sanitize_svg` destroys the file before it
-# returns False, which is why nothing downstream can serve it.
+# py-svg-hush refuses this one, and sanitize_svg then destroys the file
 HOSTILE_SVG = (b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "'
                + b'x' * 64 + b'"><!ENTITY b "&a;&a;&a;">]>'
                b'<svg xmlns="http://www.w3.org/2000/svg">&b;&b;&b;&b;&b;&b;'
@@ -64,9 +32,9 @@ HOSTILE_SVG = (b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch, tmp_path, private_static_tree):
-    """`private_static_tree`: both functions write under app/static by relative
-    path, and a test that fails before `cleanup` below runs would otherwise
-    leave its files in the checkout's tree."""
+    """No output format and no S3 configured. `private_static_tree` is needed because both functions write under
+    app/static by relative path, and a test that fails before `cleanup` would leave files in the checkout.
+    """
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -104,14 +72,14 @@ def a_file(content, name):
 
 
 def cleanup(file):
-    """Both functions write to app/static/media; the rows are rolled back but
-    the bytes are not."""
+    """Remove the stored files: the database rows are rolled back but the files are not."""
     for path in (file.file_path, file.thumbnail_path):
         if path and not path.startswith('http') and os.path.exists(path):
             os.unlink(path)
 
 
 class TestWhatWillNotBeAccepted:
+    """The check on the file's extension."""
     @pytest.mark.parametrize('name', ['payload.php', 'script.js', 'note.txt',
                                       'archive.zip', 'noextension',
                                       'image.php.png.php'])
@@ -133,9 +101,7 @@ class TestWhatWillNotBeAccepted:
             cleanup(file)
 
     def test_a_double_extension_is_read_from_the_end(self, env):
-        """`os.path.splitext` takes the last one, so `payload.php.png` is a
-        png as far as this is concerned -- and it is re-encoded by Pillow
-        below, so the php never survives."""
+        """`payload.php.png` counts as a png. Pillow then has to decode it, so only a real image gets through."""
         file = save_icon_file(an_image(50, 50, name='payload.php.png'))
         try:
             assert file.file_path.endswith('.png')
@@ -144,6 +110,9 @@ class TestWhatWillNotBeAccepted:
 
 
 class TestAnSvg:
+    """An icon may be an SVG, which is sanitised and stored without Pillow. A banner may not, though `.svg` is on the
+    extension list the two share.
+    """
     def test_one_that_sanitises_cleanly(self, env):
         file = save_icon_file(a_file(SVG, 'logo.svg'))
         try:
@@ -155,19 +124,11 @@ class TestAnSvg:
             cleanup(file)
 
     def test_one_that_does_not(self, env):
-        """`sanitize_svg` has already destroyed the file by the time it
-        returns False; refusing here is what stops it being served from this
-        instance's own origin exactly as uploaded."""
         with pytest.raises(HTTPException) as caught:
             save_icon_file(a_file(HOSTILE_SVG, 'logo.svg'))
         assert caught.value.code == 400
 
     def test_a_banner_may_not_be_an_svg_at_all(self, env):
-        """D1283. `.svg` is in the shared allowed_extensions list and
-        `save_banner_file` has no `.svg` branch, so a clean SVG banner
-        reached `Image.open` and raised `UnidentifiedImageError` -- a 500,
-        with the uploaded bytes left in the media root. It is a refusal
-        now."""
         with pytest.raises(HTTPException) as caught:
             save_banner_file(a_file(SVG, 'banner.svg'))
         assert caught.value.code == 400
@@ -187,6 +148,7 @@ class TestAnSvg:
 
 
 class TestAnIcon:
+    """The sizes an icon and its thumbnail are stored at, and its File row."""
     def test_a_small_one_is_kept_as_it_is(self, env):
         file = save_icon_file(an_image(100, 80))
         try:
@@ -212,7 +174,6 @@ class TestAnIcon:
             cleanup(file)
 
     def test_the_thumbnail_is_marked_as_ours(self, env):
-        """Follow-up F3."""
         file = save_icon_file(an_image(400, 400))
         try:
             assert file.thumbnail_written_by_us is True and file.file_written_by_us is True
@@ -244,11 +205,9 @@ def a_disguised_image(fmt, name):
 
 
 class TestAnIconInAFormatNobodyAllows:
-    """An icon is decoded only if Pillow reads it as one of the formats the extension list names, as a banner and
-    a post image already were. save_icon_file never asked, so a TGA, BMP, TIFF, PCX -- any of the forty-odd formats
-    Pillow opens -- under a .png or .gif name went through that format's decoder, a crash surface PieFed never meant
-    to expose (found by the icon_banner_decode fuzz target). The refusal is the function's own 400, and the upload is
-    not left behind in the media root."""
+    """An icon is decoded only if Pillow reads it as one of the formats the extension list names. Otherwise any of the
+    many formats Pillow opens could reach its decoder under a .png name.
+    """
 
     @pytest.mark.parametrize('fmt,name', [('TGA', 'icon.png'), ('BMP', 'icon.jpg'), ('TIFF', 'icon.webp'),
                                           ('PCX', 'icon.gif'), ('TGA', 'icon.gif')])
@@ -269,6 +228,7 @@ class TestAnIconInAFormatNobodyAllows:
 
 
 def truncated(data):
+    """The first two thirds of `data`."""
     return data[:len(data) * 2 // 3]
 
 
@@ -288,11 +248,9 @@ def gif_with_a_truncated_last_frame():
 
 
 class TestAnImagePillowCannotDecode:
-    """Pillow refuses a file it cannot decode with an exception, and of no one type: UnidentifiedImageError at
-    open, OSError for data cut short at load (and in scale_gif's seek through a GIF's frames), SyntaxError for a
-    broken PNG chunk, RuntimeError from the AVIF plugin. Neither function caught any of them, so every one was a
-    500 with the upload left in the media root -- where nothing refers to it and it is served from this instance's
-    own origin. They are the functions' own 400 now, as the extension check's refusal is, and the upload goes."""
+    """Pillow raises no single type for a file it cannot decode: UnidentifiedImageError at open, OSError for data cut
+    short, SyntaxError for a broken PNG chunk, RuntimeError from the AVIF plugin. Each has to become a 400.
+    """
 
     @pytest.mark.parametrize('content,name', [
         (b'not an image at all', 'icon.png'),
@@ -337,10 +295,9 @@ def gif_of_identical_frames(width, height, delay_cs, frames=2):
 
 
 class TestAGifPillowCannotWriteBack:
-    """scale_gif saves every frame with the first frame's duration, and Pillow's GIF writer merges identical
-    consecutive frames by adding their durations. Past 65535 hundredths of a second the sum does not fit the
-    format's 16-bit delay and Pillow raises struct.error: two identical frames of 327.68 s were a 500 out of
-    save_icon_file, with the upload left in the media root. They are its 400 now, and the upload goes."""
+    """Pillow's GIF writer merges identical consecutive frames by adding their durations. A sum over 65535 hundredths
+    of a second does not fit the format's 16-bit delay, and Pillow raises struct.error, which has to become a 400.
+    """
 
     @pytest.mark.parametrize('size', [(2, 2), (300, 300)], ids=['thumbnail_only', 'scaled_to_250_first'])
     def test_an_icon_is_refused_and_not_left_behind(self, env, size):
@@ -367,9 +324,9 @@ def declaring(width, height, fmt='PNG'):
 
 
 class TestAnImageOverThePixelCap:
-    """IMAGE_PIXEL_CAP (50 MP). Pillow raised only above 178,956,970 pixels and warned above half that, so a few KB
-    declaring 7072x7072 -- or 10000x10000, in Pillow's warning band -- was decoded at full size (for the GIF arm,
-    every frame of it) and resized. Each is the functions' 400 now, refused at the header, and the upload goes."""
+    """IMAGE_PIXEL_CAP is far below the size at which Pillow itself refuses an image. A file of a few KB can declare
+    that many pixels, so it is refused at the header, before anything is decoded.
+    """
 
     @pytest.mark.parametrize('size', [(7072, 7072), (10000, 10000)], ids=['just_over_the_cap', 'pillow_warning_band'])
     @pytest.mark.parametrize('fmt,name', [('PNG', 'icon.png'), ('GIF', 'icon.gif')], ids=['still', 'gif_arm'])
@@ -399,10 +356,9 @@ def an_mpo(width, height, name):
 
 
 class TestAnMpo:
-    """'.mpo' is in the extension list and Pillow saves it as JPEG, but it was converted to RGBA like a PNG, so an
-    icon or banner large enough to be resized, on an instance with no MEDIA_IMAGE_FORMAT, failed at the save with
-    'cannot write mode RGBA as JPEG'. It is converted to RGB, as '.jpg' is (and one frame saved as MPO reads back
-    as a JPEG)."""
+    """Pillow saves an .mpo as JPEG, which cannot hold RGBA, so it has to be converted to RGB as a .jpg is. The images
+    are large enough to be resized, and one frame saved as MPO reads back as a JPEG.
+    """
 
     def test_an_icon(self, env):
         file = save_icon_file(an_mpo(300, 300, 'icon.mpo'))
@@ -424,6 +380,7 @@ class TestAnMpo:
 
 
 class TestAnAnimatedGif:
+    """Animated GIFs go through scale_gif."""
     def test_a_small_one(self, env):
         file = save_icon_file(an_animated_gif(60, 60))
         try:
@@ -449,6 +406,7 @@ class TestAnAnimatedGif:
 
 
 class TestTheFormatTheInstanceHasChosen:
+    """MEDIA_IMAGE_FORMAT and MEDIA_IMAGE_QUALITY, and the same pair for thumbnails."""
     def test_an_instance_that_re_encodes_everything_as_webp(self, env,
                                                             monkeypatch):
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_FORMAT', 'WEBP')
@@ -520,10 +478,10 @@ class TestTheFormatTheInstanceHasChosen:
 
 
 class TestAnAvifCarriesNoUploaderMetadata:
-    """With MEDIA_IMAGE_FORMAT / MEDIA_IMAGE_THUMBNAIL_FORMAT = AVIF the pillow_avif writer copied the upload's EXIF
-    and XMP from img.info into both stored files, GPS position and camera make included. A malformed EXIF block
-    made the save raise 'Invalid Exif payload' (a 500), or wrote an AVIF Pillow cannot reopen. Neither file
-    carries either now, and both reopen."""
+    """Left to itself, the AVIF writer copies the upload's EXIF and XMP into the stored files, GPS position and camera
+    make included. A malformed EXIF block makes it raise, or write a file Pillow cannot reopen. assert_no_metadata
+    reopens both files.
+    """
 
     @pytest.mark.parametrize('save', [save_icon_file, save_banner_file], ids=['icon', 'banner'])
     @pytest.mark.parametrize('content', [jpeg_with_gps_exif((2000, 700))] +
@@ -541,8 +499,8 @@ class TestAnAvifCarriesNoUploaderMetadata:
 
 
 class TestABanner:
+    """The sizes a banner is stored at, and its File row."""
     def test_the_thumbnail_is_marked_as_ours(self, env):
-        """Follow-up F3."""
         file = save_banner_file(an_image(800, 300))
         try:
             assert file.thumbnail_written_by_us is True
@@ -572,6 +530,9 @@ class TestABanner:
 
 
 class TestTheFormatsPillowNeedsAPluginFor:
+    """HEIC and AVIF. Pillow calls a .heic file HEIF, so the check of the real format against the extension list has to
+    allow for that name.
+    """
     def a_heic(self, name='photo.heic'):
         from pillow_heif import register_heif_opener
         register_heif_opener()
@@ -601,10 +562,6 @@ class TestTheFormatsPillowNeedsAPluginFor:
             cleanup(file)
 
     def test_a_heic_banner(self, env):
-        """D1284. The banner path checks what Pillow says the format is
-        against the allowed EXTENSIONS, and Pillow calls a .heic file HEIF --
-        so every HEIC banner was refused with a 400, though .heic is an
-        allowed extension and an icon may be one."""
         file = save_banner_file(self.a_heic('banner.heic'))
         try:
             assert file.width <= 1600
@@ -612,10 +569,7 @@ class TestTheFormatsPillowNeedsAPluginFor:
             cleanup(file)
 
     def test_a_heif_named_icon_and_banner(self, env):
-        """D579 residue, fixed (owner ruling): .heif is HEIC's other name, and the
-        community icon and banner list accepts it and opens it as it does .heic,
-        like the post and generic upload paths already do. It was refused with
-        a 400."""
+        """.heif is HEIC's other name."""
         icon = save_icon_file(self.a_heic('photo.heif'))
         banner = save_banner_file(self.a_heic('banner.heif'))
         try:
@@ -657,9 +611,6 @@ class TestTheFormatsPillowNeedsAPluginFor:
 class TestAFileThatIsNotWhatItSaysItIs:
     def test_a_bitmap_wearing_a_png_extension_is_refused_as_a_banner(self,
                                                                      env):
-        """The banner path checks what Pillow says the image ACTUALLY is
-        against the same allowed list, so an allowed extension over
-        disallowed bytes is still refused."""
         buffer = io.BytesIO()
         Image.new('RGB', (50, 50)).save(buffer, format='BMP')
         buffer.seek(0)
@@ -674,9 +625,9 @@ class TestAFileThatIsNotWhatItSaysItIs:
 
 
 class TestTheUploadsOriginalIsNotKeptBesideItsReEncoding:
-    """With MEDIA_IMAGE_FORMAT set, both functions saved the upload as it came (`<name>.png`), re-encoded it to a
-    second path (`<name>.webp`) and never removed the first: every icon and banner upload left a file no File row
-    names, under app/static/media locally and in app/static/tmp on an S3 instance."""
+    """With MEDIA_IMAGE_FORMAT set, the upload is saved as it came and re-encoded to a second path. The first file must
+    then go, because no File row names it.
+    """
 
     @pytest.mark.parametrize('save, size', [(save_icon_file, (300, 300)), (save_banner_file, (2000, 600))])
     def test_only_the_stored_file_and_its_thumbnail_remain(self, env, monkeypatch, save, size):
@@ -701,6 +652,7 @@ class TestTheUploadsOriginalIsNotKeptBesideItsReEncoding:
 
 
 class TestWhenTheInstanceStoresImagesInS3:
+    """The files go to the bucket, the row holds their public URLs, and nothing stays on disk."""
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
         for key, value in (('S3_ACCESS_KEY', 'key'),

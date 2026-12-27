@@ -1,6 +1,7 @@
-"""Follow-up F2 fix round, item 3: `resolve_object` and the `web+ap://` protocol handler, given a URL of a post on one
-of our own domains, answer with the local post under the viewer gates the post page applies. A post the caller may not
-open is 'No object found.', the answer for a post that does not exist."""
+"""`resolve_object` and the `web+ap://` protocol handler, given a URL of a post on one of our own domains, answer with
+the local post under the viewer gates the post page applies. A post the caller may not open is 'No object found.', the
+answer for a post that does not exist.
+"""
 import pytest
 from flask import g
 
@@ -93,8 +94,6 @@ def test_resolve_object_over_http_returns_the_local_post(app, local_only_invisib
                                      headers={'Authorization': f'Bearer {user.encode_jwt_token()}'})
     assert response.status_code == 200 and response.json['post']['post']['id'] == post.id
 
-
-# ---- the protocol handler -----------------------------------------------------------------------------------------
 
 def handler(app, user, url, host=None):
     client = app.test_client()

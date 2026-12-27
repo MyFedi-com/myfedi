@@ -13,6 +13,9 @@ function link(t) {
     };
 }
 
+/**
+ * An audio player. play() returns a promise, rejected if `refuse`, or nothing, as old browsers do, without `promise`.
+ */
 function player({ refuse = false, promise = true } = {}) {
     return {
         currentTime: 0, played: 0, focused: 0, listeners: {},

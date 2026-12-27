@@ -1,5 +1,6 @@
-"""Media from a Mastodon app (plan W1.3): upload, read and describe an image; attach it to a status, which makes a
-post a gallery and puts the picture in a comment's body."""
+"""Media from a Mastodon app: upload, read and describe an image, and attach it to a status. One picture makes an
+image post, several make a gallery, and a comment carries its pictures in its body.
+"""
 import io
 from itertools import count
 
@@ -49,7 +50,9 @@ def _upload(world, token=None, name='pie.png', content=None, kind=None, **form):
 
 
 def _our_picture_is_an_image(http_mock):
-    """A one-picture post is a link to the upload, which the link check asks for its type (as the alpha API's)."""
+    """Answer the link check for the upload. A one-picture post is a link to its upload, and the check asks that link
+    for its type.
+    """
     http_mock.head(url__startswith='https://test.piefed.local/static/media/').respond(
         200, headers={'Content-Type': 'image/png'})
 
@@ -75,7 +78,7 @@ def test_what_is_not_an_image_is_refused(world, name, content):
 
 
 def test_a_picture_named_without_an_extension_is_known_by_its_type(world):
-    """PixelDroid names an upload by the time alone (1731380000000), with its type in the part's Content-Type."""
+    """PixelDroid names an upload by the time alone, with its type in the part's Content-Type."""
     response = _upload(world, name='1731380000000', kind='image/png')
     assert response.status_code == 200, response.get_data(as_text=True)
     assert db.session.get(File, int(response.get_json()['id'])).source_url.endswith('.png')
@@ -90,11 +93,12 @@ def test_a_file_named_without_an_extension_is_refused_unless_it_is_the_picture_i
 
 
 def test_an_upload_is_read_and_described_by_its_uploader_alone(world):
+    """A change that sends no description keeps the one there is."""
     media_id = _upload(world).get_json()['id']
     assert _call(world, 'get', f'/api/v1/media/{media_id}').status_code == 200
     described = _call(world, 'put', f'/api/v1/media/{media_id}', json={'description': 'pie, top view'})
     assert described.get_json()['description'] == 'pie, top view'
-    assert _call(world, 'put', f'/api/v1/media/{media_id}', data={'focus': '0,0'}).status_code == 200   # kept
+    assert _call(world, 'put', f'/api/v1/media/{media_id}', data={'focus': '0,0'}).status_code == 200
     assert db.session.get(File, int(media_id)).alt_text == 'pie, top view'
     assert _call(world, 'get', f'/api/v1/media/{media_id}', token=world['their_token']).status_code == 404
     assert _call(world, 'put', f'/api/v1/media/{media_id}', token=world['their_token'],
@@ -114,7 +118,7 @@ def test_attached_pictures_make_a_gallery_post_in_order(world):
 
 
 def test_a_sensitive_picture_is_an_nsfw_image_post(world, http_mock):
-    """Pixelfed's apps mark a photo sensitive: one picture makes an image post, and it stays NSFW."""
+    """Pixelfed's apps mark a photo as sensitive."""
     _our_picture_is_an_image(http_mock)
     media = _upload(world).get_json()
     response = _call(world, 'post', '/api/v1/statuses',
@@ -130,7 +134,7 @@ def test_pictures_alone_need_no_text(world, http_mock):
     media = _upload(world).get_json()
     response = _call(world, 'post', '/api/v1/statuses', data={'media_ids[]': [media['id']]})
     assert response.status_code == 200, response.get_data(as_text=True)
-    post = ids.find_status(response.get_json()['id'])   # one picture: an image post, as the alpha API's upload makes
+    post = ids.find_status(response.get_json()['id'])   # one picture makes an image post
     assert post.type == POST_TYPE_IMAGE and not post.image.alt_text
     assert [attached['type'] for attached in response.get_json()['media_attachments']] == ['image']
 
@@ -141,7 +145,7 @@ def test_a_comment_carries_its_pictures_in_its_body(world):
     response = _call(world, 'post', '/api/v1/statuses',
                      json={'status': 'Look', 'in_reply_to_id': ids.status_id(post), 'media_ids': [media['id']]})
     reply = ids.find_status(response.get_json()['id'])
-    # the alt text's ']' is dropped, so it cannot close the image's brackets early
+    # The alt text's ']' is dropped, so that it cannot close the image's brackets early.
     assert reply.body == f"Look\n\n![a [crumb]({media['url']})" or reply.body.startswith('Look\n\n![a [crumb](')
     assert media['url'].split('/')[-1] in reply.body
 

@@ -1,7 +1,7 @@
 """STATE_REDIS_URL: what the site keeps about visitors (scraper bans, honeypot hits, rate-limit counters) apart from the
-Flask cache. A capped cache Redis that evicts any key when full let a swarm of addresses evict the bans and the sign-in
-limits with the cache, and refused the sign-in limiter's write when eviction fell behind (OutOfMemoryError on
-/auth/login). Unset, it is CACHE_REDIS_URL, as before."""
+Flask cache. In a cache Redis that evicts any key when full, a swarm of addresses could push out the bans and the
+sign-in limits. Unset, it is CACHE_REDIS_URL.
+"""
 import importlib.util
 import pathlib
 
@@ -19,7 +19,7 @@ VISITOR = '203.0.113.9'
 
 
 def fresh_config(monkeypatch, **env):
-    """config.Config as a process with environment `env` (over the test environment) builds it."""
+    """config.Config as a process with environment `env`, over the test environment, builds it. None unsets a name."""
     for name, value in env.items():
         if value is None:
             monkeypatch.delenv(name, raising=False)
@@ -58,6 +58,7 @@ def test_the_app_connects_its_state_client_to_it(app):
 
 @pytest.fixture
 def two_redises(monkeypatch):
+    """Separate fakes for the cache and for the state, so a test can say which one was used."""
     cache_store, state_store = fakeredis.FakeRedis(decode_responses=True), fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr(app_pkg, 'redis_client', cache_store)
     monkeypatch.setattr(app_pkg, 'state_redis_client', state_store)
@@ -88,6 +89,7 @@ def test_a_ban_is_read_from_the_state_redis(app, site, two_redises):
 
 
 def a_config(**values):
+    """An app holding only the settings that check_onion_store reads."""
     checked = Flask('checked')
     checked.config.update({'ONION_PROXY_IP': '10.89.0.2', 'CACHE_TYPE': 'FileSystemCache',
                            'CACHE_REDIS_URL': 'redis://cache-redis:6379/0', 'CELERY_BROKER_URL': 'redis://redis:6379/0',
@@ -96,7 +98,7 @@ def a_config(**values):
 
 
 def test_an_onion_store_on_the_state_redis_is_refused(caplog):
-    """The state Redis may persist to disk (a main Redis that never evicts), so the onion store may not share it."""
+    """The state Redis may persist to disk, so the onion store may not share it."""
     assert not check_onion_store(a_config(STATE_REDIS_URL='redis://state-redis:6379/3',
                                           ONION_REDIS_URL='redis://state-redis:6379/5'))
     assert 'STATE_REDIS_URL' in caplog.text
@@ -108,6 +110,6 @@ def test_an_onion_store_apart_from_every_redis_passes(caplog):
 
 
 def test_a_config_without_it_is_checked_against_the_cache_redis(caplog):
-    """A config built before the setting existed (no STATE_REDIS_URL key) still starts."""
+    """A config with no STATE_REDIS_URL key still starts."""
     assert not check_onion_store(a_config(ONION_REDIS_URL='redis://cache-redis:6379/5'))
     assert 'CACHE_REDIS_URL' in caplog.text

@@ -1,8 +1,7 @@
-"""Whether Jerboa can decode an answer of the Lemmy API (spec 2026-11-10-lemmy-v3-design §2). Its library decodes with
-kotlinx.serialization and ignoreUnknownKeys: a property with no default must be there, a null is taken only by a
-nullable one, and one bad element fails a whole list. The models are read from the library's source into
-tests/fixtures/jerboa_models.json (interop/apps/kotlin_models.py, which records the version read);
-`problems(value, 'GetPostsResponse')` lists each way an answer breaks the model it is decoded into, by path."""
+"""Whether Jerboa, a Lemmy app, can decode an answer of the Lemmy API. Its library decodes with kotlinx.serialization
+and ignoreUnknownKeys: a property with no default must be there, a null is taken only by a nullable one, and one bad
+element fails a whole list. The models are read from the library's source into tests/fixtures/jerboa_models.json
+(interop/apps/kotlin_models.py, which records the version read)."""
 import json
 import re
 from pathlib import Path
@@ -13,6 +12,7 @@ NUMBERS = {'Double', 'Float'}
 
 
 def _parse(kind: str) -> tuple[str, list[str]]:
+    """A Kotlin type as its name and its type arguments: `Map<String, Int>` as ('Map', ['String', ' Int'])."""
     match = re.fullmatch(r'(\w+)(?:<(.*)>)?', kind)
     arguments, depth, current = [], 0, ''
     for char in match.group(2) or '':
@@ -26,6 +26,7 @@ def _parse(kind: str) -> tuple[str, list[str]]:
 
 
 def problems(value, kind: str, path: str = '') -> list[str]:
+    """Each way an answer breaks the model it is decoded into (`problems(answer, 'GetPostsResponse')`), by path."""
     name, arguments = _parse(kind.rstrip('?'))
     if name == 'String':
         return [] if isinstance(value, str) else [f'{path}: {value!r}, not String']

@@ -1,14 +1,12 @@
-"""the primary domain's ActivityPub documents, byte for byte (plan C3, task 2): what the primary domain serves does not change
-while its sister domains learn to name themselves.
+"""The primary domain's ActivityPub and discovery documents, byte for byte. A sister federating domain and an onion
+exist in the fixture, so the copies show that their presence changes nothing on the primary domain.
 
-Each golden copy in tests/golden/c3/ was captured from the code before C3 touched these documents (BASE b94132dda),
-for one fixed fixture: every key, timestamp, name and file path below is a constant, so nothing in a document varies
-between runs. Only the release is not pinned: a version field holds `{VERSION}`, which `golden_copy` fills with the
-running release, so a version bump changes no copy. A sister federating domain (shop.example) and the onion exist
-alongside, so the copies show that their presence changes nothing on the primary domain.
+The golden copies are in tests/golden/c3/. The `golden_site` fixture fixes every key, timestamp, name, path and count,
+so nothing in a document varies between runs. Only the release is a placeholder, which `golden_copy` fills in.
 
-A missing golden file is written from the served document and the test fails, so a capture is always deliberate:
-delete the file, run once, review the diff and commit it."""
+A missing golden file is written from the served document and the test fails, so a capture is always deliberate: delete
+the file, run once, review the diff and commit it.
+"""
 import json
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +28,7 @@ UPDATED = datetime(2025, 6, 7, 8, 9, 10)
 
 
 def pem(label: str) -> str:
-    """A fixed stand-in for a public key: the documents carry the PEM as an opaque string."""
+    """A fixed stand-in for a public key, which the documents carry as an opaque string."""
     return f'-----BEGIN PUBLIC KEY-----\nGOLDEN{label}KEY\n-----END PUBLIC KEY-----\n'
 
 
@@ -50,14 +48,13 @@ def compat_mark(app) -> bytes:
 
 
 def golden_copy(name: str) -> bytes:
-    """The golden copy `name` as the running release serves it: a copy pins the document's structure and identity,
-    not the release, so the version field is a placeholder in it (VERSION_MARK, COMPAT_MARK)."""
+    """The golden copy `name` with the running release in place of its version placeholder."""
     return (GOLDEN / name).read_bytes().replace(VERSION_MARK, release_mark(current_app)) \
         .replace(COMPAT_MARK, compat_mark(current_app))
 
 
 def capture(golden: Path, body: bytes) -> None:
-    """A deliberate capture (see the module docstring): written with the release as the placeholder, then failed."""
+    """Write a new golden copy, with the release as its placeholder, then fail so that it is reviewed."""
     golden.parent.mkdir(parents=True, exist_ok=True)
     golden.write_bytes(body.replace(release_mark(current_app), VERSION_MARK).replace(compat_mark(current_app),
                                                                                      COMPAT_MARK))
@@ -96,7 +93,7 @@ def test_default_domains_document_is_its_golden_copy(app, name, path):
     if not (GOLDEN / name).exists():
         capture(GOLDEN / name, body)
     assert body == golden_copy(name)
-    json.loads(body)   # the copy is a document, not an error page
+    json.loads(body)  # the copy is a document, not an error page
 
 
 @pytest.mark.usefixtures('golden_site')
@@ -107,10 +104,6 @@ def test_default_domains_actor_documents_link_to_default_domains_page(app, path,
     assert served(app, path).headers['Link'] == f'{link}; rel="alternate"; type="text/html"'
 
 
-# the primary domain's discovery documents (plan C3, task 4): WebFinger, host-meta, NodeInfo and the site documents, captured
-# from the code before Task 4 made them per domain (BASE b49a5ca83). Only the release is a placeholder. The fixture
-# fixes every count (one account, no posts or comments, one community), and Task 4's count change (the primary domain counts only
-# its own accounts) does not show here, as no other domain has an account in this fixture.
 DISCOVERY_PATHS = {
     'host_meta.xml': '/.well-known/host-meta',
     'host_meta.json': '/.well-known/host-meta.json',
@@ -139,7 +132,7 @@ def test_default_domains_discovery_document_is_its_golden_copy(app, name, path):
 @pytest.mark.usefixtures('golden_site')
 @pytest.mark.parametrize('name', ['api_v3_site.json', 'nodeinfo_2.0.json', 'nodeinfo_2.1.json'])
 def test_a_release_bump_changes_no_golden_copy(app, monkeypatch, name):
-    """The copies pin the documents' structure and identity, not the release: VERSION is a placeholder in them."""
+    """A release must not need new copies: they pin the documents' structure and identity, not the version."""
     monkeypatch.setitem(app.config, 'VERSION', '99.0.0')
     response = app.test_client().get(DISCOVERY_PATHS[name], base_url=f'https://{FIRST}')
     assert b'"99.0.0"' in response.data

@@ -1,9 +1,9 @@
-"""The primary domain, a federating sister (shop.example) and the local-only onion, for tests of per-domain feeds (plan F4).
+"""The primary domain, a federating sister (shop.example) and the local-only onion, for tests of per-domain feeds.
 
-`three_domains` builds on `tests.two_domains.two_domains` and yields a `ThreeDomains`: the three `DomainInfo` rows, and
-factories that put an account, a feed or a community straight into a domain. The helpers below it are shared by the
-later tasks: `get` and `ap_get` fetch a path as a browser and as an ActivityPub client, `urls_in` lists the URLs a
-document names, `sent` records what a delivery posts, and `peer` is a remote instance row."""
+The fixtures are in tests/shared_fixtures/three_domains.py: `three_domains` builds on `two_domains` and yields a
+`ThreeDomains`, `three_domains_sent` records the inboxes a delivery posts to, and `three_domains_peer` is a remote
+instance row.
+"""
 from typing import Callable, NamedTuple
 
 import pytest
@@ -25,6 +25,9 @@ __all__ = ['FIRST', 'ONION', 'SHOP', 'PEER', 'ThreeDomains', 'request_on', 'get'
 
 
 class ThreeDomains(NamedTuple):
+    """The three domains' `DomainInfo`, and factories that put an account, a feed or a community straight into a
+    domain.
+    """
     first: DomainInfo
     shop: DomainInfo
     onion: DomainInfo
@@ -44,8 +47,9 @@ def get(app, path: str, host: str = FIRST):
 
 
 def urls_in(document) -> list[str]:
-    """Every string in a JSON document that is an http(s) URL, in document order. A loop over no URLs proves nothing,
-    so an empty result fails the test at once."""
+    """Every string in a JSON document that is an http(s) URL, in document order. It fails when there is none, since a
+    loop over no URLs proves nothing.
+    """
     found = []
 
     def walk(node):

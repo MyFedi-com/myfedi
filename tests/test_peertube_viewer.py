@@ -1,6 +1,7 @@
-"""PeerTube's reads as the person a token names (plan W2.2a; spec 2026-11-09-peertube-login-design §7): a token lets
-the app browse a private domain, the person's own blocks apply, and a private community they belong to is theirs to
-watch; a request with no token reads as before, as a signed-out reader."""
+"""PeerTube's reads as the person a token names. A token lets the app browse a private domain, the person's own blocks
+apply, and they can watch the videos of a private community they belong to. A request with no token reads as a
+signed-out reader.
+"""
 import uuid
 
 import pytest

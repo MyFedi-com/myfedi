@@ -1,30 +1,13 @@
-"""A peer's url must not reach `Post.url` when a browser would visit a different host
-from the one the domain-ban check reads.
+r"""A peer's url must not reach `Post.url` when a browser would visit a different host from the one the domain ban
+reads.
 
-`new_post` bans a link post by `domain_from_url(post.url)`, which reads
-`urlparse(url.lower()).hostname`. A browser reads the host by the WHATWG URL rules
-instead, and for the special schemes (http, https, ws, wss, ftp) the two disagree:
+The ban reads the host with urlparse. A browser follows the WHATWG URL rules instead: it treats a backslash as a slash,
+skips any run of slashes after the scheme, percent-decodes the host and maps it through IDNA. So
+`https:///banned.example` or `https://banned.example\@good.example/` would be stored and linked without the ban ever
+being consulted.
 
-    url                                       ban check reads     browser visits
-    https:///banned.example                   (no host)           banned.example
-    https:banned.example                      (no host)           banned.example
-    https://\\banned.example                  \\banned.example    banned.example
-    https://banned.example\\@good.example/    good.example        banned.example
-    https://banned%2Eexample/                 banned%2eexample    banned.example
-    https://bＡnned.example/  (fullwidth A)   bａnned.example     banned.example
-    https://banned.example./                  banned.example.     banned.example.
-    https://banned。example/  (ideographic .)  banned。example     banned.example
-    https://0x7f.1/                           0x7f.1              127.0.0.1
-
-A browser treats a backslash as a slash, skips any run of slashes after the scheme,
-percent-decodes the host, and maps it through IDNA (NFKC, case folding, and dropping
-characters such as a zero-width space). A trailing dot names the same DNS host. A label
-IDNA refuses outright (a right-to-left letter followed by a left-to-right one) is refused
-too rather than guessed at. Each row was stored, then linked from the post page, with
-the admin's ban on banned.example never consulted.
-
-`url_is_storable` refuses those shapes for the special schemes only. Other schemes
-(`magnet:`, `file:`, `mailto:` ...) have no host a ban applies to and keep their old rule.
+`url_is_storable` refuses such urls for http, https, ws, wss and ftp. It also refuses a label that IDNA itself refuses,
+rather than guess at it. Other schemes (`magnet:`, `file:`, `mailto:`) have no host that a ban applies to.
 """
 import contextlib
 from types import SimpleNamespace
@@ -62,19 +45,18 @@ HOST_MISMATCH = [
     'https://banned..example/x',
     'https://ban\u200bned.example/x',
     'https://\u05d0a.example/x',
-    # Characters newer than the Unicode 3.2 tables IDNA2003's nameprep uses. A browser
-    # maps them by UTS46 on current Unicode: a squared A is 'a'; the shorthand format
-    # control and a supplementary variation selector are dropped as default-ignorable.
+    # Characters newer than the Unicode 3.2 tables of IDNA2003's nameprep. A browser maps them by UTS46 on current
+    # Unicode: a squared A is 'a', and the shorthand format control and the variation selector are dropped.
     'https://b\U0001F130nned.example/x',
     'https://ban\U0001BCA0ned.example/x',
     'https://ban\U000E0100ned.example/x',
     # Unassigned in this Python's tables: a browser on newer Unicode may map it.
     'https://ban\u0378ned.example/x',
-    # An ideographic full stop is a label separator to IDNA, so a browser visits banned.example; urlparse reads
-    # one label, and nameprep and NFKC both leave U+3002 as it is (the fullwidth and halfwidth stops NFKC maps).
+    # An ideographic full stop separates labels for IDNA, so a browser visits banned.example. urlparse reads one label,
+    # and neither nameprep nor NFKC changes U+3002.
     'https://banned\u3002example/x',
-    # A host that ends in a number is an IPv4 address to a browser, which reads decimal, octal and hex parts and
-    # fewer than four of them; urlparse reads the text. A ban on 127.0.0.1 or 1.2.3.4 never matches these.
+    # A host that ends in a number is an IPv4 address to a browser, which reads decimal, octal and hex parts and fewer
+    # than four of them. urlparse reads the text, so a ban on 127.0.0.1 would not match.
     'https://2130706433/x',
     'https://0x7f.1/x',
     'https://0x7f000001/x',
@@ -114,14 +96,14 @@ class TestTheRule:
         assert url_is_storable(url) is True
 
 
-# 253 characters, each label within DNS's 63: the longest host a DNS name can be
+# 253 characters, each label within DNS's limit of 63: the longest host a DNS name can be
 LONGEST_HOST = '.'.join(['a' * 63, 'b' * 63, 'c' * 63, 'd' * 61])
 
 
 class TestTheHostLengthCap:
-    """IDNA's nameprep costs about 10 microseconds a host character, and gallery_attachments asks for every
-    attachment of a peer's object. No DNS name is longer than 253 characters, so a longer host is refused
-    before any IDNA work, whatever the scheme."""
+    """Nameprep costs time for every character of a host, and a peer's object can carry many attachments. So a host
+    longer than any DNS name is refused before any IDNA work, whatever its scheme.
+    """
 
     def test_a_host_at_the_dns_limit_is_storable(self):
         assert len(LONGEST_HOST) == MAX_URL_HOST_LENGTH == 253
@@ -139,11 +121,13 @@ class TestTheHostLengthCap:
 
 @pytest.fixture(autouse=True)
 def no_head(monkeypatch):
+    """Keep the link checks off the network: no Content-Type can be found."""
     monkeypatch.setattr('app.utils.mime_type_using_head', lambda url: '')
 
 
 @pytest.fixture
 def env(app, db_session):
+    """A remote author, a community, and an admin's ban on banned.example."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     g.site = site
@@ -175,6 +159,7 @@ def redis_lock_only_double(monkeypatch):
 
 
 def _create(env, url, slug):
+    """Ingest a Create of a link post for `url`; `slug` keeps its ids apart from other posts'."""
     activity = {'id': f'https://{PEER}/activities/{slug}', 'type': 'Create',
                 'actor': env.author.ap_profile_id,
                 'object': {'id': f'https://{PEER}/p/{slug}', 'type': 'Page',
@@ -193,16 +178,16 @@ class TestIngestingANewPost:
         assert post.url is None
 
     def test_the_plain_spelling_is_still_refused_by_the_ban(self, env):
-        """The control: the ban itself still fires for the url the browser visits."""
+        """The control: the ban itself fires for the url that the browser visits."""
         with pytest.raises(Exception, match='banned.example is blocked by admin'):
             _create(env, 'https://banned.example/x', slug='plain')
         db.session.rollback()
 
 
 class TestIpv6LiteralSpellings:
-    """A browser reads [0:0::1], [0:0:0:0:0:0:0:1] and [::1] as one address, and so must the domain ban
-    (owner ruling 2026-10-13): domain_from_url files an IPv6 literal under ipaddress's compressed form, so a ban
-    on one spelling refuses them all. It used to file each spelling under its own text."""
+    """A browser reads [0:0::1], [0:0:0:0:0:0:0:1] and [::1] as one address. `domain_from_url` files an IPv6 literal
+    under its compressed form, so a ban on one spelling refuses them all.
+    """
 
     @pytest.mark.parametrize('url', ['https://[0:0::1]/x', 'https://[0:0:0:0:0:0:0:1]:8443/x', 'https://[::1]/x'])
     def test_every_spelling_of_a_banned_address_is_refused(self, env, url):

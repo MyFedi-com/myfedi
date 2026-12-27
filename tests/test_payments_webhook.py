@@ -1,6 +1,5 @@
-"""The webhook routes, end to end through a real signature (plan phase 1, Task 6).
-
-What the old /stripe_webhook tests pinned moved here and to tests/test_payments_stripe_adapter.py.
+"""The webhook routes end to end, through a real signature. How each event is read is in
+test_payments_stripe_adapter.py.
 """
 import hashlib
 import hmac
@@ -20,7 +19,7 @@ from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent
 from tests.factories import make_user
 
 SECRET = 'whsec_test'
-PERIOD_END = 4102444800   # 2100-01-01T00:00:00Z: a paid-through date always in the future (it was today, once)
+PERIOD_END = 4102444800   # 2100-01-01T00:00:00Z: a paid-through date always in the future
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +45,7 @@ def env(app, api_baseline, monkeypatch):
 
 
 def signed_post(client, payload, path='/payments/webhook/stripe', secret=SECRET):
+    """POST the payload with the signature Stripe would give it."""
     body = json.dumps(payload).encode()
     timestamp = int(time.time())
     signature = hmac.new(secret.encode(), b'%d.%s' % (timestamp, body), hashlib.sha256).hexdigest()
@@ -53,6 +53,7 @@ def signed_post(client, payload, path='/payments/webhook/stripe', secret=SECRET)
 
 
 def completed(env, event_id='evt_1', subscription='sub_1', invoice='in_1'):
+    """The event for a finished subscription checkout by the member."""
     return {'id': event_id, 'type': 'checkout.session.completed', 'data': {'object': {
         'id': 'cs_1', 'payment_status': 'paid', 'client_reference_id': str(env.member.id), 'customer': 'cus_1',
         'invoice': invoice, 'subscription': subscription, 'amount_subtotal': 500, 'currency': 'usd',
@@ -111,14 +112,13 @@ def test_switching_plan_cancels_the_old_one_at_stripe(env, app):
 
 
 def test_a_refund_of_a_subscription_payment_marks_its_invoice(env):
-    """The whole way through, as the current Stripe API sends it: the charge names no invoice."""
+    """As the current Stripe API sends it: the charge names no invoice, so Stripe is asked for it."""
     signed_post(env.client, completed(env))
     found = SimpleNamespace(data=[SimpleNamespace(invoice='in_1')])
     refund = {'id': 'evt_2', 'type': 'charge.refunded', 'data': {'object': {'refunded': True, 'payment_intent': 'pi_1'}}}
     with patch('stripe.InvoicePayment.list', return_value=found), patch('app.payments.core.cancel_at_provider') as cancel:
         assert signed_post(env.client, refund).status_code == 200
     assert Payment.query.one().status == 'refunded'
-    # and the subscription stops being charged and ends at once (refund policy 2026-12-18)
     cancel.assert_called_once_with('stripe', 'sub_1')
     assert MemberSubscription.query.filter_by(provider_reference='sub_1').one().status == 'ended'
 

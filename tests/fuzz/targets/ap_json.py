@@ -1,25 +1,12 @@
-"""Property checks for the ActivityPub JSON extractors (tier T2, app/activitypub/util.py and entitlement.py).
+"""Property checks for the ActivityPub JSON extractors: what the app reads out of a peer's document before trusting it.
 
-Everything here reads a peer's JSON document, or a string out of one, before anything about it is trusted: the
-`type` the inbox dispatches on, the hosts that decide who owns an id, the inbox an actor's mail is delivered to,
-the content warning, language variants and posting warning a page renders, the media and episode URLs stored and
-fetched, a ban's expiry, an object's audience, the actor ids a signature's keyId may belong to. Each check asserts
-the contract the function documents -- output types, length caps, that every URL out is http(s) and storable,
-that an id is only ever trusted on its owner's host -- rather than "it did not raise", and a function that raises
-on a shape JSON can carry is a finding.
+Each check asserts the function's contract (types, caps, that URLs are http(s) and storable, that an id is trusted
+only on its owner's host), and any raise is a finding. Inputs are JSON, NaN and Infinity included; bytes that do not
+decode go in as a string. A function whose callers all check for a dict first is given only dicts. Multi-argument
+inputs use signatures._fields.
 
-Inputs are JSON. Bytes that do not decode as JSON go in as a str value, so the top level may be any JSON type:
-`shared_inbox` checks only `'id' in request_json`, which a list or a str passes as well as a dict, so a non-dict
-reaches normalise_activity_types. A function whose every caller has already checked for a dict is only given
-dicts; one that can be reached with anything is given anything. Multi-argument inputs use signatures._fields.
-
-Python's json module, like Flask's get_json, accepts NaN and Infinity, so those reach the coercers as floats.
-
-No database and no network. language_variants_from and posting_warning_from_ap call allowlist_html without
-test_env, which reaches the DB-backed fediverse_domains() and get_emoji_replacements(); both are swapped for empty
-answers for the duration (_no_db_lookups). The inbox target never lets `endpoints` be a URL string (that fetches)
-and fails if anything resolves a host. The only target with an app context is the inbox one, because
-delivery_inbox_of logs an off-host inbox through current_app.logger.
+No database and no network. DB-backed lookups are swapped out (_no_db_lookups), and only the inbox target needs an
+app.
 """
 
 import ipaddress
@@ -56,13 +43,10 @@ from tests.fuzz.targets.signatures import _fields, _json_or_text, _network_forbi
 from app.activitypub import inboxes
 
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
 def _dump(value) -> str | None:
-    """A canonical text of a JSON value, NaN included, to compare a value before and after a call. None when the
-    value nests too deeply for the encoder, in which case the caller compares nothing."""
+    """A canonical text of a JSON value, to compare it before and after a call. None when it nests too
+    deeply to encode.
+    """
     try:
         return json.dumps(value)
     except RecursionError:
@@ -70,21 +54,22 @@ def _dump(value) -> str | None:
 
 
 def _as_object(value) -> dict:
-    """`value` when it is a dict, else a dict carrying it under every key the extractors read, so a non-object
-    input still reaches the code behind each key rather than being discarded."""
+    """`value` when it is a dict, else a dict carrying it under the keys the extractors read, so it
+    still reaches them.
+    """
     if isinstance(value, dict):
         return value
     return {'type': value, 'url': value, 'id': value, 'content': value, 'summary': value}
 
 
 def _is_http_url(value) -> bool:
+    """Whether `value` is a string that starts with an http(s) scheme."""
     return isinstance(value, str) and value.lower().startswith(('http://', 'https://'))
 
 
 @contextmanager
 def _no_db_lookups():
-    """allowlist_html without test_env reads the instance list and the emoji table; neither may touch a database
-    here, and neither changes what the allowlist property is."""
+    """Empty answers for the instance list and the emoji table, which allowlist_html reads from the database."""
     saved = app_utils.fediverse_domains, app_utils.get_emoji_replacements
     app_utils.fediverse_domains = lambda: []
     app_utils.get_emoji_replacements = lambda: {}
@@ -94,12 +79,13 @@ def _no_db_lookups():
         app_utils.fediverse_domains, app_utils.get_emoji_replacements = saved
 
 
-# The hosted-inbox list the inbox target runs under, in place of the admin setting (which reads the database).
+# Used in place of the admin setting, which reads the database.
 HOSTED_INBOX = frozenset({'hosted.example'})
 
 
 @contextmanager
 def _hosted_inbox_stubbed():
+    """The inbox helpers see HOSTED_INBOX as the hosted-inbox list."""
     saved = inboxes.hosted_inbox_hosts
     inboxes.hosted_inbox_hosts = lambda: HOSTED_INBOX
     try:
@@ -108,7 +94,7 @@ def _hosted_inbox_stubbed():
         inboxes.hosted_inbox_hosts = saved
 
 
-# RFC 3986, read independently of urllib: the characters a URI may hold at all, and the authority grammar.
+# RFC 3986, read independently of urllib.
 _URI_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&\'()*+,;=%')
 _SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.\-]*')
 _PCT_OK = re.compile(r'%(?![0-9A-Fa-f]{2})')
@@ -119,12 +105,11 @@ _PORT = re.compile(r'[0-9]*')
 
 
 def rfc3986_authority(url: str):
-    """(host, port, literal) of `url` per RFC 3986 section 3.2: the host lowercased with an IP-literal's brackets
-    dropped (`literal` says it was one), the port as written or None; ('', None, False) for a reference with no
-    authority. None when `url` is not a well-formed URI reference,
-    in which case the reading makes no claim and the caller compares nothing.
+    """(host, port, literal) of `url` per RFC 3986 section 3.2, or None when it is not a well-formed URI reference.
 
-    Deliberately not urllib: a differential against urlsplit would assert that urlsplit agrees with itself."""
+    The host is lowercased without an IP-literal's brackets (`literal` says it was one); the port is as written, or
+    None. A reference with no authority gives ('', None, False). Not built on urllib, because the code under test is.
+    """
     if not url or not set(url) <= _URI_CHARS or _PCT_OK.search(url):
         return None
     rest = url
@@ -147,7 +132,7 @@ def rfc3986_authority(url: str):
                 ipaddress.IPv6Address(literal)
             except ValueError:
                 return None
-            if '%' in literal:   # RFC 3986 has no zone identifier
+            if '%' in literal:  # RFC 3986 has no zone identifier
                 return None
         host, port, is_literal = literal, after[1:] if after else None, True
     else:
@@ -161,13 +146,8 @@ def rfc3986_authority(url: str):
     return host.lower(), port or None, is_literal
 
 
-# ---------------------------------------------------------------------------
-# Activity types (interop C1 item 8) and the minimum-fields gates
-# ---------------------------------------------------------------------------
-
 def _reference_single_type(value):
-    """_single_type's documented rule, written out again: an array's one dispatched type, else its first string,
-    else None; None too when it names two dispatched types."""
+    """_single_type's documented rule, written out again as the reference."""
     if not isinstance(value, list):
         return value
     strings = [entry for entry in value if isinstance(entry, str)]
@@ -181,6 +161,7 @@ def _reference_single_type(value):
 
 
 def _reference_holders(activity: dict) -> list:
+    """_type_holders' rule, written out again as the reference."""
     holders = [activity]
     obj = activity.get('object')
     if isinstance(obj, dict):
@@ -191,13 +172,11 @@ def _reference_holders(activity: dict) -> list:
 
 
 def check_activity_types(data: bytes) -> None:
-    """normalise_activity_types, _single_type, _type_holders, object_has_missing_fields and is_vote.
+    """The activity's types are normalised on a copy, or refused when an array names no single usable type.
 
-    normalise_activity_types is given any JSON value. It never changes its input. For a dict it returns the dict
-    itself when no type the dispatcher reads is an array; otherwise None when one of those arrays has no single
-    usable type, else a different dict equal to the input but for those types, each now _single_type's choice.
-    Anything that is not a dict has no type to read and is None. _type_holders and _single_type agree with the
-    rule their docstrings state; the minimum-fields gate and is_vote with theirs."""
+    Covers normalise_activity_types with its helpers, object_has_missing_fields and is_vote, each against a
+    reference.
+    """
     value = _json_or_text(data)
     before = _dump(value)
 
@@ -225,7 +204,6 @@ def check_activity_types(data: bytes) -> None:
             assert result is None, 'an array type with no single usable value was not refused'
         else:
             assert isinstance(result, dict) and result is not value, 'an array type was not normalised on a copy'
-            # The expected output: the input with each array type the dispatcher reads replaced by its choice.
             if before is not None:
                 expected = json.loads(before)
                 for holder in _reference_holders(expected):
@@ -251,19 +229,17 @@ def check_activity_types(data: bytes) -> None:
     assert vote is expected_vote, f'is_vote said {vote!r}'
 
 
-# ---------------------------------------------------------------------------
-# Hosts and actor strings
-# ---------------------------------------------------------------------------
-
 def _cased(host: str) -> str:
+    """The host up to a '%', the part that must be lowercase."""
     return host.partition('%')[0]
 
 
 def _check_host_of(url: str) -> str:
+    """Assert host_of and authority_of on one URL against rfc3986_authority, and return the host."""
     host = host_of(url)
     assert isinstance(host, str)
-    # Lowercase up to a '%': urllib keeps what follows one in its case, as an IPv6 zone id is case-sensitive, and
-    # for a reg-name that only makes two spellings of an odd host compare unequal -- it fails closed.
+    # Lowercase up to a '%': urllib keeps an IPv6 zone id's case. For a reg-name that fails closed: two spellings of an
+    # odd host compare unequal.
     assert _cased(host) == _cased(host).lower(), f'host_of({url!r}) = {host!r} is not lowercase'
     assert '@' not in host, f'host_of({url!r}) = {host!r} kept userinfo'
     reading = rfc3986_authority(url)
@@ -274,7 +250,7 @@ def _check_host_of(url: str) -> str:
     authority = authority_of(url)
     assert isinstance(authority, str) and _cased(authority) == _cased(authority).lower() and '@' not in authority
     if authority:
-        # An IP-literal comes back bracketed: IPv6, which has a ':', and IPvFuture, which need not.
+        # IPvFuture literals need not hold a ':', so the brackets decide.
         bracketed = f'[{host}]' if authority.startswith('[') else host
         assert ':' not in host or authority.startswith('['), f'authority_of({url!r}) = {authority!r}'
         assert host and (authority == bracketed or (
@@ -292,14 +268,10 @@ def _check_host_of(url: str) -> str:
 
 
 def check_hosts(data: bytes) -> None:
-    """host_of, authority_of, extract_domain_and_actor, normalise_actor_string, on_owner_host, names_actor and
-    _same_id over two strings.
+    """The functions that decide who owns an id agree with an independent RFC 3986 reading.
 
-    host_of and authority_of are lowercase, carry no userinfo, and agree with an independent RFC 3986 reading on
-    every well-formed reference; authority_of names host_of's host. normalise_actor_string gives ('', '') or the
-    two lowercased halves of exactly one '@'. on_owner_host is True only for a non-empty owner host the entry
-    shares, names_actor only for an id equal to the stored one after strip and lowercase, and _same_id is
-    symmetric and reflexive exactly for an id with a host."""
+    An id with no host is owned by nobody, and _same_id is symmetric and never matches two hosts.
+    """
     first, second = _fields(data, 2)
     a, b = _text(first), _text(second)
 
@@ -343,19 +315,11 @@ def check_hosts(data: bytes) -> None:
         assert host_a == host_b, f'_same_id named two hosts the same: {a!r}, {b!r}'
 
 
-# ---------------------------------------------------------------------------
-# Inboxes
-# ---------------------------------------------------------------------------
-
 def check_inboxes(data: bytes) -> None:
-    """shared_inbox_of, off_host_inbox and delivery_inbox_of over an actor document with an inline `endpoints`.
+    """An actor's mail goes only to an inbox on its own host, or on a hosted-inbox host (HOSTED_INBOX here).
 
-    A shared inbox is None or on the host of the document's own `id`; an off-host inbox is None or a string NOT on
-    that host; the delivery inbox is None or at most INBOX_URL_MAX characters on the host of the STORED actor id,
-    the shared inbox when it is usable, else `inbox`, and None whenever either names another host. A host in the
-    hosted-inbox list (stubbed to HOSTED_INBOX, so no setting is read) counts as the actor's own, for an id that has
-    a host. An id with no host trusts nothing. No call reaches the network: `endpoints` as a URL string (the
-    document form, which is fetched) is never given."""
+    `endpoints` is never given as a URL string, because the helpers fetch that form; nothing may reach the network.
+    """
     stored, document = _fields(data, 2)
     actor_id = _text(stored)
     actor_json = _as_object(_json_or_text(document))
@@ -403,17 +367,8 @@ def check_inboxes(data: bytes) -> None:
         assert delivery == (usable[0] if usable else None)
 
 
-# ---------------------------------------------------------------------------
-# Content warnings, language maps and variants, posting warnings, quotes
-# ---------------------------------------------------------------------------
-
 def check_content_warning(data: bytes) -> None:
-    """content_warning_from, primary_subtag and _language_map.
-
-    A content warning is None or a non-empty string of at most CONTENT_WARNING_MAX_LENGTH characters, and None
-    unless `summary` is a string on a Note or on an object flagged `sensitive: true`. primary_subtag is None or
-    the lowercased first subtag of a BCP 47 tag. _language_map keeps, per primary subtag, the first string a
-    peer gave for it."""
+    """content_warning_from, primary_subtag and _language_map: caps, and which objects may carry a warning."""
     obj = _as_object(_json_or_text(data))
 
     warning = content_warning_from(obj)
@@ -442,12 +397,9 @@ def check_content_warning(data: bytes) -> None:
 def check_language_variants(data: bytes) -> None:
     """language_variants_from, posting_warning_from_ap and quote_id_from.
 
-    The quote id is None or the first valid QUOTE_KEYS value (an http(s) URL with a host, at most 255 ASCII
-    characters, no space or character RFC 3986 forbids), never the object's own id. Variants are (None, None)
-    without a usable contentMap; otherwise the default is one of its codes and variants are None or at most
-    MAX_LANGUAGE_VARIANTS other codes, each with a body that satisfies the allowlist property, a title of at most
-    255 characters and a content warning content_warning_from would give. The posting warning is None or at most
-    512 characters satisfying the allowlist property."""
+    The HTML that comes out satisfies the allowlist property, and a quote id is an http(s) URL that is not the
+    object's own.
+    """
     obj = _as_object(_json_or_text(data))
 
     quote = quote_id_from(obj)
@@ -466,8 +418,8 @@ def check_language_variants(data: bytes) -> None:
     if not contents:
         assert (default, variants) == (None, None)
     else:
-        # The docstring's order: the contentMap code whose text is `content`, else the `language` property's code
-        # (which need not be a contentMap key), else the first usable key.
+        # In order: the contentMap code whose text is `content`, else the `language` property's code, which need not be
+        # a contentMap key, else the first usable key.
         ap_language = language_from_ap(obj.get('language'))
         assert default in contents or (ap_language and default == primary_subtag(ap_language[0])), (
             f'default {default!r} is neither a contentMap code nor the language property\'s')
@@ -488,26 +440,21 @@ def check_language_variants(data: bytes) -> None:
         assert_allowlisted(warning)
 
 
-# ---------------------------------------------------------------------------
-# Media, gallery and Castopod episode URLs
-# ---------------------------------------------------------------------------
-
 _EPISODE_PATH = re.compile(r'/@[^/]+/episodes/[^/]+/?')
 
 
 def _assert_storable(url, limit: int, what: str) -> None:
+    """Assert `url` is http(s), storable and within `limit` characters."""
     assert isinstance(url, str) and _is_http_url(url), f'{what} {url!r} is not http(s)'
     assert url_is_storable(url), f'{what} {url!r} is not storable'
     assert len(url) <= limit, f'{what} of {len(url)} characters, over {limit}'
 
 
 def check_media_urls(data: bytes) -> None:
-    """media_url_from, gallery_attachments, castopod_episode_url and _note_urls.
+    """Every media, gallery and episode URL is http(s), storable and fits its column.
 
-    Every URL out is http(s), passes url_is_storable and fits its column: MAX_POST_URL_LENGTH for a media URL,
-    MAX_IMAGE_SOURCE_URL_LENGTH for an image's and every gallery image's. A gallery is at most MAX_GALLERY_IMAGES
-    images, none repeated or among the primary URLs, each with alt text of at most 1500 characters and an int or
-    None size. An episode URL is on the author's host, with an episode path and no query."""
+    A gallery repeats nothing, and an episode URL stays on its author's host.
+    """
     obj = _as_object(_json_or_text(data))
 
     for kind in ('image', 'audio', None):
@@ -543,31 +490,23 @@ def check_media_urls(data: bytes) -> None:
     assert isinstance(urls, set) and all(isinstance(url, str) and url for url in urls)
 
 
-# ---------------------------------------------------------------------------
-# Ban expiry
-# ---------------------------------------------------------------------------
-
 def check_ban_expiry(data: bytes) -> None:
-    """parse_ban_expiry: None, or a timezone-aware datetime that has not passed yet, for any value of `expires`
-    or `endTime`. It is documented never to raise: a raise would discard the whole ban."""
+    """parse_ban_expiry gives None or an aware datetime still to come. It must never raise: that would lose the ban."""
     value = _json_or_text(data)
     for activity in ({'expires': value}, {'endTime': value}, _as_object(value)):
         expires = parse_ban_expiry(activity)
         if expires is not None:
             assert isinstance(expires, datetime), f'parse_ban_expiry gave a {type(expires).__name__}'
             assert expires.utcoffset() is not None, 'parse_ban_expiry gave a naive datetime'
-            # The function compared with its own now; a few seconds of slack for the time since.
+            # The function compared with its own, earlier now.
             assert expires > datetime.now(timezone.utc) - timedelta(seconds=5), f'{expires} has passed'
 
-
-# ---------------------------------------------------------------------------
-# Addressing and ids
-# ---------------------------------------------------------------------------
 
 VISIBILITY_LABELS = frozenset({'public', 'unlisted', 'followers', 'direct'})
 
 
 def _addressing(obj, field) -> list:
+    """The strings in one addressing field, given as a string or a list."""
     value = obj.get(field) if isinstance(obj, dict) else None
     if isinstance(value, str):
         return [value]
@@ -575,12 +514,7 @@ def _addressing(obj, field) -> list:
 
 
 def check_addressing(data: bytes) -> None:
-    """activitypub_visibility, addressees_of, announce_target_uri and is_top_level, given any JSON value.
-
-    Visibility is always one of its four labels, and the one the object's own to/cc imply. addressees_of is
-    every non-empty string (or object's string id) in to, cc, audience, bto and bcc, in that order.
-    announce_target_uri is None or a non-empty string the activity's object names; is_top_level is a bool, False
-    for a reply."""
+    """Visibility matches the object's own to/cc, and addressees_of misses no one, given any JSON value."""
     value = _json_or_text(data)
 
     label = activitypub_visibility(value)
@@ -621,13 +555,10 @@ _TOKEN_CHARS = frozenset(random_chars)
 
 
 def check_ids(data: bytes) -> None:
-    """_id_of, _attributed_ids, ensure_domains_match, _is_tombstone, activity_dedupe_key and stable_create_token.
+    """The id readers, the domain match, the tombstone test and the dedupe and create tokens.
 
-    _id_of is a string the value names or ''; _attributed_ids only non-empty strings. ensure_domains_match is True
-    only when the object's id and its actor (or attributedTo) are strings whose hosts are non-empty and equal.
-    _is_tombstone is a bool for any body, however deeply nested, and True only for a Tombstone document whose id
-    is _same_id as the one asked for. The dedupe key is namespaced and carries the actor's host; the create token
-    is 15 characters of gibberish()'s alphabet and depends only on the object id."""
+    ensure_domains_match needs two non-empty, equal hosts; _is_tombstone survives any nesting and any body.
+    """
     first, body = _fields(data, 2)
     object_id = _text(first)
     value = _json_or_text(body)
@@ -673,23 +604,18 @@ def check_ids(data: bytes) -> None:
     assert len(token) == 15 and set(token) <= _TOKEN_CHARS and token == stable_create_token(object_id)
 
 
-# ---------------------------------------------------------------------------
-# Entitlement: keyId owners and exempt paths
-# ---------------------------------------------------------------------------
-
 def _reference_path_matches(path: str, prefixes) -> bool:
+    """_path_matches' rule, written out again as the reference."""
     return any(path.startswith(prefix) if prefix.endswith('/') else (path == prefix or path.startswith(prefix + '/'))
                for prefix in prefixes)
 
 
 def check_entitlement(data: bytes) -> None:
-    """_owner_candidates, _path_matches and signed_fetch_exempt.
+    """A keyId gives at most four candidate actors, all on its own host.
 
-    A keyId gives at most four candidate actor ids, distinct, none with a fragment, every one on the keyId's own
-    host -- a candidate on another host would let a signature be checked against an actor the keyId does not
-    name -- and none at all when the keyId has no host. _path_matches matches a prefix ending in '/' by prefix and
-    any other exactly or as a whole leading path segment; signed_fetch_exempt is that over its own prefixes, or the
-    path being one of its exact paths."""
+    A candidate elsewhere would let a signature be checked against an actor the keyId does not name. The exempt paths
+    match by whole path segment.
+    """
     first, second = _fields(data, 2)
     key_id, path = _text(first), _text(second)
 
@@ -710,20 +636,12 @@ def check_entitlement(data: bytes) -> None:
     assert _path_matches(path, prefixes) is _reference_path_matches(path, prefixes)
 
 
-# ---------------------------------------------------------------------------
-# Remote flair colours
-# ---------------------------------------------------------------------------
-
-# Written out here rather than imported, so a loosened HEX_COLOR_CODE in app.utils fails the check.
+# Written out rather than imported, so that loosening the app's HEX_COLOR_CODE fails the check.
 _HEX_COLOUR = re.compile(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})')
 
 
 def check_flair_colors(data: bytes) -> None:
-    """remote_flair_color, for both colour keys, over any JSON value.
-
-    What comes out is None or a string that is a #hex colour in full -- the only thing find_flair_or_create
-    stores in a flair's style-bound colour -- and when it is a string, it is the entry's own value: the
-    snake_case key's when that key is present, else the camelCase key's."""
+    """Only a full #hex colour is accepted, because find_flair_or_create stores it in a style-bound column."""
     value = _json_or_text(data)
     for snake_key, camel_key in (('text_color', 'textColor'), ('background_color', 'backgroundColor')):
         colour = remote_flair_color(value, snake_key, camel_key)
@@ -734,8 +652,8 @@ def check_flair_colors(data: bytes) -> None:
         assert colour == given, f'{snake_key}: {colour!r} is not the entry\'s {given!r}'
 
 
-# None is budgeted: no regex here has a backtracking shape (the one to watch, _CASTOPOD_EPISODE_LINK, is T3's
-# timed target). Only the inbox target needs an app: delivery_inbox_of logs through current_app.logger.
+# None is budgeted: no regex here has a backtracking shape, apart from _CASTOPOD_EPISODE_LINK, which has a timed target
+# in markdown.py.
 TARGETS = [
     Target(name='ap_activity_types', check=check_activity_types, surface='ap_json', budget_ms=None, needs_app=False),
     Target(name='ap_hosts', check=check_hosts, surface='ap_json', budget_ms=None, needs_app=False),

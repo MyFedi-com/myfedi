@@ -1,5 +1,7 @@
-"""Migrations e4b8c2d6a1f3 and b2d6f8a4c1e7. e4b8c2d6a1f3: site_domain.is_default becomes is_primary, its one-row index with it, the rows keeping
-their values both ways (spec 2026-12-05-default-domain-design.md, DD1)."""
+"""Migrations e4b8c2d6a1f3 and b2d6f8a4c1e7. The first renames site_domain.is_default to is_primary, and its one-row
+index with it, the rows keeping their values both ways. The second adds site.default_domain_id and names an index of
+domain_config for the default domain.
+"""
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import inspect, text
@@ -45,8 +47,6 @@ def test_it_renames_the_column_and_its_index_and_back(app, db_session):
     assert before == after == {'primary.example': True, 'sister.example': False}
     assert 'is_primary' in columns and 'ix_site_domain_one_primary' in indexes
 
-
-# --- b2d6f8a4c1e7: site.default_domain_id, and the index named for the default domain ---
 
 def test_the_default_domain_revision_chain():
     migration = load_revision('b2d6f8a4c1e7_site_default_domain.py')

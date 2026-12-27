@@ -1,35 +1,8 @@
-"""Making a medium and a thumbnail from an image another instance sent.
+"""`make_image_sizes_async` in `app/shared/post_images.py`: the medium copy and thumbnail made from an image another
+instance sent with a post, an avatar or a community icon.
 
-Sub-project 101 -- `make_image_sizes_async` in `app/shared/post_images.py`. It
-runs for every image that arrives with a post, an avatar or a community icon:
-it fetches the source, decodes it, writes a medium copy and a thumbnail, and
-records their sizes on the File row. Everything it is given comes from
-somewhere else -- the url, the bytes, the content type header.
-
-Two defects:
-
-    file.thumbnail_width = image.width
-    file.thumbnail_height = image.height
-
-`image` is the SOURCE. The medium branch twelve lines above reads its own copy
-(`medium_image.width`), and this one did not, so every thumbnail this instance
-has ever made is recorded with the dimensions of the full-size original --
-which is what the template puts in the `width` and `height` attributes
-(D1291).
-
-And `medium_image` was assigned only inside `if img_width > medium_width or
-medium_image_format:` and then read unconditionally, so an image already
-narrower than `medium_width` -- on an instance that has configured no medium
-format, which is the default -- was `UnboundLocalError` and got no medium
-copy, no thumbnail and no dimensions at all (D1292).
-
-The dead `else` under `if content_type_parts:` went with it: `str.split('/')`
-never returns an empty list, so the arm deriving the extension from the url
-could not run. That is the third copy of the shape D1193 removed.
-
-One equivalent mutant: removing `if img_width > thumbnail_width:` survives,
-because `Image.thumbnail()` never enlarges -- Pillow's own contract makes the
-guard redundant, and no input can tell the two apart.
+The url, the bytes and the content type header all come from the peer. `run` hands the task a canned response, removes
+the files it wrote and returns the File row.
 """
 import io
 import os
@@ -54,6 +27,7 @@ SOURCE = 'https://remote.test/media/photo.png'
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """A community with a local member, and no medium or thumbnail format, quality or S3 storage configured."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -91,6 +65,7 @@ def answered_with(content, content_type='image/png', status=200):
 
 
 def cleanup(file):
+    """Delete the files written for `file` and return its reloaded row."""
     db.session.expire_all()
     stored = db.session.get(File, file.id)
     for path in (stored.file_path, stored.thumbnail_path):
@@ -100,6 +75,9 @@ def cleanup(file):
 
 
 def run(file, response, **kwargs):
+    """Run the task on `file` with `response` as the download, then clean up and return the row. The defaults are a
+    50px thumbnail and a 120px medium copy.
+    """
     with patch('app.shared.post_images.get_request', return_value=response):
         make_image_sizes_async(file.id, kwargs.pop('thumbnail_width', 50),
                               kwargs.pop('medium_width', 120),
@@ -109,6 +87,7 @@ def run(file, response, **kwargs):
 
 
 class TestTheSizesThatAreRecorded:
+    """The File row records each copy's own size, not the source's."""
     def test_the_medium_copy_is_described_by_its_own_size(self, env):
         file = a_file(env)
         stored = run(file, answered_with(image_bytes(800, 600)))
@@ -116,8 +95,7 @@ class TestTheSizesThatAreRecorded:
         assert stored.height < 600
 
     def test_the_thumbnail_is_described_by_its_own_size(self, env):
-        """D1291. These recorded `image.width` and `image.height` -- the
-        SOURCE's -- so a 50px thumbnail was described as 800px wide."""
+        """The size of the thumbnail, not of the source: templates put it in the `width` and `height` attributes."""
         file = a_file(env)
         stored = run(file, answered_with(image_bytes(800, 600)))
         assert stored.thumbnail_width <= 50
@@ -132,11 +110,9 @@ class TestTheSizesThatAreRecorded:
         assert stored.file_path and stored.file_written_by_us is True
 
     def test_an_image_smaller_than_the_thumbnail_is_not_grown(self, env):
-        """D1292. An image already narrower than `medium_width`, on an
-        instance with no configured medium format, took neither arm of the
-        resize and the save below was `UnboundLocalError: cannot access local
-        variable 'medium_image'` -- no medium copy, no thumbnail, no
-        dimensions."""
+        """An image narrower than `medium_width`, with no configured medium format, needs no resize, and must still
+        get a medium copy, a thumbnail and its dimensions.
+        """
         file = a_file(env)
         stored = run(file, answered_with(image_bytes(30, 20)))
         assert (stored.thumbnail_width, stored.thumbnail_height) == (30, 20)
@@ -172,6 +148,7 @@ class TestTheSizesThatAreRecorded:
 
 
 class TestWhatTheContentTypeSays:
+    """How the content type header, or the url's extension, decides what is done with the bytes."""
     @pytest.mark.parametrize('content_type,fmt', [
         ('image/png', 'PNG'),
         ('image/jpeg', 'JPEG'),
@@ -229,9 +206,9 @@ class TestWhatTheContentTypeSays:
 
 
 class TestAnImageOverThePixelCap:
-    """IMAGE_PIXEL_CAP (50 MP). A peer's few-KB PNG declaring 7072x7072 -- or 10000x10000, where Pillow only
-    warned -- was decoded at full size here and copied twice over. Pillow refuses it at the header now, with the
-    DecompressionBombError the task already raised for Pillow's own ceiling, and nothing is written or recorded."""
+    """IMAGE_PIXEL_CAP (50 MP). A peer's few-KB PNG can declare 7072x7072, or 10000x10000, where Pillow alone only
+    warns. It is refused at the header with DecompressionBombError, and nothing is written or recorded.
+    """
 
     @pytest.mark.parametrize('size', [(7072, 7072), (10000, 10000)], ids=['just_over_the_cap', 'pillow_warning_band'])
     def test_it_is_refused_before_anything_is_made(self, env, size, monkeypatch):
@@ -249,11 +226,11 @@ class TestAnImageOverThePixelCap:
 
 
 class TestAnImageOverTheRemoteThumbnailCap:
-    """REMOTE_THUMBNAIL_PIXEL_CAP (16 MP, width x height x frames). Every image this task resizes is a peer's -- a
-    federated post's image, an avatar, an icon, a banner -- and one between 16 and 50 MP was decoded at full size
-    and copied twice over. It is refused at its header now, right after Image.open and before exif_transpose or
-    anything else decodes it, with the ValueError refuse_over_remote_thumbnail_cap raises: the task fails as it
-    does for an image Pillow will not open, it is not retried, and nothing is written or recorded."""
+    """REMOTE_THUMBNAIL_PIXEL_CAP (16 MP, width x height x frames), the lower cap for a peer's images.
+
+    An image over it is refused right after Image.open, before exif_transpose or anything else decodes it, with the
+    ValueError refuse_over_remote_thumbnail_cap raises. Nothing is written or recorded.
+    """
 
     @staticmethod
     def _png(size, mode='1'):
@@ -263,9 +240,11 @@ class TestAnImageOverTheRemoteThumbnailCap:
 
     @staticmethod
     def _load_spy(cls):
+        """Count the calls to `cls.load`, which is where Pillow decodes."""
         return patch.object(cls, 'load', autospec=True, side_effect=cls.load)
 
     def _refused(self, env, monkeypatch, content, content_type, source, directory, image_class):
+        """Run the task and assert that it refused the image undecoded and left no file or size behind."""
         import glob
         file = a_file(env, source)
         monkeypatch.setattr('app.shared.post_images.gibberish', lambda length: 'remotecapprobe0')
@@ -306,10 +285,10 @@ class TestAnImageOverTheRemoteThumbnailCap:
 
 
 class TestAnAvifCarriesNoMetadata:
-    """With MEDIA_IMAGE_MEDIUM_FORMAT / MEDIA_IMAGE_THUMBNAIL_FORMAT = AVIF -- or a community or user image that
-    arrived as AVIF, which keeps its format -- the pillow_avif writer copied the peer's EXIF and XMP from img.info
-    into the medium copy and the thumbnail, GPS position and camera make included. A malformed EXIF block made the
-    save raise 'Invalid Exif payload', or wrote an AVIF Pillow cannot reopen. Neither copy carries either now."""
+    """The pillow_avif writer copies the source's EXIF and XMP from img.info, GPS position and camera make included. A
+    malformed EXIF block can make the save raise, or write an AVIF Pillow cannot reopen. So neither copy may carry
+    either.
+    """
 
     @pytest.mark.parametrize('name', ['gps_exif_and_xmp', *MALFORMED_EXIF])
     def test_neither_copy_carries_it(self, env, monkeypatch, name):
@@ -330,6 +309,7 @@ class TestAnAvifCarriesNoMetadata:
 
 
 class TestWhatIsNotResizedAtAll:
+    """The sources that are kept as they are, or that give nothing to resize."""
     def test_a_gif_keeps_its_animation(self, env):
         file = a_file(env, 'https://remote.test/media/animated.gif')
         with patch('app.shared.post_images.get_request') as get:
@@ -362,6 +342,7 @@ class TestWhatIsNotResizedAtAll:
 
 
 class TestAnImageBehindLemmysProxy:
+    """A Lemmy image_proxy url that fails: the url it proxies is asked instead."""
     PROXIED = ('https://slrpnk.test/api/v3/image_proxy'
                '?url=https%3A%2F%2Fi.guim.test%2Fimg%2Fphoto.jpg')
 
@@ -383,7 +364,6 @@ class TestAnImageBehindLemmysProxy:
         stored = cleanup(file)
         assert asked[-1] == 'https://i.guim.test/img/photo.jpg'
         assert stored.file_path is not None
-        # A photo passes get_request's default 1 MiB easily: both downloads take the remote image cap.
         assert caps == [{'max_bytes': REMOTE_IMAGE_MAX_BYTES, 'max_seconds': MEDIA_MAX_SECONDS, 'retry': True}] * 2
 
     def test_a_500_from_the_proxy_counts_too(self, env):
@@ -421,6 +401,7 @@ class TestAnImageBehindLemmysProxy:
 
 
 class TestTheFormatTheInstanceHasChosen:
+    """The configured medium and thumbnail formats, and the avatars and icons that ignore them."""
     def test_posts_are_re_encoded_as_the_instance_asks(self, env,
                                                        monkeypatch):
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_MEDIUM_FORMAT',
@@ -461,10 +442,9 @@ class TestTheFormatTheInstanceHasChosen:
     def test_an_avatar_keeps_the_format_it_arrived_in(self, env, extension,
                                                      fmt, stored_as,
                                                      monkeypatch):
-        """`communities` and `users` preserve the original FORMAT whatever the
-        instance has configured for posts -- though not always the original
-        spelling of it: a `.jpg` is re-encoded as JPEG and written as
-        `.jpeg`, because the extension is rebuilt from the format name."""
+        """`communities` and `users` keep the original format whatever is configured for posts. The extension is
+        rebuilt from the format's name, so a `.jpg` is written as `.jpeg`.
+        """
         monkeypatch.setitem(current_app.config, 'MEDIA_IMAGE_MEDIUM_FORMAT',
                             'WEBP')
         content_type = 'image/jpeg' if fmt == 'JPEG' else \
@@ -484,6 +464,7 @@ class TestTheFormatTheInstanceHasChosen:
 
 
 class TestHowTheResizeIsDispatched:
+    """In debug the task runs inline; otherwise it is queued."""
     def test_in_debug_it_runs_here_and_now(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'DEBUG', True)
         with patch('app.shared.post_images.make_image_sizes_async') as task:
@@ -499,6 +480,7 @@ class TestHowTheResizeIsDispatched:
 
 
 class TestWhenTheInstanceStoresImagesInS3:
+    """With S3 configured the copies are uploaded and the row points at the public URL."""
     @pytest.fixture
     def s3(self, env, s3_bucket, monkeypatch):
         for key, value in (('S3_ACCESS_KEY', 'key'),
@@ -534,8 +516,7 @@ class TestWhenTheInstanceStoresImagesInS3:
         assert stored.file_path.startswith('https://cdn.probeland.test/')
 
     def test_a_thumbnail_only_run_still_opens_a_connection(self, env, s3):
-        """The client is built lazily, and the medium branch is where it is
-        usually built -- so a thumbnail-only run has to build its own."""
+        """The client is built lazily, usually in the medium branch, so a thumbnail-only run has to build its own."""
         file = a_file(env)
         stored = run(file, answered_with(image_bytes(400, 300)),
                      medium_width=None)
@@ -544,8 +525,9 @@ class TestWhenTheInstanceStoresImagesInS3:
 
 
 def test_a_transport_error_is_retried_once(env, http_mock, monkeypatch):
-    """A Celery task off the request and inbox paths (D738/D775 do not apply), and a lost thumbnail is permanent:
-    get_request's own retry is asked for (R1 fix round 3)."""
+    """The task runs off the request and inbox paths, and a lost thumbnail is permanent, so it asks for get_request's
+    own retry.
+    """
     slept = []
     monkeypatch.setattr('app.utils.sleep', slept.append)
     route = http_mock.get(SOURCE).mock(side_effect=[httpx.ConnectError('no route'),

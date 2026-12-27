@@ -1,8 +1,5 @@
-"""The alpha API over HTTP: posts.
-
-Sub-project 85, slice D -- the twenty-two post routes, driven through the test
-client with the API switched on, so that each route's body runs and every
-response is validated against the schema its route declares.
+"""The alpha API over HTTP: the post routes. They are driven through the test client, so each route's body runs and its
+response is validated against the schema it declares.
 """
 from datetime import datetime
 from unittest.mock import patch
@@ -26,6 +23,7 @@ def auth(user):
 
 
 class TestReadingPosts:
+    """The two listings, one post, its replies and a link's metadata."""
     def test_the_listing(self, api_routes_post_env):
         response = api_routes_post_env.client.get('/api/alpha/post/list')
         assert response.status_code == 200
@@ -33,7 +31,7 @@ class TestReadingPosts:
 
     @pytest.mark.parametrize('path', ['/api/alpha/post/list', '/api/alpha/post/list2'])
     def test_a_cursor_that_does_not_parse_is_a_400(self, api_routes_post_env, path):
-        """D895 follow-up: invalid client input stays a 400, not an internal 500."""
+        """Invalid client input is a 400, not an internal 500."""
         response = api_routes_post_env.client.get(path, query_string={'page_cursor': 'abc'})
         assert response.status_code == 400
         assert response.get_json()['message'] == 'invalid page_cursor'
@@ -72,11 +70,12 @@ class TestReadingPosts:
 
 
 class TestReadingAFederatedEvent:
-    """A peer's Event may lack `startTime` or `endTime`, and its `location` may be
-    any JSON a peer sent (a list, or an object missing fields); the post must
-    still be served, through the response validation the route applies."""
+    """A peer's Event may lack `startTime` or `endTime`, and its `location` may be any JSON (a list, or an object
+    missing fields). The post must still be served, through the response validation the route applies.
+    """
 
     def _get(self, env, **event_columns):
+        """Make `env.post` an event with these columns, and return the event the API serves for it."""
         env.post.type = POST_TYPE_EVENT
         db.session.add(Event(post_id=env.post.id, timezone='UTC', **event_columns))
         db.session.commit()
@@ -119,6 +118,7 @@ class TestReadingAFederatedEvent:
 
 
 class TestVotingAndSaving:
+    """A reader's own marks on a post: vote, bookmark, subscription and read."""
     def test_voting(self, api_routes_post_env):
         response = api_routes_post_env.client.post('/api/alpha/post/like',
                                    headers=auth(api_routes_post_env.reader),
@@ -127,7 +127,7 @@ class TestVotingAndSaving:
         assert response.get_json()['post_view']['my_vote'] == 1
 
     def test_an_overlong_emoji_is_refused_not_a_500(self, api_routes_post_env):
-        """post_vote.emoji is String(50): a longer one was a database error, a 500."""
+        """post_vote.emoji holds 50 characters, and a longer one must not reach the database."""
         response = api_routes_post_env.client.post('/api/alpha/post/like',
                                    headers=auth(api_routes_post_env.reader),
                                    json={'post_id': api_routes_post_env.post.id, 'score': 1, 'emoji': 'x' * 51})
@@ -182,6 +182,7 @@ class TestVotingAndSaving:
 
 
 class TestWritingPosts:
+    """Writing, editing and deleting."""
     def test_writing_one(self, api_routes_post_env):
         response = api_routes_post_env.client.post('/api/alpha/post',
                                    headers=auth(api_routes_post_env.author),
@@ -217,6 +218,7 @@ class TestWritingPosts:
 
 
 class TestReporting:
+    """Filing, listing and resolving a report."""
     def test_reporting_a_post(self, api_routes_post_env):
         response = api_routes_post_env.client.post('/api/alpha/post/report',
                                    headers=auth(api_routes_post_env.reader),
@@ -249,6 +251,7 @@ class TestReporting:
 
 
 class TestModeratingPosts:
+    """Locking, hiding, featuring, removing, and who may read the votes."""
     def test_locking(self, api_routes_post_env):
         response = api_routes_post_env.client.post('/api/alpha/post/lock',
                                    headers=auth(api_routes_post_env.moderator),
@@ -310,6 +313,7 @@ class TestModeratingPosts:
 
 
 class TestFlairAndPolls:
+    """Setting a post's flair, and voting in a poll."""
     def test_setting_flair(self, api_routes_post_env):
         flair = make_community_flair(api_routes_post_env.community, 'news')
         response = api_routes_post_env.client.post('/api/alpha/post/assign_flair',
@@ -326,8 +330,7 @@ class TestFlairAndPolls:
         make_poll(post)
         choice = make_poll_choice(post, 'a')
         db.session.commit()
-        # `choice_id` is a LIST, of length one for a single-choice poll
-        # (PollVoteRequest).
+        # `choice_id` is a list, of length one for a single-choice poll.
         response = api_routes_post_env.client.post('/api/alpha/post/poll_vote',
                                    headers=auth(api_routes_post_env.reader),
                                    json={'post_id': post.id,

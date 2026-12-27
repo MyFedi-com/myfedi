@@ -1,10 +1,9 @@
-"""NNTP's AUTHINFO USER/PASS gives no token to an account with two-factor authentication (owner ruling 2026-11-30).
+"""NNTP's AUTHINFO USER/PASS gives no token to an account with two-factor authentication.
 
-NNTP has no field for a second factor, and `_authenticate` handed out a bearer token on the password alone, which is a
-way round the code every other login asks for. It now asks the shared rule (`app.shared.auth.second_factor_refusal`)
-with no code, which refuses such an account in NNTP's auth-rejected answer (481) without counting as a code guess.
-An account without two-factor authentication logs in as before; a wrong password is refused as before, whether or
-not the account has a second factor, so the refusal tells nobody who lacks the password anything.
+NNTP has no field for a second factor, so a token for the password alone would be a way round the code every other login
+asks for. `_authenticate` asks the shared rule (`app.shared.auth.second_factor_refusal`) with no code, which refuses
+such an account in NNTP's auth-rejected answer (481) without counting as a code guess. A wrong password gets the same
+refusal whether or not the account has a second factor, so it tells nobody who lacks the password anything.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -23,6 +22,7 @@ PASSWORD = 'a-good-password'
 
 
 def _person(name, two_factor=True):
+    """A local account with PASSWORD, and with a second factor unless told otherwise."""
     person = make_user(None, name, local=True)
     person.set_password(PASSWORD)
     db.session.commit()
@@ -35,11 +35,13 @@ def _person(name, two_factor=True):
 
 
 def _login(app, name, password=PASSWORD):
+    """The token for this login, or NNTPAuthenticationError."""
     return PieFedNNTPServer.auth_user(SimpleNamespace(_app=app), name, password)
 
 
 @pytest.fixture(autouse=True)
 def _no_user_left():
+    """Start and end with nobody signed in on this thread."""
     if hasattr(nntp._tl, 'user_id'):   # another NNTP test on this worker's thread may have signed in
         del nntp._tl.user_id
     yield
@@ -52,7 +54,7 @@ def test_an_account_with_two_factor_gets_no_token_for_its_right_password(app, ap
     with patch('app.auth.util.totp_matched') as guessed:
         with pytest.raises(NNTPAuthenticationError, match='two-factor authentication'):
             _login(app, 'nntptwofactor')
-    guessed.assert_not_called()   # no code was offered, so none was tried: no guess is counted
+    guessed.assert_not_called()   # no code was offered, so none was tried
     assert getattr(nntp._tl, 'user_id', None) is None
 
 

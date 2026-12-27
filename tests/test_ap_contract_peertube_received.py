@@ -1,17 +1,11 @@
-"""Federation interop contracts §6.2 (docs/superpowers/specs/2026-12-11-federation-interop-contracts-design.md): what
-a PeerTube server sends us.
+"""What a PeerTube 9.0.0 server sends us: its recorded activities (interop/capture_peer_activities.py) go through our
+inbox in the order it sent them (tests/ap_recorded_replay.py), and each step has the log rows and the effect given here.
 
-PeerTube 9.0.0's activities, recorded in the interop harness (interop/capture_peer_activities.py), go through our
-inbox in the order it sent them (tests/ap_recorded_replay.py). `carol` subscribes to alice's video channel
-`vc_media`, likes and dislikes alice's video and takes it back, comments on it and deletes the comment, and
-unsubscribes; then, alice following carol's channel, carol uploads a video, renames it, comments on it, edits her
-channel and her account, and deletes the video.
+`carol` subscribes to alice's video channel `vc_media`, votes and comments on alice's video, undoes it all and
+unsubscribes. Then, followed by alice, her own channel uploads, edits and deletes a video.
 
-The shared inbox drops every activity of PeerTube's instance actor (`accounts/peertube`, which Announces each new
-video to the servers following it) before it is processed (app/activitypub/routes.py, 'PeerTube View or CacheFile
-activity'); the replay checks that rule for that document rather than processing it.
-
-Each step must log the outcomes `OUTCOMES` gives and have its effect.
+The shared inbox drops every activity of PeerTube's instance actor (`accounts/peertube`, which Announces each new video)
+before it is processed, so the replay does not process them either.
 """
 import pytest
 import respx
@@ -97,7 +91,7 @@ EFFECTS = {
 SUCCESS = [('success', None)]
 DROPPED = [('ignored', 'dropped at the shared inbox: an activity of the instance actor')]
 OUTCOMES = {
-    # Found and fixed: the Undo of the Like that the Dislike replaces took the dislike away
+    # The Undo of the Like that the Dislike replaces must not take the dislike away.
     'DislikeVideo': SUCCESS + [('ignored', 'Undo Like: the vote held is the other way')],
     'CreateVideo': SUCCESS + DROPPED + SUCCESS * 2,   # the channel's Accept, the instance actor's Announce, then its own
 }

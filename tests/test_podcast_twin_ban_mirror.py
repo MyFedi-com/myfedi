@@ -1,5 +1,6 @@
-"""Interop D24, ruling R3: a ban or deletion of a podcast's User is mirrored onto its Community twin (banned=True),
-so every community read path hides it without a per-path check; an unban mirrors back."""
+"""A ban or deletion of a podcast's User is mirrored onto its Community twin (banned=True), so every community read
+path hides it without a check of its own. An unban mirrors back.
+"""
 from datetime import timedelta
 from types import SimpleNamespace
 

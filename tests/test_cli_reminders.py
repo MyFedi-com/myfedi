@@ -1,5 +1,6 @@
 """`flask reminders` (app/cli.py), run inside send-queue's minute: each reminder that is due becomes a notification for
-its owner (type 1 a post, type 2 a comment) and is deleted; a reminder of any other type is deleted without one."""
+its owner (type 1 a post, type 2 a comment) and is deleted; a reminder of any other type is deleted without one.
+"""
 from datetime import timedelta
 
 import pytest
@@ -12,6 +13,7 @@ from tests.factories import make_community, make_instance, make_post, make_post_
 
 @pytest.fixture
 def world(app, db_session):
+    """(owner, their post, a comment on it)."""
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'founder', local=True)
     owner = make_user(instance, 'owner', local=True)

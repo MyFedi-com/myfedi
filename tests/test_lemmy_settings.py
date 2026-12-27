@@ -1,5 +1,6 @@
-"""A person's settings and a link's metadata in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2):
-Lemmy's settings are kept under PieFed's names where PieFed has them, and a link's metadata answers Lemmy's model."""
+"""A person's settings and a link's metadata in Lemmy's API for the Jerboa app. Lemmy's settings are kept under
+PieFed's names where PieFed has them.
+"""
 import pytest
 
 from app import cache, db
@@ -21,6 +22,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _save(world, **fields):
+    """Save `fields` as the signed-in person and return their account as stored."""
     response = world['client'].put('/api/v3/user/save_user_settings', json=fields, headers=world['headers'])
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.get_json() == {'success': True}
@@ -33,7 +35,7 @@ def test_lemmys_settings_are_kept_under_piefeds_names(world):
                    bio=None, matrix_user_id=None)
     assert (person.title, person.default_sort, person.default_filter) == ('Settled', 'top', 'local')
     assert (person.ignore_bots, person.hide_read_posts, person.email_unread) == (1, True, False)
-    assert person.about == 'Old bio'   # a null is a setting not given, not one cleared
+    assert person.about == 'Old bio'  # null means not given, not cleared
 
 
 def test_nsfw_is_shown_blurred_or_hidden(world):

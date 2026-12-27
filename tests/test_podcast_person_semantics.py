@@ -1,5 +1,6 @@
-"""Interop D24, ruling R2: a Castopod podcast acting as a PERSON keeps person semantics. Its Community twin
-(same ap_profile_id) must not swallow a person-follow's Accept/Reject, its boosts, or third-party mentions."""
+"""A Castopod podcast acting as a person is treated as a person. Its Community twin (same ap_profile_id) must not
+swallow the Accept or Reject of a person-follow, the podcast's boosts, or mentions of it by others.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -54,8 +55,6 @@ def follow_reply(app, kind, follower):
                        'type': 'Follow', 'actor': follower.ap_profile_id, 'object': PODCAST}}
 
 
-# ---- R1: the helper -------------------------------------------------------------------------------------------
-
 def test_the_twin_user_of_a_podcast_community_is_the_podcast(world):
     assert podcast_twin_user(world.community) == world.podcast
 
@@ -64,8 +63,6 @@ def test_an_ordinary_community_has_no_twin_user(world):
     assert podcast_twin_user(make_community('ordinary')) is None
     assert podcast_twin_user(None) is None
 
-
-# ---- F1: a person-follow's Accept / Reject ----------------------------------------------------------------------
 
 def test_an_accept_of_a_person_follow_creates_a_user_follower_and_no_membership(app, world):
     follower = local_user(app, 'follower')
@@ -100,8 +97,6 @@ def test_an_accept_of_a_join_request_still_admits_the_join(app, world):
     assert UserFollower.query.count() == 0
 
 
-# ---- F2: a podcast's boost is a person's boost ------------------------------------------------------------------
-
 def test_a_podcast_boost_of_someone_elses_post_is_a_microblog_boost(app, world, monkeypatch):
     seen = []
     monkeypatch.setattr(routes_mod, 'process_announce_of_uri',
@@ -112,8 +107,6 @@ def test_a_podcast_boost_of_someone_elses_post_is_a_microblog_boost(app, world, 
 
     assert seen == [None]   # the microblog-boost path, not a post filed in the podcast's community
 
-
-# ---- F3: a third party's mention of a podcast is not a post in the podcast's community --------------------------
 
 def note_create(author_id, note_id, cc):
     obj = {'id': note_id, 'type': 'Note', 'content': '<p>hello @mypodcast</p>', 'attributedTo': author_id,

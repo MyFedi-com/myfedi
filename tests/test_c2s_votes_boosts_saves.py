@@ -1,5 +1,6 @@
-"""C2S stage 22 (spec docs/superpowers/specs/2026-12-24-c2s-votes-boosts-saves-design.md): where the owner may
-downvote (V1), boosts through the outbox (B1-B3), and saves with their read (S1-S3)."""
+"""Votes, boosts and saves through the C2S API: each item says whether the owner may downvote, boost or save it and has,
+and the outbox takes a Dislike, an Announce, an Add or Remove to the owner's bookmarks, and their Undo.
+"""
 import json
 from itertools import count
 from urllib.parse import quote
@@ -24,11 +25,14 @@ CONTEXT = 'https://www.w3.org/ns/activitystreams'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """Two local people, a community and a full token for `me`. `boosts` records each boost that would be federated, as
+    (user, post, undo). Any fetch of a URL fails the test.
+    """
     def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched a URL')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     monkeypatch.setattr('app.utils.get_request', no_fetch)
-    boosts = []   # what would federate: (user, post, undo)
+    boosts = []
     monkeypatch.setattr('app.shared.tasks.boosts.queue_boost',
                         lambda user_id, post_id, undo=False: boosts.append((user_id, post_id, undo)))
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
@@ -36,7 +40,7 @@ def world(app, api_baseline, monkeypatch):
     other = make_user(None, 'c2s22other', local=True, with_keys=True)
     for person in (me, other):
         person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
-    other.profile_community_posts = True   # their profile lists their posts (off by default), the read V1 is shown on
+    other.profile_community_posts = True  # off by default; the tests read their profile's posts
     cooking = make_community('cooking22')
     site = db.session.get(Site, 1)
     site.enable_downvotes = True
@@ -88,13 +92,14 @@ def _path(url: str) -> str:
 
 
 def _saved_items(world, query='?page=true', token=None) -> dict:
+    """A page of the owner's bookmarks."""
     response = _get(world, _path(_bookmarks(world)) + query, token or world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     return response.get_json()
 
 
 def _person_posts(world) -> list[dict]:
-    """The other person's posts as the owner reads them (stage 19's person read): each item's object."""
+    """The other person's posts as the owner reads them: each item's object."""
     url = f"/u/{world['me'].user_name}/person/posts?id={quote(world['other'].public_url(), safe='')}&page=true"
     response = _get(world, url, world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -103,9 +108,6 @@ def _person_posts(world) -> list[dict]:
 
 def _state(item: dict, *terms) -> tuple:
     return tuple(item.get(term) for term in terms)
-
-
-# ------------------------------------------------------------------------------------------------------------ V1
 
 
 def test_each_item_says_whether_the_owner_may_downvote_it_and_did(world):
@@ -133,9 +135,6 @@ def test_a_community_that_bans_the_owner_is_not_downvotable_and_the_terms_are_de
     assert terms['bookmarks'] == {'@id': 'c2s:bookmarks', '@type': '@id'}
 
 
-# --------------------------------------------------------------------------------------------------------- B1-B3
-
-
 def test_a_boost_goes_through_the_websites_own_and_is_shown_on_the_post(world):
     post = _post(world)
     item = {i['id']: i for i in _person_posts(world)}[post.ap_id]
@@ -144,7 +143,7 @@ def test_a_boost_goes_through_the_websites_own_and_is_shown_on_the_post(world):
     assert (activity['type'], activity['object']) == ('Announce', post.ap_id)
     assert PostBoost.query.filter_by(user_id=world['me'].id, post_id=post.id).count() == 1
     assert world['boosts'] == [(world['me'].id, post.id, False)]
-    _created(_send(world, {'type': 'Announce', 'object': post.ap_id}))   # a second boost changes nothing
+    _created(_send(world, {'type': 'Announce', 'object': post.ap_id}))  # a second boost changes nothing
     assert PostBoost.query.filter_by(user_id=world['me'].id, post_id=post.id).count() == 1
     assert len(world['boosts']) == 1
     assert _state({i['id']: i for i in _person_posts(world)}[post.ap_id], 'boosted') == (True,)
@@ -169,7 +168,7 @@ def test_comments_and_posts_the_website_would_not_boost_are_refused(world):
     _refused(_send(world, {'type': 'Announce', 'object': comment.ap_id}), 422, 'Only posts can be boosted')
     assert 'boostable' not in {i['id']: i for i in _saved_after(world, comment)}[comment.ap_id]
     blocked = _post(world)
-    db.session.add(UserBlock(blocker_id=world['other'].id, blocked_id=world['me'].id))   # its author blocks the owner
+    db.session.add(UserBlock(blocker_id=world['other'].id, blocked_id=world['me'].id))  # its author blocks the owner
     db.session.commit()
     assert shared_post.may_boost(world['me'], blocked) is False
     assert _state({i['id']: i for i in _person_posts(world)}[blocked.ap_id], 'boostable') == (False,)
@@ -186,9 +185,6 @@ def test_a_boost_needs_write_statuses(world):
     assert response.status_code == 403 and 'write:statuses' in response.headers.get('WWW-Authenticate', '')
 
 
-# --------------------------------------------------------------------------------------------------------- S1-S3
-
-
 def test_add_and_remove_save_and_unsave_posts_and_comments_privately(world):
     post = _post(world)
     comment = _comment(post, world['other'])
@@ -196,11 +192,11 @@ def test_add_and_remove_save_and_unsave_posts_and_comments_privately(world):
         saved = _created(_send(world, {'type': 'Add', 'object': row.ap_id, 'target': _bookmarks(world)}))
         assert (saved['type'], saved['object'], saved['target']) == ('Add', row.ap_id, _bookmarks(world))
         assert 'to' not in saved and 'cc' not in saved
-        assert world['client'].get(_path(saved['id']), headers={'Accept': AS}).status_code == 404   # served to no one
-        _created(_send(world, {'type': 'Add', 'object': row.ap_id, 'target': _bookmarks(world)}))   # once
+        assert world['client'].get(_path(saved['id']), headers={'Accept': AS}).status_code == 404  # served to no one
+        _created(_send(world, {'type': 'Add', 'object': row.ap_id, 'target': _bookmarks(world)}))  # a repeat
         assert model.query.filter_by(user_id=world['me'].id, **{column: row.id}).count() == 1
         _created(_send(world, {'type': 'Remove', 'object': row.ap_id, 'target': _bookmarks(world)}))
-        _created(_send(world, {'type': 'Remove', 'object': row.ap_id, 'target': _bookmarks(world)}))   # none left
+        _created(_send(world, {'type': 'Remove', 'object': row.ap_id, 'target': _bookmarks(world)}))  # none left
         assert model.query.filter_by(user_id=world['me'].id, **{column: row.id}).count() == 0
     assert world['boosts'] == []
 
@@ -217,6 +213,7 @@ def test_a_save_needs_the_owners_bookmarks_as_target_and_write_bookmarks(world):
 
 
 def _saved_after(world, *rows) -> list[dict]:
+    """Save each row in turn, then read the bookmarks."""
     for row in rows:
         _created(_send(world, {'type': 'Add', 'object': row.ap_id, 'target': _bookmarks(world)}))
     return [item['object'] for item in _saved_items(world)['orderedItems']]
@@ -256,7 +253,7 @@ def test_the_saves_read_leaves_out_what_the_owner_may_no_longer_open_and_pages_p
     older, held, withheld = _post(world), _post(world), _post(world)
     on_held = _comment(held, world['other'])
     _saved_after(world, older, held, on_held, withheld)
-    held.status = withheld.status = POST_STATUS_REVIEWING   # under review: only its author may open it
+    held.status = withheld.status = POST_STATUS_REVIEWING  # only its author may open it
     db.session.commit()
     page = _saved_items(world)
     assert page['orderedItems'] == [] and 'next' in page, 'both saves of this page are withheld, and paging goes on'
@@ -273,7 +270,7 @@ def test_the_saves_read_is_the_owners_alone_and_needs_read_bookmarks(world):
     narrow, _refresh = tokens.issue_token(world['app'], world['me'], 'read:statuses')
     response = _get(world, path, narrow)
     assert response.status_code == 403 and 'read:bookmarks' in response.headers.get('WWW-Authenticate', '')
-    assert world['client'].get(path).status_code == 302   # a browser goes to the profile (D177)
+    assert world['client'].get(path).status_code == 302  # a browser goes to the profile
 
 
 def test_secure_modes_minimal_document_names_the_saves_and_the_owner_reads_them(world):

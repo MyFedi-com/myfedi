@@ -1,4 +1,6 @@
-"""D19 restricts seeing, not enforcement: a moderator may remove a followers-only object they cannot view."""
+"""Visibility limits seeing, not enforcement: an admin may remove a followers-only object they cannot view, and nothing
+they are shown on the way names it.
+"""
 from unittest.mock import patch
 
 import pytest
@@ -22,6 +24,7 @@ def removed(model, id_):
 
 
 def web(app, user, url, data):
+    """POST as `user`, with the federating tasks replaced."""
     from tests.test_visibility_interactions import send
     with patch('app.shared.post.task_selector'), patch('app.shared.reply.task_selector'):
         return send(app, user, 'post', url, data)
@@ -166,4 +169,4 @@ def test_the_modlog_does_not_name_removed_followers_only_content(app, visibility
     assert len(entries) == 2
     for entry in entries:
         assert entry.link_text == 'followers-only content'
-        assert entry.target_user_id == w.author.id  # R3: kept; neutralized on read
+        assert entry.target_user_id == w.author.id  # kept, and made neutral when read

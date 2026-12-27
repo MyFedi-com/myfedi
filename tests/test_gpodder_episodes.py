@@ -1,6 +1,6 @@
-"""gpodder sync's episode actions (plan W4c; spec docs/superpowers/specs/2026-11-12-gpodder-sync-design.md §5, ruling
-G3): kept per person, the newest of each action on each episode, answered since a time; a play of an episode that is a
-post here marks it read for the person, if they may read it."""
+"""gpodder sync's episode actions: the newest of each action on each episode is kept per person, and answered since a
+time. A play of an episode that is a post here marks it read for the person, if they may read it.
+"""
 import base64
 from datetime import datetime, timedelta
 

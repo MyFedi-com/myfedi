@@ -1,10 +1,11 @@
 """A name stored in a notification's or report's `targets` links by id, so it reaches the account it names on whichever
-domain the viewer is on (follow-up F1).
+domain the viewer is on.
 
-`/u/bob` on the onion is the onion's own `bob`, a namesake of the primary domain's. A new row stores the id beside the
-name and links to `/user/<id>`; a community to `/community/<id>`. A row stored before has the name alone: a bare name
-is the primary domain's, `name@domain` is that domain's, and a name that finds nothing is shown as text, never as the
-ambiguous `/u/<name>`."""
+`/u/bob` on the onion is the onion's own `bob`, a namesake of the primary domain's. So a new row stores the id beside
+the name and links to `/user/<id>`, or to `/community/<id>`. An older row has the name alone: a bare name is the primary
+domain's and `name@domain` is that domain's. A name that finds nothing is shown as text, never as the ambiguous
+`/u/<name>`.
+"""
 import pathlib
 import re
 from datetime import datetime
@@ -72,7 +73,7 @@ def test_an_old_row_with_a_bare_name_links_to_the_default_domains_account(app, b
 
 
 def test_an_old_row_with_a_domain_links_to_that_domains_account(app, bobs):
-    """On the primary domain the onion's account is hidden (follow-up F6), so there it is text; on the onion, a link."""
+    """The onion's account is hidden on the primary domain, so there it is text."""
     with primary_request(app):
         assert target_href({'author_user_name': 'bob@abc.onion'}, 'author_user_name') is None
     with onion_request(app):
@@ -142,8 +143,7 @@ def test_stored_name_id_finds_a_user_or_a_community(app, bobs):
 
 
 def test_no_template_builds_a_path_from_a_stored_name():
-    """Every href made from a `targets` name goes through `target_link`: a relative `/u/` or `/c/` path built from a
-    stored name is the namesake bug."""
+    """A relative `/u/` or `/c/` path would lead to the namesake, so every such link goes through `target_link`."""
     pattern = re.compile(r'href="/(?:u|c)/\{\{[^}]*targets')
     offenders = [f'{p.relative_to(TEMPLATES)}:{n}' for p in sorted(TEMPLATES.rglob('*.html'))
                  for n, line in enumerate(p.read_text().splitlines(), 1) if pattern.search(line)]
@@ -151,7 +151,7 @@ def test_no_template_builds_a_path_from_a_stored_name():
 
 
 def test_an_automated_reporter_is_text_not_a_link_to_user_one(app, bobs):
-    """The automated reports store `reporter_id: 1` and the name `automated`."""
+    """Automated reports store `reporter_id: 1` with the name `automated`, which is no account."""
     targets = {'reporter_user_name': 'automated', 'reporter_id': 1}
     with onion_request(app):
         assert target_href(targets, 'reporter_user_name') is None

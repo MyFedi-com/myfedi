@@ -1,6 +1,6 @@
-"""The post and comment listings by a set of authors (plan W1.2: a Mastodon home timeline is the posts and comments of
-the people the viewer follows, ruling M2). Each author's posts are listed as their profile lists them: followers-only
-ones to their followers only."""
+"""The post and comment listings by a set of authors, as a Mastodon home timeline reads them. Each author's posts are
+listed as on their profile: followers-only ones to their followers alone.
+"""
 from itertools import count
 
 import pytest
@@ -67,7 +67,7 @@ def test_comments_by_any_of_the_authors_and_no_one_else(world):
 
 
 def test_a_followers_only_comment_is_listed_to_a_follower_alone(world):
-    """On a third person's post: the author a reply answers may see it too (R-REPLYVIEW)."""
+    """The post is a third person's, because the author whom a reply answers may see it too."""
     post = _post(world, make_user(None, 'setthird', local=True))
     hidden = make_post_reply(post, world['followed'])
     hidden.visibility = VISIBILITY_FOLLOWERS

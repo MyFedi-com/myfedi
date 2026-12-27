@@ -1,6 +1,6 @@
-"""Client ID Metadata Documents and the signed-in actor (spec docs/superpowers/specs/2026-12-18-c2s-api-design.md §8;
-draft-ietf-oauth-client-id-metadata-document-03): a client named by an https URL, whose document there is its
-registration; and the actor id in a person's token answer."""
+"""Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document) and the signed-in actor: a client named
+by an https URL, whose document there is its registration; and the actor id in a person's token answer.
+"""
 from base64 import urlsafe_b64encode
 from datetime import timedelta
 from hashlib import sha256
@@ -26,6 +26,7 @@ CHALLENGE = urlsafe_b64encode(sha256(VERIFIER.encode()).digest()).rstrip(b'=').d
 
 
 def _document(**overrides):
+    """A valid client document; `overrides` replaces keys, and None drops one."""
     document = {'client_id': CLIENT_ID, 'client_name': 'Example App', 'client_uri': 'https://client.example/',
                 'redirect_uris': [CALLBACK], 'grant_types': ['authorization_code'], 'response_types': ['code'],
                 'token_endpoint_auth_methods_supported': ['none'], 'scope': 'read write'}
@@ -34,7 +35,7 @@ def _document(**overrides):
 
 
 class _Server:
-    """What client.example answers, and every URL asked of it."""
+    """Stands in for `get_request`: what client.example answers (set `answer`), and every URL asked of it."""
 
     def __init__(self):
         self.answer = lambda uri: httpx.Response(200, json=_document())
@@ -47,6 +48,7 @@ class _Server:
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """The fake document server, a local person and a client. The SSRF check is off, so no test looks a name up."""
     served = _Server()
     monkeypatch.setattr(cimd, 'get_request', served)
     monkeypatch.setattr(cimd, 'is_invalid_get_request_uri', lambda uri: False)
@@ -55,6 +57,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _query(**overrides):
+    """The authorization request; `overrides` replaces parameters, and None leaves one out."""
     query = {'response_type': 'code', 'client_id': CLIENT_ID, 'redirect_uri': CALLBACK, 'scope': 'read',
              'state': 's', 'code_challenge': CHALLENGE, 'code_challenge_method': 'S256'}
     query.update(overrides)
@@ -62,11 +65,13 @@ def _query(**overrides):
 
 
 def _signed_in(world):
+    """The client, signed in as the person."""
     login(world['client'], world['user'])
     return world['client']
 
 
 def _approved_code(world):
+    """The code the person's approval sends to the app."""
     client = _signed_in(world)
     response = client.post('/oauth/authorize', query_string=_query(),
                            data={'csrf_token': csrf(world['flask'], client), 'approve': 'y'})
@@ -76,20 +81,19 @@ def _approved_code(world):
 
 
 def _exchange(world, code, **fields):
+    """Trade the code at the token endpoint; `fields` replaces parameters, and None leaves one out."""
     data = {'grant_type': 'authorization_code', 'code': code, 'redirect_uri': CALLBACK, 'client_id': CLIENT_ID,
             'code_verifier': VERIFIER}
     data.update(fields)
     return world['client'].post('/oauth/token', data={name: value for name, value in data.items() if value is not None})
 
 
-# §8.1
 def test_the_metadata_says_documents_are_supported(world):
     body = world['client'].get('/.well-known/oauth-authorization-server').get_json()
     assert body['client_id_metadata_document_supported'] is True
-    assert 'app_registration_endpoint' in body   # Mastodon registration stays (C5)
+    assert 'app_registration_endpoint' in body   # Mastodon's own registration stays
 
 
-# §8.6: the whole flow
 def test_a_client_named_by_its_document_signs_a_person_in(world):
     code = _approved_code(world)
     response = _exchange(world, code)
@@ -136,7 +140,6 @@ def test_an_apps_own_token_names_no_actor(world):
     assert 'access_token' in body and 'activitypub_actor_id' not in body
 
 
-# §8.6: what such a client may not do
 def test_one_that_sends_a_secret_is_refused(world):
     response = _exchange(world, _approved_code(world), client_secret='anything')  # noqa: S106 -- a made-up secret
     assert response.status_code in (400, 401) and response.get_json()['error'] == 'invalid_client'
@@ -172,7 +175,6 @@ def test_a_scope_its_document_does_not_list_is_refused(world):
     assert response.status_code == 302 and 'error=invalid_scope' in response.headers['Location']
 
 
-# §8.2
 @pytest.mark.parametrize('client_id', [
     'https://client.example', 'https://client.example/', 'https://user@client.example/app.json',
     'https://client.example/a/../app.json', 'https://client.example/./app.json', 'https://client.example/app.json#x',
@@ -207,7 +209,6 @@ def test_a_query_is_allowed_and_compared_as_given(world):
         assert cimd.client(CLIENT_ID + '?v=1').client_id == CLIENT_ID + '?v=1'
 
 
-# §8.3: the cache
 @pytest.mark.parametrize('header, kept', [
     (None, timedelta(minutes=5)), ('max-age=60', timedelta(minutes=5)), ('public, max-age=3600', timedelta(hours=1)),
     ('max-age="7200"', timedelta(hours=2)), ('max-age=999999', timedelta(hours=24)),
@@ -254,7 +255,6 @@ def test_documents_the_draft_allows_are_accepted(world, methods):
         assert cimd.client(CLIENT_ID) is not None
 
 
-# §8.4, §8.5: terminal failures
 @pytest.mark.parametrize('answer', [
     lambda uri: httpx.Response(200, json=_document(client_id='https://other.example/app.json')),
     lambda uri: httpx.Response(200, json=_document(client_secret='s')),  # noqa: S106 -- a made-up secret
@@ -300,6 +300,7 @@ def test_an_invalid_document_leaves_the_client_unknown(world, answer):
 
 
 def _raises(error):
+    """An answer for `_Server` that raises this error."""
     def answer(uri):
         raise error
     return answer
@@ -321,7 +322,6 @@ def test_an_address_the_ssrf_guard_refuses_is_never_fetched(world):
     assert world['served'].asked == []
 
 
-# §8.5: transient failures
 TRANSIENT = [_raises(httpx.ConnectError('down')), _raises(httpx.ReadTimeout('')),
              _raises(ResponseTooLarge('https://client.example/app.json took longer than 10 seconds')),
              lambda uri: httpx.Response(503), lambda uri: httpx.Response(429)]

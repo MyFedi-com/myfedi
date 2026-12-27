@@ -1,8 +1,9 @@
-"""One gate in front of every route that names an account, community, post or reply (follow-up F6, review I8).
+"""One gate in front of every route that names an account, community, post or reply.
 
-Off the onion, a route whose arguments name an onion row answers as a route naming a row nobody holds: the same status
-and the same body, so no route is an oracle for what exists on the onion. The gate is one table of argument names
-(app/hidden_routes.py): tests/test_hidden_routes_table.py walks the URL map against it."""
+Off the onion, a route whose arguments name an onion row answers as a route naming a row nobody holds, with the same
+status and the same body, so no route tells what exists on the onion. The gate is one table of argument names
+(app/hidden_routes.py), which tests/test_hidden_routes_table.py checks against the URL map.
+"""
 import pytest
 from sqlalchemy.exc import NoResultFound
 
@@ -38,8 +39,6 @@ def assert_same(app, user, method, hidden, missing, host=FIRST):
     assert found.status_code == 404, hidden
 
 
-# --- C3: a moderator's routes on a user id ------------------------------------------------------------------------
-
 def moderator_routes(onion, user_id):
     community = onion.first_art.id
     return [('GET', f'/community/community/{community}/{user_id}/ban_user_community'),
@@ -66,8 +65,6 @@ def test_on_the_onion_the_ban_page_names_its_account(app, onion_hidden_on_clearn
     assert response.status_code == 200
 
 
-# --- C2: a new message to an account by id --------------------------------------------------------------------------
-
 @pytest.mark.parametrize('method', ['GET', 'POST'])
 def test_a_new_message_to_an_onion_account_answers_as_one_to_an_id_nobody_holds(app, onion_hidden_on_clearnet_onion, method):
     assert_same(app, onion_hidden_on_clearnet_onion.admin, method, f'/chat/{onion_hidden_on_clearnet_onion.onion_bob.id}/new', f'/chat/{NOBODY}/new')
@@ -76,8 +73,6 @@ def test_a_new_message_to_an_onion_account_answers_as_one_to_an_id_nobody_holds(
 def test_on_the_onion_a_new_message_to_it_is_offered(app, onion_hidden_on_clearnet_onion):
     assert visit(app, onion_hidden_on_clearnet_onion.admin, 'GET', f'/chat/{onion_hidden_on_clearnet_onion.onion_bob.id}/new', host=ONION).status_code == 200
 
-
-# --- I1: the lookup redirects -----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('signed_in', [False, True])
 @pytest.mark.parametrize('hidden, missing', [
@@ -104,15 +99,11 @@ def test_on_the_onion_its_lookups_still_redirect(app, onion_hidden_on_clearnet_o
     assert response.status_code == 302 and response.headers['Location'].endswith('/u/bob')
 
 
-# --- I2: subscribing to an account's posts ---------------------------------------------------------------------------
-
 def test_subscribing_to_an_onion_account_answers_as_for_an_id_nobody_holds(app, onion_hidden_on_clearnet_onion):
     assert_same(app, onion_hidden_on_clearnet_onion.first_bob, 'POST', f'/user/{onion_hidden_on_clearnet_onion.onion_bob.id}/notification',
                 f'/user/{NOBODY}/notification')
     assert not onion_hidden_on_clearnet_onion.onion_bob.notify_new_posts(onion_hidden_on_clearnet_onion.first_bob.id)
 
-
-# --- M6: an account's alternate name ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('sub', ['', '/report', '/block', '/upvotes'])
 def test_an_onion_accounts_alternate_name_answers_as_a_name_nobody_holds(app, onion_hidden_on_clearnet_onion, sub):
@@ -121,8 +112,6 @@ def test_an_onion_accounts_alternate_name_answers_as_a_name_nobody_holds(app, on
     method = 'POST' if sub == '/block' else 'GET'
     assert_same(app, onion_hidden_on_clearnet_onion.first_bob, method, f'/u/quietotter{sub}', f'/u/loudbadger{sub}')
 
-
-# --- M10: junk in an argument -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('path', ['/u/%00', '/u/%00/upvotes', '/u/bob%00@x/report', '/c/%00', '/community/%00/moderate',
                                   '/community/%00/feed', f'/community/lookup/%00/{ONION}', '/community/lookup/art/%00',
@@ -133,8 +122,6 @@ def test_junk_in_an_object_argument_is_not_a_server_error(app, onion_hidden_on_c
     response = visit(app, onion_hidden_on_clearnet_onion.first_bob, 'GET', path) if signed_in else get(app, path)
     assert response.status_code in (302, 400, 404), (path, response.status_code)
 
-
-# --- C2: a conversation with an onion account -----------------------------------------------------------------------
 
 def test_the_chat_lists_no_conversation_with_an_onion_account_on_the_default_domain(app, talking, monkeypatch):
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the reply form renders its token
@@ -189,8 +176,6 @@ def test_the_apis_subscribe_answers_an_onion_account_as_an_id_nobody_holds(app, 
     assert not onion_hidden_on_clearnet_onion.onion_bob.notify_new_posts(onion_hidden_on_clearnet_onion.first_bob.id)
 
 
-# --- the gate and the views read a name alike (security scan) ------------------------------------------------------
-
 @pytest.mark.parametrize('spelling', ['QuietOtter', 'QUIETOTTER', 'quietotter%20', '%20quietotter', 'quietotter%09'])
 @pytest.mark.parametrize('sub', ['', '/report', '/upvotes'])
 def test_an_alternate_name_in_any_case_or_spacing_answers_as_a_name_nobody_holds(app, onion_hidden_on_clearnet_onion, spelling, sub):
@@ -215,8 +200,6 @@ def test_a_name_on_the_onion_in_any_case_or_spacing_answers_as_a_name_nobody_hol
     assert_same(app, onion_hidden_on_clearnet_onion.first_bob, 'GET', hidden, missing)
 
 
-# --- N-m7: a NUL in any string argument; N-m2: an alternate name that is also an account's name --------------------
-
 @pytest.mark.parametrize('path', ['/f/%00/submit', '/topic/%00/submit', '/tag/%00', '/f/a%00b', '/topic/a%00b',
                                   '/feed/lookup/%00/x'])
 @pytest.mark.parametrize('signed_in', [False, True])
@@ -233,8 +216,7 @@ def test_an_accounts_own_name_wins_over_an_onion_accounts_alternate_name(app, on
 
 
 def test_a_message_goes_with_its_conversation_for_the_gate_the_finder_and_the_batch(app, talking):
-    """m4: the gate asked about the sender and recipient, the finder and the batch about the conversation's members.
-    In a group conversation with an onion member, a message between two clearnet accounts is hidden by all three."""
+    """In a group conversation with an onion member, a message between two clearnet accounts is hidden by all three."""
     group = Conversation(user_id=talking.first_bob.id)
     group.members.extend([talking.first_bob, talking.admin, talking.onion_bob])
     db.session.add(group)
@@ -253,8 +235,7 @@ def test_a_message_goes_with_its_conversation_for_the_gate_the_finder_and_the_ba
 
 
 def test_a_message_whose_conversation_cannot_be_read_is_hidden_wherever_anything_is(app, talking):
-    """N4 (re-review 3): a message with no conversation (a legacy row) was shown everywhere; it fails closed, as a
-    reply whose ancestry cannot be read does (N-m3)."""
+    """A message with no conversation (a legacy row) fails closed, as a reply whose ancestry cannot be read does."""
     message = ChatMessage(conversation_id=None, sender_id=talking.admin.id, recipient_id=talking.first_bob.id,
                           body='LEGACY', body_html='<p>LEGACY</p>')
     db.session.add(message)
@@ -271,11 +252,10 @@ def test_a_message_whose_conversation_cannot_be_read_is_hidden_wherever_anything
         assert found_here(ChatMessage, message.id) is not None
 
 
-# --- the reaction picker's contents: each URL names its own kind of row ----------------------------------------------
-
 def test_the_reaction_picker_of_a_visible_post_or_reply_answers_where_anything_is_hidden(app, onion_hidden_on_clearnet_onion):
-    """Regression: `/post/<id>/emoji_list` named its id `comment_id`, so the gate looked the post up as a reply and the
-    post's picker was 404 on every storefront that hides anything."""
+    """Each URL must name its own kind of row: a post's id under the argument name `comment_id` would be looked up as a
+    reply.
+    """
     from tests.factories import make_post_reply
     world = onion_hidden_on_clearnet_onion
     world.first_bob.verified, world.first_bob.private_key = True, 'a key'

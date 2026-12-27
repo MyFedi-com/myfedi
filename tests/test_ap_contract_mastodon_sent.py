@@ -1,11 +1,10 @@
-"""Every activity we deliver to a Mastodon server is one it acts on, or one it has no use for, pinned (spec
-2026-12-11-federation-interop-contracts-design.md §5, for Mastodon 5.0.1): what a Mastodon account's server gets
-from us, driven through the code that sends it, each delivery checked by Mastodon's routing and rules
-(tests/mastodon_inbox.py) with what that server holds: bob, his statuses, our community he follows, and what it
-fetched of ours. A community's Announce makes Mastodon fetch the id announced (A:166-174), so that fetch is made here
-too, of what we serve.
+"""Every activity we deliver to a Mastodon 5.0.1 server is one it acts on, or one listed in `NOT_TAKEN`.
 
-Mastodon hosts no communities, so the Lemmy scenarios set in a remote community are not driven here."""
+The scenarios are those of tests/test_ap_contract_lemmy_sent.py, without the ones set in a remote community,
+as Mastodon hosts none. Each delivery is checked by Mastodon's routing and rules (tests/mastodon_inbox.py)
+against what bob's server holds. A community's Announce makes Mastodon fetch the id announced, so that fetch
+is made here too.
+"""
 import pytest
 
 from app import db
@@ -38,7 +37,7 @@ def receiver(app, world, inbox: str) -> Mastodon:
 
 
 A, U = 'Announce', 'Undo'
-# scenario -> (what drives it, the (type, the type of its object) of each delivery to Mastodon, in order)
+# scenario -> (what drives it, the (type, its object's type) of each delivery to Mastodon, in order)
 SCENARIOS = {
     'votes on a Mastodon status and a reply': (_votes, [
         ('Like', None), ('Dislike', None), (U, 'Like'), ('Like', None), (U, 'Like')]),
@@ -66,19 +65,17 @@ SCENARIOS = {
     'a boost of a Mastodon status, and its undoing': (_boost, [(A, None), (U, A)]),
 }
 
-# the inner activity is not served on its own (404), or is served and is not a status, a Create or an Announce
+# What Mastodon finds at the inner activity's id: nothing (404), or something other than a status, a Create or
+# an Announce.
 FETCHED_ONLY = ('gets nothing Mastodon reads', 'Mastodon takes only a status, a Create or an Announce there')
-# (the delivery's type, its object's type) -> what Mastodon does not take of it, pinned rather than fixed (spec §5,
-# Mastodon): what it has no use for, by its routing
+# (the delivery's type, its object's type) -> why Mastodon has no use for it. Known limits, kept.
 NOT_TAKEN = {
-    # no dislikes (A:30-65)
+    # no dislikes
     ('Dislike', None): ('no case for a Dislike',),
-    # no Undo of a Delete (act/undo.rb:5-18); and a deleted status's uri is tombstoned, so it never comes back
-    # (act/create.rb:18, 487-489): a restored post, comment or message stays deleted on Mastodon
+    # No Undo of a Delete, and a deleted status's uri is tombstoned: what we restore stays deleted on Mastodon.
     (U, 'Delete'): ('routes no Undo of Delete',),
-    # a community's Announce of an activity makes Mastodon fetch the activity's id and take only a Create or an
-    # Announce there (FRSS:28-38): what happens to a post through moderation, votes and edits of the community itself
-    # are of no use to it
+    # Mastodon fetches the announced activity's id and takes only a Create or an Announce there, so it has no
+    # use for votes, moderation and edits of the community.
     **{(A, kind): FETCHED_ONLY for kind in (U, 'Like', 'Lock', 'Add', 'Remove', 'Block', 'Update')},
 }
 
@@ -102,8 +99,7 @@ def test_mastodon_can_act_on_what_we_send(app, world, sent, scenario):
 
 @pytest.mark.parametrize('scenario', SCENARIOS)
 def test_mastodon_can_read_each_signer(app, world, sent, scenario):
-    """inboxes_controller.rb:9; signature_verification.rb:92-107: Mastodon fetches the signing actor by its key id
-    to verify the signature, and stores it as an account."""
+    """Mastodon fetches the signing actor by its key id to verify the signature, and stores it as an account."""
     SCENARIOS[scenario][0](world)
     fetch = fetcher(app)
     for signer in {signer for _, _, signer in signed(sent, MASTODON)}:
@@ -121,8 +117,9 @@ def test_mastodon_verifies_each_signature(app, world, sent, scenario):
 
 
 def test_a_report_names_the_account_and_says_why(app, world, sent):
-    """act/flag.rb:9-27, 44-46: Mastodon files a report against each account a Flag names, with the statuses of
-    theirs it names, and takes `content` as the comment."""
+    """Mastodon files a report against each account a Flag names, with their statuses it names, and takes
+    `content` as the comment.
+    """
     _reports(world)
     [(_, flag, _)] = signed(sent, MASTODON)
     assert flag['object'] == [world.bob.public_url(), world.bobs_post.ap_id]
@@ -130,8 +127,9 @@ def test_a_report_names_the_account_and_says_why(app, world, sent):
 
 
 def test_a_post_deleted_in_our_community_reaches_mastodon_as_its_authors_delete(app, world, sent):
-    """act/delete.rb:45-56: Mastodon deletes a status only at its author's word, so the community's Announce of the
-    Delete is of no use to it; the author's own Delete goes to it instead."""
+    """Mastodon deletes a status only at its author's word, so the author's own Delete goes to it, not the
+    community's Announce.
+    """
     post = _alices_post(world, world.local)
     lemmy_sent.pages.make_post(False, post.id)
     lemmy_sent.deletes.delete_post(False, world.alice.id, post.id, reason='spam')
@@ -141,8 +139,7 @@ def test_a_post_deleted_in_our_community_reaches_mastodon_as_its_authors_delete(
 
 
 def test_a_moderators_removal_reaches_mastodon_as_the_authors_delete(app, world, sent):
-    """A moderator removing a member's post: Mastodon takes it only as the author's, which this server speaks for
-    (its own accounts), as it already does for a followers-only post (deletes.py, R-FODELETE)."""
+    """Mastodon takes the removal only as the author's, whom this server speaks for."""
     post = _alices_post(world, world.local)
     lemmy_sent.pages.make_post(False, post.id)
     moderator = lemmy_sent.make_user(None, 'mod', local=True, with_keys=True)
@@ -154,8 +151,9 @@ def test_a_moderators_removal_reaches_mastodon_as_the_authors_delete(app, world,
 
 
 def test_a_remote_authors_post_removed_in_our_community_sends_mastodon_nothing(app, world, sent):
-    """Only the author's own server can speak for a remote author, and Mastodon takes the community's Announce of
-    the Delete for nothing: it is not sent the removal."""
+    """Only the author's own server can speak for a remote author, and Mastodon has no use for the community's
+    Announce of the Delete.
+    """
     post = lemmy_sent.make_post(world.local, world.bob, f'https://{MASTODON}/post/2', title='bob in books')
     db.session.commit()
     lemmy_sent.deletes.delete_post(False, world.alice.id, post.id, reason='spam')
@@ -163,7 +161,7 @@ def test_a_remote_authors_post_removed_in_our_community_sends_mastodon_nothing(a
 
 
 def test_a_deleted_authors_post_removed_sends_mastodon_nothing(app, world, sent):
-    """A deleted account cannot sign: its removed post is not sent to Mastodon in its name."""
+    """A deleted account cannot sign."""
     post = _alices_post(world, world.local)
     moderator = lemmy_sent.make_user(None, 'mod', local=True, with_keys=True)
     world.alice.deleted = True
@@ -173,7 +171,7 @@ def test_a_deleted_authors_post_removed_sends_mastodon_nothing(app, world, sent)
 
 
 def test_a_communitys_deletion_still_goes_to_mastodon_announced(app, world, sent):
-    """A community's own Delete has no status author to send it: the Announce is kept, as before."""
+    """A community's own Delete has no status author to send it, so it stays an Announce."""
     lemmy_sent.deletes.delete_community(False, world.alice.id, world.local.id)
     [(_, announce, signer)] = signed(sent, MASTODON)
     assert (announce['type'], announce['object']['object'], signer) == ('Announce', world.local.public_url(),
@@ -182,8 +180,9 @@ def test_a_communitys_deletion_still_goes_to_mastodon_announced(app, world, sent
 
 
 def _capitalised(world):
-    """alice as registration leaves a member who signed up as 'Alice' (app/utils.py finalize_user_setup): her
-    profile id lowercased, her public URL as she typed it."""
+    """alice as registration leaves a member who signed up as 'Alice': her profile id lowercased, her public url
+    as typed.
+    """
     world.alice.user_name = 'Alice'
     world.alice.ap_public_url = world.alice.ap_public_url.replace('/u/alice', '/u/Alice')
     db.session.commit()
@@ -192,8 +191,9 @@ def _capitalised(world):
 
 @pytest.mark.parametrize('scenario', [name for name in SCENARIOS if 'banned' not in name])
 def test_a_member_whose_name_has_capitals_reaches_mastodon(app, world, sent, scenario):
-    """Mastodon 5.0 matches ids exactly: the signer must be the activity's actor (PActS:42-77), the keyId a key the
-    signer publishes, and the signer's document served at its own id."""
+    """Mastodon 5.0 matches ids exactly: the signer must be the activity's actor, the keyId a key it publishes,
+    and its document served at its own id.
+    """
     _capitalised(world)
     drive, expected_sequence = SCENARIOS[scenario]
     drive(world)

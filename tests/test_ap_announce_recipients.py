@@ -1,42 +1,12 @@
-"""`announce_activity_to_followers`: who a local community's Announce reaches.
+"""`announce_activity_to_followers`: which instances a local community's Announce reaches, how it is sent, and
+what the envelope holds.
 
-The main fan-out. Every activity a local community relays -- a post, a vote, a lock, a
-delete, a report -- goes through this function, and what it decides is the recipient
-list. Fifteen of its statements had no test, including the whole of the branch that
-makes a **report** go to fewer instances than everything else.
+A report (`Flag`) names a suspect and a reporter, so it goes only to the instances hosting the community's
+moderators and to the reported author's instance (`admin_instance_id`), whose admins can act on it.
+Everything else goes to every instance with a member, except the one that hosts the activity's author.
 
-THE CLAIM THAT MATTERS. A `Flag` names a suspect and a reporter. It is fanned out to
-the instances hosting the community's MODERATORS, plus the instance hosting the
-reported author so that its own admins can act -- and NOT to every instance with a
-subscriber, which is where an ordinary post goes:
-
-    if is_flag:
-        instances = community.following_instances(include_dormant=True, mod_hosts_only=True)
-        if admin_instance_id != 1 and not any(i.id == admin_instance_id for i in instances):
-            admin_instance = db.session.get(Instance, admin_instance_id)
-            if admin_instance:
-                instances.append(admin_instance)
-    else:
-        instances = community.following_instances(include_dormant=True)
-
-`mod_hosts_only=True` adds `CommunityMember.is_moderator == True` to the join
-(app/models.py:1426). Dropping it -- one keyword -- broadcasts every report to every
-subscribing instance, and nothing in the suite noticed. The caller side is already
-covered: tests/test_inbox_dispatch_misc.py asserts the dispatcher passes
-`is_flag=True` and `admin_instance_id=reported.author.instance_id`. This file is the
-other half, the function that acts on them.
-
-`admin_instance_id` is the REPORTED AUTHOR's instance, not the reporter's -- the
-dispatcher passes `reported.author.instance_id`. That reads oddly against the
-parameter's name and is deliberate: the suspect's home admins are the people who can
-act on a report about their own user, and it is what Lemmy does. Pinned below rather
-than repaired, since the name is the only thing wrong with it.
-
-WHAT IS PATCHED, AND WHY. `send_to_remote_instance_fast` and
-`HttpSignature.signed_request` are the two sends, and both would leave the process;
-they are recorded instead. `instance_banned` does a Redis-backed lookup through
-`get_task_session`, so it is patched to a predicate this file controls. Nothing else
-is doubled: the instance rows, the memberships and the `ActivityBatch` writes are real.
+The sends and the notification server's Redis are recorded, and `instance_banned` is a predicate the test
+controls. The instances, memberships and ActivityBatch rows are real.
 """
 import json
 
@@ -57,13 +27,8 @@ HOST = 'test.piefed.local'
 
 @pytest.fixture
 def env(app, db_session):
-    """A local community with four remote member instances:
-
-    * `mod_host`   -- hosts a moderator
-    * `plain_host` -- hosts an ordinary member, which is what separates a Flag's
-                      recipients from everything else's
-    * `suspect_host` -- hosts the reported author, an ordinary member
-    * `creator_host` -- hosts the account that sent the activity being relayed
+    """A local community with four remote member instances: `mod_host` has a moderator, `plain_host` an ordinary
+    member, `suspect_host` the reported author, and `creator_host` the account whose activity is relayed.
     """
     from types import SimpleNamespace
     site = db.session.get(Site, 1)
@@ -72,10 +37,7 @@ def env(app, db_session):
     g.admin_ids = []
     db.session.commit()
     local = make_instance(HOST, software='piefed')
-    # An inbox on the LOCAL instance, so that appending it to the recipient list
-    # would produce an observable send. `make_instance` leaves `inbox` None, and the
-    # loop skips a host without one -- so a mutant dropping the `admin_instance_id != 1`
-    # guard was invisible until this row existed.
+    # The send loop skips a host without an inbox, so the local instance needs one for a wrong send to show.
     local.inbox = f'https://{HOST}/inbox'
     make_user(local, 'founder', local=True)
     community = make_community('general')
@@ -104,10 +66,8 @@ def env(app, db_session):
 
 
 def _announce(env, activity=None, banned_inboxes=(), **kwargs):
-    """Call the function and report the inboxes it sent to.
-
-    Returns (inboxes, async_calls, published) so a test can say WHERE an activity
-    went as well as whether it went at all.
+    """Call the function and return (inboxes sent to, inboxes signed for the notification server, published
+    Redis messages).
     """
     from app.activitypub.routes import announce_activity_to_followers
 
@@ -147,10 +107,7 @@ def _announce(env, activity=None, banned_inboxes=(), **kwargs):
             patch('app.redis_client', _Redis()):
         announce_activity_to_followers(env.community, env.creator, document, **kwargs)
 
-    # Every recipient list is checked for Nones, in every call: `if admin_instance:`
-    # keeps one out of the list, and the two guards below it -- this function's own
-    # `if instance and ...` and the loop's -- would hide one silently. A list holding
-    # None is the defect that guard prevents, so the list is what is asserted.
+    # The function's later guards skip a None silently, so the list itself is checked on every call.
     assert all(entry is not None for entry in woken), woken
 
     return sent, async_calls, published
@@ -161,15 +118,9 @@ def routes_awaken():
     return awaken_dormant_instance
 
 
-# --------------------------------------------------------------------------
-# The two head guards
-# --------------------------------------------------------------------------
-
-
 class TestWhenNothingIsAnnounced:
     def test_a_remote_community_relays_nothing(self, env):
-        """`if not community.is_local(): return`. A community another server
-        publishes is not ours to fan out for -- its own instance does that."""
+        """The community's own instance does that."""
         env.community.ap_id = 'general@peer.test'
         env.community.ap_profile_id = 'https://peer.test/c/general'
         db.session.commit()
@@ -180,9 +131,6 @@ class TestWhenNothingIsAnnounced:
         assert sent == []
 
     def test_a_banned_creator_relays_nothing(self, env):
-        """`if creator.banned: return`, checked before the recipient list is built,
-        so a banned account's activity reaches nobody rather than reaching everyone
-        minus its own host."""
         env.creator.banned = True
         db.session.commit()
 
@@ -191,7 +139,6 @@ class TestWhenNothingIsAnnounced:
         assert sent == []
 
     def test_an_unbanned_creator_on_a_local_community_relays(self, env):
-        """The control for both rows above."""
         sent, _, _ = _announce(env)
 
         assert sorted(sent) == ['https://mod-host.test/inbox',
@@ -199,18 +146,10 @@ class TestWhenNothingIsAnnounced:
                                 'https://suspect-host.test/inbox']
 
 
-# --------------------------------------------------------------------------
-# The Flag restriction
-# --------------------------------------------------------------------------
-
-
 class TestAReport:
     def test_a_report_skips_an_instance_that_only_hosts_a_subscriber(self, env):
-        """THE CLAIM. `plain_host` has a member of this community and no moderator,
-        so it gets every ordinary activity and must not get the report.
-
-        Dropping `mod_hosts_only=True` broadcasts every report to every subscribing
-        instance, which is what this row exists to catch.
+        """`plain_host` has a member and no moderator. Without `mod_hosts_only=True`, every report would be
+        broadcast to every subscribing instance.
         """
         sent, _, _ = _announce(env, is_flag=True,
                               admin_instance_id=env.suspect.instance_id)
@@ -224,18 +163,14 @@ class TestAReport:
         assert 'https://mod-host.test/inbox' in sent
 
     def test_a_report_reaches_the_reported_authors_host(self, env):
-        """`admin_instance_id` is the REPORTED AUTHOR's instance -- the dispatcher
-        passes `reported.author.instance_id` -- so the suspect's own admins are told
-        about a report against their user. That is why `suspect_host` is here at all,
-        having no moderator."""
+        """The suspect's own admins are told of a report against their user."""
         sent, _, _ = _announce(env, is_flag=True,
                               admin_instance_id=env.suspect.instance_id)
 
         assert 'https://suspect-host.test/inbox' in sent
 
     def test_an_ordinary_activity_reaches_all_three(self, env):
-        """The control that makes the three rows above mean something: without it, a
-        fix that sent reports nowhere would pass every one of them."""
+        """The control: sending reports nowhere would pass the tests above."""
         sent, _, _ = _announce(env)
 
         assert 'https://plain-host.test/inbox' in sent
@@ -243,14 +178,7 @@ class TestAReport:
         assert 'https://suspect-host.test/inbox' in sent
 
     def test_a_local_admin_instance_is_not_appended(self, env):
-        """`if admin_instance_id != 1`. Instance 1 is this server; appending it would
-        send the community's own Announce to its own inbox.
-
-        `following_instances` filters `Instance.id != 1`, so the `not any(...)` half is
-        True for the local instance and the `!= 1` half is the only thing stopping it.
-        The fixture gives the local instance an inbox for exactly this row -- without
-        one the loop skips it anyway and the operand is unobservable.
-        """
+        """Appending the local instance would send the community's Announce to its own inbox."""
         sent, _, _ = _announce(env, is_flag=True, admin_instance_id=1)
 
         assert f'https://{HOST}/inbox' not in sent
@@ -258,8 +186,7 @@ class TestAReport:
 
     def test_an_admin_instance_that_already_hosts_a_moderator_is_not_doubled(
             self, env):
-        """`not any(i.id == admin_instance_id for i in instances)`. The suspect's host
-        is often a mod host too, and the same inbox must not be sent to twice."""
+        """The suspect's host is often a moderator's host too."""
         sent, _, _ = _announce(env, is_flag=True,
                               admin_instance_id=env.moderator.instance_id)
 
@@ -267,30 +194,15 @@ class TestAReport:
         assert sorted(sent) == ['https://mod-host.test/inbox']
 
     def test_an_admin_instance_id_naming_no_instance_is_not_appended(self, env):
-        """`if admin_instance:`. The id comes from a row the dispatcher read, and the
-        guard is there for the case it names nothing.
-
-        Dropping it does not crash -- `awaken_dormant_instance` opens
-        `if instance and not instance.gone_forever:` and the send loop opens
-        `if instance and ...`, so a None in the list is silently skipped twice. What
-        it does is put a None in the recipient list, which `_announce` asserts against
-        on every call. Without that assertion this row passed under the mutation.
-        """
+        """A None in the list would not crash, only be skipped, so `_announce` checks the list for one."""
         sent, _, _ = _announce(env, is_flag=True, admin_instance_id=999999)
 
         assert sorted(sent) == ['https://mod-host.test/inbox']
 
 
-# --------------------------------------------------------------------------
-# Which instances in the list are actually sent to
-# --------------------------------------------------------------------------
-
-
 class TestTheRecipientFilter:
     def test_the_creators_own_instance_is_skipped(self, env):
-        """`if creator.instance_id != instance.id` -- the host that sent us the
-        activity already has it. `creator_host` is a member instance and appears in
-        no assertion above for this reason; this row is where it is named."""
+        """The host that sent the activity already has it."""
         sent, _, _ = _announce(env)
 
         assert 'https://creator-host.test/inbox' not in sent
@@ -305,9 +217,7 @@ class TestTheRecipientFilter:
                                 'https://suspect-host.test/inbox']
 
     def test_a_defederated_instance_is_skipped(self, env):
-        """`not instance_banned(instance.inbox)`. The one call site of ~40 that is
-        handed an inbox url rather than a domain, which round 198 recorded as correct
-        because `instance_banned` normalises through `inbox_domain`."""
+        """`instance_banned` is given the inbox url here and reduces it to a domain itself."""
         sent, _, _ = _announce(env,
                                banned_inboxes={'https://plain-host.test/inbox'})
 
@@ -315,9 +225,7 @@ class TestTheRecipientFilter:
         assert 'https://mod-host.test/inbox' in sent
 
     def test_an_instance_that_is_gone_forever_is_skipped(self, env):
-        """`instance.online()` is `not (self.dormant or self.gone_forever)`, and
-        `following_instances` already filters `gone_forever` out of the query -- so
-        this row proves the pair agree rather than either alone."""
+        """Both `following_instances` and `online()` refuse such an instance; this shows only that they agree."""
         env.plain_host.gone_forever = True
         db.session.commit()
 
@@ -326,11 +234,7 @@ class TestTheRecipientFilter:
         assert 'https://plain-host.test/inbox' not in sent
 
     def test_a_dormant_instance_is_in_the_list_and_skipped_by_online(self, env):
-        """`include_dormant=True` puts it in the list, `online()` keeps it out of the
-        send, and `awaken_dormant_instance` is what may change that in between. The
-        two are deliberately not the same test: the list is built to include dormant
-        hosts precisely so one can be woken.
-        """
+        """Dormant hosts are listed so that one can be woken; `online()` still keeps this one out of the send."""
         env.plain_host.dormant = True
         env.plain_host.start_trying_again = None
         db.session.commit()
@@ -340,10 +244,7 @@ class TestTheRecipientFilter:
         assert 'https://plain-host.test/inbox' not in sent
 
     def test_a_dormant_instance_whose_wait_has_passed_is_woken_and_sent_to(self, env):
-        """The reason `include_dormant=True` is there at all.
-        `awaken_dormant_instance` clears `dormant` when `start_trying_again` has
-        passed, and it runs BEFORE `online()` is asked -- so a host that has slept
-        long enough receives this same activity rather than the next one."""
+        """`awaken_dormant_instance` runs before `online()`, so the host gets this activity, not only the next."""
         from app.models import utcnow
         from datetime import timedelta
         env.plain_host.dormant = True
@@ -357,11 +258,6 @@ class TestTheRecipientFilter:
         assert db.session.get(Instance, env.plain_host.id).dormant is False
 
 
-# --------------------------------------------------------------------------
-# The three ways an activity leaves
-# --------------------------------------------------------------------------
-
-
 class TestHowItIsSent:
     def _vote(self):
         return {'@context': ['https://www.w3.org/ns/activitystreams'],
@@ -370,8 +266,7 @@ class TestHowItIsSent:
                 'object': 'https://test.piefed.local/p/1'}
 
     def test_a_batchable_activity_to_a_piefed_host_is_queued_not_sent(self, env):
-        """`can_batch and (software == 'piefed' or software == 'pylova')` writes an
-        `ActivityBatch` row instead of sending, which is how votes are collapsed."""
+        """PieFed and Pylova hosts read batches, so an `ActivityBatch` row is written instead."""
         env.plain_host.software = 'piefed'
         db.session.commit()
 
@@ -393,8 +288,7 @@ class TestHowItIsSent:
             instance_id=env.plain_host.id).count() == 1
 
     def test_another_software_is_sent_to_even_when_batching_is_allowed(self, env):
-        """The control for the software half of that condition: `lemmy` cannot read a
-        batch, so it gets the activity directly."""
+        """Lemmy cannot read a batch."""
         assert env.plain_host.software == 'lemmy'
 
         sent, _, _ = _announce(env, can_batch=True)
@@ -403,8 +297,6 @@ class TestHowItIsSent:
         assert ActivityBatch.query.count() == 0
 
     def test_a_piefed_host_is_sent_to_when_batching_is_not_allowed(self, env):
-        """And the control for the other half. `can_batch` is the caller's decision --
-        only votes and likes pass it -- so a post to a piefed host goes directly."""
         env.plain_host.software = 'piefed'
         db.session.commit()
 
@@ -415,9 +307,9 @@ class TestHowItIsSent:
 
     def test_a_vote_goes_through_the_notif_server_when_one_is_configured(
             self, env, monkeypatch):
-        """`NOTIF_SERVER and is_vote(...)`: the signed requests are collected and
-        published to Redis in one message rather than sent one at a time. `is_vote`
-        reads the ANNOUNCE wrapper, so the inner object's type is what decides it."""
+        """The signed requests are published to Redis in one message. That service does not retry, which is
+        acceptable for a vote.
+        """
         from flask import current_app
         monkeypatch.setitem(current_app.config, 'NOTIF_SERVER', 'notifs.test')
 
@@ -434,7 +326,6 @@ class TestHowItIsSent:
 
     def test_a_non_vote_is_sent_directly_even_with_a_notif_server(self, env,
                                                                 monkeypatch):
-        """The control for the `is_vote` half."""
         from flask import current_app
         monkeypatch.setitem(current_app.config, 'NOTIF_SERVER', 'notifs.test')
 
@@ -445,18 +336,11 @@ class TestHowItIsSent:
         assert 'https://mod-host.test/inbox' in sent
 
     def test_a_vote_is_sent_directly_when_no_notif_server_is_configured(self, env):
-        """And for the other half. The suite's config leaves `NOTIF_SERVER` unset,
-        which is why every other row here reaches `send_to_remote_instance_fast`."""
         sent, async_calls, published = _announce(env, activity=self._vote())
 
         assert async_calls == []
         assert published == []
         assert 'https://mod-host.test/inbox' in sent
-
-
-# --------------------------------------------------------------------------
-# The envelope
-# --------------------------------------------------------------------------
 
 
 class TestTheAnnounceItself:
@@ -472,8 +356,7 @@ class TestTheAnnounceItself:
         return payloads[0]
 
     def test_an_inner_context_the_envelope_repeats_is_dropped(self, env):
-        """D138, fixed: the context used to be deleted from the caller's dict in
-        place; the caller's activity is now left as it was."""
+        """The caller's activity must be left as it was."""
         from app.activitypub.signature import default_context
         activity = {'@context': default_context(),
                     'id': 'https://creator-host.test/activities/3',
@@ -488,17 +371,13 @@ class TestTheAnnounceItself:
 
     @pytest.mark.parametrize('context', [
         ['https://www.w3.org/ns/activitystreams'],
-        # Mastodon's extension terms, as its own documents define them inline (the shape of
-        # tests/fixtures/mastodon_note_v4_5.json's context)
         ['https://www.w3.org/ns/activitystreams',
          {'toot': 'http://joinmastodon.org/ns#', 'sensitive': 'as:sensitive', 'Hashtag': 'as:Hashtag'}],
     ])
     def test_an_inner_context_of_its_own_is_kept(self, env, context):
-        """Audit F6. 'Must not carry its own context' is no JSON-LD rule: an
-        embedded context is legal (JSON-LD 1.1 §4.1) and may define the relayed
-        activity's extension terms, which the envelope's minimal context does
-        not. Stripping it lost them for a JSON-LD consumer; plain-JSON peers
-        (Lemmy, Mbin) ignore the key."""
+        """An embedded context is legal (JSON-LD 1.1 §4.1) and may define the activity's extension terms, which
+        the envelope's context does not. Plain-JSON peers ignore the key.
+        """
         from app.activitypub.signature import default_context
         activity = {'@context': context, 'id': 'https://creator-host.test/activities/3',
                     'type': 'Create', 'actor': 'https://creator-host.test/u/acreator',
@@ -510,8 +389,6 @@ class TestTheAnnounceItself:
         assert announce['@context'] == default_context()
 
     def test_an_activity_with_no_context_is_announced_unchanged(self, env):
-        """The `if '@context' in activity` guard: a peer that sent none is not a
-        KeyError."""
         activity = {'id': 'https://creator-host.test/activities/4', 'type': 'Create',
                     'actor': 'https://creator-host.test/u/acreator',
                     'object': {'id': 'https://creator-host.test/p/3'}}
@@ -521,8 +398,7 @@ class TestTheAnnounceItself:
         assert announce['object'] == activity
 
     def test_the_envelope_names_the_community_as_the_actor(self, env):
-        """The community relays, so the community is the actor -- not the creator.
-        A peer checks the signature against this."""
+        """Peers check the signature against the actor, and it is the community that relays."""
         announce = self._captured(env, {'id': 'x', 'type': 'Create', 'object': {}})
 
         assert announce['actor'] == env.community.public_url()
@@ -534,8 +410,9 @@ class TestTheAnnounceItself:
 
 
 def test_the_announce_carries_no_blind_addressing_and_leaves_the_callers_activity_alone(env):
-    """AS2 §7: bto and bcc are removed before delivery. The relayed activity is a peer's, so it may carry them, on the
-    activity or its object; every follower instance would otherwise read who was blind-copied."""
+    """AS2 §7: bto and bcc are removed before delivery. A peer's activity may carry them, and every follower
+    instance would see who was blind-copied.
+    """
     activity = {'id': 'https://creator-host.test/activities/2', 'type': 'Create',
                 'actor': 'https://creator-host.test/u/acreator', 'bcc': ['https://x.test/u/hidden'],
                 'object': {'id': 'https://creator-host.test/p/2', 'type': 'Page', 'bto': ['https://x.test/u/hidden']}}
@@ -549,4 +426,4 @@ def test_the_announce_carries_no_blind_addressing_and_leaves_the_callers_activit
     for payload in payloads:
         assert 'bcc' not in payload['object'] and 'bto' not in payload['object']['object']
         assert payload['object']['object']['id'] == 'https://creator-host.test/p/2'
-    assert activity['bcc'] and activity['object']['bto']   # the caller's dict is untouched
+    assert activity['bcc'] and activity['object']['bto']  # the caller's dict is untouched

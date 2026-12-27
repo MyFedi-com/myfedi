@@ -1,42 +1,12 @@
-"""A username containing a regex metacharacter, interpolated unescaped into a
-validation pattern, let a user claim a private feed url in someone else's
+"""A user name that holds a regex metacharacter must not let its owner claim a private feed url in somebody else's
 namespace.
 
-Two sites, one chain:
+`apply_feed_url_rules` (app/utils.py) puts the owner's name into the pattern a private feed url must match. Unescaped,
+the name `a.b` would accept `myfeed/aXb`, which reads as user `aXb`'s. Escaping is the defence that holds, because a
+name stored long ago may hold anything; the admin form's character check only stops new ones.
 
-1. `app/admin/forms.py` `AddUserForm.validate_user_name` -- the admin
-   user-creation path -- checked only that '@' was absent. No charset
-   restriction, so an admin-created username could contain any regex
-   metacharacter. (`app/auth/forms.py` `RegistrationForm.validate_user_name`,
-   the self-registration path, has always enforced `^[a-zA-Z0-9_]+$`.)
-2. `app/utils.py` `apply_feed_url_rules` builds its private-mode pattern by
-   string concatenation:
-
-       regex = r'^[a-zA-Z0-9_]+(?:/' + current_user.user_name.lower() + ')?$'
-
-   With a username of `a.b` that pattern is `^[a-zA-Z0-9_]+(?:/a.b)?$`, in
-   which `.` matches ANY character -- so the private feed url `myfeed/aXb`
-   validates for user `a.b`, planting a feed in a url namespace that reads as
-   user `aXb`'s.
-
-The reachable path is private-mode with a '/' already in the url: it satisfies
-neither of the two rewrite branches, falls through to the bare `else`, and the
-url is carried into the regex check as typed (lowercased).
-
-**Both sites are fixed, and only one of them is load-bearing.** `re.escape()`
-in `apply_feed_url_rules` is the defence that holds no matter what usernames
-exist -- including rows already sitting in a production database, created
-before the admin form learned to refuse them. New validation does not clean old
-rows. The admin-form charset check is defence in depth: it stops NEW rows of
-that shape, and it closes the gap between the two user-creation paths, but on
-its own it would leave every pre-existing metacharacter username live.
-
-**The over-correction guard is the test that matters most.** A wrong
-`re.escape()`, or a fix that simply refused to build the private pattern for
-such a username, would pass every "the claim is refused" test below while
-locking user `a.b` out of their own namespace entirely. Every metacharacter
-case here is therefore paired: the foreign namespace is refused AND the user's
-own is still accepted.
+Every refusal of a foreign namespace is paired with a check that the user keeps their own, or a fix that locked `a.b`
+out altogether would pass.
 """
 import re
 
@@ -53,14 +23,8 @@ CHARSET_ERROR = 'User names can only contain letters, numbers, and underscores.'
 
 
 def admin_form_errors(app, user_name):
-    """Drive AddUserForm end to end over a complete, otherwise-valid
-    submission that varies exactly one thing: the user name. Everything else
-    is filled so that a rejection can only have come from the user_name rule
-    -- a partially-filled form would be rejected for the wrong reason and a
-    test asserting "invalid" would pass against a form that rejects
-    everything.
-
-    Returns (form.validate() result, the user_name field's error strings).
+    """What AddUserForm answers for a user name, as (valid, the field's errors). Everything else in the submission is
+    valid, so a refusal can only come from the name.
     """
     with app.test_request_context('/'):
         form = AddUserForm(
@@ -81,14 +45,12 @@ def admin_form_errors(app, user_name):
 
 
 class TestTheNamespaceClaimIsRefused:
-    """The reported defect itself: user `a.b` claiming `myfeed/aXb`."""
+    """User `a.b` claiming `myfeed/aXb`."""
 
     def test_a_metacharacter_username_cannot_claim_a_foreign_namespace(self, app, db_session):
         viewer = local_user('a.b')
 
-        # The pre-fix pattern, built here rather than described, so this test
-        # states what it is defending against instead of trusting a comment:
-        # unescaped, 'a.b' matches the unrelated segment 'aXb'.
+        # The unescaped pattern does match the unrelated segment, so this is a real claim.
         assert re.match(r'^[a-zA-Z0-9_]+(?:/' + viewer.user_name.lower() + ')?$', 'myfeed/aXb')
         assert viewer.user_name.lower() != 'axb'
 
@@ -96,25 +58,14 @@ class TestTheNamespaceClaimIsRefused:
 
         assert result is False
         assert len(errors) == 1
-        # The message, not just the count: apply_feed_url_rules' dash guard
-        # rejects with the same (False, one error) shape, so only the text
-        # says WHICH guard refused this.
+        # The message as well as the count: the refusal of a dash has the same shape.
         assert str(errors[0]) == REGEX_ERROR
-        # Private + already contains '/', so the else branch merely lowered
-        # it -- the url reaching the regex is 'myfeed/axb', unchanged in
-        # shape.
+        # It already holds a '/', so nothing is appended and it is only lower-cased.
         assert url_data == 'myfeed/axb'
 
 
 class TestTheLegitimateCaseStillWorks:
-    """The over-correction guard. `a.b` is a real user; escaping the pattern
-    must not cost them their own feed namespace.
-
-    Neither test here fails before the fix -- they cannot, since the pre-fix
-    pattern is strictly more permissive. They exist to reject a fix that
-    over-corrects, which is the failure mode `re.escape()` is easiest to get
-    wrong in.
-    """
+    """`a.b` is a real user, and escaping the pattern must not cost them their own namespace."""
 
     def test_a_metacharacter_user_can_still_claim_their_own_namespace(self, app, db_session):
         viewer = local_user('a.b')
@@ -125,11 +76,7 @@ class TestTheLegitimateCaseStillWorks:
         assert url_data == 'myfeed/a.b'
 
     def test_the_append_username_branch_still_produces_a_valid_url(self, app, db_session):
-        """The ordinary private-feed flow: no '/' typed, so the function
-        appends '/<username>' itself and must then accept what it built. A
-        fix that escaped the pattern but rejected the metacharacter user
-        outright would fail here.
-        """
+        """With no '/' typed the function appends '/<username>' itself, and must accept what it built."""
         viewer = local_user('a.b')
         result, url_data, errors = create_form(app, viewer, 'MyFeed', False)
 
@@ -139,9 +86,7 @@ class TestTheLegitimateCaseStillWorks:
 
 
 class TestOrdinaryUsernamesAreUnaffected:
-    """`re.escape()` on a name that contains nothing to escape must be a
-    no-op in both directions.
-    """
+    """Escaping a name with nothing to escape changes nothing, either way."""
 
     def test_an_ordinary_user_can_claim_their_own_namespace(self, app, db_session):
         viewer = local_user('alice')
@@ -162,13 +107,8 @@ class TestOrdinaryUsernamesAreUnaffected:
 
 
 class TestOtherMetacharactersThatBypassed:
-    """Not just '.'. Each metacharacter below reshapes the interpolated group
-    differently, and each let a DIFFERENT foreign url through before the fix.
-
-    '|' is the sharpest of them: `a|b` splits the pattern into
-    `^[a-zA-Z0-9_]+(?:/a` OR `b)?$`, so the optional group no longer has
-    anything to do with the username at all -- `other/a` validates, claiming
-    a namespace named after a completely unrelated user `a`.
+    """Each metacharacter reshapes the pattern differently and lets a different foreign url through. '|' is the
+    sharpest: it splits the pattern in two, so the url no longer has to do with the user name at all.
     """
 
     # (username, a foreign url the unescaped pattern wrongly accepted)
@@ -182,9 +122,7 @@ class TestOtherMetacharactersThatBypassed:
     @pytest.mark.parametrize('user_name,foreign_url', BYPASSES)
     def test_the_foreign_url_is_refused(self, app, db_session, user_name, foreign_url):
         viewer = local_user(user_name)
-        # Pin that the pre-fix pattern really did accept this pairing, so a
-        # future reader can see each row of BYPASSES is a live bypass and not
-        # a guess.
+        # The unescaped pattern does accept this pairing, so each row is a live bypass.
         assert re.match(r'^[a-zA-Z0-9_]+(?:/' + user_name + ')?$', foreign_url)
 
         result, url_data, errors = create_form(app, viewer, foreign_url, False)
@@ -204,12 +142,7 @@ class TestOtherMetacharactersThatBypassed:
 
 
 class TestMetacharactersThatCrashed:
-    """'(' and '[' do not merely widen the pattern -- they make it
-    syntactically invalid, so `re.match` raised `re.error` ("missing ),
-    unterminated subpattern" / "unterminated character set") straight out of
-    apply_feed_url_rules and the feed form 500'd. Escaping fixes that too:
-    the pattern is now well-formed and the url is refused normally.
-    """
+    """'(' and '[' make the unescaped pattern invalid, so `re.match` would raise and the feed form would be a 500."""
 
     @pytest.mark.parametrize('user_name', ['a(b', 'a[b'])
     def test_an_unbalanced_metacharacter_no_longer_raises(self, app, db_session, user_name):
@@ -234,10 +167,7 @@ class TestMetacharactersThatCrashed:
 
 
 class TestTheAdminFormEnforcesTheCharset:
-    """Site 1. `AddUserForm` is the only admin path that sets a user_name --
-    `EditUserForm` has no such field -- so this is where new metacharacter
-    usernames were entering the database.
-    """
+    """AddUserForm is the admin's way of setting a user name, so it must hold the character rule too."""
 
     @pytest.mark.parametrize('user_name', ['a.b', 'a+b', 'a*b', 'a|b', 'a(b', 'a[b', 'a b', 'a-b'])
     def test_a_metacharacter_username_is_rejected(self, app, db_session, user_name):
@@ -254,11 +184,7 @@ class TestTheAdminFormEnforcesTheCharset:
         assert result is True
 
     def test_the_at_sign_rule_it_already_had_still_applies(self, app, db_session):
-        """The pre-existing '@' check must not be lost to the new one, and
-        its own message must survive -- '@' is not in the charset either, so
-        a careless fix would silently replace one rejection reason with
-        another.
-        """
+        """'@' is outside the character set as well, but it has a message of its own, which must be the one shown."""
         result, errors = admin_form_errors(app, 'alice@example.com')
 
         assert result is False
@@ -266,11 +192,7 @@ class TestTheAdminFormEnforcesTheCharset:
 
 
 class TestBothUserCreationPathsShareOneRule:
-    """The decision recorded in the module docstring: the admin path enforces
-    exactly the self-registration charset, not a more permissive variant.
-    Asserted as behaviour on both validators rather than by comparing source
-    text, so it keeps holding if either form is refactored.
-    """
+    """Registration and the admin form refuse the same names in the same words."""
 
     @pytest.mark.parametrize('user_name', ['a.b', 'a|b', 'a(b'])
     def test_both_forms_refuse_the_same_name_with_the_same_message(self, app, db_session, user_name):

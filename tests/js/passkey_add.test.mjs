@@ -5,6 +5,7 @@ import { setupPasskeyAdd } from '../../app/static/js/passkey_add.js';
 
 const ok = (body) => ({ ok: true, json: async () => body, text: async () => body });
 
+/** The add-passkey form, with the server's two answers; `refuse` makes the browser's prompt fail. */
 function page({ present = true, options = ok({ challenge: 'c' }), verified = ok('ana\n'), refuse = false } = {}) {
     let submit;
     const input = { value: ' My phone ' };

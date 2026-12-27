@@ -1,8 +1,8 @@
-"""A passkey credential that is not one (fuzz-routes finding, 2026-11-13): POST /user/passkeys/registration/verification
-handed the body's `response` to py_webauthn's parse_registration_credential_json, which raises InvalidJSONStructure (and
-its kin) on anything that is not a credential, and nothing caught it: a 500. The login endpoint parsed its credential
-the same way. A malformed credential is a malformed request: a 400, before any account is looked at, so the login
-endpoint's answer still names no one."""
+"""A malformed passkey credential is a bad request (400), at registration and at login.
+
+py_webauthn raises on anything that is not a credential, and that must not become a 500. The login endpoint refuses it
+before it looks at any account, so the answer names no one.
+"""
 import pytest
 
 from app import db

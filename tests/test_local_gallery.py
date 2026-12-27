@@ -1,10 +1,7 @@
-"""A local gallery post's pictures (spec 2026-11-01 G-2, G-5, G-6): stored as an inbound gallery's are.
-
-`set_local_album(post, images)` makes `post.gallery` the given pictures, weight 0.. in order, `gallery_count` in step.
-A picture already in the gallery keeps its File (sized, and our upload's file kept on disk); one that leaves it is
-deleted with its file; a new one is sized. `edit_post(..., album=...)` reads it for a gallery post: None leaves the
-pictures alone, a list of 2 to max_album_images() replaces them and rebuilds the composite thumbnail, and a post that
-is no longer a gallery loses them.
+"""The pictures of a local gallery post, stored as an incoming gallery's are. `set_local_album` makes the post's
+gallery the given pictures in order: one already there keeps its File, one that leaves is deleted with its file, and a
+new one is sized. `edit_post(..., album=...)` uses it for a gallery post, where None leaves the pictures alone, and
+rebuilds the composite thumbnail.
 """
 import os
 
@@ -22,7 +19,7 @@ OURS = 'https://test.piefed.local/static/media/posts/ab/cd'
 
 @pytest.fixture
 def sized(monkeypatch):
-    """make_image_sizes fetches and resizes: record the File ids it is asked for instead."""
+    """Records the File ids that make_image_sizes is asked for, which would otherwise fetch and resize each."""
     calls = []
     monkeypatch.setattr('app.shared.post.make_image_sizes', lambda file_id, *a, **k: calls.append(file_id))
     return calls
@@ -30,7 +27,7 @@ def sized(monkeypatch):
 
 @pytest.fixture
 def deleted(monkeypatch):
-    """The source_urls whose File.delete_from_disk ran."""
+    """Records the source_url of each File whose file is deleted from disk."""
     urls = []
     monkeypatch.setattr(File, 'delete_from_disk', lambda self, *a, **k: urls.append(self.source_url))
     return urls
@@ -38,7 +35,9 @@ def deleted(monkeypatch):
 
 @pytest.fixture
 def composite(monkeypatch):
-    """build_gallery_thumbnail fetches every picture: a stand-in that records the urls and makes a File."""
+    """Records the urls of each composite thumbnail asked for, which would otherwise fetch every picture, and makes a
+    File for it.
+    """
     asked = []
 
     def build(urls, post, return_file_id=True):
@@ -52,6 +51,7 @@ def composite(monkeypatch):
 
 
 def _post(type=POST_TYPE_GALLERY):
+    """A local post of `type`, without pictures."""
     s = _seed()
     s.post.type = type
     s.post.slug = f"/post/{s.post.id}"
@@ -60,6 +60,7 @@ def _post(type=POST_TYPE_GALLERY):
 
 
 def _pictures(post):
+    """Each picture's url and alt text, in gallery order."""
     return [(file.source_url, file.alt_text) for file in post.gallery_pictures()]
 
 
@@ -81,7 +82,7 @@ def test_the_pictures_are_stored_in_order_from_weight_zero(db_session, sized):
 
 
 def test_an_uploads_file_name_and_hash_are_kept(db_session, sized):
-    """A web upload's File names the file it wrote (File.wrote_its_source), so deleting the post removes it."""
+    """An upload's File must name the file it wrote, or deleting the post would leave that file on disk."""
     post = _post()
 
     set_local_album(post, [{'url': f'{OURS}/up.png', 'alt_text': None, 'file_name': 'up.png', 'hash': '1' * 256}])
@@ -103,9 +104,9 @@ def test_replaced_pictures_keep_the_ones_still_there(db_session, sized, deleted)
     db.session.commit()
 
     assert _pictures(post) == [(f'{OURS}/b.png', 'b, again'), (f'{OURS}/c.png', 'c')]
-    assert post.gallery_pictures()[0].id == kept_id   # reordered and re-captioned, not re-made
+    assert post.gallery_pictures()[0].id == kept_id  # reordered and re-captioned, not made again
     assert deleted == [f'{OURS}/a.png']
-    assert len(sized) == 1   # only c is new
+    assert len(sized) == 1
     assert db.session.query(File).filter_by(source_url=f'{OURS}/a.png').count() == 0
 
 
@@ -120,8 +121,6 @@ def test_an_empty_list_clears_them(db_session, sized, deleted):
     assert (_pictures(post), post.gallery_count, deleted) == ([], 0, [f'{OURS}/a.png'])
 
 
-# --- through edit_post ---
-
 def test_edit_post_makes_a_gallery_of_the_pictures_it_is_given(db_session, sized, composite):
     post = _post(POST_TYPE_ARTICLE)
 
@@ -130,8 +129,8 @@ def test_edit_post_makes_a_gallery_of_the_pictures_it_is_given(db_session, sized
     assert post.type == POST_TYPE_GALLERY
     assert _pictures(post) == [(f'{OURS}/p1.png', 'one'), (f'{OURS}/p2.png', 'two')]
     assert composite == [[f'{OURS}/p1.png', f'{OURS}/p2.png']]
-    assert post.image.source_url == f'{OURS}/composite-1.webp'   # the thumbnail, never a gallery row (G-2)
-    assert post.url.endswith(post.slug)   # its own page (G-3)
+    assert post.image.source_url == f'{OURS}/composite-1.webp'  # the thumbnail is never a picture of the gallery
+    assert post.url.endswith(post.slug)  # a gallery's url is its own page
 
 
 def test_new_pictures_rebuild_the_thumbnail_and_delete_the_old_one(db_session, sized, composite, deleted):
@@ -162,7 +161,7 @@ def test_a_post_that_stops_being_a_gallery_loses_its_pictures(db_session, sized,
     edit_post(_api_input(url=None), post, POST_TYPE_ARTICLE, SRC_API, user=post.author)
 
     assert (post.gallery_count, db.session.execute(post_file.select()).all()) == (0, [])
-    assert post.url is None   # its own page was the gallery's url, not the article's
+    assert post.url is None  # the gallery's own page is no article's url
 
 
 @pytest.mark.parametrize('count, message', [(1, 'A gallery has 2 to 3 pictures'), (4, 'At most 3 images')])
@@ -191,8 +190,9 @@ def test_a_new_gallery_needs_its_pictures(db_session, sized):
 
 @pytest.mark.usefixtures('private_static_tree')
 def test_the_composite_reads_our_own_pictures_from_disk(db_session, sized, composite):
-    """A picture of ours on disk is handed over by its path, so building the thumbnail never has this server fetch
-    its own uploads; one it cannot find there goes by its url."""
+    """A picture of ours on disk is given by its path, so that the server does not fetch its own uploads. One not found
+    there goes by its url.
+    """
     os.makedirs('app/static/media/posts/ab/cd', exist_ok=True)
     with open('app/static/media/posts/ab/cd/p1.png', 'wb') as handle:
         handle.write(b'a picture')

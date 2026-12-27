@@ -1,6 +1,6 @@
-"""The owner's uploads through the C2S API, stage 20 (spec docs/superpowers/specs/2026-12-23-c2s-media-upload-design.md
-§5): `uploadMedia` and its limits, an upload and reading it back, posts and replies that name uploads, none in a
-direct message, a comment's own pictures in its reads, and the owner's profile picture (U1-U10)."""
+"""Uploads through the C2S API: `uploadMedia` and its limits, an upload and reading it back, posts and replies that name
+uploads, and the owner's profile picture. A direct message takes none.
+"""
 import io
 import json
 from itertools import count
@@ -26,17 +26,19 @@ _SERIAL = count()
 AS = 'application/activity+json'
 BASE = 'https://test.piefed.local'
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
-pytestmark = pytest.mark.usefixtures('private_static_tree')   # uploads land in a scratch app/static
+pytestmark = pytest.mark.usefixtures('private_static_tree')  # uploads land in a scratch app/static
 
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
-    def no_fetch(*args, **kwargs):   # nothing named is ever fetched (C3)
+    """Two local people, two communities and one token per scope. `federated` records whose profile change would be sent
+    to other servers. Fetching an actor fails the test.
+    """
+    def no_fetch(*args, **kwargs):
         raise AssertionError('the C2S API fetched an actor')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
     federated = []
     monkeypatch.setattr(c2s, 'federate_profile', lambda user: federated.append(user.id))
-    # a one-picture post is a link to the upload, which the link check asks for its type (as the Mastodon API's)
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'mediame', local=True, with_keys=True)
     other = make_user(None, 'mediaother', local=True, with_keys=True)
@@ -63,14 +65,16 @@ def _png(width=40, height=20) -> io.BytesIO:
 
 
 def _upload(world, token=None, actor=None, content=None, name='pie.png', kind='image/png', part=None, **parts):
+    """POST a picture to the owner's `uploadMedia`, with `part` as the form's `object`."""
     data = {'file': (content or _png(), name, kind), **parts}
-    if part is not None:   # the `object` part
+    if part is not None:
         data['object'] = part if isinstance(part, str) else json.dumps(part)
     return world['client'].post(f"/u/{actor or world['me'].user_name}/media", content_type='multipart/form-data',
                                 headers={'Authorization': f"Bearer {token or world['media']}"}, data=data)
 
 
 def _uploaded(world, alt=None) -> dict:
+    """The Image an accepted upload is answered with."""
     response = _upload(world, part={'type': 'Image', 'name': alt} if alt else None)
     assert response.status_code == 201, response.get_data(as_text=True)
     return response.get_json()
@@ -89,12 +93,13 @@ def _send(world, body, token=None):
 
 
 def _note(world, attachment, text='Two pies.', **fields):
+    """Post a public Note with `attachment`."""
     return _send(world, {'type': 'Create', 'to': [PUBLIC],
                          'object': {'type': 'Note', 'content': text, 'attachment': attachment, **fields}})
 
 
 def _our_picture_is_an_image(http_mock):
-    """A one-picture post is a link to the upload, which the link check asks for its type (as the Mastodon API's)."""
+    """A one-picture post is a link to the upload, and the link check asks that address for its type."""
     http_mock.head(url__startswith=f'{BASE}/static/media/').respond(200, headers={'Content-Type': 'image/png'})
 
 
@@ -107,18 +112,15 @@ def _refused(response, status, error):
     assert (response.status_code, response.get_json()) == (status, {'error': error})
 
 
-# ------------------------------------------------------------------------------------- U1, U2: discovery, limits
-
-
 def test_the_actor_names_its_upload_media_endpoint_in_full_and_minimal_documents(world):
-    """U1: in `endpoints`, which secure mode's minimal document keeps for it."""
+    """Secure mode serves a minimal actor document, which must keep the endpoint too."""
     response = _get(world, f"/u/{world['me'].user_name}")
     assert response.get_json()['endpoints']['uploadMedia'] == f"{world['me'].public_url()}/media"
     assert 'uploadMedia' in MINIMAL_ACTOR_ENDPOINT_NAMES
 
 
 def test_the_limits_are_the_sites_own(world, app):
-    """U2: the album setting, the upload cap, the largest side, the alt text's width, the shared upload's types."""
+    """An app reads its limits here, so they must be the ones the server enforces."""
     set_setting('max_album_images', 6)
     response = _get(world, f"/u/{world['me'].user_name}/media", world['media'])
     assert response.status_code == 200
@@ -133,9 +135,6 @@ def test_every_type_offered_is_one_the_shared_upload_takes(world):
     assert set(c2s_media.MEDIA_TYPE_EXTENSIONS.values()) <= set(UPLOAD_IMAGE_EXTENSIONS)
 
 
-# ----------------------------------------------------------------------------------------------- U3, U4: an upload
-
-
 def test_an_upload_is_stored_published_nowhere_and_answered_with_its_image(world):
     posts = Post.query.count()
     response = _upload(world, part={'type': 'Image', 'name': '  an orange pie  '})
@@ -146,7 +145,7 @@ def test_an_upload_is_stored_published_nowhere_and_answered_with_its_image(world
     assert (image['type'], image['name']) == ('Image', 'an orange pie')
     assert image['url'].startswith(f'{BASE}/static/media/') and image['mediaType'].startswith('image/')
     assert db.session.get(File, file_id).alt_text == 'an orange pie'
-    assert Post.query.count() == posts   # published nowhere
+    assert Post.query.count() == posts
     assert response.headers['Cache-Control'] == 'private, no-store'
 
 
@@ -163,13 +162,13 @@ def test_an_upload_without_a_shell_has_no_alt_text(world):
 
 
 def test_an_upload_whose_type_names_it_is_stored_by_that_type(world):
-    """The shared upload knows a picture by its name: a photo named without an extension is stored as its type says."""
+    """The shared upload knows a picture by its name, but a phone's photo may come without an extension."""
     response = _upload(world, name='1731380000000')
     assert response.status_code == 201, response.get_data(as_text=True)
 
 
 def test_an_upload_strips_the_pictures_metadata(world):
-    """As every upload: the stored picture carries no EXIF (where a phone writes its location)."""
+    """A phone writes its location in a photo's EXIF."""
     photo = io.BytesIO()
     exif = Image.Exif()
     exif[0x010F] = 'PhoneMaker'
@@ -216,8 +215,9 @@ def test_a_picture_over_the_cap_is_refused(world, monkeypatch):
 
 
 def test_a_body_larger_than_a_picture_is_refused_before_it_is_read(world, monkeypatch):
-    """The body is capped at the picture limit and its form fields (request_hooks.cap_media_upload), not at the
-    global limit: a larger one is refused with 413 by its length, before any part of it is parsed or stored."""
+    """The body is capped at a picture's limit plus its form fields, not at the global limit. A larger one is refused by
+    its length, before any of it is parsed or stored.
+    """
     monkeypatch.setattr(request_hooks, 'MAX_IMAGE_UPLOAD_BYTES', 10)
     monkeypatch.setattr(request_hooks, 'MEDIA_UPLOAD_SLACK', 100)
     stored = File.query.count()
@@ -227,10 +227,9 @@ def test_a_body_larger_than_a_picture_is_refused_before_it_is_read(world, monkey
 
 
 def test_nothing_is_taken_from_an_owner_over_their_storage_quota(world, app, monkeypatch):
-    """As the website's media library: an owner whose uploads already pass FILE_UPLOAD_QUOTA uploads nothing more,
-    through the C2S API or the Mastodon API's media endpoint; within it, they do."""
+    """The website's media library has the same quota. The Mastodon API's media endpoint is checked beside this one."""
     assert _upload(world).status_code == 201
-    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 1)   # the one upload now passes it
+    monkeypatch.setitem(app.config, 'FILE_UPLOAD_QUOTA', 1)  # the one upload now passes it
     stored = File.query.count()
     _refused(_upload(world), 422, 'Validation failed: your storage quota is used up')
     mastodon = world['client'].post('/api/v1/media', content_type='multipart/form-data',
@@ -253,7 +252,7 @@ def test_bytes_that_are_not_the_picture_their_type_says_are_refused(world):
 
 
 def test_an_upload_is_read_back_by_its_uploader_alone(world):
-    """U4: the uploader's token reads its Image; anyone else's, or one gone, is 404."""
+    """"""
     image = _uploaded(world, 'pie')
     path = image['id'].removeprefix(BASE)
     response = _get(world, path, world['media'])
@@ -276,13 +275,10 @@ def test_an_uploads_image_gives_its_size_when_known_and_a_type_only_when_its_add
         'id': c2s_media.upload_url(world['me'], file), 'type': 'Image', 'url': file.source_url}
 
 
-# -------------------------------------------------------------------------------------------------- U10: who may
-
-
 def test_who_may_upload_and_read(world):
     me = world['me'].user_name
     assert _upload(world, token='nonsense').status_code == 401   # noqa: S106 -- no token, the one refused
-    assert _upload(world, token=world['writes']).status_code == 403   # without write:media
+    assert _upload(world, token=world['writes']).status_code == 403  # without write:media
     _refused(_upload(world, token=world['theirs']), 403, 'This is not your uploadMedia')
     for path in (f'/u/{me}/media', f'/u/{me}/media/1'):
         assert _get(world, path).status_code == 401
@@ -293,9 +289,6 @@ def test_who_may_upload_and_read(world):
 
 def test_secure_mode_lets_the_owners_bearer_through_to_the_reads():
     assert {'activitypub.user_media', 'activitypub.user_upload'} <= set(BEARER_READ_ENDPOINTS)
-
-
-# ------------------------------------------------------------------------------------- U5: a post with pictures
 
 
 def test_one_picture_makes_an_image_post_with_its_alt_text(world, http_mock):
@@ -347,7 +340,7 @@ def test_a_picture_that_is_not_ones_own_upload_is_refused(world):
 
 
 def _typed_url(world, url) -> str:
-    """A media-library row holding a URL the owner typed (the website's media library), as its C2S upload id."""
+    """The upload id of a media-library row whose URL the owner typed on the website."""
     file = File(source_url=url)
     db.session.add(file)
     db.session.commit()
@@ -359,8 +352,9 @@ def _typed_url(world, url) -> str:
 
 @pytest.mark.parametrize('url', ['javascript:alert(document.domain)', 'https://elsewhere.example/track.png'])
 def test_a_typed_url_in_the_media_library_is_no_upload(world, monkeypatch, url):
-    """A URL typed into the media library is linked to its owner, but no upload of theirs wrote it: it is not a
-    picture a post, a reply or the profile may name, nor an upload to read, and nothing is fetched for it."""
+    """A typed URL is linked to its owner, but no upload wrote it. It is not a picture to post or to read back, and
+    nothing is fetched for it.
+    """
     monkeypatch.setattr(c2s_media, 'get_request', lambda *args, **kwargs: pytest.fail('fetched a typed URL'))
     typed = _typed_url(world, url)
     mine = _uploaded(world)
@@ -372,11 +366,11 @@ def test_a_typed_url_in_the_media_library_is_no_upload(world, monkeypatch, url):
 
 
 def test_a_link_attachment_is_the_posts_link_not_a_picture(world, monkeypatch):
-    """A `Link` names a link post's link (stage 12); with an upload beside it, it is pictures with a link."""
+    """A `Link` names a link post's link. A separate upload beside it is refused, as a post has a link or pictures."""
     image = _uploaded(world)
     _refused(_note(world, [{'type': 'Link', 'href': 'https://example.com/pies'}, image['id']]), 400,
              'Validation failed: a post has a link or pictures, not both')
-    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)   # a link's preview, as stage 12's tests
+    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)  # no preview is fetched
     monkeypatch.setattr('app.shared.post.is_image_url', lambda url: False)
     post = _created_post(_note(world, [{'type': 'Link', 'href': 'https://example.com/pies', 'id': image['id']}]))
     assert post.url == 'https://example.com/pies'
@@ -401,9 +395,6 @@ def test_a_refused_post_keeps_the_uploads_alt_text(world):
     assert db.session.get(File, int(image['id'].rsplit('/', 1)[1])).alt_text == 'kept'
 
 
-# ------------------------------------------------------------------------------- U6, U7: a reply, a direct message
-
-
 def test_a_replys_pictures_go_in_its_body_and_its_text_may_be_blank(world):
     post = make_post(world['community'], world['other'], ap_id=f'{BASE}/post/media{next(_SERIAL)}')
     image = _uploaded(world, 'a crumb')
@@ -419,9 +410,6 @@ def test_a_direct_message_with_pictures_is_refused(world):
     response = _send(world, {'type': 'Create', 'to': [world['other'].public_url()],
                              'object': {'type': 'Note', 'content': 'hi', 'attachment': [image['id']]}})
     _refused(response, 400, 'Validation failed: a direct message has no pictures')
-
-
-# ------------------------------------------------------------------------------------- U8: a comment's pictures
 
 
 def test_a_comments_own_pictures_are_read_as_its_attachments(world):
@@ -443,11 +431,11 @@ def test_only_this_servers_pictures_in_a_comment_are_listed_each_once(world):
     reply.body_html = (f'<p>x</p><img src="https://elsewhere.example/a.png" alt="far"><img src="{ours}" alt=" ">'
                        f'<img src="{ours}" alt="again"><img alt="no address">')
     assert reader_media.comment_pictures(reply, BASE) == [{'type': 'Image', 'url': ours, 'mediaType': 'image/webp'}]
-    reply.body_html = f'<img src="{ours}?x=1"><img src="{BASE}/static/media/../secret.png">'   # never a query or ..
+    reply.body_html = f'<img src="{ours}?x=1"><img src="{BASE}/static/media/../secret.png">'  # never a query or ..
     assert reader_media.comment_pictures(reply, BASE) == []
     reply.body_html = '<p>no pictures</p>'
     assert reader_media.comment_pictures(reply, BASE) == []
-    reply.body_html = f'<img src="{BASE}/static/media/posts/ab/cd/pie">'   # no type its name shows: none claimed
+    reply.body_html = f'<img src="{BASE}/static/media/posts/ab/cd/pie">'  # no type in its name, so none is claimed
     assert reader_media.comment_pictures(reply, BASE) == [{'type': 'Image', 'url': f'{BASE}/static/media/posts/ab/cd/pie'}]
 
 
@@ -461,10 +449,8 @@ def test_a_posts_pictures_are_not_taken_from_its_body(world):
         entry.get('url') != f'{BASE}/static/media/posts/ab/cd/pie.webp' for entry in activity['object']['attachment'])
 
 
-# ------------------------------------------------------------------------------------ U9: the profile picture
-
-
 def _profile(world, **fields):
+    """Update the owner's profile with `fields`."""
     return _send(world, {'type': 'Update', 'object': {'type': 'Person', 'id': world['me'].public_url(), **fields}},
                  world['accounts'])
 
@@ -486,7 +472,7 @@ def test_a_new_profile_picture_replaces_the_old(world):
     _profile(world, icon={'type': 'Image', 'id': _uploaded(world)['id']})
     db.session.expire_all()
     old = db.session.get(User, world['me'].id).avatar_id
-    _profile(world, icon=_uploaded(world)['id'])   # the bare id names it too
+    _profile(world, icon=_uploaded(world)['id'])  # the bare id names it too
     db.session.expire_all()
     assert db.session.get(User, world['me'].id).avatar_id not in (None, old)
     assert db.session.get(File, old) is None
@@ -538,4 +524,4 @@ def test_an_icon_the_avatar_upload_cannot_save_is_refused(world, monkeypatch):
              'Validation failed: the picture could not be made a profile picture')
     db.session.expire_all()
     assert db.session.get(User, world['me'].id).title != 'Changed'
-    assert db.session.get(File, int(image['id'].rsplit('/', 1)[1])) is not None   # the upload kept
+    assert db.session.get(File, int(image['id'].rsplit('/', 1)[1])) is not None

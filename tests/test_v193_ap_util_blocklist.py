@@ -1,6 +1,7 @@
-"""v1.9.3's remote Blocklist actors in app/activitypub/util.py: actor_json_to_model turns a fetched Blocklist document
-into our copy of the list (and fills it from its /following collection), and find_actor_or_create_cached serves one
-from its cache."""
+"""v1.9.3's remote Blocklist actors in app/activitypub/util.py: `actor_json_to_model` turns a fetched Blocklist
+document into our copy of the list, filled from its /following collection, and `find_actor_or_create_cached` serves one
+from its cache.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,9 @@ BASE = f'https://{PEER}/b/theirs'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A peer, the account that owns its list, and stand-ins for the two network steps: `synced` records the lists that
+    would be filled, and `found` maps the actor URLs that resolve.
+    """
     from tests.factories import make_site
     make_site()
     make_instance('test.piefed.local', software='piefed')
@@ -30,6 +34,7 @@ def world(app, db_session, monkeypatch):
 
 
 def document(world, **fields):
+    """The peer's Blocklist document, with `fields` changed; a None removes a field."""
     _, public_key = a_keypair()
     doc = {'type': 'Blocklist', 'id': BASE, 'preferredUsername': 'Theirs', 'name': ' Their list ',
            'inbox': f'{BASE}/inbox', 'outbox': f'{BASE}/outbox', 'followers': f'{BASE}/followers',
@@ -77,7 +82,7 @@ def test_an_endpoints_document_on_the_lists_host_gives_its_shared_inbox(app, wor
         blocklist = ap_util.actor_json_to_model(document(world, endpoints=f'{BASE}/endpoints'), '%Theirs', PEER)
     assert blocklist.ap_inbox_url == f'https://{PEER}/inbox'
     assert blocklist.instance_id == world.peer.id
-    assert route.call_count == 1   # read once, for the inbox and the instance alike
+    assert route.call_count == 1  # read once, for the inbox and the instance alike
 
 
 def test_a_known_blocklist_is_answered_as_it_is(app, world):
@@ -93,8 +98,8 @@ def test_an_html_summary_alone_gives_a_text_description(app, world):
         blocklist = ap_util.actor_json_to_model(document(world, summary='<p>Only text</p>', name=None),
                                                 'theirs', PEER)
     assert blocklist.description_html == '<p>Only text</p>'
-    assert blocklist.description.strip() == 'Only text'   # the text of the HTML
-    assert blocklist.title == 'Theirs'   # no name: its preferredUsername
+    assert blocklist.description.strip() == 'Only text'
+    assert blocklist.title == 'Theirs'  # no name: its preferredUsername
     assert blocklist.ap_inbox_url == f'{BASE}/inbox'
 
 
@@ -105,6 +110,8 @@ def test_no_summary_leaves_no_description(app, world):
 
 
 class _Response:
+    """What a fetch of an ActivityPub document returns."""
+
     def __init__(self, status, document=None):
         self.status_code, self.document = status, document
 
@@ -124,7 +131,8 @@ def test_the_owner_may_come_from_the_moderators_collection(app, world, monkeypat
 
 
 def test_a_moderators_object_is_read_by_its_id(app, world, monkeypatch):
-    """Audit F4 (AS2 Core §4.1): an embedded collection's `id` is fetched, and stored as the moderators url."""
+    """AS2 allows an embedded collection (AS2 Core section 4.1). Its `id` is fetched, and stored as the moderators url.
+    """
     fetched = []
     monkeypatch.setattr(ap_util, 'get_request', lambda url, headers=None: fetched.append(url) or
                         _Response(200, {'orderedItems': [world.owner.ap_profile_id]}))
@@ -167,7 +175,7 @@ def test_no_blocklist_without_any_owner_or_one_that_is_no_account(app, world):
 
 
 def test_a_copy_made_meanwhile_by_another_worker_is_answered(app, world, monkeypatch):
-    """Two workers meeting the same new list at once: the second insert is refused, and the first's row returned."""
+    """Two workers meet the same new list at once: the second insert is refused, and the first one's row is returned."""
     real_find_instance_id = ap_util.find_instance_id
 
     def and_meanwhile(server, shared_inbox=None):

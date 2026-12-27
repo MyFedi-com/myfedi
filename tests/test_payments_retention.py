@@ -1,4 +1,4 @@
-"""Past retention, a settled payment keeps its amounts and loses its account (M6, plan P4)."""
+"""app.payments.retention: past the retention period, a settled payment keeps its amounts and loses its account."""
 from datetime import timedelta
 from unittest.mock import MagicMock
 
@@ -114,7 +114,7 @@ def test_a_failure_rolls_back_and_is_raised(member, monkeypatch):
 
 @pytest.mark.parametrize('command', ['daily-maintenance', 'daily-maintenance-celery'])
 def test_daily_maintenance_runs_it(app, db_session, monkeypatch, command):
-    """In debug mode: test_relays_expiry.py has both commands' other arms, and each runs every step."""
+    """Run in debug mode, where each command runs every step. test_relays_expiry.py covers the other case."""
     calls = []
     for name in ('cleanup_old_notifications', 'cleanup_old_read_posts', 'cleanup_send_queue', 'process_expired_bans',
                  'remove_old_community_content', 'remove_old_bot_content', 'expire_relayed_posts',

@@ -1,14 +1,6 @@
-"""Round 257: deleting an account without deleting somebody else's images.
-
-`User.delete_dependencies` removes an account's content. The part with no rows is the
-reference-counting in front of each file deletion: an image may be referenced by another
-account's avatar, or still be attached to a post through `user_file`, and deleting the bytes
-would break those. Three `continue`s guard it.
-
-Also here: the account's own attitude calculation, which has a minimum-activity floor before it
-means anything; the registration row a pending application leaves behind; and four identity
-helpers (`public_url`, `followers_url`, `instance_domain`, `email_domain`) whose fallbacks are what
-every federated mention and every outbound delivery is built from.
+"""`User` helpers in `app/models.py`: which files `delete_dependencies` removes with an account and which it keeps
+because somebody else uses them, the registration row, the attitude score, and how an account names itself
+(`lemmy_link`, `followers_url`, `instance_domain` and others).
 """
 from types import SimpleNamespace
 
@@ -38,8 +30,7 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def no_disk(monkeypatch):
-    """Record which files would have been unlinked rather than touching the filesystem or the
-    CDN. Which File is deleted is the whole question here."""
+    """Record which files would be deleted, without touching the disk or the CDN."""
     deleted = []
     monkeypatch.setattr(File, 'delete_from_disk',
                         lambda self, *args, **kwargs: deleted.append(self.source_url))
@@ -47,7 +38,7 @@ def no_disk(monkeypatch):
 
 
 def an_upload(env, user, url):
-    """A File the account uploaded, linked through the `user_file` association table."""
+    """A File the account uploaded, linked through the `user_file` table."""
     row = File(source_url=url)
     db.session.add(row)
     db.session.commit()
@@ -56,15 +47,11 @@ def an_upload(env, user, url):
     return row
 
 
-# --------------------------------------------------------------------------
-# Whose images survive an account deletion
-# --------------------------------------------------------------------------
-
-
 class TestWhichFilesSurviveAnAccountDeletion:
+    """The files `User.delete_dependencies` deletes, and those it keeps because another row uses them."""
 
     def test_an_image_only_this_account_uploaded_is_deleted(self, env, no_disk):
-        """The baseline: nothing else references it, so the bytes go."""
+        """The control: nothing else refers to the image."""
         upload = an_upload(env, env.author, 'https://test.piefed.local/mine.png')
 
         env.author.delete_dependencies()
@@ -73,14 +60,8 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == [upload.source_url]
 
     def test_an_image_another_account_uses_as_an_avatar_is_kept(self, env, no_disk):
-        """D1426. Two accounts can point at one File, and deleting the bytes would blank
-        somebody else's profile -- but the failure was harder than that: `avatar_id` is a
-        foreign key, so the `db.session.delete(file)` beside it raised
-        `ForeignKeyViolation ... user_avatar_id_fkey` and aborted the whole
-        `delete_dependencies` call, leaving the account half-deleted.
-
-        The loop below this one already checked `User.cover_id` / `User.avatar_id`; this one
-        checked only other accounts' `user_file` rows.
+        """Deleting it would blank the other profile, and `avatar_id` is a foreign key, so it would also abort the whole
+        deletion half way.
         """
         shared = an_upload(env, env.author, 'https://test.piefed.local/shared.png')
         env.other.avatar_id = shared.id
@@ -92,8 +73,7 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == []
 
     def test_an_image_another_account_uses_as_a_cover_is_kept_too(self, env, no_disk):
-        """The same query covers `cover_id`, which is a separate column -- so a row for each,
-        because the `or_` has two halves and one of them could go."""
+        """A separate column from the avatar."""
         shared = an_upload(env, env.author, 'https://test.piefed.local/shared.png')
         env.other.cover_id = shared.id
         db.session.commit()
@@ -104,9 +84,7 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == []
 
     def test_an_image_another_account_uploaded_too_is_kept(self, env, no_disk):
-        """`if db.session.query(user_file).filter(file_id == ...).count() > 0: continue`. The
-        association rows for the leaving account are gone by this point, so a remaining row
-        means somebody ELSE still has the image in a post."""
+        """The other account may still show it in a post."""
         shared = an_upload(env, env.author, 'https://test.piefed.local/shared.png')
         db.session.execute(user_file.insert().values(user_id=env.other.id,
                                                     file_id=shared.id))
@@ -118,15 +96,7 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == []
 
     def test_an_association_cannot_outlive_its_file(self, env, no_disk):
-        """`file = db.session.get(File, file_id); if file is None: continue` guards the
-        cover/avatar loop, and the equivalent state is NOT reachable for `user_file`: the
-        association's `file_id` is a foreign key, so a row pointing at a deleted File cannot
-        be inserted (fact 781's shape).
-
-        Recorded rather than covered, because the guard is real for the cover/avatar ids --
-        those are read off the User row BEFORE the flush that nulls them, so the File may have
-        been deleted by the loop above in between.
-        """
+        """`user_file.file_id` is a foreign key, so the cleanup never meets an association without a File."""
         upload = an_upload(env, env.author, 'https://test.piefed.local/gone.png')
         file_id = upload.id
         db.session.execute(
@@ -144,10 +114,8 @@ class TestWhichFilesSurviveAnAccountDeletion:
 
     def test_a_profile_image_with_no_upload_row_is_still_reference_counted(self, env,
                                                                           no_disk):
-        """The SECOND loop, which handles the account's own `cover_id` and `avatar_id`. Those
-        ids are read off the User row before the flush, so a File referenced only as a profile
-        image -- with no `user_file` association at all -- never reaches the first loop, and
-        this is the only guard standing between it and another account's profile.
+        """A profile image with no `user_file` row takes a different path from an upload, with its own check for other
+        users.
         """
         shared = File(source_url='https://test.piefed.local/profile-only.png')
         db.session.add(shared)
@@ -162,8 +130,7 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == []
 
     def test_a_profile_image_somebody_else_uploaded_is_kept(self, env, no_disk):
-        """The second loop's other guard, on `user_file`. The account used somebody else's
-        upload as its avatar, so the bytes belong to that upload and not to this profile."""
+        """The file belongs to the other account's upload, not to this profile."""
         shared = File(source_url='https://test.piefed.local/theirs.png')
         db.session.add(shared)
         db.session.commit()
@@ -178,9 +145,9 @@ class TestWhichFilesSurviveAnAccountDeletion:
         assert no_disk == []
 
     def test_the_accounts_own_avatar_is_unlinked_first(self, env, no_disk):
-        """`self.avatar_id = None; db.session.flush()` happens BEFORE the reference count, or
-        the account's own avatar would count as a live reference to itself and never be
-        deleted."""
+        """The account's own references are cleared before the uploads are checked, or its avatar would count as a use
+        of itself.
+        """
         avatar = an_upload(env, env.author, 'https://test.piefed.local/avatar.png')
         env.author.avatar_id = avatar.id
         db.session.commit()
@@ -192,10 +159,10 @@ class TestWhichFilesSurviveAnAccountDeletion:
 
 
 class TestAPendingApplication:
+    """What an account's deletion does to its registration request."""
 
     def test_a_registration_awaiting_review_is_removed_with_the_account(self, env):
-        """`if self.waiting_for_approval()`. An application row left behind is an entry in the
-        admin's queue for an account that no longer exists."""
+        """Otherwise the admin's queue would list an account that no longer exists."""
         db.session.add(UserRegistration(user_id=env.author.id, answer='because',
                                         status=0))
         db.session.commit()
@@ -206,8 +173,7 @@ class TestAPendingApplication:
         assert UserRegistration.query.filter_by(user_id=env.author.id).count() == 0
 
     def test_an_approved_registration_is_left_alone(self, env):
-        """`waiting_for_approval()` is `status == 0`. An approved application is a record of a
-        decision an admin made, and the row asserts deletion does not take it."""
+        """It records a decision an admin made."""
         db.session.add(UserRegistration(user_id=env.author.id, answer='because',
                                         status=1, approved_at=utcnow()))
         db.session.commit()
@@ -218,15 +184,9 @@ class TestAPendingApplication:
         assert UserRegistration.query.filter_by(user_id=env.author.id).count() == 1
 
 
-# --------------------------------------------------------------------------
-# The attitude score
-# --------------------------------------------------------------------------
-
-
 class TestAnAccountsAttitude:
-    """`recalculate_attitude` is upvotes minus downvotes over the total, and it is shown to
-    moderators as a hint about whether somebody mostly downvotes. Under ten votes it is None
-    rather than a number, because a score computed from three votes says nothing.
+    """`recalculate_attitude` is upvotes minus downvotes over the total. Under ten votes it is None, because so few say
+    nothing about the account.
     """
 
     @pytest.fixture
@@ -243,8 +203,6 @@ class TestAnAccountsAttitude:
         return env
 
     def test_an_account_with_too_few_votes_has_no_attitude(self, seeded):
-        """Nine votes is not ten. The floor is why a new account is not judged on its first
-        few clicks."""
         for reply in seeded.replies[:9]:
             make_post_reply_vote(seeded.author, reply, -1.0)
         db.session.commit()
@@ -275,8 +233,6 @@ class TestAnAccountsAttitude:
         assert seeded.author.attitude == pytest.approx(1.0)
 
     def test_an_even_split_scores_zero(self, seeded):
-        """The arithmetic, at the one value where a sign error is invisible in the other two
-        rows."""
         for reply in seeded.replies[:6]:
             make_post_reply_vote(seeded.author, reply, 1.0)
         for reply in seeded.replies[6:12]:
@@ -289,8 +245,7 @@ class TestAnAccountsAttitude:
         assert seeded.author.attitude == pytest.approx(0.0)
 
     def test_votes_on_posts_count_as_well_as_on_replies(self, seeded):
-        """Two queries, one total. An account that only ever votes on posts would otherwise
-        never reach the floor."""
+        """Post votes and reply votes are counted by separate queries."""
         posts = [make_post(seeded.community, seeded.other,
                            ap_id=f'https://test.piefed.local/a/{n + 2}')
                  for n in range(10)]
@@ -305,22 +260,16 @@ class TestAnAccountsAttitude:
         assert seeded.author.attitude == pytest.approx(1.0)
 
 
-# --------------------------------------------------------------------------
-# How an account names itself
-# --------------------------------------------------------------------------
-
-
 class TestHowAnAccountNamesItself:
+    """The handles and urls a `User` gives for itself, local and remote."""
 
     def test_a_local_account_is_named_with_this_instances_domain(self, env):
-        """`lemmy_link` is the `name@host` form other software resolves, and for a local
-        account the host is this instance -- there is no `ap_id` to read it from."""
+        """A local account has no `ap_id` to read the host from."""
         assert env.author.lemmy_link() == \
             f"{env.author.user_name}@{env.app.config['SERVER_NAME']}"
 
     def test_a_remote_accounts_handle_is_lower_cased(self, env):
-        """`self.ap_id.lower()`. The handle is the lookup key for a mention, so
-        `@Somebody@Handle.Example` and `@somebody@handle.example` have to name one account."""
+        """The handle is the lookup key for a mention."""
         peer = make_instance('handle.example')
         remote = make_user(peer, 'Somebody')
         remote.ap_id = 'Somebody@Handle.Example'
@@ -329,9 +278,7 @@ class TestHowAnAccountNamesItself:
         assert remote.lemmy_link() == 'somebody@handle.example'
 
     def test_a_remote_accounts_link_keeps_its_case(self, env):
-        """`link()` is the other one, and it does NOT lower-case: it is what the UI prints, so
-        an account whose name has capitals keeps them. Two helpers, two answers, from the same
-        column."""
+        """This is the form shown to readers, so it is not lower-cased as `lemmy_link()` is."""
         peer = make_instance('handle.example')
         remote = make_user(peer, 'Somebody')
         remote.ap_id = 'Somebody@Handle.Example'
@@ -341,16 +288,14 @@ class TestHowAnAccountNamesItself:
         assert env.author.link() == env.author.user_name
 
     def test_a_followers_url_falls_back_to_the_public_url(self, env):
-        """`ap_followers_url` is optional in an actor document, and this instance has to
-        deliver to SOMETHING -- so the fallback is the conventional `<actor>/followers`."""
+        """`ap_followers_url` is optional in an actor document."""
         env.author.ap_followers_url = None
         db.session.commit()
 
         assert env.author.followers_url() == env.author.public_url() + '/followers'
 
     def test_a_recorded_followers_url_is_used_as_given(self, env):
-        """A peer may put the collection anywhere, so the recorded value wins over the
-        convention."""
+        """A peer may put the collection anywhere."""
         env.author.ap_followers_url = 'https://peer.example/u/leaving/subscribers'
         db.session.commit()
 
@@ -358,13 +303,6 @@ class TestHowAnAccountNamesItself:
             'https://peer.example/u/leaving/subscribers'
 
     def test_a_local_account_reports_this_instances_domain(self, env):
-        """`instance_domain` has three arms in order: the recorded `ap_domain`, then this
-        instance's name for a local account, then the Instance row's domain.
-
-        The middle arm is an EQUIVALENT MUTANT and cannot be otherwise: a local account's
-        Instance row IS this instance, so its `domain` and `SERVER_NAME` are the same string.
-        The arm exists so the answer does not depend on that row being present and correct.
-        """
         env.author.ap_domain = None
         db.session.commit()
 

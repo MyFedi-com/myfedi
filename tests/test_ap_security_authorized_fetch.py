@@ -1,8 +1,8 @@
-"""Phase S6 of the security track: a signed GET by a requester entitled to see it unlocks a local author's
-followers-only post or comment. Spec: "Unlocking followers-only content".
+"""A signed GET by a requester entitled to see it unlocks a local author's followers-only post or comment.
 
-The followers-only post and reply are authored through S7.1 and S7.3. Entitled = an accepted follower of the author,
-or any signer on a host that holds one. What an entitled signer gets is addressed exactly as the push was.
+The post and reply in the `world` fixture are made by the production code. Entitled is an accepted follower of the
+author or anyone the post was pushed to, and any signer who shares a host with one. What an entitled signer gets is
+addressed exactly as the push was.
 """
 import copy
 from types import SimpleNamespace
@@ -29,8 +29,9 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def signed_ap_head(app, path, signer):
-    """signed_ap_get's HEAD: the signature covers the method, so it is made for 'head'. signed_request adds an
-    Accept only to a GET, so the ActivityPub one is set here, unsigned (GET_REQUIRED does not need it)."""
+    """signed_ap_get's HEAD: the signature covers the method, so it is made for 'head'. signed_request adds an Accept
+    only to a GET, so the ActivityPub one is set here, unsigned (GET_REQUIRED does not need it).
+    """
     with patch('app.activitypub.signature.is_invalid_get_request_uri', return_value=False):
         _, headers, _ = HttpSignature.signed_request(
             f'https://test.piefed.local{path}', None, signer.private_key, f'{signer.ap_profile_id}#main-key',
@@ -54,6 +55,9 @@ def _peer(domain):
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A followers-only post and reply by the local author alice, with bob, an accepted follower, his host neighbour
+    dave, and eve on a host with no follower.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     site = make_site()
     site.private_instance = False
@@ -63,7 +67,7 @@ def world(app, db_session, monkeypatch):
     db.session.add(Language(code='und', name='Undetermined'))
     db.session.add(Language(code='en', name='English'))
     db.session.commit()
-    author = make_user(local, 'alice', local=True, with_keys=True)    # user 1: make_community's owner
+    author = make_user(local, 'alice', local=True, with_keys=True)  # user 1: make_community's owner
     community = make_community('microblogs', kind=COMMUNITY_KIND_MICROBLOGS)
     with monkeypatch.context() as m:
         m.setattr('app.shared.post.task_selector', lambda *a, **k: None)
@@ -76,7 +80,7 @@ def world(app, db_session, monkeypatch):
     follower = make_user(follower_host, 'bob', with_keys=True)
     neighbour = make_user(follower_host, 'dave', with_keys=True)
     stranger = make_user(_peer('peer3.example'), 'eve', with_keys=True)
-    make_follow(author, follower, is_inward=True)    # bob follows the local author, accepted
+    make_follow(author, follower, is_inward=True)
     return SimpleNamespace(community=community, author=author, post=post, reply=reply, follower=follower,
                            neighbour=neighbour, stranger=stranger)
 
@@ -128,7 +132,7 @@ def test_a_followers_only_comment_is_served_privately_to_a_follower(app, world):
 
     _assert_private(response)
     assert response.json['to'] == [world.author.followers_url()]
-    # as send_reply cc's it (R-FOCC): the parent's author, then any mentions -- here alice answers herself
+    # as send_reply cc's it: the parent's author, then any mentions; here alice answers herself
     assert response.json['cc'] == [world.author.public_url()]
     assert response.json['interactionPolicy'] == {'canQuote': {'automaticApproval': [world.author.public_url()]}}
     assert 'audience' not in response.json
@@ -191,17 +195,11 @@ def test_a_followers_only_posts_collections_are_404_to_anyone_else(app, world, s
 
 
 def test_an_author_who_blocks_a_followers_instance_is_still_read_by_it(app, world):
-    """The author-block 401 is gone (v1.8.10, 449ffac0d), on the unlock path as on any other: a block does not
-    take away what the follower is entitled to fetch."""
+    """Blocking an instance does not take away what a follower on it is entitled to fetch."""
     make_instance_block(world.author, world.follower.instance)
 
     assert signed_ap_get(app, f'/post/{world.post.id}', world.follower, UA).status_code == 200
     assert signed_ap_get(app, f'/comment/{world.reply.id}', world.follower, UA).status_code == 200
-
-
-# --------------------------------------------------------------------------
-# R-FETCHEQPUSH: whoever was pushed it may fetch it
-# --------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -243,11 +241,6 @@ def test_a_remote_parent_author_who_does_not_follow_gets_the_comment(app, world)
     assert signed_ap_get(app, f'/comment/{reply.id}', world.stranger, UA).status_code == 404
 
 
-# --------------------------------------------------------------------------
-# a deleted followers-only object: its Tombstone is private too
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('kind', ['post', 'comment'])
 def test_a_deleted_followers_only_objects_tombstone_is_private(app, world, kind):
     obj = world.post if kind == 'post' else world.reply
@@ -277,12 +270,9 @@ def test_a_deleted_public_posts_tombstone_does_not_vary_on_the_signer(app, world
     assert 'Signature' not in _vary(response)
 
 
-# --------------------------------------------------------------------------
-# what is fetched is addressed as what was pushed (Task 27 review carry-over)
-# --------------------------------------------------------------------------
-
-
 class Sent(list):
+    """Stands in for the function that sends a signed request, and keeps a copy of each body sent."""
+
     def __call__(self, inbox, body, private_key, key_id, *args, **kwargs):
         self.append(copy.deepcopy(body))
 

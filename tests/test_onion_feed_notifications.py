@@ -1,6 +1,7 @@
-"""A notification about a feed names it, so off the onion one about an onion feed is hidden as one about any onion row
-(plan F4, task 7 review C1): a clearnet account that joined an onion feed on the onion, with its notifications on,
-sees nothing of them on the primary domain: not on the page, in the unread count, in the API's list or in the email."""
+"""A notification about a feed names the feed. An account of the primary domain that joined an onion feed,
+notifications on, must see nothing of it off the onion: not on the page, in the unread count, in the API's list or in
+the email.
+"""
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -27,7 +28,8 @@ TITLE = 'ONIONFEEDTITLE'
 @pytest.fixture(params=['onion', 'legacy'])
 def notified(request, app, onion_hidden_api_ids_alpha, two_domains):
     """`first_bob` joined a feed holding the primary domain's art, notifications on, and a primary-domain post in art
-    notified him. The feed is the onion's, or (ruling N-m8) filed under the primary domain but owned by an onion account."""
+    notified him. The feed is the onion's, or ("legacy") filed under the primary domain but owned by an onion account.
+    """
     w = onion_hidden_api_ids_alpha
     first, onion_domain = two_domains.domains
     domain = onion_domain if request.param == 'onion' else first
@@ -71,10 +73,11 @@ def test_the_onion_still_shows_it(app, notified):
 
 
 def test_the_notification_links_the_feed_by_its_stored_link_not_its_title(app, notified):
+    """The stored link of a primary-domain feed can be a bare name, which the page completes with the domain."""
     feed, row = notified.feed, notified.notification
     assert row.targets['feed_link'] == feed.stored_link() and row.targets['feed_name'] == TITLE
     body = Visitor(app, notified.first_bob, ONION).get('/notifications').get_data(as_text=True)
-    expected = feed.stored_link() if '@' in feed.stored_link() else f'{feed.stored_link()}@{FIRST}'   # a bare name is the primary domain's
+    expected = feed.stored_link() if '@' in feed.stored_link() else f'{feed.stored_link()}@{FIRST}'
     assert f'href="/f/{expected}"' in body and f'href="/f/{TITLE}"' not in body
 
 
@@ -98,20 +101,21 @@ def test_the_unread_email_leaves_it_out_off_the_onion(app, notified):
             cli.register(current_app)
             current_app.test_cli_runner().invoke(args=['send_missed_notifs'])
 
-    run_the_command()   # the email lists notification titles (a post's, not the feed's); the only one is hidden here
+    run_the_command()   # the email lists a post's title, never the feed's; the only item is hidden here
     assert 'bob@example.com' not in sent
     db.session.add(Notification(user_id=bob.id, title='VISIBLEPOST', url='/notifications', notif_type=NOTIF_FEED,
-                                created_at=utcnow() - timedelta(hours=1)))   # control: the command does send mail
+                                created_at=utcnow() - timedelta(hours=1)))   # the control: the command does send mail
     db.session.commit()
     run_the_command()
     visible = Notification.query.filter_by(user_id=bob.id, title='VISIBLEPOST').one()
-    listed = sent['bob@example.com']   # NEWINART is a primary-domain post, so "recent posts" may list it: look at the links
+    listed = sent['bob@example.com']   # "recent posts" may list NEWINART, so look at the links
     assert f'/notification/{visible.id}/goto' in listed and f'/notification/{notified.notification.id}/goto' not in listed
 
 
 def test_the_stamp_and_the_per_row_rule_agree_on_feed_targets(app, onion_hidden_api_ids_alpha, two_domains):
-    """The stamp says a notification may name a local-only row; the per-row rule hides it here. A feed is named by
-    `targets.feed_id`: stamped when the feed is local-only by its domain or its owner, and hidden off the onion."""
+    """A row is stamped when it may name a local-only row, and the per-row rule then hides it. For `targets.feed_id`
+    both must count a feed as local-only by its domain or by its owner.
+    """
     first, onion_domain = two_domains.domains
     feeds = [make_local_feed('onionfeed', True, onion_domain, onion_hidden_api_ids_alpha.onion_bob),
              make_local_feed('legacyfeed', True, first, onion_hidden_api_ids_alpha.onion_bob),

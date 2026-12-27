@@ -1,3 +1,4 @@
+"""create_post and create_post_reply store each audience but direct, which they refuse."""
 import inspect
 
 import pytest
@@ -35,6 +36,7 @@ def log_spy(monkeypatch):
 
 
 def note_activity(visibility_to, visibility_cc):
+    """A Create of a Note by alice, addressed `to` and `cc`."""
     return {
         'id': 'https://m.example/users/alice/statuses/1/activity',
         'type': 'Create',
@@ -50,7 +52,6 @@ def note_activity(visibility_to, visibility_cc):
 
 
 def test_followers_only_post_is_stored_as_followers(db_session, author, log_spy):
-    """A followers-only post is stored, with visibility 'followers'"""
     community = make_community()
     make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
@@ -62,7 +63,6 @@ def test_followers_only_post_is_stored_as_followers(db_session, author, log_spy)
 
 
 def test_direct_post_is_refused(db_session, author, log_spy):
-    """A direct post is not stored"""
     community = make_community()
 
     result = create_post(False, community, note_activity(['https://m.example/users/bob'], []), author)
@@ -73,7 +73,6 @@ def test_direct_post_is_refused(db_session, author, log_spy):
 
 
 def test_public_post_is_accepted(db_session, author, log_spy):
-    """A public post is stored"""
     community = make_community()
     make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
@@ -84,7 +83,6 @@ def test_public_post_is_accepted(db_session, author, log_spy):
 
 
 def test_unlisted_post_is_accepted(db_session, author, log_spy):
-    """An unlisted post is stored"""
     community = make_community()
     make_site()  # new_post() -> blocked_phrases() looks up Site id 1 unconditionally
 
@@ -95,7 +93,6 @@ def test_unlisted_post_is_accepted(db_session, author, log_spy):
 
 
 def test_followers_only_reply_is_stored_as_followers(db_session, author, log_spy):
-    """A followers-only reply is stored, with visibility 'followers'"""
     community = make_community()
     make_site()
     parent = make_post(community, author, 'https://m.example/users/alice/statuses/9')
@@ -111,7 +108,6 @@ def test_followers_only_reply_is_stored_as_followers(db_session, author, log_spy
 
 
 def test_direct_reply_is_refused(db_session, author, log_spy):
-    """A direct reply is not stored"""
     community = make_community()
     parent = make_post(community, author, 'https://m.example/users/alice/statuses/9')
 
@@ -126,7 +122,7 @@ def test_direct_reply_is_refused(db_session, author, log_spy):
 
 
 def test_post_and_reply_refusal_reasons_differ(db_session, author, log_spy):
-    """Refusal reasons distinguish posts from replies, so logs are diagnosable"""
+    """The logs must tell which kind was refused."""
     community = make_community()
     parent = make_post(community, author, 'https://m.example/users/alice/statuses/9')
 
@@ -142,10 +138,8 @@ def test_post_and_reply_refusal_reasons_differ(db_session, author, log_spy):
 
 
 def test_direct_message_path_is_unaffected(db_session, author):
-    """DMs are handled by process_chat before create_post, so refusal cannot break them.
-
-    Guards the ordering: if a future change moves the Create dispatch above
-    process_chat, direct messages would start being refused instead of delivered.
+    """Direct messages go to process_chat before create_post is reached. If the dispatch of a Create moved above it,
+    they would be refused and not delivered.
     """
 
     source = inspect.getsource(routes.process_inbox_request)

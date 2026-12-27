@@ -1,20 +1,7 @@
-"""The admin screens that hold content: pages, emoji, blocked images, media.
-
-Sub-project 98 -- five clusters of routes in `app/admin/routes.py`, chosen
-together because each one is a button that changes what the instance serves,
-and each is gated on a DIFFERENT permission:
-
-* CMS pages -- `edit cms pages`
-* emoji -- `change instance settings`
-* blocked images -- `manage blocklists`
-* the media list -- `manage media`, but deleting from it needs
-  `administer all users`
-* masquerade -- `masquerade`, and it hands the caller another
-  account's session
-
-Every route is exercised from both sides: by somebody holding the permission
-it names, and by somebody holding a DIFFERENT one, which is the check that a
-gate names the permission its author meant.
+"""The admin screens that hold content: CMS pages, emoji, blocked images and uploaded media. Also masquerade, which
+hands the caller another account's session.
+Each is gated on a different permission, so each is tried by a holder of the permission it names and by a holder of
+another one. Deleting media needs `administer all users`, not the `manage media` that opens the list.
 """
 import io
 from unittest.mock import patch
@@ -66,8 +53,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """`login_required(csrf=True)` validates CSRF itself, whatever
-    WTF_CSRF_ENABLED says, so every POST here carries a real token."""
+    """A real token: `login_required(csrf=True)` validates CSRF itself, whatever WTF_CSRF_ENABLED says."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -84,23 +70,16 @@ def other_permission(permission):
 
 
 def signed_in_as(client):
-    """`login_user` writes `User.get_id()`, which this model returns as an
-    int, while a hand-written session cookie carries a string -- so both are
-    normalised before they are compared."""
+    """Who the session belongs to, as a string: `login_user` stores the id as an int and `login` above as a string."""
     with client.session_transaction() as session:
         return str(session.get('_user_id'))
 
 
 def assert_refused(response):
-    """`permission_required` redirects rather than aborting: a refusal is a
-    302 to the "you do not have permission" page."""
+    """`permission_required` redirects to the "you do not have permission" page instead of aborting."""
     assert response.status_code == 302
     assert 'permission_denied' in response.headers['Location']
 
-
-# --------------------------------------------------------------------------
-# who may open each screen
-# --------------------------------------------------------------------------
 
 GATES = [
     ('/admin/payments', 'manage monetization'),
@@ -115,6 +94,8 @@ GATES = [
 
 
 class TestWhoMayOpenTheseScreens:
+    """The GET of each screen."""
+
     @pytest.mark.parametrize('path,permission', GATES)
     def test_somebody_holding_the_permission_may(self, env, path, permission):
         login(env.client, an_admin(env, permission))
@@ -133,19 +114,15 @@ class TestWhoMayOpenTheseScreens:
 
     @pytest.mark.parametrize('path,permission', GATES)
     def test_a_stranger_may_not_either(self, env, path, permission):
-        """D943, fixed: `permission_required` was the OUTER decorator on these
-        routes, so a logged-out visitor was told the permission was missing.
-        `login_required` is outermost now, and they are asked to log in."""
+        """They are asked to log in, not told that a permission is missing."""
         response = env.client.get(path)
         assert response.status_code == 302
         assert '/auth/login' in response.headers['Location']
 
 
-# --------------------------------------------------------------------------
-# CMS pages
-# --------------------------------------------------------------------------
-
 class TestTheCmsPages:
+    """Adding, editing and deleting CMS pages, and where they are linked from."""
+
     @pytest.fixture
     def editor(self, env):
         editor = an_admin(env, 'edit cms pages')
@@ -293,11 +270,9 @@ class TestTheCmsPages:
         assert db.session.get(CmsPage, page.id) is not None
 
 
-# --------------------------------------------------------------------------
-# emoji
-# --------------------------------------------------------------------------
-
 class TestTheEmoji:
+    """Adding, editing and deleting emoji."""
+
     @pytest.fixture
     def settings_admin(self, env):
         admin = an_admin(env, 'change instance settings')
@@ -367,11 +342,9 @@ class TestTheEmoji:
         assert db.session.get(Emoji, emoji.id) is not None
 
 
-# --------------------------------------------------------------------------
-# blocked images
-# --------------------------------------------------------------------------
-
 class TestBlockedImages:
+    """Blocking images by hash or by URL, and purging the posts that carry one."""
+
     @pytest.fixture
     def moderator(self, env):
         admin = an_admin(env, 'manage blocklists')
@@ -410,8 +383,7 @@ class TestBlockedImages:
         image = BlockedImage.query.filter_by(hash='1' * 255 + '0').one()
         assert image.file_name == 'photo.png'
 
-    # Neither a url nor a hash, or a hash that is not 256 bits (fuzz-routes finding, 2026-11-13): the empty or
-    # malformed hash reached the bit(256) column and PostgreSQL refused it, a 500. Each is the form's own refusal.
+    # The hash column is bit(256): anything else that reached it would be a 500 from PostgreSQL.
     @pytest.mark.parametrize('data', [{}, {'hash': 'x' * 256}, {'hash': '2' * 256},
                                       {'url': 'https://remote.test/a.png', 'hash': '1' * 256}],
                              ids=['neither', 'letters', 'digits-not-bits', 'both'])
@@ -489,11 +461,9 @@ class TestBlockedImages:
         assert task.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# the media list
-# --------------------------------------------------------------------------
-
 class TestTheMediaList:
+    """The uploaded files, and deleting one or all of an account's."""
+
     @pytest.fixture
     def moderator(self, env):
         admin = an_admin(env, 'manage media')
@@ -550,7 +520,7 @@ class TestTheMediaList:
                                        data={'csrf_token': token})
         assert response.status_code == 302
         delete.assert_called_once_with('https://cdn.test/media/photo.png',
-                                       env.member.id, purge=True)   # an admin purge
+                                       env.member.id, purge=True)
 
     def test_a_file_nobody_uploaded(self, env):
         login(env.client, an_admin(env, 'administer all users'))
@@ -585,7 +555,7 @@ class TestTheMediaList:
         with patch('app.admin.routes.process_file_delete') as delete:
             delete_user_files_in_background(env.member.id)
         delete.assert_called_once_with('https://cdn.test/media/photo.png',
-                                       env.member.id, purge=True)   # an admin purge
+                                       env.member.id, purge=True)
 
     def test_an_account_that_uploaded_nothing(self, env):
         from app.admin.routes import delete_user_files_in_background
@@ -594,11 +564,9 @@ class TestTheMediaList:
         assert delete.call_count == 0
 
 
-# --------------------------------------------------------------------------
-# masquerade
-# --------------------------------------------------------------------------
-
 class TestMasquerading:
+    """Becoming another account: who may, whom, and the record it leaves."""
+
     def test_an_admin_becomes_the_account_they_name(self, env):
         login(env.client, an_admin(env, 'masquerade'))
         response = env.client.get(f'/admin/masquerade/{env.member.id}')
@@ -607,10 +575,7 @@ class TestMasquerading:
         assert signed_in_as(env.client) == str(env.member.id)
 
     def test_masquerading_is_recorded_for_admins_only(self, env):
-        """D942, fixed (owner ruling 2026-09-30). Becoming another account left
-        no trail anywhere. It now writes a modlog entry naming the admin, the
-        account and the time -- never public, even on an instance whose modlog
-        is, because only admins see non-public entries."""
+        """The entry is never public, even on an instance whose modlog is."""
         set_setting('public_modlog', True)
         admin = an_admin(env, 'masquerade')
         login(env.client, admin)

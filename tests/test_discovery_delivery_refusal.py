@@ -1,9 +1,6 @@
-"""A Follow from the instance actor that a peer refuses outright marks its sync row, instead of leaving it
-"Waiting for an answer" for a week (interop D24 proactive sync).
-
-The primary domain, 2026-10-07: of ~1,500 Follows, 96 got a 401 and 19 a 403 from peers that could not verify the
-signature, and the status table showed them all as waiting. A 5xx is retried by the send queue and a transport
-failure is transient, so neither is final."""
+"""A Follow from the instance actor that a peer refuses outright marks its sync row as failed, instead of leaving it
+"Waiting for an answer". A 5xx is retried by the send queue and a transport failure is transient, so neither is final.
+"""
 import uuid
 
 import httpx
@@ -22,6 +19,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def row(db_session):
+    """A sync row whose Follow has been sent and not answered."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
     community = make_community('chan', host='tube.example')
     row = DiscoverySync(community_id=community.id, follow_target='https://tube.example/video-channels/chan',
@@ -32,6 +30,7 @@ def row(db_session):
 
 
 def _state(row):
+    """The row as stored now, not as the session remembers it."""
     db.session.expire_all()
     return db.session.get(DiscoverySync, row.community_id)
 

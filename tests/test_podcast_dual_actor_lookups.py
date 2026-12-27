@@ -1,15 +1,6 @@
-"""Interop D24: a Castopod podcast is a User and a Community with one id. A lookup with no type hint
-answers the User (the author); a community lookup answers the Community.
-
-Audit of hint-less lookups that can meet a podcast id (app/activitypub/routes.py unless noted):
-  Announce/Accept/Reject preamble -- community_only=True first -> Community (fixed by D24)
-  every other activity's preamble -- unhinted -> User, the podcast as author -- correct
-  Accept{Follow} requestor -- the local follower, never the podcast
-  Undo{Follow} target -- the local user/community unfollowed; a podcast is never an Undo's target here
-  HTTP-signature key lookup -- User; both rows carry the same key
-  Add/Remove/Move community lookups -- community_only=True -> Community (fixed by D24)
-  community/routes.py subscribe/unsubscribe -- Community.ap_id -> Community
-  discovery/preload.py, discovery/views.py -- community_only=True -> Community (fixed by D24)
+"""A Castopod podcast is a User and a Community with one ActivityPub id. A lookup without a type hint answers the User
+(the author); a lookup with community_only=True answers the Community, unless either row is banned or the User is
+deleted.
 """
 from types import SimpleNamespace
 

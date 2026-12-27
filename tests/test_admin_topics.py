@@ -1,26 +1,8 @@
-"""Topics in the admin, and deleting a community.
+"""Topics in the admin (list, add, edit, delete), the topic tree those pages read, and deleting a community with its
+grace period.
 
-Sub-project 111 -- `app/admin/routes.py:1586-1716` (community delete, the task
-behind it, and the four topic screens), plus the two helpers those screens read
-the tree through: `topics_for_form` in `app/admin/util.py` and `topic_tree` in
-`app/utils.py`.
-
-Topics are a tree held in one plain Integer column. Nothing in the schema says
-`Topic.parent_id` names a row that exists, or that following it terminates, and
-both of those turned out to be assumptions the code made:
-
-* D1307: the edit form offered a topic its own child as a parent, and choosing
-  it wrote a cycle.
-* D1308: `Topic.path()` walks parents until one has none, so a cycle never
-  returned -- a hung worker for every request that asked for that path.
-* D1309: refusing to delete a topic that still has communities was a 500.
-* D1310: deleting a parent left its children naming a row that is gone, and
-  `topic_tree` showed neither them nor anything beneath them.
-
-The cycle is the serious one, because the three of them compound: the form
-offers it, `topic_tree` then hides both topics (it roots on `parent_id is None`)
-so there is nothing left to edit, and `path()` hangs on every visit.
-"""
+`Topic.parent_id` is a plain integer column: the schema does not say that it names an existing row, or that following it
+ends. Many tests here are about orphans and cycles for that reason."""
 from unittest.mock import patch
 
 import pytest
@@ -35,6 +17,7 @@ from tests.factories import (COMMUNITY_ADMINISTRATION, grant_permissions, grant_
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The baseline site with a client logged in as an admin who may administer communities and topics."""
     from types import SimpleNamespace
 
     from flask import session as flask_session
@@ -73,7 +56,7 @@ def machine_names(tree):
 
 
 def somebody_else(env, permission='edit cms pages'):
-    """A logged-in admin holding a different permission."""
+    """Log the client in as an admin holding a different permission."""
     user = make_user(env.baseline.instance_local, 'otheradmin', local=True)
     user.verified = True
     user.private_key = 'x'
@@ -85,6 +68,8 @@ def somebody_else(env, permission='edit cms pages'):
 
 
 class TestTheTopicsScreen:
+    """The list of topics."""
+
     def test_it_lists_them(self, env):
         a_topic('Music', 'music')
         response = env.client.get('/admin/topics')
@@ -99,6 +84,8 @@ class TestTheTopicsScreen:
 
 
 class TestAddingATopic:
+    """The add form: slugs, parents and countries."""
+
     def payload(self, env, **overrides):
         data = {'csrf_token': env.token, 'name': 'Music',
                 'machine_name': 'Music Genre', 'parent_id': '-1',
@@ -162,6 +149,8 @@ class TestAddingATopic:
 
 
 class TestEditingATopic:
+    """The edit form and what each field saves."""
+
     def payload(self, env, topic, **overrides):
         data = {'csrf_token': env.token, 'name': topic.name,
                 'machine_name': topic.machine_name, 'parent_id': '-1',
@@ -254,7 +243,7 @@ class TestEditingATopic:
 
 
 class TestATopicMayNotBeItsOwnAncestor:
-    """D1307. The form offered the cycle, and the cycle hid both topics."""
+    """The form must not offer a topic its own descendants as a parent: a cycle would hide every topic in it."""
 
     def test_its_own_child_is_not_offered_as_a_parent(self, env):
         from app.admin.util import topics_for_form
@@ -283,9 +272,7 @@ class TestATopicMayNotBeItsOwnAncestor:
         assert deeper.id in offered
 
     def test_a_child_of_the_topic_being_edited_deeper_in_the_tree(self, env):
-        """The same exclusion through `topics_for_form_children`: the topic
-        being edited is itself a child, so the walk reaches it in the recursive
-        half rather than the top-level one, and that half had the same defect."""
+        """Here the walk meets the topic being edited below the top level, which is a separate branch of the code."""
         from app.admin.util import topics_for_form
         grandparent = a_topic('Grandparent', 'grandparent')
         middle = a_topic('Middle', 'middle', parent_id=grandparent.id)
@@ -310,8 +297,7 @@ class TestATopicMayNotBeItsOwnAncestor:
         assert db.session.get(Topic, middle.id).parent_id == grandparent.id
 
     def test_the_form_refuses_the_post_that_would_make_a_cycle(self, env):
-        """Withdrawing the offer is the refusal: a `SelectField` validates what
-        it was given against its own choices."""
+        """A select field refuses a value that is not among its choices, so not offering it is the refusal."""
         parent = a_topic('Parent', 'parent')
         child = a_topic('Child', 'child', parent_id=parent.id)
         response = env.client.post(
@@ -337,6 +323,8 @@ class TestATopicMayNotBeItsOwnAncestor:
 
 
 class TestThePathOfATopic:
+    """`Topic.path()` walks the parents, and must end whatever the column holds."""
+
     def test_a_topic_at_the_top(self, env):
         assert a_topic('Music', 'music').path() == 'music'
 
@@ -358,13 +346,8 @@ class TestThePathOfATopic:
         assert topic.path() == 'music'
 
     def test_a_cycle_ends_the_walk(self, env):
-        """D1308. `while parent_id is not None` never came true, so the request
-        that asked for the path was never answered -- one hung worker per visit.
-        Written as a cycle in the database rather than through the form, which no
-        longer allows one (D1307), because a database can already hold one.
-
-        The path is each ancestor the walk saw before it came back round, once:
-        'first' names 'second' as its parent and 'second' names 'first'."""
+        """The form does not allow a cycle, but a database may already hold one, and the walk must not run forever. Each
+        ancestor is named once."""
         first = a_topic('First', 'first')
         second = a_topic('Second', 'second', parent_id=first.id)
         first.parent_id = second.id
@@ -386,8 +369,6 @@ class TestThePathOfATopic:
         assert first.path() == 'second/third/first'
 
     def test_every_topic_in_a_cycle_gets_an_answer(self, env):
-        """Each of them, not only the one the walk starts at -- the loop is
-        bounded by what this walk has seen and not by any single topic."""
         first = a_topic('First', 'first')
         second = a_topic('Second', 'second', parent_id=first.id)
         first.parent_id = second.id
@@ -396,6 +377,8 @@ class TestThePathOfATopic:
 
 
 class TestTheTreeTheScreensRead:
+    """`topic_tree` must show every topic, whatever its parent_id names."""
+
     def test_a_parent_and_its_child(self, env):
         parent = a_topic('Parent', 'parent')
         a_topic('Child', 'child', parent_id=parent.id)
@@ -405,9 +388,7 @@ class TestTheTreeTheScreensRead:
         assert machine_names(tree[0]['children']) == ['child']
 
     def test_a_topic_whose_parent_is_gone_is_shown_at_the_top(self, env):
-        """D1310. It used to be shown nowhere: the tree rooted on `parent_id is
-        None` alone, and nothing in the schema stops the column naming a row
-        that has been deleted."""
+        """Nothing in the schema stops parent_id naming a deleted row."""
         a_topic('Orphan', 'orphan', parent_id=999999)
         from app.utils import topic_tree
         assert machine_names(topic_tree()) == ['orphan']
@@ -422,6 +403,8 @@ class TestTheTreeTheScreensRead:
 
 
 class TestDeletingATopic:
+    """Deleting a topic: refused while it holds communities, and its children move up."""
+
     def test_one_with_nothing_in_it(self, env):
         topic = a_topic('Music', 'music')
         response = env.client.post(f'/admin/topic/{topic.id}/delete',
@@ -430,9 +413,7 @@ class TestDeletingATopic:
         assert db.session.get(Topic, topic.id) is None
 
     def test_one_with_communities_is_refused(self, env):
-        """D1309. This was a 500, and the refusal is load-bearing:
-        `Topic.communities` cascades "all, delete-orphan", so deleting the topic
-        would delete the communities in it."""
+        """`Topic.communities` cascades deletes, so deleting the topic would delete its communities."""
         topic = a_topic('Music', 'music')
         community = make_community('probeland')
         community.topic_id = topic.id
@@ -455,8 +436,7 @@ class TestDeletingATopic:
         assert b'Cannot delete topic' in response.data
 
     def test_the_count_it_refuses_on_is_recounted_first(self, env):
-        """`num_communities` is a stored count and the guard reads a fresh one,
-        so a stale zero does not open the delete."""
+        """`num_communities` is a stored count, so a stale zero must not allow the delete."""
         topic = a_topic('Music', 'music')
         community = make_community('probeland')
         community.topic_id = topic.id
@@ -469,8 +449,7 @@ class TestDeletingATopic:
         assert db.session.get(Topic, topic.id).num_communities == 1
 
     def test_its_children_move_up_to_where_it_was(self, env):
-        """D1310. They used to keep naming the deleted row, which hid them and
-        everything beneath them from the topics screen and the menu."""
+        """Left naming the deleted row, they would drop out of the tree."""
         grandparent = a_topic('Grandparent', 'grandparent')
         parent = a_topic('Parent', 'parent', parent_id=grandparent.id)
         child = a_topic('Child', 'child', parent_id=parent.id)
@@ -523,7 +502,7 @@ class TestDeletingATopic:
         assert db.session.get(Topic, topic.id) is not None
 
     def test_the_menu_is_rebuilt(self, env):
-        """The topics menu is memoized, and a deleted topic must leave it."""
+        """The menu is memoized."""
         from app.utils import menu_topics
         topic = a_topic('Music', 'music')
         assert 'music' in [t.machine_name for t in menu_topics()]
@@ -533,7 +512,7 @@ class TestDeletingATopic:
 
 
 def finish_due_deletions():
-    """The daily job, once the grace period is over (usability D8): every scheduled deletion falls due."""
+    """Make every scheduled deletion due and run the daily job that carries them out. Returns how many it deleted."""
     from app.admin.routes import delete_due_communities
     from app.models import CommunityDeletion
     from app.utils import utcnow
@@ -544,9 +523,10 @@ def finish_due_deletions():
 
 
 class TestDeletingACommunity:
+    """An admin's deletion hides (bans) the community at once and deletes it after the grace period, unless it is
+    restored."""
+
     def test_it_is_hidden_first_and_gone_after_the_grace_period(self, env):
-        """The route hides (bans) the community and schedules its deletion; the daily job deletes it once the grace
-        period is over."""
         from app.models import CommunityDeletion
         community = make_community('probeland')
         db.session.commit()
@@ -596,7 +576,6 @@ class TestDeletingACommunity:
         assert Post.query.filter_by(id=post_id).count() == 0
 
     def test_the_confirm_page_names_the_community_and_what_goes(self, env):
-        """It was one generic "Are you sure?" from the list."""
         community = make_community('countland')
         community.post_count, community.post_reply_count, community.subscriptions_count = 12, 345, 6
         db.session.commit()
@@ -671,6 +650,7 @@ class TestDeletingACommunity:
         assert entry.link_text
 
     def schedule(self, env, name, banned=False):
+        """Make a community and schedule its deletion through the page; returns its id."""
         community = make_community(name)
         community.banned = banned
         db.session.commit()
@@ -733,7 +713,7 @@ class TestDeletingACommunity:
         assert db.session.get(CommunityDeletion, community_id) is not None
 
     def test_a_holder_elsewhere_may_not_restore_this_one(self, env, monkeypatch):
-        """The permission is held, but not on this community's domain (RB6): the route asks about the community."""
+        """The permission is held, but not on this community's domain."""
         from app.models import CommunityDeletion
         community_id = self.schedule(env, 'elsewhereland')
         monkeypatch.setattr('app.admin.routes.user_access', lambda *args, **kwargs: False)
@@ -754,13 +734,13 @@ class TestDeletingACommunity:
     def test_a_community_gone_another_way_is_skipped(self, env):
         from app.admin.routes import unsubscribe_everyone_then_delete_task
         before = Community.query.count()
-        unsubscribe_everyone_then_delete_task(999999)   # nothing to delete, and nothing raised
+        unsubscribe_everyone_then_delete_task(999999)
         assert Community.query.count() == before
 
     def test_the_daily_jobs_run_it(self):
         from pathlib import Path
         cli = (Path(__file__).resolve().parent.parent / 'app' / 'cli.py').read_text()
-        # daily-maintenance runs it as a step (run(...)); daily-maintenance-celery calls it in debug and queues it otherwise
+        # daily-maintenance runs it as a step; daily-maintenance-celery calls it in debug and queues it otherwise
         assert cli.count('run(delete_due_communities)') == 1
         assert cli.count('delete_due_communities()') == 1 and cli.count('delete_due_communities_task.delay()') == 1
 
@@ -792,8 +772,8 @@ class TestDeletingACommunity:
 
 
 class TestNothingElseUnhidesAWaitingDeletion:
-    """While an admin's deletion waits, only Restore unhides the community (usability D8, found by the security
-    review): the owner's own restore is refused. The admin edit form's half is in tests/test_admin_community_edit.py."""
+    """While an admin's deletion waits, only the admin's Restore unhides the community, not the owner's own. The edit
+    form's half is in test_admin_community_edit.py."""
 
     def test_the_owners_restore_is_refused(self, env, monkeypatch):
         from app.constants import SRC_WEB

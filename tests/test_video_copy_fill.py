@@ -1,11 +1,11 @@
-"""Making the copy of another server's video (spec docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md V4,
-V5, V6's room): choosing a fediverse video's file, the onion proxy's guarded fetch, the probe and the transcode, what
-is kept and what is remembered, and the task's slots.
+"""Making the copy of another server's video (app/video_copy_fill.py; spec
+docs/superpowers/specs/2026-12-22-c2s-video-copies-design.md): choosing a fediverse video's file, the guarded fetch,
+the probe and the transcode, what is kept, what is remembered, and the task's slots.
 
-The remote servers are an httpx.MockTransport in place of `app.httpx_client`, with `.example` names resolving to a
-public address (as tests/test_onion_media_fill.py has them), so the SSRF guard runs its real checks. ffprobe and ffmpeg
-are the real tools on the 1 s fixtures in tests/fixtures/media where a test is about the file; a stub where it is
-about a probe's answer. Redis is `redis_double`'s fakeredis; free disk space is a stubbed `shutil.disk_usage`."""
+The remote servers are an httpx.MockTransport, with `.example` names resolving to a public address, so the SSRF guard
+runs its real checks. ffprobe and ffmpeg are the real tools on the fixtures in tests/fixtures/media where a test is
+about the file, and stubs where it is about a probe's answer. Redis is fakeredis, and the free disk space is stubbed.
+"""
 import pathlib
 import socket
 from itertools import count
@@ -33,6 +33,8 @@ _SERIAL = count(1)
 
 @pytest.fixture
 def web(app, db_session, redis_double, tmp_path, monkeypatch):
+    """The mocked remote servers, with a remote author, a community and the directory of the copies."""
+
     def getaddrinfo(host, *args, **kwargs):
         if isinstance(host, str) and host.endswith('.example'):
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 0))]
@@ -51,6 +53,7 @@ def web(app, db_session, redis_double, tmp_path, monkeypatch):
 
 
 def post_of(web, url=FILE, federated=False, **columns) -> Post:
+    """A video post of `url`. `federated` makes the url its own id, as for a post filed from a PeerTube Video."""
     ap_id = url if federated else f'https://tube.example/p/{next(_SERIAL)}'
     post = make_post(web.group, web.author, ap_id, title='a video')
     post.type, post.url, post.instance_id = POST_TYPE_VIDEO, url, web.author.instance_id
@@ -83,10 +86,8 @@ def streams(path):
     return {stream['codec_type']: stream for stream in run_ffprobe(str(path))['streams']}
 
 
-# ------------------------------------------------------------------------------------------- V4: choosing the file
-
-
 def link(height, href=None, width=None, media_type='video/mp4', **extra):
+    """One entry of a PeerTube Video's `url` list."""
     entry = {'type': 'Link', 'mediaType': media_type, 'href': href or f'https://files.example/{height}.mp4',
              'height': height, **extra}
     if width is not None:
@@ -138,12 +139,9 @@ def test_a_width_that_is_not_a_whole_number_is_ignored():
     assert chosen_file({'url': [link(480, width='wide')]}, 480) == ('https://files.example/480.mp4', False)
 
 
-# ---------------------------------------------------------------------------------------------- V4: what plays
-
-
 def probe(video='h264', width=854, height=480, audio=('aac',), names='mov,mp4,m4a,3gp,3g2,mj2', brand='isom',
           duration='1.0', pix_fmt='yuv420p', profile='High', before=()):
-    """ffprobe's answer for a file of one video stream (after the streams `before`) and the `audio` streams."""
+    """ffprobe's answer for a file of one video stream, after the streams `before`, and the `audio` streams."""
     streams = [{**stream, 'index': index} for index, stream in enumerate(before)]
     streams.append({'index': len(streams), 'codec_type': 'video', 'codec_name': video, 'width': width,
                     'height': height, 'pix_fmt': pix_fmt, 'profile': profile})
@@ -179,16 +177,13 @@ def test_a_probe_without_a_video_is_refused(answer):
         plays_as_is(answer, 480)
 
 
-# ------------------------------------------------------------------------------------- V4: making it, real files
-
-
 def test_a_file_that_plays_as_it_is_is_kept_byte_for_byte(web):
     post = post_of(web)
     web.routes[FILE] = mp4()
     path = made(web, post)
     assert path == copy_path(web.dir, post.id) and path.read_bytes() == (MEDIA / 'video_h264.mp4').read_bytes()
     assert leftovers(web.dir) == [f'{post.id}.mp4', f'{post.id}.src']
-    assert source_path(web.dir, post.id).read_text() == FILE   # the url it was made from
+    assert source_path(web.dir, post.id).read_text() == FILE  # the url it was made from
 
 
 def test_a_larger_file_is_transcoded_to_480p_with_its_index_first(web):
@@ -210,7 +205,7 @@ def test_another_codec_is_transcoded_at_its_own_size_never_enlarged(web, name, c
     web.routes[post.url] = mp4(name, content_type)
     found = streams(made(web, post))
     assert (found['video']['codec_name'], found['video']['width'], found['video']['height']) == ('h264', 64, 64)
-    assert (found['video']['pix_fmt'], found['video']['profile']) == ('yuv420p', 'Main')   # vp9's is gbrp
+    assert (found['video']['pix_fmt'], found['video']['profile']) == ('yuv420p', 'Main')  # the vp9 source is gbrp
 
 
 def test_a_portrait_video_of_480_wide_plays_as_it_is(web):
@@ -230,6 +225,7 @@ def test_a_fediverse_videos_file_is_the_one_its_object_names(web, monkeypatch):
 
 
 def hls_object(**extra):
+    """A Video whose only file is inside an HLS playlist."""
     return {'url': [{'type': 'Link', 'mediaType': 'application/x-mpegURL', 'href': 'https://cdn.example/m.m3u8',
                      'tag': [link(360, 'https://cdn.example/hls-360.mp4', **extra)]}]}
 
@@ -249,7 +245,7 @@ def test_a_playlist_file_without_sound_is_refused_never_kept_silent(web, monkeyp
 
 
 def test_a_web_video_without_sound_is_kept_as_it_is(web, monkeypatch):
-    """Only a playlist's file has its sound elsewhere: a whole file without any is silent as its author made it."""
+    """Only a playlist's file has its sound elsewhere. A whole file without sound is silent as its author made it."""
     post = post_of(web, url='https://tube.example/videos/watch/7', federated=True)
     monkeypatch.setattr(video_copy_fill, 'fetch_object_capped',
                         lambda uri: ({'url': [link(854, 'https://cdn.example/p.mp4', width=480)]}, None))
@@ -266,10 +262,8 @@ def test_a_redirect_is_followed_with_every_hop_checked(web):
     assert all('cookie' not in request.headers and 'referer' not in request.headers for request in web.seen)
 
 
-# ------------------------------------------------------------------------------------------- V5: refused or failed
-
-
 def refused(web, post, **kwargs):
+    """Assert that no copy is made, that the failure is remembered, and that no file is left."""
     assert made(web, post, **kwargs) is None
     assert is_dead(post.id)
     assert leftovers(web.dir) == []
@@ -351,8 +345,9 @@ def test_no_time_left_after_the_object_is_refused(web, monkeypatch):
 
 
 def stub_tools(monkeypatch, answers, write=b'x', options=None):
-    """ffprobe answers each of `answers` in turn; the transcode writes `write` and records its arguments (its options
-    in `options`, when given)."""
+    """Make ffprobe answer each of `answers` in turn, and the transcode write `write`. Returns the list of the
+    transcode's arguments; its options go in `options` when given.
+    """
     answers, calls = iter(answers), []
     monkeypatch.setattr(video_copy_fill, 'run_ffprobe', lambda path: next(answers))
 
@@ -368,8 +363,9 @@ def stub_tools(monkeypatch, answers, write=b'x', options=None):
 @pytest.mark.parametrize('answer, stream', [(probe(video='vp9'), 0), (probe(before=[COVER]), 1),
                                             (probe(before=[SECOND]), 0)])
 def test_the_transcode_is_held_to_the_cap_and_takes_the_video_not_its_cover(web, app, monkeypatch, answer, stream):
-    """The cap stops ffmpeg (B); a file with cover art is transcoded from its video, one of two videos from the first
-    (C)."""
+    """The cap stops ffmpeg itself. A file with cover art is transcoded from its video, and one with two videos from
+    the first.
+    """
     post = post_of(web)
     web.routes[FILE] = mp4()
     options = []
@@ -428,9 +424,6 @@ def test_a_transcode_that_does_not_give_a_copy_is_refused(web, app, monkeypatch,
     refused(web, post)
 
 
-# --------------------------------------------------------------------------------- not the post's fault: not dead
-
-
 def test_a_disk_under_its_reserve_makes_no_copy_and_remembers_nothing(web, monkeypatch, caplog):
     post = post_of(web)
     web.routes[FILE] = mp4()
@@ -462,7 +455,9 @@ class Hosts(HostSlot):
 
 def test_each_fetch_holds_the_slot_of_its_own_host_given_back_once_the_fetching_is_over(web, redis_double,
                                                                                        monkeypatch):
-    """E: the object's host for the object, then the host of the file it names, not the post's url's alone."""
+    """The object's host is held for the object, then the host of the file it names. Holding only the post's own host
+    would leave the other without a limit.
+    """
     post = post_of(web, url='https://tube.example/videos/watch/1', federated=True)
     monkeypatch.setattr(video_copy_fill, 'fetch_object_capped', lambda url: (
         held.append(redis_double.keys('video_copy:host:*')) or ({'url': [link(360, 'https://cdn.example/360.mp4')]},
@@ -509,11 +504,9 @@ def test_a_temporary_file_that_cannot_be_removed_is_left_quietly(web, monkeypatc
     assert made(web, post) is None   # a 404, and the temporary file's removal fails without an error
 
 
-# ------------------------------------------------------------------------------------------------------ the task
-
-
 @pytest.fixture
 def requeued(monkeypatch):
+    """The task's requeues, recorded and not run."""
     calls = []
     monkeypatch.setattr(copy_task, 'apply_async', lambda args, countdown: calls.append((args, countdown)))
     return calls
@@ -578,7 +571,7 @@ def test_a_copy_made_from_another_url_is_made_again(web, requeued):
 @pytest.mark.parametrize('meanwhile', ['made', 'failed'])
 def test_a_copy_made_or_failed_while_the_task_waited_for_the_posts_slot_is_not_made_twice(web, redis_double, requeued,
                                                                                          monkeypatch, meanwhile):
-    """D: the task that held the post's slot finished between the first look and this task's taking it."""
+    """The task that held the post's slot finished between this task's first look and its taking the slot."""
     post = post_of(web)
     web.routes[FILE] = mp4()
     real = video_copy_fill.take_slot
@@ -637,6 +630,8 @@ def test_after_its_last_requeue_the_task_is_dropped(web, app, redis_double, requ
 
 def test_a_requeue_the_store_cannot_keep_is_dropped(app, requeued, monkeypatch, caplog):
     class Down:
+        """A Redis that cannot be reached."""
+
         def set(self, *args, **kwargs):
             raise RedisConnectionError('down')
     monkeypatch.setattr('app.redis_client', Down())
@@ -700,9 +695,6 @@ def test_the_task_goes_to_its_own_queue(app):
     assert celery.conf.CELERY_ROUTES[copy_task.name] == {'queue': 'video_copies'}
 
 
-# ------------------------------------------------------------------------------------------------------ queueing
-
-
 def test_one_task_is_queued_per_post_however_many_ask(app, redis_double, monkeypatch):
     calls = []
     monkeypatch.setattr(copy_task, 'delay', calls.append)
@@ -714,6 +706,8 @@ def test_one_task_is_queued_per_post_however_many_ask(app, redis_double, monkeyp
 
 def test_nothing_is_queued_when_the_store_cannot_answer(app, monkeypatch, caplog):
     class Down:
+        """A Redis that cannot be reached."""
+
         def set(self, *args, **kwargs):
             raise RedisConnectionError('down')
     monkeypatch.setattr('app.redis_client', Down())

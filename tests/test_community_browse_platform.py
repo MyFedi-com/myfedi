@@ -1,4 +1,4 @@
-"""Interop D24: the community list can show only PeerTube or Castopod communities, and badges them."""
+"""The community list can show only PeerTube or Castopod communities, and badges them."""
 from unittest.mock import patch
 
 import pytest
@@ -13,13 +13,15 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """User 1, who founds every community here."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
 @pytest.fixture
 def listed(app, db_session):
+    """A public site with one community each from PeerTube, Castopod and Lemmy."""
     g.site = db.session.get(Site, 1)
-    g.site.private_instance = False   # the factory's Site leaves it unset, which sends anonymous callers to the login
+    g.site.private_instance = False  # the factory's Site leaves it unset, which sends anonymous callers to the login
     for software, host in (('peertube', 'tube.example'), ('castopod', 'pod.example'), ('lemmy', 'lemmy.example')):
         instance = make_instance(host, software=software)
         community = make_community(f'c_{software}', host=host)
@@ -30,6 +32,7 @@ def listed(app, db_session):
 
 
 def names(app, **args):
+    """The names on the /communities page asked for with `args`, and the template's arguments."""
     seen = {}
     with patch('app.main.routes.render_template', side_effect=lambda t, **k: seen.update(k) or 'ok'):
         assert app.test_client().get('/communities', query_string=args).status_code == 200

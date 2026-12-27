@@ -1,4 +1,5 @@
-"""A new, edited or copied feed is made on its creator's home domain, and a feed tree stays on one domain (plan F4, task 3)."""
+"""A new or copied feed is made on the home domain of whoever makes it, an edited one keeps its domain, and a feed tree
+stays on one domain."""
 import io
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -158,8 +159,8 @@ def test_a_bad_parent_is_refused_by_the_api(app, three_domains, api_site, bad_pa
     own = three_domains.local_feed('own', three_domains.shop, owner=shopper)
     before = Feed.query.count()
     parent = int(bad_parent) if bad_parent.isdigit() else bad_parent
-    # the API's own owner-list check answers first (its existing 400, parent_feed_not_allowed); the shared
-    # functions answer parent_feed_invalid for a caller that gets past it
+    # The API checks the caller's own feeds first and answers parent_feed_not_allowed. The shared functions answer
+    # parent_feed_invalid to a caller that gets past that.
     with pytest.raises(Exception, match='parent_feed_not_allowed'):
         post_feed(token(shopper), {'name': 'child', 'title': 'Child', 'parent_feed_id': parent})
     with pytest.raises(Exception, match='parent_feed_not_allowed'):
@@ -173,8 +174,9 @@ def test_a_bad_parent_is_refused_by_the_api(app, three_domains, api_site, bad_pa
 
 
 def test_a_refused_parent_changes_nothing_of_the_feed(app, three_domains, api_site, bad_parent):
-    """edit_feed resolves the parent before it assigns anything: a raise does not roll back, so the next commit in the
-    session would otherwise persist the rejected edit."""
+    """edit_feed resolves the parent before it assigns anything. A raise does not roll back, so the session's next
+    commit would otherwise save the refused edit.
+    """
     shopper = three_domains.account('shopper', three_domains.shop)
     own = three_domains.local_feed('own', three_domains.shop, owner=shopper)
     before = {column: getattr(own, column) for column in

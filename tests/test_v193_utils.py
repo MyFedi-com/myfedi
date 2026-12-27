@@ -1,6 +1,6 @@
-"""app/utils.py after v1.9.3: activity_is_type over every type shape, the footnote stash and indented-code wrapping in
-handle_indented_codeblocks, get_notable_accounts, auth_required_if_private, is_shipped_theme and
-blocklist_membership's None guard.
+"""app/utils.py after v1.9.3: `activity_is_type` over every shape of type, how `handle_indented_codeblocks` sets
+footnotes aside and wraps indented code, `get_notable_accounts`, `auth_required_if_private`, `is_shipped_theme`, and
+`blocklist_membership` for no blocklist.
 """
 from unittest.mock import patch
 
@@ -13,10 +13,6 @@ from app.utils import (activity_is_type, auth_required_if_private, blocklist_mem
                        handle_indented_codeblocks, is_shipped_theme, pop_footnotes, stash_footnotes)
 from tests.factories import bearer, make_instance, make_user
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# activity_is_type
-# ----------------------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('obj, wanted, expected', [
     ({'type': 'Note'}, 'Note', True),
@@ -41,10 +37,6 @@ from tests.factories import bearer, make_instance, make_user
 def test_activity_is_type(obj, wanted, expected):
     assert activity_is_type(obj, wanted) is expected
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# stash_footnotes / pop_footnotes
-# ----------------------------------------------------------------------------------------------------------------------
 
 P = 'PLACEHOLDER'
 
@@ -73,10 +65,6 @@ def test_a_footnote_is_not_mistaken_for_an_indented_code_block():
     assert '    that continues indented' in html
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# handle_indented_codeblocks: wrapping
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_an_indented_block_becomes_a_code_block_without_its_indent():
     assert '<pre><code>first\n  second\n</code></pre>' in handle_indented_codeblocks('text\n\n    first\n      second\n')
 
@@ -94,10 +82,6 @@ def test_whitespace_only_indented_lines_are_not_a_code_block():
     assert '<pre>' not in out and out == 'text\n    \nmore\n'
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# get_notable_accounts
-# ----------------------------------------------------------------------------------------------------------------------
-
 def test_notable_accounts_are_the_lowercased_names_sorted():
     listed = 'https://b.example/u/Zed\n  https://a.example/u/alice  \nhttps://c.example/u/Bob'
     with patch('app.utils.file_get_contents', return_value=listed) as read:
@@ -110,17 +94,15 @@ def test_without_notable_txt_there_are_none():
         assert get_notable_accounts() == []
 
 
-# ----------------------------------------------------------------------------------------------------------------------
-# auth_required_if_private
-# ----------------------------------------------------------------------------------------------------------------------
-
 @auth_required_if_private
 def _view(value):
+    """A view behind the decorator, to see whether a caller gets through."""
     return f'viewed {value}'
 
 
 @pytest.fixture
 def private_site(app, db_session):
+    """The site row and a local member."""
     from tests.factories import make_site
     site = make_site()
     instance = make_instance('test.piefed.local', software='piefed')
@@ -155,10 +137,6 @@ def test_a_private_instance_lets_a_valid_token_through(app, private_site):
         g.site = db.session.get(Site, 1)
         assert _view(2) == 'viewed 2'
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Small helpers
-# ----------------------------------------------------------------------------------------------------------------------
 
 def test_is_shipped_theme():
     assert is_shipped_theme('dillo') is True

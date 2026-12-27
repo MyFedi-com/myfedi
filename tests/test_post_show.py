@@ -1,20 +1,8 @@
-"""`show_post` -- the page every other post route leads to.
+"""`show_post`, the function behind the post page. Several routes call it, among them `/post/<id>` and
+`/c/<community>/p/<id>/<slug>`, so an access check missing here is missing on all of them.
 
-Sub-project 82, slice B. `show_post` is not a route of its own: it is called
-by `activitypub.post_ap` (`/post/<id>`), `post_nice`
-(`/c/<community>/p/<id>/<slug>`) and the community post routes, so an access
-check missing here is missing on every one of those URLs.
-
-* **D1084 (fixed).** A post whose `status` is `POST_STATUS_SCHEDULED` -- not
-  yet published -- rendered in full to an anonymous visitor, although the
-  scheduled-posts page is scoped to its author and the ActivityPub
-  representation of the same post answers 403 for `status <
-  POST_STATUS_PUBLISHED`. Ids are sequential, so an embargoed post was
-  readable ahead of its time by walking them. Measured: `PROBE af2 scheduled
-  status: 200 | body visible: True`.
-* **D1085 (fixed, owner ruling).** A post its AUTHOR deleted renders a
-  'deleted by author' placeholder for its title and body, its comments still
-  shown; moderators and admins see the original.
+Covered here: who may see scheduled, deleted, private and adult posts; caching; the reply form; replies and cross-posts;
+breadcrumbs; each post type; and what the page says about the author, the community and its instance.
 """
 from unittest.mock import patch
 
@@ -36,13 +24,14 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made on first use."""
     existing = Instance.query.filter_by(domain=domain).first()
     return existing if existing is not None else make_instance(domain,
                                                                software=software)
 
 
 def as_user(app, user):
+    """A client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -51,20 +40,21 @@ def as_user(app, user):
 
 
 def rendered(app):
-    """`show_post` sets Link, ETag and Cache-Control headers on what
-    `render_template` returns, so a patch that answers a bare string is
-    `AttributeError: 'str' object has no attribute 'headers'` (fact 502)."""
+    """A stand-in for `render_template`: `show_post` sets headers on its result, which a plain string has none of."""
     return app.response_class('rendered')
 
 
 @pytest.fixture
 def env(app, db_session):
+    """An anonymous client, a public community, its post, and a moderator, an author and an outsider. User 1 is an
+    admin.
+    """
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 is an admin whatever its roles
     mod = make_user(local, 'mod', local=True)
     author = make_user(local, 'author', local=True)
     outsider = make_user(local, 'outsider', local=True)
@@ -83,7 +73,7 @@ def env(app, db_session):
 
 
 def a_reply(post, user, body='a reply', **columns):
-    """Fact 501: `make_post_reply` leaves `body_html` unset."""
+    """A reply with `body_html` set. `make_post_reply` leaves it unset, and the reply template needs it."""
     reply = make_post_reply(post, user, body=body)
     reply.body_html = f'<p>{body}</p>'
     for column, value in columns.items():
@@ -92,16 +82,7 @@ def a_reply(post, user, body='a reply', **columns):
     return reply
 
 
-# --------------------------------------------------------------------------
-# D1084 -- a post that has not been published yet
-# --------------------------------------------------------------------------
-
-
 def test_a_scheduled_post_is_not_shown_to_a_stranger(app, env):
-    """D1084. `status` is `POST_STATUS_SCHEDULED` until its publication time
-    arrives, and both the scheduled-posts page and the ActivityPub
-    representation treat that as the author's alone. This page did not.
-    Measured: `PROBE af2 scheduled status: 200 | body visible: True`."""
     anon, community, post, mod, author, outsider = env
     post.status = POST_STATUS_SCHEDULED
     post.scheduled_for = utcnow()
@@ -115,9 +96,7 @@ def test_a_scheduled_post_is_not_shown_to_a_stranger(app, env):
 
 
 def test_a_scheduled_post_is_not_shown_to_an_anonymous_visitor(app, env):
-    """Post ids are sequential, so without the guard an embargoed post was
-    readable ahead of its time by anyone walking them. Measured: `PROBE af2b
-    title visible: True`."""
+    """Post ids are sequential, so an embargoed post could otherwise be read early by walking them."""
     anon, community, post, mod, author, outsider = env
     post.status = POST_STATUS_SCHEDULED
     post.scheduled_for = utcnow()
@@ -176,8 +155,6 @@ def test_an_admin_still_sees_a_scheduled_post(app, env):
 
 
 def test_a_published_post_is_shown(app, env):
-    """The guard reads `status < POST_STATUS_PUBLISHED`, so it must not fire
-    on the ordinary case."""
     anon, community, post, mod, author, outsider = env
     assert post.status == POST_STATUS_PUBLISHED
 
@@ -187,16 +164,8 @@ def test_a_published_post_is_shown(app, env):
     assert b'THEBODY' in response.data
 
 
-# --------------------------------------------------------------------------
-# D1085 -- deletion
-# --------------------------------------------------------------------------
-
-
 def test_a_post_deleted_by_its_author_shows_a_placeholder_and_keeps_its_comments(app, env):
-    """D1085, fixed (owner ruling): a post its author deleted still answers
-    200 with its comment thread, but a 'deleted by author' placeholder stands
-    in place of its title and body -- the page, its <title> and its link
-    preview. The title used to stay on show."""
+    """The placeholder has to replace the title everywhere: the page, its <title> and its link preview."""
     anon, community, post, mod, author, outsider = env
     a_reply(post, author, body='THEREPLY')
     post.deleted = True
@@ -216,14 +185,12 @@ def test_a_post_deleted_by_its_author_shows_a_placeholder_and_keeps_its_comments
 
 
 def test_a_moderator_sees_the_original_of_a_post_its_author_deleted(app, env):
-    """D1085: moderators and admins still see what the author deleted."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = author.id
     db.session.commit()
 
-    # The signed-in page renders the reply form's csrf_token, which the test
-    # config turns off; turned on here for this GET, which needs no token.
+    # The signed-in page renders the reply form's csrf_token, which the test config turns off.
     with patch.dict(app.config, {'WTF_CSRF_ENABLED': True}):
         response = as_user(app, mod).get(f'/post/{post.id}')
 
@@ -233,7 +200,6 @@ def test_a_moderator_sees_the_original_of_a_post_its_author_deleted(app, env):
 
 
 def test_an_events_more_info_url_is_a_link_on_the_page(app, env):
-    """R223, fixed (owner ruling): an event's 'More info' link is rendered."""
     from datetime import datetime
     from app.constants import POST_TYPE_EVENT
     from app.models import Event
@@ -325,8 +291,7 @@ def test_a_moderator_sees_a_post_they_deleted(app, env):
 
 
 def test_the_author_sees_a_post_a_moderator_deleted(app, env):
-    """`current_user.id == post.user_id` is in that test too: the author can
-    still reach what was removed, which is how they learn it was."""
+    """This is how the author learns that it was removed."""
     anon, community, post, mod, author, outsider = env
     post.deleted = True
     post.deleted_by = mod.id
@@ -366,11 +331,6 @@ def test_an_unknown_post_is_not_found(app, env):
     anon, community, post, mod, author, outsider = env
 
     assert anon.get('/post/999999').status_code == 404
-
-
-# --------------------------------------------------------------------------
-# Private communities, logged-out readers and content warnings
-# --------------------------------------------------------------------------
 
 
 def test_a_private_communitys_post_is_refused_to_an_anonymous_visitor(app,
@@ -430,9 +390,7 @@ def test_with_a_content_warning_only_nsfl_is_held_back(app, env):
     post.nsfw = True
     db.session.commit()
 
-    # Fact 440: with CONTENT_WARNING set, the interstitial redirects every
-    # reader who has not accepted it, so the row has to carry the cookie or it
-    # measures the interstitial rather than this branch.
+    # The interstitial redirects every reader who has not accepted it, so the request must carry its cookie.
     anon.set_cookie('warned', '1', domain=app.config['SERVER_NAME'])
     with patch.dict(app.config, {'CONTENT_WARNING': 1}):
         response = anon.get(f'/post/{post.id}')
@@ -464,15 +422,8 @@ def test_adult_content_is_refused_in_a_restricted_country(app, env):
     assert response.status_code == 403
 
 
-# --------------------------------------------------------------------------
-# Caching, slugs and the moderator list
-# --------------------------------------------------------------------------
-
-
 def test_an_unchanged_page_answers_304_to_an_anonymous_visitor(app, env):
-    """The conditional-request check sits BELOW every access test, which is
-    what D1013 was about: a 304 returned above them answers a caller the
-    checks would have refused (fact 449)."""
+    """The conditional check sits below every access test: a 304 from above them would answer a reader they refuse."""
     anon, community, post, mod, author, outsider = env
     first = anon.get(f'/post/{post.id}')
     etag = first.headers['ETag']
@@ -480,12 +431,11 @@ def test_an_unchanged_page_answers_304_to_an_anonymous_visitor(app, env):
     second = anon.get(f'/post/{post.id}', headers={'If-None-Match': etag})
 
     assert second.status_code == 304
-    # The same string the logged-in row builds by hand, so a typo there cannot
-    # make that row pass by never matching; sent quoted, as RFC 9110 section
-    # 8.8.3 requires of an entity-tag (audit H6).
+    # The signed-in test below builds this string by hand, so its format is checked here. RFC 9110 section 8.8.3
+    # requires the quotes.
     assert etag == f'"{post.id}hot_{etag_stamp(post.last_active)}"'
-    # and If-None-Match is a list compared weakly (section 13.1.2): a proxy's
-    # weakened copy, the tag among others, and `*` all answer 304
+    # If-None-Match is a list compared weakly (section 13.1.2): a proxy's weakened copy, the tag among others, and `*`
+    # all match.
     for validator in (f'W/{etag}', f'"other", {etag}', '*'):
         again = anon.get(f'/post/{post.id}', headers={'If-None-Match': validator})
         assert (again.status_code, again.headers['ETag']) == (304, etag)
@@ -511,14 +461,10 @@ def test_a_logged_in_reader_gets_no_304(app, env):
 
 
 def test_a_logged_in_reader_is_never_answered_304(app, env):
-    """The ETag is the same string for everyone -- post id, sort and
-    `last_active` -- but the PAGE is not: it carries this account's votes, its
-    ban notice and its reply box. So the conditional check is guarded by
-    `current_user.is_anonymous`, and a logged-in reader sending the exact
-    ETag still gets the whole page. The string is built here rather than read
-    from an anonymous response first, because an anonymous request earlier in
-    the same test leaves the other client's requests being served as anonymous
-    (fact 514)."""
+    """The ETag is the same string for everyone, but the page is not: it carries the reader's votes, ban notice and
+    reply box. The ETag is built by hand because an anonymous request earlier in the test would leave the signed-in
+    client's requests served as anonymous.
+    """
     anon, community, post, mod, author, outsider = env
     etag = f'{post.id}hot_{etag_stamp(post.last_active)}'
     client = as_user(app, outsider)
@@ -607,11 +553,6 @@ def test_a_moderator_is_told_they_are_one(app, env):
         as_user(app, mod).get(f'/post/{post.id}')
 
     assert render.call_args.kwargs['is_moderator'] is True
-
-
-# --------------------------------------------------------------------------
-# Bans, warnings and the reply form
-# --------------------------------------------------------------------------
 
 
 def test_a_banned_reader_is_told_so(app, env):
@@ -746,11 +687,6 @@ def test_an_unverified_account_cannot_reply_from_the_post_page(app, env):
     assert make.call_args is None
 
 
-# --------------------------------------------------------------------------
-# Replies, cross-posts and lazy loading
-# --------------------------------------------------------------------------
-
-
 def test_the_replies_are_loaded_with_the_post(app, env):
     anon, community, post, mod, author, outsider = env
     a_reply(post, author, body='THEREPLY')
@@ -761,8 +697,7 @@ def test_the_replies_are_loaded_with_the_post(app, env):
 
     kwargs = render.call_args.kwargs
     assert kwargs['lazy_load_replies'] is False
-    # `post_replies` returns a TREE: {'comment': PostReply, 'replies': [...]},
-    # although its annotation says List[PostReply] (fact 510).
+    # `post_replies` returns a tree of {'comment': PostReply, 'replies': [...]}, despite its annotation.
     assert [node['comment'].body for node in kwargs['replies']] == \
         ['THEREPLY']
 
@@ -882,11 +817,6 @@ def test_the_page_carries_the_communitys_user_flair(app, env):
     assert render.call_args.kwargs['user_flair'] == {author.id: 'bronze'}
 
 
-# --------------------------------------------------------------------------
-# Breadcrumbs and related communities
-# --------------------------------------------------------------------------
-
-
 def test_a_community_with_no_topic_gets_the_communities_breadcrumb(app, env):
     anon, community, post, mod, author, outsider = env
 
@@ -948,17 +878,12 @@ def test_the_other_communities_in_the_topic_are_offered(app, env):
         == ['sibling']
 
 
-# --------------------------------------------------------------------------
-# Post types: polls, events, links and images
-# --------------------------------------------------------------------------
-
-
 def test_a_poll_arrives_with_its_choices_in_order(app, env):
     anon, community, post, mod, author, outsider = env
     post.type = POST_TYPE_POLL
     db.session.commit()
     make_poll(post)
-    # Inserted out of order on purpose (facts 499, 506).
+    # Inserted out of order, so that only the query's ordering can put them right.
     make_poll_choice(post, 'no', sort_order=1)
     make_poll_choice(post, 'yes', sort_order=0)
 
@@ -1023,10 +948,9 @@ def test_an_event_arrives_with_the_post(app, env):
 ])
 def test_the_creator_tag_is_offered_for_written_posts(app, env, post_type,
                                                       expected):
-    """fep-2345's `fediverse:creator` names the author to an aggregator.
-    C1 item 1, spec Amendment A: every post type by a local author gets the
-    tag, image posts included (they federate as a plain Page). A remote
-    author's image post is not (tests/test_ap_interop_html_discovery.py)."""
+    """fep-2345's `fediverse:creator` names the author to an aggregator. Every type of post by a local author gets it; a
+    remote author's image post does not (tests/test_ap_interop_html_discovery.py).
+    """
     anon, community, post, mod, author, outsider = env
     post.type = post_type
     db.session.commit()
@@ -1127,11 +1051,6 @@ def test_a_post_with_no_body_is_described_by_what_it_is(app, env):
         anon.get(f'/post/{post.id}')
 
     assert render.call_args.kwargs['description'].endswith(f'a post in {community.title} on {site_name_of(app)}.')
-
-
-# --------------------------------------------------------------------------
-# Archived posts, read marks, languages and the author's standing
-# --------------------------------------------------------------------------
 
 
 def test_an_archived_posts_body_comes_from_the_archive(app, env):
@@ -1324,7 +1243,7 @@ def test_a_reader_who_wants_no_index_is_honoured(app, env):
 
 
 def test_another_servers_post_is_not_indexed(app, env):
-    # Its canonical names its origin, but search engines indexed the copy anyway (owner ruling 2026-12-20).
+    # Its canonical link names its origin, but search engines index the copy anyway.
     anon, community, post, mod, author, outsider = env
     post.ap_id = 'https://peer.example/post/7'
     db.session.commit()

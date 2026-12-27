@@ -1,7 +1,5 @@
-"""fastapi_server.py's /live/stream: one broadcast SSE stream per Live feed.
-
-The stream never ends, so the route is called directly rather than read through
-TestClient; the generator and the fan-out are driven with asyncio.run.
+"""The /live/stream of fastapi_server.py: one broadcast SSE stream per Live feed. The stream never ends, so most tests
+call the route and its generator directly under asyncio.run instead of reading it through TestClient.
 """
 import asyncio
 
@@ -13,6 +11,7 @@ import fastapi_server
 
 @pytest.fixture(autouse=True)
 def no_clients():
+    """Clear the server's module-level client registries around each test."""
     fastapi_server.live_clients.clear()
     fastapi_server.connected_clients.clear()
     yield
@@ -88,7 +87,7 @@ def test_a_wake_up_reaches_live_clients_and_no_notification_client():
     async def scenario():
         live_q, notif_q = asyncio.Queue(), asyncio.Queue()
         fastapi_server.live_clients['community:1'] = {live_q}
-        fastapi_server.connected_clients['community:1'] = {notif_q}   # a user id that collides with the feed name
+        fastapi_server.connected_clients['community:1'] = {notif_q}  # a user id that collides with the feed name
         await fastapi_server.fan_out_live('live:community:1', '{}')
         await fastapi_server.fan_out_live('live:nobody', '{}')
         return live_q.get_nowait(), notif_q.empty()

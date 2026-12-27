@@ -1,7 +1,9 @@
-"""v1.9.3's blocklists on a site with a local-only domain (follow-up F6's rule, merged): a blocklist is its owner's, so
-off the onion one an onion account owns answers as a blocklist nobody holds, on every route that names it, and no list
-of blocklists or of the accounts on one names an account hidden here. The routes' arguments are in the one gate's table
-(app/hidden_routes.py); the alpha API's lookups go through `_blocklist_here` (app/api/alpha/utils/blocklist.py)."""
+"""Blocklists on a site with a local-only (onion) domain. Off the onion, a blocklist owned by an onion account answers
+like one that does not exist, on every route that names it, and no list names an account hidden here.
+
+The pages go through app/hidden_routes.py, and the alpha API through `_blocklist_here` in
+app/api/alpha/utils/blocklist.py.
+"""
 import pytest
 
 from app import db
@@ -20,6 +22,7 @@ AP = {'Accept': 'application/activity+json'}
 
 
 def a_blocklist(owner, name: str, title: str, instance_id: int, *members) -> Blocklist:
+    """A stored blocklist named on the primary domain, with its owner as a member and `members` blocked on it."""
     base = f'https://{FIRST}/b/{name}'
     blocklist = Blocklist(user_id=owner.id, title=title, machine_name=name, ap_profile_id=base, ap_public_url=base,
                           ap_followers_url=f'{base}/followers', ap_following_url=f'{base}/following',
@@ -37,10 +40,10 @@ def a_blocklist(owner, name: str, title: str, instance_id: int, *members) -> Blo
 
 @pytest.fixture
 def lists(onion_hidden_on_clearnet_onion, two_domains):
+    """An onion account's blocklist, and a primary-domain one that blocks an account on each domain."""
     world = onion_hidden_on_clearnet_onion
     instance_id = two_domains.domains[0].instance_id
     world.onion_list = a_blocklist(world.onion_bob, 'onionlist', 'ONIONLIST', instance_id, world.admin)
-    # the primary domain's list names both a primary-domain account and the onion's bob
     world.first_list = a_blocklist(world.admin, 'firstlist', 'FIRSTLIST', instance_id, world.first_bob,
                                    world.onion_bob)
     world.peer_user = make_user(make_instance('blockpeer.example', software='lemmy'), 'rem')
@@ -51,11 +54,11 @@ def lists(onion_hidden_on_clearnet_onion, two_domains):
                                           ('POST', '/blocklist/{}/unsubscribe')])
 def test_a_route_naming_an_onion_accounts_blocklist_answers_as_a_name_nobody_holds(app, lists, method, path):
     assert_same(app, lists.first_bob, method, path.format('onionlist'), path.format('nosuchlist'))
-    assert BlocklistMember.query.filter_by(blocklist_id=lists.onion_list.id).count() == 1   # nobody subscribed
+    assert BlocklistMember.query.filter_by(blocklist_id=lists.onion_list.id).count() == 1
 
 
 def test_the_default_domains_own_blocklist_page_is_shown(app, lists):
-    """The control: the gate asks, and lets a visible list through."""
+    """The control: the check lets a visible list through."""
     assert visit(app, lists.first_bob, 'GET', '/b/firstlist').status_code == 200
 
 
@@ -70,7 +73,7 @@ def test_deleting_an_onion_accounts_blocklist_answers_as_an_id_nobody_holds(app,
 
 
 def test_the_default_domains_own_blocklist_copy_page_is_shown(app, lists, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders form.csrf_token
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the page renders form.csrf_token
     assert visit(app, lists.admin, 'GET', f'/blocklist/{lists.first_list.id}/copy').status_code == 200
 
 
@@ -93,7 +96,7 @@ def test_the_following_collection_names_no_account_hidden_here(app, lists):
 def test_the_blocklist_page_lists_no_account_hidden_here(app, lists):
     body = visit(app, lists.admin, 'GET', '/b/firstlist').get_data(as_text=True)
     assert ONION not in body
-    assert f'/u/{lists.first_bob.user_name}' in body   # the control: the visible account is listed
+    assert f'/u/{lists.first_bob.user_name}' in body  # the visible account is listed
 
 
 def test_the_blocklists_page_lists_no_blocklist_of_an_account_hidden_here(app, lists):
@@ -103,7 +106,7 @@ def test_the_blocklists_page_lists_no_blocklist_of_an_account_hidden_here(app, l
 
 
 def test_on_the_onion_its_owners_blocklist_is_listed(app, lists):
-    """Hidden off its own domain only."""
+    """It is hidden only off its owner's domain."""
     body = visit(app, lists.onion_bob, 'GET', '/blocklists', host=ONION).get_data(as_text=True)
     assert 'ONIONLIST' in body
 
@@ -124,17 +127,17 @@ def test_the_api_answers_an_onion_accounts_blocklist_as_an_id_nobody_holds(app, 
     assert found.status_code == 400
     shown = api(app, f'/api/alpha/blocklist?id={lists.first_list.id}', lists.first_bob)
     assert shown.status_code == 200, shown.get_data()
-    assert [user['id'] for user in shown.json['blocked']] == [lists.first_bob.id]   # no onion account on it
+    assert [user['id'] for user in shown.json['blocked']] == [lists.first_bob.id]
 
 
 def test_a_member_line_naming_an_account_hidden_here_is_left_unresolved(app, lists):
     with primary_request(app):
         assert resolve_blocklist_member(ONION_BOB) is None
         assert resolve_blocklist_member(f'@{ONION_BOB}') is None
-        assert resolve_blocklist_member('bob') == lists.first_bob   # a bare name is this storefront's own account
+        assert resolve_blocklist_member('bob') == lists.first_bob  # a bare name is an account here
         assert resolve_blocklist_member(f'bob@{FIRST}') == lists.first_bob
         assert resolve_blocklist_member('nosuchbob') is None
-        assert resolve_blocklist_member('a@b@c') is None   # no handle at all
+        assert resolve_blocklist_member('a@b@c') is None
     with onion_request(app):
         assert resolve_blocklist_member('bob') == lists.onion_bob
 
@@ -152,11 +155,11 @@ def test_the_members_box_names_each_local_account_on_its_own_domain(app, lists):
     with primary_request(app):
         lines = blocklist_members_for_edit(lists.first_list.id).split('\n')
     assert f'bob@{FIRST}' in lines
-    assert lists.peer_user.ap_id in lines   # a remote account by its own handle
+    assert lists.peer_user.ap_id in lines
 
 
 def test_someone_elses_blocklist_is_not_edited_through_the_api(app, lists, monkeypatch):
-    """PUT /blocklist answers another account's list as one nobody holds, as its delete does, and changes nothing."""
+    """Another account's list answers as one nobody holds."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     token = {'Authorization': f'Bearer {lists.first_bob.encode_jwt_token()}'}
 
@@ -182,7 +185,7 @@ def test_the_owner_edits_their_blocklist_through_the_api(app, lists, monkeypatch
 
 
 def test_the_members_box_leaves_out_an_account_hidden_here_and_the_onion_names_it(app, lists):
-    """Owner ruling 2026-11-30: off the onion its account is not named in the box (which would show it there)."""
+    """The box would show on the primary domain that the account exists."""
     with primary_request(app):
         clearnet = blocklist_members_for_edit(lists.first_list.id).split('\n')
     with onion_request(app):
@@ -192,7 +195,7 @@ def test_the_members_box_leaves_out_an_account_hidden_here_and_the_onion_names_i
 
 
 def test_saving_the_box_off_the_onion_keeps_the_account_it_could_not_name(app, lists):
-    """Saving rewrites the list from the box; an account the box left out is kept, not removed (ruling 2026-11-30)."""
+    """Saving rewrites the list from the box, so an account the box left out must be kept, not removed."""
     from app.shared.blocklist import edit_blocklist
     from app.constants import SRC_API
 
@@ -205,7 +208,7 @@ def test_saving_the_box_off_the_onion_keeps_the_account_it_could_not_name(app, l
 
 
 def test_the_edit_page_says_how_many_accounts_it_does_not_show(app, lists, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders form.csrf_token
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the page renders form.csrf_token
     response = visit(app, lists.admin, 'GET', f'/blocklist/{lists.first_list.id}/edit')
     text = response.get_data(as_text=True)
     assert response.status_code == 200, text[:300]

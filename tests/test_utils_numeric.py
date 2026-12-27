@@ -1,3 +1,4 @@
+"""The small number, date, text and list helpers in app/utils.py."""
 from datetime import datetime
 
 import pytest
@@ -8,7 +9,7 @@ from app.utils import (days_to_add_for_next_month, expand_hex_color, human_files
 
 
 class TestWilsonConfidenceLowerBound:
-    """Fails if the n == 0 guard or the negative clamp is removed."""
+    """wilson_confidence_lower_bound, the ranking score of up and down votes."""
 
     def test_no_votes_scores_zero(self):
         assert wilson_confidence_lower_bound(0, 0) == 0.0
@@ -33,7 +34,7 @@ class TestWilsonConfidenceLowerBound:
 
 
 class TestDaysToAddForNextMonth:
-    """Fails if the backtracking loop or the December rollover is removed."""
+    """days_to_add_for_next_month, with the ends of short months."""
 
     def test_mid_month_is_the_month_length(self):
         assert days_to_add_for_next_month(datetime(2026, 1, 15)) == 31
@@ -42,7 +43,7 @@ class TestDaysToAddForNextMonth:
         assert days_to_add_for_next_month(datetime(2026, 12, 15)) == 31
 
     def test_the_31st_backtracks_to_the_last_valid_day(self):
-        """Jan 31 has no Feb 31; the loop must land on Feb 28 in a non-leap year."""
+        """31 January has no 31 February to land on, so the day steps back to the 28th."""
         assert days_to_add_for_next_month(datetime(2026, 1, 31)) == 28
 
     def test_the_31st_backtracks_to_february_29_in_a_leap_year(self):
@@ -53,7 +54,7 @@ class TestDaysToAddForNextMonth:
 
 
 class TestHumanFilesize:
-    """Fails if the zero guard or the unit-cap on the while loop is removed."""
+    """human_filesize."""
 
     def test_zero(self):
         assert human_filesize(0) == '0 B'
@@ -71,11 +72,13 @@ class TestHumanFilesize:
         assert human_filesize(1024 ** 5) == '1.0 PB'
 
     def test_beyond_the_largest_unit_stays_in_petabytes(self):
-        """The loop is capped at len(units) - 1, so it must not run off the end."""
+        """Petabytes are the largest unit; the loop must not run past the list of units."""
         assert human_filesize(1024 ** 6) == '1024.0 PB'
 
 
 class TestShortenNumber:
+    """shorten_number."""
+
     def test_below_one_thousand_is_unchanged(self):
         assert shorten_number(999) == '999'
 
@@ -87,6 +90,8 @@ class TestShortenNumber:
 
 
 class TestPaginatePostIds:
+    """paginate_post_ids."""
+
     def test_first_page(self):
         assert paginate_post_ids([1, 2, 3, 4, 5, 6, 7], 0, 3) == [1, 2, 3]
 
@@ -98,16 +103,19 @@ class TestPaginatePostIds:
 
 
 class TestSha256Digest:
+    """sha256_digest."""
+
     def test_known_digest_of_the_empty_string(self):
         assert sha256_digest('') == (
             'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
 
     def test_non_ascii_is_encoded_as_utf8(self):
-        """Fails if the .encode('utf-8') is dropped, which would raise."""
         assert len(sha256_digest('café')) == 64
 
 
 class TestIntlistToStrlist:
+    """intlist_to_strlist."""
+
     def test_converts_each_element(self):
         assert intlist_to_strlist([1, 2, 3]) == ['1', '2', '3']
 
@@ -116,6 +124,8 @@ class TestIntlistToStrlist:
 
 
 class TestExpandHexColor:
+    """expand_hex_color."""
+
     def test_three_digit_shorthand_expands(self):
         assert expand_hex_color('#abc') == '#aabbcc'
 
@@ -127,24 +137,10 @@ class TestExpandHexColor:
                                       '#ab!', '#a-c', '#ab ', ' #abc', '#абв', 'rebeccapurple',
                                       'var(--x)', '#12', '#1234567'])
     def test_anything_that_is_not_a_three_digit_hex_colour_is_returned_unchanged(self, text):
-        """WAS A BUG, now fixed: this used to index text[1]..text[3] unguarded.
-
-        '#ab' raised IndexError; the old test here asserted
-        `pytest.raises(IndexError)` because the defect was reported rather than
-        fixed at the time. Every call site is in
-        app/api/alpha/utils/community.py (lines 547, 553, 600, 606) and each one
-        guards with `len(...) == 4`, so the crash was not reachable -- but that
-        guard checks length, not format, and the value comes straight from API
-        input. 'abcd' has length 4, passed the guard, and was silently expanded
-        to '#bbccdd'. Returning the input unchanged is what makes that stop:
-        garbage in, the same garbage out, and no 500.
-
-        The function does NOT raise. These are API-supplied CSS colours, and
-        raising would turn bad input into an unhandled 500 at all four sites.
+        """The value comes from an API client, and the callers check only its length. Bad input comes back as it was: a
+        wrong expansion ('abcd' to '#bbccdd') would hide the mistake, and an exception would be a 500.
         """
         assert expand_hex_color(text) == text
 
     def test_a_six_digit_colour_is_left_alone(self):
-        """The call sites only invoke this for len == 4, but the function has to
-        be total on its own: an already-expanded colour must not be mangled."""
         assert expand_hex_color('#DEDDDA') == '#DEDDDA'

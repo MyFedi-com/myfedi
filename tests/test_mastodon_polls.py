@@ -148,8 +148,7 @@ def test_a_reader_signed_out_is_told_no_votes_of_theirs_and_a_poll_post_without_
 
 
 def test_a_poll_is_listed_in_a_timeline_with_its_poll(world):
-    """The Owner (2026-12-26, C2S stage 28): the shared keyset listing lists polls, so a Mastodon app's timelines
-    show them too; it used to leave every poll out."""
+    """The timelines come from the shared keyset listing, which must not leave polls out."""
     post = _made(_send(world, 'post', '/api/v1/statuses', json={
         'status': 'Pie or cake? !pollcooking@test.piefed.local',
         'poll': {'options': ['Pie', 'Cake'], 'expires_in': 3600, 'multiple': False}}))

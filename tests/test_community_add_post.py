@@ -1,21 +1,8 @@
-"""`add_post` -- the posting surface.
+"""`add_post` (app/community/routes.py), the new-post page: who may use it, how each post type's form is filled in,
+cross-posting, uploads, polls, and what happens when `make_post` fails.
 
-Sub-project 80, slice E. Three defects:
-
-* the cross-post form copied a source post's title, body, url and tags into the
-  new-post form with **no visibility check**, so a post in a private community
-  could be read by anyone who knew its id (D998);
-* that same block dereferenced a `None` source post, and `add_post` itself
-  dereferenced a `None` community -- D992's shape, fourth and fifth instances
-  in this file (D999);
-* the failure path flashed `str(ex)` from `make_post`, which reaches image
-  processing, remote fetches and plugin hooks (D1000).
-
-A correction worth recording: `if not (community.is_moderator() or ...):
-form.sticky.render_kw = {'disabled': True}` looks like an authorization bypass,
-because `render_kw` is only a rendering hint and a client can submit the field
-anyway. It is not one -- `make_post` guards the assignment itself at
-`app/shared/post.py:398`. The probe came before the claim.
+`community_add_post_poster` (tests/conftest.py) gives a signed-in client, a CSRF token, a community, its author and
+English. Most tests patch `render_template` and read the form it was given.
 """
 import io
 from unittest.mock import patch
@@ -34,7 +21,7 @@ POST_TYPE_LINK = 1
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394."""
+    """The instance for `domain`, made if it is missing."""
     from app.models import Instance
 
     existing = Instance.query.filter_by(domain=domain).first()
@@ -49,7 +36,7 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355."""
+    """A valid token, with its raw half put into the client's session."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -69,10 +56,9 @@ def url(app, endpoint, **values):
 
 
 def able_to_post(user):
-    """`add_post` carries validation_required and approval_required behind
-    login_required, so an unverified account with no private_key is redirected
-    before the route runs -- a 302 that looks like whatever refusal the row was
-    testing for. Same trap as slice C's `able_to_create`."""
+    """Pass validation_required and approval_required. Without this the account is redirected before the route runs,
+    and the 302 looks like the refusal a test is asking about.
+    """
     user.verified = True
     user.private_key = 'a private key'
     db.session.commit()
@@ -80,21 +66,15 @@ def able_to_post(user):
 
 
 def _post_payload(token, english, community, **overrides):
-    """`communities` is a DataRequired SelectField fed from
-    `possible_communities()`, and `timezone` is one fed from `get_timezones()`
-    -- which groups by region, so 'UTC' is not a member and a bare 'UTC' is
-    `Not a valid choice.`"""
+    """A submission the form accepts. The timezone field is a list by region, so a bare 'UTC' is not one of its
+    choices.
+    """
     data = {'title': 'A new post', 'body': 'the body',
             'communities': str(community.id),
             'language_id': str(english.id), 'notify_author': 'y',
             'timezone': 'Europe/London', 'submit': 'Save', 'csrf_token': token}
     data.update(overrides)
     return data
-
-
-# --------------------------------------------------------------------------
-# D998: the cross-post source must be visible to the caller
-# --------------------------------------------------------------------------
 
 
 def _private_post(author_id, title='Private plans', body='the secret body'):
@@ -113,22 +93,8 @@ def _private_post(author_id, title='Private plans', body='the secret body'):
 
 def test_a_private_posts_content_is_not_leaked_through_the_crosspost_form(
         app, community_add_post_poster):
-    """D998's pin, inverted.
-
-    The cross-post block loads `db.session.get(Post, request.args.get('source'))`
-    and copies its title, body, url and tags into the form. Nothing checked who
-    was asking, so a post in a private community could be read by anyone who
-    knew its id, from the ordinary new-post page of a community they CAN post
-    to. Measured:
-
-        PROBE q1 nosy is a member of the private community? []
-        PROBE q1 title leaked: 'Private plans'
-        PROBE q1 body leaked: 'the secret body'
-        PROBE q1 url leaked: 'https://secret.example/x'
-
-    The condition now used is the one `app/post/routes.py:102` already applies
-    to the post page itself -- the check existed, one blueprint over, and this
-    path never called it.
+    """`?source=` copies a post's title, body, url and tags into the form, so without its own check anyone who knew the
+    id of a private post could read it from the new-post page of a community they can post to.
     """
     client, token, community, author, english = community_add_post_poster
     secret, hidden = _private_post(author_id=1)
@@ -145,8 +111,6 @@ def test_a_private_posts_content_is_not_leaked_through_the_crosspost_form(
 
 def test_a_member_of_the_private_community_can_still_crosspost_from_it(
         app, community_add_post_poster):
-    """The control. A check that refuses everyone is not the fix -- somebody
-    who is in the private community is exactly who cross-posting is for."""
     client, token, community, author, english = community_add_post_poster
     secret, hidden = _private_post(author_id=author.id)
     make_community_member(author, secret)
@@ -164,8 +128,6 @@ def test_a_member_of_the_private_community_can_still_crosspost_from_it(
 
 
 def test_crossposting_from_a_public_post_still_works(app, community_add_post_poster):
-    """The ordinary case, which is most of them: a public community's post is
-    copied into the form for another community."""
     client, token, community, author, english = community_add_post_poster
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -189,8 +151,6 @@ def test_crossposting_from_a_public_post_still_works(app, community_add_post_pos
 
 
 def test_crossposting_a_video_copies_the_url_into_the_video_field(app, community_add_post_poster):
-    """`elif post_type == POST_TYPE_VIDEO:` -- the same block fills a different
-    field, and a row for only the link type would not notice."""
     client, token, community, author, english = community_add_post_poster
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -208,8 +168,7 @@ def test_crossposting_a_video_copies_the_url_into_the_video_field(app, community
 
 
 def test_crossposting_a_deleted_post_is_a_404(app, community_add_post_poster):
-    """`if source_post.deleted:` -- a deleted post's content must not come back
-    through this door either."""
+    """A deleted post's content must not come back this way."""
     client, token, community, author, english = community_add_post_poster
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -225,15 +184,7 @@ def test_crossposting_a_deleted_post_is_a_404(app, community_add_post_poster):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D999: two more nil dereferences
-# --------------------------------------------------------------------------
-
-
 def test_a_source_id_that_does_not_exist_is_a_404(app, community_add_post_poster):
-    """D992's shape, fifth instance in this file -- and the first on a QUERY
-    PARAMETER rather than a path segment. A stale cross-post link was
-    `AttributeError: 'NoneType' object has no attribute 'deleted'`."""
     client, token, community, author, english = community_add_post_poster
 
     response = client.get(url(app, 'community.add_post', actor=community.name,
@@ -243,9 +194,6 @@ def test_a_source_id_that_does_not_exist_is_a_404(app, community_add_post_poster
 
 
 def test_an_unresolvable_community_is_a_404(app, community_add_post_poster):
-    """D992's fourth instance: `actor_to_community` returns None and the next
-    lines read `community.default_post_type` and `community.nsfw`. Measured as
-    `AttributeError: 'NoneType' object has no attribute 'nsfw'`."""
     client, token, community, author, english = community_add_post_poster
 
     response = client.get(url(app, 'community.add_post',
@@ -255,8 +203,6 @@ def test_an_unresolvable_community_is_a_404(app, community_add_post_poster):
 
 
 def test_an_unknown_post_type_is_a_404(app, community_add_post_poster):
-    """The `else: abort(404)` on the type dispatch -- `type` comes from the
-    URL."""
     client, token, community, author, english = community_add_post_poster
 
     response = client.get(url(app, 'community.add_post', actor=community.name,
@@ -265,19 +211,10 @@ def test_an_unknown_post_type_is_a_404(app, community_add_post_poster):
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D1000: the failure path must not echo the exception
-# --------------------------------------------------------------------------
-
-
 def test_a_failed_post_does_not_put_the_exception_on_the_page(app, community_add_post_poster,
                                                               caplog):
-    """D1000's pin, inverted.
-
-    `make_post` reaches image processing, remote fetches and the plugin hooks,
-    so `str(ex)` can name a path, a relay or a library internal -- and it went
-    straight onto the page. Same class as D895 and D950. Fact 393: `caplog`,
-    not a patched `current_app`.
+    """make_post reaches image processing, remote fetches and plugin hooks, so an exception's text can name a path, a
+    host or a library internal. It goes to the log and not to the page.
     """
     client, token, community, author, english = community_add_post_poster
     secret = '/srv/piefed/media/tmp/upload-4f2a.png: Permission denied'
@@ -294,25 +231,12 @@ def test_a_failed_post_does_not_put_the_exception_on_the_page(app, community_add
     assert flashed_text, 'the form did not validate, so make_post was never reached'
     assert secret not in flashed_text
     assert 'server log' in flashed_text
-    # The detail is not lost -- the operator can read it.
     assert secret in caplog.text
 
 
-# --------------------------------------------------------------------------
-# The sticky field, which is NOT a bypass
-# --------------------------------------------------------------------------
-
-
 def test_a_non_moderator_cannot_sticky_their_own_post(app, community_add_post_poster):
-    """`render_kw={'disabled': True}` is a RENDERING hint -- a client can
-    submit the field regardless -- so this row exists to record that the real
-    check is elsewhere and works.
-
-    `make_post` guards the assignment itself: `if post.community.is_moderator(
-    user) or post.community.is_owner(user) or user.is_admin(): post.sticky =
-    ...` (app/shared/post.py:398). Without that row somebody reading
-    `add_post` alone would reasonably conclude this was a bypass, which is what
-    happened while writing this slice.
+    """The route only disables the checkbox, which a client can submit anyway. The real check is in make_post, and this
+    test reaches it.
     """
     client, token, community, author, english = community_add_post_poster
     assert not community.is_moderator(author)
@@ -330,13 +254,10 @@ def test_a_non_moderator_cannot_sticky_their_own_post(app, community_add_post_po
 
 
 def test_a_moderator_can_sticky_their_own_post(app, community_add_post_poster):
-    """The other half, and the reason the field exists at all."""
     from app.models import CommunityMember
 
     client, token, community, author, english = community_add_post_poster
-    # The fixture already made them a member -- promote that row rather than
-    # inserting a second, which the (user_id, community_id) primary key
-    # refuses.
+    # the fixture already made them a member, and a second row would break the primary key
     membership = CommunityMember.query.filter_by(community_id=community.id,
                                                  user_id=author.id).one()
     membership.is_moderator = True
@@ -352,20 +273,13 @@ def test_a_moderator_can_sticky_their_own_post(app, community_add_post_poster):
 
     post = Post.query.filter_by(title='Pinned').first()
     assert post is not None and post.sticky is True
-    # Stickiness federates separately from the post itself.
+    # stickiness federates separately from the post itself
     assert sticky.call_args.args == (post.id, True, 1)
-
-
-# --------------------------------------------------------------------------
-# The rest of the form
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('type_name', ['discussion', 'link', 'image', 'video',
                                        'poll', 'event'])
 def test_each_post_type_renders_its_own_form(app, community_add_post_poster, type_name):
-    """The six-way type dispatch. Each arm builds a different form class, and
-    a row for one says nothing about the others."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -377,8 +291,7 @@ def test_each_post_type_renders_its_own_form(app, community_add_post_poster, typ
 
 
 def test_the_default_post_type_is_used_when_none_is_given(app, community_add_post_poster):
-    """`if type is None: type = community.default_post_type or 'link'` -- the
-    community chooses what its new-post page opens on."""
+    """The community chooses what its new-post page opens on."""
     client, token, community, author, english = community_add_post_poster
     community.default_post_type = 'discussion'
     db.session.commit()
@@ -391,7 +304,6 @@ def test_the_default_post_type_is_used_when_none_is_given(app, community_add_pos
 
 
 def test_a_community_with_no_default_falls_back_to_link(app, community_add_post_poster):
-    """The `or 'link'` half."""
     client, token, community, author, english = community_add_post_poster
     community.default_post_type = None
     db.session.commit()
@@ -406,10 +318,7 @@ def test_a_community_with_no_default_falls_back_to_link(app, community_add_post_
 @pytest.mark.parametrize('column, field', [('nsfw', 'nsfw'), ('nsfl', 'nsfl'),
                                            ('ai_generated', 'ai_generated')])
 def test_a_communitys_content_flags_are_forced_on(app, community_add_post_poster, column, field):
-    """A community marked NSFW, NSFL or AI-generated pre-sets and disables the
-    matching checkbox, so every post inherits it. The `render_kw` disable is a
-    rendering hint only -- `make_post` is what actually applies `post.nsfw =
-    nsfw or post.community.nsfw`."""
+    """The matching checkbox is ticked and disabled, so every post inherits the flag."""
     client, token, community, author, english = community_add_post_poster
     setattr(community, column, True)
     db.session.commit()
@@ -425,8 +334,6 @@ def test_a_communitys_content_flags_are_forced_on(app, community_add_post_poster
 
 
 def test_a_community_with_flair_offers_it(app, community_add_post_poster):
-    """`if len(flair_choices): ... else: del form.flair` -- a community with no
-    flair must not render an empty select, and one with flair must offer it."""
     from app.models import CommunityFlair
 
     client, token, community, author, english = community_add_post_poster
@@ -445,10 +352,9 @@ def test_a_community_with_flair_offers_it(app, community_add_post_poster):
 
 
 def test_a_community_without_flair_drops_the_field(app, community_add_post_poster):
-    """The `del form.flair` arm. WTForms' `Form.__delattr__` pops the field out
-    of `_fields` and then sets the attribute to None, so the field is gone from
-    rendering while `hasattr(form, 'flair')` is still True -- the assertion has
-    to be on the value, not on the attribute."""
+    """`del form.flair` takes the field out of `_fields` but leaves the attribute as None, so `hasattr` would not show
+    that it is gone.
+    """
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -461,8 +367,7 @@ def test_a_community_without_flair_drops_the_field(app, community_add_post_poste
 
 
 def test_a_poll_opens_with_a_three_day_default(app, community_add_post_poster):
-    """`if post_type == POST_TYPE_POLL: form.finish_in.data = '3d'` -- a poll
-    with no end date never closes."""
+    """A poll with no end date never closes."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -473,7 +378,6 @@ def test_a_poll_opens_with_a_three_day_default(app, community_add_post_poster):
 
 
 def test_an_event_opens_online_in_the_users_timezone(app, community_add_post_poster):
-    """The event arm's two defaults."""
     client, token, community, author, english = community_add_post_poster
     author.timezone = 'Europe/London'
     db.session.commit()
@@ -490,8 +394,7 @@ def test_an_event_opens_online_in_the_users_timezone(app, community_add_post_pos
 @pytest.mark.parametrize('owner, attribute', [('community', 'posting_warning'),
                                               ('instance', 'posting_warning')])
 def test_a_posting_warning_is_shown(app, community_add_post_poster, owner, attribute):
-    """Both warnings -- the community's and its instance's. They are separate
-    fields and a row for one would not notice the other going missing."""
+    """The community and its instance each have a warning of their own."""
     client, token, community, author, english = community_add_post_poster
     target = community if owner == 'community' else community.instance
     setattr(target, attribute, 'Read the rules first')
@@ -509,8 +412,7 @@ def test_a_posting_warning_is_shown(app, community_add_post_poster, owner, attri
                                               ('video', 'video_url')])
 def test_a_link_query_parameter_prefills_the_form(app, community_add_post_poster, type_name,
                                                   field):
-    """`request.args.get('link')` -- the bookmarklet and share targets arrive
-    this way, with the title alongside."""
+    """Bookmarklets and share targets arrive this way."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.render_template', return_value='rendered') as render:
@@ -524,9 +426,7 @@ def test_a_link_query_parameter_prefills_the_form(app, community_add_post_poster
 
 
 def test_a_post_in_an_unexpected_language_warns(app, community_add_post_poster):
-    """`if form.language_id.data not in community.language_ids()` -- the
-    community lists the languages it wants, and the warning is advisory rather
-    than a refusal."""
+    """The community lists the languages it wants. The warning is advice, not a refusal."""
     client, token, community, author, english = community_add_post_poster
     french = Language(code='fr', name='French')
     db.session.add(french)
@@ -546,9 +446,7 @@ def test_a_post_in_an_unexpected_language_warns(app, community_add_post_poster):
 
 
 def test_a_community_that_only_accepts_undetermined_does_not_warn(app, community_add_post_poster):
-    """`if not (len(...) == 1 and ...[0] == 1)` -- language id 1 is always
-    "Undetermined", and a community that lists only that has expressed no
-    preference at all."""
+    """Language 1 is always "Undetermined", and a community that lists only that has stated no preference."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.flash') as flashed:
@@ -573,8 +471,7 @@ def test_a_banned_user_cannot_post(app, community_add_post_poster):
 
 
 def test_a_user_banned_from_posting_still_gets_the_form(app, community_add_post_poster):
-    """Since v1.8.10 (778fb654, the post approval queue) `ban_posts` no longer refuses the form: the account may
-    post, and make_post holds what it posts for review (POST_STATUS_REVIEWING)."""
+    """The account may post, but make_post holds what it posts for review (POST_STATUS_REVIEWING)."""
     client, token, community, author, english = community_add_post_poster
     author.ban_posts = True
     db.session.commit()
@@ -587,14 +484,13 @@ def test_a_user_banned_from_posting_still_gets_the_form(app, community_add_post_
 
 
 def test_a_post_held_for_review_tells_its_author_and_asks_the_admins_and_staff(app, community_add_post_poster):
-    """v1.8.10's approval queue: a `ban_posts` account's post is held (POST_STATUS_REVIEWING), its author is told,
-    and every admin -- and, where staff may approve registrations, every staff member -- is notified with a link to
-    the queue (notify_admins_of_post_needing_approval)."""
+    """Whoever holds `administer communities pages` is notified, with a link to the approval queue
+    (notify_admins_of_post_needing_approval).
+    """
     client, token, community, author, english = community_add_post_poster
     author.ban_posts = True
     admin, staffer = make_user(author.instance, 'boss', local=True), make_user(author.instance, 'helper', local=True)
     admin.roles.append(Role.admin() or Role(name='Admin', built_in=True))
-    # RBAC step 8: the queue's openers are told, the holders of `administer communities pages` (seeded Staff is one)
     staff_role = Role.query.filter_by(name='Staff').first() or Role(name='Staff')
     staffer.roles.append(staff_role)
     db.session.flush()
@@ -602,7 +498,7 @@ def test_a_post_held_for_review_tells_its_author_and_asks_the_admins_and_staff(a
     db.session.commit()
     hooked = []
 
-    def hook(name, data=None, **kwargs):   # every hook goes through fire_hook: pass the data on, note the one
+    def hook(name, data=None, **kwargs):  # every hook goes through fire_hook, so pass the data on
         hooked.append(name)
         return data
 
@@ -622,9 +518,9 @@ def test_a_post_held_for_review_tells_its_author_and_asks_the_admins_and_staff(a
 
 
 def test_a_successful_post_clears_the_draft_cookies(app, community_add_post_poster):
-    """The route keeps the title and body in cookies while the user switches
-    post type, and has to clear them on success or the next new post starts
-    pre-filled with the last one."""
+    """The title and body are kept in cookies while the user switches post type. Left there, they would fill in the
+    next new post.
+    """
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.community.routes.render_template', return_value='rendered'):
@@ -642,8 +538,7 @@ def test_a_successful_post_clears_the_draft_cookies(app, community_add_post_post
 
 def test_posting_to_a_community_chosen_in_the_form_uses_that_community(app,
                                                                         community_add_post_poster):
-    """`if request.form.get('communities')` -- the form has a community
-    selector, so the POST target can differ from the actor in the URL."""
+    """The form names the community, so the target can differ from the one in the URL."""
     client, token, community, author, english = community_add_post_poster
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -662,17 +557,10 @@ def test_posting_to_a_community_chosen_in_the_form_uses_that_community(app,
     assert post.community_id == elsewhere.id
 
 
-# --------------------------------------------------------------------------
-# The upload dispatch and the failure path
-# --------------------------------------------------------------------------
-
-
 class FakePost:
-    """`make_post` is patched out for the rows below, which are about what the
-    route hands it rather than what it does. The route reads three attributes
-    off the result, and a MagicMock's `id` reaches `session.get(Post, ...)` as
-    `InvalidRequestError: Incorrect number of values in identifier` -- a
-    failure of the double, not of the route."""
+    """What a patched make_post returns: the attributes the route reads afterwards. A MagicMock will not do, because
+    the route may look the post up by its `id`.
+    """
 
     sticky = False
     slug = '/post/1'
@@ -681,9 +569,8 @@ class FakePost:
 
 
 def _type_extras(type_name):
-    """Each post type's own required fields. Without them the form refuses the
-    submission and `make_post` is never reached, which looks exactly like the
-    dispatch being wrong."""
+    """The fields each post type requires. Without them the form refuses the submission and make_post is never reached.
+    """
     if type_name == 'image':
         return {}
     if type_name == 'video':
@@ -703,10 +590,9 @@ def _type_extras(type_name):
 
 
 def test_a_post_without_a_community_field_falls_back_to_the_actor(app, community_add_post_poster):
-    """The POST branch reads `request.form.get('communities')` first and only
-    falls back to the actor in the URL when it is absent. `communities` carries
-    DataRequired, so the form refuses the submission -- but the fallback runs
-    before validation, and a `None` community there is D999's shape again."""
+    """`communities` is a required field, so the form is refused, but the community is looked up before that and the
+    page is shown again for the one in the URL.
+    """
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community)
     del payload['communities']
@@ -723,16 +609,12 @@ def test_a_post_without_a_community_field_falls_back_to_the_actor(app, community
 
 @pytest.mark.parametrize('type_name', ['image', 'event', 'video'])
 def test_the_upload_types_pass_the_file_through(app, community_add_post_poster, type_name):
-    """`if type == 'image' or type == 'event' or media_upload: uploaded_file =
-    request.files['image_file']` -- three of the six types carry an upload and
-    the other three must pass None, or `make_post` stores nothing for a post
-    the user attached a file to."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='With a file',
                             **_type_extras(type_name))
     payload['image_file'] = (io.BytesIO(b'not really a png'), 'x.png')
 
-    # spec A13.6: a video file is taken from a moderator `can_upload_media` admits, in a video_channel
+    # a video file is taken only in a video channel, from somebody can_upload_media admits
     with patch('app.shared.post.make_post', return_value=FakePost()) as make, \
             patch('app.community.routes.media_kind_for', return_value='video'):
         with patch('app.community.routes.can_upload_media', return_value=True):
@@ -746,9 +628,7 @@ def test_the_upload_types_pass_the_file_through(app, community_add_post_poster, 
 
 
 def test_a_before_post_create_plugin_can_rewrite_the_title_and_body(app, community_add_post_poster):
-    """D811, fixed (owner ruling 2026-09-30): the web call site now uses
-    `fire_hook`'s returned title and content for the post it creates, as the
-    API's does, rather than discarding them."""
+    """The post is made from what fire_hook returns, as in the API."""
     client, token, community, author, english = community_add_post_poster
 
     def rewrite(hook_name, data=None, **kwargs):
@@ -770,9 +650,7 @@ def test_a_before_post_create_plugin_can_rewrite_the_title_and_body(app, communi
 
 
 def test_a_video_post_without_upload_permission_gets_no_file(app, community_add_post_poster):
-    """`media_upload = type == media_kind_for(community) and can_upload_media(...)` -- the permission is half
-    of the condition, so an account without it posts a video by URL only and
-    the file it attached is dropped (spec A13.6)."""
+    """The account can still post a video by its URL, and the file it attached is dropped."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='No video upload',
                             **_type_extras('video'))
@@ -792,7 +670,6 @@ def test_a_video_post_without_upload_permission_gets_no_file(app, community_add_
 
 @pytest.mark.parametrize('type_name', ['discussion', 'link', 'poll'])
 def test_the_other_types_pass_no_file(app, community_add_post_poster, type_name):
-    """The `else: uploaded_file = None` arm, for each type that reaches it."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.shared.post.make_post', return_value=FakePost()) as make:
@@ -809,10 +686,6 @@ def test_the_other_types_pass_no_file(app, community_add_post_poster, type_name)
 
 
 def test_a_failure_is_logged_and_the_reason_is_not_shown(app, community_add_post_poster):
-    """D1000. `make_post` reaches image processing, remote fetches and the
-    plugin hooks, so `str(ex)` can name a filesystem path, a relay host or a
-    library internal. The user gets a fixed message; the detail goes to the
-    log."""
     client, token, community, author, english = community_add_post_poster
 
     with patch('app.shared.post.make_post',
@@ -833,8 +706,7 @@ def test_a_failure_is_logged_and_the_reason_is_not_shown(app, community_add_post
 
 
 def test_a_failure_in_debug_mode_raises(app, community_add_post_poster):
-    """`if current_app.debug: raise ex` -- a developer wants the traceback, and
-    the redirect below would swallow it."""
+    """A developer wants the traceback, which the redirect would hide."""
     client, token, community, author, english = community_add_post_poster
     app.debug = True
     try:
@@ -850,16 +722,8 @@ def test_a_failure_in_debug_mode_raises(app, community_add_post_poster):
         app.debug = False
 
 
-# --------------------------------------------------------------------------
-# D1001-D1003
-# --------------------------------------------------------------------------
-
-
 def test_an_instance_that_refuses_local_image_posts_refuses_them(app, community_add_post_poster):
-    """D1001. `CreateImageForm.validate` appended 'Images cannot be posted to
-    local communities.' to `communities.errors` and then returned True, so the
-    site setting recorded a complaint and accepted the image anyway. Measured
-    before the fix: `make_post called? True`."""
+    """`allow_local_image_posts` off must make the form fail, and not only add an error to it."""
     client, token, community, author, english = community_add_post_poster
     site = db.session.get(Site, 1)
     site.allow_local_image_posts = False
@@ -882,8 +746,6 @@ def test_an_instance_that_refuses_local_image_posts_refuses_them(app, community_
 
 
 def test_an_instance_that_allows_local_image_posts_accepts_them(app, community_add_post_poster):
-    """The other side of D1001's condition. A `return False` that fires
-    unconditionally would pass the row above."""
     client, token, community, author, english = community_add_post_poster
     site = db.session.get(Site, 1)
     site.allow_local_image_posts = True
@@ -907,9 +769,8 @@ def test_an_instance_that_allows_local_image_posts_accepts_them(app, community_a
 ])
 def test_a_refused_post_keeps_what_was_typed(app, community_add_post_poster, field, submitted,
                                              stored):
-    """D1002 -- D907's shape, the fifth instance. The POST branch ended with
-    `else:` rather than `elif request.method == 'GET':`, so a submission the
-    form refused was overwritten from the database before being redisplayed."""
+    """A refused submission is shown again as it was typed. Only a GET fills the form in from the account's settings.
+    """
     client, token, community, author, english = community_add_post_poster
     french = Language(code='fr', name='French')
     db.session.add(french)
@@ -935,9 +796,7 @@ def test_a_refused_post_keeps_what_was_typed(app, community_add_post_poster, fie
 
 
 def test_a_refused_post_keeps_a_cleared_checkbox(app, community_add_post_poster):
-    """The same overwrite, on the field where it is least visible: the GET
-    branch sets `notify_author` to True, so clearing it and having the form
-    refused turned notifications back on."""
+    """A GET ticks `notify_author`, so doing the same for a refused POST would quietly turn notifications back on."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='x')
     del payload['notify_author']
@@ -951,9 +810,7 @@ def test_a_refused_post_keeps_a_cleared_checkbox(app, community_add_post_poster)
 
 
 def test_poll_choices_past_the_ninth_are_counted(app, community_add_post_poster):
-    """D1003. `CreatePollForm.validate` counted `range(1, 10)` of fifteen
-    fields while `make_post` reads `range(1, 16)`, so a poll whose options
-    were typed into choices 10-15 was refused for having none."""
+    """The form has fifteen choice fields and the validator has to count them all, as make_post reads them all."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='A poll',
                             mode='single', finish_in='3d')
@@ -970,8 +827,6 @@ def test_poll_choices_past_the_ninth_are_counted(app, community_add_post_poster)
 
 
 def test_a_poll_with_one_choice_is_still_refused(app, community_add_post_poster):
-    """The counting fix must not turn the minimum off. One choice, in a field
-    the old count could not see, is still one choice."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='A poll',
                             mode='single', finish_in='3d', choice_12='Only')
@@ -987,7 +842,6 @@ def test_a_poll_with_one_choice_is_still_refused(app, community_add_post_poster)
 
 
 def test_a_poll_with_no_choices_is_refused(app, community_add_post_poster):
-    """The `choices_made == 0` arm, which reports a different field."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='A poll',
                             mode='single', finish_in='3d')
@@ -1003,10 +857,9 @@ def test_a_poll_with_no_choices_is_refused(app, community_add_post_poster):
 
 
 def test_a_poll_submission_that_omits_a_choice_field_is_not_a_500(app, community_add_post_poster):
-    """D1003's second half. WTForms leaves an unsubmitted StringField at None,
-    not '', so `.data.strip()` was `AttributeError: 'NoneType' object has no
-    attribute 'strip'` for any submission that did not carry all fifteen
-    fields -- which the browser form does and nothing else has to."""
+    """WTForms leaves a StringField that was not submitted at None and not ''. A browser sends all fifteen choices, but
+    other clients need not.
+    """
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='A poll',
                             mode='single', finish_in='3d',
@@ -1022,8 +875,6 @@ def test_a_poll_submission_that_omits_a_choice_field_is_not_a_500(app, community
 
 
 def test_a_poll_may_not_repeat(app, community_add_post_poster):
-    """`if self.repeat.data in ['daily', 'weekly', 'monthly']` -- the one arm
-    of CreatePollForm.validate that is not about choices."""
     client, token, community, author, english = community_add_post_poster
     payload = _post_payload(token, english, community, title='A poll',
                             mode='single', finish_in='3d', repeat='weekly',
@@ -1040,11 +891,7 @@ def test_a_poll_may_not_repeat(app, community_add_post_poster):
 
 
 def test_a_remote_community_still_accepts_images(app, community_add_post_poster):
-    """D1001's condition says *local* communities, and the fix has to leave
-    the rest alone: an instance that hosts no images of its own still carries
-    posts whose images live on the remote community's server. Without this row
-    dropping `community.is_local()` from the condition changed nothing that
-    any assertion could see."""
+    """`allow_local_image_posts` is only about local communities."""
     client, token, community, author, english = community_add_post_poster
     site = db.session.get(Site, 1)
     site.allow_local_image_posts = False
@@ -1070,8 +917,9 @@ def test_a_remote_community_still_accepts_images(app, community_add_post_poster)
 
 
 def test_a_post_with_no_timezone_left_on_the_form_skips_the_timezone_update(app, community_add_post_poster):
-    """The false arm of `if form.timezone.data:` after a created post. `timezone` is DataRequired, so only a
-    `make_post` (or plugin) that clears it reaches this arm; the user's stored timezone is then left alone."""
+    """The timezone field is required, so only a make_post (or a plugin) that clears it gets here. The user's stored
+    timezone is then left alone.
+    """
     client, token, community, author, english = community_add_post_poster
     author.timezone = 'Europe/Paris'
     db.session.commit()
@@ -1092,8 +940,9 @@ def test_a_post_with_no_timezone_left_on_the_form_skips_the_timezone_update(app,
 @pytest.mark.parametrize('kind', ['link', 'discussion', 'image', 'video', 'audio', 'poll', 'event'])
 def test_the_compose_forms_community_picker_keeps_the_type_it_is_on(app, community_add_post_poster, kind, monkeypatch):
     """The type buttons belong to the community the form opened on, so the picker's links go back through
-    main.add_post with this type, and the form is rebuilt for the community picked. An audio form is a podcast's,
-    so the community is one here; the other forms do not depend on kind."""
+    main.add_post, which builds the form again for the community picked. Only a podcast has the audio form, so the
+    community is one here.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the real template renders form.csrf_token
     client, token, community, author, english = community_add_post_poster
     community.kind = 'podcast'
@@ -1114,8 +963,9 @@ def test_a_compose_form_opened_without_a_type_keeps_the_type_it_chose(app, commu
 
 
 def test_the_compose_form_names_its_community_and_posts_to_it(app, community_add_post_poster, monkeypatch):
-    """The community is shown, not a select of every community; the picker is how to change it, and the hidden
-    `communities` field is what the POST reads."""
+    """The community is shown rather than chosen from a select of them all. The picker changes it, and the hidden
+    `communities` field is what the POST reads.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     client, token, community, author, english = community_add_post_poster
 
@@ -1158,7 +1008,7 @@ def test_a_community_that_takes_polls_and_events_shows_their_buttons(app, commun
 
 def test_a_community_that_takes_no_polls_or_events_shows_no_buttons_for_them(app, community_add_post_poster, lemmy_community,
                                                                               monkeypatch):
-    """They were rendered as href="#" links that did nothing when clicked."""
+    """A disabled button would be a link that does nothing."""
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     client = community_add_post_poster[0]
 

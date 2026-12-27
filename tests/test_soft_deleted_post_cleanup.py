@@ -1,16 +1,12 @@
-"""`delete_old_soft_deleted_content` hard-deletes soft-deleted posts a batch per commit, not a commit per post.
+"""`delete_old_soft_deleted_content` hard-deletes soft-deleted posts, `POST_BATCH` to a commit and one CDN purge a
+batch.
 
-Each post was loaded, cleaned up, deleted and committed on its own, and its CDN URLs were flushed on their own too
-(`delete_dependencies` without `cache_urls` queues one purge per post). A post whose image another post shares was
-loaded every night only to be skipped. Now:
+Each post is in a savepoint of its own, because its files leave the disk before the commit. One that fails rolls back
+alone and is logged, the rest of its batch is kept, the replies still have their turn, and the step then fails. A post
+whose image another post uses is not loaded at all.
 
-- the posts are deleted `POST_BATCH` to a commit, and the CDN is asked once a batch (D1350);
-- each post is in a savepoint of its own: its files leave the disk before the commit, so one that fails rolls back
-  alone and is logged, the rest of its batch is kept, the replies still have their turn, and the step then fails;
-- the select leaves out a post whose image another post uses, so it is not loaded at all.
-
-The task runs on its own connection (`get_task_session`): rows are committed before it runs and read again by id
-after `db.session.expire_all()` (see tests/test_shared_tasks_maintenance_lifecycle.py).
+The task has its own connection (`get_task_session`), so rows are committed before it runs and read again by id after
+`db.session.expire_all()`.
 """
 from datetime import timedelta
 
@@ -35,6 +31,7 @@ def world(db_session):
 
 
 def _deleted_post(community, user, n, image=None):
+    """The id of a post soft-deleted long enough ago to be removed."""
     post = make_post(community, user, f'https://peer.example/p/{n}')
     post.deleted = True
     post.deleted_by = 1
@@ -95,7 +92,7 @@ def test_posts_go_a_batch_to_a_commit_and_one_purge_a_batch(world, commits, load
 
     assert not any(_exists(Post, post_id) for post_id in ids)
     assert loaded['posts'] == ids
-    assert commits['n'] == 3   # 5 posts at 2 a commit; was 5
+    assert commits['n'] == 3
     assert loaded['purges'] == [[f'https://cdn.example/{i}.png' for i in ids[0:2]],
                                 [f'https://cdn.example/{i}.png' for i in ids[2:4]],
                                 [f'https://cdn.example/{ids[4]}.png']]
@@ -134,8 +131,8 @@ def test_a_post_that_fails_rolls_back_alone_and_the_step_fails_after_the_replies
         delete_old_soft_deleted_content()
 
     assert _exists(Post, bad)
-    assert not _exists(Post, ids[0]) and not _exists(Post, ids[2])   # its batch kept
-    assert not _exists(PostReply, reply_id)   # the replies still had their turn
+    assert not _exists(Post, ids[0]) and not _exists(Post, ids[2])
+    assert not _exists(PostReply, reply_id)
     assert any(f'post {bad} not deleted' in r.getMessage() and r.exc_info for r in caplog.records)
 
 
@@ -150,7 +147,7 @@ def test_a_post_whose_image_another_post_uses_is_not_loaded(world, loaded):
 
     delete_old_soft_deleted_content()
 
-    assert loaded['posts'] == [gone]   # the shared one is not even loaded
+    assert loaded['posts'] == [gone]
     assert _exists(Post, skipped) and not _exists(Post, gone)
 
 

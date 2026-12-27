@@ -1,10 +1,5 @@
-"""new_reply() stores the object-level visibility and nothing reads or writes
-the old followers-only `private` marker (the to[0] rule was dead for
-followers-only content, which create_post_reply refuses before reaching it).
-The column stays; only the reads and the write are retired.
-
-That new_reply stores `visibility` from the object's addressing is pinned in
-tests/test_models_post_reply_new.py (test_a_followers_only_reply_is_stored_as_followers).
+"""`new_reply()` no longer writes `PostReply.private`, the old followers-only marker; it stores the object's visibility
+instead (tests/test_models_post_reply_new.py). The column itself remains.
 """
 import inspect
 

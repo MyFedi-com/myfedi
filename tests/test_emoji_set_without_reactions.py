@@ -1,6 +1,7 @@
-"""Setting an emoji reaction on a post or comment that has none yet, with no emoji in the form (fuzz-routes finding,
-2026-11-13): the reactions partial looped over emoji_reactions, a JSON column that is None until a first reaction, and
-raised TypeError, a 500. The partial is the reactions it has, none here, and keeps its id for htmx to swap into."""
+"""Setting an emoji reaction on a post or comment that has none yet, with no emoji in the form. `emoji_reactions` is a
+JSON column that is None until the first reaction, so the partial must not loop over it blindly; it answers empty and
+keeps its id for htmx to swap into.
+"""
 import pytest
 
 

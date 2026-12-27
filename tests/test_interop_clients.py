@@ -1,3 +1,6 @@
+"""Two helpers of the interop tests' clients: `RetryAfterTransport`, which waits and tries again when a server answers
+429, and `goto`, which opens a page again when the network changed under the browser.
+"""
 import pytest
 import httpx
 

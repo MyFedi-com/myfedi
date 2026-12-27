@@ -1,6 +1,7 @@
-"""O1 (Loops spike 2026-10-30, spec 2026-10-30 §3.3): a local user's ready video goes to their followers on a Loops
-server as the Note Loops stores, not PeerTube's Video, which Loops answers 202 and drops (its inbox stores only a
-Note with a video/mp4 Document whose url is a string)."""
+"""A local user's ready video goes to their followers on a Loops server as the Note Loops stores, not as PeerTube's
+Video: Loops accepts that with a 202 and drops it, since its inbox stores only a Note with a video/mp4 Document whose
+url is a string.
+"""
 import pytest
 
 from app import db
@@ -16,6 +17,7 @@ LOOPS_INBOX = 'https://loops.example/ap/inbox'
 
 @pytest.fixture
 def loops_follower(peertube_video_video_post):
+    """lucy, on a Loops server, follows the video's author."""
     instance = make_instance('loops.example', software='loops')
     instance.inbox = LOOPS_INBOX
     lucy = make_user(instance, 'lucy')
@@ -94,7 +96,7 @@ def test_exactly_100_mb_is_sent(peertube_video_video_post):
 
 
 def test_a_video_peertube_could_not_take_is_not_sent_to_loops_either(peertube_video_sent, peertube_video_video_post, loops_follower):
-    """uses_loops_video starts from uses_peertube_video: a post that is not a ready video goes the Page path."""
+    """uses_loops_video starts from uses_peertube_video, which refuses a post that is not a ready video."""
     with_media(peertube_video_video_post, status='processing')
     db.session.commit()
     assert not uses_loops_video(peertube_video_video_post)

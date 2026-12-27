@@ -1,4 +1,6 @@
-"""Subscribing to relays (spec: Subscribing)."""
+"""Subscribing to relays: detecting a relay's style from its URL, following, retrying, refreshing and removing it, and
+recording its refusal.
+"""
 import pytest
 
 from app import db
@@ -14,7 +16,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture(autouse=True)
 def site_key(site):
-    """The instance actor signs here (relays, the discovery sync): Site row 1 needs a key (plan C3)."""
+    """The instance actor signs here, so Site row 1 needs a key."""
     give_site_a_key()
 
 ACTOR = {'id': 'https://relay.example/actor', 'type': 'Application', 'inbox': 'https://relay.example/inbox',
@@ -25,6 +27,8 @@ TAG = {'id': 'https://relay.fedi.buzz/tag/cats', 'type': 'Service', 'inbox': 'ht
 
 @pytest.fixture
 def net(monkeypatch):
+    """Stub the network: `net['documents']` maps a URL to the document it serves; `net['get']` and `net['post']` record
+    the requests."""
     calls = {'get': [], 'post': []}
     documents = {}
 
@@ -43,6 +47,7 @@ def net(monkeypatch):
 
 
 class TestDetect:
+    """detect_relay: an /inbox URL is Mastodon style; any other must serve a relay actor and is LitePub style."""
 
     def test_an_inbox_url_is_mastodon_style_and_its_actor_is_looked_up(self, app, net):
         net['documents']['https://relay.example/actor'] = ACTOR
@@ -84,6 +89,7 @@ class TestDetect:
 
 
 class TestFollow:
+    """The Follow add_relay and retry_relay send, and the row they leave."""
 
     def test_add_stores_a_pending_row_and_follows_public_for_mastodon(self, app, net):
         net['documents']['https://relay.example/actor'] = ACTOR
@@ -146,8 +152,9 @@ FOLLOWERS = 'https://relay.example/followers'
 
 
 class TestRetryFindsUsAmongTheFollowers:
-    """barkshark ActivityRelay lists accepted instances in its followers collection; an Accept it sent may
-    never have arrived, so Retry looks there before following again."""
+    """barkshark ActivityRelay lists accepted instances in its followers collection. An Accept it sent may never have
+    arrived, so Retry looks there before following again. Removing a relay is covered here too.
+    """
 
     def _listed(self, app, net, collection, actor=None):
         net['documents']['https://relay.example/actor'] = actor or {**ACTOR, 'followers': FOLLOWERS}
@@ -219,8 +226,9 @@ class TestRetryFindsUsAmongTheFollowers:
 
 
 class TestRefresh:
-    """After this instance restarts, AodeRelay has stopped delivering for a day: ten failed deliveries open its
-    breaker, and only a signed request from this host closes it again (relay src/middleware/verifier.rs)."""
+    """AodeRelay stops delivering for a day after ten failed deliveries, and only a signed request from this host makes
+    it start again, so a restart sends every accepted relay a new Follow.
+    """
 
     def _relay(self, url, state):
         relay = Relay(url=url, style=STYLE_MASTODON, inbox_url=url, actor_id=url.replace('/inbox', '/actor'),
@@ -264,6 +272,7 @@ class TestRefresh:
         assert sent == ['https://b.example/inbox']
 
 class TestRefusal:
+    """record_relay_refusal: an HTTP refusal of our Follow fails a pending relay."""
 
     @pytest.mark.parametrize('status, expected', [(403, RELAY_FAILED), (500, RELAY_PENDING)])
     def test_a_definitive_refusal_marks_the_row_failed(self, app, net, status, expected):
@@ -284,7 +293,6 @@ class TestRefusal:
 
     @pytest.mark.parametrize('body', [None, {'type': 'Create'}, {'type': 'Follow', 'id': 'https://elsewhere/x'}])
     def test_other_bodies_are_ignored(self, app, net, body):
-        """A relay waiting on its Accept is left waiting: none of these bodies is its Follow."""
         net['documents']['https://relay.example/actor'] = ACTOR
         with app.test_request_context():
             relay = subscribe.add_relay('https://relay.example/inbox')
@@ -296,6 +304,7 @@ class TestRefusal:
 
 
 class TestFollowersListing:
+    """_lists_us_as_follower with nothing to read."""
 
     def test_a_relay_with_no_actor_id_is_never_read_for_a_followers_listing(self, app, net):
         with app.test_request_context():
@@ -304,8 +313,8 @@ class TestFollowersListing:
         assert net['get'] == [] and net['post'] == []
 
 
-# Relay by Loops' actor as relay.loopsplatform.com/actor served it on 2026-10-30 (key cut): an Application whose inbox
-# is /actor/inbox, with /inbox as its sharedInbox. Its root URL is an HTML landing page, so an admin enters /actor.
+# Relay by Loops' actor as it serves it (key cut): an Application whose inbox is /actor/inbox, with /inbox as its
+# sharedInbox. Its root URL is an HTML landing page, so an admin enters /actor.
 LOOPS_RELAY = {'@context': ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v1'],
                'id': 'https://relay.loopsplatform.com/actor', 'type': 'Application', 'preferredUsername': 'relay',
                'name': 'Loops Relay', 'summary': 'A content discovery service, created by https://joinloops.org.',
@@ -320,7 +329,7 @@ LOOPS_RELAY = {'@context': ['https://www.w3.org/ns/activitystreams', 'https://w3
 
 
 class TestRelayByLoops:
-    """Spec 2026-10-30 §3.5: the relay Loops runs (ruling L1), as detect_relay sees it."""
+    """The relay Loops runs, as detect_relay and add_relay see it."""
 
     def test_its_actor_url_is_litepub_style_with_the_actor_inbox(self, app, net):
         net['documents']['https://relay.loopsplatform.com/actor'] = LOOPS_RELAY

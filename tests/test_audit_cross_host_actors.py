@@ -1,30 +1,7 @@
-"""`app/cli.py`'s `find_cross_host_actors`, the read-only audit for a `User`,
-`Community` or `Feed` row whose `ap_profile_id` host disagrees with the row's
-own `ap_domain`.
+"""The two read-only audits of actor rows in app/cli.py: `find_cross_host_actors`, for a row whose `ap_profile_id` host
+disagrees with its `ap_domain`, and `find_unhosted_local_actors`, for a local row whose URLs name no domain of ours.
 
-Task 3 closed the gate in `actor_json_to_model` that let a cooperating peer
-mint a row like that. Closing the gate stops new ones; this function is how
-an existing database is checked for rows that predate it. It only queries and
-returns a list -- no `UPDATE`, `DELETE`, or migration.
-
-Three things this file has to prove, per the task brief:
-
-1. A deliberately mismatched row IS reported.
-2. The database is unchanged by running the audit (row counts before and
-   after are equal) -- that is what "read-only" means, observably.
-3. A CONSISTENT row is NOT reported. A query that reports everything is not a
-   finding, it is noise, and would pass a test that only checked (1).
-
-`TestCaseFoldedDomainIsNotReported` is the sharpest version of (3): it pins a
-real defect this audit found in `actor_json_to_model` (see that test's
-docstring) that would otherwise make the audit produce a false positive on an
-entirely legitimate row.
-
-`TestNullColumnsAreNotReported` covers the other way a consistent-looking row
-must be left alone: a local row (never fetched from a remote peer) carries
-`ap_profile_id` and `ap_domain` both `NULL`, and `create_new_user` in
-`app/auth/util.py` is the proof that really happens. A `NULL` cannot disagree
-with anything.
+Each must report a bad row, leave a good one out, and write nothing (most tests compare row counts).
 """
 
 from app.cli import find_cross_host_actors, find_unhosted_local_actors
@@ -48,10 +25,7 @@ def _counts(session):
 
 
 class TestMismatchedRowsAreReported:
-    """One deliberately mismatched row per table, each on its own consistent
-    background row so a query that reports everything would still fail the
-    "consistent row not reported" half of each test.
-    """
+    """One mismatched row per table. Each has a good row beside it, so an audit that reports everything fails."""
 
     def test_a_mismatched_user_is_reported(self, app, db_session, instance):
         consistent = User(user_name='alice', email='alice@example.com', instance_id=instance.id,
@@ -105,18 +79,7 @@ class TestMismatchedRowsAreReported:
 
 
 class TestNullColumnsAreNotReported:
-    """`ap_profile_id` and `ap_domain` are both nullable, and a local row --
-    one that has never been fetched from a remote peer -- carries neither.
-    `create_new_user` (app/auth/util.py) builds a User with no `ap_profile_id`
-    and no `ap_domain` at all; the local-community path in
-    app/community/routes.py sets both to the same local server instead, so a
-    User is the row that actually exercises the both-NULL case in production.
-
-    A NULL cannot disagree with anything. Reporting one would be a false
-    positive -- worse, it is exactly the failure mode the brief calls out by
-    name: a local user reported as a cross-host smuggling suspect would make
-    the whole report useless.
-    """
+    """A row with either column NULL has nothing to disagree with. An ordinary local user has both NULL."""
 
     def test_a_local_user_with_both_columns_null_is_not_reported(self, app, db_session, instance):
         local = User(user_name='localonly', email='localonly@example.com', instance_id=instance.id,
@@ -132,9 +95,6 @@ class TestNullColumnsAreNotReported:
         assert ('User', local.id) not in reported
 
     def test_a_row_with_only_ap_domain_null_is_not_reported(self, app, db_session, instance):
-        """ap_profile_id set, ap_domain left NULL -- the asymmetric half of
-        the NULL guard, distinct from the both-NULL local case above.
-        """
         half_null = Community(name='halfnull', title='halfnull', instance_id=instance.id,
                               ap_profile_id='https://good.example/c/halfnull', ap_domain=None)
         db_session.add(half_null)
@@ -162,23 +122,8 @@ class TestNullColumnsAreNotReported:
 
 
 class TestCaseFoldedDomainIsNotReported:
-    """A defect in `actor_json_to_model` found while building this audit
-    (D25, since fixed, but rows written before the fix remain): the `User`
-    branch stored `ap_domain=server` -- unlowered -- while
-    the `Community` and `Feed` branches both store `ap_domain=server.lower()`.
-    `server` itself is not guaranteed lowercase: on the ordinary `https://`
-    fetch path, `extract_domain_and_actor` returns `urlparse(...).netloc`
-    verbatim, without lowercasing it, while `ap_profile_id` is always stored
-    lowercased (`activity_json['id'].lower()`, all three branches).
-
-    A `User` row created through that path can therefore have an `ap_domain`
-    that differs from its `ap_profile_id`'s host only in case -- e.g.
-    `ap_profile_id='https://good.example/u/carol'` next to
-    `ap_domain='Good.Example'`. That is a same-host row, not a cross-host one,
-    and reporting it would be a false positive of exactly the kind the brief
-    warns about ("a query that reports everything is not a finding, it is
-    noise"). `find_cross_host_actors` lowercases `ap_domain` before comparing
-    for this reason; this test is what proves that guard actually holds.
+    """Older User rows may hold `ap_domain` with the capitals the peer used, while `ap_profile_id` was always
+    lowercased. Such a row is on one host and must not be reported.
     """
 
     def test_a_domain_differing_only_in_case_is_not_reported(self, app, db_session, instance):
@@ -197,10 +142,7 @@ class TestCaseFoldedDomainIsNotReported:
 
 
 class TestReportedTupleShape:
-    """The exact (model_name, row_id, ap_profile_id, ap_domain) tuple a caller
-    (the `audit-cross-host-actors` CLI command, or a future consumer) can rely
-    on -- covered once here rather than repeated in every table's test above.
-    """
+    """The (model name, row id, ap_profile_id, ap_domain) tuple that the CLI command prints from."""
 
     def test_the_mismatch_tuple_carries_the_original_column_values(self, app, db_session, instance):
         mismatched = Community(name='offtopic', title='offtopic', instance_id=instance.id,
@@ -216,9 +158,9 @@ class TestReportedTupleShape:
 
 
 class TestUnhostedLocalActors:
-    """`find_unhosted_local_actors`: a local row (no ap_id) whose ActivityPub URLs name no domain of ours. The case
-    find_cross_host_actors cannot see -- a local row has no ap_domain -- found when an account made while SERVER_NAME
-    was a test address kept that address after a rename, and peers refused everything it sent."""
+    """A local row has no `ap_domain`, so `find_cross_host_actors` skips it. An account made while SERVER_NAME was a
+    test address keeps that address after a rename, and peers refuse everything it sends.
+    """
 
     def _user(self, db_session, instance, name, base, **extra):
         user = User(user_name=name, email=f'{name}@example.com', instance_id=instance.id, verified=True,
@@ -248,7 +190,7 @@ class TestUnhostedLocalActors:
         assert not [row for row in find_unhosted_local_actors(db_session) if row[1] == remote.id]
 
     def test_a_local_user_not_yet_set_up_is_not_reported(self, app, db_session, instance):
-        """finalize_user_setup sets the URLs; until then all three are NULL, which names nothing."""
+        """finalize_user_setup sets the URLs. Until then all three are NULL."""
         pending = User(user_name='pending', email='pending@example.com', instance_id=instance.id)
         db_session.add(pending)
         db_session.commit()

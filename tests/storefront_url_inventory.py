@@ -1,4 +1,4 @@
-"""The deliberate federation and identity reads of SERVER_URL / SERVER_NAME in app/ (onion storefront spec §3.4).
+"""The deliberate federation and identity reads of SERVER_URL / SERVER_NAME in app/.
 
 repo-relative file -> enclosing function (qualified: `Class.method`, `outer.inner`; '<module>' at module level) ->
 how many direct reads of `config['SERVER_URL']` / `config['SERVER_NAME']` it makes on purpose. Each is an
@@ -8,9 +8,10 @@ request's Host.
 
 A presentation use (a page, a redirect, a media URL, RSS, an email sent during a request) is not listed: it calls
 `app.storefront.storefront_url()` instead. tests/test_storefront_url_inventory.py fails on any read that is not
-listed here. The reason for each entry is in .superpowers/sdd/2026-10-17-onion-storefront/task-4a-report.md.
+listed here.
 
-To add one: be sure it is identity, not presentation, then raise its count here.
+To add one: be sure it is identity, not presentation, then raise its count here. Say why beside it when the function's
+name does not.
 """
 
 CANONICAL_USES: dict[str, dict[str, int]] = {
@@ -82,8 +83,8 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
         'actor_to_blocklist': 1,   # the canonical host in a "this is ours" test: a blocklist is named on the primary domain alone
     },
     'app/local_only.py': {
-        'outbound_refusal': 1,   # the canonical host is ours in the "names our post or comment" test (plan B task 7)
-        'notification_stamps': 1,   # the canonical host is ours: its links' paths are read (follow-up F6, stamp)
+        'outbound_refusal': 1,  # the canonical host is ours in the "names our post or comment" test
+        'notification_stamps': 1,  # the canonical host is ours: its links' paths are read
     },
     'app/main/routes.py': {
         'modlog_shown_name': 1,   # a handle on SERVER_NAME is shown back as its bare name on the primary storefront
@@ -142,8 +143,8 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
     },
     'app/shared/tasks/maintenance.py': {
         'add_remote_community_from_post': 1,
-        'build_instance_list': 2,        # v1.8.10's crawl: this server lists itself under its default name
-        'refresh_instance_chooser': 1,   # v1.8.10: the main list is this server only when it is the primary domain
+        'build_instance_list': 2,  # the crawl: this server lists itself under its default name
+        'refresh_instance_chooser': 1,  # the main list is this server only when it is the primary domain
     },
     'app/shared/tasks/notes.py': {
         'send_reply': 2,

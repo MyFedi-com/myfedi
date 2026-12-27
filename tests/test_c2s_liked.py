@@ -1,5 +1,6 @@
-"""The C2S liked read, stage 3 (spec docs/superpowers/specs/2026-12-19-c2s-liked-read-design.md §5): the owner reads
-their likes, newest first, as an OrderedCollection of Like activities; anyone else keeps the count."""
+"""The C2S liked read: the owner of a token reads their likes, newest first, as Like activities. A reader without a
+token gets only the count, and another person's token is refused.
+"""
 from datetime import datetime, timedelta
 from itertools import count
 
@@ -19,6 +20,7 @@ _NOW = datetime(2026, 12, 1, 12, 0, 0)
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two local people, a community and a token for `me` to read favourites."""
     registered, _secret = tokens.register_app('MyClient', ['https://app.example/cb'], 'read write follow', None)
     me = make_user(None, 'likedme', local=True, with_keys=True)
     friend = make_user(None, 'likedfriend', local=True, with_keys=True)
@@ -43,6 +45,7 @@ def _get(world, path, token=None, accept=AS):
 
 
 def _page(world, query='?page=true') -> dict:
+    """A page of the owner's likes."""
     response = _get(world, _liked(world['me'], query), world['token'])
     assert response.status_code == 200, response.get_data(as_text=True)
     return response.get_json()
@@ -66,14 +69,12 @@ def _comment(world):
 
 
 def _like(world, target, minutes, effect=1.0, user=None):
+    """A vote on a post or comment, made `minutes` after a fixed time, or with no time at all."""
     make = make_post_vote if hasattr(target, 'title') else make_post_reply_vote
     vote = make(user or world['me'], target, effect)
     vote.created_at = _NOW + timedelta(minutes=minutes) if minutes is not None else None
     db.session.commit()
     return vote
-
-
-# ------------------------------------------------------------------------------------------------- L1 and L2
 
 
 def test_the_collection_names_its_first_page_and_is_private(world):
@@ -103,8 +104,8 @@ def test_pages_run_newest_first_across_posts_and_comments_by_a_cursor(world, mon
     assert first['type'] == 'OrderedCollectionPage' and first['partOf'] == liked
     assert first['id'] == f'{liked}?page=true'
     assert _objects(first) == [newest.ap_id, middle.ap_id]
-    assert first['next'].startswith(f'{liked}?page=true&max_id=')   # an opaque keyset cursor (L2)
-    _like(world, _post(world), 4)   # a like made between the two reads
+    assert first['next'].startswith(f'{liked}?page=true&max_id=')  # an opaque cursor
+    _like(world, _post(world), 4)  # made between the two reads
     second = _page(world, first['next'].replace(liked, ''))
     assert _objects(second) == [oldest.ap_id] and 'next' not in second
     assert second['id'] == first['next']
@@ -125,19 +126,16 @@ def test_likes_at_one_time_page_without_a_gap_or_a_repeat(world, monkeypatch):
         query = page['next'].replace(liked, '')
     assert sorted(seen) == sorted(target.ap_id for target in targets) and len(seen) == len(targets)
     kinds = ['post' if '/post/' in seen_id else 'comment' for seen_id in seen]
-    assert kinds == ['post', 'post', 'comment', 'comment']   # a post before a comment at one time
+    assert kinds == ['post', 'post', 'comment', 'comment']  # at one time, posts come before comments
 
 
 def test_a_cursor_that_does_not_parse_is_the_first_page(world):
     post = _post(world)
     _like(world, post, 1)
-    for cursor in ('nonsense', '12-x3', '1-p', '', '99999999999999999-p1%0A'):   # %0A: a trailing newline
+    for cursor in ('nonsense', '12-x3', '1-p', '', '99999999999999999-p1%0A'):  # %0A is a trailing newline
         page = _page(world, f'?page=true&max_id={cursor}')
         assert _objects(page) == [post.ap_id]
         assert page['id'] == f"{world['me'].public_url()}/liked?page=true"
-
-
-# --------------------------------------------------------------------------------------------------- L3 and L4
 
 
 def test_it_holds_current_likes_only_not_downvotes_undone_votes_deleted_objects_or_others(world):
@@ -162,6 +160,7 @@ def test_a_comment_on_a_deleted_post_is_not_listed(world):
 
 
 def test_private_votes_and_local_only_content_are_still_the_owners(world):
+    """Private votes and local-only posts are kept from others, not from the owner."""
     world['me'].vote_privately = True
     local = _post(world)
     local.local_only = True
@@ -187,15 +186,12 @@ def test_a_vote_with_no_recorded_time_comes_last_as_the_earliest(world):
     assert items[1]['published'] == '1970-01-01T00:00:00+00:00'
 
 
-# --------------------------------------------------------------------------------------------------------- L5
-
-
 def test_without_a_token_everyone_keeps_the_count(world):
     _like(world, _post(world), 1)
     response = _get(world, _liked(world['me']))
     assert response.status_code == 200
     document = response.get_json()
-    assert document['totalItems'] == 0 and document['orderedItems'] == [] and 'first' not in document   # interop C5
+    assert document['totalItems'] == 0 and document['orderedItems'] == [] and 'first' not in document
 
 
 def test_a_token_that_does_not_check_out_is_401(world):

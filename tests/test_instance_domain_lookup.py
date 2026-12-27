@@ -1,13 +1,5 @@
-"""`app.utils.inbox_domain` and the four lookups that had its body copied inline.
-
-`inbox_domain(value)` lower-cases an ActivityPub URL or bare domain and reduces
-it to a hostname. `instance_allowed`, `instance_banned`, `instance_online` and
-`instance_gone_forever` each carried the same two-line copy before looking the
-result up in the database.
-
-The tests are pins: every assertion here holds against the inline copies as
-well, so they hold the refactor to "no behaviour change" rather than merely
-exercising the new call.
+"""`inbox_domain`, which reduces an ActivityPub URL or a bare domain to a lower-case host name, and four of the
+lookups that use it: `instance_allowed`, `instance_banned`, `instance_online` and `instance_gone_forever`.
 """
 
 import pytest
@@ -32,17 +24,13 @@ class TestInboxDomain:
         assert inbox_domain('Example.COM') == 'example.com'
 
     def test_a_port_is_dropped(self):
-        """`.hostname`, not `.netloc` -- so an instance on a non-default port
-        normalises to the bare host. Longstanding behaviour, pinned here."""
         assert inbox_domain('https://example.com:8443/inbox') == 'example.com'
 
     def test_the_empty_string_survives(self):
         assert inbox_domain('') == ''
 
     def test_an_ipv6_literal_is_put_in_one_spelling(self):
-        """Owner ruling 2026-10-13: [0:0::1] and [::1] are one address, so they are one domain -- ipaddress's
-        compressed form, unbracketed as urlparse gives a URL's host. A bare literal (the admin's blocklist box, a
-        User-Agent's claimed host read by url_host, which keeps the brackets) is put in the same form."""
+        """All of these are one address. A bare or bracketed address can come from the admin's list of bans."""
         spellings = ('https://[0:0::1]/inbox', 'https://[0:0:0:0:0:0:0:1]:8443/inbox', 'https://[::1]/inbox',
                      '[0:0::1]', '0:0::1', '::1')
         assert {inbox_domain(spelling) for spelling in spellings} == {'::1'}
@@ -70,22 +58,7 @@ class TestInstanceAllowed:
         assert instance_allowed('https://other.example/inbox') is False
 
     def test_an_empty_value_is_refused(self, app, db_session):
-        """An absent host is NOT on the allowlist.
-
-        This assertion was inverted on 2026-08-29. It previously read
-        `instance_allowed('') is True` -- "allowed by default" -- which made
-        this function fail OPEN on exactly the input its callers cannot
-        vouch for. Two producers hand it an empty host, both fed by remote
-        input: `extract_domain_and_actor` returns `('', '')` when urlparse
-        refuses an actor id the peer chose, and `inbox_domain` returns `''`
-        for the same reason on an inbox URL the peer chose. Registered as
-        D48; the sibling `instance_banned` assertion below was inverted in
-        the same change.
-
-        The allowlist answers "is this host on the list". A host we could
-        not determine is not on any list, so False is the honest answer as
-        well as the safe one.
-        """
+        """An empty host comes from an address that could not be parsed, and the peer chooses the address."""
         assert instance_allowed('') is False
         assert instance_allowed(None) is False
 
@@ -118,31 +91,14 @@ class TestInstanceBanned:
         assert instance_banned('https://other.example/inbox') is False
 
     def test_an_empty_value_is_treated_as_banned(self, app, db_session):
-        """An absent host is refused rather than waved through.
-
-        Inverted on 2026-08-29 alongside `instance_allowed`'s empty case;
-        it previously read `instance_banned('') is False`. Read together the
-        pair used to fail open in BOTH federation modes: an empty host was
-        allowed by the allowlist and not banned by the blocklist, so neither
-        setting stopped it. Demonstrated before the change: with a
-        BannedInstances row for 'banned.example',
-        `validate_remote_actor('https://[banned.example/u/x')` returned True
-        and `validate_remote_actor('alice@banned.example')` returned True --
-        the second is an ordinary webfinger handle, not a malformed input.
-
-        This direction costs something and the cost is deliberate: roughly
-        forty-five callers read `not instance_banned(instance.domain)` as a
-        delivery gate, and `Instance.domain` is nullable, so a row with no
-        domain now stops receiving deliveries instead of receiving them.
-        Refusing to federate with a row whose identity is unknown is the
-        safe direction, and a row in that state is already broken.
+        """Treated as banned for the same reason that `instance_allowed` refuses it. It also means that an instance row
+        without a domain gets no deliveries.
         """
         assert instance_banned('') is True
         assert instance_banned(None) is True
 
     def test_a_wildcard_ban_still_matches(self, app, db_session):
-        """Mastodon-style '*' bans are matched by regex after the lookup misses;
-        the value fed to that regex is the normalised domain."""
+        """The wildcard is compared with the host name, not with the URL that was given."""
         db.session.add(BannedInstances(domain='cum.**mp'))
         db.session.commit()
         assert instance_banned('https://cum.camp/inbox') is True

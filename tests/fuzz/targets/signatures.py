@@ -1,31 +1,12 @@
-"""Property checks for the signature and transport surface (tier T1).
+"""Property checks for signatures and transport: what an inbound request is verified by, before its sender is known.
 
-Every inbound federation request is read by this code before anything about
-its sender is known: the cavage Signature header and its dates, RFC 9421's
-Signature-Input/Signature/Content-Digest structured fields, an RsaSignature2017
-LD signature with the JSON-LD context checks in front of it, the capped reader
-every outbound GET's answer goes through, and the Accept header. The contract
-each check asserts is the one the function documents: only the refusal types
-it names escape, what it claims to round-trip does, a signature it accepts was
-genuinely made over what it covers by the key it was given, and nothing reaches
-the network.
+It also holds the input helpers the other surfaces share (_fields, _text, _json_or_text, _network_forbidden).
 
-Signing happens inside the checks, with one RSA key generated at import, so a
-campaign can reach the ACCEPT side of every verifier: the check signs what the
-fuzzer built and then mutates or relabels it. Without that, an unsigned fuzz
-input never verifies and "never accepts a forgery" would be asserted against
-inputs that could not have been accepted anyway.
+The signature checks sign with one RSA key made at import. Without that no fuzz input would ever verify, and "never
+accepts a forgery" would be asserted only of inputs that could not have been accepted anyway.
 
-No network, and only the bundled JSON-LD loader. app/main/routes.py's /test
-route swaps pyld's global loader for a network one; it is never imported here,
-and _network_forbidden() below fails a check whose call so much as resolves a
-host name, and asserts the loader in force is ld_document_loader.
-
-Multi-argument inputs are decoded with _fields(): each field but the last is a
-two-byte big-endian length and that many bytes, the last field is the rest.
-encode_fields() is its inverse, for writing seeds. No atheris here: the corpus
-replay (tests/test_utils_fuzz_corpus.py) runs these checks in the ordinary
-suite.
+No network, and only the bundled JSON-LD loader. Multi-argument inputs are decoded with _fields(); encode_fields() is
+its inverse, for writing seeds.
 """
 
 import base64
@@ -52,25 +33,23 @@ from app.media_ranges import accepted_media_ranges
 from app.capped_fetch import ResponseTooLarge, UnreadableEncoding, _read_capped_body
 from tests.fuzz.targets._target import Target, hold_to_budget, machine_slowdown
 
-# One key for every check, made once: generating RSA keys per input would cost the campaign most of its budget.
+# Made once: generating RSA keys per input would cost a campaign most of its budget.
 _PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PUBLIC_PEM = _PRIVATE_KEY.public_key().public_bytes(
     serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode('ascii')
 KEY_ID = 'https://fuzz.example/u/signer#main-key'
-# rfc9421.verify's clock, fixed so a seed's created time stays inside the window forever.
+# rfc9421.verify's clock, fixed so that a seed's created time stays inside the window.
 NOW = 1_760_000_000
 
 AS_CONTEXT = 'https://www.w3.org/ns/activitystreams'
 SEC_CONTEXT = 'https://w3id.org/security/v1'
 
 
-# ---------------------------------------------------------------------------
-# Input decoding and shared helpers
-# ---------------------------------------------------------------------------
-
 def _fields(data: bytes, count: int) -> list[bytes]:
-    """`count` byte strings out of `data`: length-prefixed (two bytes, big-endian) for all but the last, which
-    takes the rest. A short input yields empty trailing fields rather than failing, so every input is usable."""
+    """`count` byte strings out of `data`: each but the last has a two-byte big-endian length in front.
+
+    A short input gives empty trailing fields, so every input is usable.
+    """
     out = []
     for _ in range(count - 1):
         length = int.from_bytes(data[:2], 'big')
@@ -86,10 +65,12 @@ def encode_fields(*fields: bytes) -> bytes:
 
 
 def _text(data: bytes) -> str:
+    """The input as text; bytes that are not UTF-8 are replaced."""
     return data.decode('utf-8', errors='replace')
 
 
 def _json_or_text(data: bytes):
+    """The input as JSON, or as a string when it is not JSON."""
     try:
         return json.loads(data)
     except (ValueError, RecursionError):
@@ -97,17 +78,17 @@ def _json_or_text(data: bytes):
 
 
 def _sign(data: bytes) -> bytes:
+    """A genuine RSA-SHA256 signature by the module's key."""
     return _PRIVATE_KEY.sign(data, padding.PKCS1v15(), hashes.SHA256())
 
 
 @contextmanager
 def _network_forbidden():
-    """Every way a socket gets an address or a connection fails for the duration, and the attempt is recorded.
+    """Refuse and record every address lookup and connection for the duration. The caller asserts none was recorded.
 
-    Recorded as well as refused because the refusal alone could be swallowed: pyld wraps a loader's exception
-    in a JsonLdError, which LDSignature turns into a VerificationFormatError the check accepts. The caller
-    asserts the record is empty. Also asserts pyld's global loader is still the bundled one, which is what
-    app/main/routes.py's /test route would replace."""
+    The refusal alone could be swallowed: pyld wraps a loader's exception in one the checks accept. This also asserts
+    that pyld's global loader is the bundled one.
+    """
     assert jsonld.get_document_loader() is ld_document_loader, (
         'pyld global document loader is not app.activitypub.ld_contexts.ld_document_loader')
     attempts = []
@@ -125,21 +106,14 @@ def _network_forbidden():
         socket.getaddrinfo, socket.create_connection, socket.socket.connect, socket.socket.connect_ex = saved
 
 
-# ---------------------------------------------------------------------------
-# Cavage HTTP signatures
-# ---------------------------------------------------------------------------
-
 _KEYID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/._#?&=-~@')
 _TOKEN_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789()-')
 
 
 def check_signature_header(data: bytes) -> None:
-    """parse_signature_header, signature_part and HttpSignature.parse_signature.
+    """A malformed Signature header is refused only with a VerificationError, and a well-formed one is read exactly.
 
-    parse_signature_header never raises and gives str -> str; signature_part agrees with it for every name and
-    gives '' for an absent one. parse_signature either refuses with a VerificationError or returns exactly the
-    parsed parts it claims to read. With the first byte odd, the rest instead builds a details dict of
-    characters PieFed itself emits, and compile_signature -> parse_signature must give it back unchanged.
+    With the first byte odd, details built from the characters the app itself emits must round-trip instead.
     """
     if data[:1] and data[0] & 1:
         key_id, header_names, signature, algorithm = _fields(data[1:], 4)
@@ -175,9 +149,10 @@ def check_signature_header(data: bytes) -> None:
 
 
 def check_http_signature_verify(data: bytes) -> None:
-    """HttpSignature.verify_signature with the module's key: only a VerificationError refuses, a signature the
-    key did not make is never accepted, and (first byte odd) one it did make over the cleartext is accepted,
-    while the same signature over a changed cleartext is a KeyMismatchError."""
+    """A signature the key did not make is never accepted, nor a genuine one over changed cleartext.
+
+    An odd first control byte makes the check sign the cleartext itself.
+    """
     control, signature, cleartext_bytes = _fields(data, 3)
     cleartext = _text(cleartext_bytes)
     genuine = bool(control[:1] and control[0] & 1)
@@ -197,11 +172,7 @@ def check_http_signature_verify(data: bytes) -> None:
 
 
 def check_http_ld_dates(data: bytes) -> None:
-    """parse_http_date and parse_ld_date.
-
-    parse_http_date returns a datetime or raises what HttpSignature.check_date catches (TypeError, ValueError),
-    and check_date's arithmetic on the result does not raise. parse_ld_date gives None for None, else a
-    datetime without microseconds or a ValueError."""
+    """The date readers raise only what their callers catch, and check_date's arithmetic works on the result."""
     selector, text = data[:1], _text(data[1:])
     if not selector or selector[0] % 3 == 0:
         try:
@@ -222,20 +193,15 @@ def check_http_ld_dates(data: bytes) -> None:
         assert parse_ld_date(None) is None
 
 
-# ---------------------------------------------------------------------------
-# LD signatures and the JSON-LD context checks
-# ---------------------------------------------------------------------------
-
-# LDSignature.verify_signature refuses, before any JSON-LD work, a document or signature section nested deeper
-# than LD_MAX_NESTING_DEPTH: URDNA2015 costs about the cube of the depth (a 300-deep signature section took 13 s).
-# The check holds it to refusing those well inside this many milliseconds of CPU time, scaled to the machine's load
-# as the corpus replay scales a target's budget (hold_to_budget). It used to be wall-clock against a fixed 0.5 s,
-# which a loaded machine failed with nothing slower in the code.
+# URDNA2015's cost grows with about the cube of the depth, so verify_signature must refuse deep documents before it
+# normalizes. CPU time, scaled to the machine's load by hold_to_budget.
 _DEEP_REFUSAL_MS = 500
 
 
 def _depth(node) -> int:
-    """How deeply `node` nests lists and objects. Iterative: the inputs of interest are deeper than the stack."""
+    """How deeply `node` nests lists and objects. Iterative, because the inputs of interest are deeper
+    than the stack.
+    """
     deepest, pending = 0, [(node, 1)]
     while pending:
         node, level = pending.pop()
@@ -247,16 +213,17 @@ def _depth(node) -> int:
 
 
 def _clone(document):
-    """A deep copy through the C JSON codec, which, unlike copy.deepcopy, does not recurse on the Python stack."""
+    """A deep copy that, unlike copy.deepcopy, does not recurse on the Python stack."""
     return json.loads(json.dumps(document))
 
 
 def _is_empty(value) -> bool:
+    """Whether strip_empty_values drops this value."""
     return value is None or value == [] or value == {}
 
 
 def _empty_inside(node) -> bool:
-    """True if any value or item below `node` (not `node` itself) is null, an empty list or an empty object."""
+    """Whether anything below `node` is null, an empty list or an empty object."""
     children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
     return any(_is_empty(child) or _empty_inside(child) for child in children)
 
@@ -276,6 +243,7 @@ def _contexts(node):
 
 
 def _ld_document(data: bytes):
+    """The input as a JSON object; anything else becomes the content of a Note."""
     document = _json_or_text(data)
     if not isinstance(document, dict):
         document = {'@context': AS_CONTEXT, 'type': 'Note', 'id': 'https://fuzz.example/n/1', 'content': document}
@@ -283,8 +251,10 @@ def _ld_document(data: bytes):
 
 
 def _check_deep_ld_refused(document, clock=time.thread_time, slowdown=machine_slowdown) -> None:
-    """Too deep is refused quickly, before normalizing, whatever the signature section holds. `clock` and
-    `slowdown` are parameters only so the budget can be tested without a slow refusal or machine."""
+    """A document that is too deep is refused quickly, before normalizing, as unsigned rather than malformed.
+
+    `clock` and `slowdown` are parameters so that the budget can be tested without a slow machine.
+    """
     with _network_forbidden() as attempts:
         started = clock()
         try:
@@ -301,17 +271,11 @@ def _check_deep_ld_refused(document, clock=time.thread_time, slowdown=machine_sl
 
 
 def check_ld_signature_verify(data: bytes) -> None:
-    """LDSignature.verify_signature and normalized_hash, with the module's key and the bundled loader only.
+    """Only a genuine signature over a covered document is accepted, without touching the network.
 
-    The first byte picks the mode; the rest is the JSON document (a non-object is wrapped in a Note). Mode odd:
-    the check replaces the signature section with a genuine one from the key over the document, keeping any
-    other keys the fuzzer put in the section (an `expires`, say) in what it signs. Properties: only a
-    VerificationError refuses; nothing touches the network; an unsigned document is never accepted; a
-    genuinely signed one with no extra section keys is accepted exactly when check_ld_coverage accepts it;
-    an accepted document has lost its signature section and every null and empty value; normalized_hash is
-    64 hex digits and deterministic. A document or signature section nested deeper than LD_MAX_NESTING_DEPTH is
-    refused, as a plain VerificationError (unsigned, not malformed), within _DEEP_REFUSAL_MS of CPU time scaled to
-    the machine's load."""
+    An odd first byte makes the check sign the document itself, along with any extra keys the input put in the
+    signature section. An accepted document has lost that section and every null and empty value.
+    """
     genuine = bool(data[:1] and data[0] & 1)
     document = _ld_document(data[1:])
     unsigned_depth = _depth({key: value for key, value in document.items() if key != 'signature'})
@@ -379,15 +343,10 @@ def _stripped(node):
 
 
 def check_ld_contexts(data: bytes) -> None:
-    """check_ld_coverage, strip_empty_values and ld_document_loader.
+    """No unbundled @context is ever accepted or fetched, and strip_empty_values removes only what is empty.
 
-    check_ld_coverage refuses only with LDCoverageError, touches no network, and never accepts a document
-    with a string @context that is not bundled. ld_document_loader, given the input's text as a URL, serves
-    the bundled document for a bundled URL and refuses any other with a JsonLdError, without fetching.
-
-    strip_empty_values is held to its contract on what it is documented to run on, a document
-    check_ld_coverage accepted: it leaves no null or empty value, removes nothing else, and is idempotent.
-    Its sole caller, LDSignature.verify_signature, never hands it anything else."""
+    strip_empty_values is held to that on covered documents alone, because its one caller gives it nothing else.
+    """
     document = _ld_document(data)
     with _network_forbidden() as attempts:
         try:
@@ -415,7 +374,7 @@ def check_ld_contexts(data: bytes) -> None:
                 f'check_ld_coverage accepted the unbundled context {entry!r}')
 
     if _depth(document) > 400:
-        return   # the recursive reference readings below need two stack frames a level; production needs one
+        return  # the recursive readings below need two stack frames a level; production needs one
     stripped = _clone(document)
     strip_empty_values(stripped)
     assert stripped == _stripped(document), 'strip_empty_values kept or lost the wrong values'
@@ -425,11 +384,8 @@ def check_ld_contexts(data: bytes) -> None:
     assert again == stripped, 'strip_empty_values is not idempotent'
 
 
-# ---------------------------------------------------------------------------
-# RFC 9421 and RFC 9530
-# ---------------------------------------------------------------------------
-
 def _well_formed_raw(key: str, member) -> None:
+    """Assert a member's raw text parses back to the member."""
     value, params, raw = member
     assert isinstance(raw, str)
     assert isinstance(params, dict)
@@ -438,9 +394,7 @@ def _well_formed_raw(key: str, member) -> None:
 
 
 def check_sf_dictionary(data: bytes) -> None:
-    """signature_rfc9421.parse_dictionary: only VerificationFormatError refuses, and each member's `raw` is
-    the received text after its '=' exactly -- it occurs in the input as `key=raw` and parses back to the very
-    member, which is what "@signature-params" relies on."""
+    """Each member's `raw` is exactly the text received, which "@signature-params" relies on."""
     text = _text(data)
     try:
         members = rfc9421.parse_dictionary(text)
@@ -460,6 +414,7 @@ def _covered_names(value):
 
 
 def _independent_digest_ok(header: str, body: bytes) -> bool:
+    """Whether a supported digest is present and every supported one matches the body."""
     members = rfc9421.parse_dictionary(header)
     supported = {name: member[0] for name, member in members.items() if name in ('sha-256', 'sha-512')}
     hashers = {'sha-256': hashlib.sha256, 'sha-512': hashlib.sha512}
@@ -467,18 +422,12 @@ def _independent_digest_ok(header: str, body: bytes) -> bool:
 
 
 def check_rfc9421_verify(data: bytes) -> None:
-    """parse_key_id, check_content_digest, signature_base, normalise_covered and verify, over one request.
+    """verify accepts only a label that names KEY_ID and that the key signed, and returns what that label covers.
 
-    Fields: control, method, url, Signature-Input, Signature, Content-Digest, an extra header's name and value,
-    body. Control bit 0 makes the check sign EVERY label's signature base with the module's key -- including
-    labels whose keyid names some other key, so the keyid gate is tested against genuine signatures. Bit 1
-    sends Content-Digest, bit 2 the extra header.
-
-    Properties: only VerificationError subclasses escape any of them; parse_key_id never raises and agrees
-    with the parsed first label; check_content_digest passes only when a supported digest is present and every
-    supported one matches the body; normalise_covered adds "@target-uri" exactly for "@authority" + "@path";
-    verify(key_id=KEY_ID) accepts only a label whose keyid is KEY_ID, whose signature the key made, and
-    returns that label's covered components."""
+    Fields: control, method, url, Signature-Input, Signature, Content-Digest, an extra header's name and value, body.
+    Control bit 0 signs every label with the module's key, even labels whose keyid names another, so that the keyid
+    gate meets genuine signatures. Bit 1 sends Content-Digest, bit 2 the extra header.
+    """
     control, method, url, sig_input, signature, digest, extra_name, extra_value, body = _fields(data, 9)
     flags = control[0] if control else 0
     headers = {'Signature-Input': _text(sig_input)}
@@ -541,14 +490,11 @@ def check_rfc9421_verify(data: bytes) -> None:
     assert matching, f'verify accepted, but no label naming {KEY_ID!r} covers {sorted(covered)}'
 
 
-# ---------------------------------------------------------------------------
-# The capped body reader and the Accept header
-# ---------------------------------------------------------------------------
-
 _ENCODINGS = ['', 'identity', 'gzip', 'x-gzip', 'deflate', ' GZIP ', 'Deflate', 'br', 'gzip, gzip', 'compress']
 
 
 class _ChunkedStream(httpx.SyncByteStream):
+    """A response body that arrives in the chunks given."""
     def __init__(self, chunks):
         self._chunks = chunks
 
@@ -562,8 +508,7 @@ def _wire_header(value: bytes) -> bytes:
 
 
 def _reference_inflate(encoding: str, wire: bytes) -> bytes:
-    """What a whole-body zlib read gives, the way _Inflater reads it: gzip, or zlib-wrapped deflate falling back
-    to raw deflate."""
+    """What a whole-body zlib read gives. Deflate is zlib-wrapped, falling back to raw, as _Inflater reads it."""
     if encoding in ('gzip', 'x-gzip'):
         decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
         return decoder.decompress(wire) + decoder.flush()
@@ -576,13 +521,11 @@ def _reference_inflate(encoding: str, wire: bytes) -> bytes:
 
 
 def check_capped_body(data: bytes) -> None:
-    """app.utils._read_capped_body (and _Inflater) over a fake byte stream.
+    """app.capped_fetch._read_capped_body returns the whole decoded body within the cap, or refuses.
 
-    Fields: control (cap high byte, cap low byte, encoding index, chunk size), a raw Content-Encoding used when
-    the index is past the list, a raw Content-Length (sent when non-empty), the wire body. Only
-    ResponseTooLarge (UnreadableEncoding included) and httpx.DecodingError escape; an encoding outside
-    gzip/deflate/identity is always UnreadableEncoding; the body returned is at most the cap; and it is the
-    WHOLE decoded body -- a body that would inflate past the cap is refused, never returned cut short."""
+    A body that would inflate past the cap is never returned cut short. Fields: control (cap in two bytes, encoding
+    index, chunk size), a raw Content-Encoding for an index past the list, a raw Content-Length, the wire body.
+    """
     control, raw_encoding, raw_length, wire = _fields(data, 4)
     control = control.ljust(4, b'\x00')
     max_bytes = int.from_bytes(control[:2], 'big')
@@ -623,8 +566,7 @@ def check_capped_body(data: bytes) -> None:
 
 
 def check_accept_header(data: bytes) -> None:
-    """accepted_media_ranges: never raises; every range is a non-empty lowercased media type, a dict of
-    lowercased parameter names, and a float q inside [0, 1] (so never NaN)."""
+    """accepted_media_ranges never raises, and every q is a float inside [0, 1], so never NaN."""
     for media_type, params, quality in accepted_media_ranges(_text(data)):
         assert isinstance(media_type, str) and media_type and media_type == media_type.strip()
         assert isinstance(params, dict)
@@ -633,10 +575,7 @@ def check_accept_header(data: bytes) -> None:
         assert isinstance(quality, float) and 0.0 <= quality <= 1.0, f'q of {quality!r} is outside [0, 1]'
 
 
-# None needs an app context: every function here is plain parsing and crypto, and utcnow() reads the clock, not
-# the config. None is budgeted: no regex here has a backtracking shape (the RFC 8941 patterns are anchored
-# single classes), and URDNA2015's cost is bounded by verify_signature refusing documents nested past
-# LD_MAX_NESTING_DEPTH before normalizing (_check_deep_ld_refused holds it to that).
+# None is budgeted: no regex here has a backtracking shape, and _check_deep_ld_refused bounds URDNA2015's cost.
 TARGETS = [
     Target(name='signature_header', check=check_signature_header, surface='signatures',
            budget_ms=None, needs_app=False),

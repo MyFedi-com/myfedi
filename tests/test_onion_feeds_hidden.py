@@ -1,9 +1,10 @@
-"""An onion feed is shown only on the onion and never federates (plan F4, task 7; spec goals 8 and 12, anti-goal 2).
+"""An onion feed is shown only on the onion and never federates.
 
-One rule decides it, the shared local-only one (`app.local_only.hidden_here`): off the onion a feed is hidden when its
-home domain is a local-only domain other than this storefront, or when its owner is an account hidden here (a legacy row
-an onion account owns, ruling N-m8). A hidden feed answers exactly as one nobody holds, and no other server ever sees
-it: no actor, no WebFinger, no Accept, no Announce."""
+One rule decides it, `app.local_only.hidden_here`: off the onion a feed is hidden when its home domain is a local-only
+domain other than this storefront, or when its owner is an account hidden here (a "legacy" feed, filed under the
+primary domain but owned by an onion account). A hidden feed answers exactly as one nobody holds, and no other server
+ever sees it.
+"""
 import pytest
 
 from app import db
@@ -32,10 +33,12 @@ def public_site(site):
 
 
 class World:
+    """A bare namespace for the feeds, owners and domains of a test."""
     pass
 
 
 def login(client, user, host):
+    """Make `user` the signed-in user of `client` on `host`."""
     forget_login()   # the app context outlives a request, and keeps the last caller
     scheme = 'http' if host == ONION else 'https'
     with client.session_transaction(base_url=f'{scheme}://{host}') as sess:
@@ -61,8 +64,6 @@ def answer(response):
     return response.status_code, response.get_data()
 
 
-# --- pages ----------------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('host, who', [(FIRST, None), (FIRST, 'onion_owner'), (FIRST, 'first_owner'),
                                        (SHOP, 'onion_owner')])
 def test_an_onion_feed_is_404_off_the_onion(app, onion_feeds_hidden_world, host, who):
@@ -76,14 +77,15 @@ def test_an_onion_feed_opens_on_the_onion_for_a_signed_in_reader(app, onion_feed
 
 
 def test_a_logged_out_onion_reader_does_not_see_an_onion_feed(app, onion_feeds_hidden_world):
-    """Spec goal 8: logged-out viewers do not see onion feeds, as the C2 rule has it for accounts and communities."""
+    """Logged-out readers see no onion accounts or communities either."""
     assert signed_get(app, None, '/f/onionfeed', ONION).status_code == 404
 
 
 @pytest.mark.parametrize('who', [None, 'onion_owner', 'first_owner'])
 def test_a_legacy_feed_of_an_onion_account_answers_as_a_missing_one_on_the_default_domain(app, onion_feeds_hidden_world, who):
-    """Ruling N-m8: filed under the primary domain, but its owner is hidden there, so the fact that the account owns a
-    feed is too. The answer is the missing feed's, byte for byte, for a page, an AP client and RSS."""
+    """The owner is hidden here, so the fact that the account owns a feed is too. The answer must be the missing
+    feed's, byte for byte, for a page, an AP client and RSS.
+    """
     user = getattr(onion_feeds_hidden_world, who) if who else None
     for suffix, headers in (('', None), ('', {'Accept': 'application/activity+json'}), ('.rss', None)):
         hidden = signed_get(app, user, f'/f/legacyfeed{suffix}', FIRST, headers)
@@ -126,7 +128,7 @@ def test_an_onion_feed_by_id_is_unreadable_off_the_onion(app, onion_feeds_hidden
                 assert feed_readable_by(feed, None) is False
     with request_on(app, onion_feeds_hidden_world.d.onion):
         assert feed_readable_by(onion_feeds_hidden_world.onion_feed, onion_feeds_hidden_world.onion_owner.id) is True
-        assert feed_readable_by(onion_feeds_hidden_world.onion_feed, None) is False   # a logged-out reader: C2
+        assert feed_readable_by(onion_feeds_hidden_world.onion_feed, None) is False   # a logged-out reader
 
 
 def test_an_onion_feed_cannot_be_copied_off_the_onion(app, onion_feeds_hidden_world):
@@ -152,8 +154,7 @@ def test_on_the_onion_its_owner_sees_its_onion_feeds_listed(app, onion_feeds_hid
 
 
 def test_a_profile_off_the_onion_never_lists_a_feed_filed_on_the_onion(app, onion_feeds_hidden_world):
-    """A primary-domain account's feed filed under the onion (no path makes one, but a row could hold it) is not listed
-    on its owner's clearnet profile or feed list."""
+    """No path makes a primary-domain account's feed filed under the onion, but a row could hold one."""
     stray = onion_feeds_hidden_world.d.local_feed('strayfeed', onion_feeds_hidden_world.d.onion, onion_feeds_hidden_world.first_owner)
     assert stray.user_id == onion_feeds_hidden_world.first_owner.id
     for path in (f'/u/{onion_feeds_hidden_world.first_owner.user_name}', f'/u/{onion_feeds_hidden_world.first_owner.user_name}/feeds'):
@@ -171,8 +172,6 @@ def test_search_for_an_onion_feed_off_the_onion_finds_nothing(app, onion_feeds_h
         assert search_for_feed(f'~onionfeed@{ONION}', signed_in=True).id == onion_feeds_hidden_world.onion_feed.id
     assert no_http == []
 
-
-# --- the shared rule's feed forms ---------------------------------------------------------------------------------
 
 def test_shown_here_is_the_shared_rule(app, onion_feeds_hidden_world, three_domains_peer):
     remote = make_feed(three_domains_peer, 'faraway', public=True)
@@ -213,7 +212,7 @@ def test_an_onion_accounts_feed_alerts_off_the_onion_omit_its_onion_feeds(app, o
 
 
 def test_an_onion_feeds_rss_on_the_onion_follows_its_token(app, onion_feeds_hidden_world):
-    """Review M7: an RSS reader is the account its `?token=` names, signed in for the rule as for the view."""
+    """An RSS reader is the account its `?token=` names, and counts as signed in."""
     onion_feeds_hidden_world.onion_owner.rss_token = 'ONIONTOKEN'
     db.session.commit()
     assert signed_get(app, None, '/f/onionfeed.rss?token=ONIONTOKEN', ONION).status_code == 200

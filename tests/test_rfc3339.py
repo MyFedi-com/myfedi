@@ -1,5 +1,6 @@
-"""app.rfc3339.utc_z: a time as RFC 3339 in UTC ending in Z, the one place the APIs make one. isoformat() + 'Z',
-written by hand at 65 places, makes the invalid '...+00:00Z' of any aware time that reaches it."""
+"""app.rfc3339.utc_z: a time as RFC 3339 in UTC ending in Z, the one place the APIs make one. isoformat() + 'Z' written
+by hand makes the invalid '...+00:00Z' of any aware time that reaches it.
+"""
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

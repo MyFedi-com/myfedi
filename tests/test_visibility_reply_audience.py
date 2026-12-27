@@ -1,7 +1,9 @@
-"""R-REPLYVIEW: a followers-only object is visible to the users it was pushed to, as Mastodon does -- the author a
-reply answers (its parent reply's author, else its post's author) and locally Mentioned users. can_view,
-visible_to_clause and visible_to_sql agree on parent authors; Mentions are can_view only (the SQL twins cannot
-resolve them), so a Mentioned user can open the object and is notified of it, but it is not listed for them."""
+"""A followers-only object is visible to the users it was sent to, as in Mastodon: the author a reply answers (its
+parent reply's, else its post's) and locally mentioned users.
+
+can_view, visible_to_clause and visible_to_sql agree on the parent authors. Only can_view knows of mentions, which SQL
+cannot resolve: a mentioned user can open the object and is notified of it, but it is not listed for them.
+"""
 import contextlib
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -24,8 +26,9 @@ from tests.test_visibility_single_object import client_as
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
-    """alice (local) wrote a followers-only post; bob follows her and answers it followers-only; alice follows
-    nobody. carol follows bob and answers bob's reply followers-only. sam is a stranger to all of them."""
+    """alice (local) wrote a followers-only post. bob follows her and answers it followers-only; alice follows nobody.
+    carol follows bob and answers his reply followers-only. sam is a stranger to all of them.
+    """
     local = make_instance(app.config['SERVER_NAME'], software='piefed')
     site = make_site()
     alice = make_user(local, 'alice', local=True)
@@ -63,8 +66,6 @@ def _viewers(w):
     return (None, w.alice.id, w.bob.id, w.carol.id, w.sam.id)
 
 
-# --- the predicate ---
-
 def test_the_post_author_sees_a_followers_only_reply_from_someone_she_does_not_follow(world):
     w = world
     assert can_view(w.reply, w.alice.id)
@@ -75,7 +76,7 @@ def test_the_post_author_sees_a_followers_only_reply_from_someone_she_does_not_f
 def test_a_nested_reply_is_visible_to_the_parent_replys_author_not_the_posts(world):
     w = world
     assert can_view(w.nested, w.bob.id)
-    assert can_view(w.nested, w.alice.id) is False   # carol's reply answers bob, not alice
+    assert can_view(w.nested, w.alice.id) is False  # carol's reply answers bob, not alice
     assert not can_view(w.nested, w.sam.id)
 
 
@@ -130,10 +131,8 @@ def test_a_mention_of_a_remote_user_with_a_local_users_name_does_not_count(app, 
     assert not can_view(w.post, remote_sam.id)
 
 
-# --- the read surfaces ---
-
 def _comment_page(app, viewer, url):
-    """The /post/<id>/comment/<id> page (a notification's link) as `viewer`: its status and its reply tree."""
+    """The /post/<id>/comment/<id> page, where a notification links, as `viewer`: its status and its reply tree."""
     rendered = {}
 
     def capture(template, **context):
@@ -146,7 +145,7 @@ def _comment_page(app, viewer, url):
 
 
 def _shown(tree, reply_id):
-    """Whether `reply_id` is in `tree` as itself, not as a RestrictedReply placeholder."""
+    """Whether `reply_id` is in `tree` as itself and not as a RestrictedReply placeholder; None when it is not there."""
     for entry in tree:
         if entry['comment'].id == reply_id:
             return not isinstance(entry['comment'], RestrictedReply)
@@ -199,7 +198,7 @@ def test_the_post_author_is_notified_of_the_reply_with_a_link_she_can_open(app, 
     make_notification_subscription(w.alice, w.post.id, NOTIF_POST)
     make_notification_subscription(w.sam, w.post.id, NOTIF_POST)
 
-    with monkeypatch.context() as locks:   # fakeredis cannot release a lock (tests/conftest.py redis_double)
+    with monkeypatch.context() as locks:  # fakeredis cannot release a lock
         locks.setattr('app.redis_client', _LockOnly())
         notify_about_post_reply(None, w.reply)
 
@@ -212,6 +211,8 @@ def test_the_post_author_is_notified_of_the_reply_with_a_link_she_can_open(app, 
 
 
 class _LockOnly:
+    """Stands in for `app.redis_client`, since fakeredis cannot release a lock."""
+
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -224,7 +225,7 @@ class _LockOnly:
 
 @pytest.mark.parametrize('who, shown', [('alice', True), ('sam', False)])
 def test_the_repliers_profile_lists_the_reply_to_the_post_author(app, world, who, shown):
-    """Both profile listings: the ORM one (_get_user_post_replies) and the raw-SQL overview."""
+    """Both profile listings: the ORM one (_get_user_post_replies) and the raw SQL of the overview."""
     w = world
     ctx = as_viewer(app, getattr(w, who))
     try:

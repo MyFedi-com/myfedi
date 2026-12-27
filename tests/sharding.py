@@ -6,9 +6,8 @@ A share is made of whole modules (tests.conftest.module_group), so a module's fi
 
 The groups are dealt out by weight, heaviest first, to the share with the least weight so far. A group's weight is
 the seconds it took when last measured (tests/shard_times.json); a group with no measurement (a new module) weighs its
-test count times the measured groups' seconds per test. Equal test counts gave shards of 7 to 15 minutes; equal
-seconds keep them level. Ties go to the lowest share and equal weights are taken in name order, so every shard
-computes the same split from the same file.
+test count times the measured groups' seconds per test. Ties go to the lowest share and equal weights are taken in name
+order, so every shard computes the same split from the same file.
 
 `--shard-times=FILE` records each group's seconds (setup, call and teardown of its tests) into FILE, adding to what is
 there, so a run's parallel and serial phases add up. CI keeps each shard's file; `python -m tests.sharding merge
@@ -22,7 +21,7 @@ from pathlib import Path
 import pytest
 
 TIMES_FILE = Path(__file__).with_name('shard_times.json')
-_seconds = None   # this process's recording for --shard-times: {group: seconds}, or None
+_seconds = None   # this process's recording for --shard-times: {group: seconds}
 
 
 def parse_shard(value: str | None) -> tuple[int, int] | None:
@@ -103,7 +102,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     config.shard = parse_shard(config.getoption('shard'))
-    # Recorded where the reports all arrive: in the run itself, or in xdist's controller, never in a worker as well
+    # Recorded where the reports all arrive: in the run itself, or in xdist's controller, never in a worker as well.
     global _seconds
     recording = config.getoption('shard_times') and not hasattr(config, 'workerinput')
     _seconds = defaultdict(float) if recording else None

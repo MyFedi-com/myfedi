@@ -17,6 +17,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world` with a topic, feed, remote server, linked site and hashtag to find, and a reader and an admin to
+    look.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     world = build_world()
     community, post = world['community'], world['post']
@@ -60,6 +63,7 @@ PAGES = {
 
 
 def address(world, name):
+    """The address of a page in PAGES."""
     return PAGES[name].format(**world)
 
 
@@ -79,7 +83,7 @@ def posting(soup):
 @pytest.mark.parametrize('name', PAGES)
 def test_every_page_is_modern(app, world, name, who):
     response, soup = fetch(app, address(world, name), world[who])
-    if response.status_code in (302, 404):   # a page this person may not have: the same answer as classic's
+    if response.status_code in (302, 404):
         assert who == 'reader' or name in ('edit feed', 'topic refused')
         return
     assert response.status_code == 200 and is_ported(soup), name
@@ -96,7 +100,7 @@ def test_a_visitor_has_them_too(app, world, name):
 
 
 class TestParity:
-    """The forms' own classic pages have no <main class="main_pane">, so these compare the whole page's fields."""
+    """Modern pages have the fields of classic's forms, and post and link to where classic's do."""
 
     @pytest.mark.parametrize('name', ['new feed', 'copy feed', 'add feed', 'suggest a topic', 'add people'])
     def test_a_form_has_every_field(self, app, world, name):
@@ -134,6 +138,7 @@ class TestParity:
 
 
 class TestCommunities:
+    """The directory of communities: filters, sorting, joining."""
     def test_every_filter_is_there(self, app, world):
         pages = both(app, '/communities', world['reader'])
         classic, modern = ({c['name'] for c in soup.find('form', id='searchCommunities').find_all(['input', 'select'])}
@@ -167,6 +172,7 @@ class TestCommunities:
 
 
 class TestTopicsAndFeeds:
+    """The pages of a topic and of a feed."""
     def test_a_topic_shows_its_posts_and_where_it_sits(self, app, world):
         _response, soup = fetch(app, '/topic/crafts', world['reader'])
         assert soup.find('article', id=f"post_{world['post'].id}")
@@ -202,6 +208,7 @@ class TestTopicsAndFeeds:
 
 
 class TestServersAndSites:
+    """The directories of servers and linked sites, and what may be done to one."""
     def test_blocking_a_server_asks_first_and_comes_back(self, app, world):
         _response, soup = fetch(app, '/instance/far.example', world['reader'])
         form = soup.find('details', class_='m-confirm').form
@@ -225,6 +232,7 @@ class TestServersAndSites:
 
 
 class TestHashtags:
+    """The hashtag cloud of a topic, whose links keep to that topic."""
     def test_a_cloud_links_each_tag_within_its_topic(self, app, world):
         _response, soup = fetch(app, address(world, 'topic tags'), world['reader'])
         link = soup.find(class_='m-tag-cloud-sized').find('a', string='#oak')

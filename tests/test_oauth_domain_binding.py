@@ -1,6 +1,7 @@
-"""An OAuth code or token works only on the domain it was issued on (owner ruling 2026-11-08; plan W0.2): a token an
-app got from one storefront is no credential on another, so neither a sister domain nor the onion can be reached with,
-or linked to, a login made elsewhere. Codes are exchanged, tokens refreshed and revoked, and tokens used, only there."""
+"""An OAuth code or token works only on the domain it was issued on. A token an app got from one storefront is no
+credential on another, so neither a sister domain nor the onion can be reached with, or linked to, a login made
+elsewhere. Codes are exchanged, tokens refreshed and revoked, and tokens used, only there.
+"""
 import pytest
 
 from app import db
@@ -17,6 +18,7 @@ VERIFY = '/api/v1/accounts/verify_credentials'
 
 @pytest.fixture
 def world(app, api_baseline):
+    """The primary domain, a sister domain, an app and a local person."""
     if db.session.query(SiteDomain).filter_by(is_primary=True).first() is None:
         db.session.add(SiteDomain(domain=FIRST, scheme='https', is_primary=True))
     db.session.add(SiteDomain(domain=SHOP, scheme='https'))
@@ -28,20 +30,24 @@ def world(app, api_baseline):
 
 
 def _on(world, host):
+    """A request context on this host's domain."""
     return request_on(world['flask'], domain_for_host(host))
 
 
 def _token(world, host):
+    """(access, refresh) tokens issued on this host."""
     with _on(world, host):
         return tokens.issue_token(world['app'], world['user'], 'read write')
 
 
 def _verify(world, access, host):
+    """Use the access token on this host."""
     return world['flask'].test_client().get(VERIFY, headers={'Authorization': f'Bearer {access}'},
                                             base_url=f'https://{host}')
 
 
 def _post(world, path, host, **data):
+    """Post a form to `path` on this host."""
     return world['flask'].test_client().post(path, data=data, base_url=f'https://{host}')
 
 

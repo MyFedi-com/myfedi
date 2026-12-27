@@ -12,6 +12,8 @@ BASE = 'https://fake.example'
 
 
 class FakeService(Service):
+    """A Service whose answers a test shapes: set `fit`, `has_credentials` or `progress_steps` on the registered
+    instance. A post of type 99 never fits, and the variant 'nodelete' cannot delete."""
     name = 'fake'
     label = 'Fake'
     can_edit = True

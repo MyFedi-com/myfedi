@@ -1,43 +1,12 @@
-"""D1406: an announced Create's object id, stored as ap_id and rendered as an href.
+"""The object id of an incoming Create is stored as `ap_id`, so it must be an http(s) url.
 
-`Post.ap_id` and `PostReply.ap_id` come from `request_json['object']['id']`, a string the
-sending peer chooses. Three things read it back:
+The sender chooses it, and it is rendered as a link ("view on remote instance"), used as the key that finds
+the row for a later Update or Delete, and fetched. `ensure_domains_match` refuses a bad one only when the
+Create comes straight from its author; an Announce skips that check, so `create_post` and `create_post_reply`
+refuse it themselves, and so does the comment backfill.
 
-* templates. `post/post_options.html:234` and `post/post_reply_options.html:194` render it
-  as the "view on remote instance" link -- `<a href="{{ post.ap_id }}">`, no guard.
-* lookups. `Post.get_by_ap_id` and `filter_by(ap_id=...)` use it as the key that makes a
-  Create idempotent and lets a later Update or Delete find the row.
-* fetches. `resolve_remote_post` requests it, and this instance signs that request.
-
-THE DIRECT PATH WAS GUARDED AND THE ANNOUNCED PATH WAS NOT. `ensure_domains_match`, which
-requires the object id's host to equal the actor's host, is called from exactly one place
-(`app/activitypub/routes.py:1251`), inside `if not announced and not community:`. An
-Announce skips that block entirely -- and an Announce is the ordinary way a Lemmy
-community relays a post, so the guarded path is the rarer one. Measured through the
-dispatcher, with `can_create_post` doubled (this fixture's author has no `ap_domain`, so
-`instance_banned(None)` refuses it for an unrelated reason -- fact 781's shape):
-
-    PROBE announced posts:   [(1, 'javascript:alert(document.domain)', 'A post')]
-    PROBE announced log:     [('success', None)]
-    PROBE announced replies: [(1, 'javascript:alert(document.domain)')]
-    PROBE announced log:     [('success', None)]
-    PROBE direct log:        [('failure', 'Domains do not match')]
-
-Both stored, both logged SUCCESS. The refusal now lives in `create_post` and
-`create_post_reply`, one per object kind, beside the `local_only` and visibility refusals
-they already had -- and a third time in `app/community/backfill.py`, where a fetched comment
-tree builds replies from `reply_data['id']` and never passed through an inbox at all.
-
-AN ALLOWLIST OF http(s), which makes three fields with three answers in four rounds:
-an Event's links (allowlist, because the local form already required it), `Post.url`
-(blocklist, because remote software picks a link a person clicks and `magnet:` is real), an
-image url (allowlist, because this instance fetches it) and now an ap id -- allowlist, for
-the fetch reason plus the specification: an ActivityPub id is an https URI.
-
-REFUSED RATHER THAN DROPPED, unlike every other field in these four rounds, because
-`ap_id` is not optional. A post with no id cannot be deduplicated, updated or deleted by
-its author later, so storing the rest of it would leave a row this instance can never
-reconcile with its origin.
+The whole object is refused, not only its id: a post without an id could never be updated or deleted by its
+author.
 """
 import pytest
 
@@ -58,8 +27,7 @@ NOT_AP_IDS = [
     ' javascript:alert(1)',
     'data:text/html,<script>alert(1)</script>',
     'vbscript:msgbox(1)',
-    # An id has to be a url this instance can fetch and sign a request to, so these are
-    # refused for the same reason rather than as dangerous strings.
+    # Not dangerous, but not a url this instance can fetch either.
     'magnet:?xt=urn:btih:0123456789abcdef',
     'tag:peer.example,2026:objects/1',
     'urn:uuid:1f0c3a6e-0000-0000-0000-000000000000',
@@ -73,14 +41,9 @@ NOT_AP_IDS = [
 
 @pytest.fixture
 def env(app, db_session, monkeypatch):
-    """A remote author and a community, with the two refusals that have nothing to do
-    with this rule taken out of the way.
-
-    `can_create_post`/`can_create_post_reply`: the factory author has no `ap_domain`, and
-    `instance_banned(None)` is True by design (app/utils.py:2486 -- an absent domain is
-    refused rather than waved through), so the real gate refuses this author for a reason
-    that would hide the behaviour under test. `ap_fetched_at` is stamped so the preamble
-    does not schedule a real actor fetch.
+    """A remote author and a community. The `can_create_*` checks are doubled because the factory author has no
+    `ap_domain`, which `instance_banned` refuses; that would hide the refusal under test. `ap_fetched_at` is
+    set so no actor fetch is scheduled.
     """
     from types import SimpleNamespace
     make_site()
@@ -99,18 +62,17 @@ def env(app, db_session, monkeypatch):
 
 
 def _object(ap_id, **extra):
-    """A public Page. `to` matters: without it `activitypub_visibility` answers 'direct'
-    and `create_post` refuses before reaching the id check, which is how the first
-    version of this probe measured nothing."""
+    """A public Page. Without `to` it would count as a direct message, and `create_post` would refuse it before
+    it reads the id.
+    """
     return content_object(ap_id, name='A post', content='<p>hi</p>',
                           to=['https://www.w3.org/ns/activitystreams#Public'], **extra)
 
 
 def _reply_object(ap_id, in_reply_to, **extra):
-    """A public Note under `in_reply_to`, and deliberately WITHOUT `name`: a Note that
-    has both `inReplyTo` and `name` is a POLL VOTE to the dispatcher, whose `name` is the
-    choice voted for. With one, these rows were refused as 'Poll vote for a post with no
-    poll' and never reached `create_post_reply`."""
+    """A public Note under `in_reply_to`, without a `name`: the dispatcher takes a Note with both as a poll
+    vote.
+    """
     return content_object(ap_id, object_type='Note', in_reply_to=in_reply_to,
                           content='<p>hi</p>',
                           to=['https://www.w3.org/ns/activitystreams#Public'], **extra)
@@ -118,11 +80,6 @@ def _reply_object(ap_id, in_reply_to, **extra):
 
 def _log_messages():
     return [row.exception_message for row in ActivityPubLog.query.all()]
-
-
-# --------------------------------------------------------------------------
-# Through the dispatcher, on the path that had no check
-# --------------------------------------------------------------------------
 
 
 class TestAnAnnouncedCreate:
@@ -142,8 +99,7 @@ class TestAnAnnouncedCreate:
         assert 'Object id is not an http(s) url' in _log_messages()
 
     def test_a_post_with_a_real_id_still_arrives(self, env):
-        """The control, and the witness that this path reaches `create_post` at all --
-        every row above asserts an absence, which an unreachable path also produces."""
+        """Shows that this path reaches `create_post` at all; the refusals above only assert an absence."""
         obj = _object(f'https://{HOST}/p/1', attributedTo=env.author.ap_profile_id,
                       audience=env.community.ap_profile_id)
 
@@ -179,10 +135,9 @@ class TestAnAnnouncedCreate:
 
 def test_the_direct_path_still_refuses_for_its_own_reason(app, db_session, env,
                                                           monkeypatch):
-    """`ensure_domains_match` is what stops this on the unannounced path, and it stops it
-    EARLIER -- before `create_post` is reached. Both refusals are wanted: this row exists
-    so that a later change moving or removing the domain check shows up as the loss of a
-    second, independent guard rather than as nothing at all."""
+    """`ensure_domains_match` refuses it here before `create_post` is reached, so on this path there are two
+    independent guards.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     obj = _object(HOSTILE, attributedTo=env.author.ap_profile_id,
                   audience=env.community.ap_profile_id)
@@ -191,11 +146,6 @@ def test_the_direct_path_still_refuses_for_its_own_reason(app, db_session, env,
 
     assert Post.query.count() == 0
     assert 'Domains do not match' in _log_messages()
-
-
-# --------------------------------------------------------------------------
-# The two boundaries, called directly, over the whole table
-# --------------------------------------------------------------------------
 
 
 class TestTheBoundaries:
@@ -228,9 +178,7 @@ class TestTheBoundaries:
                                        {'object': {'id': 5}}])
     def test_an_object_that_is_not_a_dict_with_an_id_is_refused_not_a_crash(self, env,
                                                                            shape):
-        """`request_json['object']` is a peer's value and has been every JSON type in this
-        campaign's findings. The guard reads it with `.get` behind an `isinstance`, so
-        none of these is a TypeError or a KeyError out of the boundary."""
+        """A peer can send any JSON type as `object`."""
         activity = {'id': f'https://{HOST}/activities/3', 'type': 'Create',
                     'actor': env.author.ap_profile_id}
         activity.update(shape)
@@ -238,7 +186,6 @@ class TestTheBoundaries:
         assert create_post(False, env.community, activity, env.author) is None
 
     def test_create_post_accepts_a_real_id(self, env):
-        """The control for the table above."""
         activity = {'id': f'https://{HOST}/activities/4', 'type': 'Create',
                     'actor': env.author.ap_profile_id,
                     'object': _object(f'https://{HOST}/p/ok',
@@ -251,17 +198,10 @@ class TestTheBoundaries:
         assert post.ap_id == f'https://{HOST}/p/ok'
 
 
-# --------------------------------------------------------------------------
-# The third site: a comment tree this instance fetched
-# --------------------------------------------------------------------------
-
-
 def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url():
-    """`app/community/backfill.py` builds `PostReply` rows from a Lemmy API response's
-    `reply_data['id']`, which never passes through an inbox and so inherits none of the
-    checks above. Asserted over the source rather than by driving the fetch: the loop sits
-    inside three levels of pagination over a live API shape, and what matters here is that
-    the same predicate guards the same column at all three producers."""
+    """The backfill builds replies from a Lemmy API response, which never passes through the inbox. The source
+    is read instead of driving the fetch, which sits in three levels of pagination.
+    """
     from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / 'app' / 'community'
@@ -271,14 +211,10 @@ def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url():
     assert source.count("reply_data['object'] = {'id': reply_data['id']}") == 1
 
 
-# --------------------------------------------------------------------------
-# The sinks
-# --------------------------------------------------------------------------
-
-
 def test_the_templates_still_render_ap_id_as_an_href():
-    """Why the ingest is the boundary. If one of these gains a guard, this row fails and
-    whoever reads it should be told the boundary moved."""
+    """Why the id has to be checked on the way in: the templates do not check it. If one of these starts to,
+    this test says so.
+    """
     from pathlib import Path
 
     templates = Path(__file__).resolve().parent.parent / 'app' / 'templates' / 'post'

@@ -1,8 +1,8 @@
-"""Listings, search, RSS and the sitemap show public content only (interop D7); the
-followed-author feed source obeys the viewer predicate.
+"""Listings, search, RSS and the sitemap show public content only; the followed-author feed source obeys what the viewer
+may see.
 
-Every hidden row is checked for the follower AND the stranger: a follower may open a
-followers-only post by its permalink (Task 4), but no listing offers it.
+Most listings are read as the follower and as the stranger: a follower may open a followers-only post by its permalink,
+but only the followed-author source offers it.
 """
 import json
 import re
@@ -36,6 +36,7 @@ WORD = 'zebrafinch'
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """A public post and hidden ones in one community, all with the same domain, tag and search word."""
     w = make_visibility_world()
     site = db.session.get(Site, 1)
     site.private_instance = False
@@ -52,8 +53,8 @@ def world(app, db_session, monkeypatch):
     db.session.add_all([domain, tag])
     db.session.commit()
 
-    # w.post is the microblog (Post.private) followers-only post. The two below are
-    # ordinary, non-microblog posts, so the visibility clause is what excludes them.
+    # w.post is a microblog, which Post.private already excludes. These two are ordinary posts, so only the visibility
+    # clause can exclude them.
     followers_post = make_post(w.community, w.author, 'https://m.example/s/3', title=f'{WORD} followers')
     followers_post.visibility = 'followers'
     unlisted_post = make_post(w.community, w.author, 'https://m.example/s/4', title=f'{WORD} unlisted')
@@ -189,8 +190,6 @@ def test_api_reply_list_keeps_a_stub_inside_a_thread(app, world):
     assert w.public_child.id in comments
 
 
-# ---- the aggregate feed -------------------------------------------------------------
-
 @pytest.fixture
 def feed_world(world):
     return world
@@ -267,9 +266,8 @@ def test_community_comments_judge_a_reply_by_its_own_visibility(app, world):
     assert 'secret reply' not in body
 
 
-# ---- sites the sweep above does not reach -----------------------------------------------
-
 def add_search_reply(w, body, visibility):
+    """A reply under the public post that the search may index."""
     reply = make_post_reply(w.public_post, w.author, body)
     reply.visibility = visibility
     reply.indexable = True
@@ -305,7 +303,9 @@ def test_comment_search_omits_a_hidden_reply_that_matches(app, world):
 
 @pytest.fixture
 def two_tags(world):
-    """A second tag on the public post and on every hidden one: it must co-occur with the first once, not four times."""
+    """A second tag on the public post and on every hidden one. It must co-occur with the first once, not once per
+    post.
+    """
     w = world
     other = Tag(name='aurora', display_as='aurora', banned=False, post_count=0)
     db.session.add(other)
@@ -319,6 +319,7 @@ def two_tags(world):
 
 
 def page_var(response, name):
+    """The JSON value of a script variable in the page."""
     return json.loads(re.search(rf'var {name} = (.*?);\s*\n', response.get_data(as_text=True)).group(1))
 
 
@@ -382,7 +383,7 @@ def test_api_post_list2_omits_non_public_posts_anonymously(app, world):
 
 @pytest.mark.parametrize('who', ['follower', 'stranger'])
 def test_instance_posts_for_a_logged_in_reader_with_content_filters_on(app, world, who):
-    """The signed-in branch of /instance/<domain>/posts applies the viewer's own filters on top of the audience."""
+    """The signed-in branch applies the viewer's own filters on top of the audience."""
     w = world
     viewer = getattr(w, who)
     viewer.ignore_bots, viewer.hide_nsfw, viewer.hide_nsfl, viewer.hide_read_posts = 1, 1, 1, True

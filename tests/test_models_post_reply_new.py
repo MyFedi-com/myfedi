@@ -1,24 +1,6 @@
-"""Every reason a reply is refused, and what a reply that is accepted does.
+"""`new_reply`: every reason a reply is refused, and what an accepted one does.
 
-Sub-project 104 -- `new_reply` in `app/models.py`. new_post was the
-previous round; this is its sibling, and the interesting half of it is the
-eight refusals: comments closed, an account banned from commenting, the
-recipient having blocked the replier, a duplicate, a gif reaction, a low-effort
-reply, a blocked phrase, and an integrity error from two replies racing.
-
-Each refusal raises `PostReplyValidationError`, and each is the only thing
-standing between a setting an admin turned on and a reply that ignores it.
-
-No defect fixed. Two things recorded:
-
-* `notification_target.author` is read after
-  `db.session.get(PostReply, in_reply_to.parent_id)`, which answers None for a
-  parent that has been deleted -- narrow, since the child row would normally
-  go with it;
-* the `IntegrityError` handler reads `request_json['object']['id']`, and
-  `request_json` is None for a locally written reply, so a local duplicate
-  that reached the database would be a `TypeError` rather than the existing
-  row. Both are left as they are and pinned as far as they can be reached.
+Each refusal raises `PostReplyValidationError`.
 """
 from unittest.mock import patch
 
@@ -38,6 +20,7 @@ PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
 
 def a_reply(env, body='a reply', **kwargs):
+    """`new_reply` with the environment's replier and post; keyword arguments replace any of its parameters."""
     return new_reply(kwargs.pop('user', env.replier),
                          kwargs.pop('post', env.post),
                          kwargs.pop('in_reply_to', None),
@@ -50,6 +33,7 @@ def a_reply(env, body='a reply', **kwargs):
 
 
 def an_activity(reply_id='https://remote.test/r/1', **overrides):
+    """A peer's Create of a Note with this id; `overrides` replace keys of the activity, not of the Note."""
     activity = {'id': f'{reply_id}/create', 'type': 'Create', 'to': [PUBLIC],
                 'object': {'id': reply_id, 'type': 'Note'}}
     activity.update(overrides)
@@ -57,6 +41,7 @@ def an_activity(reply_id='https://remote.test/r/1', **overrides):
 
 
 class TestTheReasonsAReplyIsRefused:
+    """One test for each refusal, with its opposite where a setting decides."""
     def test_a_post_with_comments_closed(self, models_post_reply_new_env):
         models_post_reply_new_env.post.comments_enabled = False
         db.session.commit()
@@ -122,6 +107,7 @@ class TestTheReasonsAReplyIsRefused:
 
 
 class TestWhatAnAcceptedReplyDoes:
+    """What is stored and counted beside the reply itself."""
     def test_it_is_stored_against_the_post_and_the_community(self, models_post_reply_new_env):
         reply = a_reply(models_post_reply_new_env)
         assert reply.post_id == models_post_reply_new_env.post.id
@@ -201,6 +187,7 @@ class TestWhatAnAcceptedReplyDoes:
 
 
 class TestWhatAPeerSays:
+    """What `new_reply` takes from the peer's activity, against a reply written here."""
     def test_a_reply_that_arrives_over_activitypub(self, models_post_reply_new_env):
         reply = a_reply(models_post_reply_new_env, request_json=an_activity())
         assert reply.ap_create_id == 'https://remote.test/r/1/create'
@@ -254,6 +241,7 @@ class TestTheEmDashReport:
 
     @pytest.fixture
     def newcomer(self, models_post_reply_new_env):
+        """The replier with an account made just now, which the report is about."""
         from app.utils import utcnow
         models_post_reply_new_env.replier.created = utcnow()
         db.session.commit()
@@ -289,10 +277,9 @@ class TestTheEmDashReport:
 
     def test_an_account_already_reported_is_not_reported_again(self, models_post_reply_new_env,
                                                               newcomer):
-        """The "only once" setting reads a redis key, so the second report is
-        suppressed by what the first one stored. The cache is asserted
-        directly, because the test cache does not carry a value between two
-        calls in one test."""
+        """Whether a report was made is remembered in a cache key. The test cache carries no value from one call to the
+        next within a test, so the key is patched in.
+        """
         from app.utils import set_setting
         set_setting('limit_one_em_report_per_user', True)
         with patch('app.models.cache.get', side_effect=get_for('em-dash_used_by_', True)), \

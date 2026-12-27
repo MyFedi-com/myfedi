@@ -1,5 +1,6 @@
-"""C2S stage 10, editing through the outbox (spec docs/superpowers/specs/2026-12-20-c2s-edit-design.md §5): an Update
-names the owner's post, comment or direct message, and the fields it names replace the stored ones (E1-E5)."""
+"""Editing through the C2S outbox: an Update names the owner's post, comment or direct message, and the fields it names
+replace the stored ones.
+"""
 import json
 
 import pytest
@@ -18,11 +19,14 @@ LINK = 'https://recipes.example/pie'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
-    def no_fetch(*args, **kwargs):   # nothing named in an activity is fetched as an actor (spec §5, C3)
+    """Two local people, a community and tokens for `me`. No actor or link preview is fetched, and `tasks` records what
+    would be federated.
+    """
+    def no_fetch(*args, **kwargs):  # nothing named in an activity is fetched as an actor
         raise AssertionError('the C2S API fetched an actor')
     monkeypatch.setattr(activitypub_actor, 'create_actor_from_remote', no_fetch)
-    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)   # a link's preview
-    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: False)   # its HEAD, as for any link post
+    monkeypatch.setattr('app.shared.post.opengraph_parse', lambda url: None)
+    monkeypatch.setattr('app.shared.post.is_image_url', lambda url: False)
     tasks = []
     record = lambda name, **kwargs: tasks.append(name)   # noqa: E731
     monkeypatch.setattr('app.shared.post.task_selector', record)
@@ -33,7 +37,7 @@ def world(app, api_baseline, monkeypatch):
     other = make_user(None, 'editother', local=True, with_keys=True)
     for person in (me, other):
         person.ap_profile_id = f'https://test.piefed.local/u/{person.user_name}'
-    me.created = me.created.replace(year=2020)   # a new account may not message yet
+    me.created = me.created.replace(year=2020)  # a new account may not message yet
     cooking = make_community('editcooking')
     db.session.commit()
     access, _refresh = tokens.issue_token(registered, me, 'read write follow')
@@ -57,10 +61,12 @@ def _refused(response, status, error):
 
 
 def _text(text):
+    """The fields for Markdown text."""
     return {'source': {'content': text, 'mediaType': 'text/markdown'}}
 
 
 def _post(world, link=None, title='Best pie', text='Worth a read.') -> Post:
+    """A post made through the outbox, with the tasks it queued forgotten."""
     body = {'type': 'Page', 'name': title, 'to': [world['cooking'].public_url()], **_text(text)}
     if link:
         body['attachment'] = [{'type': 'Link', 'href': link}]
@@ -74,22 +80,20 @@ def _update(world, row_id, token=None, **fields):
 
 
 def _fresh(row):
+    """The row as the database now has it."""
     db.session.expire_all()
     return db.session.get(type(row), row.id)
-
-
-# ------------------------------------------------------------------------------------------------------------ E1
 
 
 def test_an_update_edits_the_owners_post_and_answers_it(world):
     post = _post(world)
     answer = _ok(_update(world, post.ap_id, **_text('Better now.')))
     post = _fresh(post)
-    assert (post.title, post.body, post.type) == ('Best pie', 'Better now.', POST_TYPE_ARTICLE)   # E2: title kept
-    assert answer['type'] == 'Update' and answer['actor'] == world['me'].public_url()   # E5
+    assert (post.title, post.body, post.type) == ('Best pie', 'Better now.', POST_TYPE_ARTICLE)
+    assert answer['type'] == 'Update' and answer['actor'] == world['me'].public_url()
     assert answer['object']['id'] == post.ap_id and answer['object']['name'] == 'Best pie'
     assert 'Better now.' in answer['object']['content'] and answer['object']['updated']
-    assert world['tasks'] == ['edit_post']   # E4: federated by the shared action
+    assert world['tasks'] == ['edit_post']
 
 
 def test_another_persons_post_is_not_allowed_and_unknown_things_are_unknown(world):
@@ -104,7 +108,7 @@ def test_another_persons_post_is_not_allowed_and_unknown_things_are_unknown(worl
 
 def test_an_update_needs_an_embedded_object(world):
     post = _post(world)
-    for obj in (post.ap_id, {'type': 'Group', 'id': post.ap_id}, None):   # a Person is the owner's profile (stage 19)
+    for obj in (post.ap_id, {'type': 'Group', 'id': post.ap_id}, None):  # an embedded Person is an edit of the profile
         _refused(_send(world, {'type': 'Update', 'object': obj}), 422, 'an Update needs a Note, Article or Page')
     body = {'type': 'Update', 'object': {'type': 'Note', 'id': post.ap_id, 'attributedTo':
                                          world['other'].public_url(), **_text('x')}}
@@ -118,14 +122,11 @@ def test_editing_needs_write_statuses(world):
     assert _fresh(post).body == 'Worth a read.'
 
 
-# ------------------------------------------------------------------------------------------------------------ E2
-
-
 def test_a_name_retitles_and_a_blank_one_is_refused(world):
     post = _post(world)
     _ok(_update(world, post.ap_id, name='  Even   better pie '))
     post = _fresh(post)
-    assert (post.title, post.body) == ('Even better pie', 'Worth a read.')   # text kept
+    assert (post.title, post.body) == ('Even better pie', 'Worth a read.')
     for name in ('  ', None, 3):
         _refused(_update(world, post.ap_id, name=name), 422, "Validation failed: Title can't be blank")
     assert _fresh(post).title == 'Even better pie'
@@ -144,7 +145,7 @@ def test_a_link_is_set_and_changed_but_not_removed(world):
         _refused(_update(world, post.ap_id, **fields), 422, "Validation failed: This post's link can't be removed")
     assert (_fresh(post).type, _fresh(post).url) == (POST_TYPE_LINK, LINK)
     text_only = _post(world)
-    _ok(_update(world, text_only.ap_id, attachment=[]))   # a text post has no link to remove: nothing changes
+    _ok(_update(world, text_only.ap_id, attachment=[]))  # a text post has no link to remove
     assert (_fresh(text_only).type, _fresh(text_only).url) == (POST_TYPE_ARTICLE, None)
 
 
@@ -163,7 +164,7 @@ def test_only_a_text_or_link_posts_link_can_change(world):
     db.session.commit()
     response = _update(world, post.ap_id, attachment=[{'type': 'Link', 'href': LINK}])
     _refused(response, 422, "Validation failed: This post's link can't be changed")
-    _ok(_update(world, post.ap_id, **_text('A new caption.')))   # its text still can
+    _ok(_update(world, post.ap_id, **_text('A new caption.')))  # its text can still change
     post = _fresh(post)
     assert (post.type, post.url, post.body) == (POST_TYPE_IMAGE, 'https://test.piefed.local/static/a.png',
                                                 'A new caption.')
@@ -175,7 +176,7 @@ def test_a_microblog_post_is_retitled_from_its_new_text(world):
     _ok(_update(world, post.ap_id, **_text('Second thoughts entirely. Then more.')))
     post = _fresh(post)
     assert post.title.startswith('Second thoughts entirely') and post.body.startswith('Second thoughts')
-    _ok(_update(world, post.ap_id, sensitive=True))   # no text: the title stays
+    _ok(_update(world, post.ap_id, sensitive=True))
     post = _fresh(post)
     assert post.title.startswith('Second thoughts entirely') and post.nsfw is True
 
@@ -216,7 +217,7 @@ def test_a_comment_takes_new_text_and_ignores_title_and_link(world):
     assert (reply.body, reply.content_warning) == ('An edited reply.', 'careful')
     assert answer['object']['id'] == reply.ap_id and answer['object']['updated']
     assert world['tasks'] == ['edit_reply']
-    _ok(_update(world, reply.ap_id, name='only a name'))   # nothing a comment has: kept as it is
+    _ok(_update(world, reply.ap_id, name='only a name'))
     assert _fresh(reply).body == 'An edited reply.'
 
 
@@ -229,7 +230,7 @@ def test_a_direct_message_takes_new_text(world):
     assert answer['object'] == {'type': 'Note', 'id': message.ap_id, 'attributedTo': world['me'].public_url(),
                                 'content': message.body_html, 'to': [world['other'].public_url()],
                                 'updated': answer['object']['updated']}
-    assert world['tasks'] == [('message', message.id)]   # E4: federated as the alpha API's edit is
+    assert world['tasks'] == [('message', message.id)]
     _refused(_update(world, message.ap_id, **_text('  ')), 422, "Validation failed: Text can't be blank")
 
 
@@ -253,7 +254,7 @@ def test_a_message_to_nobody_answers_with_no_addressee(world):
 
 
 def test_the_update_is_addressed_as_its_object_never_as_the_client_says(world):
-    # E5: the logged Update embeds the edited object, so it is served only to the object's own readers
+    """The logged Update holds the edited object, so it may be served only to those who can read the object."""
     created = _ok(_send(world, {'type': 'Note', 'to': [world['other'].public_url()], **_text('Hello there')}))
     message = ChatMessage.query.filter_by(ap_id=created['object']['id']).one()
     body = {'type': 'Update', 'to': [c2s.PUBLIC], 'cc': [c2s.PUBLIC], 'audience': c2s.PUBLIC,
@@ -274,16 +275,13 @@ def test_the_update_is_addressed_as_its_object_never_as_the_client_says(world):
 
 
 def test_a_direct_message_cannot_be_edited_past_a_block(world):
-    # E3: an edit reaches the recipient as a message does, so the rule for sending one applies
+    """An edit reaches the recipient as a message does, so the rule for sending one applies."""
     created = _ok(_send(world, {'type': 'Note', 'to': [world['other'].public_url()], **_text('Hello there')}))
     message = ChatMessage.query.filter_by(ap_id=created['object']['id']).one()
     make_user_block(world['other'], world['me'])
     db.session.commit()
     _refused(_update(world, message.ap_id, **_text('Notice me')), 403, 'You cannot message this account.')
     assert (_fresh(message).body, world['tasks']) == ('Hello there', [])
-
-
-# ------------------------------------------------------------------------------------------------------------ E3
 
 
 def test_text_cannot_be_emptied_unless_the_post_has_a_link(world):
@@ -293,7 +291,7 @@ def test_text_cannot_be_emptied_unless_the_post_has_a_link(world):
              f'Validation failed: Text is longer than {c2s.MAX_CHARACTERS} characters')
     assert _fresh(post).body == 'Worth a read.'
     linked = _post(world, link=LINK)
-    _ok(_update(world, linked.ap_id, **_text('')))   # a link post may have no body
+    _ok(_update(world, linked.ap_id, **_text('')))
     assert (_fresh(linked).body, _fresh(linked).url) == ('', LINK)
     _refused(_update(world, linked.ap_id, **_text('x' * (c2s.MAX_CHARACTERS + 1))), 422,
              f'Validation failed: Text is longer than {c2s.MAX_CHARACTERS} characters')

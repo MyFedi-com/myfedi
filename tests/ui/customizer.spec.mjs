@@ -1,7 +1,7 @@
-// The customizer's preview, framed as a customizer frames it (modern UI plan P8 task 6). A stand-in customizer page
-// at the configured origin (https://customizer.example, served by routing) frames a preview link minted through the
-// token set API with the token tests/ui/seed.py made; the bridge says it is ready, applies a live patch through the
-// server, lists the themable elements and runs axe-core. Once, on desktop light: it checks the plumbing, not looks.
+// The customizer's preview, framed as a customizer frames it. A stand-in customizer page at the configured origin
+// (https://customizer.example, served by routing) frames a preview link minted through the token set API with the token
+// tests/ui/seed.py made. The bridge says it is ready, applies a live patch through the server, lists the themable
+// elements and runs axe-core. It checks the plumbing, not looks, so it runs once, on desktop light.
 import { test, expect } from '@playwright/test';
 
 const ORIGIN = 'https://customizer.example';

@@ -1,5 +1,6 @@
-"""D1 (residuals WP-D): a notification, subscription name or page title that interpolates a post's title or a reply's
-body names a neutral "a followers-only post" for a recipient who may not view that object."""
+"""A notification, subscription name or page title made from a post's title or a reply's body names a neutral "a
+followers-only post" to a recipient who may not view that object.
+"""
 import contextlib
 from datetime import timedelta
 from unittest.mock import MagicMock
@@ -23,6 +24,8 @@ NEUTRAL = 'a followers-only post'
 
 
 class _LockOnlyRedis:
+    """Stands in for `app.redis_client`, since fakeredis cannot release a lock."""
+
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -38,6 +41,7 @@ class _LockOnlyRedis:
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """The visibility world with a post title that must not leak."""
     monkeypatch.setattr('app.redis_client', _LockOnlyRedis())
     w = make_visibility_world()
     w.post.title = SECRET
@@ -46,6 +50,7 @@ def world(app, db_session, monkeypatch):
 
 
 def _public_reply_on_hidden_post(w, user, body='a public answer'):
+    """A reply that everyone may see, under a post that they may not."""
     reply = make_post_reply(w.post, user, body)
     reply.ap_id = f'https://piefed.test/comment/{reply.id}'
     db.session.commit()
@@ -123,7 +128,7 @@ def test_a_chosen_answer_notification_names_a_hidden_post_neutrally(world, monke
     w.author.unread_notifications = 0
     w.stranger.unread_notifications = 0
     reply = _public_reply_on_hidden_post(w, w.stranger)
-    make_community_member(w.pending, w.community, is_moderator=True)  # a local chooser; the API refuses remote users
+    make_community_member(w.pending, w.community, is_moderator=True)  # a local chooser: the API refuses remote users
 
     choose_answer(reply.id, SRC_API, bearer(w.pending))
 

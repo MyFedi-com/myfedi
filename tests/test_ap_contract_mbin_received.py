@@ -1,20 +1,12 @@
-"""Federation interop contracts §6 (docs/superpowers/specs/2026-12-11-federation-interop-contracts-design.md): what an
-Mbin server sends us.
+"""Mbin 1.11.2's snapshots of every activity it sends (tests/fixtures/ap_documents/mbin-1.11.2, from its own
+tests) go through our inbox. Each is acted on, or refused for the reason `OUTCOMES` gives.
 
-Mbin 1.11.2's snapshots of every activity it sends (tests/fixtures/ap_documents/mbin-1.11.2, from its own tests) go
-through our inbox, each in a world of its own where its subject exists, the way it would reach us:
-- what a magazine Announces (`Announce*`, `MagazineBoost*`) and a user's boost (`UserBoost*`), as a follower of the
-  magazine or the user gets it, with everything on the Mbin server;
-- what an Mbin user sends a magazine's server (a Create, a Like, a Flag, a Lock, a moderator's Add, ...), as our
-  community gets it when the magazine is ours: every reference to the magazine names our community, and the content
-  it is about is an Mbin user's, in our community;
-- what is addressed to a person (a private message, a Follow of them, the Accept or Reject of a Follow), with the
-  party on our side named.
+Each runs in a world of its own where its subject exists, the way it would reach us:
+- what a magazine or a user Announces, with everything on the Mbin server;
+- what an Mbin user sends a magazine's server, the magazine being our community;
+- what is addressed to a person (a message, a Follow, its Accept or Reject), with our side named.
 
-Mbin's snapshot driver scrubs every `id`, `inReplyTo`, a Note's `url`, a string `object`, the dates and the keys;
-`filled()` puts them back, by Mbin's URL patterns, from what the test's name says the activity is about.
-
-Each snapshot must be acted on, or refused for the reason `OUTCOMES` gives.
+Mbin's snapshot driver blanks ids, urls, dates and keys; `filled()` puts them back by Mbin's URL patterns.
 """
 import json
 import re
@@ -53,9 +45,9 @@ def snapshot_name(snapshot: str) -> str:
     return re.match(r'\w+Test__test(\w+)__\d+\.json$', snapshot).group(1)
 
 
-# what reaches us how: 'relayed' (a magazine's or a user's Announce, Mbin's own content), 'to us' (sent to the
-# magazine's server, the magazine being ours), 'to alice' (addressed to a person, alice being ours), 'answer' (the
-# Accept or Reject of alice's Follow), 'account' (an account's Delete of itself, which every server gets)
+# What reaches us how: 'relayed' (a magazine's or a user's Announce of Mbin's own content), 'to us' (sent to the
+# magazine's server, the magazine being ours), 'to alice' (addressed to alice, ours), 'answer' (the Accept or
+# Reject of alice's Follow), 'account' (an account's Delete of itself, which every server gets).
 def route(name: str) -> str:
     if name.startswith(('Announce', 'MagazineBoost', 'UserBoost')) or name in ('UpdateUser', 'UpdateMagazine'):
         return 'relayed'
@@ -420,12 +412,13 @@ _REPLY = [('ignored', 'Boosted object is a reply')]
 # snapshot -> its rows in the incoming-activity log (the Announce's and its inner activity's); every one not listed
 # logs one plain success
 OUTCOMES = {
-    # Found and kept: PieFed lets only a moderator lock a post, here as in its own UI; Mbin lets the author lock theirs
+    # A known limit, kept: PieFed lets only a moderator lock a post, here as in its own UI; Mbin lets the author
+    # too.
     'LockEntryByAuthor': [('failure', 'Lock: Does not have permission')],
     'LockPostByAuthor': [('failure', 'Lock: Does not have permission')],
-    # Found and kept: a profile comes only from the actor itself (security, interop C1 item 2)
+    # A security rule, kept: a profile comes only from the actor itself.
     'AnnounceUpdateUser': [('failure', 'Announced actor Update refused: only the actor itself may send it')],
-    # Found and kept: a remote Group's document comes only from the Group (it signs the Announce of the Update)
+    # Kept: a remote Group's document comes only from the Group, which signs the Announce of the Update.
     'UpdateMagazine': [('failure', 'Update of another Group refused')],
     # A magazine relays an account's Delete of itself; the account's own Delete (DeleteUser) is what deletes it here
     'AnnounceDeleteUser': [('ignored', f'Delete: cannot find {K}/u/user')],

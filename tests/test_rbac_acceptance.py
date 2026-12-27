@@ -1,10 +1,9 @@
-"""RBAC build step 10: the acceptance test (spec 2026-11-03-rbac-design.md RB3, RB15).
+"""The roles as a whole: an Admin builds a "domain admin" role in the /admin/roles pages, with each permission limited
+to domain X, and grants it. The holder is allowed on X's objects and refused on Y's, on remote ones and on instance-only
+pages, and a change to the role or the grant takes effect on the next request.
 
-An Admin composes "domain admin" through the /admin/roles pages, each permission limited to domain X, and grants it. No
-such role is shipped (RB14). As the grantee, in the same running app, with no restart: allowed on X's objects; denied on
-Y's, on remote ones and on instance-only pages. Then the Admin edits the role and revokes the grant, and each takes
-effect on the next request. The test app's cache keeps nothing, so that a cached answer retires on a change is shown
-by tests/test_permissions_scope.py's version tests rather than here.
+The test app's cache keeps nothing, so that a change makes cached answers stale is tested in
+tests/test_permissions_scope.py instead.
 """
 import io
 from unittest.mock import patch
@@ -21,7 +20,7 @@ from tests.factories import admin_role, grant_role, make_community, make_instanc
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# What RB3 asks a domain admin to hold. CMS pages and the newsletter are left out on purpose, as RB3 says they may be.
+# What someone who runs one domain needs. CMS pages and the newsletter are left out because they are instance-wide.
 DOMAIN_ADMIN = ('edit domain branding', 'approve registrations', 'administer all users', 'ban users', 'manage users',
                 'view user details', 'create local communities', 'moderate all communities',
                 'administer all communities', 'administer communities pages', 'view modlog', 'shown as admin')
@@ -35,6 +34,7 @@ def login(client, user):
 
 
 def csrf(app, client):
+    """Put a CSRF token in the client's session and return it."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
     with app.test_request_context():
@@ -48,6 +48,9 @@ def csrf(app, client):
 
 @pytest.fixture
 def world(app, db_session):
+    """Domains X and Y, each with a user, a community, a post and a registration; a remote user and community; an Admin;
+    and the account that will hold the role.
+    """
     local = make_instance('test.piefed.local', software='piefed')
     peer = make_instance('peer.example', software='piefed')
     make_user(local, 'founder', local=True)
@@ -84,6 +87,7 @@ def world(app, db_session):
 
 
 def form_for(domain):
+    """The role editor's form for a role with every permission limited to `domain`."""
     data = {'name': 'Domain admin', 'description': 'Runs one domain', 'permissions': list(DOMAIN_ADMIN)}
     for permission in DOMAIN_ADMIN:
         data[f'scope-{permission}'] = 'selected'
@@ -92,7 +96,7 @@ def form_for(domain):
 
 
 def build_and_grant(world):
-    """Through the pages, as an admin would."""
+    """Create the role and grant it through the admin pages."""
     client = world.app.test_client()
     login(client, world.admin)
     token = csrf(world.app, client)
@@ -121,7 +125,6 @@ def opens(client, path):
 
 
 def test_a_holder_runs_x_and_nothing_else(world):
-    """RB3 and RB4, with the role made through the pages (RB15)."""
     build_and_grant(world)
     client = as_grantee(world)
     x, y = world.on_x, world.on_y
@@ -141,8 +144,7 @@ def test_a_holder_runs_x_and_nothing_else(world):
 
 
 def test_the_holder_manages_xs_themes_and_not_ys(world):
-    """Custom themes spec CT4: theme holders are `edit domain branding` holders, so the composed domain admin manages
-    X's custom themes, and Y's and the default domain's stay out of reach."""
+    """`edit domain branding` covers custom themes too, on the domain it is held for."""
     build_and_grant(world)
     client = as_grantee(world)
     y_theme = CustomTheme(site_domain_id=world.y.id, name='Why', base_theme='forest')
@@ -164,9 +166,9 @@ def test_the_holder_manages_xs_themes_and_not_ys(world):
 
 
 def test_theme_code_needs_its_own_permission_added_to_the_role(world):
-    """Theme code spec §3.1: `manage theme code` is never implied by `edit domain branding`. The composed domain admin
-    cannot write a theme's script on X until the Admin adds the permission, limited to X, through the role editor;
-    then they can on X and still not on Y."""
+    """`edit domain branding` never implies `manage theme code`. The holder can't write a theme's script on X until the
+    Admin adds that permission for X, and even then not on Y.
+    """
     admin_client, _token, role = build_and_grant(world)
     x_theme = CustomTheme(site_domain_id=world.x.id, name='Ex', base_theme='forest')
     y_theme = CustomTheme(site_domain_id=world.y.id, name='Why', base_theme='forest')
@@ -228,7 +230,6 @@ def test_the_holders_actions_land_on_x_and_are_refused_on_y(world):
 
 
 def test_a_holder_cannot_act_on_someone_who_holds_a_role(world):
-    """RB6."""
     build_and_grant(world)
     other = world.on_x.user
     grant_role(other, Role.query.filter_by(name='Domain admin').one())
@@ -236,7 +237,7 @@ def test_a_holder_cannot_act_on_someone_who_holds_a_role(world):
 
 
 def test_editing_the_role_and_revoking_the_grant_take_effect_on_the_next_request(world):
-    """RB15: no deploy, migration, restart or cache flush between any of these."""
+    """No restart and no cache flush comes between any of these steps."""
     admin_client, token, role = build_and_grant(world)
     client = as_grantee(world)
     assert opens(client, '/admin/users')
@@ -249,7 +250,6 @@ def test_editing_the_role_and_revoking_the_grant_take_effect_on_the_next_request
     assert not opens(client, '/admin/users')
     assert opens(client, '/admin/communities')
 
-    # widened to Y on the role, which the holder has next too
     wider = form_for(world.x)
     wider['domains-administer communities pages'] = [str(world.x.id), str(world.y.id)]
     assert not opens(client, f'/admin/community/{world.on_y.community.id}/edit')
@@ -265,6 +265,6 @@ def test_editing_the_role_and_revoking_the_grant_take_effect_on_the_next_request
 
 
 def test_no_domain_admin_role_ships(db_session):
-    """RB14."""
+    """An admin has to compose it; only Admin and Staff are seeded."""
     from app.roles import seed_default_roles
     assert set(seed_default_roles()) == {'Admin', 'Staff'}

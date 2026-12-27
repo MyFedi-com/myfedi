@@ -1,12 +1,6 @@
-"""D641: the community settings only the web edit form used to set.
-
-`community_edit` (app/community/routes.py) re-implemented
-`app/shared/community.py`'s `edit_community` and drifted thirteen fields ahead
-of it, so an API edit could not change any of them. Owner ruling: extend
-`edit_community` to every field the web route handles, then route the web form
-through it. Each test below drives the API (`PUT /api/alpha/community`, which
-calls `edit_community` with SRC_API) and asserts the shared path now sets one
-of those fields.
+"""The community settings an API edit can change (`PUT /api/alpha/community`). It goes through the shared
+`edit_community`, as the web form does, so each setting must be saved, limited and coupled to the others in the same
+way.
 """
 from types import SimpleNamespace
 
@@ -24,6 +18,7 @@ def auth(user):
 
 @pytest.fixture
 def env(app, api_baseline, monkeypatch):
+    """An API client and a community owned by `moderator`."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
@@ -68,8 +63,7 @@ def test_an_api_edit_sets_a_plain_setting(env, field, value):
 
 
 def test_an_api_edit_sets_the_posting_warning_sanitised(env):
-    """D1377's sanitiser applies on this path too: the warning is rendered
-    `|safe`."""
+    """Templates render the warning with `|safe`."""
     response = edit(env, posting_warning='read the rules<script>alert(1)</script>')
 
     assert response.status_code == 200, response.get_json()
@@ -79,7 +73,7 @@ def test_an_api_edit_sets_the_posting_warning_sanitised(env):
 
 @pytest.mark.parametrize('enable_nsfl, expected', [(True, True), (False, False)])
 def test_an_api_edit_sets_nsfl_and_the_site_switch_wins(env, enable_nsfl, expected):
-    """R203: as on the web form, a site with NSFL switched off keeps it off."""
+    """As on the web form, a site with NSFL switched off keeps it off."""
     g.site.enable_nsfl = enable_nsfl
     db.session.commit()
 
@@ -90,8 +84,7 @@ def test_an_api_edit_sets_nsfl_and_the_site_switch_wins(env, enable_nsfl, expect
 
 
 def test_an_api_edit_makes_a_community_private_and_local_only(env):
-    """`private` brings `local_only`, `show_popular` and `show_all` with it,
-    the same coupling the web form applies."""
+    """`private` forces `local_only`, `show_popular` and `show_all`, whatever the request says about them."""
     response = edit(env, private=True, local_only=False, invitations=2)
 
     assert response.status_code == 200, response.get_json()
@@ -102,8 +95,7 @@ def test_an_api_edit_makes_a_community_private_and_local_only(env):
 
 
 def test_an_api_edit_sets_invitations_only_on_a_private_community(env):
-    """The web form zeroes `invitations` for a community that is not private,
-    so a public community cannot be made invitation-only by the API either."""
+    """`invitations` is zeroed for a community that is not private, so a public one cannot be made invitation-only."""
     response = edit(env, private=False, invitations=3)
 
     assert response.status_code == 200, response.get_json()
@@ -136,8 +128,7 @@ def test_an_api_edit_moves_the_community_between_topics(env):
     ('topic_id', 999999),
 ])
 def test_an_api_edit_refuses_a_value_the_web_form_would_not_offer(env, field, value):
-    """The web form only offers its own choices; the API is held to the same
-    lists rather than writing whatever it is sent."""
+    """The web form can only send its own choices, and the API is held to the same lists."""
     before = getattr(stored(env), field)
 
     response = edit(env, **{field: value})

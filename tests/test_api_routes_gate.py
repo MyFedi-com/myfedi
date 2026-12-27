@@ -1,23 +1,8 @@
-"""The alpha API's front door: the switch that turns the whole API off, and
-the handler that turns an exception into a response.
+"""The alpha API's front door: the switch that turns the whole API off (`enable_api`), and `shared_error_handler`, which
+turns an exception into a response.
 
-Sub-project 85, slice A -- `app/api/alpha/routes.py`'s gate and
-`app/api/alpha/__init__.py`'s error handler. Two defects, both measured:
-
-* ONE route of the 118 in that file skipped `enable_api()`:
-  `/site/instance_chooser_search` checked only the instance chooser's own
-  setting, so an instance that had turned the chooser on and the alpha API
-  off answered that one endpoint anyway. Its sibling `/site/instance_chooser`
-  checks both (D1248);
-* and the reason for every refusal was thrown away. `flask_smorest`'s
-  `abort()` stashes its `message` in `e.data`, the shared error handler read
-  `str(e)` instead, and `str(e)` on a Werkzeug `BadRequest` is the generic
-  "The browser (or proxy) sent a request that this server could not
-  understand" -- which is what an operator saw in place of "alpha api is not
-  enabled", for all 117 deliberate refusals in the file (D1249).
-
-The first test here is a sweep over `app.url_map`, so a route added tomorrow
-without the gate fails it without anyone having to remember to add a row.
+The routes are read from `app.url_map`, so a new one is covered with no row to add. The bodies are empty, so a route
+without the gate fails here only if it succeeds on one; test_api_routes_gate_sweep.py finds the others.
 """
 import pytest
 from flask import current_app, g
@@ -31,11 +16,9 @@ from app.utils import set_setting
 def alpha_routes(app, documented=True):
     """Every route under /api/alpha, one row per method.
 
-    `documented` picks between the two kinds this module holds: the endpoints
-    on the flask-smorest blueprints (Site, Community, Post, ...), which are
-    the API, and the ones on the plain `api_alpha` blueprint, which are
-    placeholders answering `not_yet_implemented` for paths Lemmy's V3 API has
-    and this one does not. Only the first kind is gated.
+    `documented` picks between the endpoints on the flask-smorest blueprints, which are the API and are gated, and those
+    on the plain `api_alpha` blueprint: placeholders answering `not_yet_implemented` for Lemmy V3 paths this API does
+    not have.
     """
     found = set()
     for rule in app.url_map.iter_rules():
@@ -52,6 +35,7 @@ def alpha_routes(app, documented=True):
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A client, with the API left off."""
     from types import SimpleNamespace
 
     g.admin_ids = []
@@ -61,15 +45,10 @@ def env(app, api_baseline):
 
 
 class TestTheSwitch:
+    """With the API off no route succeeds, and with it on none says it is off. The Lemmy V3 placeholders ignore it."""
     def test_no_route_succeeds_when_the_api_is_off(self, env):
-        """D1248. One route of 118 skipped the gate, and this is the property
-        that catches the next one: with the API off, NOTHING answers.
-
-        Driven from `app.url_map` rather than a list, so a route added
-        tomorrow without the gate fails this without anyone remembering to add
-        a row. The request bodies here are empty, so many routes are refused by
-        schema validation before the gate is reached -- that refusal is just as
-        good, and the routes whose gate is reached are pinned by name below.
+        """The bodies are empty, so schema validation refuses many routes before the gate does, which is refusal enough
+        here. test_api_routes_gate_sweep.py reaches the gate itself.
         """
         answered = []
         for method, path in alpha_routes(env.app):
@@ -93,23 +72,18 @@ class TestTheSwitch:
     ])
     def test_a_route_that_needs_nothing_says_why_it_refused(self, env, method,
                                                             path):
-        """D1249. These are the routes a caller can reach without sending
-        anything, so the gate is what answers -- and what it says is the
-        operator's only clue. It used to say "The browser (or proxy) sent a
-        request that this server could not understand"."""
+        """These routes need no arguments, so the gate is what answers, and its message is an operator's only clue."""
         set_setting('enable_instance_chooser', True)
         response = env.client.open(path, method=method, json={})
         assert response.status_code == 400
         assert response.get_json()['message'] == 'alpha api is not enabled'
 
     def test_the_routes_are_all_there(self, env):
-        """A guard on the guard: if the blueprints stopped registering, the
-        sweep above would pass with nothing to sweep."""
+        """If the blueprints stopped registering, the sweeps here would pass with nothing to sweep."""
         assert len(alpha_routes(env.app)) > 100
 
     def test_the_placeholders_answer_whatever_the_switch_says(self, env):
-        """The Lemmy-V3 paths this API does not implement are NOT gated, and
-        should not be: they say what they are, switch or no switch."""
+        """The Lemmy V3 placeholders are not gated: they say what they are, switch or no switch."""
         placeholders = alpha_routes(env.app, documented=False)
         assert len(placeholders) > 20
         for method, path in placeholders:
@@ -131,15 +105,14 @@ class TestTheSwitch:
 
 
 class TestEnableApi:
+    """What counts as switched on."""
     def test_the_config_string_true_turns_it_on(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
         assert enable_api() is True
 
     @pytest.mark.parametrize('value', [False, 'false', 'True', '1', '', None])
     def test_anything_else_leaves_it_off(self, env, monkeypatch, value):
-        """The comparison is against the STRING 'true', so every other
-        spelling -- including the boolean True and the capitalised string --
-        leaves the API off."""
+        """The comparison is with the string 'true', so every other spelling, the boolean included, leaves it off."""
         monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', value)
         assert enable_api() is False
 
@@ -151,13 +124,12 @@ class TestEnableApi:
 
 
 class TestTheInstanceChooser:
-    """The pair that has two gates, and the one that used to have one."""
+    """The two chooser routes, which have a second switch of their own."""
 
     @pytest.mark.parametrize('path', ['/api/alpha/site/instance_chooser',
                                       '/api/alpha/site/instance_chooser_search'])
     def test_the_api_switch_comes_first(self, env, path):
-        """D1248. With the chooser ON and the API OFF, the search answered
-        200 while its sibling refused."""
+        """The chooser's own setting must not open either route while the API is off."""
         set_setting('enable_instance_chooser', True)
         response = env.client.get(path)
         assert response.status_code == 400
@@ -179,8 +151,9 @@ class TestTheInstanceChooser:
 
 
 class TestTheErrorHandler:
-    """`shared_error_handler`, which every alpha blueprint registers for
-    `Exception`: there is no 500 in this API, only differently worded 400s."""
+    """`shared_error_handler`, which every alpha blueprint registers for `Exception`: what each kind of exception
+    answers, and what is logged or sent to Sentry.
+    """
 
     @pytest.fixture
     def handler(self, app):
@@ -188,8 +161,7 @@ class TestTheErrorHandler:
         return shared_error_handler
 
     def test_a_refusal_keeps_the_words_it_was_given(self, env, handler):
-        """D1249. `flask_smorest.abort(400, message=...)` stashes the message
-        in `e.data`; `str(e)` is Werkzeug's generic description."""
+        """`flask_smorest.abort` puts the message in `e.data`; `str(e)` is only Werkzeug's generic description."""
         from flask_smorest import abort
         from werkzeug.exceptions import HTTPException
         try:
@@ -247,7 +219,7 @@ class TestTheErrorHandler:
 
     def test_a_failed_request_validation_is_not_sent_to_sentry(self, env, handler,
                                                                monkeypatch):
-        """v1.9.3: the caller's mistake, not this server's."""
+        """It is the caller's mistake, not this server's."""
         from unittest.mock import patch
         from werkzeug.exceptions import UnprocessableEntity
         monkeypatch.setitem(current_app.config, 'SENTRY_DSN',
@@ -275,16 +247,15 @@ class TestTheErrorHandler:
 
     def test_an_incorrect_login_is_not_filed_as_an_application_error(
             self, env, handler):
-        """Two messages are deliberately NOT logged or sent to Sentry: a
-        rejected login and a missing object are ordinary answers."""
+        """A rejected login and a missing object are ordinary answers."""
         with patch_logger() as logged:
             handler(Exception('incorrect_login'))
             handler(Exception('No object found.'))
         assert logged == []
 
     def test_anything_else_is(self, env, handler):
-        """D537, fixed: a bare `Exception` is a deliberate refusal and is logged
-        at info; only an internal error is logged as an exception."""
+        """A bare `Exception` is a deliberate refusal, logged at info; only an internal error is logged as an exception.
+        """
         with patch_logger() as logged:
             handler(Exception('access_denied'))
             handler(RuntimeError('a genuine surprise'))
@@ -292,7 +263,7 @@ class TestTheErrorHandler:
 
 
 class patch_logger:
-    """Records what `current_app.logger.exception` was called with."""
+    """A context manager that collects the messages given to `current_app.logger.exception`."""
 
     def __enter__(self):
         from unittest.mock import patch

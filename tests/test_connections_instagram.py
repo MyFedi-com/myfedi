@@ -1,7 +1,6 @@
-"""Connected accounts P4: Instagram, both ways in (spec 2026-11-13-connected-accounts-design.md §2, §6; C6).
-
-respx plays graph.facebook.com, graph.instagram.com and api.instagram.com. There is no Instagram to run end to end:
-the owner's live check with a reviewed Meta app (spec §11) is the end-to-end test.
+"""Connected accounts: Instagram, both ways in: through a Facebook Page, and directly. respx plays graph.facebook.com,
+graph.instagram.com and api.instagram.com. There is no Instagram to run end to end, so only a live check with a
+reviewed Meta app covers that.
 """
 import io
 import time
@@ -37,6 +36,7 @@ def ig(app, monkeypatch):
 
 
 def fields(route, call=-1) -> dict:
+    """The parameters of one request, from its query string or its form body."""
     request = route.calls[call].request
     if request.method == 'GET':
         return {name: values[0] for name, values in parse_qs(urlsplit(str(request.url)).query).items()}
@@ -63,10 +63,6 @@ def a_post(files=(), **changes):
 def account(variant):
     return SimpleNamespace(remote_id='ig-1', variant=variant)
 
-
-# --------------------------------------------------------------------------
-# the service and its two ways in
-# --------------------------------------------------------------------------
 
 def test_the_ways_in_follow_the_credentials(app, monkeypatch):
     service = InstagramService()
@@ -201,10 +197,6 @@ def test_a_token_instagram_will_not_renew(app, ig, http_mock):
         ig.refresh({'token': 'old', 'expires_at': 1})
 
 
-# --------------------------------------------------------------------------
-# the pictures Instagram fetches
-# --------------------------------------------------------------------------
-
 def test_a_media_address_names_its_file_for_an_hour(app, monkeypatch):
     with app.test_request_context():
         url = media_url(42)
@@ -248,10 +240,6 @@ def test_the_media_route_serves_the_fitted_picture(app, tmp_path):
         nowhere = media_url(999_999)
     assert client.get(urlsplit(nowhere).path).status_code == 404
 
-
-# --------------------------------------------------------------------------
-# what a post becomes
-# --------------------------------------------------------------------------
 
 def test_the_caption(app, tmp_path):
     post = a_post([picture(tmp_path)], title='Sunset', body='over the bay',

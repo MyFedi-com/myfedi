@@ -1,6 +1,7 @@
-"""Lemmy's site document and login for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2, §3): the site document
-decodes as Lemmy 0.19.11's, carries the person's own `my_user` when they send a token and is then never cached; the
-login is alpha's under Lemmy's names, with its checks and limit; refusals are Lemmy's `{"error": code}`."""
+"""Lemmy's site document and login, for the Jerboa app. The site document decodes as Lemmy 0.19.11's and carries the
+person's own `my_user` when they send a token, and is then never cached. The login has the alpha API's checks and rate
+limit. Refusals are Lemmy's `{"error": code}`.
+"""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -25,6 +26,7 @@ PASSWORD = 'a-good-password'
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A local person with a password, some settings, a joined community, a blocked person and a blocked instance."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, other = make_user(None, 'lemmysite', local=True), make_user(None, 'lemmyother', local=True)
@@ -82,8 +84,9 @@ def test_logging_in_gives_a_token_the_site_document_knows(world):
 
 
 def test_jerboa_is_never_asked_to_show_its_yearly_donation_dialog(world):
-    """Jerboa's F-Droid build shows Lemmy's donation dialog on every start while the last one shown is over a year ago,
-    and PieFed cannot mark it shown: so it is always just now."""
+    """Jerboa's F-Droid build shows Lemmy's donation dialog on every start while the last one shown is over a year ago.
+    PieFed cannot record that it was shown, so it always says just now.
+    """
     mine = world['client'].get('/api/v3/site', headers={'Authorization': f"Bearer {world['person'].encode_jwt_token()}"})
     shown = mine.get_json()['my_user']['local_user_view']['local_user']['last_donation_notification']
     assert datetime.fromisoformat(shown.replace('Z', '+00:00')) > datetime.now(timezone.utc) - timedelta(minutes=5)
@@ -128,7 +131,7 @@ def test_logins_are_limited_per_address(onion_guard_limits_limited_app, api_base
         limiter.reset()
         limiter.enabled = True
         try:
-            away = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}   # 127.0.0.1 is trusted, as alpha's
+            away = {'environ_base': {'REMOTE_ADDR': '203.0.113.9'}}  # the default 127.0.0.1 is exempt from limits
             codes = [_login(client, 'lemmylimit', 'wrong', **away).status_code for _ in range(21)]
             last = _login(client, 'lemmylimit', **away)
         finally:
@@ -140,7 +143,7 @@ def test_logins_are_limited_per_address(onion_guard_limits_limited_app, api_base
 
 def test_logging_in_works_on_a_private_instance_and_nothing_else_does_logged_out(private, app):
     client = app.test_client()
-    assert client.post('/api/v3/user/login', json={}).status_code == 400   # reached: incorrect_login, not the gate
+    assert client.post('/api/v3/user/login', json={}).status_code == 400  # past the private gate, or it were 401
     _refused(client.get('/api/v3/post/list'), 'incorrect_login', 401)
 
 
@@ -156,6 +159,7 @@ def test_an_endpoint_not_served_is_not_found(world, method):
 
 
 def _two_factor(world) -> pyotp.TOTP:
+    """Turn on two-factor login for the person, and return the generator of its codes."""
     secret = pyotp.random_base32()
     totp_secret = UserTotpSecret(user_id=world['person'].id)
     totp_secret.set_secret(secret)
@@ -165,8 +169,7 @@ def _two_factor(world) -> pyotp.TOTP:
 
 
 def test_an_account_with_two_factor_login_needs_its_code(world):
-    """A bug found here: Lemmy's login took the password alone, so an account the web asks a second factor of was
-    logged in without it."""
+    """An account the web asks a second factor of must not get a token for its password alone."""
     totp = _two_factor(world)
     _refused(_login(world['client']), 'missing_totp_token')
     response = world['client'].post('/api/v3/user/login', json={'username_or_email': 'lemmysite', 'password': PASSWORD,

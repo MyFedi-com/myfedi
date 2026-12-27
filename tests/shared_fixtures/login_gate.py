@@ -15,6 +15,7 @@ from tests.test_login_gate import SECRET, SIDEBAR
 
 @pytest.fixture
 def private(app, db_session, monkeypatch):
+    """A private instance whose community sidebar and post hold text that must not leak to a visitor."""
     from types import SimpleNamespace
 
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')

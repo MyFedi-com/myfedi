@@ -37,7 +37,7 @@ def test_row_with_account_refuses_change():
     _owned_user(row)
     with pytest.raises(ValueError):
         row.federates = False
-    row.federates = True  # unchanged value is fine
+    row.federates = True  # setting the value it already has is fine
     assert domain_has_owners(row.id)
 
 

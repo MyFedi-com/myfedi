@@ -1,10 +1,9 @@
-"""Gallery posts through the web forms (spec 2026-11-01 G-6; Pixelfed interop R5, R7).
+"""Gallery posts through the web forms.
 
-The gallery form offers one slot per picture the site allows (`max_album_images()`), each a file
-(`images-N-image_file`) and its alt text (`images-N-alt_text`). Each picture is checked as an image post's image is
-(R207's 10 MB, the chan filter) and stored as it is (store_post_image), so its File names the file written and
-deleting the post removes it. The edit page lists the pictures in their slots, each with a box to remove it
-(`gallery_remove_N`); a slot's new upload replaces its picture, a blank alt text keeps the picture's own.
+The gallery form offers one slot for each picture the site allows (`max_album_images()`), each a file
+(`images-N-image_file`) and its alt text (`images-N-alt_text`). Each picture is checked and stored as an image post's
+image is, so deleting the post removes its file. The edit page lists the pictures in their slots, each with a box to
+remove it (`gallery_remove_N`). A slot's new upload replaces its picture, and a blank alt text keeps the picture's own.
 """
 import io
 import os
@@ -23,12 +22,13 @@ pytestmark = pytest.mark.usefixtures('site', 'private_static_tree')
 
 @pytest.fixture
 def images_allowed(media_upload_env, monkeypatch):
+    """The upload environment with image posts allowed and nothing resized or fetched."""
     db.session.get(Site, 1).allow_local_image_posts = True
     db.session.commit()
     monkeypatch.setattr('app.shared.post.make_image_sizes', lambda *a, **k: None)   # resizing is not under test
     monkeypatch.setattr('app.utils.is_image_url', lambda url: True)   # post_edit's is_local_image_url's HEAD
 
-    def composite(urls, post, return_file_id=True):   # it fetches every picture: not under test
+    def composite(urls, post, return_file_id=True):  # the real one fetches every picture
         thumbnail = File(source_url='https://test.piefed.local/static/media/posts/co/mp/composite.webp')
         db.session.add(thumbnail)
         db.session.flush()
@@ -44,6 +44,7 @@ def png(colour=(1, 2, 3), size=(10, 10)) -> bytes:
 
 
 def slots(*pictures, start=0):
+    """Form fields for `pictures`, each a (bytes or None, alt text) pair, in slots from `start` on."""
     fields = {}
     for n, (payload, alt) in enumerate(pictures, start=start):
         if payload is not None:
@@ -113,7 +114,7 @@ def test_a_picture_over_the_size_cap_is_refused(images_allowed, monkeypatch):
 
 
 def test_a_picture_from_4chan_is_refused(images_allowed, monkeypatch):
-    """The chan image filter reads each picture as it reads an image post's: only the second is a chan screenshot."""
+    """Only the second picture is a chan screenshot, so the filter must read each one."""
     env = images_allowed
     db.session.get(Site, 1).enable_chan_image_filter = True
     db.session.commit()
@@ -136,6 +137,7 @@ def test_a_gallery_without_a_title_is_not_posted(images_allowed):
 
 
 def _gallery(env):
+    """A posted gallery of three pictures."""
     post_gallery(env, (png(), 'first'), (png((9, 9, 9)), 'keep me'), (png((8, 8, 8)), 'drop me'))
     return the_post()
 
@@ -192,7 +194,7 @@ def test_an_edit_that_touches_nothing_keeps_the_pictures(images_allowed):
 
 
 def test_the_image_form_takes_one_picture(images_allowed):
-    """The album slots the image form had are gone: a gallery is made with the gallery form (G-6)."""
+    """Only the gallery form makes a gallery."""
     env = images_allowed
     client, _ = env.client_for(env.stranger)
 

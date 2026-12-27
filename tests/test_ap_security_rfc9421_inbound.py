@@ -1,4 +1,4 @@
-"""S5 inbound: RFC 9421 requests through precheck, verify_request, the inbox and signed GET identification."""
+"""Inbound RFC 9421 requests through precheck, verify_request, the inbox and signed GET identification."""
 import base64
 import json
 import time
@@ -24,6 +24,7 @@ STALE = 4000   # seconds: past rfc9421.CREATED_MAX_AGE_SECONDS
 
 @pytest.fixture
 def dispatched(app, monkeypatch):
+    """The calls that reach process_inbox_request, which is replaced; ActivityPub logging is on."""
     monkeypatch.setitem(app.config, 'DEBUG', True)
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     calls = []
@@ -52,6 +53,7 @@ def _two_labels(first, second):
 
 
 class TestInbox:
+    """Signed activities posted to /inbox."""
 
     @pytest.mark.parametrize('date', [False, True])
     def test_a_genuine_rfc9421_activity_is_dispatched(self, app, signing_peer, dispatched, date):
@@ -90,6 +92,7 @@ class TestInbox:
 
 
 class TestPrecheck:
+    """HttpSignature.precheck: the digest and the freshness checks made before any key is looked up."""
 
     def test_no_digest_of_either_kind_fails(self, app):
         with _context(app, {'Date': 'x'}):
@@ -140,8 +143,8 @@ class TestPrecheck:
         ('', 'No Signature-Input header present'),
     ])
     def test_an_rfc9421_request_without_a_fresh_created_time_fails(self, app, signature_input, message):
-        # the created time is filled in here, not in the parameter list: an id holding the collection-time clock
-        # differs between xdist workers that collect in different seconds, and the run then refuses to start
+        # The created time is filled in here, not in the parameter list: an id holding the collection-time clock
+        # differs between xdist workers that collect in different seconds, and the run then refuses to start.
         now = int(time.time())
         signature_input = signature_input.format(now_minus_stale=now - STALE, now_plus_stale=now + STALE)
         body = b'{}'
@@ -152,6 +155,7 @@ class TestPrecheck:
 
 
 class TestVerifyRequest:
+    """HttpSignature.verify_request: what must be covered, for which URI, and by which label."""
 
     def _signed(self, method, body):
         private_key, public_key = a_keypair()
@@ -237,6 +241,7 @@ class TestVerifyRequest:
 
 
 class TestSignedGet:
+    """signed_requester_actor on an RFC 9421 GET."""
 
     def test_signed_requester_actor_identifies_an_rfc9421_signer(self, app, signing_peer):
         headers = rfc9421.sign('get', f'https://{HOST}/post/1', None, signing_peer.private_key,
@@ -259,7 +264,7 @@ class TestSignedGet:
 
 
 class TestHostPinning:
-    """R-HOSTPIN: a request signed for another instance and replayed here with that instance's Host is refused."""
+    """A request signed for another instance and replayed here with that instance's Host is refused."""
 
     EVIL = 'evil.example'
 
@@ -279,7 +284,7 @@ class TestHostPinning:
 
     @pytest.mark.parametrize('post', ['_cavage_post', '_rfc9421_post'])
     def test_an_inbox_post_replayed_with_another_host_is_refused(self, app, signing_peer, dispatched, post):
-        # An unregistered Host is refused with 421 by the storefront hook before the signature is looked at.
+        # The storefront hook refuses an unregistered Host with 421 before the signature is looked at.
         response = getattr(self, post)(app, signing_peer, self.EVIL)
         assert response.status_code == 421 and dispatched == []
         assert ActivityPubLog.query.count() == 0

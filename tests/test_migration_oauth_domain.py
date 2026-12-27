@@ -1,5 +1,6 @@
-"""Migration a7d3e9b2c4f1: oauth_code.domain and oauth_token.domain, the rows already there given the primary domain,
-and that it reverses cleanly (owner ruling 2026-11-08: a token works only on the domain it was issued on)."""
+"""Migration a7d3e9b2c4f1: oauth_code.domain and oauth_token.domain. A token works only on the domain it was issued on,
+so the rows already there are given the primary domain. It reverses cleanly.
+"""
 import importlib.util
 from pathlib import Path
 
@@ -34,7 +35,9 @@ def test_the_revision_chain():
 
 
 def _rerun(default):
-    """Downgrade and upgrade in one rolled-back transaction, with a code and a token in place; their domains after."""
+    """Downgrade and upgrade in one rolled-back transaction with a code and a token in place, and return the domains
+    they have after it.
+    """
     db.session.close()
     migration = load_migration()
     with db.engine.connect() as connection:

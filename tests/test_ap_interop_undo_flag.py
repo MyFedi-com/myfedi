@@ -1,19 +1,11 @@
-"""Interop C1, item 3 (Flag): an Undo of a Flag withdraws the report while it is still open.
+"""An Undo of a Flag withdraws the report while it is still open.
 
-Before this change the Undo dispatch had no Flag arm, so a peer withdrawing a report was
-logged as 'Unmatched activity' and the report stayed in the moderators' queue.
+Once moderators have acted on a report (escalated, appealed, resolved or discarded) it is kept and the Undo is only
+logged. Only the reporter, the signed actor, may undo. The report is found by `Report.ap_id`, the Flag's id. A report
+without one is found as the newest with the same reporter and suspect target.
 
-Owner ruling (2026-10-11): withdraw the report if it is still open (status 0, new). If
-moderators already acted on it -- escalated, appealed, resolved or discarded -- keep it
-and log the Undo. Only the reporter may undo: the signed actor must be the report's
-reporter.
-
-The report is found by `Report.ap_id`, the Flag's id, which `process_report` now stores.
-A report filed before that column existed has no ap_id, so failing that the newest report
-with the same reporter and suspect target is taken.
-
-Withdrawing corrects what the report raised: one off the suspect's `reports` counter, and
-the unread report notifications it sent, with each recipient's unread count recounted.
+Withdrawing takes one off the suspect's `reports` counter and removes the unread notifications the report sent, with
+each recipient's unread count recounted. Those that another open report by the same reporter needs are kept.
 """
 import uuid
 from types import SimpleNamespace
@@ -38,12 +30,11 @@ HOST = 'test.piefed.local'
 
 @pytest.fixture
 def env(app, db_session, monkeypatch):
-    """A local community with a moderator, a post and a reply, a local admin, and two remote
-    reporters. Built like tests/test_ap_federated_reports.py's `env`, whose docstring says why
-    the admin needs a `user_role` row and the author an `ap_profile_id`.
+    """A local community with a moderator, a post and a reply, a local admin, and two remote reporters.
 
-    The Flag arm relays a report of a post to the community's followers; that relay is
-    recorded away, it is not what these tests are about."""
+    tests/test_ap_federated_reports.py's `env` says why the admin needs a `user_role` row and the author an
+    `ap_profile_id`. The relay of a report to the community's followers is stubbed out.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *args, **kwargs: None)
     site = db.session.get(Site, 1)
@@ -97,8 +88,9 @@ def test_an_inbound_flag_stores_its_id_on_the_report(env):
 
 
 def test_a_flag_id_longer_than_the_column_is_not_stored(env):
-    """String(255). A longer id is not truncated -- a truncated id would match no Undo
-    anyway -- so the report is filed without one and the fallback lookup finds it."""
+    """The column is String(255). A truncated id would match no Undo, so the report is filed without one and the
+    fallback lookup finds it.
+    """
     process_report(env.reporter, env.post, {'id': f'https://{PEER}/' + 'x' * 300, 'summary': 'spam'},
                    db.session)
 
@@ -134,8 +126,8 @@ def test_an_undo_of_a_user_report_recounts_the_admins_unread_notifications(env):
 
 
 def test_an_undo_of_a_reply_report_never_takes_the_counter_below_zero(env):
-    """A moderator resolving another report on the same reply resets its counter to 0
-    (community_moderate_report_resolve) while this report is still open."""
+    """A moderator resolving another report on the same reply resets its counter to 0 while this report is still open.
+    """
     dispatch(flag(env.reporter, env.reply.ap_id))
     db.session.expire_all()
     reply = db.session.get(PostReply, env.reply.id)
@@ -229,8 +221,9 @@ def test_the_fallback_never_touches_another_reporters_report(env):
 
 
 def test_an_undo_without_a_flag_id_withdraws_the_newest_matching_report(env):
-    """Reports filed before Report.ap_id existed carry none. The Undo then takes the newest
-    report by the same reporter about the same target, and only that one."""
+    """Reports without an ap_id: the Undo takes the newest one by the same reporter about the same target, and only
+    that one.
+    """
     process_report(env.reporter, env.post, {'summary': 'older'}, db.session)
     process_report(env.reporter, env.post, {'summary': 'newer'}, db.session)
 
@@ -270,8 +263,9 @@ def _two_reports_by_the_reporter(env):
 
 
 def test_withdrawing_one_of_two_open_reports_keeps_the_notifications_the_other_needs(env):
-    """Notifications do not name the report that raised them, so while another open report by the same
-    reporter on the same target remains, the unread notifications stay; the counter drops by one each time."""
+    """Notifications do not name the report that raised them. So the unread ones stay while the same reporter has
+    another open report on the same target. The counter drops by one each time.
+    """
     _two_reports_by_the_reporter(env)
 
     dispatch(undo(env.reporter, dict(flag(env.reporter, env.post.ap_id), id=f'https://{PEER}/activities/flag/first')))

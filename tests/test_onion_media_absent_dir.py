@@ -1,8 +1,8 @@
-"""The onion media cache caps at 5 GiB and copes with its directory absent (onion unlinkability spec, goal 6).
+"""The onion media cache's default cap, and its behaviour when its directory is absent.
 
-On prod the directory sits on a LUKS volume, which is absent while the volume is locked. The fill must never create it
-or a parent (that would put the cache on the unencrypted root disk): it is refused, with one fixed WARNING that names
-no URL, path or host. A read is a cache miss and eviction frees nothing.
+The directory can be on an encrypted volume, absent while locked. The fill must never create it or a parent, which
+would put the cache on the unencrypted disk: it refuses, with one fixed WARNING that names no URL, path or host. A
+read is a cache miss and eviction frees nothing.
 """
 import logging
 from unittest.mock import patch
@@ -25,6 +25,7 @@ REFUSED = 'onion media cache directory unavailable, fill refused'
 
 @pytest.fixture(autouse=True)
 def warned_afresh(monkeypatch):
+    """The warning is logged once per process, so each test starts with it unlogged."""
     monkeypatch.setattr(onion_media_fill, '_absent_logged', False)
 
 @pytest.fixture
@@ -35,6 +36,7 @@ def absent(app, tmp_path, monkeypatch):
     return directory
 
 def refusals(caplog):
+    """The warnings the app logged."""
     return [record for record in caplog.records if record.name == 'app' and record.levelno == logging.WARNING]
 
 def test_default_cache_cap_is_5_gib(app, db_session):
@@ -61,7 +63,7 @@ def test_onion_page_renders_when_the_cache_dir_is_absent(app, onion_guard_limits
 def test_fill_refused_without_error_when_the_dir_is_absent(remote, absent, caplog):
     remote.routes[IMAGE] = image()
     assert fill(IMAGE, max_seconds=5) is None
-    assert remote.seen == []                    # nothing was fetched
+    assert remote.seen == []
     assert not absent.parent.exists()           # nor was the directory or a parent created
     assert [record.getMessage() for record in refusals(caplog)] == [REFUSED]
     assert IMAGE not in caplog.text and str(absent) not in caplog.text and 'example' not in caplog.text
@@ -89,6 +91,7 @@ def test_evict_with_a_file_where_the_dir_should_be_frees_nothing(app, tmp_path, 
 
 
 def _echoing(*args, **kwargs):
+    """A Redis command that fails with an error naming the URL."""
     raise RedisError(f'down: {IMAGE}')
 
 
@@ -121,12 +124,14 @@ def _slot_stayed_busy(remote, monkeypatch):
 @pytest.mark.parametrize('branch', [_could_not_store, _could_not_count, _could_not_remember, _slot_stayed_busy,
                                     _not_cached])
 def test_no_fill_log_line_names_the_media_url(remote, monkeypatch, caplog, branch):
-    """A Celery task is not an onion request, so the log scrub never sees these lines: they must not name the URL."""
+    """A Celery task is not an onion request, so the log scrub never sees these lines. They must leave out the URL
+    themselves.
+    """
     caplog.set_level(logging.INFO, logger='app')
     if branch is _not_cached:
         branch(remote)
     else:
         branch(remote, monkeypatch)
     lines = [record.getMessage() for record in caplog.records if record.name == 'app']
-    assert lines                                            # the branch did log
+    assert lines
     assert not [line for line in lines if 'media.example' in line or 'a.png' in line or IMAGE in line]

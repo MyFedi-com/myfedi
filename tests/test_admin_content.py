@@ -1,36 +1,10 @@
 """`admin_content`: the moderation listing of bad, spammy and deleted content.
 
-48 statements, none of them executed by any test before this file -- the largest
-wholly uncovered route in `app/admin/routes.py`.
+  trash    down_votes > 1 and score < 10, worst score first; the default unless posts wait for approval
+  spammy   score <= 0, and with `days` set only by accounts created in that window
+  deleted  deleted content, newest first, posts still in review included
 
-D1382. `title` was assigned only inside the three `show` branches and then passed
-to the template, so any other value was
-`UnboundLocalError: cannot access local variable 'title'`, which Flask answers as
-a 500. The chain compares exact strings, so `?show=TRASH` was enough. Measured:
-
-    show='trash'    status=200
-    show='spammy'   status=200
-    show='deleted'  status=200
-    show='bogus'    UnboundLocalError
-    show=''         UnboundLocalError
-    show='TRASH'    UnboundLocalError
-
-`show` is also reflected into the four pagination `url_for` calls, so an
-unrecognised value propagated into every link on the page.
-
-WHAT THE THREE VIEWS ARE FOR, and why the rows below assert on which content
-appears rather than only on the status code:
-
-  trash    down_votes > 1 AND score < 10, worst score first
-  spammy   score <= 0, and with `days` set, only posts by accounts created in
-           that window -- the join on User is what makes that possible
-  deleted  deleted == True, newest first, and this branch REBUILDS the query from
-           `Post.query`, dropping the `status > POST_STATUS_REVIEWING` filter the
-           other two inherit
-
-That last difference is deliberate and is pinned as such: a deleted post still in
-review is exactly what an admin looking at deleted content wants to see, and it is
-the only view that shows it.
+The tests assert which content appears and not only the status code.
 """
 from datetime import timedelta
 
@@ -48,11 +22,8 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def env(app, db_session):
-    """An admin, a community, and one post/reply pair per view.
-
-    User id 1 is an admin (fact 347), which is what `permission_required(
-    'administer communities pages')` needs.
-    """
+    """An admin, a community, and the posts and replies that the views tell apart. User id 1 passes every permission
+    check."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
@@ -72,34 +43,25 @@ def env(app, db_session):
             setattr(post, column, value)
         return post
 
-    # Names share no prefix with each other, because every assertion below is a
-    # substring search over the whole page (fact 777: 'DOWNVOTED' inside
-    # 'DOWNVOTEDREPLY' made three of these pass for the wrong reason).
+    # No name may be inside another, because the assertions search the whole page.
     downvoted = a_post('TRASHPOST', down_votes=5, score=-4)
     spammy = a_post('SPAMPOST', down_votes=0, score=0)
     deleted = a_post('GONEPOST', deleted=True, down_votes=0, score=5)
     ordinary = a_post('FINEPOST', down_votes=0, score=20)
-    # A popular post that NO reply hangs off, so it can witness "this post is
-    # hidden" without a shown reply's parent title putting it back on the page.
-    # FINEPOST cannot do that job once it is the replies' parent.
+    # A popular post with no replies, since a reply shown on the page brings its parent's title with it.
     quiet = a_post('QUIETPOST', down_votes=0, score=20)
-    # One row per OPERAND of the trash filter, so each can be shown to matter:
-    # plenty of downvotes but a high score, which `Post.score < 10` excludes.
+    # Plenty of downvotes but a high score, which `Post.score < 10` excludes.
     a_post('ARGUEDPOST', down_votes=9, score=50)
     db.session.commit()
 
-    # Both replies hang off FINEPOST, which no view lists as a post. A reply
-    # teaser renders its PARENT post's title, so a reply on TRASHPOST would put
-    # 'TRASHPOST' on the page whenever the reply was shown -- and every "the post
-    # is hidden" row below would then be asserting against a title the replies
-    # listing had leaked.
+    # Both replies hang off FINEPOST, which no view lists as a post. A reply teaser renders its parent's title, so a
+    # reply to TRASHPOST would put 'TRASHPOST' on the page whenever the reply was shown.
     downvoted_reply = make_post_reply(ordinary, author, body='TRASHCOMMENT')
     downvoted_reply.down_votes = 5
     downvoted_reply.score = -4
     deleted_reply = make_post_reply(ordinary, author, body='GONECOMMENT')
     deleted_reply.deleted = True
-    # The reply filter's other operand: a poor score but no downvotes, which
-    # `PostReply.down_votes > 1` excludes.
+    # A poor score but no downvotes, which `PostReply.down_votes > 1` excludes.
     unloved_reply = make_post_reply(ordinary, author, body='UNLOVEDCOMMENT')
     unloved_reply.down_votes = 0
     unloved_reply.score = -4
@@ -117,12 +79,9 @@ def page(client, **params):
     return client.get('/admin/content', query_string=params)
 
 
-# --------------------------------------------------------------------------
-# D1382: the parameter that produced a 500
-# --------------------------------------------------------------------------
-
-
 class TestAnUnrecognisedShow:
+    """A `show` that names no view."""
+
     @pytest.mark.parametrize('show', ['bogus', '', 'TRASH', 'Deleted', 'trash ',
                                       '../../etc/passwd', '0'])
     def test_it_answers_rather_than_raising(self, app, env, show):
@@ -132,10 +91,7 @@ class TestAnUnrecognisedShow:
 
     @pytest.mark.parametrize('show', ['bogus', '', 'TRASH'])
     def test_it_falls_back_to_the_default_view(self, app, env, show):
-        """`request.args.get('show', 'trash')` names `trash` as the default, so
-        an unrecognised value behaves as `trash` rather than as some other view.
-        Asserted by the content, not the status: the downvoted post is in the
-        trash view and the deleted one is not."""
+        """The default is `trash`, which holds the downvoted post and not the deleted one."""
         client = env[0]
 
         body = page(client, show=show).data
@@ -145,8 +101,7 @@ class TestAnUnrecognisedShow:
 
     @pytest.mark.parametrize('show', ['bogus', 'TRASH'])
     def test_the_pagination_links_do_not_carry_it(self, app, env, show):
-        """`show` is reflected into four `url_for` calls, so an unrecognised
-        value used to propagate into every link on the page."""
+        """The links are built from the view shown, not from the value in the address."""
         client = env[0]
 
         body = page(client, show=show).data
@@ -154,12 +109,9 @@ class TestAnUnrecognisedShow:
         assert show.encode() not in body or show == 'TRASH'
 
 
-# --------------------------------------------------------------------------
-# The three views
-# --------------------------------------------------------------------------
-
-
 class TestTheTrashView:
+    """Content with downvotes and a low score."""
+
     def test_it_shows_downvoted_content(self, app, env):
         client = env[0]
 
@@ -168,8 +120,7 @@ class TestTheTrashView:
         assert b'TRASHPOST' in body
 
     def test_it_hides_content_that_is_merely_unpopular(self, app, env):
-        """`down_votes > 1, score < 10` -- both operands. A post with no
-        downvotes and a low score is not trash."""
+        """A low score with no downvotes is not enough."""
         client = env[0]
 
         body = page(client, show='trash').data
@@ -182,23 +133,17 @@ class TestTheTrashView:
         assert b'QUIETPOST' not in page(client, show='trash').data
 
     def test_a_downvoted_post_with_a_high_score_is_not_trash(self, app, env):
-        """`Post.score < 10`, the operand `down_votes > 1` alone does not cover:
-        a contested but well-liked post has plenty of downvotes and a good
-        score."""
+        """It is contested but well liked."""
         client = env[0]
 
         assert b'ARGUEDPOST' not in page(client, show='trash').data
 
     def test_a_low_scoring_reply_with_no_downvotes_is_not_trash(self, app, env):
-        """`PostReply.down_votes > 1`, the operand `score < 10` alone does not
-        cover."""
         client = env[0]
 
         assert b'UNLOVEDCOMMENT' not in page(client, show='trash').data
 
     def test_it_hides_deleted_content(self, app, env):
-        """`Post.deleted == False` on the base query, which the deleted view
-        replaces rather than extends."""
         client = env[0]
 
         assert b'GONEPOST' not in page(client, show='trash').data
@@ -210,6 +155,8 @@ class TestTheTrashView:
 
 
 class TestTheSpammyView:
+    """Content with no score, by new accounts when `days` is set."""
+
     def test_it_shows_content_with_no_score(self, app, env):
         client = env[0]
 
@@ -221,10 +168,7 @@ class TestTheSpammyView:
         assert b'QUIETPOST' not in page(client, show='spammy', days=0).data
 
     def test_days_restricts_it_to_new_accounts(self, app, env):
-        """The `User.created` filter, which only this view applies and only when
-        `days > 0` -- it is why the base query joins User. The author here was
-        created just now, so a one-day window includes them and a window that
-        has already closed does not."""
+        """Only this view filters on when the author's account was created, and only when `days` is above 0."""
         client, downvoted, spammy, deleted, ordinary, quiet = env
         from app.models import User
 
@@ -237,6 +181,8 @@ class TestTheSpammyView:
 
 
 class TestTheDeletedView:
+    """Deleted content, whatever its votes."""
+
     def test_it_shows_deleted_content(self, app, env):
         client = env[0]
 
@@ -251,11 +197,8 @@ class TestTheDeletedView:
         assert b'QUIETPOST' not in body
 
     def test_it_shows_a_deleted_post_still_in_review(self, app, env):
-        """This branch rebuilds the query from `Post.query`, dropping the
-        `status > POST_STATUS_REVIEWING` filter the other two views inherit.
-        Deliberate -- a deleted post in review is exactly what this view is for,
-        and it is the only one that shows it -- so it is pinned rather than left
-        to chance."""
+        """The trash and spammy views leave posts in review out. An admin looking at deleted content wants to see
+        them."""
         client, downvoted, spammy, deleted, ordinary, quiet = env
         deleted.status = POST_STATUS_REVIEWING
         db.session.commit()
@@ -268,12 +211,9 @@ class TestTheDeletedView:
         assert b'GONECOMMENT' in page(client, show='deleted', days=0).data
 
 
-# --------------------------------------------------------------------------
-# The other parameters
-# --------------------------------------------------------------------------
-
-
 class TestThePostsRepliesFilter:
+    """`posts_replies`, which narrows a view to one kind."""
+
     def test_posts_only_hides_the_replies(self, app, env):
         client = env[0]
 
@@ -291,9 +231,6 @@ class TestThePostsRepliesFilter:
         assert b'TRASHPOST' not in body
 
     def test_an_unrecognised_value_shows_both(self, app, env):
-        """Neither `== 'posts'` nor `== 'replies'`, so neither
-        `filter(False)` runs -- the default, and the only arm with no explicit
-        branch."""
         client = env[0]
 
         body = page(client, show='trash', posts_replies='nonsense').data
@@ -302,9 +239,10 @@ class TestThePostsRepliesFilter:
 
 
 class TestDays:
+    """`days`, the time window."""
+
     def test_zero_removes_the_time_window(self, app, env):
-        """`if days > 0` guards every date filter, so 0 means "all time" rather
-        than "nothing"."""
+        """0 means all time, not nothing."""
         client, downvoted, spammy, deleted, ordinary, quiet = env
         downvoted.posted_at = utcnow() - timedelta(days=365)
         db.session.commit()
@@ -319,20 +257,21 @@ class TestDays:
         assert b'TRASHPOST' not in page(client, show='trash', days=3).data
 
     def test_a_non_numeric_days_takes_the_default(self, app, env):
-        """`type=int` makes Flask substitute the default rather than raise."""
+        """With `type=int` Flask substitutes the default instead of raising."""
         client = env[0]
 
         assert page(client, show='trash', days='abc').status_code == 200
 
 
 class TestWhoMaySeeIt:
+    """Only holders of 'administer communities pages'."""
+
     def test_an_anonymous_visitor_may_not(self, app, env):
         response = app.test_client().get('/admin/content')
 
         assert response.status_code in (302, 401, 403)
 
     def test_an_ordinary_user_may_not(self, app, env):
-        """`permission_required('administer communities pages')`."""
         local = make_instance('other.piefed.local')
         ordinary = make_user(local, 'ordinaryperson', local=True)
         db.session.commit()

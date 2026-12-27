@@ -9,8 +9,11 @@ from tests.test_per_domain_ap_routes import SHOP
 
 @pytest.fixture
 def twins(app, two_domains):
+    """bob and art on each of three domains: the primary one, an onion and shop.example. The primary domain's rows are
+    made last, so an unscoped lookup is likely to find another domain's first.
+    """
     first, onion = two_domains.domains
-    db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))   # the admin form refuses one until C3
+    db.session.add(SiteDomain(domain=SHOP, scheme='https', federates=True))
     db.session.commit()
     clear_domain_cache()
     shop = domain_for_host(SHOP)

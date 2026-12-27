@@ -1,13 +1,10 @@
-"""tests/test_factories_chat.py"""
+"""The chat message factory writes what the code reads."""
 from tests.factories import make_chat_message, make_instance, make_user
 
 
 def test_make_chat_message_builds_a_row_reachable_by_ap_id_and_sender(app, db_session):
-    """Undo/Delete's PM-restore branch queries ChatMessage by ap_id AND
-    sender_id together, so both must be set for the factory to be useful.
-    `deleted` is asserted at an explicitly-passed True rather than its column
-    default, so this proves the parameter works rather than restating the
-    default.
+    """Undo and Delete look a private message up by ap_id and sender_id together. `deleted` is passed as True, so that
+    the test sees the parameter and not the column's default.
     """
     instance = make_instance('peer.example')
     sender = make_user(instance, 'sender')

@@ -1,4 +1,6 @@
-"""microblog_note (spec 2026-10-14 §4.2, amended §10 A2): a local microblogs post as a Mastodon-native Note."""
+"""microblog_note: a local microblogs post as a Mastodon-native Note. Which posts use it, its content, addressing,
+attachments and tags, and the hashtags read from the body.
+"""
 import json
 from pathlib import Path
 
@@ -19,6 +21,7 @@ FIXTURE = Path(__file__).parent / 'fixtures' / 'mastodon_note_v4_5.json'
 
 
 def _local(community_name='microblogs', title='Hello there', body=None, body_html=None, post_type=POST_TYPE_ARTICLE):
+    """A post by alice in the local community `community_name`, which is the microblogs community by default."""
     local = make_instance('test.piefed.local', software='piefed')
     alice = make_user(local, 'alice', local=True)
     community = make_community(community_name, kind=COMMUNITY_KIND_MICROBLOGS if community_name == 'microblogs' else None)
@@ -121,7 +124,7 @@ def test_image_attachment_is_a_document(db_session):
 
 
 def test_our_webp_image_goes_out_as_its_jpeg(db_session):
-    """Pixelfed interop R3: a WebP of ours is sent as the JPEG app/jpeg converts it to (tests/test_jpeg_rendition.py)."""
+    """app/jpeg converts it (tests/test_jpeg_rendition.py)."""
     post = _local(post_type=POST_TYPE_IMAGE)
     post.image = File(source_url='https://test.piefed.local/static/media/a.webp', alt_text='a cat',
                       width=640, height=480)
@@ -287,9 +290,9 @@ def test_malformed_url_is_not_linked_and_does_not_crash(db_session):
     assert post_to_page(post)['type'] == 'Note'
 
 
-# ----------------------------------------------------------------- hashtags in the body (spec §1: hashtags live)
 
 def _hashtag_link(name, shown=None):
+    """The markup a hashtag in the content becomes."""
     return (f'<a class="mention hashtag" href="https://test.piefed.local/tag/{name}" rel="tag">'
             f'#<span>{shown or name}</span></a>')
 
@@ -299,13 +302,13 @@ def _hashtags(note):
 
 
 def _names(body_html):
-    """The hashtags a body holds, as the post create and edit store them in post.tags (§10 A12)."""
+    """The hashtags a body holds, as the post create and edit store them in post.tags."""
     return list(body_hashtags(body_html))
 
 
 def test_body_hashtag_is_linked_and_its_tag_comes_from_post_tags(db_session):
-    """A12 replaces A8: the Note's tag list is post.tags; the body is not scanned for it. A post stored before A12,
-    whose body tags were never stored, links them in content and lists none."""
+    """The Note's tag list is post.tags; the body is not scanned for it. A post whose body tags were never stored links
+    them in its content and lists none."""
     post = _local(title='Hi', body='x #interop', body_html='<p>x #interop</p>')
     note = microblog_note(post, [])
     assert _hashtags(note) == []

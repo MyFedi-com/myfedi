@@ -1,5 +1,6 @@
-"""Reopening a report and taking one on (app.shared.report.reopen_report, assign_report; owner instruction
-2026-11-30): the admin reports queue's buttons and Mastodon's admin `reopen`, `assign_to_self` and `unassign`."""
+"""Reopening a report and taking one on (app.shared.report's reopen_report and assign_report): the admin reports queue's
+buttons and Mastodon's admin `reopen`, `assign_to_self` and `unassign`.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -32,6 +33,7 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer holding 'administer all users' with an admin-scoped token, a reporter and a suspect."""
     staff = _role('Staff', 'administer all users')
     set_setting(admin_scopes.SETTING, staff.id)
     registered, _secret = tokens.register_app('Admin app', ['https://app.example/cb'], ADMIN_SCOPES, None)
@@ -60,8 +62,6 @@ def _fresh(report):
     db.session.expire_all()
     return db.session.get(Report, report.id)
 
-
-# The shared rules ----------------------------------------------------------------------------------------------------
 
 def test_a_closed_report_is_reopened_and_an_open_one_is_not(world):
     resolved = _report(world, REPORT_STATE_RESOLVED)
@@ -98,8 +98,6 @@ def test_a_report_is_taken_on_and_given_up(world):
     assert _fresh(report).assigned_account_id is None
     assert [row.action for row in ModLog.query.order_by(ModLog.id)] == ['assign_report', 'unassign_report']
 
-
-# Mastodon ------------------------------------------------------------------------------------------------------------
 
 def test_mastodon_reopens_a_closed_report(world):
     report = _report(world, REPORT_STATE_RESOLVED)
@@ -165,9 +163,8 @@ def test_another_domains_report_is_not_found(world):
     assert _fresh(report).status == REPORT_STATE_RESOLVED and _fresh(report).assigned_account_id is None
 
 
-# The web queue ------------------------------------------------------------------------------------------------------
-
 def _logged_in(app, user):
+    """A client signed in as `user`, with a valid form token in `client.csrf`."""
     client = app.test_client()
     with app.test_request_context():
         g.pop('csrf_token', None)
@@ -209,8 +206,6 @@ def test_the_queue_names_another_admin_who_took_it_on(world):
     page = _logged_in(world.app, admin).get('/admin/reports')
     assert b'Taken on by rastaff' in page.data and b'Take on' in page.data
 
-
-# The migration -------------------------------------------------------------------------------------------------------
 
 def test_the_migration_adds_and_removes_the_column(world):
     migration = load_revision('5b8e1c3a9d27_*.py')

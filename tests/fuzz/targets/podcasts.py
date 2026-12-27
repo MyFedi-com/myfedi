@@ -1,15 +1,9 @@
-"""Property checks for the podcast surface (tier T9): the Document attachment a local podcast episode's Page
-carries, and the fields its feed item adds.
+"""Property checks for podcast episodes: the attachment an episode's Page carries, and its feed item's fields.
 
-Both read a post's media record and its `extensions['podcast']` episode fields, which are stored JSON, so any value
-can sit in either. uses_podcast_episode decides whether a post is an episode; one it rejects is an ordinary link
-Page, which is fine. For one it accepts, no input may raise, the attachment must keep what Mastodon needs (an
-audio Document at the post's URL, a name within its description limit), and the feed fields must be what feedgen
-takes -- the item target hands them to feedgen through RSSFeed._add_episode, the writer the feed uses, so a value feedgen refuses (an
-itunes_duration ValueError, say) is found.
+Both read stored JSON, so any value can sit in the media record or the episode fields. For any post that
+uses_podcast_episode accepts, nothing may raise, Mastodon's needs must be met, and feedgen must take the item.
 
-No database and no network. The post is built unsaved and never added to a session; both targets need an app for
-SERVER_URL.
+No database and no network. The post is never added to a session; the targets need an app for SERVER_URL.
 """
 
 from feedgen.feed import FeedGenerator
@@ -25,7 +19,7 @@ from tests.fuzz.targets.signatures import _fields, _json_or_text, _text
 
 
 def _record(fuzzed) -> dict:
-    """A ready audio record, with the fuzzed keys merged over it; a non-dict fuzz leaves it whole."""
+    """A ready audio record with the fuzzed keys merged over it; a fuzz that is not a dict leaves it whole."""
     record = {'status': 'ready', 'uuid': '2f3c8f0e-6f8d-4b5e-9c1a-0d6a5e1b7f42', 'mime': 'audio/mpeg', 'bytes': 12741,
               'duration_s': 10, 'codec': 'mp3'}
     if isinstance(fuzzed, dict):
@@ -34,6 +28,7 @@ def _record(fuzzed) -> dict:
 
 
 def _episode_post(record, podcast, title: str, image_url: str, flags: int) -> Post:
+    """An unsaved podcast post. Flag bits: 1 NSFW, 2 NSFL, 4 a cover image."""
     server = current_app.config['SERVER_URL']
     community = Community(name='show', kind=COMMUNITY_KIND_PODCAST, ap_followers_url=f'{server}/c/show/followers')
     post = Post(id=1, title=title, type=POST_TYPE_LINK, url=f'{server}/static/media/posts/ab/cd/e.mp3',
@@ -46,8 +41,10 @@ def _episode_post(record, podcast, title: str, image_url: str, flags: int) -> Po
 
 
 def check_podcast_episode_attachment(data: bytes) -> None:
-    """Fields: the media record (JSON, merged over a ready record), the title, the cover art URL. For an episode,
-    the attachment is an audio Document at the post's URL whose name fits Mastodon's description limit."""
+    """An episode's attachment is an audio Document at the post's URL, its name within Mastodon's description limit.
+
+    Fields: the media record, the title, the cover art URL.
+    """
     record_bytes, title_bytes, image_bytes = _fields(data, 3)
     post = _episode_post(_record(_json_or_text(record_bytes)), {}, _text(title_bytes), _text(image_bytes),
                          len(record_bytes))
@@ -61,8 +58,10 @@ def check_podcast_episode_attachment(data: bytes) -> None:
 
 
 def check_podcast_feed_item(data: bytes) -> None:
-    """Fields: the media record, the episode fields (`extensions['podcast']`, any JSON value), the title, the cover
-    art URL. For an episode, the fields have the shapes the feed relies on, and feedgen takes them and renders."""
+    """The item goes through RSSFeed._add_episode, the writer the feed uses, so a value feedgen refuses is found.
+
+    Fields: the media record, the episode fields, the title, the cover art URL.
+    """
     record_bytes, podcast_bytes, title_bytes, image_bytes = _fields(data, 4)
     post = _episode_post(_record(_json_or_text(record_bytes)), _json_or_text(podcast_bytes), _text(title_bytes),
                          _text(image_bytes), len(record_bytes) + len(podcast_bytes))
@@ -85,7 +84,7 @@ def check_podcast_feed_item(data: bytes) -> None:
     feed.rss_str()
 
 
-# None is budgeted: both are linear in the input. Both need an app (SERVER_URL).
+# None is budgeted: both are linear in the input.
 TARGETS = [
     Target(name='podcast_episode_attachment', check=check_podcast_episode_attachment, surface='podcasts',
            budget_ms=None, needs_app=True),

@@ -1,23 +1,7 @@
-"""Code that arrived with the rebase onto upstream v1.7.17.
+"""Features that came with PieFed v1.7.17: topic export and import, a member's shorter page length on two admin
+listings, the Vary header of static files, and the `get_event_start` Jinja global.
 
-The rebase brought in upstream work that no test here had executed, and four
-coverage floors fell below their ratchet because of it:
-
-    topic export and import     `admin_topics_export`, `admin_topics_import`, and
-                                the three helpers behind them in app/admin/util.py:
-                                `serialize_topic_tree`/`serialize_topic_node`,
-                                `create_topic_and_children`, and the
-                                `process_topic_communities` task.
-    per-user page length        `admin_communities` and `admin_users` now honour a
-                                shorter `User.page_length` than their 500 default.
-    static-file Vary            `after_request` strips every Vary member except
-                                Accept-Encoding from a static response, so shared
-                                caches can store one copy.
-    get_event_start             the Jinja global that reads an event post's start.
-
-`admin_topics_import`'s `flash(_('No file uploaded'))` arm is not driven: the
-form's DataRequired refuses an empty upload before the view reaches it, and a
-FileStorage with a filename is always truthy.
+`admin_topics_import`'s "No file uploaded" branch is not tested: the form's DataRequired refuses an empty upload first.
 """
 from datetime import datetime
 from io import BytesIO
@@ -40,6 +24,7 @@ from tests.factories import (COMMUNITY_ADMINISTRATION, grant_permissions, grant_
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A signed-in admin who may manage communities and users, with the client, a CSRF token and the baseline rows."""
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -65,6 +50,7 @@ def env(app, api_baseline):
 
 @pytest.fixture
 def debug_mode(app):
+    """`app.debug` on for one test: the code then runs its tasks inline rather than queueing them."""
     previous = app.debug
     app.debug = True
     yield
@@ -80,12 +66,9 @@ def a_topic(name, machine_name, parent_id=None, countries=None):
     return topic
 
 
-# --------------------------------------------------------------------------
-# Serialising the tree
-# --------------------------------------------------------------------------
-
-
 class TestSerialisingTheTopicTree:
+    """What an export holds for each topic."""
+
     def test_a_parent_carries_its_child(self, env):
         parent = a_topic('Music', 'music', countries=['gb'])
         a_topic('Jazz', 'jazz', parent_id=parent.id)
@@ -121,12 +104,9 @@ class TestSerialisingTheTopicTree:
         assert communities == [public.lemmy_link()]
 
 
-# --------------------------------------------------------------------------
-# Export
-# --------------------------------------------------------------------------
-
-
 class TestExport:
+    """The download itself."""
+
     def test_it_is_a_json_download(self, env):
         a_topic('Music', 'music')
 
@@ -139,12 +119,9 @@ class TestExport:
         assert orjson.loads(response.data)[0]['machine_name'] == 'music'
 
 
-# --------------------------------------------------------------------------
-# Creating topics from imported data
-# --------------------------------------------------------------------------
-
-
 class TestCreatingImportedTopics:
+    """`create_topic_and_children`, which makes the rows and leaves the communities to a task."""
+
     def test_a_topic_and_its_children(self, env):
         data = {'machine_name': 'music', 'name': 'Music', 'countries': ['gb'],
                 'show_posts_in_children': True,
@@ -173,6 +150,8 @@ class TestCreatingImportedTopics:
 
 
 class TestAddingImportedCommunitiesToATopic:
+    """`process_topic_communities`, which looks up each community, joins user 1 to it and files it under the topic."""
+
     def test_no_communities_is_nothing_to_do(self, env):
         topic = a_topic('Music', 'music')
 
@@ -186,8 +165,8 @@ class TestAddingImportedCommunitiesToATopic:
         community = make_community('jazz')
         db.session.commit()
 
-        # search_for_community runs inside patch_db_session, so the row it
-        # answers belongs to the task's session -- which is the one committed.
+        # The task looks this up inside its own session, so the double must fetch the row there: a row of the test's
+        # session would not be committed.
         with patch('app.admin.util.search_for_community',
                    side_effect=lambda link, retry=False: db.session.get(Community, community.id)), \
                 patch('app.admin.util.do_subscribe') as subscribe:
@@ -257,12 +236,9 @@ class TestAddingImportedCommunitiesToATopic:
                 process_topic_communities({'communities': ['jazz@elsewhere.example']}, topic.id)
 
 
-# --------------------------------------------------------------------------
-# Import
-# --------------------------------------------------------------------------
-
-
 class TestImport:
+    """The admin's import form."""
+
     def upload(self, env, content):
         return env.client.post('/admin/topics/import', data={
             'csrf_token': env.token,
@@ -295,12 +271,9 @@ class TestImport:
             self.upload(env, b'not json')
 
 
-# --------------------------------------------------------------------------
-# Page length on the admin listings
-# --------------------------------------------------------------------------
-
-
 class TestAShorterPageLength:
+    """Both listings show 500 rows unless the member's own page length is shorter."""
+
     def test_the_community_list_uses_it(self, env):
         env.admin.page_length = 1
         for name in ('first', 'second'):
@@ -322,18 +295,9 @@ class TestAShorterPageLength:
         assert b'page=2' in response.data
 
 
-# --------------------------------------------------------------------------
-# Vary on static files
-# --------------------------------------------------------------------------
-
-
 def after_request_for(app, path, vary):
-    """Run app/request_hooks.py's after_request alone, on a non-HTML response.
-
-    Alone, so the Vary it leaves is the Vary the test sees: no other extension's
-    hook runs after it. Non-HTML, because the hook's text/html branch merges
-    Accept-Language and Cookie back in after the strip -- a static stylesheet or
-    image never takes that branch.
+    """The answer of app/request_hooks.py's after_request alone, so that no other hook changes its Vary. The response is
+    a stylesheet because that hook adds Vary members back for text/html.
     """
     hook = next(func for func in app.after_request_funcs[None]
                 if func.__module__ == 'app.request_hooks' and func.__name__ == 'after_request')
@@ -344,6 +308,8 @@ def after_request_for(app, path, vary):
 
 
 class TestStaticVary:
+    """Static files vary on Accept-Encoding alone, so that a shared cache can keep one copy."""
+
     def test_only_accept_encoding_is_kept(self, app, db_session):
         response = after_request_for(app, '/static/styles.css', 'Cookie, Accept-Encoding, Accept-Language')
         assert response.headers['Vary'] == 'Accept-Encoding'
@@ -358,12 +324,9 @@ class TestStaticVary:
         assert 'immutable' not in response.headers.get('Cache-Control', '')
 
 
-# --------------------------------------------------------------------------
-# get_event_start
-# --------------------------------------------------------------------------
-
-
 class TestGetEventStart:
+    """The start of an event post, or None."""
+
     def event_post(self, env, start):
         community = make_community('events')
         post = make_post(community, env.baseline.user1, 'https://test.piefed.local/post/event')

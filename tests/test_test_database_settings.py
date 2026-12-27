@@ -1,12 +1,8 @@
-"""The disposable test database is tuned for a suite of tiny, unanalysed tables.
+"""The disposable test database is tuned for a suite of tiny tables that are never analysed.
 
-JIT off: the suite's tables are fresh and never ANALYZEd, so the planner has no
-statistics, and a post query eager-loading a dozen LEFT JOINs is costed at about
-a million rows. That crossed jit_above_cost, jit_optimize_above_cost and
-jit_inline_above_cost, and Postgres spent ~2.7 seconds JIT-compiling (92
-functions) a query that then ran in milliseconds over five rows -- every API post
-list and front-page test paid it, once per listing. Production tables are
-analysed, so this is a test-stack setting (compose.test.yaml), not an app one.
+JIT is off (compose.test.yaml): without statistics the planner costs a post query with many joins so high that Postgres
+spends seconds compiling a query that runs in milliseconds. Production tables are analysed, so this is a setting of the
+test stack and not of the app.
 """
 from sqlalchemy import text
 

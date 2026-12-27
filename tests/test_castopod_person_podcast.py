@@ -1,6 +1,7 @@
-"""Interop D24 / D12 workaround `castopod_person_is_podcast`: real Castopod servers (1.13.4-1.15.5) publish a
-podcast's actor as type `Person`, not `Podcast`. Castopod federates only podcasts, so a Person whose own host runs
-Castopod is a podcast: it gets a User and a Community twin, and its episode Notes go to the twin."""
+"""The interop workaround `castopod_person_is_podcast`: Castopod servers (1.13.4-1.15.5) publish a podcast's actor as
+type `Person`, not `Podcast`. Castopod federates only podcasts, so a Person whose own host runs Castopod gets a User
+and a Community twin, and its episode Notes go to the twin.
+"""
 from types import SimpleNamespace
 
 import httpx
@@ -23,8 +24,9 @@ PEM = '-----BEGIN PUBLIC KEY-----\nnot-a-real-key\n-----END PUBLIC KEY-----\n'
 
 
 def castopod_person(name='mypodcast', server=CASTO, **fields):
-    """A Castopod 1.13-1.15 podcast actor document, trimmed from https://casto.bitcoinaudible.de/@BitcoinAudibleDE:
-    type Person, no rssFeed, Castopod's nodeInfo2Url."""
+    """A podcast's actor document as Castopod 1.13-1.15 serves it: type Person, no rssFeed, Castopod's nodeInfo2Url.
+    `fields` override.
+    """
     actor = f'https://{server}/@{name}'
     document = {'@context': ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v1'],
                 'id': actor, 'type': 'Person', 'to': [PUBLIC], 'name': 'My Podcast', 'preferredUsername': name,
@@ -37,6 +39,7 @@ def castopod_person(name='mypodcast', server=CASTO, **fields):
 
 
 def episode(author, note_id):
+    """The Create of an episode Note by `author`."""
     return {'id': f'{note_id}/activity', 'type': 'Create', 'actor': author.ap_profile_id, 'to': [PUBLIC], 'cc': [],
             'object': {'id': note_id, 'type': 'Note', 'content': '<p>new episode</p>',
                        'attributedTo': author.ap_profile_id, 'to': [PUBLIC], 'cc': []}}
@@ -44,7 +47,8 @@ def episode(author, note_id):
 
 @pytest.fixture
 def world(app, db_session):
-    seed_community_owner('local.example')   # instance 1 and user 1, which the microblogs community needs
+    """A site that already knows a Castopod server and a Mastodon server."""
+    seed_community_owner('local.example')  # the microblogs community needs instance 1 and user 1
     make_site()
     return SimpleNamespace(casto=make_instance(CASTO, 'castopod'), masto=make_instance(MASTO, 'mastodon'))
 
@@ -112,8 +116,9 @@ def test_unknown_software_is_read_from_nodeinfo_once_and_stored(app, db_session,
 
 
 def test_unknown_software_falls_back_to_nodeinfo2_which_castopod_1_13_serves(app, db_session, http_mock):
-    """casto.bitcoinaudible.de (Castopod 1.13.5) answers /.well-known/nodeinfo with 404 `""` and serves only
-    /.well-known/x-nodeinfo2, the actor's nodeInfo2Url."""
+    """Castopod 1.13.5 answers /.well-known/nodeinfo with 404 `""` and serves only /.well-known/x-nodeinfo2, the
+    actor's nodeInfo2Url.
+    """
     instance = make_instance(CASTO, 'unknown')
     http_mock.get(f'https://{CASTO}/.well-known/nodeinfo').respond(404, json='')
     node2 = http_mock.get(f'https://{CASTO}/.well-known/x-nodeinfo2').respond(json={
@@ -181,16 +186,15 @@ def test_a_refresh_of_a_stored_castopod_person_creates_its_twin(world):
     assert podcast_community_for(db.session.get(User, user.id)) is not None
 
 
-# Security review of a035710ec: a host whose nodeinfo fails must not cost a blocking request per actor.
-
 @pytest.fixture
 def real_cache(app, monkeypatch):
-    """conftest's NullCache forgets every write; a real cache for the remembered failure."""
+    """A cache that keeps what is written: the suite's NullCache would forget the remembered failure."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
     return cache
 
 
 def three_people(server=CASTO):
+    """Three actors from one server, which must not cost three nodeinfo requests."""
     for name in ('one', 'two', 'three'):
         actor_json_to_model(castopod_person(name=name, server=server), name, server)
 
@@ -211,7 +215,7 @@ def test_a_remembered_failure_expires_and_nodeinfo_is_read_again(app, db_session
     well_known = http_mock.get(f'https://{CASTO}/.well-known/nodeinfo').mock(side_effect=httpx.ConnectError('down'))
     three_people()
 
-    real_cache.delete(f'interop:nodeinfo-failed:{CASTO}')   # the 24-hour window has passed
+    real_cache.delete(f'interop:nodeinfo-failed:{CASTO}')  # as if the 24-hour window had passed
     actor_json_to_model(castopod_person(name='four'), 'four', CASTO)
 
     assert well_known.call_count == 2
@@ -225,7 +229,7 @@ def test_the_failure_is_remembered_for_a_day(app, db_session, http_mock, monkeyp
 
     actor_json_to_model(castopod_person(), 'mypodcast', CASTO)
 
-    # flask-caching 2.5 sends memoized lookups through the same cache.set: keep this test to its key
+    # flask-caching sends memoized lookups through the same cache.set, so keep to this test's key
     assert {k: v for k, v in stored.items() if k.startswith('interop:')} == {f'interop:nodeinfo-failed:{CASTO}': 24 * 60 * 60}
 
 
@@ -268,9 +272,9 @@ def test_a_capped_nodeinfo_read_gives_each_request_only_the_time_left(app, monke
     assert len(seen) == 2 and all(0 < seconds <= 5 for seconds in seen)
 
 
-# Owner ruling: a podcast posting into its own twin is exempt from the new-account cap ("3 posts in the first 24h").
-
 def a_fresh_podcast_with_five_posts():
+    """A podcast over the new-account posting cap. The owner's ruling: it is exempt in its own twin and nowhere else.
+    """
     user = actor_json_to_model(castopod_person(), 'mypodcast', CASTO)
     user.post_count = 5
     db.session.commit()
@@ -314,8 +318,8 @@ def test_a_banned_instance_still_refuses_the_podcast_in_its_twin(world, monkeypa
     assert app_utils.can_create_post(user, podcast_community_for(user)) is False
 
 
-# Owner ruling: a podcast's own episode Note in its twin is titled with the episode link's text, not the text up to
-# its first period. Trimmed from https://casto.bitcoinaudible.de/@BitcoinAudibleDE/posts/34e64381-... (2026-10-04).
+# A real episode Note, trimmed. The owner's ruling: in the twin it is titled with the episode link's text, not with the
+# text up to its first period, which would be "208".
 
 BA = 'casto.bitcoinaudible.de'
 BA_ACTOR = f'https://{BA}/@BitcoinAudibleDE'
@@ -329,11 +333,13 @@ BA_NOTE = {'@context': 'https://www.w3.org/ns/activitystreams',
 
 @pytest.fixture
 def bitcoin_audible(world):
+    """The podcast that published BA_NOTE, stored with its twin."""
     make_instance(BA, 'castopod')
     return actor_json_to_model(castopod_person(name='BitcoinAudibleDE', server=BA), 'BitcoinAudibleDE', BA)
 
 
 def deliver(author, note):
+    """Process `note` as a Create by `author` and return the stored post."""
     note = dict(note, attributedTo=author.ap_profile_id)
     process_new_content(author, None, False, {'id': f"{note['id']}/activity", 'type': 'Create',
                                               'actor': author.ap_profile_id, 'to': [PUBLIC], 'cc': [],
@@ -342,7 +348,7 @@ def deliver(author, note):
 
 
 def test_a_podcast_episode_is_titled_with_its_episode_link_text(bitcoin_audible, http_mock):
-    http_mock.get(BA_EPISODE).respond(404)   # C1's audio fetch
+    http_mock.get(BA_EPISODE).respond(404)  # the audio fetch from the episode's page
 
     post = deliver(bitcoin_audible, BA_NOTE)
 
@@ -359,7 +365,7 @@ def test_the_episode_link_may_be_the_notes_url_and_its_text_is_collapsed_and_cap
     post = deliver(bitcoin_audible, note)
 
     from app.utils import shorten_string
-    assert post.title == shorten_string('Folge 209. ' + 'x' * 300, 255)   # capped as new_post caps a warning title
+    assert post.title == shorten_string('Folge 209. ' + 'x' * 300, 255)  # capped as new_post caps a warning title
 
 
 def test_a_podcast_note_without_an_episode_link_keeps_todays_title(bitcoin_audible):
@@ -372,7 +378,7 @@ def test_a_podcast_note_without_an_episode_link_keeps_todays_title(bitcoin_audib
 def test_a_persons_note_with_the_same_shape_keeps_todays_title(world, http_mock):
     alice = actor_json_to_model(castopod_person(name='alice', server=MASTO), 'alice', MASTO)
     episode_page = f'https://{MASTO}/@alice/episodes/208-x'
-    http_mock.get(episode_page).respond(404)   # C1's audio fetch looks at any author's own-host episode link
+    http_mock.get(episode_page).respond(404)  # the audio fetch looks at any author's own-host episode link
     note = dict(BA_NOTE, id=f'https://{MASTO}/@alice/posts/1',
                 content=f'<a href="{episode_page}">208. Martin Connor - Bitcoin</a><br/>')
 
@@ -393,13 +399,15 @@ def test_an_update_of_a_podcast_episode_keeps_the_episode_title(bitcoin_audible,
 
 
 def _listed(host, platform='castopod'):
+    """An entry for `host` in the podcast directory."""
     from tests.discovery_fixtures import add_entry
     add_entry('Listed', platform=platform, host=host, url=f'https://{host}/@listed')
 
 
 def test_unreadable_nodeinfo_on_a_host_the_castopod_index_lists_is_castopod(app, db_session, http_mock):
-    """Many Castopod servers answer neither nodeinfo nor NodeInfo2 (the primary domain: 126 podcasts in one sync never got
-    a community). index.castopod.org lists only Castopod servers, so a host it lists is one, and that is stored."""
+    """Many Castopod servers answer neither nodeinfo nor NodeInfo2. index.castopod.org lists only Castopod servers, so
+    a host it lists counts as one.
+    """
     instance = make_instance(CASTO, 'unknown')
     http_mock.get(f'https://{CASTO}/.well-known/nodeinfo').mock(side_effect=httpx.ConnectError('down'))
     _listed(CASTO)
@@ -438,7 +446,7 @@ def test_a_readable_nodeinfo_wins_over_the_directory(app, db_session, http_mock)
 
 def test_a_directory_answer_is_not_stored_so_a_later_readable_nodeinfo_corrects_it(app, db_session, http_mock,
                                                                                     real_cache):
-    """Security review of fc632a22c: a wrong or hostile directory listing must not misclassify a host for good."""
+    """A wrong or hostile directory listing must not misclassify a host for good."""
     instance = make_instance(CASTO, 'unknown')
     real_cache.set(f'interop:nodeinfo-failed:{CASTO}', True)
     _listed(CASTO)

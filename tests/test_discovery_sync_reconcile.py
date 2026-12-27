@@ -1,4 +1,6 @@
-"""Interop D24 proactive sync: the daily reconcile keeps exactly each host's top N synced."""
+"""The daily reconcile syncs each host's most followed channels and podcasts, up to the set number, and drops the
+others. It adds a limited number per host and per run.
+"""
 from datetime import timedelta
 from fnmatch import fnmatch
 
@@ -18,6 +20,7 @@ pytestmark = pytest.mark.usefixtures('site', 'fresh_cache')
 
 @pytest.fixture(autouse=True)
 def founder(db_session):
+    """Takes user id 1, which counts as an admin whatever its roles."""
     make_user(make_instance('test.piefed.local', software='piefed'), 'founder', local=True)
 
 
@@ -52,6 +55,7 @@ def fed(monkeypatch):
 
 
 def chans(host, count, start=1000):
+    """`count` entries on one host, most followed first."""
     return [add_entry(f'C{i:02d}{host[:2]}', host=host, followers=start - i) for i in range(count)]
 
 
@@ -106,7 +110,6 @@ def test_adds_ramp_at_ten_per_host_per_run(db_session, fed):
 
 
 def test_lowering_n_drops_the_lowest_ranked_and_keeps_the_rest_untouched(db_session, fed):
-    """Review Focus 3."""
     set_setting('discovery_sync_per_host', 4)
     entries = chans('tube.example', 4)
     reconcile_sync()
@@ -133,7 +136,6 @@ def test_per_host_zero_drops_everything(db_session, fed):
 
 
 def test_dropping_a_channel_a_local_user_joined_keeps_their_membership(db_session, fed):
-    """Review Focus 4."""
     set_setting('discovery_sync_per_host', 1)
     entry = chans('tube.example', 1)[0]
     reconcile_sync()
@@ -165,7 +167,7 @@ def test_drop_row_with_no_community_still_deletes_it(db_session, fed, monkeypatc
     db.session.commit()
     row = db.session.get(DiscoverySync, community.id)
     real_get = db.session.get
-    # the FK cascades a deleted community's row away, so fake the lookup finding no community instead
+    # The FK cascades a deleted community's row away, so fake the lookup finding no community instead.
     monkeypatch.setattr(db.session, 'get', lambda model, ident: None if model is Community else real_get(model, ident))
 
     sync.drop_row(row)
@@ -244,7 +246,6 @@ def test_the_task_reconciles_then_polls(db_session, monkeypatch):
     order = []
     monkeypatch.setattr(sync, 'reconcile_sync', lambda: order.append('reconcile') or {'added': 0})
     monkeypatch.setattr(sync, 'enqueue_polls', lambda: order.append('poll') or 0)
-    # Pixelfed seeding (spec 2026-10-29) rides on the same task, after the channels
     monkeypatch.setattr(sync, 'reconcile_people', lambda: order.append('people') or {'added': 1})
     monkeypatch.setattr(sync, 'enqueue_person_polls', lambda: order.append('people polls') or 0)
 
@@ -368,8 +369,9 @@ def test_refollowed_counts_only_follows_that_were_sent(db_session, fed, monkeypa
 
 
 def test_one_run_adds_at_most_fifty_communities_across_all_hosts(db_session, fed):
-    """The per-host ramp bounds one host, not the run: the primary domain's first sync added ~1000 communities across
-    hundreds of hosts, and their backfills buried the instance's inbox under ~17,000 queued tasks."""
+    """The per-host ramp bounds one host, not the run. A first sync spans hundreds of hosts, and their backfills would
+    bury the task queue.
+    """
     set_setting('discovery_sync_per_host', 1)
     for index in range(60):
         add_entry(f'Capchan{index:02d}', host=f'cap{index:02d}.example', followers=100 - index)
@@ -381,7 +383,7 @@ def test_one_run_adds_at_most_fifty_communities_across_all_hosts(db_session, fed
 
 
 def test_the_run_cap_counts_adds_on_a_host_that_later_fails(db_session, fed, monkeypatch):
-    """A host that fails after some adds keeps them (each add commits), so they count against the cap."""
+    """Each add commits, so those made before the failure stay and count against the cap."""
     set_setting('discovery_sync_per_host', 2)
     monkeypatch.setattr(sync, 'ADDS_PER_RUN', 3)
     first = add_entry('Ok1', host='aaa.example', followers=9)

@@ -1,6 +1,7 @@
-"""Google, Mastodon and Discord login (app/auth/routes.py) on a server that has not configured that provider: each
-of its routes is a 404, never a 500 (fuzz-routes finding, 2026-11-13: AttributeError('No such client: google')).
-The provider is registered only when its client id is set (app/__init__.py), and the test config sets none."""
+"""Google, Mastodon and Discord login (app/auth/routes.py) on a server that has not configured the provider: each of its
+routes is a 404. The provider is registered only when its client id is set (app/__init__.py), and the test config sets
+none.
+"""
 import pytest
 
 from app import db

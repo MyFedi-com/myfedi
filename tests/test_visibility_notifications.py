@@ -1,4 +1,4 @@
-"""Notifications about followers-only content reach permitted viewers only (D6, Task 9)."""
+"""Notifications about followers-only content reach permitted viewers only."""
 import contextlib
 from datetime import timedelta
 
@@ -17,6 +17,8 @@ from tests.factories import (make_community_member, make_feed, make_feed_item, m
 
 
 class _LockOnlyRedis:
+    """Stands in for `app.redis_client`, since fakeredis cannot release a lock."""
+
     def lock(self, *args, **kwargs):
         return contextlib.nullcontext()
 
@@ -89,7 +91,7 @@ def test_followers_only_post_in_a_followed_topic_notifies_a_follower_but_not_a_s
 
 def test_followers_only_post_in_a_followed_feed_notifies_a_follower_but_not_a_stranger(world):
     w = world
-    feed = make_feed(w.author.instance, 'newsfeed', public=True, local=True)   # a private one notifies non-members of nothing
+    feed = make_feed(w.author.instance, 'newsfeed', public=True, local=True)  # a private feed notifies only its members
     make_feed_item(feed, w.community)
     for user in (w.follower, w.stranger, w.pending):
         make_notification_subscription(user, feed.id, NOTIF_FEED)
@@ -125,8 +127,9 @@ def test_a_reply_is_judged_by_its_own_visibility_not_its_posts(world):
 
 
 def test_followers_only_reply_to_a_comment_notifies_a_follower_and_the_parent_author_but_not_a_stranger(world):
-    """R-REPLYVIEW: the stranger wrote the comment answered, so the answer was pushed to them and they may see it;
-    pat (a pending follower, otherwise a stranger) may not."""
+    """The stranger wrote the comment answered, so the answer was sent to them and they may see it. The pending
+    follower may not.
+    """
     w = world
     child = make_post_reply(w.public_post, w.author, 'followers-only answer')
     child.visibility = 'followers'
@@ -170,11 +173,10 @@ def test_the_unread_digest_lists_public_posts_only_even_for_a_follower(world, mo
     assert 'FOLLOWERS-ONLY-TITLE' not in sent[0]
 
 
-# --- mention notifications are gated like every other notification ---------
-
 def _local_recipient(name, follows=None):
-    """A new local user of its own (never a fixture user, whose follows would decide the outcome), optionally an
-    accepted follower of `follows`."""
+    """A new local user, optionally an accepted follower of `follows`. A user of the fixture would not do: their own
+    follows would decide the outcome.
+    """
     user = make_user(None, name, local=True)
     user.ap_profile_id = f'https://test.piefed.local/u/{name}'
     db.session.commit()
@@ -236,7 +238,7 @@ def test_a_created_followers_only_reply_mentions_only_a_follower(world, monkeypa
 
 
 def test_a_local_followers_only_post_notifies_every_mentioned_user(db_session):
-    """R-REPLYVIEW: a Mentioned user was sent it (cc) and may see it, follower or not."""
+    """A mentioned user was sent it (cc) and may see it, follower or not."""
     from tests.test_shared_tasks_send_post import _seed, _send
     s = _seed(body='hello @fran@test.piefed.local and @sam@test.piefed.local')
     follower = make_user(s.instance, 'fran', local=True)
@@ -252,7 +254,7 @@ def test_a_local_followers_only_post_notifies_every_mentioned_user(db_session):
 
 
 def test_a_local_followers_only_reply_notifies_every_mentioned_user(db_session):
-    """R-REPLYVIEW: a Mentioned user was sent it (cc) and may see it, follower or not."""
+    """A mentioned user was sent it (cc) and may see it, follower or not."""
     from tests.test_shared_tasks_send_reply import _seed, _send
     s = _seed(body='hello @fran@test.piefed.local and @sam@test.piefed.local')
     follower = make_user(s.instance, 'fran', local=True)

@@ -1,3 +1,7 @@
+"""The app's ffmpeg and ffprobe wrapper (app/shared/ffmpeg.py): its sandboxed commands and their errors, frames, covers
+and renditions, and the retry for colour labels the standard reserves. The tests run the real tools on
+tests/fixtures/media, or a fake subprocess.run where the command itself is what matters.
+"""
 import os
 import subprocess
 
@@ -39,9 +43,9 @@ def test_probe_command_is_sandboxed(monkeypatch):
 
 
 def test_the_tools_run_without_the_apps_environment(monkeypatch):
-    """ffmpeg parses untrusted bytes: it gets PATH and nothing else of the app's environment (database URL, S3 keys,
-    the secret key), plus one malloc arena: each thread's own arena reserves 64 MiB of the 1 GiB address space, and
-    with them a 1080x1920 frame failed under 384 MiB about 4 times in 20 (with one arena, never)."""
+    """ffmpeg parses untrusted bytes, so of the app's environment (database URL, S3 keys, the secret key) it gets only
+    PATH. It gets one malloc arena because each thread's own would reserve 64 MiB of the 1 GiB address space.
+    """
     seen = {}
 
     def fake_run(cmd, **kwargs):
@@ -77,7 +81,7 @@ def test_ffmpeg_commands_are_sandboxed(monkeypatch, tmp_path):
 
 
 def _playlist(tmp_path, name):
-    # A playlist is media for the hls demuxer; the whitelist must refuse it before any segment is read.
+    # A playlist is media for the hls demuxer: the whitelist must refuse it before any segment is read.
     path = tmp_path / name
     path.write_bytes(b'#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile:///etc/hostname\n#EXT-X-ENDLIST\n')
     return str(path)
@@ -114,7 +118,7 @@ def test_error_text_hides_local_paths(tmp_path):
 
 
 def test_frame_past_the_end_raises(tmp_path):
-    # ffmpeg 7.1 exits non-zero here; the 'wrote no image' guard covers builds that exit 0 (next test).
+    # Builds of ffmpeg that exit 0 here are covered by the next test.
     with pytest.raises(MediaToolError):
         extract_frame(os.path.join(FIX, 'video_h264.mp4'), 60, str(tmp_path / 'f.jpg'))
 
@@ -165,10 +169,9 @@ def test_frame_and_cover_are_written(tmp_path):
 
 
 def test_frame_of_a_full_size_video_fits_the_address_space_limit(tmp_path):
-    """A phone-size video decodes and encodes inside the 1 GiB limit (512 MiB until 2026-10-30). ffmpeg starts one thread per core for the
-    decoder and again for the JPEG encoder; on a 32-core host the decoder's ran out of address space
-    (get_buffer() failed) and, with only those limited, the encoder's failed to open about 4 extractions in 10. Ten
-    extractions here, so an unlimited side cannot pass by luck."""
+    """ffmpeg starts one thread per core for the decoder and again for the JPEG encoder, and on a host with many cores
+    either could run out of the 1 GiB address space. Ten extractions, so an unlimited side cannot pass by luck.
+    """
     clip = tmp_path / 'portrait.mp4'
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30:duration=1',
                     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', str(clip)], check=True, stdin=subprocess.DEVNULL)
@@ -183,16 +186,14 @@ def test_cover_of_audio_without_picture_raises(tmp_path):
         extract_cover(os.path.join(FIX, 'audio.mp3'), str(tmp_path / 'c.jpg'))
 
 
-# ---------------------------------------------------------------- colour labels the standard reserves
-
-
 RESERVED = os.path.join(FIX, 'video_reserved_colour.mp4')
 UNSPECIFIED = ['-bsf:v', 'h264_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2']
 
 
 def test_a_video_whose_colour_labels_are_reserved_still_gives_a_frame_a_cover_and_a_rendition(tmp_path):
-    """video_reserved_colour.mp4 labels its primaries, transfer and matrix 3, a value the standard reserves: the
-    ffmpeg 7.1 of the test image refuses to decode it as it is ('Invalid color space')."""
+    """video_reserved_colour.mp4 labels its primaries, transfer and matrix 3, a value the standard reserves. ffmpeg 7.1
+    refuses to decode it as it is ('Invalid color space').
+    """
     extract_frame(RESERVED, 0.5, str(tmp_path / 'f.jpg'))
     extract_cover(RESERVED, str(tmp_path / 'c.jpg'))
     transcode(RESERVED, str(tmp_path / 'r.mp4'), 32, False, 60)
@@ -223,6 +224,7 @@ def test_refused_colour_labels_are_tried_again_as_unspecified(monkeypatch, tmp_p
 
 
 def _clock(monkeypatch, *readings):
+    """Make the module's monotonic clock answer these readings in turn."""
     times = iter(readings)
     monkeypatch.setattr(ffmpeg.time, 'monotonic', lambda: next(times))
 

@@ -1,8 +1,8 @@
-"""Ruling R1 (2026-11-30): a person's password, their two-factor login and the account itself change from any app,
-its own or another's, only by a request that re-authenticates: the current password and, on an account with two-factor
-login, a current code from its secret, in the login's shared bucket of codes (app.shared.account.reauthenticate). A
-token alone is never enough. One rule, asked by PeerTube's, Pixelfed's and Lemmy's (v3 and v4) endpoints alike; each
-refuses in its own shape. The first account is never deleted, and a new password ends every token (O15)."""
+"""A person's password, their two-factor login and the account itself change from any app, its own or another's, only by
+a request that re-authenticates: the current password and, on an account with two-factor login, a current code from its
+secret, in the login's shared bucket of codes (app.shared.account.reauthenticate). A token alone is never enough. One
+rule for PeerTube's, Pixelfed's and Lemmy's (v3 and v4) endpoints; each refuses in its own shape. The first account is
+never deleted, and a new password ends every token."""
 import time
 
 import pyotp
@@ -23,6 +23,7 @@ AWAY = {'REMOTE_ADDR': '203.0.113.21'}   # 127.0.0.1 is trusted, so never limite
 
 
 def _wrong(totp) -> str:
+    """A code that is not right now, nor in the steps around it."""
     now = time.time()
     taken = {totp.at(now + 30 * step) for step in range(-2, 3)}
     return next(code for code in ('123456', '654321', '111111', '222222', '333333') if code not in taken)
@@ -43,7 +44,7 @@ def _person(name: str, two_factor: bool):
 
 
 def _app_token(person, scopes: str = SCOPES) -> dict:
-    """Another app's token: no longer told apart from the instance's own client (O13 replaced)."""
+    """Another app's token, which the endpoints treat like the instance's own client."""
     registered, _secret = tokens.register_app('Some app', ['https://app.example/cb'], scopes, None)
     access, _refresh = tokens.issue_token(registered, person, scopes)
     return {'Authorization': f'Bearer {access}'}
@@ -64,7 +65,7 @@ def world(app, api_baseline, monkeypatch):
     return app.test_client()
 
 
-# each protocol's password change: (method, path, body(password, code), headers(person), answer check) ---------------
+# Each protocol's password change, called alike: (client, person, password, code, headers, environ).
 
 def _peertube_change(client, person, password, code, headers=None, environ=None):
     body = {'password': NEW}
@@ -105,7 +106,7 @@ def _refused_as(protocol: str, response, reason: str):
     elif protocol == 'pixelfed':
         assert response.status_code == 422 and response.get_json()['errors'], response.data
     else:
-        # v4 answers a wrong login 401, as Lemmy 1.0 does (app.lemmy.v4.errors)
+        # v4 answers a wrong login 401, as Lemmy 1.0 does (app.lemmy.v4.errors).
         assert response.status_code in (400, 401) and response.get_json()['error'] == reason, response.data
 
 
@@ -138,7 +139,6 @@ def test_a_two_factor_account_needs_a_right_code(world, protocol, change):
     _refused_as(protocol, change(world, person, PASSWORD, None), 'missing_totp_token')
     _refused_as(protocol, change(world, person, PASSWORD, _wrong(totp)), 'incorrect_totp_token')
     assert _fresh(person).check_password(PASSWORD)
-    # a wrong password with a right code is the password's refusal: the code is not even tried
     _refused_as(protocol, change(world, person, 'not it', totp.now()), 'incorrect_login')
     response = change(world, person, PASSWORD, totp.now())
     assert response.status_code in (200, 204), response.data
@@ -154,11 +154,10 @@ def test_a_right_request_changes_the_password_and_ends_every_token(world, protoc
     assert _fresh(person).check_password(NEW)
     if protocol == 'pixelfed':
         assert response.get_json()['id'] == str(person.id)
-    # O15: every token ends, another app's too
     assert world.get('/api/v1/accounts/verify_credentials', headers=other).status_code == 401
 
 
-# the account deleted ------------------------------------------------------------------------------------------------
+# Each protocol's deletion of the account, called alike.
 
 def _peertube_delete(client, person, password, code, headers=None):
     body = {} if password is None else {'currentPassword': password}
@@ -257,11 +256,9 @@ def test_pixelfeds_change_is_refused_as_laravel_refuses_a_form(world, body):
     assert _fresh(person).check_password(PASSWORD)
 
 
-# two-factor login ------------------------------------------------------------------------------------------------------
-
 def test_peertube_two_factor_from_another_app_reauthenticates(world):
-    """O13's local-client rule is gone: another app's token sets up and turns off two-factor login, with the password
-    to begin and the password and a code (the header PeerTube's login sends it in) to end."""
+    """Another app's token sets up and turns off two-factor login: the password to begin, and the password and a code
+    (in the header PeerTube's login sends it in) to end."""
     person, _totp = _person('reauthpt2fa', False)
     headers = _app_token(person)
     base = f'/api/v1/users/{person.id}/two-factor'
@@ -279,7 +276,7 @@ def test_peertube_two_factor_from_another_app_reauthenticates(world):
                       totp.now()}).status_code == 204
     assert UserTotpSecret.query.filter_by(user_id=person.id).count() == 0
     response = world.post(f'{base}/disable', json={'currentPassword': PASSWORD}, headers=headers)
-    assert response.status_code == 400   # not on: nothing to turn off
+    assert response.status_code == 400
 
 
 def test_peertubes_confirmation_keeps_the_limiters_429(world, monkeypatch):
@@ -294,9 +291,8 @@ def test_peertubes_confirmation_keeps_the_limiters_429(world, monkeypatch):
 
 
 def test_a_secret_left_waiting_by_an_earlier_test_is_gone(app, world):
-    """Ids are reused from test to test but Redis is not reset, so a secret one test left waiting was found by the
-    next test's account of the same id. tests/conftest.py's db_session clears it before each test: set one, as a test
-    would leave it, run that clearing, and it is gone."""
+    """Ids are reused from test to test but Redis is not reset, so one test's waiting secret would be found by the next
+    test's account of the same id. tests/conftest.py's db_session clears it before each test."""
     person, _totp = _person('reauthleaves', False)
     with app.test_request_context():
         shared_account.totp_begin(person, PASSWORD)
@@ -327,10 +323,9 @@ def test_lemmys_two_factor_cannot_be_turned_off_by_a_code_alone(world, path):
     assert UserTotpSecret.query.filter_by(user_id=person.id).count() == 1
 
 
-# the rate limits ----------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def limited(onion_guard_limits_limited_app, api_baseline, monkeypatch):
+    """An app whose rate limits are on, with empty counters. Call it from AWAY: a trusted address is never limited."""
     monkeypatch.setitem(onion_guard_limits_limited_app.config, 'ENABLE_ALPHA_API', 'true')
     with onion_guard_limits_limited_app.app_context():
         limiter.reset()

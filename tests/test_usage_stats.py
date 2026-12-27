@@ -1,6 +1,9 @@
-"""The admin home's usage counts for the last 24 hours (app/usage_stats.py): anonymous visitors, as unique addresses
-that loaded a page signed out and did not sign in from there, broken down by browser or app, and signed-in users
-seen."""
+"""The admin home's usage counts for the last 24 hours (app/usage_stats.py): anonymous visitors by browser or app,
+signed-in users seen, what pages they asked for, honeypot hits, and fediverse servers sent to the login page.
+
+An anonymous visitor is a unique address that loaded a page signed out and did not sign in from there. NOW is half an
+hour into a day, so the window reaches into the day before.
+"""
 import logging
 import re
 from datetime import datetime, timedelta
@@ -27,7 +30,7 @@ from tests.factories import grant_permission, limit_role, make_instance, make_us
 
 pytestmark = pytest.mark.usefixtures('site')
 
-NOW = datetime(2026, 3, 1, 0, 30)   # half an hour into a day, so the window reaches into the day before
+NOW = datetime(2026, 3, 1, 0, 30)   # half an hour into a day
 HOUR = hour_bucket(NOW)
 CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'
@@ -42,6 +45,7 @@ def warmed(monkeypatch):
 
 @pytest.fixture
 def redis(app, db_session):
+    """The suite's Redis with no usage keys, before and after the test."""
     client = app_pkg.redis_client
     if client is None:   # pragma: no cover - the suite always runs with Redis
         pytest.skip('no Redis')
@@ -57,10 +61,12 @@ def redis(app, db_session):
 
 @pytest.fixture
 def local():
+    """The home instance's row."""
     return make_instance('test.piefed.local')
 
 
 def page(status=200, mimetype='text/html'):
+    """A response to hand to record_visit."""
     return Response('<p>hi</p>', status=status, mimetype=mimetype)
 
 
@@ -90,6 +96,7 @@ def ran_script(app, address='203.0.113.7', user=None, user_agent=CHROME, when=NO
 
 
 def broken_redis():
+    """A Redis that is down: every call raises RedisError."""
     class Broken:
         def pipeline(self, transaction):
             raise RedisError('down')
@@ -98,8 +105,6 @@ def broken_redis():
             raise RedisError('down')
     return Broken()
 
-
-# --- address_digest ---------------------------------------------------------------------------------------------------
 
 def test_an_address_is_counted_as_a_keyed_hash(app):
     with app.app_context():
@@ -128,8 +133,6 @@ def test_no_address_or_a_bad_one_has_no_digest(app, address):
         assert address_digest(address) is None
 
 
-# --- window_buckets ---------------------------------------------------------------------------------------------------
-
 def test_the_window_is_this_hour_and_the_23_before_it():
     buckets = window_buckets(NOW)
     assert len(buckets) == 24 == len(set(buckets))
@@ -138,8 +141,6 @@ def test_the_window_is_this_hour_and_the_23_before_it():
     assert buckets[-1] == '2026022801'
 
 
-# --- agent_family -----------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('user_agent, family', [
     (CHROME, 'Chrome 131 / Windows'),
     (FIREFOX, 'Firefox 133 / Linux'),
@@ -147,12 +148,12 @@ def test_the_window_is_this_hour_and_the_23_before_it():
      'Version/18.1 Mobile/15E148 Safari/604.1', 'Mobile Safari 18 / iOS'),
     (MASTODON, 'Mastodon (fediverse)'),
     ('Misskey/2024.11.0 (https://misskey.example)', 'Misskey (fediverse)'),
-    # Misskey's forks name themselves: before, Catodon grouped as a plain "Catodon" among the browsers
+    # Misskey's forks name themselves
     ('Catodon/24.10.0 (https://catodon.example)', 'Catodon (fediverse)'),
     ('CherryPick/4.11.1 (https://cherrypick.example)', 'CherryPick (fediverse)'),
     ('Foundkey/13.0.0 (https://foundkey.example)', 'Foundkey (fediverse)'),
     ('Iceshrimp.NET/2024.1 (https://iceshrimp.example)', 'Iceshrimp.NET (fediverse)'),
-    # Friendica names itself without a slash: before, this grouped as plain "Friendica", beside its fediverse row
+    # Friendica names itself without a slash
     ("Friendica 'Yellow Archangel' 2024.12-1576; https://friendica.example/", 'Friendica (fediverse)'),
     ('FriendicaFan/1.0', 'FriendicaFan'),   # a name that only begins with one is not that software
     ('python-requests/2.32.3', 'Python Requests 2'),
@@ -182,8 +183,6 @@ def test_a_long_family_is_cut_short():
         assert agent_family('anything') == ('B' * 200 + ' 1')[:80]
 
 
-# --- record_visit -----------------------------------------------------------------------------------------------------
-
 def test_a_signed_out_page_view_is_counted_as_anonymous_with_its_family(app, redis):
     visit(app)
     visit(app)   # the same address again: one address, two pages
@@ -204,8 +203,8 @@ def test_no_address_is_kept(app, redis):
     raw = redis_lib.Redis(connection_pool=redis_lib.ConnectionPool(
         **{**redis.connection_pool.connection_kwargs, 'decode_responses': False}))
     keys = raw.keys(b'usage:*')
-    assert len(keys) == 5   # the anonymous and family HyperLogLogs, and the hashes of families and kinds of page,
-    # overall and the family's
+    assert len(keys) == 5   # the anonymous and family HyperLogLogs, and three hashes:
+    # families, kinds of page, and kinds of page by family
     for key in keys:
         value = raw.dump(key)
         assert b'203.0.113.7' not in value and digest.encode() not in value
@@ -225,15 +224,16 @@ def test_a_signed_in_request_is_counted_as_signed_in(app, redis, local):
                                       page(mimetype='application/rss+xml'), page(status=302), page(status=301),
                                       page(status=304), page(status=204), page(status=206)])
 def test_only_a_page_served_counts_as_a_visit(app, redis, response):
-    """A redirect is not a page: it used to count, so a crawler sent to the login page counted twice."""
+    """A redirect is not a page: a crawler sent to the login page would count twice."""
     visit(app, response=response)
     assert redis.keys('usage:*') == []
 
 
 @pytest.mark.parametrize('method', ['POST', 'HEAD', 'PUT'])
 def test_only_a_get_counts_as_a_visit(app, redis, method):
-    """Other servers' deliveries to the inbox are POSTs that pyfedi answers 200 with an empty text/html body: they
-    made the fediverse software the largest "visitors" by pages."""
+    """Deliveries to the inbox are POSTs, answered 200 with an empty text/html body, so they would make fediverse
+    software the largest visitor.
+    """
     visit(app, method=method, path='/inbox', user_agent=MASTODON)
     assert redis.keys('usage:*') == []
 
@@ -261,8 +261,7 @@ def test_a_signed_in_member_on_the_challenge_counts_as_signed_in(app, redis, loc
 
 @pytest.mark.parametrize('path', ['/health', '/health2'])
 def test_an_uptime_check_is_not_a_page_view(app, redis, path):
-    """The health endpoints answer 200 with a text/html body ('Ok', or nothing) for monitors: they counted as
-    visitors' pages."""
+    """The health endpoints answer monitors 200 with a text/html body."""
     visit(app, path=path)
     assert redis.keys('usage:*') == []
 
@@ -340,8 +339,6 @@ def test_the_hook_records_a_real_request(app, redis, local):
     assert usage.page_views == 1 and usage.agents == [AgentUsage('Firefox 133 / Linux', 1, 0, 1, (('main.about_page', 1),))]
 
 
-# --- keep_window_warm -------------------------------------------------------------------------------------------------
-
 def test_the_windows_keys_are_touched_at_most_every_few_minutes(monkeypatch):
     redis = MagicMock()
     redis.pipeline.return_value.execute.return_value = [['Chrome 131 / Windows']] + [[]] * 23
@@ -351,7 +348,7 @@ def test_the_windows_keys_are_touched_at_most_every_few_minutes(monkeypatch):
 
     keep_window_warm(redis, NOW)
     keys = redis.touch.call_args.args
-    # + verdicts, pages, trap, trap hits, login redirects
+    # the hourly keys; then for the one family its own three
     assert len(keys) == 24 * (5 + 5 + len(usage_stats.VERDICT_ROWS)) + 3
     assert {ANON_KEY.format(hour=HOUR), SIGNED_IN_KEY.format(hour=HOUR), VIEWS_KEY.format(hour=HOUR),
             SCRIPT_KEY.format(hour=HOUR), CHALLENGED_KEY.format(hour=HOUR),
@@ -378,7 +375,7 @@ def test_a_visit_keeps_the_window_warm(app, redis, monkeypatch):
 
 
 def test_a_process_started_just_after_boot_still_warms_at_once(monkeypatch):
-    # time.monotonic() counts from boot: 10 s after it, a "never" of 0.0 read as warmed 10 s ago (a fresh CI machine)
+    # time.monotonic() counts from boot, so 10 s after it a "never" stored as 0.0 would read as warmed 10 s ago
     redis = MagicMock()
     redis.pipeline.return_value.execute.return_value = [[]] * 24
     monkeypatch.setattr(usage_stats.time, 'monotonic', lambda: 10.0)
@@ -387,8 +384,6 @@ def test_a_process_started_just_after_boot_still_warms_at_once(monkeypatch):
     redis.touch.assert_called_once()
     assert usage_stats._last_warmed == 10.0
 
-
-# --- anonymous_usage_24h ----------------------------------------------------------------------------------------------
 
 def test_anonymous_visitors_are_unique_and_exclude_those_who_signed_in(app, redis, local):
     user = make_user(local, 'reader', local=True)
@@ -484,8 +479,6 @@ def test_visitors_that_ran_the_script_and_addresses_turned_away(app, redis, loca
     assert (usage.visitors, usage.ran_script, usage.turned_away) == (2, 1, 2)
 
 
-# --- record_script_run ------------------------------------------------------------------------------------------------
-
 def test_a_script_run_is_counted_under_the_family_its_pages_counted_under(app, redis):
     visit(app)
     ran_script(app)
@@ -539,7 +532,9 @@ def test_the_beacon_route_records_a_script_run(app, redis, local):
 
 @pytest.mark.parametrize('template', ['base.html', 'ui/modern/base.html'])
 def test_the_page_frames_load_the_beacon_only_on_a_visit(template):
-    """Both page frames include usage_beacon.js only where usage_stats.usage_beacon says the page is a visit."""
+    """Read from the template source: both page frames include usage_beacon.js only where usage_stats.usage_beacon says
+    the page is a visit.
+    """
     source = open(f'app/templates/{template}').read()
     found = re.search(r'{% if usage_beacon\(\) -%}\s*{#-[^#]*-#}\s*<script type="module" '
                       r'src="{{ url_for\(\'static\', filename=\'js/usage_beacon.js\'[^>]*id="usage-beacon" '
@@ -577,9 +572,7 @@ def test_a_signed_out_get_for_a_page_is_a_visit_and_loads_the_beacon(app, redis)
                                     {'path': '/anoobis?next=/c/news'}, {'path': '/honey/42'}, {'error': True},
                                     {'user_agent': 'Googlebot/2.1'}, {'address': ''}])
 def test_what_is_not_a_visit_loads_no_beacon(app, redis, kwargs):
-    """A failed sign-in (a POST sent back with its errors), an error page, a crawler that says so: none is counted
-    as a visit, and none loads the beacon, which ran on all of them and made more addresses "run the page's script"
-    than were counted as visitors at all."""
+    """If the beacon ran on these pages, more addresses would "run the page's script" than are counted as visitors."""
     assert beacon_asked(app, **kwargs) is False
 
 
@@ -670,8 +663,6 @@ def test_a_members_only_cms_page_sends_fediverse_software_to_login_as_the_cms_pa
     assert anonymous_usage_24h(utcnow()).login_redirects == [('Mastodon (fediverse)', CMS_PAGE, 1)]
 
 
-# --- users_seen_24h ---------------------------------------------------------------------------------------------------
-
 def test_users_seen_are_local_accounts_active_in_the_last_24_hours(app, local):
     remote = make_instance('remote.example')
     now = utcnow()
@@ -694,10 +685,9 @@ def test_users_seen_are_local_accounts_active_in_the_last_24_hours(app, local):
     assert users_seen_24h() == 2   # seen and unverified
 
 
-# --- the admin home ---------------------------------------------------------------------------------------------------
-
 @pytest.fixture
 def admin_home(app, db_session, local):
+    """A client signed in as an admin of a public instance."""
     db.session.get(Site, 1).private_instance = False
     admin = make_user(local, 'theadmin', local=True)
     db.session.commit()
@@ -711,6 +701,7 @@ def admin_home(app, db_session, local):
 
 
 def home(client, anonymous, users_seen=3, maintenance=None):
+    """The admin home's HTML with the counts doubled."""
     with patch('app.admin.routes.anonymous_usage_24h', return_value=anonymous), \
             patch('app.admin.routes.users_seen_24h', return_value=users_seen), \
             patch('app.admin.routes.maintenance_page_24h', return_value=maintenance):
@@ -718,11 +709,13 @@ def home(client, anonymous, users_seen=3, maintenance=None):
 
 
 def _text(html, element_id):
+    """The content of the paragraph with this id, or None."""
     found = re.search(rf'<p id="{element_id}"[^>]*>(.*?)</p>', html, re.S)
     return found.group(1) if found else None
 
 
 def _rows(html):
+    """The cells of each row of the table of browsers and apps."""
     table = re.search(r'<table [^>]*id="usage-agents">.*?</table>', html, re.S).group(0)
     return [tuple(re.findall(r'<td[^>]*>(.*?)</td>', row, re.S))
             for row in re.findall(r'<tr>\s*<td.*?</tr>', table, re.S)]
@@ -793,6 +786,7 @@ def test_the_admin_home_has_no_maintenance_line_without_a_log(admin_home, app, m
 
 
 def _client_for(app, user):
+    """A client signed in as `user`."""
     forget_login()
     client = app.test_client()
     with client.session_transaction() as session:
@@ -814,8 +808,9 @@ def test_a_holder_of_change_instance_settings_sees_the_counts(app, admin_home, l
 
 @pytest.mark.parametrize('give', ['staff', 'domain admin'])
 def test_others_on_the_dashboard_get_no_counts_and_none_are_made(app, admin_home, local, give):
-    """The counts are the whole instance's: Staff, and an admin whose grants reach only some domains, open the
-    dashboard but neither see them nor cause them to be counted (security review, 2026-12-03)."""
+    """The counts are the whole instance's. Staff, and an admin whose grants reach only some domains, open the dashboard
+    but neither see the counts nor cause them to be made.
+    """
     holder = make_user(local, 'holder', local=True)
     holder.verified = True
     if give == 'staff':
@@ -838,8 +833,6 @@ def test_others_on_the_dashboard_get_no_counts_and_none_are_made(app, admin_home
     anonymous.assert_not_called()
     seen.assert_not_called()
 
-
-# --- pages by kind ------------------------------------------------------------------------------------------------------
 
 def test_page_views_are_counted_by_kind_of_page(app, redis):
     visit(app, path='/')
@@ -883,8 +876,9 @@ def test_each_familys_kinds_of_page_are_counted(app, redis):
 
 
 def test_a_familys_kinds_of_page_keep_the_hours_caps(app, redis, monkeypatch):
-    """No new limit: a family past AGENTS_PER_HOUR counts under Other, and a kind past PAGES_PER_HOUR under Other, as
-    in the two tables they come from."""
+    """A family past AGENTS_PER_HOUR and a kind past PAGES_PER_HOUR count under Other, as in the two tables they come
+    from.
+    """
     monkeypatch.setattr(usage_stats, 'AGENTS_PER_HOUR', 1)
     monkeypatch.setattr(usage_stats, 'PAGES_PER_HOUR', 1)
     visit(app, address='203.0.113.1', user_agent=CHROME, path='/')
@@ -895,6 +889,7 @@ def test_a_familys_kinds_of_page_keep_the_hours_caps(app, redis, monkeypatch):
 
 
 def agent_cells(html):
+    """The last cell, the kinds of page, of each row of the table of browsers and apps."""
     table = re.search(r'<table [^>]*id="usage-agents">.*?</table>', html, re.S).group(0)
     return [re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)[-1].strip()
             for row in re.findall(r'<tr>\s*<td.*?</tr>', table, re.S)]
@@ -924,8 +919,6 @@ def test_the_admin_home_lists_the_kinds_of_page(admin_home):
     assert 'usage-pages' not in home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, []))
 
 
-# --- the honeypot -------------------------------------------------------------------------------------------------------
-
 def trap_hit(app, address='203.0.113.7', when=NOW):
     """record_trap_hit for one honeypot request from `address`."""
     with app.test_request_context('/honey/1', environ_base={'REMOTE_ADDR': address},
@@ -934,7 +927,7 @@ def trap_hit(app, address='203.0.113.7', when=NOW):
 
 
 def test_a_signed_out_honeypot_page_is_not_a_visit(app, redis):
-    """A crawler fleet fetching one /honey URL per address once made nearly all the visitors and their pages."""
+    """Crawlers that fetch one /honey URL per address would otherwise make up nearly all the visitors."""
     visit(app, path='/honey/42')
     visit(app, path='/honey')
     usage = anonymous_usage_24h(NOW)
@@ -995,12 +988,11 @@ def test_the_admin_home_shows_honeypot_hits_on_their_own_line(admin_home):
     assert _text(home(admin_home, AnonymousUsage(5, 1, 0, 5, 24, [])), 'usage-trap') is None
 
 
-# --- fediverse servers sent to the login page ---------------------------------------------------------------------------
-
 FRIENDICA = "Friendica 'Interrupted Fern' 2024.12-1576; https://friendica.example"
 
 
 def to_login(next_path='/u/someone/profile', status=302, location=None):
+    """A redirect to the login page, or to `location`."""
     response = Response('', status=status)
     response.headers['Location'] = location or f'/auth/login?next={next_path}'
     return response

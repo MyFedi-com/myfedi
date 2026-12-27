@@ -202,8 +202,6 @@ def test_more_files_than_a_theme_may_hold(app, monkeypatch):
         read_input(make_zip(entries={'files/a.png': PNG, 'files/b.png': PNG}), False)
 
 
-# --- --default: the theme is also each domain's default theme
-
 def default_of(domain):
     db.session.expire_all()
     row = db.session.get(SiteDomain, domain.id)

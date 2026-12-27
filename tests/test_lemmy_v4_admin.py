@@ -1,7 +1,7 @@
-"""An admin's part of Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §7): admins, purging, registration
-applications, the accounts list, the federation's block and allow lists, the custom emoji, and what PieFed answers
-honestly instead (taglines, OAuth providers), each needing what its web page needs, each answer lemmy-js-client
-1.0's type."""
+"""An admin's part of Lemmy 1.0's API: admins, purging, registration applications, the accounts list, the federation's
+block and allow lists and the custom emoji. Each needs the permission its web page needs, and answers in
+lemmy-js-client 1.0's type. What PieFed does not have (taglines, OAuth providers) is empty or refused.
+"""
 import uuid
 from unittest.mock import patch
 
@@ -17,6 +17,7 @@ from tests.lemmy_v4_client import bearer, call, refused
 
 @pytest.fixture
 def world(lemmy_v4):
+    """The shared world with an admin, whose headers are the default, and an ordinary person (`theirs`)."""
     admin_role()
     admin = make_admin(make_user(None, 'lemmyfouradmin', local=True))
     person = make_user(None, 'lemmyfourperson', local=True)
@@ -25,6 +26,7 @@ def world(lemmy_v4):
 
 @pytest.fixture
 def applied(world):
+    """The world with a registration application waiting."""
     applicant = make_user(None, 'lemmyfourapplicant', local=True)
     registration = UserRegistration(user_id=applicant.id, answer='Let me in', status=0)
     db.session.add(registration)
@@ -80,6 +82,7 @@ def test_an_admin_adds_and_removes_an_admin(world):
 
 @pytest.fixture
 def content(world):
+    """The world with a post and one comment to purge, by someone else."""
     author = make_user(None, 'lemmyfourpurged', local=True)
     community = make_community('lemmyfourpurged')
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/{uuid.uuid4().hex[:10]}')

@@ -21,6 +21,7 @@ function element(id) {
     };
 }
 
+/** Run scripts.js on a page holding only the elements named by `ids`; ready() fires DOMContentLoaded. */
 function compatPage(ids = []) {
     const elements = Object.fromEntries(ids.map(id => [id, element(id)]));
     const listeners = {};

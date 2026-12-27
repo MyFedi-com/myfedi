@@ -1,22 +1,5 @@
-"""Round 269: what survives a failure, in eight small places in app/utils.py.
-
-Most of this round is failure handling, which is where an uncovered line costs the most: each of
-these arms exists because the thing it guards has already gone wrong once, and nothing downstream
-gets a second chance.
-
-    archive_post        the debug filename, the two S3 delete failures it swallows, and the
-                        rollback. Archiving is DESTRUCTIVE -- the body lives in the file afterwards
-                        and not in the row -- so a half-done archive is text that exists nowhere.
-    log_cron_task_to_db the logging of a cron run must not be what makes the cron task fail.
-    instance_banned     read on every inbound activity and every outbound delivery, on its own
-                        session.
-    login_required      the `OPTIONS` and `LOGIN_DISABLED` arm, which is what lets a CORS preflight
-                        and a test client through, and the Flask 1.x call fallback.
-    allowlist_html      the `:emoji:` replacement, which builds an `<img src=...>` out of a value
-                        an admin configured.
-    allowed_instance_domains   the allowlist federation mode's list.
-    instance_redirect_allowed  an unreadable host, refused.
-    get_deduped_post_ids       the tag filter on a listing.
+"""What `app/utils.py` and `app/shared/archive.py` do when something fails or cannot be read: archiving a post, logging
+a cron run, the instance ban and allow lists, which hosts a redirect may point at, and replacing emoji tokens in HTML.
 """
 import re
 import os
@@ -69,20 +52,12 @@ def a_post(env, suffix, body='x' * 300, replies=0):
     return post
 
 
-# --------------------------------------------------------------------------
-# Archiving a post
-# --------------------------------------------------------------------------
-
-
 class TestTheNameAnArchiveIsWrittenUnder:
+    """The file name `archive_post` chooses."""
 
     def test_a_debug_instance_gets_a_unique_name_per_run(self, env, monkeypatch):
-        """`if current_app.debug: filename = f'post_{post_id}{gibberish(5)}.json'`.
-
-        Production uses `post_{id}.json`, which is the same path on every run -- and D1335 is what
-        that costs when a post is archived twice: the second run writes `body: null, replies: []`
-        over the first run's archive, and the text is gone from both places. Under debug the random
-        suffix means a developer re-running the task keeps the earlier file.
+        """Outside debug the name is the same on every run, so a second run overwrites the first archive. The random
+        part lets a developer run the task again and keep the earlier file.
         """
         monkeypatch.setattr(env.app, 'debug', True, raising=False)
         post = a_post(env, 'debugname')
@@ -96,7 +71,6 @@ class TestTheNameAnArchiveIsWrittenUnder:
         assert os.path.isfile(stored.archived)
 
     def test_an_ordinary_instance_uses_the_plain_name(self, env):
-        """The control, and the name `archive_old_posts` relies on being predictable."""
         post = a_post(env, 'plainname')
 
         archive_post(post.id, None)
@@ -107,10 +81,7 @@ class TestTheNameAnArchiveIsWrittenUnder:
 
 
 class TestWhenTheBucketWillNotDeleteTheOldImages:
-    """Two `except Exception: pass` arms, one per generated image. Archiving continues, and that is
-    the point: the image files are a side effect, while the ARCHIVE is the post's only remaining
-    copy of its own text. Letting a failed object delete abort the run would leave the body nulled
-    with no file written -- or, worse, the file written and the row not.
+    """A failed image deletion must not stop the archiving. The archive is the only remaining copy of the post's text.
     """
 
     @pytest.fixture
@@ -144,8 +115,7 @@ class TestWhenTheBucketWillNotDeleteTheOldImages:
                 raise RuntimeError('the bucket said no')
 
             def put_object(self, **kwargs):
-                """The archive itself goes to the bucket on this arm; only the DELETES are
-                being refused."""
+                """On S3 the archive itself is uploaded here; only the deletions are refused."""
                 return {}
 
         archive_post(post.id, Refusing())
@@ -153,17 +123,14 @@ class TestWhenTheBucketWillNotDeleteTheOldImages:
         db.session.expire_all()
         stored = db.session.get(Post, post.id)
         assert attempted != []
-        # On the S3 arm the archive is an object rather than a path, so `archived` holds a URL --
-        # the assertion is that it was written at all, not that it is on this disk.
+        # On S3 `archived` holds a URL, not a path.
         assert stored.archived.startswith('https://cdn.example/archived/')
-        # The columns are cleared either way: the object is gone from this instance's reading of
-        # the world, which is what the row is for.
+        # The columns are cleared whether or not the object was deleted.
         assert db.session.get(File, image.id).thumbnail_path is None
         assert db.session.get(File, image.id).file_path is None
 
     def test_both_keys_are_asked_for(self, in_s3):
-        """Two separate blocks, two separate `except`s -- so a run that deleted the thumbnail and
-        failed on the medium must still finish, and the row must still be cleared."""
+        """The thumbnail and the medium image are deleted separately, and the second failure must not undo the first."""
         post, image = self._post_with_s3_images(in_s3, 's3both')
         attempted = []
 
@@ -184,17 +151,11 @@ class TestWhenTheBucketWillNotDeleteTheOldImages:
 
 
 class TestWhenArchivingRaisesPartWayThrough:
+    """An error in `archive_post` after it has changed the row."""
 
     def test_the_session_is_rolled_back_and_the_error_re_raised(self, env):
-        """`except Exception: session.rollback(); raise`.
-
-        This runs on its own task session, and archiving nulls the body BEFORE it writes the file.
-        A failure between those two must leave the row as it was -- the re-raise is what tells the
-        caller the post was not archived, so `archive_old_posts` does not record it as done.
-
-        `session.rollback()` here is the equivalent mutant fact 1039 describes, because
-        `finally: session.close()` follows it. What this row distinguishes is the `raise` and the
-        state of the row afterwards.
+        """Archiving clears the body before it writes the file, so a failure in between must leave the row as it was.
+        The error is raised again so the caller knows the post was not archived.
         """
         post = a_post(env, 'raising', body='y' * 300)
 
@@ -208,12 +169,8 @@ class TestWhenArchivingRaisesPartWayThrough:
         assert stored.body == 'y' * 300
 
 
-# --------------------------------------------------------------------------
-# Logging a cron run
-# --------------------------------------------------------------------------
-
-
 class TestLoggingACronRun:
+    """`log_cron_task_to_db`."""
 
     def test_a_first_run_inserts_a_row(self, env):
         log_cron_task_to_db('a-task')
@@ -221,13 +178,8 @@ class TestLoggingACronRun:
         assert db.session.query(CronJobLog).filter_by(name='a-task').count() == 1
 
     def test_a_later_run_moves_the_timestamp_forward(self, env):
-        """The upsert, asserted on the TIMESTAMP rather than on the row count.
-
-        `CronJobLog.name` is unique, so dropping the `if cron_log:` arm does not produce a second
-        row -- the INSERT loses the constraint and this function's own `except` swallows it, leaving
-        exactly one row either way. What differs is that `last_run` never advances, and `last_run`
-        is the column the scheduler reads to decide whether a task is overdue: a frozen one means
-        the task looks like it has not run since the first time.
+        """The scheduler reads `last_run` to see whether a task is overdue. The row count alone would not show a failed
+        update, because the name is unique and the error of a second INSERT is swallowed.
         """
         from datetime import timedelta
 
@@ -246,10 +198,7 @@ class TestLoggingACronRun:
         assert rows[0].last_run > stale
 
     def test_a_failure_is_logged_rather_than_raised(self, env):
-        """`except Exception: logger.error(...); session.rollback()` -- and NO re-raise, unlike
-        every other task-session handler in this file. That asymmetry is deliberate: this function
-        records that a cron task ran, so raising here would make the bookkeeping the thing that
-        breaks the task."""
+        """Failing to open the session is raised, unlike a failure of the write itself (the next test)."""
         logged = []
 
         with patch('app.utils.get_task_session',
@@ -258,12 +207,11 @@ class TestLoggingACronRun:
             with pytest.raises(RuntimeError):
                 log_cron_task_to_db('a-task')
 
-        # The session could not even be opened, so the handler below it cannot run -- which is
-        # what says the guard covers the QUERY rather than the connection.
+        # The handler does not cover opening the session.
         assert logged == []
 
     def test_a_commit_failure_is_swallowed(self, env):
-        """The arm itself: the session opens, the write fails, and the caller is not told."""
+        """The log must not be what makes a cron task fail."""
         class Failing:
             def __init__(self, inner):
                 self.inner = inner
@@ -289,6 +237,7 @@ class TestLoggingACronRun:
 
 
 class TestReadingTheBannedInstanceList:
+    """`instance_banned`."""
 
     def test_a_banned_domain_is_recognised(self, env):
         from app.models import BannedInstances
@@ -299,9 +248,7 @@ class TestReadingTheBannedInstanceList:
         assert instance_banned('banned.example') is True
 
     def test_a_wildcard_ban_matches_a_subdomain(self, env):
-        """The regex arm. `*.example` is stored with a literal `*`, escaped and turned into
-        `[a-zA-Z0-9]` -- so the pattern is built per call, and one malformed entry in the admin's
-        blocklist box used to take federation down instance-wide."""
+        """Each `*` stands for one letter or digit."""
         from app.models import BannedInstances
 
         db.session.add(BannedInstances(domain='bad*.example'))
@@ -313,25 +260,18 @@ class TestReadingTheBannedInstanceList:
         assert instance_banned('innocent.example') is False
 
     def test_an_empty_domain_IS_banned(self, env):
-        """`if domain is None or domain == '': return True`, and the comment above it records the
-        reversal: this answered False until 2026-08-29, and with `instance_allowed`'s empty case
-        answering True the pair failed OPEN in both federation modes -- a banned instance evaded its
-        ban by malforming its actor id. `Instance.domain` is nullable, so this does stop deliveries
-        to a row with no domain, which is the deliberate cost."""
+        """Fails closed: otherwise a banned instance could evade its ban with a malformed actor id. The cost is that an
+        instance without a domain gets no deliveries.
+        """
         assert instance_banned('') is True
         assert instance_banned(None) is True
 
 
-# --------------------------------------------------------------------------
-# Two small allowlists
-# --------------------------------------------------------------------------
-
-
 class TestTheInstanceAllowlist:
+    """`allowed_instance_domains`."""
 
     def test_the_configured_domains_are_listed(self, env):
-        """`allowed_instance_domains` is the allowlist federation mode: when it is non-empty,
-        nothing else is federated with at all. So the read is the whole policy."""
+        """When this list is not empty, only its instances are federated with."""
         from app import cache
         from app.models import AllowedInstances
 
@@ -343,8 +283,7 @@ class TestTheInstanceAllowlist:
         assert sorted(allowed_instance_domains()) == ['ally.example', 'friend.example']
 
     def test_an_empty_allowlist_lists_nothing(self, env):
-        """Which is what turns the mode OFF -- an empty list means allow everybody, so a reader
-        that answered None or raised would change the instance's federation policy."""
+        """An empty list allows everybody."""
         from app import cache
 
         cache.delete_memoized(allowed_instance_domains)
@@ -353,19 +292,10 @@ class TestTheInstanceAllowlist:
 
 
 class TestWhichHostsMayBeRedirectedTo:
+    """`instance_redirect_allowed`."""
 
     def test_a_host_that_cannot_be_read_is_refused(self, env):
-        """`domain = inbox_domain(host.strip())` / `if not domain: return False`. The docstring
-        above it says the direction: failing closed.
-
-        THIS GUARD IS AN EQUIVALENT MUTANT, and the reason is the last line of the same function:
-        `return not instance_banned(domain)`, and `instance_banned` answers True for an absent
-        domain since the 2026-08-29 reversal recorded in its own comment. So an unreadable host
-        reaches False either way -- through this guard, or through two more queries and the ban
-        check. Kept for the two queries it saves on a hot path and for saying which answer an
-        unparseable host gets. A row seeded with `Instance(domain=None)` does not distinguish them
-        either, for the same reason.
-        """
+        """It fails closed."""
         assert instance_redirect_allowed('http://[', False) is False
 
     def test_an_empty_host_is_refused(self, env):
@@ -389,37 +319,31 @@ class TestWhichHostsMayBeRedirectedTo:
 
 
 class TestTheEmojiReplacement:
+    """Emoji tokens that `allowlist_html` turns into images."""
 
     def test_configured_emoji_become_images(self, env):
-        """`:shortcode:` is replaced with an `<img src=...>` built from a value an ADMIN
-        configured, so the row pins both halves: the shortcode is matched case-insensitively, and
-        the url ends up in the src.
-
-        `allowlist_html` skips this block when `test_env` is true, which is why no other row in the
-        suite reaches it -- it is passed explicitly here.
-        """
+        """`allowlist_html` skips the replacement when `test_env` is true, so it is passed as False."""
         with patch('app.utils.get_emoji_replacements',
                    return_value={':partyparrot:': 'https://cdn.example/parrot.gif'}):
             html = allowlist_html('<p>hello :PartyParrot: there</p>', test_env=False)
 
         assert 'https://cdn.example/parrot.gif' in html
-        assert ':PartyParrot:' not in re.sub(r'<img[^>]*>', '', html)   # only the image's alt text names it
+        assert ':PartyParrot:' not in re.sub(r'<img[^>]*>', '', html)  # only the image's alt text names it
         assert 'class="custom-emoji"' in html and 'alt=":PartyParrot:"' in html
 
     def test_a_mixed_case_stored_token_is_replaced(self, app, db_session):
-        """Remote emoji are stored as their instance spells them (':Blobhaj_Knife:'). The pattern matched them
-        case-insensitively and then looked up the lowercased match, so a remote actor's bio carrying one raised
-        KeyError(':blobhaj_knife:') and the actor was never created (prod, 2026-10-19)."""
+        """Remote emoji are stored as their instance spells them. Looking up only the lower-cased match raised a
+        KeyError, and the actor whose bio held the emoji was never created.
+        """
         db.session.add(Emoji(token=':Blobhaj_Knife:', url='https://cdn.example/knife.png'))
         db.session.commit()
 
         html = allowlist_html('<p>stab :Blobhaj_Knife: and :blobhaj_knife:</p>', test_env=False)
 
         assert html.count('https://cdn.example/knife.png') == 2
-        assert 'blobhaj_knife' not in re.sub(r'<img[^>]*>', '', html).lower()   # only in the alt text
+        assert 'blobhaj_knife' not in re.sub(r'<img[^>]*>', '', html).lower()  # only in the alt text
 
     def test_an_emoji_row_without_a_token_is_skipped(self, app, db_session):
-        """emoji.token is nullable, and re.escape(None) would raise TypeError on every rendered body."""
         db.session.add_all([Emoji(token=None, url='https://cdn.example/none.png'),
                             Emoji(token=':parrot:', url='https://cdn.example/parrot.gif')])
         db.session.commit()
@@ -430,9 +354,7 @@ class TestTheEmojiReplacement:
         assert 'none.png' not in html
 
     def test_no_configured_emoji_leaves_the_text_alone(self, env):
-        """`if emoji_replacements:`. The pattern is `"|".join(...)` over the keys, and an empty
-        join is the empty pattern -- which matches at every position, so without this guard every
-        character boundary in every rendered body would be a substitution site."""
+        """A pattern built from no tokens is empty and would match at every position."""
         with patch('app.utils.get_emoji_replacements', return_value={}):
             html = allowlist_html('<p>hello :partyparrot: there</p>', test_env=False)
 

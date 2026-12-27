@@ -1,37 +1,12 @@
 """A ratchet over routes that accept GET and change state without a form.
 
-`app/utils.py`'s `login_required` validates the CSRF token **only for POST**:
+`login_required` (app/utils.py) validates the CSRF token only for POST, so a route that writes on a GET has no
+protection there: loading it in an `<img>` tag is enough. This lists such routes by reading the source of every
+routes.py.
 
-    if request.method == 'POST' and csrf:
-        validate_csrf(...)
-
-So a route that accepts GET and mutates unconditionally has no CSRF protection
-at all on that path -- loading it in an `<img>` tag is enough. The campaign has
-now found that shape three times by hand, each in a different blueprint:
-
-* D955 `community_unban_user` -- a moderator who loaded the link unbanned that
-  user;
-* D976 `community_moderate_report_ignore` -- one slice later, in the same
-  blueprint, discarding a report;
-* D987 `post_instance_sticky` -- an ADMIN action, stickying a post across the
-  whole instance.
-
-Three by hand in three blueprints means the next one is found the same way, or
-not at all. This test enumerates them instead.
-
-**WHAT THE FROZEN SET MEANS.** `KNOWN_GET_MUTATORS` is the inventory of routes
-that accept GET and reach a `db.session` write with no `validate_on_submit()`
-gating them. It is **not** a list of routes that are safe: most entries are
-fine -- a listing page that updates a counter, an OAuth callback that must be a
-GET because the provider redirects there, an unsubscribe link from an email
-that carries its own token. The set exists so that
-
-* a NEW route of this shape fails the test and has to be justified, and
-* a route that is FIXED fails the test too, and has to be removed from the set,
-
-which is the same "floors only rise" discipline as `coverage_floors.ini`. It
-cannot claim the listed routes are correct, only that the list has been looked
-at. D973 is the finding about a ratchet that claimed more than it checked.
+`KNOWN_GET_MUTATORS` is an inventory, not a list of safe routes. A new route of this shape fails the test and has to be
+justified, and one that is fixed fails it too until it is taken out, so the list only shrinks unless somebody gives a
+reason.
 """
 import ast
 import pathlib
@@ -40,43 +15,39 @@ import pytest
 
 APP_ROOT = pathlib.Path(__file__).resolve().parent.parent / 'app'
 
-# Routes that accept GET and write to the database without a form. Grouped by
-# why they are here; the grouping is the triage, not an assertion of safety.
+# Routes that accept GET and write to the database without a form, grouped by why they are here. The grouping is triage,
+# not an assertion of safety.
 KNOWN_GET_MUTATORS = {
-    # Read paths that also write -- view counters, last-seen stamps, cached
-    # aggregates. A forged GET achieves nothing the visitor could not do by
-    # following the link.
+    # Read paths that also write: view counters, last-seen stamps, cached aggregates. A forged GET achieves nothing the
+    # visitor could not do by following the link.
     'admin.admin_activities', 'admin.admin_home',
     'chat.chat_conversation', 'instance.list_instances',
     'main.about_page', 'main.bot_challenge_result', 'main.find_voters',
     'main.index_rss', 'main.modlog', 'main.random', 'main.random_nsfw',
     'main.test', 'tag.tag_cloud', 'tag.tag_posts',
     'topic.show_topic', 'topic.show_topic_rss', 'user.user_hidden_posts',
-    'main.statistics',   # v1.8.10: caches the instance's monthly active count, at most daily
+    'main.statistics',   # caches the instance's monthly active count, at most daily
 
-    # Read-only reports (v1.8.10) that run a SELECT through db.session.execute(text(...)), which this
-    # detector cannot tell from a raw-SQL write.
+    # Read-only reports that run a SELECT through db.session.execute(text(...)), which this detector cannot tell from a
+    # raw-SQL write.
     'admin.admin_high_posts_per_day', 'admin.admin_no_link_diversity', 'admin.admin_votes_for_noone',
     'admin.admin_votes_serial_downvoters', 'user.user_voting_patterns', 'user.user_voting_patterns_down',
-    # and v1.9.3's, the same way
     'admin.admin_votes_without_posting', 'admin.admin_old_silent_voters_weekly',
 
-    # GET by protocol: an external service redirects the browser here, so the
-    # method is not ours to choose. Each carries its own single-use token.
+    # GET by protocol: an external service or an e-mailed link sends the browser here, so the method is not ours to
+    # choose.
     'auth.google_connect_callback',
     'auth.mastodon_connect_callback', 'auth.discord_connect_callback',
     'user.connect_oauth', 'user.user_newsletter_unsubscribe',
     'user.user_email_notifs_unsubscribe',
 
-    # A form does gate the write, but it is reached through a helper this
-    # detector cannot follow -- a nested call, or a second form object.
+    # A form does gate the write, but through a helper this detector cannot follow: a nested call, or a second form
+    # object.
     'admin.admin_federation_preload', 'admin.admin_federation_remote_scan',
     'dev.tools', 'post.add_reply_inline',
     'search.run_search', 'user.notifications', 'user.user_files',
 
-    # NOT YET FIXED. These are the ones that match D955's shape and change
-    # something at the caller's direction. Each belongs to a blueprint this
-    # campaign has not finished; the entry is removed when its slice lands.
+    # Not safe: these change something at the caller's direction on a bare GET. Each entry goes when its route is fixed.
     'community.community_wiki_revert_revision',
     'topic.topic_notification',
     'user.notification_goto', 'user.notification_delete',
@@ -85,13 +56,8 @@ KNOWN_GET_MUTATORS = {
 MUTATIONS = ('db.session.add(', 'db.session.delete(', 'db.session.commit()',
              'db.session.execute')
 
-# Writes that reach the database through a shared helper instead of through
-# `db.session` in the view itself. Without these the detector is blind to an
-# entire class of this defect, and that blindness was not theoretical: D1018
-# (`community_add_moderator`) and D1021 (`post_sticky`, `post_vote`) all
-# accepted GET and all mutated, and all four passed this test, because the
-# write happens one call deeper. Each name here is a function in
-# `app/shared/` that commits.
+# Writes that reach the database through a shared helper instead of through `db.session` in the view itself; the
+# detector would miss them otherwise. Each name is a function in `app/shared/` that commits.
 MUTATING_HELPERS = (
     'add_mod_to_community(', 'remove_mod_from_community(', 'do_subscribe(',
     'community_ban_user(', 'unsubscribe_from_everything_then_delete(',
@@ -100,8 +66,7 @@ MUTATING_HELPERS = (
     'subscribe_reply(', 'sticky_post(', 'lock_post(', 'mark_post_read(',
     'block_another_user(', 'toggle_post_notification(', 'report_post(',
     'purge_user_then_delete(',
-    # reached as `shared_user.delete_notifications(`, an attribute call `_calls_by_name` does not follow: the web's
-    # notification delete moved into it, so the view still writes on a bare GET
+    # reached as `shared_user.delete_notifications(`, an attribute call that `_calls_by_name` does not follow
     'delete_notifications(',
 )
 
@@ -109,20 +74,17 @@ SHARED_ROOT = APP_ROOT / 'shared'
 
 
 def _calls_by_name(node):
+    """The names of the functions called in `node` as bare names; attribute calls are left out."""
     return {call.func.id for call in ast.walk(node)
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)}
 
 
 def _shared_mutating_helpers():
-    """Every function in `app/shared/` that writes, directly or through
-    another `app/shared/` function, found rather than listed.
+    """Every function in `app/shared/` that writes, directly or through another one there, found rather than listed: a
+    list kept by hand misses whatever nobody added.
 
-    `MUTATING_HELPERS` above is a hand-kept list, and a hand-kept list misses
-    whatever nobody added: `feed.subscribe` mutated on a bare GET through
-    `join_feed`, which was never on it, so the ratchet passed it. Deriving
-    the set closes that class; following calls only within `app/shared/`
-    keeps it to the helpers the list was always meant to hold (following
-    every function in `app/` matches by bare name and flags most read paths).
+    Calls are followed only within `app/shared/`. Following every function in `app/` matches by bare name and would flag
+    most read paths.
     """
     functions = {}
     for path in SHARED_ROOT.rglob('*.py'):
@@ -149,6 +111,9 @@ def _blueprint_name(path):
 
 
 def _get_mutating_routes():
+    """'blueprint.view' for every route in a routes.py that accepts GET, writes, and never mentions
+    `validate_on_submit`.
+    """
     found = set()
     shared_helpers = _shared_mutating_helpers()
     for path in sorted(APP_ROOT.rglob('routes.py')):
@@ -179,8 +144,9 @@ def _get_mutating_routes():
 
 
 def test_no_new_route_mutates_on_a_bare_get():
-    """The ratchet. A new route of this shape has to be justified by adding it
-    to `KNOWN_GET_MUTATORS` with a reason, and a fixed one has to be removed."""
+    """A new route of this shape has to be justified by adding it to `KNOWN_GET_MUTATORS` with a reason, and a fixed one
+    has to be removed.
+    """
     found = _get_mutating_routes()
 
     new = sorted(found - KNOWN_GET_MUTATORS)
@@ -199,32 +165,17 @@ def test_no_new_route_mutates_on_a_bare_get():
 
 
 def test_the_routes_this_campaign_fixed_are_not_in_the_set():
-    """D955, D976, D987, D1018, D1021, D1041 and D1044 were each this shape and
-    each is now POST-only.
-    Naming them here is what stops a later change quietly reintroducing one --
-    the ratchet above would accept it again as a new entry, but this row will
-    not."""
+    """Naming the routes that were made POST-only stops one coming back as a new entry in `KNOWN_GET_MUTATORS`."""
     found = _get_mutating_routes()
 
     for endpoint in ('community.community_unban_user',
                      'community.community_moderate_report_ignore',
                      'post.post_instance_sticky',
-                     # D1018 and D1021, found only after MUTATING_HELPERS was
-                     # added: promoting a moderator, stickying a post in a
-                     # community, and casting a vote all mutated on a bare GET.
                      'community.community_add_moderator',
                      'post.post_sticky', 'post.post_vote',
-                     # D1041 and D1044, the last of D988's eleven in this
-                     # blueprint: removing your own avatar or banner, and
-                     # marking every notification read.
                      'user.remove_avatar', 'user.remove_cover',
                      'user.notifications_all_read',
-                     # Owner ruling: joining a feed, missed by the hand-kept
-                     # MUTATING_HELPERS because join_feed was not on it.
                      'feed.subscribe',
-                     # Owner ruling (GET residue), found once helpers in
-                     # app/shared/ were derived: the profile bell toggled a
-                     # subscription through `subscribe_user` on a bare GET.
                      'user.user_notification'):
         assert endpoint not in found, (
             f'{endpoint} mutates on a GET again; it was fixed once already')
@@ -232,8 +183,6 @@ def test_the_routes_this_campaign_fixed_are_not_in_the_set():
 
 @pytest.mark.parametrize('endpoint', sorted(KNOWN_GET_MUTATORS))
 def test_every_listed_route_still_exists(app, endpoint):
-    """A frozen set of endpoint names goes stale silently when a route is
-    renamed or deleted, and a stale entry makes the ratchet above weaker
-    without saying so."""
+    """Names an entry whose route was renamed or deleted."""
     assert endpoint in app.view_functions, (
         f'{endpoint} is in KNOWN_GET_MUTATORS but is not a registered route')

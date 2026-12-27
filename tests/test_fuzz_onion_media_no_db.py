@@ -11,6 +11,7 @@ from tests.fuzz.targets.onion_media import (check_onion_media_fetchable, check_o
 
 @pytest.fixture
 def no_database(app, monkeypatch):
+    """Makes any ORM query through the session fail, with the domain cache empty so that nothing is answered from it."""
     storefront.clear_domain_cache()
 
     def refuse(*args, **kwargs):

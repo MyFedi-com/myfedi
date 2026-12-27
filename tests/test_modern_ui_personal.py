@@ -29,6 +29,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session, monkeypatch):
+    """`build_world` with one of everything the member's own pages list: a friend, an admin, files, chats, feeds and
+    blocklists.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)
     world = build_world()
     member, community, post = world['member'], world['community'], world['post']
@@ -105,21 +108,24 @@ PAGES = {
     'edit blocklist': ('member', '/blocklist/{mine.id}/edit'), 'add blocklist': ('member', '/blocklist/add_remote'),
     **{f'{kind} alerts': ('member', f'/alerts/{kind}/all') for kind in user_routes.ALERT_KINDS},
 }
-# classic's own htmx fragment, and an address that is a form of htmx's
+# classic's own htmx fragment
 FRAGMENTS = {'chat options'}
 
 
 def page(app, world, name, **kwargs):
+    """(response, parsed page) for a page in PAGES."""
     who, path = PAGES[name]
     return fetch(app, path.format(**world), world.get(who), **kwargs)
 
 
 def compared(app, world, name):
+    """(classic, modern) parsed pages for a page in PAGES."""
     who, path = PAGES[name]
     return both(app, path.format(**world), world.get(who))
 
 
 def body(soup):
+    """The page's own content, whichever UI drew it."""
     return soup.find('main', class_='main_pane') or soup.find(id='outer_container') or soup.find('main', id='m-main')
 
 
@@ -131,11 +137,13 @@ def posting(soup):
 
 
 def named(soup):
+    """The names of the page's fields, without those only one UI needs."""
     return {c['name'] for c in body(soup).find_all(['input', 'select', 'textarea'])
             if c.get('name') and c.get('type') != 'submit'} - {'csrf_token', 'back', 'alert_type', 'filter_by', 'search', 'q'}
 
 
 def press(app, user, url, **data):
+    """Post as `user` with a valid token."""
     forget_login()
     client = app.test_client()
     login(client, user)
@@ -166,6 +174,7 @@ def test_it_has_classics_fields_and_actions(app, world, name):
 
 
 class TestAlerts:
+    """The alerts page: what the member is told about, and its switches."""
     @pytest.mark.parametrize('kind, text_shown', [('posts', 'THE BENCH'), ('communities', 'woodworking'), ('topics', 'Crafts'),
                                                   ('feeds', 'Makers'), ('users', 'friend')])
     def test_each_thing_has_its_link_and_its_switch(self, app, world, kind, text_shown):
@@ -188,6 +197,7 @@ class TestAlerts:
 
 
 class TestFollowRequests:
+    """Requests to follow the member."""
     @pytest.mark.parametrize('answer, follows', [('accept', True), ('reject', False)])
     def test_answering_comes_back_to_the_list(self, app, world, monkeypatch, answer, follows):
         said = []
@@ -201,6 +211,7 @@ class TestFollowRequests:
 
 
 class TestPrivateMessages:
+    """The chat pages and their options."""
     def test_the_messages_and_who_said_them(self, app, world):
         _response, soup = page(app, world, 'chat')
         theirs, mine = soup.find('ol', id='conversation').find_all('li', recursive=False)
@@ -213,7 +224,7 @@ class TestPrivateMessages:
         number = world['conversation'].id
         assert {f'/chat/{number}/mute', f'/chat/{number}/leave', f'/chat/{number}/delete', '/u/friend/block'} <= posting(soup)
         assert soup.find('a', href=f'/chat/{number}/report')
-        for ending in ('leave', 'delete'):   # these are asked first
+        for ending in ('leave', 'delete'):
             assert soup.find('form', action=f'/chat/{number}/{ending}').find_parent('details', class_='m-confirm')
 
     def test_sending_a_message(self, app, world, monkeypatch):
@@ -251,6 +262,7 @@ class TestPrivateMessages:
 
 
 class TestBlocklists:
+    """Blocklists: subscribing asks first, a subscriber can leave, and a visitor is sent to log in."""
     def test_subscribing_says_what_it_does_first(self, app, world):
         _response, soup = page(app, world, 'blocklist')
         form = soup.find('form', action='/blocklist/trolls/subscribe')
@@ -271,6 +283,8 @@ class TestBlocklists:
 
 
 class TestOtherPages:
+    """Reading history, feeds, the page that sends a visitor to their own server, vote statistics and notes on people.
+    """
     def test_the_reading_history_is_forgotten_after_asking(self, app, world):
         _response, soup = page(app, world, 'read posts')
         assert soup.find('form', action='/read-posts/delete').find_parent('details', class_='m-confirm')
@@ -311,6 +325,7 @@ class TestPagesOfAService:
 
     @pytest.fixture
     def shown(self, app, world, monkeypatch):
+        """A function that renders `template` with `given` in both UIs and answers (classic, modern)."""
         def show(template, who='member', **given):
             real = user_routes.render_template
             monkeypatch.setattr(user_routes, 'render_template', lambda _name, **_given: real(template, **given))

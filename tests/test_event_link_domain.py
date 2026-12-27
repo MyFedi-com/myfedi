@@ -1,7 +1,6 @@
-"""The link an incoming Event is stored with is held to the domain ban, whatever is attached before it.
-
-The check read the first attachment with a url. The Event branch then chose the first Link and stored that, unchecked: a
-peer that put a harmless file first got a banned link through."""
+"""The link an incoming Event is stored with is held to the domain ban, whatever is attached before it. A peer must not
+get a banned link through by putting a harmless file first.
+"""
 import pytest
 
 from app import cache, db
@@ -42,6 +41,7 @@ def received(app, db_session, monkeypatch):
 
 
 def banned(name):
+    """Ban the domain `name`."""
     domain = make_domain(name)
     domain.banned = True
     db.session.commit()

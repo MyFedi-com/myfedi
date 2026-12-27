@@ -1,4 +1,4 @@
-"""S3.1: the instance actor's advertised outbox exists (spec 2026-10-10-ap-security-track-design.md)."""
+"""The outboxes that the instance actor and the site actor advertise exist, and are empty paged collections."""
 from tests.factories import make_site
 
 AP = {'Accept': 'application/activity+json'}

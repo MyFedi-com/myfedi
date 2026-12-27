@@ -1,15 +1,5 @@
-"""The front page and its RSS feed.
-
-Sub-project 86, slice B -- `index`, `home_page` and `index_rss` in
-`app/main/routes.py`: the busiest public endpoints this instance has. One
-defect, measured first:
-
-* `index_rss` computed its ETag and answered `304 Not Modified` BEFORE
-  testing `g.site.private_instance`. A caller holding an ETag from before the
-  instance was made private -- or one guessed, since it is
-  `home_{hash(last_active)}` -- got a 304 where a fresh request got 404. That
-  is an access check a conditional request walks past, and it is the same
-  defect this campaign fixed in the community feed (D1252).
+"""The front page and its RSS feed: `index`, `home_page` and `index_rss` in app/main/routes.py. Covers paging,
+conditional requests, private instances, and the instance actor that a fediverse peer gets at `/`.
 """
 from unittest.mock import patch
 
@@ -23,14 +13,7 @@ from tests.factories import (make_community, make_community_member, make_post,
 
 
 class TestTheNextPageLink:
-    """D781, fixed. `len(post_ids) > page + 1 * page_length` read as
-    `page + page_length` because `*` binds tighter, so a page past the last
-    full one still offered a next page. It is now `(page + 1) * page_length`,
-    as the api/alpha copy (D776) was fixed.
-
-    Five ids at two per page: pages 0-2 hold them, so page 1 has a next page
-    and page 2 does not -- where the old test read `5 > 4` and offered one.
-    """
+    """Five ids at two a page fill pages 0 to 2, so page 1 has a next page and page 2 has none."""
 
     def _next_url(self, main_front_page_env, app, monkeypatch, page):
         monkeypatch.setitem(app.config, 'PAGE_LENGTH', 2)
@@ -53,6 +36,7 @@ class TestTheNextPageLink:
 
 
 class TestTheFrontPage:
+    """The page for a visitor, for a conditional request and for a fediverse peer."""
     def test_it_answers(self, main_front_page_env):
         response = main_front_page_env.client.get('/')
         assert response.status_code == 200
@@ -64,8 +48,7 @@ class TestTheFrontPage:
         assert main_front_page_env.client.get(path).status_code == 200
 
     def test_an_anonymous_reader_cannot_ask_for_subscribed(self, main_front_page_env):
-        """`subscribed` means nothing without an account, so the filter falls
-        back to `popular` rather than answering an empty page."""
+        """`subscribed` means nothing without an account, so it falls back to `popular` instead of an empty page."""
         response = main_front_page_env.client.get('/home/hot/subscribed')
         assert response.status_code == 200
         assert 'the first post' in response.get_data(as_text=True)
@@ -84,10 +67,7 @@ class TestTheFrontPage:
         assert new.status_code == 200
 
     def test_a_fediverse_peer_gets_the_instance_actor(self, main_front_page_env):
-        """D1253. The summary was `g.site.name + ' - ' + g.site.description`,
-        and both are nullable -- so an instance whose tagline was never filled
-        in answered its own introductions with
-        `TypeError: can only concatenate str (not "NoneType") to str`."""
+        """The site's name and description are both nullable, and the actor's summary is made from them."""
         response = main_front_page_env.client.get(
             '/', headers={'Accept': 'application/activity+json'})
         assert response.status_code == 200
@@ -116,7 +96,7 @@ class TestTheFrontPage:
         db.session.commit()
         actor = main_front_page_env.client.get(
             '/', headers={'Accept': 'application/activity+json'}).get_json()
-        assert actor['summary'] == current_app.config['SERVER_NAME']   # an unnamed domain goes by its own name
+        assert actor['summary'] == current_app.config['SERVER_NAME']  # an unnamed domain goes by its own name
 
     def test_a_private_instance_sends_an_anonymous_reader_to_the_login(
             self, main_front_page_env):
@@ -146,6 +126,7 @@ class TestTheFrontPage:
 
 
 class TestTheFrontPageRss:
+    """`/index/feed`; tests/test_main_index_rss.py covers its content and its tokens."""
     def test_it_answers(self, main_front_page_env):
         response = main_front_page_env.client.get('/index/feed')
         assert response.status_code == 200
@@ -173,9 +154,9 @@ class TestTheFrontPageRss:
         assert main_front_page_env.client.get('/index/feed').status_code == 404
 
     def test_a_private_instance_refuses_a_conditional_request_too(self, main_front_page_env):
-        """D1252. The ETag was computed and answered BEFORE the private check,
-        so a caller holding one from before the instance was made private got
-        304 where a fresh request got 404."""
+        """The private check must come before the 304, or a caller with an ETag from when the instance was public would
+        still get an answer.
+        """
         public = main_front_page_env.client.get('/index/feed')
         etag = public.headers['ETag']
         main_front_page_env.site.private_instance = True

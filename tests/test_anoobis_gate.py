@@ -1,4 +1,5 @@
-"""The bot challenge in front of every signed-out page (app/anoobis_gate.py), not only the decorated views."""
+"""The bot challenge in front of every signed-out page (app/anoobis_gate.py), not only the views decorated with
+check_anoobis, and the paths that stay open."""
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -41,7 +42,7 @@ def test_a_page_no_route_matches_is_challenged(on):  # noqa: F811
 
 
 @pytest.mark.parametrize('path, headers', [
-    ('/a-cms-page', {'Accept': AP}),   # the 404 handler serves the CMS page whatever is asked for
+    ('/a-cms-page', {'Accept': AP}),  # the 404 handler serves the CMS page whatever is asked for
     ('/nodeinfox', {}),                # not under /nodeinfo/
 ])
 def test_an_unrouted_path_is_not_opened_by_a_header_or_a_lookalike(on, path, headers):  # noqa: F811
@@ -111,8 +112,7 @@ def test_a_pass_a_member_and_a_post_go_through(on):  # noqa: F811
         session['_user_id'] = str(user.id)
         session['_fresh'] = True
     assert member.get('/communities').status_code == 200
-    # A POST is never challenged: the gate does not ask for a decision, so the request reaches the router, which
-    # answers this GET-only page's 405 rather than the challenge's 302.
+    # A POST is never challenged: it reaches the router, which answers this GET-only page's 405.
     with patch('app.anoobis.decision', side_effect=AssertionError('asked')) as decided:
         response = on.test_client().post('/communities', headers={'User-Agent': DESKTOP})
     assert response.status_code == 405
@@ -156,15 +156,13 @@ def test_a_decorated_view_still_decides_what_the_gate_leaves(on, monkeypatch, ou
         assert view() == 'the page'
 
 
-# --- relays and other servers --------------------------------------------------------------------------------------------
-
 RELAY_AGENTS = ['ActivityRelay/2.0.3 (+https://relay.example)', 'Aode Relay v0.3.115', 'BuzzRelay',
                 'pub-relay', 'http.rb/5.1.1 (Mastodon/4.3.0; +https://mastodon.example/)']
 AP_ACCEPTS = ['application/activity+json', 'application/ld+json; profile="https://www.w3.org/ns/activitystreams"']
 
 
 def federation_urls(app):
-    """A URL for every GET route a relay or another server reads: the federation blueprint, the site actor and its
+    """A URL for every GET route that a relay or another server reads: the federation blueprint, the site actor and its
     outbox, and the pages that answer ActivityPub with a document."""
     from app.login_gate import AP_DOCUMENTS, FEDERATION, FEDERATION_BLUEPRINT
     urls = []

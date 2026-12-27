@@ -1,6 +1,7 @@
-"""What a member does in Lemmy's API for Jerboa (plan W3; spec 2026-11-10-lemmy-v3-design §2, ruling L2): votes,
-comments, saves, read marks, hiding, following and blocking go through alpha's handlers and answer Lemmy 0.19.11's
-models; a mistyped body is refused as alpha refuses it; creating a comment shares alpha's limit."""
+"""What a member does in Lemmy's API for the Jerboa app: posts, votes, comments, saves, read marks, hiding, reports,
+following and blocking. The requests go through the alpha API's handlers and answer in Lemmy 0.19.11's models, and
+making a post or comment shares alpha's rate limit.
+"""
 import uuid
 
 import pytest
@@ -16,6 +17,7 @@ from tests.factories import make_community, make_post, make_post_reply, make_use
 
 @pytest.fixture
 def world(app, api_baseline, monkeypatch):
+    """A signed-in local person, and someone else's post with one comment."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     cache.clear()
     person, author = make_user(None, 'lemmyactor', local=True, with_keys=True), make_user(None, 'lemmyacted', local=True)
@@ -30,6 +32,7 @@ def world(app, api_baseline, monkeypatch):
 
 
 def _call(world, method, path, json, model, signed_in=True):
+    """Make a request that must work, check the answer against Lemmy's `model`, and return its JSON."""
     response = getattr(world['client'], method)(path, json=json, headers=world['headers'] if signed_in else {})
     assert response.status_code == 200, response.get_data(as_text=True)
     body = response.get_json()
@@ -111,7 +114,7 @@ def test_a_comment_is_made_edited_and_deleted_under_lemmys_names(world):
 
 
 def test_a_field_jerboa_sends_as_null_is_one_it_did_not_send(world):
-    """Jerboa's library encodes every unset optional field as null (kotlinx's explicitNulls)."""
+    """Jerboa's library sends every unset optional field as null."""
     made = _call(world, 'post', '/api/v3/comment', {'content': 'Top level', 'post_id': world['post'].id,
                                                     'parent_id': None, 'language_id': None}, 'CommentResponse')
     assert made['comment_view']['comment']['path'] == f"0.{made['comment_view']['comment']['id']}"

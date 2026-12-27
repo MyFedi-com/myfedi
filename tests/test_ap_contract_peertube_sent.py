@@ -1,7 +1,8 @@
-"""Every activity we deliver to a PeerTube server is one it acts on, or one it has no use for, pinned (spec
-2026-12-11-federation-interop-contracts-design.md §5, for PeerTube 9.0.0): what a PeerTube server gets from us, driven
-through the code that sends it, each delivery checked by PeerTube's routing and rules (tests/peertube_inbox.py) with
-what that server holds: bob, his channel and its video, and what it fetched of ours."""
+"""Every activity we deliver to a PeerTube 9.0.0 server is one it acts on, or one whose refusal is listed here
+(`NOT_TAKEN`, `COMMENT_VOTE`, `PRIVATE_MESSAGE`). Each is sent by the code that sends it in use, and checked by
+PeerTube's routing and rules (tests/peertube_inbox.py) against what that server holds: bob, his channel and its video,
+and what it fetched of ours.
+"""
 import pytest
 
 from app.models import PostReply
@@ -35,7 +36,7 @@ def receiver(app, world, inbox: str) -> PeerTube:
             return kinds[url]
         document = fetch(url)
         return document.get('type') if document else None
-    # bob sent the Follow an Accept or Reject of ours answers (lib/activitypub/follow.ts:55-79)
+    # bob sent the Follow that an Accept or Reject of ours answers.
     return PeerTube(PEERTUBE, kind, author_of, fetch, personal=inbox != world.peer.inbox,
                     follower=world.bob.ap_profile_id)
 
@@ -58,22 +59,18 @@ SCENARIOS = {
     'a boost of a PeerTube video, and its undoing': (_boost, [('Announce', None), (U, 'Announce')]),
 }
 
-# (the delivery's type, its object's type) -> what PeerTube does not take of it, pinned rather than fixed (spec §5,
-# PeerTube): what it has no use for, by its routing
+# (the delivery's type, its object's type) -> why PeerTube has no use for it. Known limits, kept.
 NOT_TAKEN = {
-    # no comment edits: PeerTube takes an Update of an actor, a video, a playlist or a cache file only
-    # (V/activity.ts:137-147)
+    # No comment edits: PeerTube takes an Update of an actor, a video, a playlist or a cache file only.
     ('Update', 'Note'): ('matches no variant of UpdatedObject',),
-    # no Undo of a Delete (V/activity.ts:175-186): a restored comment stays deleted on PeerTube
+    # No Undo of a Delete: a restored comment stays deleted on PeerTube.
     (U, 'Delete'): ('takes no Undo of Delete',),
-    # a person's boost is no channel's share: PeerTube takes an Announce from a channel or an instance only
-    # (P/process-announce.ts:21-22)
+    # PeerTube takes an Announce from a channel or an instance only, not from a person.
     ('Announce', None): ('takes no Announce from a Person',),
 }
-# a vote on a comment: PeerTube rates videos only (P/process-like.ts:31-37)
+# A vote on a comment: PeerTube rates videos only.
 COMMENT_VOTE = ('no video here',)
-# a private message: PeerTube has none; a Note in reply to nothing, or to no video, is no comment
-# (V/video-comments.ts:9-30, VC:81-101)
+# PeerTube has no private messages, and a Note in reply to no video is no comment.
 PRIVATE_MESSAGE = ('matches no variant of CreatedObject', 'inReplyTo', 'neither public nor unlisted', 'holds no such',
                    'takes no Undo of Delete')
 
@@ -106,8 +103,7 @@ def test_peertube_can_act_on_what_we_send(app, world, sent, scenario):
 
 @pytest.mark.parametrize('scenario', SCENARIOS)
 def test_peertube_can_read_each_signer(app, world, sent, scenario):
-    """P/process.ts:83-90, lib/activitypub/actors/get.ts: PeerTube fetches the signing actor to verify the signature,
-    and creates it."""
+    """PeerTube fetches the signing actor to verify the signature, and creates it."""
     SCENARIOS[scenario][0](world)
     fetch = fetcher(app)
     server = PeerTube(PEERTUBE, fetch=fetch)
@@ -116,16 +112,16 @@ def test_peertube_can_read_each_signer(app, world, sent, scenario):
 
 
 def test_a_report_says_why(app, world, sent):
-    """helpers/custom-validators/abuses.ts:10-12: PeerTube refuses a report without a reason of 2 to 3000
-    characters in `content`; it names the one video."""
+    """PeerTube refuses a report without a reason of 2 to 3000 characters in `content`; it names the one video."""
     _reports(world)
     [(_, flag, _)] = signed(sent, PEERTUBE)
     assert (flag['object'], flag['content']) == (world.bobs_post.ap_id, 'spam')
 
 
 def test_a_comment_on_our_post_is_no_comment_to_peertube(app, world, sent):
-    """VC:81-101, 244-304: PeerTube walks a comment's thread to a video; a post of ours is a Page, so a comment under it is
-    refused (a PeerTube account only follows channels, so it is sent only to whoever follows the author)."""
+    """PeerTube walks a comment's thread to a video. Our post is a Page, so a comment under it is refused; it is
+    sent only to servers where someone follows its author.
+    """
     post = _alices_post(world, world.local)
     reply = lemmy_sent._alices_reply(world, post)
     note = fetcher(app)(reply.ap_id)
@@ -137,9 +133,10 @@ def test_a_comment_on_our_post_is_no_comment_to_peertube(app, world, sent):
 
 
 def test_peertube_cannot_create_our_community(app, world):
-    """actors/get.ts:136, 197-200, 214-297: PeerTube creates a Group only as a channel of a Person of its own host, and our
-    community's attributedTo is its moderators collection: no PeerTube account can follow it, so it is sent nothing
-    of it (pinned: spec §5, PeerTube). A video channel names its owner and is created (test_peertube_channel_owner)."""
+    """PeerTube creates a Group only as a channel of a Person on its own host. Our community's attributedTo is
+    its moderators collection, so no PeerTube account can follow it: a known limit, kept. A video channel
+    names its owner and is created (test_video_channel_owner).
+    """
     fetch = fetcher(app)
     community = world.local.public_url()
     assert peertube_reads(fetch(community), 'Actor', PeerTube(PEERTUBE, fetch=fetch), community) == [

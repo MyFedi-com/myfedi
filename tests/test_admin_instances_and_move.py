@@ -1,30 +1,8 @@
-"""Instances in the admin, and moving a community here.
+"""Remote instances in the admin (the list and its filters, the edit page, the offline-instance shortcut) and
+`admin_community_move`, which makes a remote community local and can give it a new owner.
 
-Sub-project 113 -- `app/admin/routes.py:2244-2420`: the instance list with its
-six filters, the instance edit screen, the offline-instance shortcut, and
-`admin_community_move`, which takes a remote community and makes it local.
-
-The move is the interesting one. It rewrites nine columns, generates a keypair,
-reassigns ownership and hands the work to a task, and two of its three steps
-were broken in ways nothing announced:
-
-* D1318: the owner's `community_member` row was written with
-  `is_owner=new_owner_user.id` -- a user id into a Boolean column -- which
-  SQLAlchemy refuses. A bare `except` swallowed it, so every move left the new
-  owner unable to moderate what they had just been given.
-* D1319: `MoveCommunityForm.validate_new_url` compared the raw value while the
-  route slugifies before writing, so a name that SLUGIFIES onto an existing
-  local community passed validation and hit `UniqueViolation` on
-  `ix_community_ap_profile_id` -- a 500.
-* D1320, next door: `admin_instance_create_offline`'s bare `except` did not roll
-  back, leaving the session in `PendingRollbackError` for the rest of the
-  request.
-
-ONE LOGIN PER TEST, AND `g._login_user` POPPED WHEN A TEST CHANGES CALLER.
-flask-login caches `current_user` on the app context, which a test holds open
-across every request it makes, so the second client in a test is otherwise
-answered as the first user (fact 666).
-"""
+`get` and `post` call `forget_login()` first: flask-login caches the user on the app context, which a test holds open
+across its requests, so a second client would otherwise be answered as the first one's user."""
 import pytest
 from flask import g
 from sqlalchemy import func
@@ -41,6 +19,7 @@ from tests.factories import (grant_permission, make_community,
 
 @pytest.fixture
 def env(app, api_baseline):
+    """The baseline site, a remote instance, and a CSRF token with its session value for `client_for`."""
     from types import SimpleNamespace
 
     from flask import session as flask_session
@@ -58,6 +37,7 @@ def env(app, api_baseline):
 
 
 def client_for(env, permission, name='anadmin', base_url=None):
+    """A client logged in as a new local user holding only `permission`; `base_url` picks the domain of its session."""
     user = make_user(env.baseline.instance_local, name, local=True)
     user.verified = True
     user.private_key = 'x'
@@ -83,6 +63,8 @@ def post(client, path, base_url=None, **data):
 
 
 class TestTheInstanceList:
+    """The list, its search and each filter."""
+
     def test_it_lists_them(self, env):
         client = client_for(env, 'change instance settings')
         response = get(client, '/admin/instances')
@@ -154,7 +136,10 @@ class TestTheInstanceList:
 
 
 class TestEditingAnInstance:
+    """The edit page: every field, and what silencing or trusting an instance does to its communities."""
+
     def payload(self, env, **overrides):
+        """The edit form's data for the remote instance, with `overrides` applied."""
         data = {'csrf_token': env.token, 'inbox': 'https://remote.test/inbox',
                 'posting_warning': '', 'admin_note': ''}
         data.update(overrides)
@@ -176,12 +161,12 @@ class TestEditingAnInstance:
         assert db.session.get(Instance, env.remote.id).inbox == 'https://remote.test/inbox'
 
     def test_a_hosted_domains_row_never_gets_an_inbox(self, env):
-        """Nothing is ever delivered to a domain of our own (plan C2): the rest of the form still saves."""
+        """Nothing is ever delivered to a domain of our own. The rest of the form still saves."""
         db.session.add(SiteDomain(domain='abc.onion', scheme='http', federates=False))
         db.session.commit()
         clear_domain_cache()
         hosted = db.session.query(SiteDomain).filter_by(domain='abc.onion').one().instance_id
-        # on the onion: off it the onion's instance row answers as an id nobody holds (follow-up F6)
+        # Off the onion, its instance row answers as an id nobody holds.
         assert post(client_for(env, 'manage remote instances', 'clearadmin'), f'/admin/instance/{hosted}/edit',
                     **self.payload(env, trusted='y')).status_code == 404
         client = client_for(env, 'manage remote instances', base_url='http://abc.onion')
@@ -210,8 +195,7 @@ class TestEditingAnInstance:
         assert env.remote.id in trusted_instance_ids()
 
     def test_silencing_one_hides_its_communities(self, env):
-        """`switch_to_silenced` clears show_all, show_popular and the topic of
-        every community on that instance."""
+        """Silencing also takes them out of Popular."""
         community = make_community('remoteland')
         community.instance_id = env.remote.id
         community.show_all = True
@@ -276,6 +260,9 @@ class TestEditingAnInstance:
 
 
 class TestTheOfflineInstanceShortcut:
+    """`create_offline` records an instance as gone forever. Its domain becomes part of an inbox URL, so the form checks
+    its shape."""
+
     def test_the_form(self, env):
         client = client_for(env, 'manage remote instances')
         assert get(client, '/admin/instance/create_offline').status_code == 200
@@ -290,8 +277,6 @@ class TestTheOfflineInstanceShortcut:
         assert instance.inbox == 'https://offline.test/inbox'
 
     def test_a_domain_that_is_already_here(self, env):
-        """The form refuses it (D1321), so the route's own handler is not
-        reached -- and one row remains either way."""
         client = client_for(env, 'manage remote instances')
         post(client, '/admin/instance/create_offline',
              csrf_token=env.token, domain='offline.test')
@@ -301,14 +286,8 @@ class TestTheOfflineInstanceShortcut:
         assert Instance.query.filter_by(domain='offline.test').count() == 1
 
     def test_an_insert_that_fails_anyway_is_rolled_back(self, env, monkeypatch):
-        """D1320. The form's check cannot see a row another request commits in
-        the same moment, so the route keeps its own handler -- and the failure it
-        catches is a real `UniqueViolation`, which poisons the transaction. With
-        no rollback the session answers `PendingRollbackError` to everything that
-        follows in that request.
-
-        The form's check is switched off here rather than raced, because the race
-        is what the route's handler exists for."""
+        """The form cannot see a row another request commits at the same moment, so the route handles the failed insert
+        itself. The form's check is switched off here to reach that handler without a race."""
         from app.admin.forms import CreateOfflineInstanceForm
         monkeypatch.setattr(CreateOfflineInstanceForm, 'validate_domain',
                             lambda self, field: None)
@@ -320,17 +299,12 @@ class TestTheOfflineInstanceShortcut:
         response = post(client, '/admin/instance/create_offline',
                         csrf_token=env.token, domain='offline.test')
         assert response.status_code == 302
-        # No rollback here on purpose: this query IS the assertion. Without the
-        # route's own rollback the session is still in the failed state and
-        # raises PendingRollbackError rather than answering 1.
+        # Do not roll back here: without the route's own rollback this query raises PendingRollbackError.
         assert Instance.query.filter_by(domain='offline.test').count() == 1
         assert get(client, '/admin/instance/create_offline').status_code == 200
 
     def test_no_domain_at_all(self, env):
-        """D1321. The field had no validators at all, so this inserted an
-        Instance with an empty domain and `inbox = 'https:///inbox'`. The shape
-        check refuses it -- an empty string has no dot -- which is why there is
-        no separate `DataRequired` to go stale beside it."""
+        """The form's shape check refuses an empty domain, which would otherwise give the inbox `https:///inbox`."""
         client = client_for(env, 'manage remote instances')
         response = post(client, '/admin/instance/create_offline',
                         csrf_token=env.token, domain='')
@@ -340,8 +314,7 @@ class TestTheOfflineInstanceShortcut:
     @pytest.mark.parametrize('domain', ['offline.test/inbox', 'two words.test',
                                         'nodots', 'https://offline.test'])
     def test_something_that_is_not_a_domain(self, env, domain):
-        """The value is interpolated into the inbox URL, so a path or a space in
-        it builds an inbox pointing somewhere else."""
+        """The value becomes part of the inbox URL, so a path or a space in it would point the inbox somewhere else."""
         client = client_for(env, 'manage remote instances')
         response = post(client, '/admin/instance/create_offline',
                         csrf_token=env.token, domain=domain)
@@ -393,7 +366,10 @@ def incoming(env):
 
 
 class TestMovingACommunityHere:
+    """The community's new local identity, its new owner, and the names a move may take."""
+
     def move(self, env, client, incoming, base_url=None, **overrides):
+        """Post the move form; by default to a free name, with the new owner's box ticked."""
         data = {'csrf_token': env.token, 'new_url': 'somewhere_else',
                 'new_owner': 'y'}
         data.update(overrides)
@@ -453,10 +429,7 @@ class TestMovingACommunityHere:
             incoming.owner.id
 
     def test_the_new_owner_can_moderate_it(self, env, incoming):
-        """D1318. `is_owner=new_owner_user.id` is a user id in a Boolean column,
-        which SQLAlchemy refuses -- and the bare `except` hid it, so the
-        `community_member` row was never written and the new owner appeared in
-        neither `Community.moderators()` nor `moderating_communities`."""
+        """Without a `community_member` row the new owner would own the community and moderate nothing."""
         client = client_for(env, 'change instance settings')
         self.move(env, client, incoming)
         db.session.expire_all()
@@ -474,8 +447,7 @@ class TestMovingACommunityHere:
         assert incoming.owner.id in [m.user_id for m in community.moderators()]
 
     def test_a_new_owner_who_was_already_a_member_is_promoted(self, env, incoming):
-        """One row, not two: the table has no unique constraint to stop a
-        second."""
+        """The table holds one row per member, so the one they have is changed rather than another inserted."""
         make_community_member(incoming.owner, incoming.community)
         db.session.commit()
         client = client_for(env, 'change instance settings')
@@ -511,8 +483,8 @@ class TestMovingACommunityHere:
             community_id=incoming.community.id).count() == 0
 
     def test_a_local_only_account_is_not_made_its_owner(self, env, incoming):
-        """F5 (spec 3.4): the moved community is the primary domain's and federates, and a local-only account cannot
-        own or moderate one. Nothing is moved."""
+        """The moved community belongs to the primary domain and federates, and a local-only account cannot own one.
+        Nothing is moved."""
         onion = SiteDomain(domain='abc.onion', scheme='http', federates=False)
         db.session.add(onion)
         db.session.commit()
@@ -520,7 +492,7 @@ class TestMovingACommunityHere:
         db.session.commit()
         clear_domain_cache()
         try:
-            # on the onion: off it the onion's account answers as an id nobody holds (follow-up F6)
+            # Off the onion, its account answers as an id nobody holds.
             assert self.move(env, client_for(env, 'change instance settings', 'clearadmin'), incoming).status_code == 404
             client = client_for(env, 'change instance settings', base_url='http://abc.onion')
             response = self.move(env, client, incoming, base_url='http://abc.onion')
@@ -547,10 +519,8 @@ class TestMovingACommunityHere:
 
     def test_a_url_that_slugifies_onto_one_that_is_taken_is_refused_too(
             self, env, incoming):
-        """D1319. `validate_new_url` compared the raw value, so 'My Community'
-        passed and then collided at the database: `UniqueViolation` on
-        `ix_community_ap_profile_id`, a 500 for the admin and a community left
-        remote."""
+        """The route slugifies the name before writing it, so the form must compare the slug: the raw text would pass
+        and then break a unique index."""
         make_community('my_community')
         db.session.commit()
         client = client_for(env, 'change instance settings')
@@ -564,8 +534,7 @@ class TestMovingACommunityHere:
 
     def test_a_remote_community_at_that_name_does_not_block_the_move(
             self, env, incoming):
-        """The check is for a LOCAL community: a remote one's name is not in
-        this instance's namespace."""
+        """A remote community's name is not in this instance's namespace."""
         elsewhere = make_community('somewhere_else')
         elsewhere.ap_id = 'somewhere_else@other.test'
         elsewhere.ap_profile_id = 'https://other.test/c/somewhere_else'

@@ -1,18 +1,8 @@
-"""Round 236: announcing a new community, and the two celery dispatchers beside it.
+"""app/community/util.py: the post that announces a new community (`publicize_community`), and how a post's deletion is
+sent to a worker.
 
-`publicize_community` runs when somebody creates a community here: it builds a link post
-pointing at the new community and posts it to a REMOTE announcement community --
-`newcommunities@lemmy.world`, or `playground@piefed.social` when the instance is in debug.
-`tests/test_community_lifecycle.py` patches the whole function out, so nothing had ever
-asserted what it posts or where.
-
-That is worth a row because everything in the post is derived from the new community and
-sent to a third party: the title, the link, the body with the community's own description
-in it, and the language. A mistake here is not a broken page, it is this instance
-publishing the wrong thing to somebody else's server.
-
-Also here: `delete_post_from_community`'s debug/celery split, and the unreachable trailing
-`else` in `save_icon_file`, which is recorded rather than covered.
+The announcement is a link post in another server's community, built from the new community's title, link and
+description, so a mistake would be published on somebody else's server.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,8 +23,8 @@ def env(app, api_baseline):
     g.admin_ids = []
     site = db.session.get(Site, 1)
     site.private_instance = False
-    # `Language` rows are seeded by a migration in production; the test database has
-    # none, and both `Site.language_id` and `User.language_id` are foreign keys.
+    # a migration seeds the Language rows in production; the test database has none, and both language columns below
+    # are foreign keys
     site_language = Language(code='und', name='Undetermined')
     poster_language = Language(code='en', name='English')
     db.session.add_all([site_language, poster_language])
@@ -50,11 +40,6 @@ def an_announcement_community(ap_id='newcommunities@lemmy.world'):
     community.ap_id = ap_id
     db.session.commit()
     return community
-
-
-# --------------------------------------------------------------------------
-# publicize_community
-# --------------------------------------------------------------------------
 
 
 class TestAnnouncingANewCommunity:
@@ -75,8 +60,8 @@ class TestAnnouncingANewCommunity:
         return env
 
     def _publicize(self, env):
-        """`publicize_community` reads `current_user.language_id`, so the acting account is
-        supplied through the login manager rather than by argument."""
+        """What the announcement calls `make_post` with. It reads `current_user`, so the acting account is patched in.
+        """
         calls = []
         with env.app.test_request_context('/'):
             with patch('app.community.util.current_user', env.actor), \
@@ -86,10 +71,9 @@ class TestAnnouncingANewCommunity:
         return calls
 
     def test_the_post_goes_to_the_announcement_community(self, seeded):
-        """`community` is REASSIGNED partway down the function: the argument is the new
-        community, and by the time `make_post` is called the name refers to the remote
-        announcement community. The post must land there, not in the community being
-        announced."""
+        """Inside the function `community` first names the new community and then the one that announces it. The post
+        must land in the second.
+        """
         calls = self._publicize(seeded)
 
         assert len(calls) == 1
@@ -100,9 +84,7 @@ class TestAnnouncingANewCommunity:
         assert source == SRC_WEB
 
     def test_the_post_carries_the_new_communitys_title_link_and_description(self, seeded):
-        """Everything a reader of the announcement sees. The body holds the community's
-        `lemmy_link()` -- the `!name@host` form other software resolves -- followed by its
-        description."""
+        """The body starts with the `!name@host` form, which other software resolves."""
         form = self._publicize(seeded)[0][0][0]
 
         assert form.title.data == 'Brand New Thing'
@@ -111,9 +93,7 @@ class TestAnnouncingANewCommunity:
         assert 'a place for new things' in form.body.data
 
     def test_a_community_with_no_description_still_posts(self, seeded):
-        """`community.description if community.description else ''`. A description is
-        optional, and `None` concatenated onto the body is a `TypeError` -- on the path
-        that publishes to another server."""
+        """The description is optional, and None cannot be joined to the body."""
         seeded.fresh.description = None
         db.session.commit()
 
@@ -122,8 +102,7 @@ class TestAnnouncingANewCommunity:
         assert form.body.data.strip() == seeded.fresh.lemmy_link()
 
     def test_the_language_comes_from_the_poster_and_falls_back_to_the_site(self, seeded):
-        """`current_user.language_id or g.site.language_id`. An account that has never
-        chosen one posts in the instance's language rather than in none."""
+        """A poster who never chose a language posts in the site's."""
         with_preference = self._publicize(seeded)[0][0][0]
 
         seeded.actor.language_id = None
@@ -134,9 +113,7 @@ class TestAnnouncingANewCommunity:
         assert without.language_id.data == seeded.site.language_id
 
     def test_nothing_is_posted_when_the_announcement_community_is_unknown(self, env):
-        """`if community:` -- an instance that has never federated with
-        `newcommunities@lemmy.world` has no row for it, and the announcement is skipped
-        rather than posted somewhere else."""
+        """An instance that has never met the announcement community has no row for it."""
         fresh = make_community('brandnew')
         db.session.commit()
         env.fresh = fresh
@@ -146,8 +123,7 @@ class TestAnnouncingANewCommunity:
         assert self._publicize(env) == []
 
     def test_a_debug_instance_announces_somewhere_else(self, seeded, monkeypatch):
-        """The `if current_app.debug:` arm. A developer running locally must not post test
-        communities to `lemmy.world`, so the target is `playground@piefed.social`."""
+        """A developer's test communities must not be announced to the public."""
         playground = make_community('playground', host='piefed.social')
         playground.ap_id = 'playground@piefed.social'
         db.session.commit()
@@ -159,11 +135,8 @@ class TestAnnouncingANewCommunity:
 
 
 class TestTheCommunityPublicityTask:
-    """`publicize_community_task` asks eight named Lemmy instances to resolve the new
-    community, which is how it appears in their search. Its call sites are inside a
-    triple-quoted block with four numbered reasons for being disabled, so nothing reaches
-    it today -- the rows exist because the code is live Python that a maintainer may
-    re-enable, and because what it does is issue eight outbound requests.
+    """`publicize_community_task` asks eight Lemmy instances to resolve the new community, so that it turns up in their
+    searches. Its call is disabled today (`publicize_community` says why), but the task is live code.
     """
 
     def test_it_asks_every_instance_to_resolve_the_community(self, env):
@@ -178,13 +151,11 @@ class TestTheCommunityPublicityTask:
         assert len(calls) == 8
         assert all(community.lemmy_link() in url for url in calls)
         assert all('/api/v3/resolve_object?q=' in url for url in calls)
-        # Eight DIFFERENT instances, not one asked eight times.
+        # eight different instances, not one asked eight times
         assert len({url.split('/api/')[0] for url in calls}) == 8
 
     def test_a_community_that_has_been_deleted_asks_nobody(self, env):
-        """`if community is None: return`. The task is queued with an id and runs later, so
-        the row it names may be gone by then -- and `None.lemmy_link()` would be an
-        `AttributeError` inside a celery worker."""
+        """The task gets an id and runs later, so the community may be gone by then."""
         calls = []
 
         with patch('app.community.util.get_request',
@@ -194,15 +165,8 @@ class TestTheCommunityPublicityTask:
         assert calls == []
 
 
-# --------------------------------------------------------------------------
-# delete_post_from_community
-# --------------------------------------------------------------------------
-
-
 class TestDeletingAPostFromACommunity:
-    """The same debug/celery split as every other task dispatcher here: in debug the task
-    runs inline so a developer sees the traceback, and in production it is queued.
-    """
+    """In debug the task runs inline, so a developer sees its traceback. In production it is queued."""
 
     def test_in_production_the_work_is_queued(self, env, monkeypatch):
         actor = make_user(env.baseline.instance_local, 'remover', local=True)
@@ -235,21 +199,10 @@ class TestDeletingAPostFromACommunity:
         assert ran == [(7, actor.id)]
 
 
-# --------------------------------------------------------------------------
-# save_icon_file's two refusals
-# --------------------------------------------------------------------------
-
-
 class TestAnIconUploadThisSiteWillNotAccept:
-    """An icon with a disallowed extension gets a 400 from the check at the top of
-    `save_icon_file`. The trailing `else: abort(400)` that used to document an unreachable
-    arm was deleted as dead code (5038acd18).
-    """
-
 
     def test_a_disallowed_extension_is_refused_before_anything_is_written(self, env):
-        """The first `abort(400)`. It happens before `icon_file.save(...)`, so a file with
-        a rejected extension never lands on disk at all."""
+        """The refusal comes before `save()`, so a rejected file never reaches the disk."""
         from werkzeug.exceptions import BadRequest
 
         saved = []

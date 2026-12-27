@@ -1,4 +1,4 @@
-"""C3: which language variant a viewer sees."""
+"""app/variants.py: which language version of a post or comment a viewer sees."""
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +24,7 @@ def test_chosen_variant(requested, viewer, expected):
 
 @pytest.fixture
 def item(app, db_session):
+    """An English post with a French and a German variant; the German one has no title of its own."""
     for code, name in (('en', 'English'), ('fr', 'Français'), ('de', 'Deutsch')):
         if not Language.query.filter_by(code=code).first():
             db.session.add(Language(code=code, name=name))
@@ -51,7 +52,7 @@ def test_shown_follows_the_locale(item, app):
         v = shown(item)
     assert (v.code, v.title, v.body_html, v.cw) == ('fr', 'Bonjour', '<p>bonjour</p>', None)
     assert v.others == [('en', 'English'), ('de', 'Deutsch')]
-    assert v.language_id == Language.query.filter_by(code='fr').first().id   # the language of the version shown
+    assert v.language_id == Language.query.filter_by(code='fr').first().id  # of the version shown
 
 
 def test_lang_parameter_wins_and_falls_back_to_the_default_title(item, app):

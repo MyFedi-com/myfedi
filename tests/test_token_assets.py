@@ -1,6 +1,6 @@
-"""Uploaded fonts and banner images in token sets (modern UI plan P8 tasks 4, 5): checking and re-encoding, storing,
-serving with the owner's visibility, removal, the set's references, compiling, the banner on pages, the editor and
-the API."""
+"""Uploaded fonts and banner images in token sets: checking and re-encoding, storing, serving with the owner's
+visibility, removal, the set's references, compiling, the banner on pages, the editor and the API.
+"""
 import io
 import os
 
@@ -90,7 +90,7 @@ class TestChecking:
             token_assets.font_bytes(woff2(names=False))
 
     def test_the_child_is_limited(self, monkeypatch):
-        """Security review: fontTools runs in a child with memory and CPU limits, and a time limit."""
+        """fontTools runs in a child process with memory, CPU and time limits, because an upload can be hostile."""
         import subprocess
         monkeypatch.setattr(token_assets, '_FONT_CHILD', 'import time; time.sleep(5)')
         monkeypatch.setitem(token_assets.FONT_LIMITS, 'timeout', 0.5)
@@ -136,7 +136,7 @@ class TestStoring:
             assert url == f'/tokens/assets/{image.id}.webp?v={image.digest[:12]}'
             assert os.path.isfile(f'app{image.path}')
         client = app.test_client()
-        assert client.get(url).status_code == 404   # unpublished: its editors' alone (security review)
+        assert client.get(url).status_code == 404   # unpublished: its editors' alone
         editor, _token = signed_in(app, world['mod'])
         unpublished = editor.get(url)
         assert unpublished.status_code == 200 and unpublished.headers['Cache-Control'] == 'no-store'

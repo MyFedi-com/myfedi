@@ -1,7 +1,7 @@
 """The unsubscribe links in member mail (newsletter, unread-notification digest).
 
 A GET only asks. Mail scanners (Outlook's Safe Links, Gmail's prefetch, corporate gateways) follow every link in a
-message, and a GET that unsubscribed opted members out without their knowledge. A POST unsubscribes: the page's
+message, so a GET that unsubscribed would opt members out without their knowledge. A POST unsubscribes: the page's
 button, or a mail client's RFC 8058 one-click POST to the List-Unsubscribe URL.
 """
 import pytest
@@ -16,6 +16,7 @@ LINKS = [('newsletter', 'newsletter'), ('email_notifs', 'email_unread')]
 
 @pytest.fixture
 def member(app, db_session):
+    """A member who gets both kinds of mail, with a known unsubscribe token."""
     user = make_user(make_instance('test.piefed.local', software='piefed'), 'reader', local=True)
     user.verification_token = 'tok123'
     user.newsletter = True

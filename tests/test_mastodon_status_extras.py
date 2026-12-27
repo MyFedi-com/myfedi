@@ -1,6 +1,7 @@
-"""A status's other reads and actions: several at once, who favourited (moderators alone, as the web's voting
-activity) and who boosted, its history, its quotes, its translation through the web's translator, and pin, mute,
-quote revocation and quote policy, which PieFed has no form of."""
+"""A status's other reads and actions: several at once, who favourited it (shown to moderators alone, as the web's
+voting activity is) and who boosted it, its history, its quotes, its translation through the web's translator, pins and
+mutes, and quote revocation and quote policy, which PieFed has no form of.
+"""
 import re
 from datetime import datetime
 from itertools import count
@@ -72,7 +73,7 @@ def test_who_favourited_is_shown_to_the_moderators_alone(world, which):
     assert _call(world, 'get', _path(row, '/favourited_by')).status_code == 403
     make_community_member(world['me'], world['community'], is_moderator=True)
     other = world['post'] if which == 'reply' else world['reply']
-    assert _ok(_call(world, 'get', _path(other, '/favourited_by'))) == []   # nobody voted on it
+    assert _ok(_call(world, 'get', _path(other, '/favourited_by'))) == []
     response = _call(world, 'get', _path(row, '/favourited_by'), query_string={'limit': 1})
     assert [account['id'] for account in _ok(response)] == [str(voters[1].id)]
     older = re.search(r'max_id=(\d+)>; rel="next"', response.headers['Link']).group(1)
@@ -138,7 +139,7 @@ def test_pinning_is_refused_unless_its_moderators_pinned_it(world):
 
 def test_quote_revocation_and_quote_policy_are_refused_and_a_conversation_is_muted(world):
     post = world['post']
-    assert _ok(_call(world, 'post', _path(post, '/mute')))['muted'] is True   # R4: tests/test_thread_mute.py
+    assert _ok(_call(world, 'post', _path(post, '/mute')))['muted'] is True   # see tests/test_thread_mute.py
     assert _ok(_call(world, 'post', _path(post, '/unmute')))['muted'] is False
     assert _call(world, 'post', _path(post, f'/quotes/{ids.status_id(world["reply"])}/revoke')).status_code == 422
     assert _call(world, 'put', _path(post, '/interaction_policy'), json={'quote_approval_policy': 'nobody'}) \
@@ -177,7 +178,7 @@ def test_a_post_is_translated_by_the_webs_translator(world, app, monkeypatch):
 
 
 def test_one_pins_ones_own_open_posts_to_ones_profile(world, monkeypatch):
-    """Modern UI P4 (MU19): pinned to the profile, listed by `pinned=true`, at most five, and federated each time."""
+    """Pinned to the profile, listed by `pinned=true`, at most PINS_MAX, and federated on each change."""
     from unittest.mock import patch
     from app.models import ProfilePin
     from app.profiles import PINS_MAX
@@ -198,8 +199,9 @@ def test_one_pins_ones_own_open_posts_to_ones_profile(world, monkeypatch):
 
 
 def test_an_account_that_may_not_post_cannot_pin(world):
-    """Modern UI P4 security review: as the web route's checks. An unverified account is refused by the API's sign-in
-    already; one banned from posting is refused here."""
+    """The web route's checks. An unverified account is refused by the API's sign-in already, and one banned from
+    posting is refused here.
+    """
     mine = make_post(world['community'], world['me'], ap_id=f'https://test.piefed.local/post/banned{next(_SERIAL)}')
     world['me'].ban_posts = True
     db.session.commit()
@@ -210,8 +212,7 @@ def test_an_account_that_may_not_post_cannot_pin(world):
 
 
 def test_a_status_says_it_is_pinned_to_the_viewers_profile(world):
-    """`pinned` is the viewer's own pin as well as a community's: the pin's answer, a later read and the unpin's
-    answer say so. Another person's profile pin is not the viewer's."""
+    """`pinned` is the viewer's own pin as well as a community's. Another person's profile pin is not the viewer's."""
     from app.models import ProfilePin
     mine = make_post(world['community'], world['me'], ap_id=f'https://test.piefed.local/post/pin{next(_SERIAL)}')
     with patch('app.mastodon.status_extras.federate_profile'):

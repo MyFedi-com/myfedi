@@ -1,7 +1,8 @@
-"""Feed lists and menus show the viewer's domain, the onion falling back to the primary domain's (plan F4, task 5).
+"""Feed lists and menus show the viewer's domain, the onion falling back to the primary domain's.
 
-A list on a storefront shows that domain's feeds and every remote feed. An onion feed is never listed off the onion
-(spec anti-goal 2), whoever is reading and whatever was rendered first."""
+A list on a storefront shows that domain's feeds and every remote feed. An onion feed is never listed off the onion,
+whoever is reading and whatever was rendered first.
+"""
 import re
 
 import pytest
@@ -34,7 +35,7 @@ def public_site(site):
 
 @pytest.fixture(autouse=True)
 def fresh_caches(app, monkeypatch):
-    """The suite's cache is a NullCache, which would let a cache bleed pass: use one that keeps."""
+    """The suite's cache is a NullCache, which would hide a page cached for one domain being served on another."""
     monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
 
 
@@ -109,7 +110,7 @@ def seen(page, feeds):
     ('shop', FIRST, 'shop'),                       # an account sees its home domain's feeds anywhere
     ('first', ONION, 'first'),                     # a primary-domain account on the onion
     ('onion', ONION, 'onion'), ('onion', SHOP, 'shop'),   # an onion account off the onion browses as logged out
-    (None, ONION, 'first')])   # the onion's feeds are not for a logged-out reader (C2): the primary domain's instead
+    (None, ONION, 'first')])   # the onion's feeds are not for a logged-out reader
 def test_feed_view_domain(app, world, who, host, expected):
     d, people, _feeds = world
     context = as_viewer(app, host, people[who] if who else None)
@@ -271,7 +272,7 @@ def test_an_onion_account_off_the_onion_is_listed_no_feed_of_its_own(app, world)
 def test_the_onion_lists_its_own_feeds_to_a_signed_in_reader_only(app, world):
     _d, people, feeds = world
     assert seen(signed_get(app, people['onion'], '/feeds', ONION), feeds) == {'onion', 'remote'}
-    assert seen(signed_get(app, None, '/feeds', ONION), feeds) == {'first', 'remote'}   # the C2 rule stands
+    assert seen(signed_get(app, None, '/feeds', ONION), feeds) == {'first', 'remote'}   # not for a logged-out reader
 
 
 @pytest.mark.parametrize('path', ['/feeds', '/feeds_menu', '/explore_menu', '/explore'])

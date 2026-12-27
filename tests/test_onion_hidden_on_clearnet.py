@@ -1,10 +1,10 @@
-"""Off the onion, the onion is invisible to everyone (follow-up F6). Owner rulings 2026-10-26: "yes, hide onion from
-logged-in clearnet viewers too", and for admins "No exception": on the clearnet, a report or notification shows an
-onion target as plain text, with a note to open it on the onion.
+"""Off the onion, the onion is invisible to everyone, signed-in users and admins included.
 
-On the primary domain a signed-in user and an admin alike get the 404 a name nobody holds gets for the onion's accounts,
-communities, posts and replies, and every list and search leaves them out. On the onion the same viewers see them all.
-The primary domain's own rows are the control."""
+On the primary domain a user and an admin alike get, for the onion's accounts, communities, posts and replies, the 404 a
+name nobody holds gets, and every list, count and search leaves them out. A report about one names it as plain text,
+with a note to open it on the onion; a notification about one shows the note and no link. On the onion the same viewers
+see them all. The primary domain's own rows are the control.
+"""
 import gc
 import importlib.util
 import re
@@ -37,7 +37,7 @@ from tests.conftest import forget_login
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# the notification stamp's migration, whose backfill is tested against the stamp new notifications get
+# loaded by path, because a test compares its backfill with the stamp new notifications get
 _SPEC = importlib.util.spec_from_file_location(
     'notification_local_only', Path(__file__).parents[1] / 'migrations/versions/c6e2a8f4b1d9_notification_local_only.py')
 MIGRATION = importlib.util.module_from_spec(_SPEC)
@@ -54,6 +54,7 @@ def near(body: str, *needles: str) -> list[str]:
 
 
 def stamped(post_or_reply, author, community, *parents):
+    """Give a post or reply the local-only stamp that making it through the app would."""
     post_or_reply.local_only = content_local_only(author, community, *parents)
     db.session.commit()
     return post_or_reply
@@ -74,6 +75,7 @@ def pages(world, on_onion=False):
 
 
 def feeds(world, viewer, on_onion=False):
+    """The RSS feeds of the onion's account and community, with `viewer`'s token."""
     bob, art = ('bob', 'art') if on_onion else (ONION_BOB, ONION_ART)
     return [f'/u/{bob}/feed?token={viewer.rss_token}', f'/community/{art}/feed?token={viewer.rss_token}']
 
@@ -96,10 +98,10 @@ def test_on_the_onion_the_same_viewers_see_them_all(app, onion_hidden_on_clearne
     viewer = viewers(onion_hidden_on_clearnet_onion)[who]
     for path in pages(onion_hidden_on_clearnet_onion, on_onion=True):
         if path.endswith('/moderate') and who == 'user':
-            continue   # a moderator's page: the user moderates nothing there
+            continue   # the user moderates nothing there
         assert get(app, path, host=ONION, user=viewer).status_code == 200, path
     for path in feeds(onion_hidden_on_clearnet_onion, viewer, on_onion=True):
-        assert get(app, path, host=ONION, user=viewer).status_code == 200, path   # the token is the reader
+        assert get(app, path, host=ONION, user=viewer).status_code == 200, path
 
 
 @pytest.mark.parametrize('who', ['user', 'admin'])
@@ -112,7 +114,7 @@ def test_an_onion_accounts_post_in_a_default_domain_community_is_absent_there(ap
         path = f'{path}?token={viewer.rss_token}'
     body = get(app, path, user=viewer).get_data(as_text=True)
     assert 'ONIONINFIRST' not in body and 'ONIONPOST' not in body, path
-    assert 'FIRSTPOST' in body, path   # the control: the list does show posts
+    assert 'FIRSTPOST' in body, path   # the control
 
 
 def test_on_the_onion_it_is_present_in_the_default_domains_community(app, onion_hidden_on_clearnet_onion):
@@ -131,9 +133,10 @@ SEARCHES = [  # what is searched for, the onion's term, and the primary domain's
 
 @pytest.fixture
 def searchable(onion_hidden_on_clearnet_onion):
+    """The onion world with a reply by the primary domain's bob, and text in both replies to search for."""
     onion_hidden_on_clearnet_onion.first_reply = make_post_reply(onion_hidden_on_clearnet_onion.first_post, onion_hidden_on_clearnet_onion.first_bob, 'FIRSTREPLY')
     onion_hidden_on_clearnet_onion.first_reply.body_html = '<p>FIRSTREPLY</p>'
-    onion_hidden_on_clearnet_onion.reply.body = 'ONIONREPLY'   # what a reply is searched by
+    onion_hidden_on_clearnet_onion.reply.body = 'ONIONREPLY'   # the field a reply is searched by
     db.session.commit()
     return onion_hidden_on_clearnet_onion
 
@@ -148,7 +151,7 @@ def test_search_on_the_default_domain_finds_none_of_them(app, searchable, who, s
     body = page.get_data(as_text=True)
     assert not near(body, *hidden), (query, search_for, near(body, *hidden))
     page = Visitor(app, viewer, FIRST).get(f'/search?q={control}&search_for={search_for}', follow_redirects=True)
-    assert found in page.get_data(as_text=True), (control, search_for)   # the control: the search does find
+    assert found in page.get_data(as_text=True), (control, search_for)   # the control
 
 
 def normalised(body: bytes, *terms: str) -> bytes:
@@ -179,6 +182,7 @@ def test_searching_for_an_onion_term_answers_as_a_search_that_finds_nothing(app,
 
 
 def api(app, path, viewer, host=FIRST):
+    """GET an API path on `host` as `viewer`, with their token."""
     forget_login()
     return app.test_client().get(path, base_url=HOSTS[host],
                                  headers={'Authorization': f'Bearer {viewer.encode_jwt_token()}'})
@@ -222,10 +226,9 @@ def test_the_api_on_the_onion_still_shows_them(app, onion_hidden_on_clearnet_alp
         assert api(app, path, onion_hidden_on_clearnet_alpha.first_bob, host=ONION).status_code == 200, path
 
 
-# --- reports and notifications -----------------------------------------------------------------------------------
-
 @pytest.fixture
 def reported(onion_hidden_on_clearnet_onion):
+    """Two reports by the primary domain's bob: of the onion's account, and of its post."""
     onion_hidden_on_clearnet_onion.report = Report(reasons='spam', description='about onion bob', type=0, reporter_id=onion_hidden_on_clearnet_onion.first_bob.id,
                           suspect_user_id=onion_hidden_on_clearnet_onion.onion_bob.id, source_instance_id=1,
                           targets={'suspect_user_user_name': ONION_BOB, 'suspect_user_id': onion_hidden_on_clearnet_onion.onion_bob.id,
@@ -246,7 +249,7 @@ def test_a_default_domain_admins_report_page_names_onion_bob_as_text_with_the_no
     assert ONION_BOB in body and NOTE in body
     assert f'/user/{reported.onion_bob.id}"' not in body and f'/post/{reported.post.id}"' not in body
     assert 'the onion post' in body
-    assert f'href="/user/{reported.first_bob.id}"' in body   # the primary domain's reporter is still a link
+    assert f'href="/user/{reported.first_bob.id}"' in body   # a reporter of the primary domain is still a link
 
 
 def test_on_the_onion_the_report_links_them(app, reported):
@@ -289,6 +292,7 @@ def test_a_default_domain_reply_in_a_report_is_still_a_link(app, onion_hidden_on
 
 
 def report_of(kind, **targets):
+    """A stand-in for a Report row from the onion's own instance, about `targets`."""
     return SimpleNamespace(id=1, reasons='spam', description='', is_local=lambda *a, **k: True,
                            created_at=datetime(2026, 1, 1), updated=datetime(2026, 1, 1),
                            targets={'source_instance_domain': ONION, **targets})
@@ -312,7 +316,7 @@ def test_a_report_of_a_hidden_post_keeps_its_title_but_not_its_body_or_the_onion
     with primary_request(app):
         html = render_template('admin/reports/comment_report.html', report=reports['comment_report'])
     assert 'ONIONTEXT' in html
-    with onion_request(app):   # on the onion the body and the instance link are shown
+    with onion_request(app):
         html = render_template('admin/reports/post_report.html', report=reports['post_report'])
     assert 'ONIONBODY' in html and f'href="/instance/{ONION}"' in html
 
@@ -329,8 +333,6 @@ def test_a_community_moderators_report_list_does_not_link_a_hidden_target(app, o
     assert body.count(NOTE) == 2
     assert f'href="/post/{onion_hidden_on_clearnet_onion.first_post.id}"' in body   # the control
 
-
-# --- lists of people ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('who', ['user', 'admin'])
 @pytest.mark.parametrize('path', ['/instance/all/people', '/instance/people/interesting', '/communities', '/modlog',
@@ -350,13 +352,12 @@ def test_a_default_domain_posts_voters_leave_out_an_onion_voter(app, onion_hidde
     assert on_onion.status_code == 200 and 'bob' in on_onion.get_data(as_text=True)
 
 
-# --- a reply further down an onion reply (review I6) ---------------------------------------------------------------
-
 @pytest.fixture
 def deep(app, onion_hidden_on_clearnet_onion):
-    """The onion's bob replies to the primary domain's FIRSTPOST; the primary domain's bob answers him, on the onion, the
-    only place the onion's reply can be seen. That answer must not show on the primary domain either: listed on the first
-    bob's profile it would tell that he uses the onion."""
+    """The onion's bob replies to the primary domain's FIRSTPOST, and the primary domain's bob answers him on the
+    onion, the only place that reply can be seen. The answer must not show on the primary domain either, or it would
+    tell that he uses the onion.
+    """
     onion_hidden_on_clearnet_onion.onion_under, onion_hidden_on_clearnet_onion.first_under = reply_chain(onion_hidden_on_clearnet_onion.first_post, onion_hidden_on_clearnet_onion.onion_bob, onion_hidden_on_clearnet_onion.first_bob)
     onion_hidden_on_clearnet_onion.onion_under.body, onion_hidden_on_clearnet_onion.onion_under.body_html = 'ONIONUNDER', '<p>ONIONUNDER</p>'
     onion_hidden_on_clearnet_onion.first_under.body, onion_hidden_on_clearnet_onion.first_under.body_html = 'FIRSTUNDERONION', '<p>FIRSTUNDERONION</p>'
@@ -376,7 +377,7 @@ def test_a_reply_to_an_onion_reply_is_hidden_on_the_default_domain_everywhere(ap
         assert (found.status_code, found.get_data()) == (absent.status_code, absent.get_data()), hidden
         assert found.status_code == 404, hidden
     for path in (f'/post/{deep.first_post.id}', '/u/bob', f'/user/{deep.first_bob.id}', '/search?q=FIRSTUNDERONION&search_for=comments'):
-        body = get(app, path, user=viewer).get_data(as_text=True)   # the search page echoes its query
+        body = get(app, path, user=viewer).get_data(as_text=True)   # the search page echoes its query, hence the </p>
         assert 'FIRSTUNDERONION</p>' not in body and 'ONIONUNDER</p>' not in body, (path, near(body, 'FIRSTUNDERONION'))
         assert f'comment_{reply}' not in body and f'/comment/{reply}' not in body, path
     for path in (f'/api/alpha/comment/list?post_id={deep.first_post.id}', f'/api/alpha/user?person_id={deep.first_bob.id}',
@@ -394,12 +395,11 @@ def test_on_the_onion_the_reply_to_an_onion_reply_is_shown(app, deep, monkeypatc
     assert get(app, f'/comment/{deep.first_under.id}', host=ONION, user=deep.first_bob).status_code in (200, 302)
 
 
-# --- the link-domain and instance post lists (review C1) -------------------------------------------------------------
-
 @pytest.fixture
 def linked(onion_hidden_on_clearnet_onion):
-    """FIRSTPOST and the onion's ONIONINFIRST link to example.com; the first's bob also posts FIRSTINONION in the onion's
-    art, so it is on the primary domain's instance row and hidden off the onion all the same."""
+    """FIRSTPOST and the onion's ONIONINFIRST link to example.com. The primary domain's bob also posts FIRSTINONION in
+    the onion's art, so it belongs to the primary domain's instance row and yet is hidden off the onion.
+    """
     domain = Domain(name='example.com')
     db.session.add(domain)
     db.session.flush()
@@ -416,12 +416,12 @@ def linked(onion_hidden_on_clearnet_onion):
 @pytest.mark.parametrize('who', ['user', 'admin'])
 def test_the_link_domain_and_instance_post_lists_leave_out_onion_posts(app, linked, who):
     viewer = viewers(linked)[who]
-    viewer.ignore_bots = 0   # the default: the signed-in branch of the domain page
+    viewer.ignore_bots = 0   # takes the signed-in branch of the domain page
     db.session.commit()
     for path in ('/d/example.com', f'/d/{linked.domain.id}', f'/instance/{FIRST}/posts'):
         body = get(app, path, user=viewer).get_data(as_text=True)
         assert 'ONIONINFIRST' not in body and 'FIRSTINONION' not in body, (path, near(body, 'ONIONINFIRST', 'FIRSTINONION'))
-        assert 'FIRSTPOST' in body, path   # the control: the list does show posts
+        assert 'FIRSTPOST' in body, path   # the control
 
 
 def test_on_the_onion_the_link_domain_lists_them(app, linked):
@@ -429,15 +429,12 @@ def test_on_the_onion_the_link_domain_lists_them(app, linked):
     assert 'ONIONINFIRST' in body and 'FIRSTINONION' in body and 'FIRSTPOST' in body
 
 
-# --- an account's own activity lists (review I5) -----------------------------------------------------------------------
-
 @pytest.fixture
 def active(onion_hidden_on_clearnet_onion):
     """The primary domain's bob, signed in on the onion, upvoted, bookmarked and read the onion's posts and its reply, and
     FIRSTPOST, the control."""
     bob = onion_hidden_on_clearnet_onion.first_bob
-    # FIRSTOTHER is the upvotes page's control: since v1.8.10 that page leaves out votes on the user's own posts,
-    # and FIRSTPOST is bob's
+    # the upvotes page leaves out votes on the user's own posts, and FIRSTPOST is bob's, so it needs another control
     onion_hidden_on_clearnet_onion.first_other = make_post(onion_hidden_on_clearnet_onion.first_art, onion_hidden_on_clearnet_onion.admin, f'https://{FIRST}/post/other', title='FIRSTOTHER')
     db.session.add(PostVote(user_id=bob.id, author_id=onion_hidden_on_clearnet_onion.admin.id, post_id=onion_hidden_on_clearnet_onion.first_other.id, effect=1.0))
     for post in (onion_hidden_on_clearnet_onion.post, onion_hidden_on_clearnet_onion.in_first, onion_hidden_on_clearnet_onion.first_post):
@@ -457,7 +454,7 @@ def test_upvotes_bookmarks_and_read_posts_leave_out_onion_content_on_the_default
     for path, (viewer, control) in pages.items():
         body = get(app, path, user=viewer).get_data(as_text=True)
         assert 'ONIONPOST' not in body and 'ONIONINFIRST' not in body, (path, near(body, 'ONIONPOST', 'ONIONINFIRST'))
-        assert control in body, path   # the control
+        assert control in body, path
     body = get(app, '/bookmarks/comments', user=active.first_bob).get_data(as_text=True)
     assert 'ONIONREPLY' not in body and 'FIRSTREPLY' in body
 
@@ -469,10 +466,9 @@ def test_on_the_onion_they_list_it(app, active):
     assert 'ONIONREPLY' in get(app, '/bookmarks/comments', host=ONION, user=active.first_bob).get_data(as_text=True)
 
 
-# --- the admin panel (review I4) ----------------------------------------------------------------------------------
-
 @pytest.fixture
 def panel(onion_hidden_on_clearnet_onion):
+    """Rows of the onion and of the primary domain for each admin list: applications, deleted content and uploads."""
     for user in (onion_hidden_on_clearnet_onion.onion_bob, onion_hidden_on_clearnet_onion.first_bob):
         db.session.add(UserRegistration(user_id=user.id, answer=f'ANSWER-{user.id}', status=0))
     for post in (onion_hidden_on_clearnet_onion.post, onion_hidden_on_clearnet_onion.in_first, onion_hidden_on_clearnet_onion.first_post):
@@ -527,9 +523,8 @@ def test_on_the_onion_the_admin_panel_lists_and_edits_them(app, panel, monkeypat
     assert get(app, f'/admin/user/{panel.onion_bob.id}/edit', host=ONION, user=panel.admin).status_code == 200
 
 
-# --- notifications of a hidden post or reply (review I3, M3) ---------------------------------------------------------
-
 def notice(user, notif_type, url, subtype=None, **targets):
+    """Store a notification for `user`, titled ONIONTITLE, linking to `url`."""
     notification = Notification(user_id=user.id, title='ONIONTITLE', url=url, notif_type=notif_type, subtype=subtype,
                                 author_id=user.id, targets={'gen': '0', **targets})
     db.session.add(notification)
@@ -568,8 +563,8 @@ def test_a_notification_of_a_hidden_post_or_reply_shows_only_the_note_on_the_def
     hidden = ('ONIONTITLE', 'ONIONBODY', f'/post/{notified.post.id}', f'/comment/{notified.reply.id}', ONION)
     assert not near(body, *hidden), near(body, *hidden)
     assert body.count(NOTE) == len(notified.notices)
-    assert 'FIRSTPOST' in body   # the control
-    for notification in notified.notices:   # each one's own row, when it is marked read or unread
+    assert 'FIRSTPOST' in body
+    for notification in notified.notices:   # each one's own row, as marking it read or unread answers it
         for action in ('read', 'unread'):
             row = Visitor(app, notified.first_bob, FIRST).post(f'/notification/{notification.id}/{action}')
             text = row.get_data(as_text=True)
@@ -607,8 +602,9 @@ def test_a_notification_from_an_onion_account_by_its_author_column_shows_only_th
 
 
 def test_a_notification_is_judged_by_where_following_it_goes(app, onion_hidden_on_clearnet_onion):
-    """A /c/<name> stored before follow-up F1 is followed by the id in its targets: here, the onion's art, though on
-    the primary domain the name is its own art."""
+    """A bare /c/<name> is followed by the id in its targets: here the onion's art, though on the primary domain the
+    name is its own art.
+    """
     notification = notice(onion_hidden_on_clearnet_onion.first_bob, 999, '/c/art', community_id=onion_hidden_on_clearnet_onion.onion_art.id)
     notification.targets = {'gen': '0', 'community_id': onion_hidden_on_clearnet_onion.onion_art.id}
     db.session.commit()
@@ -632,7 +628,7 @@ def test_a_notification_is_never_followed_off_this_host(app, onion_hidden_on_cle
     assert response.status_code == 302 and response.headers['Location'].endswith('/notifications')
     notification = notice(onion_hidden_on_clearnet_onion.first_bob, 999, f'https://{FIRST}/post/{onion_hidden_on_clearnet_onion.first_post.id}')
     response = Visitor(app, onion_hidden_on_clearnet_onion.first_bob, FIRST).get(f'/notification/{notification.id}/goto')
-    assert response.headers['Location'] == f'https://{FIRST}/post/{onion_hidden_on_clearnet_onion.first_post.id}'   # this host's own
+    assert response.headers['Location'] == f'https://{FIRST}/post/{onion_hidden_on_clearnet_onion.first_post.id}'
 
 
 def test_following_a_notification_of_a_hidden_post_answers_404_and_spells_no_onion_name(app, notified):
@@ -654,7 +650,7 @@ def test_a_notification_whose_link_is_no_page_or_none_is_shown_as_it_was(app, on
     for url in ('/nowhere/at/all', None, f'/post/{2 ** 30}'):
         notice(onion_hidden_on_clearnet_onion.first_bob, 999, url)
     body = get(app, '/notifications', user=onion_hidden_on_clearnet_onion.first_bob).get_data(as_text=True)
-    assert NOTE not in body and body.count('ONIONTITLE') == 3   # the title these test notifications all carry
+    assert NOTE not in body and body.count('ONIONTITLE') == 3   # these test notifications all carry that title
 
 
 def test_on_the_onion_the_notifications_show_them(app, notified):
@@ -675,12 +671,12 @@ def test_the_apis_notifications_leave_them_out_on_the_default_domain(app, notifi
     assert 'ONIONPOST' in on_onion.get_data(as_text=True)
 
 
-# --- the views' own gates, behind the route gate -------------------------------------------------------------------
-
 @pytest.mark.parametrize('path', ['/community/art/feed', '/community/art/ical', '/community/art/wiki/rules', '/u/bob',
                                   '/u/bob/feed', 'preview'])
 def test_on_the_onion_a_logged_out_reader_is_refused_by_the_views_own_gate(app, onion_hidden_on_clearnet_onion, path):
-    """The route gate asks only the storefront's part of the rule; a logged-out reader is each view's to refuse (C2)."""
+    """The route gate asks only the storefront's part of the rule; refusing a logged-out reader is each view's own
+    job.
+    """
     path = f'/user/{onion_hidden_on_clearnet_onion.onion_bob.id}/preview' if path == 'preview' else path
     assert get(app, path, host=ONION).status_code == 404, path
 
@@ -706,8 +702,6 @@ def test_a_notification_whose_link_cannot_be_parsed_is_shown_and_followed_to_the
     assert response.status_code == 302 and response.headers['Location'].endswith('/notifications')
 
 
-# --- an onion account's report names no reporter off the onion (round 3) ------------------------------------------
-
 @pytest.mark.parametrize('template', ['post_report', 'comment_report', 'user_report', 'community_report'])
 def test_a_report_by_an_onion_account_shows_its_reporter_as_the_note_on_the_default_domain(app, onion_hidden_on_clearnet_onion, template):
     report = report_of(template, reporter_user_name=ONION_BOB, reporter_id=onion_hidden_on_clearnet_onion.onion_bob.id,
@@ -722,11 +716,10 @@ def test_a_report_by_an_onion_account_shows_its_reporter_as_the_note_on_the_defa
     assert f'href="/user/{onion_hidden_on_clearnet_onion.onion_bob.id}"' in html
 
 
-# --- a page of notifications is checked in one query per model (round 3, N-m4) --------------------------------------
-
 def many_notices(onion, count):
-    """`count` notifications of the kinds a page holds, each about a post of its own: half the onion's, half the
-    primary domain's."""
+    """`count` notifications of the kinds a page holds, each about a post of its own: every other one about the
+    onion's.
+    """
     made = []
     for index in range(count):
         about_onion = index % 2 == 0
@@ -740,6 +733,7 @@ def many_notices(onion, count):
 
 
 class Queries(list):
+    """A listener for `before_cursor_execute` that lists the statements run."""
     def __call__(self, connection, cursor, statement, *args, **kwargs):
         self.append(' '.join(statement.split())[:90])
 
@@ -773,12 +767,12 @@ def test_checking_notifications_costs_the_same_queries_for_any_number_of_them(ap
 
 
 def test_the_notification_page_costs_the_same_queries_for_any_number_of_them(app, onion_hidden_on_clearnet_onion):
-    """domain_rows() is memoized in production and not under the tests' null cache, so its reads are left out."""
+    """domain_rows() is memoized in production but not under the suite's null cache, so its reads are left out."""
     viewer = Visitor(app, onion_hidden_on_clearnet_onion.first_bob, FIRST)
 
     def cost():
         viewer.get('/notifications')   # first, so what a visit writes (the unread count) is written already
-        db.session.expire_all()   # nothing of the page's rows already in the session: each is read as in production
+        db.session.expire_all()   # so each row is read, as in production
         return [statement for statement in queries_in(lambda: viewer.get('/notifications'))
                 if not statement.startswith('SELECT site_domain')]
     many_notices(onion_hidden_on_clearnet_onion, 4)
@@ -796,12 +790,13 @@ def test_the_apis_notification_list_costs_the_same_hidden_checks_for_any_number_
                         lambda items: calls.append(len(list(items))) or real(items))
     many_notices(onion_hidden_on_clearnet_onion, 6)
     api(app, '/api/alpha/user/notifications?status=All&limit=50', onion_hidden_on_clearnet_onion.first_bob)
-    # one batched call for the page, never one per notification; two of the six are of kinds this API does not list
+    # two of the six are of kinds this API does not list
     assert calls == [4]
 
 
 class Rows:
-    """The statements run, and the rows the SELECTs among them fetched."""
+    """A listener for `after_cursor_execute`: the SELECTs run, and the rows they fetched, leaving out domain_rows()'s.
+    """
     def __init__(self):
         self.statements, self.rows = [], 0
 
@@ -812,7 +807,8 @@ class Rows:
 
 
 def unread_count_cost(app, viewer, host=FIRST):
-    """The SELECTs one call of /user/unread_count runs, but domain_rows()'s, and the rows they fetch."""
+    """The SELECTs one call of /user/unread_count runs, but domain_rows()'s, and the rows they fetch; and its answer.
+    """
     def ask():
         if host is None:
             forget_login()
@@ -831,6 +827,7 @@ def unread_count_cost(app, viewer, host=FIRST):
 
 
 def unread(user, count):
+    """Give `user` `count` unread reply notifications."""
     for index in range(count):
         db.session.add(Notification(user_id=user.id, title='t', url=f'/post/{index + 1}', notif_type=4,
                                     subtype='new_reply_on_followed_comment', author_id=user.id,
@@ -840,7 +837,7 @@ def unread(user, count):
 
 
 def test_the_unread_count_reads_no_notification_row_where_nothing_is_hidden(app, monkeypatch):
-    """R4: on a site with no local-only domain it counts in SQL, whatever the number of notifications."""
+    """With no local-only domain it counts in SQL, whatever the number of notifications."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
     alice = make_user(make_instance(app.config['SERVER_NAME']), 'alice', local=True)
     unread(alice, 3)
@@ -853,7 +850,7 @@ def test_the_unread_count_reads_no_notification_row_where_nothing_is_hidden(app,
 
 
 def test_the_unread_count_costs_the_same_queries_for_any_number_where_something_is_hidden(app, onion_hidden_on_clearnet_alpha):
-    """R4: where something is hidden, one query reads what the batch looks at, and the batch one per model."""
+    """One query reads what the batch looks at, and the batch runs one per model."""
     many_notices(onion_hidden_on_clearnet_alpha, 4)
     onion_hidden_on_clearnet_alpha.first_bob.unread_notifications = 4
     db.session.commit()
@@ -868,8 +865,9 @@ def test_the_unread_count_costs_the_same_queries_for_any_number_where_something_
 
 
 def cost_of(ask):
-    """The SELECTs `ask()` runs, but domain_rows()'s, and the rows they fetch: after one warm-up call, so what a visit
-    writes is written already, and with nothing of the rows already in the session."""
+    """The SELECTs `ask()` runs, but domain_rows()'s, and the rows they fetch. It is asked once first, so what a visit
+    writes is written already, and then with nothing of the rows in the session.
+    """
     ask()
     db.session.expire_all()
     cost = Rows()
@@ -901,8 +899,9 @@ COUNTED = {
 
 @pytest.mark.parametrize('what', COUNTED)
 def test_a_count_reads_no_row_of_the_notifications_that_have_nothing_to_do_with_the_onion(app, onion_hidden_on_clearnet_alpha, what):
-    """I1 (re-review 3): with something hidden, each count read every notification of the account, and the badge made
-    that the cost of every page. The queries and the rows read do not grow with the ordinary notifications."""
+    """Every page shows the badge, so a count that read each of the account's notifications would be a cost on every
+    page. The queries and the rows read must not grow with the ordinary notifications.
+    """
     many_notices(onion_hidden_on_clearnet_alpha, 2)   # one about the onion, one not
     onion_hidden_on_clearnet_alpha.first_bob.unread_notifications = 2
     db.session.commit()
@@ -915,6 +914,7 @@ def test_a_count_reads_no_row_of_the_notifications_that_have_nothing_to_do_with_
 
 
 def stamped_notice(user, url=None, author=None, **targets):
+    """Store a notification and let the app stamp it."""
     notification = Notification(user_id=user.id, title='t', url=url, notif_type=4, subtype='x',
                                 author_id=author.id if author else None, targets=targets)
     db.session.add(notification)
@@ -923,8 +923,9 @@ def stamped_notice(user, url=None, author=None, **targets):
 
 
 def test_a_notification_is_stamped_whenever_it_may_name_an_onion_row(app, onion_hidden_on_clearnet_alpha):
-    """The stamp is the counts' narrowing, so it must cover every notification the per-link rule hides on a storefront:
-    hidden there implies stamped. One that names only the primary domain's rows is not stamped."""
+    """The counts look only at stamped rows, so the stamp must cover every notification the per-link rule hides on a
+    storefront. One that names only the primary domain's rows is not stamped.
+    """
     bob, onion_bob, onion_reply = onion_hidden_on_clearnet_alpha.first_bob, onion_hidden_on_clearnet_alpha.onion_bob, onion_hidden_on_clearnet_alpha.reply
     onion_hidden_on_clearnet_alpha.onion_bob.alt_user_name = 'quietotter'
     onion_hidden_on_clearnet_alpha.with_onion, onion_hidden_on_clearnet_alpha.with_admin = Conversation(user_id=bob.id), Conversation(user_id=bob.id)
@@ -988,7 +989,7 @@ def test_no_notification_is_stamped_where_every_domain_federates(app, monkeypatc
 
 
 def test_the_hidden_counts_by_read_state_cost_the_same_queries_for_any_number(app, onion_hidden_on_clearnet_onion):
-    """The counts of /user/notifications, read and unread, keep to R4's rule: one query and the batch's."""
+    """As with the unread count: one query and the batch's."""
     def cost():
         db.session.expire_all()
         with primary_request(app):
@@ -1006,8 +1007,9 @@ def test_the_hidden_counts_by_read_state_cost_the_same_queries_for_any_number(ap
 
 
 def test_the_rows_the_batch_reads_stay_for_the_pages_own_lookups(app, onion_hidden_on_clearnet_onion):
-    """N2 (re-review 3): the batch reads the rows its notifications name so target_link finds them in the session; the
-    identity map holds rows weakly, so they are kept for the request, or each is read again."""
+    """The batch reads the rows its notifications name so that target_link finds them in the session. The identity map
+    holds rows weakly, so unless they are kept for the request each is read again.
+    """
     notices = many_notices(onion_hidden_on_clearnet_onion, 6)
     post_ids = [n.targets['post_id'] for n in notices if n.local_only]   # the batch reads only the stamped ones'
     assert len(post_ids) == 3
@@ -1062,8 +1064,9 @@ def test_the_batch_reads_each_kind_of_link_as_the_gate_does(app, onion_hidden_on
 
 
 def test_a_stored_bare_name_is_hidden_where_the_primary_domain_is(app, onion_hidden_on_clearnet_onion, monkeypatch):
-    """Only where the primary domain itself does not federate and this is another storefront; its rows are then
-    hidden, and a stored bare name is one of them."""
+    """Only where the primary domain itself does not federate and this is another storefront. Its rows are hidden
+    there, and a stored bare name is one of them.
+    """
     monkeypatch.setattr(hidden_routes, 'hidden_primary_domain', lambda: True)
     with primary_request(app):
         assert hidden_notifications([a_notice('/c/art'), a_notice('/c/nothing'), a_notice('/u/bob')]) == \

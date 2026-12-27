@@ -21,16 +21,14 @@ import re
 import subprocess
 
 FIRST_DOMAIN_SHA256 = '040a5614839e2e53449dd77f5c05b010dd08baf2e435663d3f6aa6fb657d1594'
-# The host's length. Only a candidate of exactly this length can hash to it, so a candidate of any other
-# length is not hashed, and a long run costs one check per label instead of one per substring.
+# Only a candidate of exactly this length can hash to the host, so no other is hashed.
 FIRST_DOMAIN_LENGTH = 10
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LABEL = re.compile(r'[a-z0-9]+')
-# Files are scanned as bytes: every byte that cannot be in a host name becomes a space, so `split()`
-# yields the runs of host characters. That is the one C-speed pass over 12 MB that keeps the guard
-# under its time budget; matching in Python text costs about three times as much. Upper case is
-# folded first. Multi-byte characters and invalid UTF-8 end a run, as they do in a decoded text.
+# Files are scanned as bytes, for speed: every byte that cannot be in a host name becomes a space, so `split()` yields
+# the runs of host characters. Matching decoded text is several times slower. Upper case is folded first, and a
+# multi-byte character or invalid UTF-8 ends a run.
 HOST_BYTES = b'abcdefghijklmnopqrstuvwxyz0123456789.-'
 RUN_BREAKS = bytes(byte if byte in HOST_BYTES else 0x20 for byte in range(256))
 
@@ -41,6 +39,7 @@ def runs_of(raw):
 
 
 def tracked_paths(root):
+    """The repository's files as `git ls-files` lists them; raises if git cannot run."""
     listing = subprocess.run(['git', 'ls-files', '-z'], cwd=root, check=True, capture_output=True).stdout
     return [path.decode('utf-8', errors='surrogateescape') for path in listing.split(b'\0') if path]
 
@@ -162,9 +161,8 @@ def test_tracked_paths_lists_the_repository_files():
     assert 'scripts/run_tests.sh' in tracked_paths(REPO_ROOT)
 
 
-# The primary domain's bare stem: the first STEM_LENGTH letters of a token are hashed, so a token that starts with
-# the stem is found without the stem being written here. A token is a run of letters; digits, underscores, dots
-# and hyphens end one, and lower-casing makes `CamelCase` one token that still starts with the stem.
+# The first STEM_LENGTH letters of a token are hashed, so a token that starts with the stem is found without the stem
+# being written here.
 FIRST_DOMAIN_STEM_SHA256 = '0ebdc3317b75839f643387d783535adc360ca01f33c75f7c1e7373adcd675c0b'
 STEM_LENGTH = 4
 # SHA-256 of each whole token that starts with the stem and is allowed: English words and third-party text.

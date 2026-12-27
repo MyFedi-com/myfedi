@@ -1,23 +1,6 @@
-"""Round 270: the last one-line arms across three modules.
-
-A sweep rather than one function, grouped by what the line decides.
-
-    the debug dispatch arms       `if current_app.debug: <task>(...) else: <task>.delay(...)`, in
-                                  `flush_cdn_cache` and twice in `Post.delete_dependencies`. Under
-                                  debug the work happens inline; in production it is queued, and a
-                                  queued S3 delete that never ran is a file that stays in the bucket
-                                  for ever.
-    the reading-language list     `languages_for_form`'s arm for an account that HAS chosen reading
-                                  languages, which decides which languages a post may be written in.
-    the blocked-image sweep       `posts_with_blocked_images`, the admin's list of posts matching a
-                                  PDQ-hashed blocklist.
-    the tag filter                `get_deduped_post_ids`, where a hashtag narrows a listing.
-    the federation warnings       `show_reason_why_no_federation`, which tells somebody their post
-                                  will not reach the community they are looking at.
-    `login_required`'s first arm  a CORS preflight and a `LOGIN_DISABLED` deployment, neither of
-                                  which may be bounced to the login page.
-    two small readers             `guess_mime_type`'s extension fallback, `Feed.creator`, and
-                                  `Feed.parent_feed_name`.
+"""Small decisions across `app/utils.py`, `app/models.py` and `app/model_helpers.py`: whether a purge or an S3 delete
+runs at once or is queued, the languages a form offers, posts with a blocked image, the warnings about a community that
+will not receive a post, guessing a MIME type, and how a feed names its people.
 """
 from unittest.mock import patch
 
@@ -50,17 +33,8 @@ def env(app, api_baseline):
                            baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# Inline under debug, queued in production
-# --------------------------------------------------------------------------
-
-
 class TestWhenTheCdnIsPurged:
-    """`flush_cdn_cache` is called after a file is deleted, so what it purges is the difference
-    between a removed image still being served from the edge and not. Both arms matter, and the
-    `zone_id and token` guard above them is what keeps an instance with no CDN from queueing work
-    nobody will do.
-    """
+    """It is called after a file is deleted. If it did nothing, the edge would go on serving a removed image."""
 
     @pytest.fixture
     def configured(self, env, monkeypatch):
@@ -93,8 +67,7 @@ class TestWhenTheCdnIsPurged:
         assert queued == ['https://cdn.example/x.webp']
 
     def test_an_instance_with_no_cdn_purges_nothing(self, env, monkeypatch):
-        """`if zone_id and token`. Without the guard every file delete on an instance with no CDN
-        configured queues a task that can only fail."""
+        """Otherwise every deleted file would queue a task that can only fail."""
         monkeypatch.setitem(current_app.config, 'CLOUDFLARE_ZONE_ID', '')
         monkeypatch.setitem(current_app.config, 'CLOUDFLARE_API_TOKEN', '')
         called = []
@@ -111,10 +84,8 @@ class TestWhenTheCdnIsPurged:
 
 
 class TestWhenAPostsVideoIsDeletedFromTheBucket:
-    """Two more copies of the same dispatch, in `Post.delete_dependencies`: one for a mirrored
-    video and one for an archived post's JSON. Each `delay` is a file in object storage that
-    nothing will ever name again if the task is not queued -- D1343 is the finding that the key
-    itself used to be wrong here.
+    """`Post.delete_dependencies` removes a mirrored video and an archived post's JSON from the bucket. Once the row is
+    gone nothing names the file, so a delete that was never queued leaves it there for good.
     """
 
     @pytest.fixture
@@ -167,8 +138,7 @@ class TestWhenAPostsVideoIsDeletedFromTheBucket:
         assert queued == [['videos/ab/cd/clip_longname.mp4']]
 
     def test_an_archived_posts_json_is_deleted_inline_under_debug(self, in_s3, monkeypatch):
-        """The second copy, for `Post.archived`. Same shape, separate lines -- and an archive left
-        in the bucket is the post's own text, kept after the post was deleted."""
+        """The archive holds the post's own text. This delete has its own copy of the dispatch code."""
         monkeypatch.setattr(in_s3.app, 'debug', True, raising=False)
         post = make_post(in_s3.community, in_s3.author,
                          ap_id='https://test.piefed.local/v/archived')
@@ -183,12 +153,8 @@ class TestWhenAPostsVideoIsDeletedFromTheBucket:
         assert deleted == [['archived/post_9.json.gz']]
 
 
-# --------------------------------------------------------------------------
-# Which languages a form offers
-# --------------------------------------------------------------------------
-
-
 class TestWhichLanguagesAFormOffers:
+    """`languages_for_form`."""
 
     def _languages(self, env):
         english = Language(code='en', name='English')
@@ -199,12 +165,8 @@ class TestWhichLanguagesAFormOffers:
         return english, german, french
 
     def test_an_accounts_chosen_reading_languages_are_offered(self, env):
-        """`for language in Language.query.filter(Language.id.in_(current_user.read_language_ids))`.
-
-        This is the list a post may be WRITTEN in, so it decides who can read what somebody
-        publishes -- and the arm is reached only for an account that has chosen reading languages,
-        which is the one whose choice it is honouring. Ordered by name, because it is rendered as a
-        select.
+        """This is the list a post may be written in, so it decides who can read it. It is a select, hence the order by
+        name.
         """
         english, german, french = self._languages(env)
         env.author.read_language_ids = [german.id, english.id]
@@ -220,8 +182,7 @@ class TestWhichLanguagesAFormOffers:
         assert names == sorted(names)
 
     def test_an_account_with_no_choice_is_offered_the_site_language(self, env):
-        """The `if not used_languages:` fallback below it. An account that has chosen nothing must
-        still be offered something, or the form cannot be submitted at all."""
+        """An empty list would leave a form that cannot be submitted."""
         english, german, french = self._languages(env)
         env.author.read_language_ids = []
         db.session.commit()
@@ -233,16 +194,9 @@ class TestWhichLanguagesAFormOffers:
         assert offered != []
 
 
-# --------------------------------------------------------------------------
-# The blocked-image sweep
-# --------------------------------------------------------------------------
-
-
 class TestThePostsMatchingABlockedImage:
-    """`posts_with_blocked_images` is the admin's list of posts whose image matches the PDQ-hash
-    blocklist -- the mechanism for removing an image an instance must not host. The join is a
-    HAMMING DISTANCE (`length(replace((a # b)::text, '0', '')) < 15`), so it matches near-duplicates
-    rather than exact bytes, which is the whole point.
+    """`posts_with_blocked_images` lists the posts whose image matches the blocklist. It compares the bits of the PDQ
+    hashes, so near-duplicates match too.
     """
 
     def _blocked(self, hash_bits):
@@ -275,8 +229,7 @@ class TestThePostsMatchingABlockedImage:
         assert post.id not in posts_with_blocked_images()
 
     def test_a_deleted_post_is_not_listed(self, env):
-        """`WHERE post.deleted = false`. A deleted post is already gone from every page, and
-        listing it would have an admin reviewing content nobody can see."""
+        """A deleted post is already gone from every page."""
         bits = '0' * 256
         self._blocked(bits)
         post = self._post_with_hash(env, 'deleted', bits)
@@ -286,9 +239,6 @@ class TestThePostsMatchingABlockedImage:
         assert post.id not in posts_with_blocked_images()
 
     def test_a_post_with_no_hashed_image_is_not_listed(self, env):
-        """`AND file.hash is not null`. Without it the `#` operator is applied to NULL, which is
-        NULL, whose text length is not less than 15 -- but the row is still read for every post on
-        the instance."""
         image = File(source_url='https://peer.example/plain.png')
         db.session.add(image)
         db.session.commit()
@@ -301,15 +251,9 @@ class TestThePostsMatchingABlockedImage:
         assert post.id not in posts_with_blocked_images()
 
 
-# --------------------------------------------------------------------------
-# Why a post will not federate
-# --------------------------------------------------------------------------
-
-
 class TestWhyAPostWillNotFederate:
-    """`show_reason_why_no_federation` flashes a warning on a community's page. It is the only
-    place somebody is told that their own block or their instance's ban means what they write here
-    will never leave -- so an unflashed warning is a post that silently goes nowhere.
+    """`show_reason_why_no_federation` flashes a warning on a community's page. Nothing else tells a member that what
+    they write here will not reach the community.
     """
 
     def test_an_instance_the_reader_blocked_is_explained(self, env):
@@ -346,48 +290,33 @@ class TestWhyAPostWillNotFederate:
         assert flashed == []
 
 
-# --------------------------------------------------------------------------
-# Two small readers
-# --------------------------------------------------------------------------
-
-
 class TestGuessingAMimeType:
-    """D1435. An `if content_type is None:` arm stood above the live one, with the same fallback
-    written out twice, and it was UNREACHABLE: `mimetypes.guess_type` answers a `(type, encoding)`
-    tuple and never None, so `content_type[0] is None` was always the test that mattered. The
-    duplicate is deleted; these rows are what says the surviving arm does both jobs.
-    """
+    """The guess becomes the `ContentType` of an object in the bucket, which a browser obeys."""
 
     def test_a_known_extension_is_guessed(self, env):
         assert guess_mime_type('posts/ab/cd/x.webp') == 'image/webp'
 
     def test_a_known_non_image_type_is_not_forced_to_an_image(self, env):
-        """The fallback answers `image/<ext>`, which happens to be RIGHT for `.webp` and wrong for
-        everything else -- so the row that distinguishes the two arms has to use a non-image type.
-        `archive_post` uploads a `.json.gz` through this function, and the value becomes the
-        object's `ContentType`, which is what a browser obeys."""
+        """The fallback answers `image/<ext>`, which is right for `.webp` by luck. A type that is no image tells the two
+        answers apart.
+        """
         assert guess_mime_type('archived/post_1.json') == 'application/json'
         assert guess_mime_type('archived/post_1.json.gz') != 'image/gz'
 
     def test_an_unknown_extension_becomes_an_image_of_that_type(self, env):
-        """The fallback arm. `mimetypes.guess_type` answers `(None, None)` for an extension it does
-        not know, and this value becomes the `ContentType` of an S3 object -- which is what a
-        browser obeys. Guessing `image/<ext>` is how a format newer than the Python install still
-        gets served as an image."""
+        """Lets a format that is newer than Python's own table still be served as an image."""
         assert guess_mime_type('posts/ab/cd/x.jxl') == 'image/jxl'
 
     def test_no_extension_at_all_becomes_octet_stream(self, env):
-        """The other side: no extension is no guess, and `application/octet-stream` is what a
-        browser DOWNLOADS rather than renders -- the safe answer for bytes nobody can name."""
+        """A browser downloads this type instead of rendering it, which is safe for unknown bytes."""
         assert guess_mime_type('posts/ab/cd/x') == 'application/octet-stream'
 
 
 class TestWhatAFeedSaysAboutItsPeople:
+    """`Feed.creator` and `Feed.parent_feed_name`."""
 
     def test_the_creator_is_named_by_ap_id_when_there_is_one(self, env):
-        """`owner.ap_id if owner.ap_id else owner.user_name`. A remote account's `ap_id` is
-        `name@host`, which is what identifies them off this instance; a local account has none, and
-        its bare username is right because the feed's own url already says the host."""
+        """A remote account's `ap_id` is `name@host`. A local account has none."""
         remote = make_user(env.baseline.instance_remote, 'remotefeedowner')
         db.session.commit()
         feed = make_feed(env.baseline.instance_remote, 'remotefeed')
@@ -415,16 +344,8 @@ class TestWhatAFeedSaysAboutItsPeople:
         assert child.parent_feed_name() == 'The Parent'
 
     def test_a_top_level_feed_names_no_parent(self, env, recwarn):
-        """D1434. The column is NULL for a top-level feed -- which is most of them -- and
-        `db.session.get(Feed, None)` answers
-
-            SAWarning: fully NULL primary key identity cannot load any object. This
-            condition may raise an error in a future release.
-
-        once per render. The `if parent_feed` below already treated it as no parent, so the fix is
-        not to ask: the guard is the same one D1422 added to `RssFeedItem.delete_dependencies`.
-        `recwarn` is what makes the repair assertable rather than only visible in the suite's
-        warning count, which is this campaign's ratchet.
+        """SQLAlchemy warns when asked to load a NULL key, and may raise in a later release. Most feeds have no parent,
+        so the lookup must be skipped.
         """
         feed = make_feed(env.baseline.instance_local, 'toplevelfeed')
         feed.parent_feed_id = None

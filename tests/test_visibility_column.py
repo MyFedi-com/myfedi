@@ -1,3 +1,4 @@
+"""The `visibility` column of posts and replies, and its default."""
 from app import db
 from app.constants import VISIBILITIES, VISIBILITY_PUBLIC
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_user

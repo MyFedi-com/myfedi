@@ -1,5 +1,9 @@
-"""A user can block one of our other domains like any instance, never their own (plan C2, task 5). "The local
-instance" is the viewer's home domain's instance, on every storefront."""
+"""When one site serves several domains, a member can block another of them like any instance, but never their own. The
+"local instance" is that of the member's home domain, whichever domain they are visiting.
+
+`world` has a primary domain (FIRST) and a local-only one (ONION). The primary domain never shows anything of the
+onion's, so where a test runs on both, the tries from FIRST often end in a 404.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +24,7 @@ OWN = 'You cannot block the local instance.'
 
 @pytest.fixture
 def world(app, two_domains):
+    """On each of the two domains: a member, a community, and a post with a reply."""
     first, onion = two_domains.domains
     viewers = {FIRST: two_domains.local_user('watcher', first), ONION: two_domains.local_user('viewer', onion)}
     for viewer in viewers.values():
@@ -43,12 +48,13 @@ def blocked(user):
 
 
 def feed(viewer, community):
+    """The posts the viewer is shown in a community, through the API."""
     g.admin_ids = []
     return get_post_list(bearer(viewer), {'community_id': community.id})['posts']
 
 
 def test_an_onion_user_blocks_the_default_domains_instance_on_the_web(app, world):
-    """Follow-up F6: the primary domain never shows the onion (to anyone), so the sister block is tried from the onion."""
+    """Tried from the onion, because the primary domain never shows the onion."""
     viewer = world.viewers[ONION]
     assert len(feed(viewer, world.communities[FIRST])) == 1
     visitor = Visitor(app, viewer, ONION)
@@ -134,7 +140,7 @@ def test_the_hide_instance_option_shows_on_a_sisters_post_not_ones_own(app, worl
 
 @pytest.mark.parametrize('host', [FIRST, ONION])
 def test_the_settings_box_takes_a_sister_but_not_ones_own_instance(app, world, host, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders its form's token
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the page renders its form's token
     sister = ONION if host == FIRST else FIRST
     viewer = world.viewers[host]
     visitor = Visitor(app, viewer, host)
@@ -157,7 +163,7 @@ def test_a_profile_on_a_sister_blocks_its_instance_but_not_ones_own(app, world, 
     assert visitor.post(f'/u/{viewer.user_name}/block_instance').status_code == 302
     assert blocked(viewer) == set()
     assert flashes(visitor) == ['You cannot block this instance.']
-    if host == FIRST:   # follow-up F6: off the onion its accounts are unknown
+    if host == FIRST:  # the onion's accounts are unknown here
         assert visitor.post(f'/u/{world.viewers[sister].user_name}@{sister}/block_instance').status_code == 404
         return
     assert visitor.post(f'/u/{world.viewers[sister].user_name}@{sister}/block_instance').status_code == 302
@@ -166,7 +172,7 @@ def test_a_profile_on_a_sister_blocks_its_instance_but_not_ones_own(app, world, 
 
 
 def test_a_sisters_profile_blocked_over_htmx_goes_home_when_viewed_on_that_domain(app, world):
-    """From the onion: the primary domain never shows the onion's profiles (follow-up F6)."""
+    """Tried from the onion, because the primary domain never shows the onion's profiles."""
     visitor = Visitor(app, world.viewers[ONION], ONION)
     name = world.viewers[FIRST].user_name
     response = visitor.client.post(f'/u/{name}@{FIRST}/block_instance', data={'csrf_token': visitor.token},
@@ -195,7 +201,7 @@ def test_a_chat_blocks_a_sister_instance_but_not_ones_own(app, world, host):
     assert visitor.post(f'/chat/{world.instances[host]}/block_instance').status_code == 302
     assert blocked(viewer) == set()
     assert flashes(visitor) == [OWN]
-    if host == FIRST:   # follow-up F6: off the onion its instance row answers as an id nobody holds
+    if host == FIRST:  # the onion's instance answers as an id nobody holds
         assert visitor.post(f'/chat/{world.instances[sister]}/block_instance').status_code == 404
         assert blocked(viewer) == set()
         return
@@ -219,7 +225,7 @@ def test_unblocking_a_sister_instance_brings_its_content_back(app, world, host):
     sister = ONION if host == FIRST else FIRST
     viewer = world.viewers[host]
     visitor = Visitor(app, viewer, host)
-    if host == FIRST:   # follow-up F6: off the onion its instance row answers as an id nobody holds
+    if host == FIRST:  # the onion's instance answers as an id nobody holds
         assert visitor.post(f'/instance/{world.instances[sister]}/block').status_code == 404
         assert visitor.post(f'/instance/{world.instances[sister]}/unblock').status_code == 404
         assert blocked(viewer) == set()

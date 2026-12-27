@@ -1,7 +1,8 @@
-"""Direct messages from a Mastodon app, bridged to PieFed's chat (the owner's choice, 2026-11-29): a `direct` status to
-one person is a chat message, sent through the web chat's own send; a chat message reads as a `direct` status (its id
-below 2**32, where no post or comment's is), its thread the conversation; /api/v1/conversations lists the chats; a
-message is a `mention` notification."""
+"""Direct messages from a Mastodon app, bridged to PieFed's chat. A `direct` status to one person is a chat message,
+sent through the web chat's own send. A chat message reads as a `direct` status (its id below 2**32, where no post's or
+comment's is), with its conversation as the thread. /api/v1/conversations lists the chats, and a message is a `mention`
+notification.
+"""
 from datetime import datetime
 from unittest.mock import patch
 
@@ -17,6 +18,9 @@ from tests.factories import make_community, make_follow, make_post, make_user, m
 
 @pytest.fixture
 def world(app, api_baseline):
+    """Two friends who follow each other, and a stranger. The accounts are verified and old, as the chat's rules for new
+    accounts expect, and nothing is sent to the event stream.
+    """
     registered, _secret = tokens.register_app('Tusky', ['https://app.example/cb'], 'read write follow push', None)
     me, friend, stranger = (make_user(None, name, local=True, with_keys=True)
                             for name in ('chatme', 'chatfriend', 'chatstranger'))
@@ -72,7 +76,6 @@ def test_a_chat_message_reads_as_a_status_with_its_conversation_as_its_thread(wo
     context = _call(world, 'get', f"/api/v1/statuses/{two['id']}/context").get_json()
     assert [s['id'] for s in context['ancestors']] == [one['id']]
     assert [s['id'] for s in context['descendants']] == [three['id']]
-    # nobody else reads it, and an id that is no message is nothing
     assert _call(world, 'get', f"/api/v1/statuses/{two['id']}", 'stranger').status_code == 404
     assert _call(world, 'get', f"/api/v1/statuses/{two['id']}/context", 'stranger').status_code == 404
     assert _call(world, 'get', '/api/v1/statuses/4000000000').status_code == 404
@@ -105,7 +108,7 @@ def test_a_message_is_a_mention_notification(world):
 
 def test_ones_own_message_is_deleted(world):
     status = _direct(world, '@chatfriend oops')
-    assert _call(world, 'delete', f"/api/v1/statuses/{status['id']}", 'friend').status_code == 404   # not theirs
+    assert _call(world, 'delete', f"/api/v1/statuses/{status['id']}", 'friend').status_code == 404
     deleted = _call(world, 'delete', f"/api/v1/statuses/{status['id']}")
     assert deleted.status_code == 200 and deleted.get_json()['id'] == status['id']
     assert db.session.get(ChatMessage, int(status['id'])).deleted is True
@@ -153,7 +156,7 @@ def test_one_who_left_a_conversation_reads_none_of_it(world):
     conversation_id = db.session.get(ChatMessage, int(status['id'])).conversation_id
     membership.update_member(conversation_id, world['friend'].id, joined=False)
     assert _call(world, 'get', f"/api/v1/statuses/{status['id']}", 'friend').status_code == 404
-    assert world['client'].get(f"/api/v1/statuses/{status['id']}").status_code == 404   # nobody signed in
+    assert world['client'].get(f"/api/v1/statuses/{status['id']}").status_code == 404
 
 
 def test_a_reply_into_a_chat_whose_other_member_blocked_one_is_refused(world):
@@ -183,7 +186,7 @@ def test_conversations_page_and_reading_one_leaves_the_others_notifications(worl
     assert older['id'] != newest['id']
     _call(world, 'post', f"/api/v1/conversations/{newest['id']}/read")
     unread = [n for n in _call(world, 'get', '/api/v1/notifications').get_json() if n['type'] == 'mention']
-    assert len(unread) == 2   # read or not, both are listed; only the one read was marked read
+    assert len(unread) == 2
     from app.models import Notification
     assert Notification.query.filter_by(user_id=world['me'].id, read=False).count() == 1
     assert _call(world, 'post', '/api/v1/conversations/x/read').status_code == 404

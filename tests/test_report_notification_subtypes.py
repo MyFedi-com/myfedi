@@ -1,41 +1,9 @@
 """`process_report`'s notification subtypes, and the template blocks they choose.
 
-`app/templates/user/notifs/20.html` picks a block by `notification.subtype`, and
-each block reads a different set of `targets` keys. So the subtype is not a label:
-it decides what the recipient is shown.
-
-D1392. `process_report` branches on what was reported, and in two of those
-branches the **moderators** and the **site admin** were told different things
-about the same report:
-
-    isinstance(reported, User)       3900-3930   user_reported     (correct)
-    isinstance(reported, Post)       3932-3987   mods: post_reported
-                                                 admin: user_reported     <--
-    isinstance(reported, PostReply)  3989-4052   mods: comment_reported
-                                                 admin: user_reported     <--
-
-The admin path is the un-moderated-community one
-(`if reported.community.is_local() and reported.community.un_moderated`), which is
-exactly when the site admin is the only person who will look. They were shown the
-block for a reported USER: the wrong heading, and no post title or body, although
-`targets_data` carried both. That block reads `targets.reasons` and
-`targets.description`, which a post or comment report's dict does not have, so its
-detail panel could not render either -- it is guarded by
-`{% if notification.targets.reasons or notification.targets.description %}`, so
-nothing raised and the panel simply never appeared.
-
-The titles were wrong with the subtypes -- a literal `'Reported user'`, untranslated
-beside the moderators' `_('A post has been reported')` -- and are fixed with them.
-
-HOW THIS WAS FOUND, and what the same sweep says about the rest. Round 195's method,
-generalised: for every subtype block in every notification template, collect the
-`targets.X` keys it reads, then for every `Notification(subtype=...)` in `app/`
-collect the keys of the nearest `targets_data` above it, and compare. Seven subtypes
-read keys. The comparison flagged three producers of `user_reported` as missing
-`reasons` and `description` -- two of which were these mislabelled sites, and the
-third is the genuine user report in `app/user/routes.py`, where the panel is
-guarded and simply stays closed. That last one is recorded below as a gap in the
-data, not a crash, and deliberately not "fixed" by inventing values for it.
+`app/templates/user/notifs/20.html` picks a block by `notification.subtype`, and each block reads its own `targets`
+keys, so a wrong subtype shows the recipient the wrong heading and no post title or body, without raising. These tests
+read the template and the source: moderators and admins must be told the same thing about one report, and each
+`user_reported` producer must supply the reasons and description its block reads.
 """
 import ast
 import pathlib
@@ -57,7 +25,7 @@ def template_blocks() -> dict:
                      text)
     blocks = {}
     for i in range(1, len(parts) - 1, 2):
-        # a stored name is read through `target_link(notification.targets, 'key')` (follow-up F1)
+        # a stored name is read through `target_link(notification.targets, 'key')`
         keys = set(re.findall(r'targets\.(\w+)|target_link\(notification\.targets, \'(\w+)\'', parts[i + 1]))
         keys = {name or quoted for name, quoted in keys}
         if keys:
@@ -108,15 +76,10 @@ def branch_ranges(function_name: str) -> dict:
     raise AssertionError(function_name)
 
 
-# --------------------------------------------------------------------------
-# D1392
-# --------------------------------------------------------------------------
-
 
 class TestEachBranchTellsEveryoneTheSameThing:
-    """The property: within one `isinstance(reported, X)` branch, every
-    notification must carry the same subtype. Moderators and admins are looking at
-    one report."""
+    """Within one `isinstance(reported, X)` branch every notification carries the same subtype: moderators and admins
+    are looking at one report."""
 
     def test_no_branch_mixes_subtypes(self):
         ranges = branch_ranges('process_report')
@@ -140,8 +103,7 @@ class TestEachBranchTellsEveryoneTheSameThing:
     ])
     def test_each_branch_uses_the_subtype_for_what_was_reported(self, test,
                                                                expected):
-        """Not merely "consistent": the User branch agreeing on
-        `post_reported` would satisfy the test above."""
+        """Agreeing is not enough: it must be the subtype for what was reported."""
         first, last = branch_ranges('process_report')[test]
 
         subtypes = {subtype for path, line, subtype, _ in producers()
@@ -151,13 +113,12 @@ class TestEachBranchTellsEveryoneTheSameThing:
 
 
 class TestTheSubtypeChoosesWhatIsShown:
+    """The template's side: the keys each block reads, and that producers supply them."""
+
     def test_every_subtype_a_producer_raises_has_a_template_block(self):
-        """A subtype with no block renders nothing at all -- the recipient sees an
-        empty notification rather than a wrong one."""
+        """A subtype with no block shows the recipient an empty notification."""
         blocks = set(template_blocks())
-        # Only the subtypes whose blocks read targets are in `blocks`; a subtype
-        # with a block that reads none is fine, so this checks the ones we know
-        # the template distinguishes.
+        # `blocks` has only the subtypes whose block reads targets; one that reads none is fine
         known = {'user_reported', 'post_reported', 'comment_reported',
                  'post_from_suspicious_domain', 'post_with_suspicious_image',
                  'post_mention', 'comment_mention'}
@@ -167,24 +128,16 @@ class TestTheSubtypeChoosesWhatIsShown:
 
     @pytest.mark.parametrize('subtype', ['post_reported', 'comment_reported'])
     def test_the_report_blocks_read_the_keys_a_report_dict_has(self, subtype):
-        """Why the mislabelling mattered: these blocks read the post/comment keys
-        the report dicts carry, and the `user_reported` block reads `reasons` and
-        `description`, which they do not."""
+        """These blocks read the keys a post or comment report's dict carries; the `user_reported` block reads
+        `reasons` and `description`, which that dict lacks."""
         keys = template_blocks()[subtype]
 
         assert 'suspect_user_user_name' in keys
         assert 'reasons' not in keys and 'description' not in keys
 
     def test_every_user_report_producer_supplies_the_detail_panel(self):
-        """D1392's third part. The block renders a "More details" panel guarded by
-        `{% if notification.targets.reasons or notification.targets.description %}`,
-        so a producer that omits both leaves it closed without raising.
-
-        The federated report (app/activitypub/util.py:3904) supplied them; the
-        local one (app/user/routes.py:1079) did not -- so an admin could see WHY a
-        user was reported from a peer and not why one of their own members reported
-        somebody. Both supply them now, and this asserts it of every producer
-        rather than of the two that exist today.
+        """The block's "More details" panel is guarded, so a producer that omits both keys leaves it closed without
+        raising, and the admin never learns why the user was reported.
         """
         keys = template_blocks()['user_reported']
         assert {'reasons', 'description'} <= keys, keys
@@ -197,17 +150,12 @@ class TestTheSubtypeChoosesWhatIsShown:
 
 
 class TestTheTitlesMatchTheSubtypes:
+    """The title must name what was reported too."""
+
     @pytest.mark.parametrize('test', ['isinstance(reported, Post)',
                                       'isinstance(reported, PostReply)'])
     def test_no_post_or_comment_report_says_reported_user(self, test):
-        """The titles were wrong with the subtypes: a bare `'Reported user'` in
-        the Post and PostReply branches, beside the moderators'
-        `_('A post has been reported')`.
-
-        Scoped to those two branches. The `User` branch's own
-        `title='Reported user'` is correct for a reported user, and an earlier
-        version of this test forbade it everywhere and failed on it.
-        """
+        """Only these two branches: the `User` branch's own 'Reported user' title is correct."""
         lines = pathlib.Path('app/activitypub/util.py').read_text().splitlines()
         first, last = branch_ranges('process_report')[test]
 

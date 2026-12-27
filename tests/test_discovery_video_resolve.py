@@ -1,4 +1,4 @@
-"""Interop D24: a logged-in viewer opens a wider-network video here, through the authenticated resolve path."""
+"""A signed-in viewer opens a video from the wider-network search here, through the authenticated resolve path."""
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +17,7 @@ URL = 'https://tube.example/videos/watch/1'
 
 @pytest.fixture
 def env(app, api_baseline):
+    """A client signed in as an ordinary verified user, with the user and a CSRF token."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     user = api_baseline.user1

@@ -1,6 +1,7 @@
-"""The domain picker every admin page with the admin tabs shows (spec 2026-11-20-multitenant-domain-config, MT4;
-app.admin.picker). One choice, kept for every page: a settings page edits the picked domain, a list shows its rows, and
-an instance-wide page says its settings are every domain's and keeps the pick for the pages that follow it."""
+"""The domain picker on the admin pages, shown where there is more than one domain to pick (app.admin.picker).
+
+One choice is kept for every page: a settings page edits the picked domain, a list shows its rows, and an instance-wide
+page says its settings are every domain's and keeps the pick for the pages that follow it."""
 import re
 
 import pytest
@@ -57,11 +58,11 @@ def test_an_instance_wide_page_offers_every_domain_and_says_its_settings_are_eve
         admin_domain_branding_admin, domains, path):
     first, fed = domains['first'], domains['fed']
     body = get(admin_domain_branding_admin[0], path)
-    # the shop and the onion are local-only: never named off their own domain, to an admin no more than anyone (F6)
+    # The shop and the onion are local-only: never named off their own domain, not even to an admin.
     assert picker(body) == ('instance', [('0', 'All', True), (str(first.id), f'{first.domain} (default domain)', False),
                                          (str(fed.id), FED, False)])
     assert 'they apply to every domain' in body
-    assert 'js/admin_domain_picker.js' in body   # picking applies at once
+    assert 'js/admin_domain_picker.js' in body
 
 
 def test_a_pick_made_on_an_instance_wide_page_is_the_one_the_settings_pages_edit(admin_domain_branding_admin,
@@ -91,7 +92,7 @@ def test_all_on_a_list_or_an_instance_wide_page_is_the_default_domain_on_a_setti
     assert options[0] == ('0', 'All', True)
     kind, options = picker(get(client, '/admin/site'))
     assert kind == 'settings' and options[0] == (str(first.id), f'{first.domain} (default domain)', True)
-    assert all(value != '0' for value, _label, _selected in options)   # a settings page is for one domain
+    assert all(value != '0' for value, _label, _selected in options)
 
 
 def test_a_pick_no_longer_offered_shows_all(admin_domain_branding_admin, domains):
@@ -125,12 +126,9 @@ def test_an_instance_wide_page_shows_no_picker_to_one_who_cannot_change_instance
     client = app.test_client()
     login(client, user)
     body = get(client, '/admin/messaging')
-    assert 'class="admin_menu' in body   # the admin navigation is there
+    assert 'class="admin_menu' in body
     assert 'id="domain-picker"' not in body
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The payments page lists the offers on the picked domain
 
 @pytest.fixture
 def offers(domains):
@@ -166,7 +164,7 @@ def test_all_lists_every_offer_and_names_only_what_may_be_named_here(treasury, d
     body = get(treasury, '/admin/payments?domain=0')
     first = domains['first'].domain
     assert picker(body)[0] == 'list'
-    # the onion is local-only: counted, never named off its own domain (F6)
+    # the onion is local-only: counted, never named off its own domain
     assert offer_rows(body) == {'Everywhere': 'All', 'Fed only': FED, 'First and onion': f'{first}, 1 more',
                                 'Onion only': '1 more'}
     assert domains['onion'].domain not in body
@@ -177,7 +175,7 @@ def test_a_picked_domain_lists_the_offers_on_it(treasury, domains, offers):
     assert set(offer_rows(get(client, f'/admin/payments?domain={domains["fed"].id}'))) == {'Everywhere', 'Fed only'}
     assert set(offer_rows(get(client, f'/admin/payments?domain={domains["first"].id}'))) == {'Everywhere',
                                                                                              'First and onion'}
-    assert set(offer_rows(get(client, '/admin/payments'))) == {'Everywhere', 'First and onion'}   # the pick is kept
+    assert set(offer_rows(get(client, '/admin/payments'))) == {'Everywhere', 'First and onion'}
 
 
 def test_a_domain_no_offer_is_on_says_so(treasury, domains):
@@ -189,7 +187,7 @@ def test_a_domain_no_offer_is_on_says_so(treasury, domains):
     db.session.commit()
     body = get(client, f'/admin/payments?domain={domains["first"].id}')
     assert 'id="no-offers-here"' in body and 'Fed only' not in body
-    assert 'id="no-offers-here"' not in get(client, '/admin/payments?domain=0')   # "All" lists it
+    assert 'id="no-offers-here"' not in get(client, '/admin/payments?domain=0')
 
 
 def test_the_picker_on_the_payments_page_is_offered_to_a_treasurer(app, domains, offers):
@@ -205,9 +203,6 @@ def test_the_picker_on_the_payments_page_is_offered_to_a_treasurer(app, domains,
         ['0', str(domains['first'].id), str(domains['fed'].id)]
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The navigation follows the pick
-
 def test_the_registration_tabs_are_the_picked_domains(admin_domain_branding_admin, domains):
     client, fed = admin_domain_branding_admin[0], domains['fed']
     default_config().registration_mode = 'Open'
@@ -215,7 +210,7 @@ def test_the_registration_tabs_are_the_picked_domains(admin_domain_branding_admi
     db.session.commit()
     clear_domain_cache()
     grant_permission(_admin_user(), 'approve registrations')
-    assert 'href="/admin/approve_registrations"' in get(client, '/admin/federation?domain=0')   # some domain asks
+    assert 'href="/admin/approve_registrations"' in get(client, '/admin/federation?domain=0')
     assert 'href="/admin/approve_registrations"' not in get(client, '/admin/federation?domain='
                                                             f'{domains["first"].id}')
     assert 'href="/admin/approve_registrations"' in get(client, f'/admin/federation?domain={fed.id}')
@@ -228,7 +223,7 @@ def test_the_referrals_tab_is_the_picked_domains(admin_domain_branding_admin, do
     db.session.commit()
     clear_domain_cache()
     grant_permission(_admin_user(), 'administer all users')
-    # referrals is a People page: the navigation lists it on the pages of that section (usability D1)
+    # referrals is a People page: only that section's pages list it in the navigation
     assert 'href="/admin/referrals"' in get(client, '/admin/users?domain=0')
     assert 'href="/admin/referrals"' not in get(client, f'/admin/users?domain={fed.id}')
 

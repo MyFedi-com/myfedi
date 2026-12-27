@@ -1,12 +1,5 @@
-"""Words and controls members meet, from a usability review of the member pages.
-
-  * A comment search with no results rendered nothing at all; posts said "No posts match your search."
-  * Member-facing text named the software ("make PieFed better", "using PieFed long enough") where members know the
-    site by its own name.
-  * The register page's OAuth buttons said "Log in with ..." on the page for signing up.
-  * The terms box said "(see links in footer)", which on a phone is below the whole form.
-  * On a phone, creating a post was an unlabelled "+" inside the collapsed menu, and a visitor's bottom bar had
-    "Login" but no Register.
+"""Words and controls members meet: a search with no results says so, text names the site and not the software, the
+register page's buttons and terms box suit someone signing up, and a phone's bottom bar can create a post or register.
 """
 import re
 from unittest.mock import patch
@@ -24,6 +17,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def open_site(app, db_session):
+    """A public site with open registration and no terms; the local instance and its founder."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     site.registration_mode = 'Open'
@@ -36,7 +30,7 @@ def open_site(app, db_session):
 
 
 def _logged_in(app, user):
-    forget_login()   # flask-login caches current_user in the session-wide app context
+    forget_login()   # flask-login caches current_user in the app context
     client = app.test_client()
     with client.session_transaction() as session:
         session['_user_id'] = str(user.id)
@@ -45,6 +39,7 @@ def _logged_in(app, user):
 
 
 def _bottom_bar(body):
+    """The markup of the bar shown on phones."""
     start = body.index('<nav class="d-lg-none mobilenav')
     return body[start:body.index('</nav>', start)]
 
@@ -94,8 +89,9 @@ def test_the_footer_timer_does_not_name_the_software(app, open_site):
 
 
 def test_the_register_page_offers_to_continue_with_a_provider(app, open_site, monkeypatch):
-    """The page's provider buttons are off upstream (its google_oauth argument is commented out), so the template is
-    rendered with them on: whenever they are shown, they say Continue, not Log in."""
+    """The view passes no Google client and the test config sets no other, so the template is rendered with every
+    provider on.
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the page renders form.csrf_token
     import app.auth.util as auth_util
     real = auth_util.render_template

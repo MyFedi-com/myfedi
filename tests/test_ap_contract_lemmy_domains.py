@@ -1,11 +1,9 @@
-"""What each federating domain serves parses as the type Lemmy reads it into (spec
-2026-12-11-federation-interop-contracts-design.md §4.2–§4.4): the primary domain and a sister (shop.example), whose
-documents carry their own ids, names and keys. The world is the C3 golden one (tests/test_c3_golden_documents.py:
-accounts and communities with avatars, banners and profile fields, a feed), with a post and a comment on the sister.
+"""What each hosted domain serves parses as the type Lemmy reads it into, on the primary domain and on a sister
+(shop.example) whose documents carry their own ids, names and keys. Two do not, a feed and NodeInfo 2.1.
 
-Besides the actors and collections, the discovery documents Lemmy reads from a peer: WebFinger (to resolve
-`!community@host` and `@user@host`, with activitypub_federation's `Webfinger`) and NodeInfo (its scheduled task reads a
-peer's software with lemmy_routes' `NodeInfoWellKnown` and `NodeInfo`)."""
+Covers the actors, the collections and the discovery documents (WebFinger, NodeInfo). The world is the golden
+one of tests/test_c3_golden_documents.py, with a post and a comment on the sister.
+"""
 import pytest
 
 from app import db
@@ -27,6 +25,7 @@ DISCOVERY = {'/.well-known/webfinger?resource=acct:goldie@{host}': 'Webfinger',
 
 
 def _served(app, path, host):
+    """GET `path` from `host` as a peer, and return its JSON."""
     headers = AP if not path.startswith(('/.well-known/', '/nodeinfo/')) else {}
     response = app.test_client().get(path.format(host=host), headers=headers, base_url=f'https://{host}')
     assert response.status_code == 200, (host, path, response.status_code)
@@ -34,6 +33,7 @@ def _served(app, path, host):
 
 
 def _readable(document, kind, what):
+    """Assert that Lemmy parses `document` as `kind` and drops none of its fields."""
     refusals, losses = check(document, kind, contract('lemmy'))
     assert not refusals, f'Lemmy 0.19 refuses {what} as a {kind}: {refusals}'
     assert not losses, f'Lemmy 0.19 drops these fields of {what}: {losses}'
@@ -47,9 +47,10 @@ def test_lemmy_reads_each_domains_documents(app, host, path, kind):
 
 @pytest.mark.parametrize('host', [FIRST, SHOP])
 def test_lemmy_reads_the_nodeinfo_it_follows(app, host):
-    """Lemmy (src/scheduled_tasks.rs) fetches /.well-known/nodeinfo, follows the FIRST link whose rel starts with
-    `http://nodeinfo.diaspora.software/ns/schema/2.`, and reads that document as `NodeInfo` for the server's software
-    and version. Ours lists 2.0 first (upstream, "to be more similar to Lemmy"), and that is the one that must parse."""
+    """Lemmy (src/scheduled_tasks.rs) follows the first link whose rel starts with
+    `http://nodeinfo.diaspora.software/ns/schema/2.` and reads the server's software and version there. Ours
+    lists 2.0 first, so 2.0 is the one that must parse.
+    """
     links = _served(app, '/.well-known/nodeinfo', host)['links']
     followed = next(link['href'] for link in links
                     if link['rel'].startswith('http://nodeinfo.diaspora.software/ns/schema/2.'))
@@ -58,18 +59,18 @@ def test_lemmy_reads_the_nodeinfo_it_follows(app, host):
 
 
 def test_nodeinfo_2_1_is_one_lemmy_could_not_read(app):
-    """Kept as found, not fixed (spec §4.4): 2.1's `metadata.capabilities`, upstream's list of the FEPs we implement,
-    is an array, and Lemmy reads `metadata` as text to text, so the whole document fails its parse. Lemmy never
-    follows 2.1 while 2.0 is listed first (above); a change to either shows here."""
+    """A known limit, kept: `metadata.capabilities` is an array, and Lemmy reads `metadata` as text to text. It
+    does no harm while 2.0 is listed first (above).
+    """
     refusals, _losses = check(_served(app, '/nodeinfo/2.1', FIRST), 'NodeInfo', contract('lemmy'))
     assert refusals == ['$.metadata.capabilities: not a string: ["fep-1b12", "fep-1a11", "fep-7888", "fep-c0e0", '
                         '"fep-5feb"]']
 
 
 def test_lemmy_cannot_read_a_feed_and_says_only_that_it_is_no_actor_it_knows(app):
-    """A feed is PieFed's own kind of actor (`Feed`). Lemmy meets one only when its search resolves the address, into
-    `PersonOrGroup`, and finds nothing: the type is the only refusal, so it fails as "not a kind I know", which is
-    right, and nothing else in the document would stop it."""
+    """`Feed` is PieFed's own kind of actor. Lemmy meets one only when its search resolves the address, and the
+    type must be the only thing it refuses.
+    """
     refusals, _losses = check(_served(app, '/f/goldfeed', FIRST), 'PersonOrGroup', contract('lemmy'))
     assert refusals == ['$: matches no variant of PersonOrGroup; closest, Person: $.type: "Feed" is not one of '
                         "['Person', 'Service', 'Organization'] (UserTypes)"]

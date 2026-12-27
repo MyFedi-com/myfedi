@@ -1,8 +1,8 @@
-"""keep_window_warm runs at most every WARM_EVERY_SECONDS per process (a module-level clock), on any request that
-records a visit. Unpinned, it fired in whichever test happened to run once that much time had passed in its worker,
-and a test whose Redis double had no `touch` failed then and only then: test_visibility_notification_titles'
-reply-reminder form, on one CI run of two with the same code. Suite-wide it counts as just run (tests/conftest.py);
-tests/test_usage_stats.py exercises it on purpose."""
+"""tests/conftest.py pins usage_stats' module-level clock so that keep_window_warm counts as just run in every test.
+
+Unpinned, it would fire on the first recorded visit after WARM_EVERY_SECONDS in a worker, and a test whose Redis double
+has no `touch` would fail only then. tests/test_usage_stats.py exercises it on purpose.
+"""
 from app import usage_stats
 
 

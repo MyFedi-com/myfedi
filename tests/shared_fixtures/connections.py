@@ -15,6 +15,7 @@ from tests.connections_fake import FakeService
 
 @pytest.fixture
 def fake_service(app, db_session, monkeypatch):
+    """FakeService, registered and turned on by the admin, with a key to seal tokens."""
     service = FakeService()
     monkeypatch.setitem(app.config, 'CONNECTIONS_SECRETS_KEY', generate_key())
     monkeypatch.setitem(SERVICES, service.name, service)
@@ -24,6 +25,7 @@ def fake_service(app, db_session, monkeypatch):
 
 @pytest.fixture
 def connections_world(app, community_add_post_poster, fake_service):
+    """A poster who has connected an account on the fake service."""
     client, token, community, author, english = community_add_post_poster
     connection = SocialConnection(user_id=author.id, service='fake', remote_id='acct-1', remote_name='@me@fake',
                                   sealed_tokens=seal_tokens({'access': 'tok-1', 'expires_at': None}))

@@ -1,7 +1,4 @@
-"""Per-server views of the microblogs community: /c/microblogs@<host>.
-
-Spec: docs/superpowers/specs/2026-10-08-microblog-instance-views-design.md
-"""
+"""Per-server views of the microblogs community, at /c/microblogs@<host>."""
 import re
 from datetime import timedelta
 
@@ -23,9 +20,9 @@ VIEW = '/c/microblogs@mastodon.example'
 
 
 def with_instance_details(client, live):
-    """Sign in a viewer who enabled instance details: server views name their host only for them (spec 2026-11-19)."""
+    """Sign in a viewer who enabled instance details: only they see a server view's host."""
     live.viewer.show_instance_details = True
-    live.viewer.private_key = 'a key'   # approval_required sends a keyless account to please_wait on a closed site
+    live.viewer.private_key = 'a key'   # a closed site sends an account with no key to please_wait
     db.session.commit()
     login(client, live.viewer)
 
@@ -114,7 +111,7 @@ class TestServerViewPage:
         assert re.search(r'<h1[^>]*>\s*microblogs@mastodon.example', html)
 
     def test_without_instance_details_the_heading_has_no_host(self, microblog_live_client, live):
-        html = microblog_live_client.get(VIEW).get_data(as_text=True)   # plain community names (spec 2026-11-19)
+        html = microblog_live_client.get(VIEW).get_data(as_text=True)   # hosts are shown only on request
 
         assert not re.search(r'<h1[^>]*>\s*microblogs@mastodon.example', html)
 
@@ -317,7 +314,7 @@ class TestPostLinks:
         assert self.link(app, post) == 'general'
 
     def test_the_lookup_is_memoized_per_server(self):
-        # Tests run with NullCache, so the cache itself is not exercised here: pin the decorator.
+        # Tests run with NullCache, so the cache itself is not exercised here: this pins the decorator.
         from app.community.live import server_view_actor
 
         assert server_view_actor.cache_timeout == 300
@@ -332,7 +329,7 @@ class TestPostLinks:
         assert re.search(r'<a href="/c/microblogs@mastodon.example">microblogs@mastodon.example</a>', html)
 
     def test_a_teaser_byline_links_to_the_view(self, app, live):
-        # The byline is the non-microblog layout; a titled post by a remote author reaches it.
+        # The byline is in the layout of a titled post, not in a microblog's.
         post = live.toot(microblog=False)
 
         live.viewer.show_instance_details = True
@@ -394,7 +391,7 @@ class TestServersSidebar:
         assert len(self.servers(app, live)) == 10
 
     def test_the_query_is_memoized(self):
-        # Tests run with NullCache: pin the decorator.
+        # Tests run with NullCache, so this pins the decorator.
         from app.community.live import busiest_microblog_servers
 
         assert busiest_microblog_servers.cache_timeout == 300

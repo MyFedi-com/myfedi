@@ -1,7 +1,6 @@
 // Tests of app/templates/notifs.js, the notification stream every signed-in page includes: a new direct message reloads
-// its conversation, which marks its messages read, only on that conversation's own page. Until 2026-12-21 any page
-// reloaded it (indexOf's -1 counted as true), so a member with any page open had every new message marked read the
-// moment it came. Run: npm run test:js.
+// its conversation, which marks its messages read, so it must do so only on that conversation's own page.
+// Run: npm run test:js.
 //
 // notifs.js is a template of a classic script: its few placeholders are filled in and it runs in a vm context.
 import { test } from 'node:test';

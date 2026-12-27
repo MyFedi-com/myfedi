@@ -1,9 +1,5 @@
-"""The NNTP server's image attachment is fetched through get_request (R162 residue).
-
-`PieFedNNTPServer._build_image_body` fetched the image with urllib, so the SSRF
-guard (`is_invalid_get_request_uri`) and the pinned httpx client (app/pinned_http.py)
-never saw it: a post whose image url named a private address made the NNTP server
-fetch it.
+"""The NNTP server fetches a post's image through get_request, so the SSRF guard and the pinned httpx client
+(app/pinned_http.py) apply to it: the image's URL is a peer's string and may name a private address.
 """
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,11 +11,13 @@ from app.capped_fetch import FETCH_MAX_BYTES
 
 
 def a_post(image_url):
+    """An image post whose picture is at this URL."""
     image = SimpleNamespace(source_url=image_url, medium_url=lambda: image_url)
     return SimpleNamespace(id=7, url=None, type=3, image=image, body='words')
 
 
 def build(post):
+    """(body, headers) of the article for the post."""
     return PieFedNNTPServer._build_image_body(None, post)
 
 
@@ -35,8 +33,7 @@ def test_the_image_is_attached(app, http_mock):
 
 
 def test_an_image_over_the_default_cap_is_attached(app, http_mock):
-    """A photo passes get_request's default 1 MiB easily: the NNTP image fetch takes the image cap
-    (MEDIA_MAX_BYTES) instead."""
+    """A photo easily passes get_request's default cap, so this fetch takes the cap for images (MEDIA_MAX_BYTES)."""
     http_mock.get('https://cdn.example/a.png').mock(return_value=httpx.Response(
         200, content=b'P' * (FETCH_MAX_BYTES + 1), headers={'Content-Type': 'image/png'}))
     with app.app_context():
@@ -45,7 +42,6 @@ def test_an_image_over_the_default_cap_is_attached(app, http_mock):
 
 
 def test_a_private_address_is_not_fetched(app, monkeypatch):
-    """The guard refuses it, so there is no request and no attachment."""
     monkeypatch.setattr(app, 'debug', False)
     with app.app_context(), \
             patch('urllib.request.urlopen') as urlopen:

@@ -1,8 +1,6 @@
-"""build_gallery_thumbnail (v1.8.10, moved to app/utils.py): a gallery's composite thumbnail, stored as the post's
-other images are -- under app/static/media/posts on its domain (federation_base), or in the bucket.
-
-A picture is read from disk when the caller hands a path, else fetched; a fetch that fails or is not an image
-leaves that picture out, and a gallery with nothing readable has no thumbnail.
+"""`build_gallery_thumbnail` (app/utils.py): the composite picture for a gallery post, stored under
+app/static/media/posts or in the S3 bucket. Each picture is read from disk or fetched. A fetched answer that is not a
+200 with an image type is left out, and a gallery with no picture left has no thumbnail.
 """
 import io
 import os
@@ -33,6 +31,7 @@ def png(colour, size=(40, 30)) -> bytes:
 
 
 def on_disk(name, colour):
+    """Write a picture into the private static tree and return its path."""
     path = f'app/static/media/posts/{name}.png'
     with open(path, 'wb') as handle:
         handle.write(png(colour))
@@ -40,7 +39,7 @@ def on_disk(name, colour):
 
 
 def stored(url):
-    """The file a composite's url names, under the private static tree."""
+    """The file a composite's URL names, in the private static tree."""
     return 'app/static' + url.split('/static', 1)[1]
 
 
@@ -83,7 +82,7 @@ def test_fetched_pictures_count_only_when_they_are_images(app, post, http_mock, 
                                    'https://m.example/gone.png', 'https://m.example/b.png'], post,
                                   return_file_id=False)
 
-    assert seen == [(200, 0, 0), (0, 200, 0)]   # the page, the untyped answer and the 404 are left out
+    assert seen == [(200, 0, 0), (0, 200, 0)]  # the page, the untyped answer and the 404 are left out
     assert os.path.isfile(stored(url))
 
 
@@ -96,6 +95,7 @@ def test_nothing_readable_makes_no_thumbnail(app, post, http_mock):
 
 @pytest.fixture
 def s3(app, s3_bucket, monkeypatch):
+    """The settings for storing media in the mocked bucket."""
     for key, value in (('S3_ACCESS_KEY', 'key'), ('S3_ACCESS_SECRET', 'secret'),
                        ('S3_ENDPOINT', 'https://s3.us-east-1.amazonaws.com'), ('S3_REGION', 'us-east-1'),
                        ('S3_BUCKET', s3_bucket), ('S3_PUBLIC_URL', 'cdn.example.test'),

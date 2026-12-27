@@ -1,4 +1,4 @@
-// Tests of app/static/js/compose_drafts.js. Run: npm run test:js.
+// Tests of app/static/js/compose_drafts.js: unsent text kept in the browser's storage. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -16,10 +16,12 @@ class Store {
     removeItem(key) { this.map.delete(key); }
 }
 
+/** A storage that refuses every write. */
 class FullStore extends Store {
     setItem() { throw new Error('QuotaExceededError'); }
 }
 
+/** Listeners by event name; fire() calls them and returns the event. */
 class Listening {
     constructor() { this.listeners = {}; }
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
@@ -37,6 +39,7 @@ class Field extends Listening {
     type(value) { this.value = value; this.fire('input'); }
 }
 
+/** A form whose fields are found by the selectors the script uses. */
 class Form extends Listening {
     constructor({ body, title, reply, method = 'post' } = {}) {
         super();
@@ -58,6 +61,7 @@ class Doc extends Listening {
     getElementById(id) { return this.byId[id] || null; }
 }
 
+/** A window with fake storages. */
 function win({ local = new Store(), session = new Store(), pathname = '/post/7' } = {}) {
     const w = new Listening();
     w.localStorage = local;
@@ -67,11 +71,8 @@ function win({ local = new Store(), session = new Store(), pathname = '/post/7' 
 }
 
 const NOW = 1_800_000_000_000;
+/** A draft as the script stores it. */
 const stored = (value, t = NOW) => JSON.stringify({ v: value, t });
-
-// --------------------------------------------------------------------------
-// storage helpers
-// --------------------------------------------------------------------------
 
 test('storageOf returns a storage that accepts a write', () => {
     const store = new Store();
@@ -160,10 +161,6 @@ test('unsent is true only for changed, non-blank text still on the page', () => 
     assert.equal(unsent(field), false);
 });
 
-// --------------------------------------------------------------------------
-// carrying the composer across a post-type switch
-// --------------------------------------------------------------------------
-
 test('a post-type link carries the four fields that exist and reports it', () => {
     const link = new Listening();
     const session = new Store();
@@ -202,10 +199,6 @@ test('restoreCarried fills the composer once and only on the composer', () => {
     assert.equal(session.length, 0, 'taken, including the title with no field to go to');
     assert.equal(restoreCarried(doc, session), false, 'nothing left the second time');
 });
-
-// --------------------------------------------------------------------------
-// setupDrafts
-// --------------------------------------------------------------------------
 
 test('an empty field gets its draft back, and typing saves it', () => {
     const local = new Store({ [PREFIX + '/post/7#body']: stored('half a comment') });

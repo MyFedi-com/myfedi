@@ -1,3 +1,5 @@
+"""gunicorn.conf.py, run as a script: the access log is off unless ACCESS_LOG turns it on, and the error log stays on.
+"""
 import pathlib
 import runpy
 

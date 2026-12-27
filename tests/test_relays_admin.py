@@ -1,4 +1,4 @@
-"""Task 6 (spec: Admin and CLI): the admin relays page and the `flask relays` commands."""
+"""The admin relays page and the `flask relays` commands. Subscribing is stubbed: test_relays_subscribe.py covers it."""
 from datetime import timedelta
 
 import pytest
@@ -31,6 +31,7 @@ def make_relay(url='https://relay.example/inbox', state=RELAY_ACCEPTED):
 
 @pytest.fixture
 def calls(monkeypatch):
+    """Stub what the page calls and record each call as (action, URL or relay id)."""
     seen = []
     monkeypatch.setattr(views, 'add_relay', lambda url: seen.append(('add', url)) or make_relay(url))
     monkeypatch.setattr(views, 'retry_relay', lambda relay: seen.append(('retry', relay.id)))
@@ -228,14 +229,12 @@ def test_the_federation_page_links_here_outside_the_bulk_import_sections(discove
 
     html = client.get('/admin/federation').get_data(as_text=True)
 
-    # Relays are not a bulk import: the link sits in its own section, ahead of the import fieldsets
     assert html.index(f'href="{PAGE}"') < html.index('Bulk community import')
 
 
-# --- CLI ---
-
 @pytest.fixture
 def run(app, monkeypatch):
+    """Invoke `flask relays ...` through the test CLI runner."""
     cli.register(app)   # pyfedi.py registers the commands; the test app has none
 
     def invoke(*args):

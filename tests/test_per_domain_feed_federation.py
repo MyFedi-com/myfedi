@@ -1,8 +1,9 @@
-"""A sister domain's feed federates and answers WebFinger from its own domain (plan F4, task 6).
+"""A sister domain's feed federates and answers WebFinger from its own domain.
 
-A shop feed's actor document, collections and activities name the shop, never SERVER_NAME; the shop answers WebFinger
-for it and the primary domain does not. The primary domain's own feeds are unchanged (tests/test_c3_golden_documents.py
-holds their bytes), and the onion's feeds are never federated."""
+A shop feed's actor document, collections and activities name the shop, never SERVER_NAME. The shop answers WebFinger
+for it and the primary domain does not. The primary domain's own feeds are pinned in tests/test_c3_golden_documents.py.
+The onion's feeds are never federated.
+"""
 import pytest
 
 import app.shared.feed as shared_feed
@@ -30,6 +31,7 @@ def public_site(site):
 
 @pytest.fixture
 def shopnews(three_domains):
+    """A public feed on the shop with keys, an icon, a banner and a child feed."""
     owner = three_domains.account('shopowner', three_domains.shop)
     feed = three_domains.local_feed('shopnews', three_domains.shop, owner)
     feed.private_key, feed.public_key = a_keypair()
@@ -66,7 +68,6 @@ def test_the_link_header_of_a_shop_feed_names_the_shop(app, three_domains, shopn
 
 
 def test_a_shop_feeds_document_is_404_on_the_default_domain(app, three_domains, shopnews):
-    """A regression pin, not red-first: owned_elsewhere already answered 404 for it."""
     assert ap_get(app, '/f/shopnews', host=FIRST).status_code == 404
     assert ap_get(app, '/f/shopnews@shop.example', host=FIRST).status_code in (400, 404)
 
@@ -192,7 +193,6 @@ def test_the_feeds_list_document_is_per_federating_domain(app, three_domains):
 
 
 def test_an_onion_owned_public_feed_is_in_no_federated_feed_list(app, three_domains):
-    """Ruling a2: a public feed an onion account owns is listed by no domain's federated list."""
     d = three_domains
     d.local_feed('onionnews', d.onion, d.account('onionowner', d.onion))
     for domain, name in ((d.first, 'firstnews'), (d.shop, 'shopnews')):

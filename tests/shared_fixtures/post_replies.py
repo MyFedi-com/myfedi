@@ -9,20 +9,19 @@ from tests.test_post_replies import as_user, instance
 
 @pytest.fixture
 def post_replies_env(app, db_session):
-    """`mod` moderates `community`; `author` wrote the reply; `outsider` has no
-    standing anywhere -- which is what the two defects are about."""
+    """`mod` moderates `community`; `author` wrote the post; `outsider` has no standing anywhere."""
     site = db.session.get(Site, 1)
     site.private_instance = False
     db.session.commit()
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 passes every permission check
     mod = make_user(local, 'mod', local=True)
     author = make_user(local, 'author', local=True)
     outsider = make_user(local, 'outsider', local=True)
     community = make_community('general')
-    # `languages_for_form` skips code 'und', so a form row that has to pass
-    # `language_id`'s DataRequired needs a real language as well.
+    # `languages_for_form` skips code 'und', so a form that must pass `language_id`'s DataRequired needs a real
+    # language as well.
     db.session.add(Language(code='und', name='Undetermined'))
     db.session.add(Language(code='en', name='English'))
     db.session.commit()

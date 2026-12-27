@@ -1,7 +1,10 @@
-"""A local-only domain's instance row stays off every other storefront (plan C2, task 6). Owner ruling: on the primary domain
-the onion's row is hidden, so the lists leave it out and `/instance/<onion>` answers 404; on the onion it is shown as a
-sister. A federating sister (shop.example, from `twins`) is listed like any row, but never as "federated". The admin
-instance list leaves it out too (F6)."""
+"""A domain that does not federate, such as an onion address, is hidden from the server's other domains, so that nothing
+public links the two. Its instance is left out of their lists and modlog, and its instance pages answer 404 there. On
+the domain itself it is shown.
+
+A hosted domain that does federate (SHOP) is listed everywhere, but not as "federated", because it is not another
+server.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -29,8 +32,6 @@ def get(app, path, host=FIRST, user=None):
     return app.test_client().get(path, base_url=HOSTS[host])
 
 
-# --- the predicate -----------------------------------------------------------------------------------------------
-
 def test_the_onion_row_is_hidden_everywhere_but_on_the_onion(app, instance_visible_here_scene):
     with primary_request(app):
         assert hidden_instance_ids() == {instance_visible_here_scene.onion_row.id}
@@ -41,8 +42,6 @@ def test_the_onion_row_is_hidden_everywhere_but_on_the_onion(app, instance_visib
         assert instance_visible_here(instance_visible_here_scene.onion_row.id)
     assert not instance_visible_here(instance_visible_here_scene.onion_row.id)   # outside a request the storefront is the default
 
-
-# --- /instances ---------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('signed_in', [False, True])
 @pytest.mark.parametrize('query', ['', '?search=onion', '?filters=online', '?filters=trusted'])
@@ -83,8 +82,6 @@ def test_default_domains_federated_instances_apis_name_no_onion(app, instance_vi
         assert ONION not in body
 
 
-# --- /instance/<domain> -------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('signed_in', [False, True])
 @pytest.mark.parametrize('suffix', ['', '/people', '/posts'])
 def test_the_onions_instance_pages_are_not_found_on_first(app, instance_visible_here_scene, signed_in, suffix):
@@ -108,12 +105,9 @@ def test_a_federating_sisters_and_a_peers_instance_pages_render_on_first(app, in
         assert domain in response.get_data(as_text=True)
 
 
-# --- the modlog ---------------------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize('signed_in', [False, True])
 def test_default_domains_modlog_names_no_onion(app, instance_visible_here_scene, signed_in):
-    """The entry is an onion admin's. Follow-up F6: off the onion an entry naming an onion account is not listed at all,
-    for any reader (its moderator would otherwise be named to an admin); the onion's modlog lists it (below)."""
+    """The entry is by an admin of the onion. It is left out for every reader, admins too."""
     db.session.add(ModLog(user_id=instance_visible_here_scene.onion_bob.id, action='ban_user', link='u/somebody', public=True, type='admin'))
     db.session.commit()
     response = get(app, '/modlog', user=instance_visible_here_scene.first_bob if signed_in else None)
@@ -129,12 +123,8 @@ def test_the_onions_modlog_names_its_own_instance(app, instance_visible_here_sce
     assert f'{ONION} admin' in get(app, '/modlog', host=ONION, user=instance_visible_here_scene.onion_bob).get_data(as_text=True)
 
 
-# --- the admin instance list --------------------------------------------------------------------------------------
-
 def test_default_domains_admin_instance_list_names_no_onion(app, instance_visible_here_scene):
-    """Off the onion its row is invisible to admins too (F6; spec 2026-11-20-multitenant-domain-config MT4), as the
-    admin APIs (Pixelfed's instances list) and the instance pages' own gate already answer: the list showed it, and
-    linked an edit page the gate answers 404. Fixed 2026-11-30; C2 had kept the admin list's every row."""
+    """Admins get a 404 from its edit page here as well."""
     grant_permission(instance_visible_here_scene.first_bob, 'change instance settings')
     g.admin_ids = []
     for query in ('', '?search=onion', '?filter=online'):

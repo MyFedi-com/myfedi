@@ -1,5 +1,5 @@
-"""app.admin.settings_form: one form, shown and saved for the default domain or for a sister, whose "the default domain's"
-is NULL (spec 2026-11-20-multitenant-domain-config MT3, MT4)."""
+"""app.admin.settings_form: one settings form, shown and saved for the default domain or for a sister domain, where a
+setting left as the default domain's is stored as NULL."""
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +13,8 @@ from app.form_choices import select_choices
 
 
 class Toy(FlaskForm):
+    """A form with a field of each kind that settings_form handles."""
+
     flag = BooleanField('A flag', description='Whether')
     mode = SelectField('A mode', choices=select_choices([('a', 'Mode A'), ('b', 'Mode B')]), validators=[DataRequired()])
     language = SelectField('A language', coerce=int, validators=[DataRequired()])
@@ -32,6 +34,7 @@ def form_of(form_class, data=None):
 
 
 def row(**values):
+    """A stand-in for a domain's config row."""
     names = ('flag', 'mode', 'language_id', 'size_bytes', 'countries', 'text')
     return SimpleNamespace(**{**dict.fromkeys(names), **values})
 
@@ -58,7 +61,7 @@ def test_a_sister_shows_its_own_values_and_inherits_the_rest(ctx):
         (NO, 'a', None, 2, INHERIT)
     load(form, form_class, SETTINGS, row(flag=True), sister=True)
     assert form.flag.data == YES
-    load(form, form_class, SETTINGS, None, sister=True)   # a sister that has set nothing
+    load(form, form_class, SETTINGS, None, sister=True)
     assert (form.flag.data, form.size_mb.data, form.text.data) == (INHERIT, None, INHERIT)
 
 
@@ -119,13 +122,12 @@ def test_the_default_domains_save(ctx):
     save(form, Toy, SETTINGS, target, sister=False)
     assert (target.flag, target.mode, target.language_id, target.size_bytes, target.countries, target.text) == \
         (True, 'a', 1, 2048, 'fr', 'x')
-    form = form_of(Toy, {'mode': 'a'})   # a box not posted is off; a number left out keeps the default domain's own
+    form = form_of(Toy, {'mode': 'a'})  # a box not posted is off; a number left out keeps the default domain's own
     save(form, Toy, SETTINGS, target, sister=False)
     assert (target.flag, target.size_bytes) == (False, 2048)
 
 
 def test_instance_wide_fields_are_shown_on_a_sister_and_need_nothing_posted(ctx):
-    """And a sister's choice left out of a post is the default domain's, as a blank field is."""
     form_class = sister_form(Toy, SETTINGS, shown_only=('wide',))
     form = form_of(form_class, {'text': 'posted'})
     form.flag.choices = select_choices([(INHERIT, 'first'), (YES, 'Yes'), (NO, 'No')])

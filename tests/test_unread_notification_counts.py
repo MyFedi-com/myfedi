@@ -1,25 +1,8 @@
-"""`User.unread_notifications` when a registration is approved or denied.
+"""`User.unread_notifications` when a registration is approved or denied, on the web and through the API.
 
-`decrement_unread_counts` in `app/utils.py` and its three callers:
-`finalize_user_setup` (approve, web and API), `admin_approve_registrations_denied`
-(deny, web) and `approve_registration_application`'s denial arm (deny, API).
-
-D1360. All three did it as
-
-    update(User).where(User.id.in_(user_ids))
-                .values({User.unread_notifications: User.unread_notifications - 1})
-
-and an `IN` list is a SET: the arithmetic runs once per matching USER, however many
-times their id appears. So an admin holding two notifications from one registration
-lost one of them and kept a badge for a notification that had been marked read.
-There was no floor either. Measured through `finalize_user_setup`, with one admin:
-
-    2 unread  ->  1   (expected 0)
-    1 unread  ->  0   (expected 0)
-    0 unread  -> -1   (expected 0)
-
-The last one is the visible failure: approving a registration whose notification an
-admin had already read left that admin's count NEGATIVE.
+`decrement_unread_counts` takes one off per notification, not one per user: an admin may hold several from one
+registration, and an `IN` list would count that admin once. It never goes below zero, and the callers pass only the
+unread notifications.
 """
 import pytest
 from flask import g
@@ -42,11 +25,8 @@ def env(app, api_baseline):
 
 
 def csrf(app, client):
-    """A real CSRF token in the session and in the form.
-
-    Without it these POSTs are a 400, and the tests that assert "nothing changed"
-    PASS on that -- which is a false pass, because a request the route never saw
-    changes nothing either. Two of the tests below were written that way first.
+    """A CSRF token for the session and the form. Without it these POSTs are a 400, and a test that asserts "nothing
+    changed" would pass on that.
     """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
@@ -60,12 +40,15 @@ def csrf(app, client):
 
 
 def counts(*users):
+    """The unread count of each user, read again from the database."""
     for user in users:
         db.session.refresh(user)
     return [user.unread_notifications for user in users]
 
 
 class TestTheHelperItself:
+    """`decrement_unread_counts` alone."""
+
     def test_one_id_takes_one_off(self, env):
         user = env.baseline.user1
         user.unread_notifications = 3
@@ -76,7 +59,7 @@ class TestTheHelperItself:
         assert counts(user) == [2]
 
     def test_an_id_twice_takes_two_off(self, env):
-        """The whole defect: `User.id.in_([7, 7])` matched user 7 once."""
+        """`User.id.in_([7, 7])` would match user 7 only once."""
         user = env.baseline.user1
         user.unread_notifications = 3
         db.session.commit()
@@ -131,8 +114,9 @@ class TestTheHelperItself:
 
 
 def a_registration(env, unread=1, already_read=0):
-    """An applicant awaiting approval, and one admin holding notifications about
-    them: `unread` of them unread and `already_read` of them already read."""
+    """An applicant awaiting approval, and one admin holding notifications about them, some unread and some already
+    read.
+    """
     applicant = env.baseline.user3
     applicant.verified = True
     db.session.add(UserRegistration(user_id=applicant.id, status=0))
@@ -148,6 +132,8 @@ def a_registration(env, unread=1, already_read=0):
 
 
 class TestApprovingARegistration:
+    """`finalize_user_setup`, which the web and the API approval both call."""
+
     def test_two_unread_notifications_both_come_off(self, env):
         applicant, admin = a_registration(env, unread=2)
 
@@ -163,8 +149,7 @@ class TestApprovingARegistration:
         assert counts(admin) == [0]
 
     def test_an_already_read_notification_takes_nothing_off(self, env):
-        """The negative count. The update used to match read notifications too,
-        and each of those took another one off."""
+        """Counting a notification already read would take the count below what is left to read."""
         applicant, admin = a_registration(env, unread=0, already_read=1)
 
         finalize_user_setup(applicant)
@@ -188,9 +173,7 @@ class TestApprovingARegistration:
         assert unread == 0
 
     def test_a_notification_from_somebody_else_is_left_alone(self, env):
-        """The WHERE names this author and this type, so an admin's other unread
-        notifications must survive -- otherwise approving one registration would
-        clear the whole queue."""
+        """An admin's other notifications must survive, or approving one registration would clear the whole queue."""
         applicant, admin = a_registration(env, unread=1)
         other = Notification(title='a report', url='/admin/reports',
                              user_id=admin.id, author_id=env.baseline.user2.id,
@@ -220,9 +203,7 @@ class TestApprovingARegistration:
 
 
 class TestDenyingARegistration:
-    """The web route. It deletes the notifications rather than marking them read,
-    and filters the unread ones in Python, so the list it builds is per-ROW -- which
-    is exactly the list `User.id.in_(...)` collapsed."""
+    """The web route, which deletes the notifications rather than marking them read."""
 
     def login(self, env, user):
         with env.client.session_transaction() as session:
@@ -289,6 +270,8 @@ class TestDenyingARegistration:
 
 
 class TestApprovingThroughTheRoute:
+    """The web route for an approval."""
+
     def login(self, env, user):
         with env.client.session_transaction() as session:
             session['_user_id'] = str(user.id)
@@ -318,8 +301,9 @@ class TestApprovingThroughTheRoute:
         assert counts(admin) == [0]
 
     def test_an_unverified_applicant_is_approved_but_not_set_up(self, env):
-        """`if user.verified:` -- the setup waits for the email. The registration
-        row still moves to approved, so the admin does not see it again."""
+        """The setup waits for the email to be verified. The registration still moves to approved, so the admin does not
+        see it again.
+        """
         applicant, admin = a_registration(env, unread=1)
         applicant.verified = False
         db.session.commit()
@@ -339,13 +323,8 @@ class TestApprovingThroughTheRoute:
 
 
 class TestTheCountsThatAreNotMaskedByTheFloor:
-    """The tests above could not see a decrement that was too LARGE.
-
-    `GREATEST(..., 0)` floors the result, so an admin whose only unread
-    notifications are the ones being cleared reaches 0 whether the arithmetic
-    counted one notification or five. Every test here leaves the admin holding an
-    unrelated unread notification, so the remainder is a number rather than a
-    floor, and an over-count shows up as 0 where 1 is expected.
+    """A decrement that is too large ends at 0, like a correct one, when nothing else is unread. Here the admin also
+    holds an unrelated unread notification, so an over-count shows as 0 where 1 is expected.
     """
 
     def an_admin_with_an_unrelated_notification(self, env, applicant,
@@ -381,8 +360,7 @@ class TestTheCountsThatAreNotMaskedByTheFloor:
         assert counts(admin) == [1]
 
     def test_approving_does_not_count_the_already_read_ones(self, env):
-        """With three read notifications beside one unread, an update that matched
-        them all would take four off a count of two and floor at 0."""
+        """Counting the three read ones would take four off a count of two."""
         applicant = self.an_applicant(env)
         admin = self.an_admin_with_an_unrelated_notification(env, applicant, 1,
                                                             already_read=3)
@@ -392,8 +370,7 @@ class TestTheCountsThatAreNotMaskedByTheFloor:
         assert counts(admin) == [1]
 
     def test_approving_ignores_a_registration_notification_from_someone_else(self, env):
-        """`Notification.author_id == user.id`. Another applicant's notification is
-        another admin task, and clearing it here would hide it for ever."""
+        """Another applicant's notification is another task for the admin."""
         applicant = self.an_applicant(env)
         admin = self.an_admin_with_an_unrelated_notification(env, applicant, 1)
         other_applicant = env.baseline.user4
@@ -411,8 +388,7 @@ class TestTheCountsThatAreNotMaskedByTheFloor:
         assert other.read is False
 
     def test_approving_ignores_another_notification_type_from_the_same_author(self, env):
-        """`Notification.notif_type == NOTIF_REGISTRATION`. The applicant may also
-        have been reported; that is a separate item in the queue."""
+        """The applicant may also have been reported, which is a separate item in the queue."""
         applicant = self.an_applicant(env)
         admin = self.an_admin_with_an_unrelated_notification(env, applicant, 1)
         other = Notification(title='reported', url='/admin/reports',
@@ -444,8 +420,8 @@ class TestTheCountsThatAreNotMaskedByTheFloor:
 
     def test_the_api_denial_does_not_count_the_already_read_ones(self, env,
                                                                 monkeypatch):
-        """The API's own copy of the denial, called directly: `authorise_api_user`
-        wants a JWT, and who the admin is is not what this test is about."""
+        """Called directly with `authorise_api_user` doubled: it wants a JWT, and who the admin is does not matter here.
+        """
         from app.api.alpha.utils import admin as admin_api
 
         applicant = self.an_applicant(env)

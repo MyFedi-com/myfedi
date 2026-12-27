@@ -1,10 +1,8 @@
-"""A site hosting two domains, the primary domain and an onion, for tests of per-domain names (plan C1).
+"""A site hosting two domains, the primary domain and an onion, for tests of per-domain names.
 
-`two_domains` yields a `TwoDomains`: the two `DomainInfo` rows, the primary domain's instance row (the onion has its own, made
-with its domain row: `domains[1].instance_id`), and factories that insert a local user or community straight into a
-domain, on that domain's instance row (creation refuses a name another domain holds until C1's Task 5, and a test of
-the helpers needs the duplicate to exist). `onion_request` and `primary_request` run a request context addressed to a
-domain."""
+`two_domains`, registered by tests/conftest.py, yields a `TwoDomains`. The onion has an instance row of its own
+(`domains[1].instance_id`). `onion_request` and `primary_request` run a request context addressed to a domain.
+"""
 from contextlib import contextmanager
 from typing import NamedTuple
 
@@ -27,6 +25,10 @@ ONION = 'abc.onion'
 
 
 class TwoDomains(NamedTuple):
+    """The domains' `DomainInfo`, the primary domain's instance row, and factories that insert a local user or
+    community straight into a domain. They skip the checks of a real registration, so a test can give two domains the
+    same name.
+    """
     domains: tuple[DomainInfo, DomainInfo]
     instance: object
     local_user: object
@@ -35,6 +37,7 @@ class TwoDomains(NamedTuple):
 
 @contextmanager
 def request_on(app, domain: DomainInfo):
+    """A request context addressed to `domain`."""
     with app.test_request_context():
         g.storefront = domain
         yield
@@ -53,8 +56,9 @@ def primary_request(app):
 
 
 def routed_get(app, path, host=FIRST, headers=None):
-    """GET `path` on `host`; the onion goes through the onion guard (a session first, as a browser does it), which needs
-    `app.config['ONION_PROXY_IP'] = PROXY` (the `three_domains` fixture sets it)."""
+    """GET `path` on `host`. The onion goes through the onion guard, with a session first as a browser has it. That
+    needs `app.config['ONION_PROXY_IP'] = PROXY`, which the `three_domains` fixture sets.
+    """
     client = app.test_client()
     if host == ONION:
         a_session(client)
@@ -63,8 +67,9 @@ def routed_get(app, path, host=FIRST, headers=None):
 
 
 def register_local_only_onion() -> str:
-    """the primary domain's row and the local-only onion, with no fixture: for a test that needs only a URL the onion
-    names (an "is it ours" guard that refuses it). Returns the onion's origin."""
+    """Add the rows of the primary domain and the local-only onion without a fixture, for a test that needs only a URL
+    on the onion. Returns the onion's origin.
+    """
     if db.session.query(SiteDomain).filter_by(is_primary=True).first() is None:
         db.session.add(SiteDomain(domain=FIRST, scheme='https', is_primary=True))
     db.session.add(SiteDomain(domain=ONION, scheme='http', federates=False))

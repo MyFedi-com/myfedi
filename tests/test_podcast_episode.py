@@ -1,5 +1,6 @@
-"""Spec 2026-10-14 §10 A17.1-A17.3: what a podcast episode is, the Document both Page builders carry, and how an
-inbound audio Document is marked."""
+"""What counts as a podcast episode, the audio Document that both Page builders attach to it, and how an inbound audio
+attachment marks a post as audio. `episode_post`, `podcast_env` and `peertube_video_sent` are shared fixtures.
+"""
 
 import pytest
 from flask import current_app

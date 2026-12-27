@@ -1,6 +1,7 @@
 """The suite's no-trace check (conftest._app_tests_leave_no_trace) reads the database whether or not an app context is
-active: a module overriding `app` with an app that pushes none (test_post_slug) errored when it ran first on a worker,
-and passed only after another test had left a context active."""
+active. A module that overrides `app` with one that pushes none (test_post_slug) must not depend on an earlier test in
+the same worker having left a context active.
+"""
 import contextvars
 from contextlib import nullcontext
 

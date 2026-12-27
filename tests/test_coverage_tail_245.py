@@ -1,21 +1,6 @@
-"""Round 245: the per-peer and per-viewer gates in `app/utils.py`.
-
-Six helpers, each consulted before this instance talks to a peer or shows somebody a page,
-and none of them had rows:
-
-    instance_online / instance_gone_forever   whether a peer is worth delivering to
-    banned_ip_addresses                       the admin's IP ban list
-    user_cookie_banned                        a cookie that marks a browser as banned
-    guess_mime_type                           the type served for a stored file
-    user_filters_replies                      a viewer's own keyword filters for replies
-
-`instance_gone_forever` answers **True** for a domain this instance has never seen, which is
-the opposite of what its name suggests and the more conservative answer -- it is asserted
-here rather than left to be discovered.
-
-`guess_mime_type` is what a stored file is served as, so an answer of `text/html` for an
-upload would be a stored-XSS. Its fallbacks build `image/<ext>` from the extension, which is
-worth pinning for the same reason.
+"""Small checks in `app/utils.py` made before talking to a peer or showing a page: whether a peer is reachable
+(`instance_online`, `instance_gone_forever`), the IP ban list, the ban cookie, the type a stored file is served as, and
+a viewer's keyword filters for replies.
 """
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -37,15 +22,9 @@ def env(app, api_baseline):
     return SimpleNamespace(app=app, site=g.site, baseline=api_baseline)
 
 
-# --------------------------------------------------------------------------
-# Is this peer worth talking to
-# --------------------------------------------------------------------------
-
-
 class TestWhetherAPeerIsReachable:
-    """`instance_online` and `instance_gone_forever` are consulted before delivery. Both
-    take a DOMAIN rather than an Instance, look the row up in a task session, and answer
-    for a domain they do not hold -- differently.
+    """Both take a domain, not an Instance. For a domain with no Instance row they lean the same way: not online, and
+    gone.
     """
 
     @pytest.fixture
@@ -68,13 +47,10 @@ class TestWhetherAPeerIsReachable:
         assert instance_online('dead.example') is False
 
     def test_a_domain_this_instance_has_never_seen_is_not_online(self, seeded):
-        """`else: return False`. A peer with no Instance row is one nothing has ever been
-        delivered to, and claiming it is online would send an activity into the dark."""
+        """A peer with no Instance row has never been delivered to."""
         assert instance_online('stranger.example') is False
 
     def test_an_empty_domain_is_not_online(self, seeded):
-        """The guard at the top. `inbox_domain(None.strip())` would be an
-        `AttributeError`, and the domain comes from a URL a peer supplied."""
         assert instance_online('') is False
         assert instance_online(None) is False
 
@@ -85,31 +61,22 @@ class TestWhetherAPeerIsReachable:
         assert instance_gone_forever('live.example') is False
 
     def test_an_unknown_domain_is_treated_as_gone(self, seeded):
-        """`else: return True` -- the opposite default from `instance_online`, and the
-        conservative one: a domain with no row has never been reached, so treating it as
-        gone stops this instance retrying it forever."""
+        """Treating a domain with no row as gone stops this instance retrying it forever."""
         assert instance_gone_forever('stranger.example') is True
 
     def test_an_empty_domain_is_not_gone(self, seeded):
-        """And here the empty string answers False rather than True, because '' is not a
-        peer at all -- so the two guards in these two functions do NOT agree, which is
-        worth stating."""
+        """An empty string is no peer at all, so it does not get the answer for an unknown domain."""
         assert instance_gone_forever('') is False
         assert instance_gone_forever(None) is False
 
     def test_a_url_is_reduced_to_its_inbox_domain(self, seeded):
-        """`inbox_domain(domain.strip())`. Callers pass whatever they have, including a
-        full inbox URL, and surrounding whitespace comes off first."""
+        """Callers pass whatever they hold, including a full inbox URL."""
         assert instance_online('  live.example  ') is True
         assert instance_online('https://live.example/inbox') is True
 
 
-# --------------------------------------------------------------------------
-# Who is banned
-# --------------------------------------------------------------------------
-
-
 class TestTheIpBanList:
+    """`banned_ip_addresses`."""
 
     def test_every_banned_address_is_listed(self, env):
         db.session.add_all([IpBan(ip_address='198.51.100.4', notes='a scraper'),
@@ -122,15 +89,13 @@ class TestTheIpBanList:
         assert '203.0.113.7' in listed
 
     def test_an_empty_ban_list_is_an_empty_list(self, env):
-        """Not None: every caller writes `if ip_address() in banned_ip_addresses()`, and
-        `in None` is a `TypeError` on every request."""
+        """It must not be None: callers write `ip in banned_ip_addresses()`."""
         assert banned_ip_addresses() == []
 
 
 class TestTheBannedBrowserCookie:
-    """`user_cookie_banned` looks for a cookie named `sesion` -- deliberately misspelt, so
-    it does not collide with the session cookie. Its presence alone is the ban; the value is
-    never read.
+    """The ban cookie is named `sesion`, misspelt on purpose so it does not collide with the session cookie. Its
+    presence is the ban; the value is never read.
     """
 
     def test_a_browser_carrying_the_cookie_is_banned(self, env):
@@ -142,30 +107,17 @@ class TestTheBannedBrowserCookie:
             assert user_cookie_banned() is False
 
     def test_the_value_is_not_read(self, env):
-        """Presence, not content: a cookie set to an empty string still counts, which is
-        what makes the check impossible to satisfy accidentally in one direction and
-        trivial to clear in the other."""
         with env.app.test_request_context('/', headers={'Cookie': 'sesion='}):
             assert user_cookie_banned() is True
 
     def test_the_session_cookie_is_not_it(self, env):
-        """The misspelling is the point -- a correctly spelt `session` cookie must not ban
-        the browser that carries it, which is every logged-in browser."""
+        """Every signed-in browser carries a correctly spelt `session` cookie."""
         with env.app.test_request_context('/', headers={'Cookie': 'session=abc'}):
             assert user_cookie_banned() is False
 
 
-# --------------------------------------------------------------------------
-# What a stored file is served as
-# --------------------------------------------------------------------------
-
-
 class TestGuessingAStoredFilesType:
-    """The answer becomes a `Content-Type`, so it is a security answer: a stored upload
-    served as `text/html` is a stored-XSS. The function prefers `mimetypes`, and falls back
-    to `image/<ext>` twice -- once when `guess_type` answers None outright and once when it
-    answers a tuple whose first element is None.
-    """
+    """The answer becomes a `Content-Type`, so an upload guessed as `text/html` would be a stored XSS."""
 
     @pytest.mark.parametrize('path,expected', [
         ('photo.png', 'image/png'),
@@ -176,39 +128,28 @@ class TestGuessingAStoredFilesType:
         assert guess_mime_type(path) == expected
 
     def test_an_unknown_extension_is_assumed_to_be_an_image(self, env):
-        """The fallback. `mimetypes` does not know `.avif` on every platform, and these
-        files are uploads -- so the guess is a narrow `image/<ext>` rather than something
-        a browser would execute."""
+        """The guess stays under `image/`, which a browser will not execute."""
         assert guess_mime_type('photo.notatype') == 'image/notatype'
 
     def test_a_file_with_no_extension_is_a_byte_stream(self, env):
-        """`application/octet-stream`, which a browser downloads rather than renders. That
-        is the right answer for a file whose type nothing can determine."""
+        """A browser downloads `application/octet-stream` instead of rendering it."""
         assert guess_mime_type('justaname') == 'application/octet-stream'
 
     def test_a_path_with_a_trailing_dot_is_a_byte_stream_too(self, env):
-        """`.lstrip('.')` leaves an empty extension, and `image/` is not a media type."""
+        """The extension is empty here, and `image/` alone is not a media type."""
         assert guess_mime_type('justaname.') == 'application/octet-stream'
 
     def test_an_unparseable_url_falls_back_to_its_extension(self, env):
-        """A peer's custom emoji keeps the image_url its site JSON gave, and every local post using that emoji's
-        token asks this for the url's type while it is serialised. mimetypes urlparses a url, which raises
-        ValueError on an unbalanced IPv6 bracket, so one peer's emoji broke every such post's ActivityPub
-        document. The type now falls back to the extension, as for one mimetypes does not know."""
+        """`mimetypes` raises ValueError on an unbalanced IPv6 bracket. A peer's custom emoji can carry such a url, and
+        every local post using that emoji asks for its type while it is serialised.
+        """
         assert guess_mime_type('https://[x/emoji.png') == 'image/png'
         assert guess_mime_type('https://[x') == 'application/octet-stream'
 
 
-# --------------------------------------------------------------------------
-# A viewer's keyword filters for replies
-# --------------------------------------------------------------------------
-
-
 class TestAViewersReplyFilters:
-    """`user_filters_replies` returns `{title: {keywords}}` for the filters a viewer has
-    marked as applying to replies. A filter set to hide COMPLETELY is collected under the
-    key `'-1'`, which is how the caller tells "hide with a warning" from "do not show at
-    all".
+    """`user_filters_replies` returns `{title: {keywords}}`. Keywords of filters that hide completely are collected
+    under the key `'-1'`, so the caller can tell "hide with a warning" from "do not show at all".
     """
 
     @pytest.fixture
@@ -234,17 +175,14 @@ class TestAViewersReplyFilters:
                                                                    'cricket'}}
 
     def test_keywords_are_lower_cased_and_stripped(self, viewer):
-        """The comparison downstream is against lower-cased text, so a keyword typed with a
-        capital or a trailing space would never match anything."""
+        """They are later compared with lower-cased text."""
         self._filter(viewer.viewer, 'Sport', '  FootBall  \n CRICKET')
 
         assert user_filters_replies(viewer.viewer.id) == {'Sport': {'football',
                                                                    'cricket'}}
 
     def test_a_hide_completely_filter_goes_under_minus_one(self, viewer):
-        """`hide_type` 1 means hide without a warning, and every such keyword is collected
-        under one key -- so the caller does not need to know which filter matched, only
-        that the reply must not be rendered at all."""
+        """`hide_type` 1 means hide without a warning."""
         self._filter(viewer.viewer, 'Sport', 'football', hide_type=0)
         self._filter(viewer.viewer, 'Spoilers', 'ending', hide_type=1)
 
@@ -254,15 +192,12 @@ class TestAViewersReplyFilters:
         assert result['-1'] == {'ending'}
 
     def test_a_filter_that_does_not_apply_to_replies_is_left_out(self, viewer):
-        """`filter_replies=True`. The same Filter row can apply to the home feed, to posts,
-        to replies, or to any combination, and this function answers for replies only."""
+        """A filter can apply to the home feed, posts, replies or any mix; this function answers for replies only."""
         self._filter(viewer.viewer, 'Sport', 'football', filter_replies=False)
 
         assert user_filters_replies(viewer.viewer.id) == {}
 
     def test_an_expired_filter_is_left_out(self, viewer):
-        """`expire_after > today OR expire_after IS NULL`. A filter with a past date is one
-        the viewer asked to stop applying."""
         self._filter(viewer.viewer, 'Sport', 'football',
                      expire_after=date.today() - timedelta(days=1))
 
@@ -275,8 +210,6 @@ class TestAViewersReplyFilters:
         assert user_filters_replies(viewer.viewer.id) == {'Sport': {'football'}}
 
     def test_another_viewers_filters_are_not_returned(self, viewer):
-        """The filters are per account, and returning somebody else's would hide content
-        from a viewer who never asked."""
         other = make_user(viewer.baseline.instance_local, 'otherfilterer', local=True)
         db.session.commit()
         self._filter(other, 'Theirs', 'something')
@@ -285,11 +218,8 @@ class TestAViewersReplyFilters:
 
 
 class TestWhenTheDatabaseFailsUnderThesePredicates:
-    """Each of these helpers opens its own task session and wraps the work in
-    `except Exception: session.rollback(); raise` / `finally: session.close()`. They are
-    called from request handlers AND from celery tasks, so a failure has to leave the
-    session clean rather than half-open -- but it must still propagate, because answering
-    "not banned" or "online" after a database error would be a gate failing open.
+    """A database error must roll back and close the helper's own session, and still propagate. Answering "not banned"
+    or "online" after an error would let a check fail open.
     """
 
     @pytest.fixture
@@ -327,16 +257,11 @@ class TestWhenTheDatabaseFailsUnderThesePredicates:
 
 
 class TestTheUnreachableMimeFallback:
+    """What `mimetypes.guess_type` answers, which the MIME fallback relies on."""
 
     def test_guess_type_always_returns_a_tuple(self, env):
-        """`guess_mime_type` opens with `if content_type is None:` and a fallback behind it.
-        `mimetypes.guess_type` returns a 2-TUPLE for every input -- `(None, None)` when it
-        cannot tell -- so that arm is unreachable and the `content_type[0] is None` branch
-        below it is the one that actually runs.
-
-        Recorded rather than deleted: the two fallbacks are identical, so removing the
-        first changes nothing, and asserting the library's contract here is what would fail
-        if a future Python changed it.
+        """`guess_mime_type` takes the first item of this answer without checking it, so it relies on the library
+        returning a pair even when it knows nothing.
         """
         import mimetypes
 

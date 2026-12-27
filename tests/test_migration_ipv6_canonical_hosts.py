@@ -1,8 +1,6 @@
-"""Migration 3d52b8a19cf5: Domain, instance-ban and allowlist rows saved under a non-canonical IPv6 spelling are
-rewritten to canonical_host's spelling, merging where that spelling already has a row (owner ruling 2026-10-14).
-
-The rows are committed through the ORM, and the revision runs on a second connection inside a transaction that is
-rolled back, as tests/test_migration_quote_ap_id.py runs its revision.
+"""Migration 3d52b8a19cf5: domain, instance-ban and allowlist rows saved under another spelling of an IPv6 address are
+rewritten to canonical_host's, merging where that spelling already has a row. The rows are committed through the ORM,
+and the revision runs on a second connection that is rolled back.
 """
 import importlib.util
 from pathlib import Path
@@ -35,7 +33,7 @@ def test_the_revision_chain():
 @pytest.mark.parametrize('name', ['::1', '0:0::1', '[0:0:0:0:0:0:0:1]', '[::1]', '::FFFF:1.2.3.4', 'example.com',
                                   'example.com:8443', '1.2.3.4', '[::1', '', None])
 def test_its_spelling_is_canonical_hosts(name):
-    """Inlined so the revision does not change meaning with app/utils.py; it has to agree with it today."""
+    """The revision carries its own copy, so that it does not change meaning with the app. The two have to agree."""
     expected = canonical_host(name) if name else name
     got = load_migration().canonical(name)
     assert (got if got is not None else name) == expected
@@ -118,7 +116,7 @@ def test_upgrade_merges_and_renames(app, db_session):
     ids = seed()
     _before, after = run('upgrade')
 
-    # The canonical row survives and absorbs the other two spellings; ::2, with no canonical row, is renamed.
+    # The canonical row survives and absorbs the other two spellings. ::2 has no canonical row and is renamed.
     assert after['domain'] == [
         (ids['canonical'], '::1', 6, True, False, True, 'careful', 1),
         (ids['alone'], '::2', 4, False, False, False, None, 0),
@@ -129,7 +127,7 @@ def test_upgrade_merges_and_renames(app, db_session):
     assert after['post_reply'] == [(ids['reply'], ids['canonical'])]
     # alice blocked two spellings: one block is left, not a primary key violation.
     assert after['domain_block'] == [(ids['alice'], ids['canonical']), (ids['bob'], ids['canonical'])]
-    # The oldest ban of a host is kept; a subscription's ban is its own.
+    # The oldest ban of a host is kept, and a subscription's ban is separate.
     assert after['banned_instances'] == [('::1', 'first', None), ('::3', None, None),
                                          ('::1', None, ids['subscription']), ('evil.example', None, None)]
     assert after['allowed_instances'] == [('::5',), ('friend.example',)]

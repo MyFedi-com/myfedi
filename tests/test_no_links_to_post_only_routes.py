@@ -1,8 +1,7 @@
 """A link (`<a href>`) sends a GET, so one to a route that answers only POST is a 405 for whoever clicks it.
 
-D1018 made `community.community_add_moderator` POST-only (a GET that changed state was a CSRF hole) but left the
-find-moderator page's "Add" button a link, so adding a moderator answered 405. This scans every template's `<a>`
-tags for an `href` built with `url_for('<endpoint>' ...)` naming an endpoint whose rules all refuse GET. A link that
+This scans every template's `<a>` tags for an `href` built with `url_for('<endpoint>' ...)` naming an endpoint whose
+rules all refuse GET. It matters most when a route is made POST-only, as a link to it is easily left behind. A link that
 posts through htmx (`hx-post`) is not a GET when clicked, so it passes.
 """
 import os
@@ -14,6 +13,7 @@ TEMPLATES = os.path.join(os.path.dirname(__file__), '..', 'app', 'templates')
 
 
 def post_only_endpoints(app):
+    """The endpoints none of whose rules accept GET."""
     methods = {}
     for rule in app.url_map.iter_rules():
         methods.setdefault(rule.endpoint, set()).update(rule.methods or ())
@@ -21,6 +21,7 @@ def post_only_endpoints(app):
 
 
 def links_to(post_only):
+    """`file:line endpoint` for each plain link in the templates to one of these endpoints."""
     for folder, _dirs, files in os.walk(TEMPLATES):
         for name in sorted(files):
             if not name.endswith('.html'):
@@ -44,7 +45,7 @@ def test_no_template_links_to_a_post_only_route(app):
 
 
 def test_the_scan_finds_the_add_moderator_link_it_was_written_for(app, tmp_path, monkeypatch):
-    """The scan itself: the find-moderator page's old "Add" link is caught; an htmx-posting one is not."""
+    """The find-moderator page's "Add" button as a plain link is caught; an htmx-posting link is not."""
     import tests.test_no_links_to_post_only_routes as scan   # lazy: the module patches its own TEMPLATES
     (tmp_path / 'page.html').write_text(
         """<a class="btn" href="{{ url_for('community.community_add_moderator', community_id=1, user_id=2) }}">Add</a>

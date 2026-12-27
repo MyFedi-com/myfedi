@@ -1,5 +1,6 @@
-"""v1.9.3's ActivityPub documents (app/activitypub/routes.py): a blocklist's are served on the primary domain alone,
-a local-only comment's URL is never given out, and the profile of an account barred from posting carries no bio."""
+"""v1.9.3's ActivityPub documents in app/activitypub/routes.py: a blocklist's are served on the primary domain only, a
+local-only comment's URL is never given out, and the profile of an account barred from posting has no bio.
+"""
 import pytest
 
 from app import db
@@ -23,13 +24,13 @@ def test_a_blocklists_documents_are_served_on_the_primary_domain_alone(app, site
     client = app.test_client()
     assert client.get(f'/b/samlist{suffix}', headers=AP, base_url=FIRST_BASE).status_code == 200
     assert client.get(f'/b/samlist{suffix}', headers=AP, base_url=SHOP_BASE).status_code == 404
-    # audit F12: every document served names the ActivityStreams context
     assert 'https://www.w3.org/ns/activitystreams' in \
         client.get(f'/b/samlist{suffix}', headers=AP, base_url=FIRST_BASE).json['@context']
 
 
 @pytest.fixture
 def local_world(app):
+    """The local instance and a member who is not user 1, whose id is special."""
     local = make_instance('test.piefed.local', software='piefed')
     make_user(local, 'burnseat', local=True)
     author = make_user(local, 'author', local=True)
@@ -41,7 +42,7 @@ def test_a_local_only_comments_url_is_not_given_out(app, local_world):
     community = make_community('here')
     post = make_post(community, author, ap_id=None)
     reply = make_post_reply(post, author)
-    reply.ap_id = f'https://peer.example/comment/{reply.id}'   # even one that would only redirect
+    reply.ap_id = f'https://peer.example/comment/{reply.id}'  # even one that would only redirect
     reply.local_only = True
     db.session.commit()
     client = app.test_client()

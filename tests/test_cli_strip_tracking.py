@@ -1,9 +1,6 @@
-"""app.cli.strip_tracking, which every item link `flask rss-feeds` imports goes through before make_post.
-
-A feed item's link is the feed's to write. furl raises ValueError on an unterminated IPv6 bracket, a port that is
-not a number or a host it will not accept, and strip_tracking runs outside the per-item try in the import loop, so
-one such link aborted the whole feed's run -- every run, since the item was never recorded. A link furl cannot read
-has no query furl can strip, so it comes back unchanged and make_post refuses it inside the per-item handling.
+"""app.cli.strip_tracking, which every item link that `flask rss-feeds` imports goes through before make_post. It runs
+outside the per-item try, so a link furl cannot read must come back unchanged, for make_post to refuse, rather than
+raise and end the whole feed's run.
 """
 import pytest
 

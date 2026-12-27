@@ -1,3 +1,6 @@
+"""The rules of media uploads: which files are taken for which kind, their size limits, which communities take them and
+from whom, and the media record kept in Post.extensions.
+"""
 import os
 import pytest
 from app.constants import COMMUNITY_KIND_PODCAST, COMMUNITY_KIND_VIDEO_CHANNEL

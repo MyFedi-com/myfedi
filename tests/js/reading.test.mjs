@@ -1,4 +1,4 @@
-// Tests of app/static/js/reading.js (calm reading spec §7). Run: npm run test:js.
+// Tests of app/static/js/reading.js: new comments since the last visit, and resuming a long read. Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,12 +18,14 @@ const blocked = {
 
 const NOW = Date.parse('2026-12-17T12:00:00Z');
 
+/** A comment as fake_dom's h() takes it. */
 function comment(id, posted, { mine = false, head = true } = {}) {
     const article = ['article', { class: mine ? 'm-comment m-comment-mine' : 'm-comment' }];
     if (head) article.push(['header', { class: 'm-comment-head' }, 'name']);
     return ['li', { class: 'm-comment-item', id: `comment_${id}`, ...(posted ? { 'data-posted': posted } : {}) }, article];
 }
 
+/** A post's page with its comments; `previous` is what the storage holds from the last visit. */
 function postPage({ previous = null, now = '2026-12-17T12:00:00Z', script = true, comments = [] } = {}) {
     const document = new Document();
     if (script) {

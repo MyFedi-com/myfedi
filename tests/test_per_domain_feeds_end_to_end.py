@@ -1,7 +1,5 @@
-"""One check of the whole of spec section 4 that no earlier task holds whole (plan F4, task 10).
-
-Every other row of section 4 is pinned where its code lives (see the task report); this file holds the last: a feed
-reaches communities of several domains and of remote servers, and still shows their posts, in its page and its RSS."""
+"""A feed reaches communities of several domains and of remote servers, and shows their posts in its page and its RSS.
+"""
 import pytest
 
 from app import db

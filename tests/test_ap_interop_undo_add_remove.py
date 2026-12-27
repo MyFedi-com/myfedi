@@ -1,17 +1,9 @@
-"""Interop C1, item 3 (Add/Remove): an Undo of an Add runs the Remove, and an Undo of a
-Remove runs the Add -- for a sticky post, a moderator, and a community in a feed.
+"""An Undo of an Add runs the Remove, and an Undo of a Remove runs the Add: for a sticky post, a moderator, and a
+community in a feed.
 
-Before this change the Undo dispatch had no Add or Remove arm: both fell through to
-'Unmatched activity' and the change stayed. A feed's Announce of such an Undo did not even
-get that far: the D115 gate refused it because it named no user or community.
-
-The authority is exactly the original handlers': a moderator of the community or an admin
-of its instance (`may_moderate`), and for a feed, the feed's own signed Announce. An Undo
-whose target is already in the state it asks for is a logged no-op.
-
-The undone activity is the dict inside the Undo. An Undo whose object is a bare URI was
-already refused by the Undo arm (D112) and still is: nothing is fetched to find out what
-it named.
+The authority needed is the original handlers': a moderator of the community or an admin of its instance
+(`may_moderate`), and for a feed, the feed's own signed Announce. An Undo whose target is already in the state it asks
+for is a logged no-op. The undone activity is the dict inside the Undo; a bare URI there is refused and never fetched.
 """
 import pytest
 
@@ -27,8 +19,9 @@ from tests.test_inbox_dispatch_preamble import dispatch
 
 
 def undo_from_community(community, actor, inner_type, object_value, target):
-    """An Announce by `community` of `actor`'s Undo of an Add or Remove -- the shape Lemmy
-    and PieFed use for every moderation activity in a community."""
+    """An Announce by `community` of `actor`'s Undo of an Add or Remove: the shape Lemmy and PieFed use for every
+    moderation activity in a community.
+    """
     inner = {'id': f'{community.ap_profile_id}/activities/{inner_type.lower()}-1', 'type': inner_type,
              'actor': actor.ap_profile_id, 'object': object_value, 'target': target}
     undo = {'id': f'{community.ap_profile_id}/activities/undo-1', 'type': 'Undo',
@@ -37,8 +30,7 @@ def undo_from_community(community, actor, inner_type, object_value, target):
 
 
 def undo_from_feed(feed, inner_type, community):
-    """A feed's Announce of its own Undo of an Add or Remove of `community`, the shape the feed
-    Add/Remove tests in tests/test_inbox_dispatch_add_remove.py use for the plain activity."""
+    """A feed's Announce of its own Undo of an Add or Remove of `community`."""
     inner = {'id': f'{feed.ap_profile_id}/activities/{inner_type.lower()}-1', 'type': inner_type,
              'actor': feed.ap_profile_id, 'object': {'id': community.ap_profile_id},
              'target': feed.ap_profile_id}
@@ -54,6 +46,7 @@ def only_log():
 
 @pytest.fixture
 def modcomm(app, db_session, monkeypatch):
+    """A community on peer.example with a moderator, an instance admin and one post."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, community, moderator, admin = _seed_community_with_mod_and_admin(name='undocomm')
     community.ap_moderators_url = community.ap_profile_id + '/moderators'
@@ -65,6 +58,8 @@ def modcomm(app, db_session, monkeypatch):
 
 @pytest.fixture
 def feedcomm(app, db_session, monkeypatch):
+    """A community and a feed on peer.example. The feed says it holds three communities but has no item for this one.
+    """
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance = make_instance('peer.example')
     make_user(instance, 'community_owner')  # occupies user id=1 for make_community's hardcoded owner
@@ -84,8 +79,6 @@ def test_may_moderate_is_a_moderator_or_an_instance_admin(modcomm):
     assert may_moderate(community, admin) is True
     assert may_moderate(community, outsider) is False
 
-
-# --- sticky ---------------------------------------------------------------------------
 
 def test_an_undo_of_an_add_to_featured_unsticks_the_post(modcomm):
     instance, community, moderator, admin, post = modcomm
@@ -132,7 +125,6 @@ def test_an_undo_of_a_remove_from_featured_of_a_sticky_post_is_a_logged_no_op(mo
 
 
 def test_an_undo_by_someone_without_authority_changes_nothing(modcomm):
-    """The original handlers' check, unchanged: neither a moderator nor an instance admin."""
     instance, community, moderator, admin, post = modcomm
     post.sticky = True
     db.session.commit()
@@ -146,8 +138,6 @@ def test_an_undo_by_someone_without_authority_changes_nothing(modcomm):
     assert db.session.get(Post, post.id).sticky is True
     assert only_log() == ('Remove', 'failure', 'Does not have permission')
 
-
-# --- moderators -----------------------------------------------------------------------
 
 def test_an_undo_of_an_add_mod_demotes_and_writes_the_modlog(modcomm, monkeypatch):
     instance, community, moderator, admin, post = modcomm
@@ -213,9 +203,10 @@ LAST_MODERATOR_REFUSED = 'Remove refused: it would leave the community with no m
 
 @pytest.mark.parametrize('shape', ['Remove', 'Undo Add'])
 def test_removing_the_last_moderator_is_refused(modcomm, monkeypatch, shape):
-    """A local owner can never remove the last owner (remove_mod_from_community), and a federated Remove never
-    touches ownership; it may not leave an ownerless LOCAL community with no moderator at all either. (modcomm's
-    community has no ap_id, so it is local whatever its host.)"""
+    """No moderator owns the community here. A federated Remove never touches ownership, so it must not leave an
+    ownerless LOCAL community with no moderator at all. modcomm's community has no ap_id, so it is local whatever its
+    host.
+    """
     instance, community, moderator, admin, post = modcomm
     assert community.is_local()
     calls = record_moderation(monkeypatch, 'add_to_modlog')
@@ -254,7 +245,7 @@ def test_a_remote_communitys_last_moderator_may_be_removed(modcomm, monkeypatch,
 
 
 def test_a_banned_moderator_does_not_count_as_the_one_left(modcomm, monkeypatch):
-    """Of a local community."""
+    """The rule holds for a local community only."""
     instance, community, moderator, admin, post = modcomm
     assert community.is_local()
     banned = make_user(instance, 'bannedmod')
@@ -295,8 +286,6 @@ def test_an_undo_of_an_add_mod_for_an_owner_who_is_not_a_moderator_says_so(modco
     assert only_log() == ('Remove', 'ignored', 'Undo: an owner, not a moderator; Remove does not change ownership')
 
 
-# --- feeds ----------------------------------------------------------------------------
-
 def test_a_feeds_undo_of_an_add_takes_the_community_out_of_the_feed(feedcomm):
     community, feed = feedcomm
     make_feed_item(feed, community)
@@ -321,8 +310,7 @@ def test_a_feeds_undo_of_a_remove_puts_the_community_back(feedcomm):
 
 
 def test_a_feeds_undo_of_a_remove_of_a_community_still_in_the_feed_is_a_logged_no_op(feedcomm):
-    """A plain Add of a community already in the feed inserts a second FeedItem; an Undo must
-    not."""
+    """A plain Add of a community already in the feed inserts a second FeedItem. An Undo must not."""
     community, feed = feedcomm
     make_feed_item(feed, community)
 
@@ -347,7 +335,7 @@ def test_a_feeds_undo_of_an_add_of_a_community_not_in_the_feed_is_a_logged_no_op
 
 
 def test_a_feeds_announce_of_an_undo_of_something_else_is_still_refused(feedcomm):
-    """The D115 gate is widened for an Undo of an Add or Remove only."""
+    """The gate on a feed's Announce lets through an Undo of an Add or Remove only."""
     community, feed = feedcomm
     undo = {'id': f'{feed.ap_profile_id}/activities/undo-2', 'type': 'Undo', 'actor': feed.ap_profile_id,
             'object': {'id': f'{feed.ap_profile_id}/activities/like-1', 'type': 'Like',
@@ -357,8 +345,6 @@ def test_a_feeds_announce_of_an_undo_of_something_else_is_still_refused(feedcomm
 
     assert only_log() == ('Announce', 'failure', 'Undo announced by a feed has no user or community')
 
-
-# --- the featured collection holds only the community's own posts ----------------------
 
 def add_or_remove_from_community(community, actor, activity_type, object_value, target):
     """An Announce by `community` of `actor`'s plain Add or Remove."""
@@ -375,8 +361,9 @@ def add_or_remove_from_community(community, actor, activity_type, object_value, 
 ])
 def test_a_moderator_cannot_feature_or_unfeature_a_post_in_another_community(modcomm, shape, sticky_before,
                                                                               log_type):
-    """A moderator of one community naming its own featured collection, and a post of a local community they do
-    not moderate: the post is not in that collection's community, so it is not found and keeps its sticky."""
+    """The moderator names their own community's featured collection and a post of a local community they do not
+    moderate. The post is not in that collection's community, so it is not found and keeps its sticky.
+    """
     instance, community, moderator, admin, post = modcomm
     local_community = make_community(name='localnews')
     local_author = make_user(instance, 'localauthor')
@@ -395,12 +382,11 @@ def test_a_moderator_cannot_feature_or_unfeature_a_post_in_another_community(mod
     assert only_log() == (log_type, 'failure', 'Cannot find: https://test.piefed.local/post/42')
 
 
-# --- a direct Undo, and an Undo naming another community's collection ------------------
-
 @pytest.mark.parametrize('inner_type, sticky_before, log_type', [('Add', True, 'Remove'), ('Remove', False, 'Add')])
 def test_a_direct_undo_finds_the_community_the_undone_activity_names(modcomm, inner_type, sticky_before, log_type):
-    """Unannounced, the moderator's own signed Undo: the community is the one the undone activity's audience
-    names, and the authority is checked against it exactly as for a direct Add or Remove."""
+    """Unannounced, the moderator's own signed Undo. The community is the one the undone activity's audience names,
+    and the authority is checked against it as for a direct Add or Remove.
+    """
     instance, community, moderator, admin, post = modcomm
     post.sticky = sticky_before
     db.session.commit()
@@ -430,15 +416,14 @@ def test_an_undo_naming_another_communitys_featured_collection_changes_nothing(m
     assert only_log() == ('Remove', 'failure', 'Unknown target for Remove')
 
 
-# --- a feed's Add or Remove whose object is not a community object ---------------------
-
 @pytest.mark.parametrize('object_value', ['https://peer.example/c/videos', None, 42, 'missing'])
 @pytest.mark.parametrize('shape, log_type', [('Add', 'Add'), ('Undo Remove', 'Add'), ('Remove', 'Remove'),
                                              ('Undo Add', 'Remove')])
 def test_a_feeds_add_or_remove_whose_object_is_not_a_dict_is_refused_and_logged(feedcomm, shape, log_type,
                                                                                 object_value):
-    """'id' in a string is a substring test: a community URL containing 'id' used to reach object['id'] and raise.
-    None, an int, or no object at all raised too. Each is now a logged refusal."""
+    """`'id' in object` is a substring test when the object is a string, so a community URL containing 'id' could pass
+    it. Each of these must be a logged refusal, not an exception.
+    """
     community, feed = feedcomm
     make_feed_item(feed, community)
     inner = {'id': f'{feed.ap_profile_id}/activities/odd-1', 'type': shape.split()[-1],
@@ -457,8 +442,6 @@ def test_a_feeds_add_or_remove_whose_object_is_not_a_dict_is_refused_and_logged(
     assert only_log() == (log_type, 'failure', f'{log_type}: cannot find community or feed')
 
 
-# --- a gone community's moderator state is read-only ------------------------------------
-
 @pytest.mark.parametrize('shape, sticky_before, log_type', [
     ('Add', False, 'Add'),
     ('Remove', True, 'Remove'),
@@ -466,9 +449,9 @@ def test_a_feeds_add_or_remove_whose_object_is_not_a_dict_is_refused_and_logged(
     ('Undo Remove', False, 'Add'),
 ])
 def test_a_direct_add_or_remove_in_a_gone_community_is_refused(modcomm, shape, sticky_before, log_type):
-    """Final review M4 (spec item 10, Task 8 ruling: read-only includes edits). A stored moderator's direct,
-    non-announced Add or Remove, or an Undo of one, no longer stickies, unstickies or edits the moderator list of a
-    community whose home server deleted it."""
+    """A community deleted on its home server is read-only, and that covers a moderator's direct, unannounced
+    activities too.
+    """
     instance, community, moderator, admin, post = modcomm
     post.sticky = sticky_before
     community.ap_deleted_at = utcnow()

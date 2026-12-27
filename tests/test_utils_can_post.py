@@ -1,28 +1,10 @@
-"""Covers app/utils.py's can_create_post: the guard chain deciding who may post
-to a community.
+"""app/utils.py's can_create_post and can_create_post_reply: who may post, and who may reply, in a community.
 
-Task 6 (can_create_post_reply, a near-identical guard chain) adds to this same
-file, so class names below are prefixed CanCreatePost, not left generic.
+The two are nearly the same chain of checks, but not mirrors: replies have no limit for new accounts and no
+`restricted_to_mods` check. Each test changes one condition and keeps the rest eligible, because the loss of one half of
+a compound check would otherwise go unnoticed.
 
-Guard order, as read from app/utils.py:
-
-    content is None                                          -> False
-    user is None or content is None or user.banned            -> False
-    user.ban_posts                                             -> False
-    local:  verified is False or private_key is None          -> False
-    remote: allowlist-or-instance-ban, then a new-account rate limit
-    content.banned                                             -> False
-    content.is_moderator(user) or user.is_admin()              -> True  (early return)
-    content.restricted_to_mods                                 -> False
-    content.local_only and not user.is_local()                 -> False
-    content.private and not a member of it                      -> False
-    content.id in communities_banned_from(user.id)              -> False
-    content.instance_id in banned_instances(user.id)             -> False
-    otherwise                                                  -> True
-
-Every test isolates ONE sub-condition, everything else held eligible, per the
-project's condition-coverage convention (branch coverage alone would pass with
-a sub-condition of a compound guard deleted).
+User 1 always counts as an admin and passes most checks, so many tests first make another user to take that id.
 """
 from datetime import timedelta
 
@@ -37,11 +19,7 @@ from tests.factories import (ban_user_from_community, make_community, make_commu
 
 
 def _make_admin(user):
-    """Assign a Role named 'Admin' to `user`. User.is_admin() (app/models.py)
-    checks `role.name == 'Admin'` for any id other than 1 -- a real role, not
-    grant_permission's `role-<permission>` naming, is needed to prove the
-    is_admin() path without relying on the id==1 special case.
-    """
+    """Gives `user` the built-in Admin role, so that being an admin does not rest on having id 1."""
     role = Role(name='Admin', built_in=True)
     db.session.add(role)
     db.session.commit()
@@ -51,15 +29,7 @@ def _make_admin(user):
 
 
 class TestCanCreatePostContentAndUserGuards:
-    """The two leading guards: `if content is None: return False`, then
-    `if user is None or content is None or user.banned: return False`.
-
-    The brief's suspected-defect list flags `content is None` as checked
-    twice -- once alone, then again inside the compound. The first check
-    already returns before the second is ever reached with content actually
-    None, so the compound's own `content is None` sub-condition is dead in
-    practice. Reported here, not fixed.
-    """
+    """No community, no user, or a banned user."""
 
     def test_content_is_none_is_refused(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
@@ -67,16 +37,12 @@ class TestCanCreatePostContentAndUserGuards:
         assert can_create_post(user, None) is False
 
     def test_user_is_none_is_refused(self, app, db_session):
-        """Reaches the compound guard's `user is None` sub-condition -- content
-        is not None here, so this exercises a different line than the test
-        above."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         make_user(None, 'owner', local=True)  # occupies id 1, make_community()'s owner FK
         community = make_community('postland1')
         assert can_create_post(None, community) is False
 
     def test_a_banned_user_is_refused(self, app, db_session):
-        """Fails if `or user.banned` is deleted from the compound guard."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'banneduser', local=True, with_keys=True)
         user.banned = True
@@ -85,9 +51,10 @@ class TestCanCreatePostContentAndUserGuards:
 
 
 class TestCanCreatePostBanPosts:
+    """`ban_posts` on a local account."""
+
     def test_ban_posts_is_not_refused(self, app, db_session):
-        """Since v1.8.10 (778fb654, the post approval queue) `ban_posts` holds an account's posts for review rather
-        than refusing them, so it is no longer a reason can_create_post says no."""
+        """It holds a local account's posts for review instead of refusing them. A remote account's are refused."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'banpost', local=True, with_keys=True)
         user.ban_posts = True
@@ -96,8 +63,7 @@ class TestCanCreatePostBanPosts:
 
 
 class TestCanCreatePostLocalBranch:
-    """`if user.is_local(): if user.verified is False or user.private_key is
-    None: return False` -- two sub-conditions, each needing its own case."""
+    """A local user must be verified and have a private key to sign with."""
 
     def test_an_ordinary_verified_local_user_may_post(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
@@ -113,7 +79,6 @@ class TestCanCreatePostLocalBranch:
         assert can_create_post(user, community) is False
 
     def test_a_local_user_with_no_private_key_is_refused(self, app, db_session):
-        """with_keys=False (the default) leaves private_key None."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'nokey', local=True, with_keys=False)
         community = make_community('postland6')
@@ -121,15 +86,8 @@ class TestCanCreatePostLocalBranch:
 
 
 class TestCanCreatePostRemoteBranch:
-    """The remote half of the local/remote split: allowlist-or-instance-ban.
-
-    By default no Settings row exists, so get_setting('use_allowlist') is
-    falsy and the `else: instance_banned(...)` arm runs. Separate tests below
-    cover the `use_allowlist` arm.
-
-    make_user does not set ap_domain for a remote user (only ap_id/
-    ap_profile_id/ap_public_url/ap_inbox_url), so it is set explicitly here --
-    instance_banned/instance_allowed both key off it.
+    """A remote user is judged by their instance. Without an allowlist setting that is the list of banned instances. It
+    is looked up by `ap_domain`, which make_user leaves unset.
     """
 
     def test_a_remote_user_from_a_banned_instance_is_refused(self, app, db_session):
@@ -152,17 +110,8 @@ class TestCanCreatePostRemoteBranch:
 
 
 class TestCanCreatePostGSiteMutation:
-    """`if not hasattr(g, 'site'): g.site = db.session.query(Site).get(1)` --
-    only reached on the remote branch. This is a SIDE EFFECT: a permission
-    check silently populating a request-global as a byproduct of deciding
-    whether someone may post. Reported, not changed, per this task's brief.
-
-    Every other remote-branch test in this module starts with no g.site set
-    (db_session clears flask.g before each test), so the `not hasattr` arm is
-    always True there and `g.site = ...` always runs -- the other arm (g.site
-    already present) is never exercised elsewhere in this file. This test
-    covers that branch and, in passing, demonstrates the mutation directly:
-    g.site is unset beforehand and IS the freshly-queried Site row afterward.
+    """The remote branch fills in `g.site` when the request has none. A side effect of a permission check, pinned here
+    as it stands.
     """
 
     def test_g_site_already_set_is_left_alone(self, app, db_session, site):
@@ -175,12 +124,9 @@ class TestCanCreatePostGSiteMutation:
             sentinel = object()
             g.site = sentinel
             assert can_create_post(user, community) is True
-            # Unchanged: the hasattr check is a no-op when g.site is already there.
             assert g.site is sentinel
 
     def test_g_site_is_populated_as_a_side_effect_when_absent(self, app, db_session, site):
-        """The `not hasattr` arm: proves can_create_post really does mutate
-        flask.g, not merely read a local variable named the same."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         remote = make_instance('gsiteabsent.example')  # id 2
         user = make_user(remote, 'gsiteuser2')
@@ -194,11 +140,7 @@ class TestCanCreatePostGSiteMutation:
 
 
 class TestCanCreatePostAllowlistMode:
-    """`if get_setting('use_allowlist') and g.site.allowlist_mode ==
-    ALLOWLIST_INTENSE:` -- both sub-conditions must be True to switch from
-    instance_banned() to instance_allowed(); each needs its own case, plus the
-    True/False outcome of instance_allowed() itself once inside that arm.
-    """
+    """Only the allowlist setting and the intense mode together replace the banned-instance check with the allowlist."""
 
     def test_intense_allowlist_refuses_an_unlisted_instance(self, app, db_session, site):
         original_setting = get_setting('use_allowlist')
@@ -238,9 +180,7 @@ class TestCanCreatePostAllowlistMode:
             db.session.commit()
 
     def test_use_allowlist_off_ignores_intense_mode(self, app, db_session, site):
-        """The `get_setting('use_allowlist')` sub-condition's False outcome
-        while allowlist_mode is ALREADY intense -- proves both halves of the
-        `and` are independently required, not just the mode half."""
+        """The mode alone is not enough."""
         original_setting = get_setting('use_allowlist')
         original_mode = site.allowlist_mode
         try:
@@ -263,12 +203,8 @@ class TestCanCreatePostAllowlistMode:
 
 
 class TestCanCreatePostNewAccountRateLimit:
-    """`if user.created_very_recently() and user.post_count > 3: return False`
-    only runs on the remote branch. Two sub-conditions: without the count half
-    a new user could never post; without the recency half the limit would
-    apply forever. created_very_recently() is `self.created > utcnow() -
-    timedelta(days=1)` -- make_user's insert-time `created` default already
-    satisfies that, so only the old-user case needs `created` overridden.
+    """A remote account may make a few posts in its first day. Without the count a new user could never post; without
+    the age the limit would last for ever.
     """
 
     def test_a_new_remote_user_with_three_posts_is_permitted(self, app, db_session):
@@ -290,8 +226,6 @@ class TestCanCreatePostNewAccountRateLimit:
         assert can_create_post(user, community) is False
 
     def test_an_old_remote_user_with_many_posts_is_permitted(self, app, db_session):
-        """The recency sub-condition's False outcome: without it, the limit
-        would apply forever regardless of account age."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         remote = make_instance('veteran.example')  # id 2
         user = make_user(remote, 'veteranposter')
@@ -303,8 +237,9 @@ class TestCanCreatePostNewAccountRateLimit:
 
 
 class TestCanCreatePostContentBanned:
+    """A banned community takes no posts."""
+
     def test_a_banned_community_is_refused(self, app, db_session):
-        """Fails if `if content.banned: return False` is deleted."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'contentbanned', local=True, with_keys=True)
         community = make_community('postland15')
@@ -313,14 +248,8 @@ class TestCanCreatePostContentBanned:
 
 
 class TestCanCreatePostModeratorAndAdminOrdering:
-    """The most important cases in this module: `content.is_moderator(user)
-    or user.is_admin()` returns True BEFORE `content.restricted_to_mods` is
-    checked. An outcome test alone cannot show that order is right -- a
-    moderator (or admin) of a restricted_to_mods community being permitted is
-    also exactly what you'd see if the early return were simply missing and
-    restricted_to_mods happened not to apply. The proof is the discrimination
-    check in this task's report: move the early return below
-    restricted_to_mods and this test starts failing.
+    """Moderators and admins are let in before `restricted_to_mods` is looked at. The third test shows that the
+    restriction does apply to anybody else.
     """
 
     def test_a_moderator_of_a_restricted_community_is_permitted(self, app, db_session):
@@ -354,14 +283,10 @@ class TestCanCreatePostModeratorAndAdminOrdering:
 
 
 class TestCanCreatePostLocalOnly:
-    """`if content.local_only and not user.is_local(): return False` -- two
-    sub-conditions, each needing its own case with the other held eligible."""
+    """A local-only community takes posts from local users only."""
 
     def test_local_only_refuses_a_remote_user(self, app, db_session):
-        """The local_only check runs AFTER the moderator/admin early return
-        (`content.is_moderator(user) or user.is_admin()`), and User.is_admin()
-        special-cases user id 1 -- so the subject here must NOT be the first
-        user created, or the admin bypass would mask this guard entirely."""
+        """The check comes after the one that lets admins in, so the user must not have id 1."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         make_user(None, 'filler', local=True)  # occupies id 1, off is_admin()'s path
         remote = make_instance('remoteposter.example')  # id 2
@@ -372,9 +297,7 @@ class TestCanCreatePostLocalOnly:
         assert can_create_post(user, community) is False
 
     def test_local_only_permits_a_local_user(self, app, db_session):
-        """Same id-1/is_admin() concern as above: without a filler, this user
-        would be admin and pass regardless of whether the local_only line
-        below is even reached."""
+        """Again not id 1, who would pass whatever the check said."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         make_user(None, 'filler2', local=True)  # occupies id 1
         user = make_user(None, 'locallocalonly', local=True, with_keys=True)
@@ -384,10 +307,9 @@ class TestCanCreatePostLocalOnly:
 
 
 class TestCanCreatePostBans:
-    """Both checks here run AFTER the moderator/admin early return, so (as in
-    TestCanCreatePostLocalOnly above) the subject must not land on user id 1
-    -- User.is_admin() special-cases it -- or the ban would never actually be
-    consulted."""
+    """A ban from the community or from its whole instance. Admins are let in before either is looked at, so the user
+    must not have id 1.
+    """
 
     def test_a_community_ban_is_refused(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
@@ -398,31 +320,8 @@ class TestCanCreatePostBans:
         assert can_create_post(user, community) is False
 
     def test_an_instance_ban_is_refused(self, app, db_session):
-        """An InstanceBan on the community's instance is refused -- but NOT,
-        it turns out, by can_create_post's own tail check
-        (`content.instance_id in banned_instances(user.id)`, app/utils.py
-        line ~2366-2367). It is refused by the EARLIER
-        `content.id in communities_banned_from(user.id)` check instead:
-        communities_banned_from()'s own instance-ban half
-        (app/utils.py:1548-1550) joins Community to InstanceBan on
-        `Community.instance_id == InstanceBan.instance_id`, so any community
-        sitting on a banned instance is already in that list before
-        can_create_post ever reaches its own banned_instances() call.
-
-        Verified directly (temporary probe, not committed): for this exact
-        setup, `community.id in communities_banned_from(user.id)` is True
-        AND `community.instance_id in banned_instances(user.id)` is True --
-        the first can never be false when the second is true for the
-        `content` community itself, since `content` is by construction one of
-        the rows that join would return. This makes can_create_post's own
-        tail instance-ban check (line 2367's `return False`) DEAD CODE: no
-        input reaches it with a True condition, because
-        communities_banned_from() always returns False first for the same
-        community. Reported as a defect, not fixed -- see this task's report.
-        `content.instance_id in banned_instances(user.id)` is written in the
-        obvious style of an independent check but is fully subsumed by the
-        line above it. make_community() hardcodes instance_id=1, so it is
-        reassigned here to a second instance the user is banned from.
+        """`communities_banned_from` already lists the communities of a banned instance, so that check refuses this one.
+        The later `banned_instances` check matters when that list is stale; see tests/test_utils_floor.py.
         """
         make_instance('test.piefed.local', software='piefed')  # id 1: user's instance
         remote = make_instance('communityinstance.example')  # id 2: community's instance
@@ -436,34 +335,11 @@ class TestCanCreatePostBans:
 
 
 class TestCanCreatePostPrivateCommunity:
-    """`content.private and content.id not in community_membership_private(
-    user.id)` -- a private community is invite-only, so a non-member may not
-    post to it.
+    """A private community is invite-only, so only its members may post.
 
-    This half of the fix is the one that actually holds. The other half,
-    dropping private communities the viewer does not belong to from
-    possible_communities' picker (tests/test_possible_communities.py::
-    TestPrivateCommunitiesInOthers), only removes the disclosure: the form
-    field carrying the destination community is client-supplied, and
-    add_post resolves the Community straight from it, so nothing but this
-    check stops a hand-crafted submission.
-
-    PLACEMENT. The check sits AFTER `content.is_moderator(user) or
-    user.is_admin(): return True`, alongside the communities_banned_from
-    check, deliberately -- so the existing moderator/admin model is
-    preserved rather than quietly narrowed. A consequence worth knowing:
-    that makes can_create_post admin-bypassable for private communities
-    while the two READ-side checks built on the same helper are not
-    (app/post/routes.py:102 and app/api/alpha/views.py:309 abort/raise for
-    an admin who is not a member). That divergence is pre-existing in the
-    surrounding design and is reported, not resolved, by this change.
-
-    `community_membership_private` (app/utils.py) asks only for a
-    CommunityMember row with `is_banned is false`, so a MODERATOR of a
-    private community is covered by it: moderating_communities' rows are
-    the same table with an extra is_moderator/is_owner predicate. A private
-    community's moderator therefore passes this check on membership alone,
-    quite apart from the is_moderator early return above it.
+    The picker leaves such communities out (tests/test_possible_communities.py), but the field that carries the choice
+    comes from the client, so this check is what stops a hand-made submission. Moderators and admins are let in before
+    it.
     """
 
     def test_a_non_member_may_not_post_to_a_private_community(self, app, db_session):
@@ -476,9 +352,7 @@ class TestCanCreatePostPrivateCommunity:
         assert can_create_post(user, community) is False
 
     def test_a_member_may_post_to_a_private_community(self, app, db_session):
-        """The legitimate-access test. A fix that simply refused every private
-        community would pass the test above and fail here.
-        """
+        """A fix that refused every private community would pass the test above."""
         make_instance('test.piefed.local', software='piefed')
         make_user(None, 'privfiller2', local=True)  # occupies id 1, off is_admin()'s path
         user = make_user(None, 'privinsider', local=True, with_keys=True)
@@ -489,9 +363,7 @@ class TestCanCreatePostPrivateCommunity:
         assert can_create_post(user, community) is True
 
     def test_a_non_private_community_is_unaffected(self, app, db_session):
-        """The control: the same non-member, the same setup, private left at
-        its column default -- still permitted.
-        """
+        """The same non-member and setup, but the community is not private."""
         make_instance('test.piefed.local', software='piefed')
         make_user(None, 'privfiller3', local=True)  # occupies id 1, off is_admin()'s path
         user = make_user(None, 'privcontroluser', local=True, with_keys=True)
@@ -499,41 +371,8 @@ class TestCanCreatePostPrivateCommunity:
         assert can_create_post(user, community) is True
 
 
-# ---------------------------------------------------------------------------
-# Task 6: can_create_post_reply
-#
-# Nearly parallel to can_create_post above, but NOT a mirror. Read directly
-# from app/utils.py, can_create_post_reply's guard order is:
-#
-#     user is None or content is None or user.banned            -> False
-#     user.ban_comments                                          -> False
-#     local:  verified is False or private_key is None          -> False
-#     remote: allowlist-or-instance-ban (NO new-account rate limit here)
-#     content.banned                                             -> False
-#     content.is_moderator(user) or user.is_admin()              -> True  (early return)
-#     content.local_only and not user.is_local()                 -> False
-#     content.id in communities_banned_from(user.id)              -> False
-#     otherwise                                                  -> True
-#
-# Three things can_create_post has that this function does NOT:
-#   - no `content.restricted_to_mods` check at all
-#   - no new-account rate limit (`created_very_recently() and post_count > 3`)
-#   - no tail `content.instance_id in banned_instances(user.id)` check
-# (can_create_post's own tail check is dead code anyway, per
-# TestCanCreatePostBans.test_an_instance_ban_is_refused above -- but this
-# function does not even have the dead line.)
-#
-# Also unlike can_create_post, there is no leading standalone `if content is
-# None: return False` before the compound guard -- here `content is None` is
-# ONLY checked inside the compound, so that sub-condition is live, not dead.
-# ---------------------------------------------------------------------------
-
-
 class TestCanCreatePostReplyUserAndContentGuards:
-    """`if user is None or content is None or user.banned: return False` --
-    three sub-conditions, each its own case. Unlike can_create_post, there is
-    no earlier standalone `content is None` check shadowing this one, so the
-    `content is None` sub-condition here is exercised for real."""
+    """No user, no community, or a banned user."""
 
     def test_user_is_none_is_refused(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
@@ -547,7 +386,6 @@ class TestCanCreatePostReplyUserAndContentGuards:
         assert can_create_post_reply(user, None) is False
 
     def test_a_banned_user_is_refused(self, app, db_session):
-        """Fails if `or user.banned` is deleted from the compound guard."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'bannedreplyuser', local=True, with_keys=True)
         user.banned = True
@@ -556,12 +394,9 @@ class TestCanCreatePostReplyUserAndContentGuards:
 
 
 class TestCanCreatePostReplyBanComments:
-    """`if user.ban_comments: return False` -- the analogue of
-    can_create_post's `user.ban_posts`, and the guard this task's
-    discrimination proof targets (see task-6-report.md)."""
+    """Unlike `ban_posts`, `ban_comments` refuses a local account too."""
 
     def test_ban_comments_is_refused(self, app, db_session):
-        """Fails if `if user.ban_comments: return False` is deleted."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'banreplier', local=True, with_keys=True)
         user.ban_comments = True
@@ -570,8 +405,7 @@ class TestCanCreatePostReplyBanComments:
 
 
 class TestCanCreatePostReplyLocalBranch:
-    """`if user.is_local(): if user.verified is False or user.private_key is
-    None: return False` -- two sub-conditions, each needing its own case."""
+    """A local user must be verified and have a private key to sign with."""
 
     def test_an_ordinary_verified_local_user_may_reply(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
@@ -587,7 +421,6 @@ class TestCanCreatePostReplyLocalBranch:
         assert can_create_post_reply(user, community) is False
 
     def test_a_local_user_with_no_private_key_is_refused(self, app, db_session):
-        """with_keys=False (the default) leaves private_key None."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'nokeyreplier', local=True, with_keys=False)
         community = make_community('replyland6')
@@ -595,12 +428,7 @@ class TestCanCreatePostReplyLocalBranch:
 
 
 class TestCanCreatePostReplyRemoteBranch:
-    """The remote half of the local/remote split: allowlist-or-instance-ban.
-
-    Unlike can_create_post, there is no new-account rate limit following this
-    block -- see TestCanCreatePostReplyNewAccountRateLimitAsymmetry below,
-    which pins that absence as a test rather than leaving it as prose.
-    """
+    """A remote user is judged by their instance, as for a post."""
 
     def test_a_remote_user_from_a_banned_instance_is_refused(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # id 1: local instance
@@ -622,13 +450,7 @@ class TestCanCreatePostReplyRemoteBranch:
 
 
 class TestCanCreatePostReplyGSiteMutation:
-    """`if not hasattr(g, 'site'): g.site = db.session.query(Site).get(1)` --
-    reached on the remote branch, same as can_create_post's copy of this same
-    two-line pattern. REPORTED, not changed, per this task's brief: a
-    permission check (can_create_post_reply, not just its sibling) silently
-    populates a request-global as a side effect of deciding whether someone
-    may reply.
-    """
+    """The same side effect on `g.site` as in can_create_post, which has its own copy of the code."""
 
     def test_g_site_already_set_is_left_alone(self, app, db_session, site):
         make_instance('test.piefed.local', software='piefed')  # id 1
@@ -643,8 +465,6 @@ class TestCanCreatePostReplyGSiteMutation:
             assert g.site is sentinel
 
     def test_g_site_is_populated_as_a_side_effect_when_absent(self, app, db_session, site):
-        """The `not hasattr` arm: proves can_create_post_reply really does
-        mutate flask.g, not merely read a local variable named the same."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         remote = make_instance('replygsiteabsent.example')  # id 2
         user = make_user(remote, 'replygsiteuser2')
@@ -658,11 +478,7 @@ class TestCanCreatePostReplyGSiteMutation:
 
 
 class TestCanCreatePostReplyAllowlistMode:
-    """`if get_setting('use_allowlist') and g.site.allowlist_mode ==
-    ALLOWLIST_INTENSE:` -- both sub-conditions must be True to switch from
-    instance_banned() to instance_allowed(); each needs its own case, plus the
-    True/False outcome of instance_allowed() itself once inside that arm.
-    """
+    """Only the allowlist setting and the intense mode together replace the banned-instance check with the allowlist."""
 
     def test_intense_allowlist_refuses_an_unlisted_instance(self, app, db_session, site):
         original_setting = get_setting('use_allowlist')
@@ -702,9 +518,7 @@ class TestCanCreatePostReplyAllowlistMode:
             db.session.commit()
 
     def test_use_allowlist_off_ignores_intense_mode(self, app, db_session, site):
-        """The `get_setting('use_allowlist')` sub-condition's False outcome
-        while allowlist_mode is ALREADY intense -- proves both halves of the
-        `and` are independently required, not just the mode half."""
+        """The mode alone is not enough."""
         original_setting = get_setting('use_allowlist')
         original_mode = site.allowlist_mode
         try:
@@ -724,17 +538,7 @@ class TestCanCreatePostReplyAllowlistMode:
 
 
 class TestCanCreatePostReplyNewAccountRateLimitAsymmetry:
-    """can_create_post limits new accounts to 3 posts in their first 24h
-    (`user.created_very_recently() and user.post_count > 3`). This function
-    has NO equivalent limit for replies -- confirmed by reading
-    app/utils.py:2374-2406, where the remote branch goes straight from the
-    allowlist/ban check to `if content.banned` with nothing in between.
-
-    Pinned deliberately. If a limit is later added here, this test fails and
-    forces the change to be explicit rather than silent. Whether the
-    asymmetry is correct policy (new accounts capped on posts but not on
-    replies) is the project owner's call, not this test suite's.
-    """
+    """New accounts are limited in posts but not in replies. Pinned so that adding a limit is a deliberate change."""
 
     def test_a_very_new_user_may_reply_more_than_three_times(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # id 1
@@ -750,8 +554,9 @@ class TestCanCreatePostReplyNewAccountRateLimitAsymmetry:
 
 
 class TestCanCreatePostReplyContentBanned:
+    """A banned community takes no replies."""
+
     def test_a_banned_community_is_refused(self, app, db_session):
-        """Fails if `if content.banned: return False` is deleted."""
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target
         user = make_user(None, 'replycontentbanned', local=True, with_keys=True)
         community = make_community('replyland13')
@@ -760,28 +565,11 @@ class TestCanCreatePostReplyContentBanned:
 
 
 class TestCanCreatePostReplyModeratorAndAdminOrdering:
-    """`content.is_moderator(user) or user.is_admin()` returns True BEFORE
-    `content.local_only` is checked -- this function has no
-    `restricted_to_mods` guard to order against (it does not exist here), so
-    the ordering proof for this function is against `local_only` instead: a
-    remote moderator of a `local_only` community is permitted by the early
-    return, and would be refused if that return moved below the `local_only`
-    check (local_only refuses non-local users). That is exactly what the
-    discrimination proof in this task's report demonstrates by moving the
-    early return below `local_only` and re-running the suite.
-
-    An outcome test alone cannot show the order is right -- a moderator being
-    permitted in a local_only community is also what you'd see if the early
-    return were simply missing and the subject happened to be local. The
-    moderator here is deliberately REMOTE to rule that out: only the early
-    return, not local_only's own permissive branch, can explain a pass.
+    """Moderators and admins are let in before `local_only` is looked at. They are remote here, so that check would
+    refuse them if it came first.
     """
 
     def test_a_remote_moderator_of_a_local_only_community_is_permitted(self, app, db_session):
-        """The subject is a remote moderator, not local -- so local_only's own
-        `not user.is_local()` branch would refuse them if the early return
-        did not exist or sat below local_only. A pass here can only be
-        explained by the early return actually sitting above local_only."""
         make_instance('test.piefed.local', software='piefed')  # id 1: community's instance
         remote = make_instance('replymodinstance.example')  # id 2: moderator's instance
         make_user(None, 'owner', local=True)  # occupies id 1, off is_admin()'s id==1 path
@@ -805,10 +593,7 @@ class TestCanCreatePostReplyModeratorAndAdminOrdering:
         assert can_create_post_reply(admin, community) is True
 
     def test_a_non_moderator_is_refused_by_local_only(self, app, db_session):
-        """Baseline: without moderator/admin status, a remote user in a
-        local_only community IS refused -- confirms the early-return cases
-        above pass because of the early return, not because local_only
-        somehow does not apply to this community."""
+        """Shows that the check does apply to this community."""
         make_instance('test.piefed.local', software='piefed')  # id 1
         remote = make_instance('replyordinaryinstance.example')  # id 2
         make_user(None, 'owner3', local=True)  # occupies id 1
@@ -820,17 +605,7 @@ class TestCanCreatePostReplyModeratorAndAdminOrdering:
 
 
 class TestCanCreatePostReplyRestrictedToModsAsymmetry:
-    """can_create_post refuses a non-moderator in a `restricted_to_mods`
-    community. can_create_post_reply has NO such check at all -- reading
-    app/utils.py:2374-2406 top to bottom, `content.restricted_to_mods` is
-    never referenced.
-
-    Pinned deliberately, same rationale as the rate-limit asymmetry above: if
-    a restricted_to_mods guard is later added to this function, this test
-    fails and forces that policy change to be explicit. Whether replies
-    genuinely should be unrestricted in a mods-only community is the project
-    owner's call.
-    """
+    """`restricted_to_mods` limits who may post but not who may reply. Pinned so that a change is deliberate."""
 
     def test_an_ordinary_user_may_reply_in_a_restricted_to_mods_community(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # id 1
@@ -842,11 +617,9 @@ class TestCanCreatePostReplyRestrictedToModsAsymmetry:
 
 
 class TestCanCreatePostReplyLocalOnly:
-    """`if content.local_only and not user.is_local(): return False` -- two
-    sub-conditions, each needing its own case with the other held eligible.
-    Non-moderator subjects here, off id 1, so the moderator/admin early
-    return cannot mask this guard (see the Ordering class above for the
-    moderator-specific case)."""
+    """A local-only community takes replies from local users only. Neither user is a moderator or has id 1, who are let
+    in earlier.
+    """
 
     def test_local_only_refuses_a_remote_user(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # id 1
@@ -868,10 +641,7 @@ class TestCanCreatePostReplyLocalOnly:
 
 
 class TestCanCreatePostReplyCommunityBan:
-    """`if content.id in communities_banned_from(user.id): return False` --
-    this function has no tail `banned_instances()` check to duplicate it, so
-    (unlike can_create_post's dead tail line) there is nothing further to
-    report here."""
+    """A user banned from the community may not reply in it."""
 
     def test_a_community_ban_is_refused(self, app, db_session):
         make_instance('test.piefed.local', software='piefed')  # user.instance_id FK target

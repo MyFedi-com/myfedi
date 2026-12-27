@@ -1,17 +1,5 @@
-"""The user API's settings and notifications, which close
-`app/api/alpha/utils/user.py`.
-
-Sub-project 84, slice E. Three defects, all measured:
-
-* `put_user_save_user_settings` read `data['default_sort_type']` and tested
-  for `'default_sort'` -- two different keys, and the schema declares the
-  first, so **both sort settings were unchangeable through the API**,
-  silently (D1186);
-* `put_user_notification_state` built its response before writing, so
-  marking a notification read answered `'Unread'` (D1187);
-* `put_user_mark_all_notifications_read` updated the rows and left
-  `user.unread_notifications` alone -- and that column is what the unread
-  count answers with, so the badge kept its number (D1188).
+"""The user API's settings and notifications (app/api/alpha/utils/user.py): saving each setting, avatars and covers,
+extra fields, listing notifications and marking them read.
 """
 import pytest
 from flask import g
@@ -40,6 +28,7 @@ def env(app, api_baseline):
 
 
 def settings(user, **data):
+    """Save `data` as `user`'s settings."""
     from app.api.alpha.utils.user import put_user_save_user_settings
 
     return put_user_save_user_settings(token(user), data)
@@ -54,16 +43,8 @@ def a_notification(reader, author, notif_type, subtype, targets, read=False):
     return notification
 
 
-# --------------------------------------------------------------------------
-# D1186 -- two settings nobody could change
-# --------------------------------------------------------------------------
-
-
 def test_the_default_sort_can_be_changed(app, env):
-    """D1186. The code read `default_sort_type` and tested for
-    `default_sort`, and marshmallow passes only the declared field -- so the
-    test could never be true. Measured: `PROBE bh1 outcome: accepted |
-    default_sort now: 'hot'` after asking for 'New'."""
+    """The request's key is `default_sort_type`, while the column is `default_sort`."""
     user, author, baseline = env
     user.default_sort = 'hot'
     db.session.commit()
@@ -74,7 +55,7 @@ def test_the_default_sort_can_be_changed(app, env):
 
 
 def test_the_default_comment_sort_can_be_changed(app, env):
-    """D1186's twin. Measured: `PROBE bh3 default_comment_sort now: 'hot'`."""
+    """The key and the column differ here too."""
     user, author, baseline = env
     user.default_comment_sort = 'hot'
     db.session.commit()
@@ -94,11 +75,6 @@ def test_the_sorts_are_left_alone_when_they_are_not_sent(app, env):
 
     assert user.default_sort == 'top'
     assert user.default_comment_sort == 'top'
-
-
-# --------------------------------------------------------------------------
-# The rest of the settings
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('visibility,stored', [('Show', 0), ('Hide', 1),
@@ -143,8 +119,7 @@ def test_the_bot_visibility_is_written(app, env, visibility, stored):
 
 @pytest.mark.parametrize('shown,stored', [(True, 0), (False, 1)])
 def test_the_older_boolean_still_works_for_nsfw(app, env, shown, stored):
-    """`show_nsfw` is the pre-visibility field, and it is only consulted when
-    no `nsfw_visibility` was sent."""
+    """`show_nsfw` is the older field, read only when no `nsfw_visibility` was sent."""
     user, author, baseline = env
 
     settings(user, show_nsfw=shown)
@@ -179,7 +154,7 @@ def test_the_visibility_wins_over_the_older_boolean(app, env):
 
 
 def test_a_restricted_country_hides_it_whatever_was_asked_for(app, env):
-    """The instance's own rule overrides the account's preference."""
+    """The instance's rule overrides the account's preference."""
     from unittest.mock import patch
 
     user, author, baseline = env
@@ -211,7 +186,7 @@ def test_the_biography_is_rendered(app, env):
 
 
 def test_an_empty_biography_is_still_a_biography(app, env):
-    """`isinstance(about, str)`, not truthiness: clearing it is a change."""
+    """Clearing the biography is a change too, so an empty string must not count as "not sent"."""
     user, author, baseline = env
     settings(user, bio='something')
 
@@ -252,8 +227,7 @@ def test_a_boolean_setting_is_written_both_ways(app, env, setting, column,
 @pytest.mark.parametrize('federate,privately', [(True, False), (False, True)])
 def test_federating_votes_is_stored_the_other_way_round(app, env, federate,
                                                         privately):
-    """The API asks whether votes are federated; the column records whether
-    they are private."""
+    """The API asks whether votes are federated; the column records whether they are private."""
     user, author, baseline = env
 
     settings(user, federate_votes=federate)
@@ -315,7 +289,7 @@ def test_a_null_display_name_removes_it(app, env):
 
 
 def test_the_reserved_display_name_is_refused(app, env):
-    """`[deleted]` is what a deleted account is shown as."""
+    """A deleted account is shown as `[deleted]`."""
     user, author, baseline = env
 
     with pytest.raises(Exception) as refused:
@@ -327,7 +301,7 @@ def test_the_reserved_display_name_is_refused(app, env):
 @pytest.mark.parametrize('visibility,stored', [('Show', 0), ('Hide', 1), ('Blur', 2), ('Transparent', 3),
                                                ('Sideways', 'unchanged')])
 def test_the_reposter_visibility_is_written(app, env, visibility, stored):
-    """v1.8.10's reposter_visibility, as bot_visibility; a value it does not name leaves the setting alone."""
+    """Like the bot visibility. A value outside the vocabulary leaves the setting alone."""
     user, author, baseline = env
     user.ignore_reposters = 2
     db.session.commit()
@@ -338,7 +312,7 @@ def test_the_reposter_visibility_is_written(app, env, visibility, stored):
 
 
 def test_the_matrix_id_is_set_and_removed(app, env):
-    """v1.8.10's matrix_user_id: a value sets it, a null clears it, leaving it out keeps it."""
+    """A value sets it, a null clears it, and leaving it out keeps it."""
     user, author, baseline = env
 
     settings(user, matrix_user_id='@alice:matrix.example')
@@ -422,11 +396,6 @@ def test_removing_an_image_nobody_set_is_not_an_error(app, env):
     assert user.cover_id is None
 
 
-# --------------------------------------------------------------------------
-# Extra fields
-# --------------------------------------------------------------------------
-
-
 def test_extra_fields_are_added(app, env):
     user, author, baseline = env
 
@@ -448,8 +417,9 @@ def test_an_extra_field_is_edited(app, env):
 
 
 def test_a_changed_value_loses_its_verification(app, env):
-    """Modern UI P4 security review: a value changed in place is checked again before it shows as verified; a label
-    alone changed keeps it."""
+    """A changed value must be checked again before it shows as verified. Changing only the label keeps the
+    verification.
+    """
     from datetime import datetime
     user, author, baseline = env
     settings(user, extra_fields=[{'label': 'Website', 'text': 'https://mine.example'}])
@@ -472,8 +442,7 @@ def test_an_extra_field_with_nothing_in_it_is_removed(app, env):
 
 
 def test_somebody_elses_extra_field_is_refused(app, env):
-    """The id is the caller's to prove: an extra field belongs to one
-    account."""
+    """The id comes from the caller, so whose field it is has to be checked."""
     user, author, baseline = env
     settings(author, extra_fields=[{'label': 'Website', 'text': 'theirs'}])
     theirs = UserExtraField.query.one()
@@ -518,7 +487,7 @@ def test_an_extra_field_entry_naming_nothing_is_ignored(app, env):
 
 @pytest.mark.parametrize('status, read', [('Unread', False), ('Read', True), ('All', False)])
 def test_a_notification_without_a_subtype_is_not_listed(app, env, status, read):
-    """An old notification with no subtype has no shape in the API's answer: it is left out of every list."""
+    """It has no shape in the API's answer, so every list leaves it out."""
     user, author, baseline = env
     a_notification(user, author, NOTIF_FEED, None, {'gen': '0', 'post_id': baseline.post1.id}, read=read)
 
@@ -534,12 +503,8 @@ def test_the_settings_come_back_as_they_were_saved(app, env):
         'nsfw_visibility'] == 'Blur'
 
 
-# --------------------------------------------------------------------------
-# Notifications
-# --------------------------------------------------------------------------
-
-
 def a_post_notification(reader, author, post, notif_type, subtype, **extra):
+    """A notification about `post`; `extra` adds to its targets."""
     targets = {'gen': '0', 'post_id': post.id}
     targets.update(extra)
     return a_notification(reader, author, notif_type, subtype, targets)
@@ -588,8 +553,7 @@ def test_an_unsupported_kind_is_left_out(app, env):
 
 
 def test_a_notification_whose_target_is_gone_is_skipped(app, env):
-    """"Something couldn't be fetched from the db, just skip" -- a post that
-    has since been deleted leaves the rest of the list readable."""
+    """A notification about a deleted post must not make the rest of the list unreadable."""
     from app.api.alpha.utils.user import get_user_notifications
 
     user, author, baseline = env
@@ -633,7 +597,7 @@ def test_the_read_list_is_the_other_half(app, env):
 
 
 def test_a_notification_with_no_subtype_is_left_out(app, env):
-    """`isinstance(item.subtype, str)`: the column is nullable."""
+    """`subtype` is a nullable column."""
     from app.api.alpha.utils.user import get_user_notifications
 
     user, author, baseline = env
@@ -675,9 +639,7 @@ def test_an_unknown_status_lists_nothing(app, env):
 
 
 def test_marking_one_notification_read_says_so(app, env):
-    """D1187. The response was built above the write, so it answered the OLD
-    state. Measured: `PROBE bh4 answered status: 'Unread' | stored read:
-    True`."""
+    """The answer must carry the new state, not the one before the write."""
     from app.api.alpha.utils.user import put_user_notification_state
 
     user, author, baseline = env
@@ -766,11 +728,9 @@ def test_the_unread_notification_count(app, env):
 
 
 def test_marking_everything_read_clears_the_badge_too(app, env):
-    """D1188. The rows were updated and `user.unread_notifications` was not
-    -- and that column is what the unread count answers with, so the badge
-    kept its number. `post_user_mark_all_as_read`, the same intent one
-    endpoint away, zeroes it. Measured: `PROBE bh5 counter column: 1 |
-    counted unread: {'count': 0}`."""
+    """The unread count is answered from `user.unread_notifications`, so marking the rows alone would leave the badge at
+    its old number.
+    """
     from app.api.alpha.utils.user import (get_user_unread_count,
                                           put_user_mark_all_notifications_read)
 
@@ -790,8 +750,7 @@ def test_marking_everything_read_clears_the_badge_too(app, env):
 
 @pytest.mark.parametrize('status', ['Unread', 'Read'])
 def test_a_broken_notification_is_skipped_in_every_list(app, env, status):
-    """Each of the three status branches carries its own `except
-    AttributeError: continue`."""
+    """Each status has a branch of its own, which must skip it for itself."""
     from app.api.alpha.utils.user import get_user_notifications
 
     user, author, baseline = env
@@ -803,8 +762,7 @@ def test_a_broken_notification_is_skipped_in_every_list(app, env, status):
 
 
 def test_a_mention_of_an_unknown_kind_is_not_represented(app, env):
-    """`_process_notification_item` answers False for a NOTIF_MENTION whose
-    subtype is neither of the two it knows, and the caller refuses it."""
+    """The API has no shape for this subtype, so marking it is refused too."""
     from app.api.alpha.utils.user import put_user_notification_state
 
     user, author, baseline = env
@@ -824,8 +782,7 @@ def test_a_mention_of_an_unknown_kind_is_not_represented(app, env):
                                      'genai_visibility', 'bot_visibility',
                                      'accept_private_messages'])
 def test_a_value_outside_the_vocabulary_changes_nothing(app, env, setting):
-    """The schema constrains these, so an unknown value only reaches the util
-    directly -- and every chain falls through rather than guessing."""
+    """The schema refuses an unknown value over HTTP, so this calls the util directly."""
     user, author, baseline = env
     before = (user.hide_nsfw, user.hide_nsfl, user.hide_gen_ai,
               user.ignore_bots, user.accept_private_messages)
@@ -837,8 +794,7 @@ def test_a_value_outside_the_vocabulary_changes_nothing(app, env, setting):
 
 
 def test_a_threshold_of_zero_is_left_alone(app, env):
-    """`if reply_collapse_threshold:` -- 0 is falsy, so it is not a value this
-    endpoint can set."""
+    """A zero counts as "not sent", so this endpoint cannot set one."""
     user, author, baseline = env
     user.reply_collapse_threshold = -5
     user.reply_hide_threshold = -10
@@ -851,8 +807,7 @@ def test_a_threshold_of_zero_is_left_alone(app, env):
 
 
 def test_an_extra_field_edit_and_an_addition_in_one_call(app, env):
-    """The loop handles both shapes in a single request, and the four-field
-    ceiling counts what is left after the removals."""
+    """One request can both edit a field and add one."""
     user, author, baseline = env
     settings(user, extra_fields=[{'label': 'Website', 'text': 'here'}])
     field = UserExtraField.query.one()
@@ -866,8 +821,7 @@ def test_an_extra_field_edit_and_an_addition_in_one_call(app, env):
 
 
 def test_an_avatar_url_of_nothing_is_not_a_removal(app, env):
-    """`"avatar" in data` with a false value removes; an absent key leaves it
-    alone. This is the absent-key half."""
+    """Leaving the key out keeps the avatar; only a key with an empty value removes it."""
     from unittest.mock import patch
 
     user, author, baseline = env
@@ -880,19 +834,8 @@ def test_an_avatar_url_of_nothing_is_not_a_removal(app, env):
     assert user.avatar_id == avatar_id
 
 
-# `if remove_file:` inside the avatar and cover paths (four arms) cannot be
-# false: `user_avatar_id_fkey` and `user_cover_id_fkey` stop a File row being
-# deleted while an account points at it, so the id can never dangle. A row
-# that tries answers `psycopg2.errors.ForeignKeyViolation: update or delete
-# on table "file" violates foreign key constraint "user_avatar_id_fkey"`.
-# They are left as partial branches rather than exercised through a state the
-# schema forbids -- see coverage_floors.ini for the floor that records it.
-
-
 def test_a_settings_call_that_says_nothing_keeps_the_display_name(app, env):
-    """`display_name` defaults to **False** when the key is absent, not None,
-    because None is the value that REMOVES the title. A call about something
-    else must not wipe it."""
+    """Sending None removes the display name, so leaving the key out has to mean something else."""
     user, author, baseline = env
     settings(user, display_name='A Better Name')
 

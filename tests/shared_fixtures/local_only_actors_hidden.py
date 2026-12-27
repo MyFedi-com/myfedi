@@ -9,6 +9,7 @@ from app.models import File, utcnow
 
 @pytest.fixture
 def local_only_actors_hidden_world(app, instance_visible_here_scene, twins):
+    """bob and art on the primary domain and on the onion, each account active enough to be listed as interesting."""
     first_bob, first_art, onion_bob, onion_art, *_ = twins
     avatar = File(file_path='app/static/media/avatar.png')
     db.session.add(avatar)

@@ -1,8 +1,9 @@
-"""Pixelfed's archive, and its app and web settings, mapped where PieFed has the same (spec
-2026-11-30-peertube-pixelfed-completion §14.10): archiving a post is its author's own delete, which PieFed keeps
-restorable; the archive is the person's own posts so deleted; unarchiving is the author's restore. The app's settings
-carry the one PieFed keeps (`media.always_show_cw`, the NSFW filter's Show), the web's the home timeline's boosts; a
-setting PieFed keeps none of is taken and left at Pixelfed's default (§14.13)."""
+"""Pixelfed's archive, and its app and web settings, mapped onto what PieFed has.
+
+Archiving a post is its author's own delete, which PieFed keeps restorable; the archive lists the posts so deleted,
+and unarchiving is the author's restore. The app's settings carry the one PieFed keeps (`media.always_show_cw`, the
+NSFW filter's Show). A setting PieFed does not keep is accepted and left at Pixelfed's default.
+"""
 import uuid
 from unittest.mock import patch
 
@@ -42,11 +43,10 @@ def _post(world, author=None):
 
 
 def _fresh(model, row_id):
+    """The row as the database has it now, not as the session cached it."""
     db.session.expire_all()
     return db.session.get(model, row_id)
 
-
-# the archive
 
 @pytest.mark.parametrize('prefix', PREFIXES)
 def test_archiving_is_the_authors_restorable_delete_and_unarchiving_restores(world, prefix):
@@ -63,7 +63,7 @@ def test_archiving_is_the_authors_restorable_delete_and_unarchiving_restores(wor
     assert _call(world, 'post', f'{prefix}/archive/remove/{status}').get_json() == [200]
     assert not _fresh(Post, post.id).deleted
     assert _call(world, 'get', f'{prefix}/archive/list').get_json()['data'] == []
-    assert _call(world, 'post', f'{prefix}/archive/remove/{status}').get_json() == [200]   # not archived: nothing
+    assert _call(world, 'post', f'{prefix}/archive/remove/{status}').get_json() == [200]  # not archived: nothing to do
 
 
 def test_only_ones_own_post_is_archived(world):
@@ -78,7 +78,7 @@ def test_only_ones_own_post_is_archived(world):
 
 
 def test_a_post_its_moderators_removed_is_neither_listed_nor_restored(world):
-    """D421: an author does not undo a moderator's removal, here as on the web."""
+    """An author must not undo a moderator's removal, here as on the web."""
     post = _post(world)
     post.deleted, post.deleted_by = True, world['other'].id
     db.session.commit()
@@ -89,7 +89,7 @@ def test_a_post_its_moderators_removed_is_neither_listed_nor_restored(world):
 
 
 def test_a_post_hidden_from_the_whole_site_is_not_archived_listed_or_restored(world):
-    """Site-hidden is hidden from its author too (§14.1): the archive answers it as none."""
+    """Site-hidden is hidden from its author too, so the archive answers as if there were no such post."""
     post = _post(world)
     post.site_hidden_at = utcnow()
     db.session.commit()
@@ -143,14 +143,13 @@ def test_a_refused_delete_or_restore_is_answered_not_raised(world):
         assert _call(world, 'post', f'/api/v1.1/archive/remove/{status}').status_code == 422
 
 
-# the app's settings
-
 DEFAULTS = {'timelines': {'show_public': False, 'show_network': False, 'hide_likes_shares': False},
             'media': {'hide_public_behind_cw': True, 'always_show_cw': False, 'show_alt_text': False},
             'appearance': {'links_use_in_app_browser': True, 'theme': 'system'}}
 
 
 def _settings(**media):
+    """A full settings body at Pixelfed's defaults, with `media` changes."""
     common = {name: dict(values) for name, values in DEFAULTS.items()}
     common['media'].update(media)
     return common
@@ -193,6 +192,7 @@ UNSUPPORTED = [{'timelines': {'show_public': True}}, {'media': {'show_alt_text':
 
 
 def _changed(change, **media):
+    """`_settings` with a change from UNSUPPORTED laid over it."""
     common = _settings(**media)
     for section, values in change.items():
         common[section].update(values)
@@ -201,8 +201,9 @@ def _changed(change, **media):
 
 @pytest.mark.parametrize('change', UNSUPPORTED)
 def test_a_setting_piefed_does_not_keep_is_taken_and_left_at_its_default(world, change):
-    """The app sends every setting on each save: one PieFed keeps none of is accepted and ignored, and the answer
-    (as a later read) shows Pixelfed's default for it, so the app sees the change did not hold (§14.13)."""
+    """The app sends every setting on each save, so refusing one would refuse the whole save. The answer shows
+    Pixelfed's default, so the app sees that the change did not hold.
+    """
     taken = _call(world, 'post', '/api/pixelfed/v1/app/settings', json={'common': _changed(change)})
     assert taken.status_code == 200 and taken.get_json()['common'] == DEFAULTS
     assert _call(world, 'get', '/api/pixelfed/v1/app/settings').get_json()['common'] == DEFAULTS
@@ -248,8 +249,6 @@ def test_app_settings_need_the_token_pixelfeds_asks(world):
                  json={'common': _settings()}).status_code == 403
     assert world['client'].get('/api/pixelfed/v1/app/settings').status_code == 401
 
-
-# the web's settings
 
 def test_the_web_settings_say_the_home_timeline_shows_no_boosts(world):
     assert _call(world, 'get', '/api/pixelfed/v1/web/settings').get_json() == {'enable_reblogs': False}

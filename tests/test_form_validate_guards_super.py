@@ -1,56 +1,13 @@
-"""Five `validate()` overrides in app/community/forms.py threw away
-`super().validate()`'s verdict, so no base-field validation -- CSRF included --
-could reject a submission.
+"""The video, image, edit image, event and poll forms of app/community/forms.py have a `validate()` of their own or an
+inherited one, which must obey what `super().validate()` answers.
 
-The shape of the defect:
+`super().validate()` runs every field's own validators, and the CSRF check with them. Nothing else checks CSRF for these
+forms, as the app registers no `CSRFProtect`, so an override that dropped the answer would drop CSRF protection too.
 
-    def validate(self, extra_validators=None) -> bool:
-        super().validate(extra_validators)          # <-- boolean discarded
-        ...
-        return <this override's own check>
+When the base validators refuse, the override's own check does not run, so its error shows only on the next submission.
 
-`super().validate()` is where WTForms runs every field's own validator chain:
-`DataRequired` on `title` and `communities`, `Length`, `Regexp`, the
-`validate_<field>` inline hooks -- and, because Flask-WTF installs `csrf_token`
-as an ordinary field, the CSRF check. Running it and discarding the answer
-populates `form.<field>.errors` for the template while telling the route the
-form is fine. Routes gate on `form.validate_on_submit()`, which is
-`is_submitted() and validate()`, so the route saw True.
-
-**Why CSRF is the sharp end of it.** There is no `CSRFProtect` anywhere in
-`app/` (`grep -rn 'CSRFProtect' app/` is empty), so nothing enforces CSRF at
-the request level. The per-form `csrf_token` field validated inside
-`super().validate()` was the only enforcement these five forms had, and its
-verdict was thrown away. `TestCsrfIsEnforcedOnceTheResultIsGuarded` drives
-that with CSRF genuinely switched on, a real Flask session and a real
-Flask-WTF signed token -- both directions, so it discriminates a fix from a
-form that rejects everything.
-
-The two overrides in the same file that were already correct
-(`AddCommunityForm`, `SearchRemoteCommunity`) guard the result:
-
-    if not super().validate():
-        return False
-
-The fix makes all five match, keeping the `extra_validators` argument they
-already passed -- dropping it would silently ignore caller-supplied
-validators, which is a second defect, not a tidy-up.
-
-**A deliberate behaviour change: errors no longer accumulate across the
-boundary.** Before the fix a submission with both a blank title and, say, a
-banned video domain collected both errors in one round trip. After it, the
-title error is reported and the override's own check never runs, so the domain
-error surfaces on resubmit. That is exactly how the two already-correct
-overrides in this file behave, and how `CreateLinkForm` (whose check is an
-inline `validate_link_url` hook, hence inside `super().validate()`) behaves;
-`TestErrorsNoLongerAccumulateAcrossTheGuard` pins it so it is a recorded
-decision rather than a surprise.
-
-**Why every submission here is built complete.** Pre-fix, an incomplete
-submission returns True for the wrong reason and a test asserting False would
-pass against a fix that rejected everything. Each class below therefore either
-varies exactly one thing away from a fully valid submission, or is paired with
-the matching valid-submission test in `TestAValidSubmissionStillValidates`.
+The submissions start complete, and a refusal test changes one thing, or two where it tests which error is shown. An
+incomplete one could be refused for another reason.
 """
 
 from contextlib import contextmanager
@@ -70,12 +27,10 @@ from tests.factories import make_community, make_domain, make_instance, make_use
 
 pytestmark = pytest.mark.usefixtures('site')
 
-# get_timezones() drops every zone without a '/', so plain 'UTC' is not a
-# selectable choice and the SelectField would reject it.
+# get_timezones() drops every zone without a '/', so plain 'UTC' is not a choice.
 TZ = 'Europe/London'
 
-# A one-pixel PNG is enough: the chan filter is off by default
-# (Site.enable_chan_image_filter defaults to False), so nothing decodes it.
+# Nothing decodes it, as the chan image filter is off by default.
 PNG_BYTES = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01'
              b'\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01'
              b'\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82')
@@ -83,12 +38,8 @@ PNG_BYTES = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x
 
 @pytest.fixture
 def post_env(db_session, site):
-    """A community and a Language row, the two rows a CreatePostForm
-    submission has to name before any of its own validators can pass.
-
-    make_community hardcodes instance_id=1 and user_id=1, so the local
-    instance and one user have to exist first or the insert fails a foreign
-    key.
+    """The community and the language that a post form has to name. The instance and a user come first, as
+    make_community points at id 1 of each.
     """
     instance = make_instance('test.piefed.local', software='piefed')
     make_user(instance, 'formowner', local=True)
@@ -100,12 +51,8 @@ def post_env(db_session, site):
 
 
 def base_data(post_env):
-    """A complete, valid CreatePostForm submission.
-
-    Every SelectField is supplied even where its validator is Optional():
-    `pre_validate` runs ahead of the validator chain, so a SelectField left out
-    of the form data has `data is None`, matches no choice, and fails with 'Not
-    a valid choice' regardless of Optional.
+    """A complete, valid submission of the fields all five forms share. Every SelectField is given, even an optional
+    one: `pre_validate` runs before the validators and refuses a missing value as 'Not a valid choice'.
     """
     community, language = post_env
     return {
@@ -144,9 +91,6 @@ def event_data(post_env, **overrides):
 
 def poll_data(post_env, **overrides):
     data = {**base_data(post_env), 'mode': 'single', 'finish_in': '30m'}
-    # CreatePollForm.validate reads choice_1..choice_9 unconditionally and
-    # calls .strip() on each, so a field missing from the form data (data is
-    # None) would raise AttributeError rather than validate.
     for i in range(1, 16):
         data[f'choice_{i}'] = ''
     data['choice_1'] = 'First option'
@@ -155,8 +99,7 @@ def poll_data(post_env, **overrides):
     return data
 
 
-# The five overrides under test, each with a builder for a fully valid
-# submission to that form.
+# Each form under test, with the builder of a valid submission to it.
 FORMS = {
     'CreateVideoForm': (CreateVideoForm, video_data),
     'CreateImageForm': (CreateImageForm, image_data),
@@ -168,15 +111,11 @@ FORMS = {
 
 @contextmanager
 def submitted(app, form_cls, data, post_env, formdata=None):
-    """Bind `data` as a POST submission and yield the constructed form.
+    """A POST of `data`, as the constructed form. The request stays open for the caller's `validate()`, as some
+    overrides read `request.files`.
 
-    The context stays open for the caller's `validate()` call: CreateImageForm
-    and CreateEventForm read `request.files` inside their overrides.
-
-    `g.site` is set by hand because `before_request`, which normally populates
-    it for CreatePostForm.validate_nsfw, does not run for a bare
-    test_request_context. The three choice lists are what the route sets from
-    possible_communities() / languages_for_form() / flair_for_form().
+    It sets what the request and the route would: `g.site`, which before_request does not fill in a bare request
+    context, and the lists of choices.
     """
     community, language = post_env
     with app.test_request_context('/', method='POST', data=data):
@@ -190,13 +129,8 @@ def submitted(app, form_cls, data, post_env, formdata=None):
 
 @contextmanager
 def csrf_on(app):
-    """Turn CSRF on for one test and put it back.
-
-    TestConfig sets WTF_CSRF_ENABLED False and the `app` fixture is
-    session-scoped, so leaking this would change every later test in the run.
-    Flask-WTF reads the flag through `FlaskForm.Meta.csrf`, which consults
-    `current_app.config` at form-construction time, so flipping it at runtime
-    is enough -- the csrf_token field is added per instance.
+    """CSRF on for one test. TestConfig turns it off and `app` lasts the whole session, so it is put back. Flask-WTF
+    reads the flag when a form is built.
     """
     original = app.config['WTF_CSRF_ENABLED']
     app.config['WTF_CSRF_ENABLED'] = True
@@ -211,13 +145,7 @@ def errors_on(field):
 
 
 class TestABaseValidatorFailureIsNoLongerDiscarded:
-    """Test 1, the core case. One field -- `title`, DataRequired -- is blank;
-    everything else is a valid submission.
-
-    Pre-fix each of these returns True: `super().validate()` fails, records the
-    error on `form.title`, and the override throws the answer away and reports
-    its own check's verdict instead.
-    """
+    """One base field is wrong and the rest of the submission is valid."""
 
     @pytest.mark.parametrize('name', list(FORMS))
     def test_a_blank_required_title_makes_the_form_invalid(self, name, app, post_env):
@@ -231,8 +159,6 @@ class TestABaseValidatorFailureIsNoLongerDiscarded:
 
     @pytest.mark.parametrize('name', list(FORMS))
     def test_an_out_of_range_title_makes_the_form_invalid(self, name, app, post_env):
-        """A second base validator, `Length(min=3, max=255)`, so the claim does
-        not rest on DataRequired alone."""
         form_cls, builder = FORMS[name]
         data = {**builder(post_env), 'title': 'x' * 300}
         with submitted(app, form_cls, data, post_env) as form:
@@ -243,18 +169,8 @@ class TestABaseValidatorFailureIsNoLongerDiscarded:
 
     @pytest.mark.parametrize('name', list(FORMS))
     def test_a_community_that_is_not_a_choice_makes_the_form_invalid(self, name, app, post_env):
-        """`communities` is the field the route reads to decide where the post
-        goes, and SelectField.pre_validate is the only thing checking the
-        submitted id is one the viewer was offered.
-
-        Pre-fix, three of these five returned True and the two image forms
-        RAISED instead: `CreateImageForm.validate` does
-        `Community.query.get(self.communities.data).is_local()` with no None
-        check, so an id naming no row was an AttributeError -- a 500 on
-        client-controlled input rather than a rejection. The guard makes
-        pre_validate refuse the id first, so that path is no longer reachable
-        from a submission. The missing None check itself is untouched;
-        reported, not fixed here.
+        """The route posts to this community, and SelectField.pre_validate is the only check that the viewer was offered
+        it.
         """
         form_cls, builder = FORMS[name]
         data = {**builder(post_env), 'communities': '999999'}
@@ -266,18 +182,8 @@ class TestABaseValidatorFailureIsNoLongerDiscarded:
 
 
 class TestCsrfIsEnforcedOnceTheResultIsGuarded:
-    """Test 2. The live proof, and the reason this defect is a security fix
-    rather than a tidy-up.
-
-    Nothing else in `app/` enforces CSRF -- there is no `CSRFProtect`
-    registration anywhere -- so the `csrf_token` field validated inside
-    `super().validate()` was these forms' only protection, and its verdict was
-    discarded.
-
-    Both directions are asserted. A "fix" that returned False unconditionally
-    would pass the missing-token test on its own; the valid-token test is what
-    rejects it, and it uses a real signed token minted into the real Flask
-    session by `generate_csrf`, not a stub.
+    """The token is a real signed one, in a real session. The accepted submission shows that the forms do not refuse
+    everything.
     """
 
     @pytest.mark.parametrize('name', list(FORMS))
@@ -293,13 +199,8 @@ class TestCsrfIsEnforcedOnceTheResultIsGuarded:
 
     @pytest.mark.parametrize('name', list(FORMS))
     def test_a_submission_carrying_a_valid_csrf_token_is_accepted(self, name, app, post_env):
-        """The over-correction guard for the test above.
-
-        `generate_csrf()` stores the raw token in the session and returns the
-        signed form of it, so this is the same exchange a rendered page and a
-        real browser perform. The form is rebuilt from `request.form` plus that
-        token because the request body was already fixed when the context
-        opened; `request.files` is untouched, which the image forms need.
+        """`generate_csrf()` puts the raw token in the session and returns its signed form, as rendering the page does.
+        The form is built from `request.form` plus the token, as the request body is fixed once the context is open.
         """
         form_cls, builder = FORMS[name]
         with csrf_on(app):
@@ -307,10 +208,7 @@ class TestCsrfIsEnforcedOnceTheResultIsGuarded:
                 g.site = db.session.get(Site, 1)
                 combined = MultiDict(request.form)
                 combined['csrf_token'] = generate_csrf()
-                # Flask-WTF only merges request.files into the formdata when it
-                # supplies the formdata itself, so an explicitly-passed
-                # MultiDict has to carry the uploads or FileField's
-                # DataRequired reports "This field is required."
+                # Flask-WTF adds request.files only to form data it builds itself, so the uploads are copied here.
                 for key in request.files:
                     combined.setlist(key, request.files.getlist(key))
                 community, language = post_env
@@ -324,8 +222,7 @@ class TestCsrfIsEnforcedOnceTheResultIsGuarded:
 
 
 class TestAValidSubmissionStillValidates:
-    """Test 3, the over-correction guard. A fix that early-returned too eagerly
-    would satisfy tests 1 and 2 and break every post submission on the site."""
+    """Guards against forms that refuse too much."""
 
     @pytest.mark.parametrize('name', list(FORMS))
     def test_a_complete_submission_validates(self, name, app, post_env):
@@ -337,10 +234,7 @@ class TestAValidSubmissionStillValidates:
 
 
 class TestEachOverridesOwnCheckStillWorks:
-    """Test 4. The point of the override is its own check; guarding super()'s
-    result must not cost it. Every submission here is valid apart from the one
-    thing the override is supposed to catch.
-    """
+    """Each submission is valid but for the one thing the override checks itself."""
 
     def test_a_video_from_a_banned_domain_is_still_refused(self, app, post_env, db_session):
         domain = make_domain('bannedvideo.example')
@@ -364,7 +258,6 @@ class TestEachOverridesOwnCheckStillWorks:
             f'expected a parse error, got {url_errors}'
 
     def test_an_oversized_gif_is_still_refused(self, app, post_env, db_session):
-        """CreateImageForm's own 10MB ceiling on .gif uploads."""
         oversized = b'GIF89a' + b'\x00' * (10 * 1024 * 1024)
         data = image_data(post_env, filename='big.gif', payload=oversized)
         with submitted(app, CreateImageForm, data, post_env) as form:
@@ -375,7 +268,6 @@ class TestEachOverridesOwnCheckStillWorks:
             f'expected a filesize error, got {file_errors}'
 
     def test_a_gif_under_the_ceiling_is_still_accepted(self, app, post_env, db_session):
-        """The other direction, so the ceiling is not just 'reject every gif'."""
         data = image_data(post_env, filename='small.gif', payload=b'GIF89a' + b'\x00' * 1024)
         with submitted(app, CreateImageForm, data, post_env) as form:
             valid = form.validate()
@@ -428,16 +320,7 @@ class TestEachOverridesOwnCheckStillWorks:
             f'expected the no-choices error, got {choice_errors}'
 
     def test_the_image_forms_still_report_a_local_image_ban(self, app, post_env, db_session):
-        """Both image overrides refuse a local image post when the site
-        forbids one.
-
-        This test used to assert `valid is True` and say so: the overrides
-        appended the error and then returned True, so the setting recorded a
-        complaint and accepted the image anyway. That is D1001, fixed at all
-        three sites (`CreateImageForm`, `EditImageForm`, `CreateEventForm`),
-        and this test was written to fail when it was -- the assertion below
-        carried "update this test" for exactly this moment.
-        """
+        """The error must also refuse the form: recording it and answering True would accept the image."""
         site = db.session.get(Site, 1)
         site.allow_local_image_posts = False
         db.session.commit()
@@ -453,25 +336,13 @@ class TestEachOverridesOwnCheckStillWorks:
 
 
 class TestTheEventFormsUrlFieldsAreCheckedAtAll:
-    """`CreateEventForm.validate_link_url` was dead code, and the two URL
-    fields it was evidently meant to guard had no check of any kind.
-
-    WTForms resolves an inline hook by FIELD NAME -- it looks for
-    `validate_<field>` for each field it holds -- and CreateEventForm has no
-    `link_url` field. So the hook was never looked up, never ran, and
-    `more_info_url` and `online_link` went to the database with neither a
-    domain-ban check nor a parseability check, while the same two checks
-    guarded every other user-submitted URL on the site.
-
-    It was rewired to those two fields rather than deleted. That is a
-    behaviour change stated plainly: both fields gain validation they have
-    never had, so an event naming a banned domain, or a URL urlparse cannot
-    read, is now refused where it used to be stored.
+    """The event form's `more_info_url` and `online_link` get the checks every other submitted URL gets: a banned domain
+    and an unreadable URL are refused. WTForms finds a `validate_<field>` hook by the field's name, so a hook named for
+    a field the form lacks never runs.
     """
 
     def test_the_form_has_no_link_url_field(self, app, post_env):
-        """The fact that made the old hook dead. If a `link_url` field is ever
-        added, this fails and the hook should come back with it."""
+        """The two fields that need a hook of their own, and the one that would need one if it were added."""
         with submitted(app, CreateEventForm, event_data(post_env), post_env) as form:
             assert 'link_url' not in form._fields
             assert 'more_info_url' in form._fields and 'online_link' in form._fields
@@ -520,8 +391,6 @@ class TestTheEventFormsUrlFieldsAreCheckedAtAll:
             f'expected a parse error on online_link, got {errors}'
 
     def test_ordinary_event_urls_are_still_accepted(self, app, post_env, db_session):
-        """The over-correction guard: a check that refused every URL would pass
-        all four tests above."""
         data = event_data(post_env, online='y',
                           more_info_url='https://example.com:8443/details',
                           online_link='https://user@example.com/call')
@@ -531,8 +400,7 @@ class TestTheEventFormsUrlFieldsAreCheckedAtAll:
         assert valid is True, f'ordinary event URLs were refused: {all_errors}'
 
     def test_leaving_both_url_fields_empty_is_still_accepted(self, app, post_env, db_session):
-        """Both fields are Optional, and adding a check must not make either
-        one required or report a blank field unparseable."""
+        """Both fields are optional, and a blank one is not an unreadable URL."""
         data = event_data(post_env, more_info_url='', online_link='')
         with submitted(app, CreateEventForm, data, post_env) as form:
             valid = form.validate()
@@ -541,8 +409,7 @@ class TestTheEventFormsUrlFieldsAreCheckedAtAll:
         assert errors == []
 
     def test_an_unbanned_domain_in_more_info_url_is_accepted(self, app, post_env, db_session):
-        """A Domain row that exists and is NOT banned still passes, so the ban
-        check is not just 'refuse every domain we know about'."""
+        """A domain that is known here but not banned."""
         make_domain('okevent.example')
         data = event_data(post_env, more_info_url='https://okevent.example/details')
         with submitted(app, CreateEventForm, data, post_env) as form:
@@ -553,13 +420,7 @@ class TestTheEventFormsUrlFieldsAreCheckedAtAll:
 
 
 class TestErrorsNoLongerAccumulateAcrossTheGuard:
-    """The deliberate behaviour change, recorded rather than discovered.
-
-    A submission that is wrong in two ways -- one base-field error, one the
-    override would catch -- used to report both at once. It now reports the
-    base-field error and stops, which is what the two already-correct
-    overrides in this file have always done.
-    """
+    """A submission wrong in a base field and in the override's own check reports the first only, on purpose."""
 
     def test_only_the_base_error_is_reported_for_a_doubly_invalid_submission(
             self, app, post_env, db_session):
@@ -579,8 +440,6 @@ class TestErrorsNoLongerAccumulateAcrossTheGuard:
 
     def test_the_domain_error_appears_once_the_base_error_is_corrected(
             self, app, post_env, db_session):
-        """The resubmit half of the same round trip, so 'you see it on the
-        second submission' is asserted rather than assumed."""
         domain = make_domain('bannedvideo.example')
         domain.banned = True
         db.session.commit()

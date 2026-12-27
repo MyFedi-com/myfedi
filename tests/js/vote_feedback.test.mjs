@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOX, announcement, focusedArrow, setupVoteFeedback } from '../../app/static/js/vote_feedback.js';
 
+/** An element: classes, attributes and children, which the script reaches by class selector. */
 class El {
     constructor(classes = '', attrs = {}, children = []) {
         this.classes = new Set(classes.split(' ').filter(Boolean));
@@ -31,6 +32,7 @@ class El {
     focus() { this.focused = true; }
 }
 
+/** A document that passes htmx events on; `status` is its live region. */
 class Doc {
     constructor(status) {
         this.status = status;
@@ -44,6 +46,7 @@ class Doc {
 
 const WORDS = { upvoted: 'Upvoted', downvoted: 'Downvoted', cleared: 'Vote removed' };
 
+/** A voting box: the two arrows around the score. */
 function box({ up = 'false', down = 'false', score = 'Score: 12.' } = {}) {
     const arrows = [new El('upvote_button', { 'aria-pressed': up }), new El('downvote_button', { 'aria-pressed': down })];
     const children = [arrows[0], new El('score', score === null ? {} : { 'aria-label': score, text: '12' }), arrows[1]];

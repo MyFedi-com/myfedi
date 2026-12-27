@@ -1,16 +1,7 @@
-"""The comment API's actions: voting, saving, subscribing, writing, editing,
-deleting, reporting, moderating and reading who voted.
+"""The comment API's actions (app/api/alpha/utils/reply.py): writing, editing, deleting, voting, saving, subscribing,
+reporting, moderating, marking as read or as the answer, and reading who voted.
 
-Sub-project 84, slice H -- `app/api/alpha/utils/reply.py` without the list.
-Two defects, both measured:
-
-* TEN endpoints read attributes straight off a `db.session.get(...)`, which
-  answers None for an id nobody holds, so naming a comment, post or report
-  that does not exist was an AttributeError rather than an answer (D1194);
-* `post_reply` tested `language_id < 2` on a value that can be None -- its
-  own default, `site_language_id()`, answers None on an instance whose
-  languages are not seeded -- while `put_reply` one function below already
-  writes `is None or ... < 2` (D1195).
+The util functions are called directly with a bearer token. The comment list is in test_api_reply_list.py.
 """
 from unittest.mock import patch
 
@@ -31,6 +22,7 @@ def token(user):
 
 
 def with_permission(user, permission):
+    """Give `user` a role that holds `permission` alone."""
     role = Role(name=f'role-{user.id}-{permission}')
     db.session.add(role)
     db.session.commit()
@@ -43,8 +35,7 @@ def with_permission(user, permission):
 
 @pytest.fixture
 def env(app, api_baseline):
-    """`author` wrote the comment, `moderator` moderates the community it is
-    in, and `stranger` is neither."""
+    """`author` wrote the comment and `stranger` did not. `a_moderator` makes a moderator of its community."""
     g.admin_ids = []
     g.site = db.session.get(Site, 1)
     author = api_baseline.user2
@@ -57,8 +48,7 @@ def env(app, api_baseline):
     db.session.get(Site, 1).language_id = language.id
     reply = make_post_reply(post, author, body='a reply')
     reply.body_html = '<p>a reply</p>'
-    # `can_create_post_reply` refuses a local account with no keys
-    # (app/utils.py:2574), and both actors write comments here.
+    # `can_create_post_reply` refuses a local account with no keys, and both actors write comments here.
     for actor in (author, stranger):
         actor.private_key = 'a-key'
         actor.public_key = 'a-key'
@@ -73,11 +63,6 @@ def a_moderator(baseline, community):
     make_community_member(moderator, community, is_moderator=True)
     db.session.commit()
     return moderator
-
-
-# --------------------------------------------------------------------------
-# D1194 -- ten ids that did not resolve
-# --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize('name,data,message', [
@@ -98,9 +83,7 @@ def a_moderator(baseline, community):
     ('get_reply_report_list', {'comment_id': 999999}, 'comment not found'),
 ])
 def test_an_id_that_does_not_resolve_is_refused(app, env, name, data, message):
-    """D1194. Each of these read an attribute off a `db.session.get` that
-    answers None. Measured, one per endpoint, e.g. `PROBE bm get_reply:
-    AttributeError: 'NoneType' object has no attribute 'community_id'`."""
+    """Refused by name, not with an AttributeError on the missing row."""
     import app.api.alpha.utils.reply as reply_utils
 
     author, stranger, community, post, reply, baseline = env
@@ -112,13 +95,11 @@ def test_an_id_that_does_not_resolve_is_refused(app, env, name, data, message):
 
 
 def test_a_report_about_a_community_that_is_gone(app, env):
-    """D1194's other half in the resolve endpoint: the report resolves, its
-    community does not."""
+    """The report resolves and its community does not."""
     from app.api.alpha.utils.reply import put_reply_report_resolve
 
     author, stranger, community, post, reply, baseline = env
-    # `report_in_community_id_fkey` forbids a dangling id, so the reachable
-    # shape is a report that names no community at all.
+    # A foreign key forbids a dangling id, so the reachable case is a report that names no community.
     report = Report(reasons='spam', type=0, reporter_id=stranger.id,
                     suspect_post_reply_id=reply.id, in_community_id=None,
                     source_instance_id=1)
@@ -143,17 +124,10 @@ def test_a_report_list_for_a_community_that_is_gone(app, env):
     assert str(refused.value) == 'community not found'
 
 
-# --------------------------------------------------------------------------
-# D1195 -- a language that is not set
-# --------------------------------------------------------------------------
-
-
 def test_a_comment_is_written_on_an_instance_with_no_languages(app, env):
-    """D1195. `site_language_id()` answers None when the Site carries no
-    language and there is no 'en' row -- a fresh instance -- and
-    `language_id < 2` on None is a TypeError. Measured: `PROBE bm post_reply:
-    TypeError: '<' not supported between instances of 'NoneType' and
-    'int'`."""
+    """A fresh instance has no site language and no 'en' row, so the default language is None, which must not be
+    compared with a number.
+    """
     from app.api.alpha.utils.reply import post_reply
 
     author, stranger, community, post, reply, baseline = env
@@ -183,7 +157,7 @@ def test_a_comment_takes_the_language_it_was_given(app, env):
 
 
 def test_a_language_below_two_falls_back_to_the_instances(app, env):
-    """1 is 'undetermined' -- a language nobody chose."""
+    """1 is 'undetermined', a language nobody chose."""
     from app.api.alpha.utils.reply import post_reply
 
     author, stranger, community, post, reply, baseline = env
@@ -194,11 +168,6 @@ def test_a_language_below_two_falls_back_to_the_instances(app, env):
 
     assert db.session.get(PostReply,
                           answer['comment_view']['comment']['id']).language_id == site_language
-
-
-# --------------------------------------------------------------------------
-# Writing, editing, deleting
-# --------------------------------------------------------------------------
 
 
 def test_a_comment_is_written(app, env):
@@ -286,11 +255,6 @@ def test_a_comment_is_not_deleted_by_anybody_else(app, env):
     assert reply.deleted is False
 
 
-# --------------------------------------------------------------------------
-# Voting, saving, subscribing
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('score,effect', [(1, 1), (-1, -1)])
 def test_a_vote_is_recorded(app, env, score, effect):
     from app.api.alpha.utils.reply import post_reply_like
@@ -305,7 +269,7 @@ def test_a_vote_is_recorded(app, env, score, effect):
 
 
 def test_a_vote_is_taken_back(app, env):
-    """Score 0 is the API's spelling of "remove my vote"."""
+    """Score 0 is how the API says "remove my vote"."""
     from app.api.alpha.utils.reply import post_reply_like
 
     author, stranger, community, post, reply, baseline = env
@@ -319,15 +283,7 @@ def test_a_vote_is_taken_back(app, env):
 
 
 def test_taking_back_a_vote_nobody_cast_is_not_an_error(app, env):
-    """D1196. `PostReply.vote` remapped 'reversal' only when an existing vote
-    was found, so a reversal with nothing to reverse fell through to
-    `ValueError: unresolvable vote direction: 'reversal'` -- while `Post.vote`
-    answers None for the same request. The same call was a 500 for a comment
-    and a no-op for a post. Measured:
-
-        PROBE bn1 comment: ValueError: unresolvable vote direction: 'reversal'
-        PROBE bn2 post: accepted
-    """
+    """A client may send score 0 without knowing whether a vote exists, and a post answers it the same way."""
     from app.api.alpha.utils.reply import post_reply_like
 
     author, stranger, community, post, reply, baseline = env
@@ -338,8 +294,7 @@ def test_taking_back_a_vote_nobody_cast_is_not_an_error(app, env):
 
 
 def test_a_private_vote_is_not_federated(app, env):
-    """`private` defaults to the account's own setting, and the federation
-    flag is its opposite."""
+    """`private` defaults to the account's own setting, and the federation flag is its opposite."""
     from app.api.alpha.utils.reply import post_reply_like
 
     author, stranger, community, post, reply, baseline = env
@@ -415,11 +370,6 @@ def test_one_comment_can_be_read_without_logging_in(app, env):
     assert get_reply(None, {'id': reply.id})['comment_view']['comment']['id'] == reply.id
 
 
-# --------------------------------------------------------------------------
-# Reporting and resolving
-# --------------------------------------------------------------------------
-
-
 def test_a_comment_is_reported(app, env):
     from app.api.alpha.utils.reply import post_reply_report
 
@@ -444,8 +394,9 @@ def test_the_report_list_needs_a_moderator(app, env):
 
 
 def a_report(reporter, reply, community):
-    """`reply_report_view` renders the reported account as well, so a report
-    built by hand has to name it -- `report_reply` does."""
+    """A report of `reply`. It names the reported account too, as `report_reply` does, because `reply_report_view` shows
+    it.
+    """
     report = Report(reasons='spam', type=0, reporter_id=reporter.id,
                     suspect_post_reply_id=reply.id,
                     suspect_user_id=reply.user_id,
@@ -595,11 +546,6 @@ def test_a_report_about_a_post_is_not_a_comment_report(app, env):
     assert str(refused.value) == 'invalid target of resolution'
 
 
-# --------------------------------------------------------------------------
-# Moderating a comment
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_removes_and_restores_a_comment(app, env):
     from app.api.alpha.utils.reply import post_reply_remove
 
@@ -642,7 +588,6 @@ def test_a_comment_is_locked_and_unlocked(app, env):
 
 
 def test_only_the_author_distinguishes_their_own_comment(app, env):
-    """And only if they moderate the community it is in."""
     from app.api.alpha.utils.reply import post_reply_distinguish
 
     author, stranger, community, post, reply, baseline = env
@@ -702,10 +647,7 @@ def test_somebody_who_administers_communities_may_distinguish_their_own(app,
 
 
 def test_a_staff_member_may_distinguish_their_own(app, env):
-    """D551 residue, fixed (owner ruling): `post_reply_distinguish` asks
-    `can_moderate`, as edit_reply does, so staff (and admins) who moderate
-    nothing here may; it used to admit moderators and 'administer all
-    communities' only."""
+    """Staff who moderate nothing here may do it, as they may edit a comment."""
     from app.api.alpha.utils.reply import post_reply_distinguish
 
     author, stranger, community, post, reply, baseline = env
@@ -720,11 +662,6 @@ def test_a_staff_member_may_distinguish_their_own(app, env):
                                            'distinguished': True})
 
     assert reply.distinguished is True
-
-
-# --------------------------------------------------------------------------
-# Answers and read markers
-# --------------------------------------------------------------------------
 
 
 def test_the_author_of_a_comment_marks_it_as_the_answer(app, env):
@@ -826,11 +763,6 @@ def test_marking_a_comment_with_no_notification_is_not_an_error(app, env):
     assert answer['comment_reply_view']['comment']['id'] == reply.id
 
 
-# --------------------------------------------------------------------------
-# Who voted
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_sees_who_voted(app, env):
     from app.api.alpha.utils.reply import get_reply_like_list
 
@@ -909,17 +841,15 @@ def test_the_vote_list_is_paged_and_capped(app, env):
 
 
 def test_an_edit_of_a_comment_whose_distinguished_flag_is_null(app, env):
-    """The column is nullable, and an edit that does not mention it must not
-    hand None to the writer below."""
+    """The column is nullable, and an edit that does not mention it must not hand None to the writer."""
     from app.api.alpha.utils.reply import put_reply
 
     author, stranger, community, post, reply, baseline = env
     reply.distinguished = None
     db.session.commit()
 
-    # What `edit_reply` is handed: the view renders a null flag as False
-    # either way, and the column is only written for a moderator, so neither
-    # can tell the coercion from its absence.
+    # Checked at `edit_reply`, because the answer shows a null flag as False either way and only a moderator's edit
+    # writes the column.
     with patch('app.api.alpha.utils.reply.edit_reply',
                return_value=(author.id, reply)) as edited:
         put_reply(token(author), {'comment_id': reply.id, 'body': 'changed'})
@@ -960,8 +890,7 @@ def test_the_read_marker_view_carries_it_too(app, env, effect, expected):
 
 def test_a_stranger_reads_no_reports_for_a_community_they_do_not_moderate(app,
                                                                           env):
-    """The community arm's refusal, which is separate from the comment
-    arm's."""
+    """The community's own refusal, separate from the one for a single comment."""
     from app.api.alpha.utils.reply import get_reply_report_list
 
     author, stranger, community, post, reply, baseline = env

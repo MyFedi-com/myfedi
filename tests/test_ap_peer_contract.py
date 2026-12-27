@@ -1,8 +1,9 @@
-"""The peer contracts themselves (spec 2026-12-11-federation-interop-contracts-design.md §3): the reader of a Rust
-server's serde types (interop/rust_models.py) and the checker that applies serde's rules (tests/ap_peer_contract.py).
+"""The peer contracts: the reader of a Rust server's serde types (interop/rust_models.py) and the checker that applies
+serde's rules to a document (tests/ap_peer_contract.py).
 
-The checker is proved against Lemmy's own verdicts: every sample document Lemmy 0.19.22's tests parse as a type, it
-accepts as that type, and the one Lemmy's tests require to fail, it refuses."""
+The checker is proved against Lemmy's own verdicts: it accepts every sample document Lemmy's tests parse as a type,
+and refuses the one they require to fail.
+"""
 import json
 from pathlib import Path
 
@@ -19,8 +20,6 @@ LEMMY_TYPES = json.loads((DOCUMENTS / 'lemmy-0.19.22.types.json').read_text())
 def _document(name):
     return json.loads((DOCUMENTS / 'lemmy-0.19.22' / name).read_text())
 
-
-# --- proved against Lemmy's own tests ---
 
 @pytest.mark.parametrize('name, kind', [(name, kind) for name, kinds in LEMMY_TYPES['parses'].items()
                                         for kind in kinds])
@@ -49,8 +48,6 @@ def test_the_lemmy_contract_records_what_it_was_read_from():
     assert person['outbox']['required'], 'the rule INC-2026-011 broke'
     assert lemmy['types']['Person']['source'].startswith('lemmy 0.19.22 protocol/objects/person.rs:')
 
-
-# --- the checker's rules, on a small contract ---
 
 MODEL = {'server': 'toy', 'types': {
     'Actor': {'kind': 'struct', 'fields': [
@@ -182,8 +179,6 @@ def test_split_reads_generics_and_arrays():
 def test_contracts_are_read_once():
     assert ap_peer_contract.contract('lemmy') is ap_peer_contract.contract('lemmy')
 
-
-# --- the reader of Rust sources ---
 
 SOURCE = r'''
 use serde::Deserialize;

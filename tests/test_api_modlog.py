@@ -1,13 +1,6 @@
-"""The modlog endpoint, which closes `app/api/alpha/utils/misc.py`.
-
-Sub-project 84, slice G. The load-bearing rule here is one line:
-
-    if not is_admin:
-        base_q = base_q.filter(ModLog.public == True)
-
--- a moderation log entry is private until somebody says otherwise, and this
-endpoint is the public face of it. Every filter, every category and every
-view below it is built on that query, so the rows here pin it first.
+"""get_modlog (app/api/alpha/utils/misc.py): who sees which entries of the moderation log, the categories it sorts
+them into, and its filters. An entry is private unless it is marked public, and only staff and admins see private
+ones.
 """
 import pytest
 from flask import g
@@ -24,9 +17,8 @@ def token(user):
 
 
 def with_role(user, name):
-    """`is_admin()` and `is_staff()` read the role's NAME, not a permission
-    (app/models.py:1264, 1271)."""
-    role = staff_role() if name == 'Staff' else Role(name=name, built_in=name == 'Admin')   # Admin: built in (RB16)
+    """Give `user` the built-in Admin role, the staff role, or a new role called `name`."""
+    role = staff_role() if name == 'Staff' else Role(name=name, built_in=name == 'Admin')
     db.session.add(role)
     db.session.commit()
     db.session.execute(role_grant.insert().values(user_id=user.id,
@@ -59,14 +51,7 @@ def env(app, api_baseline):
     return moderator, target, community, post, reply, api_baseline
 
 
-# --------------------------------------------------------------------------
-# Who sees what
-# --------------------------------------------------------------------------
-
-
 def test_a_private_entry_is_not_shown_to_an_ordinary_account(app, env):
-    """`ModLog.public` is False by default (app/models.py:3948), and this
-    endpoint is the public face of the log."""
     from app.api.alpha.utils.misc import get_modlog
 
     moderator, target, community, post, reply, baseline = env
@@ -114,7 +99,6 @@ def test_an_administrator_sees_the_private_entries(app, env):
 
 
 def test_staff_see_them_too(app, env):
-    """`user.is_admin() or user.is_staff()`."""
     from app.api.alpha.utils.misc import get_modlog
 
     moderator, target, community, post, reply, baseline = env
@@ -125,11 +109,6 @@ def test_staff_see_them_too(app, env):
     answer = get_modlog(token(staff), {})
 
     assert len(answer['removed_posts']) == 1
-
-
-# --------------------------------------------------------------------------
-# The categories
-# --------------------------------------------------------------------------
 
 
 def test_a_removed_post_is_reported_as_removed_or_restored(app, env):
@@ -208,8 +187,7 @@ def test_a_removed_community(app, env):
 
 
 def test_a_ban_from_a_community_and_a_ban_from_the_instance(app, env):
-    """One action, split by whether a community is named: `ban_user` with a
-    community is a community ban, without one it is a site ban."""
+    """Both are `ban_user`; the one that names a community is a community ban."""
     from app.api.alpha.utils.misc import get_modlog
 
     moderator, target, community, post, reply, baseline = env
@@ -263,7 +241,7 @@ def test_a_moderator_removed(app, env):
 
 
 def test_the_categories_this_instance_does_not_keep_are_empty(app, env):
-    """Purges and transfers are in the response shape and not in the log."""
+    """Purges and transfers are in the response's shape, but this instance does not log them."""
     from app.api.alpha.utils.misc import get_modlog
 
     moderator, target, community, post, reply, baseline = env
@@ -274,11 +252,6 @@ def test_the_categories_this_instance_does_not_keep_are_empty(app, env):
                 'admin_purged_communities', 'admin_purged_posts',
                 'admin_purged_comments', 'hidden_communities'):
         assert answer[key] == []
-
-
-# --------------------------------------------------------------------------
-# Narrowing it
-# --------------------------------------------------------------------------
 
 
 def test_one_category_leaves_the_others_empty(app, env):
@@ -399,8 +372,7 @@ def test_the_log_is_paged(app, env):
 
 
 def test_an_entry_whose_subjects_are_gone(app, env):
-    """Every view is guarded: an entry naming nobody and nothing still
-    renders, with nulls where the objects would be."""
+    """The objects it would name are null."""
     from app.api.alpha.utils.misc import get_modlog
 
     moderator, target, community, post, reply, baseline = env

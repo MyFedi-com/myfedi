@@ -1,5 +1,6 @@
-"""The onion accounts' shared sentinel IP counts as no IP in the IP-ban feature (onion unlinkability, goal 2a):
-it joins no accounts as "same IP", offers no "ban IP" option, and is never banned. A real address behaves as before."""
+"""The onion accounts' shared sentinel IP counts as no IP in the IP-ban feature: it joins no accounts as "same IP",
+offers no "ban IP" option, and is never banned. A real address does all three.
+"""
 from unittest.mock import patch
 
 from flask_login import login_user
@@ -18,6 +19,7 @@ REAL_IP = '203.0.113.7'
 
 
 def same_ip_pair(ip):
+    """A ban scenario whose target shares `ip` with another account; both are returned."""
     s = _seed_ban_scenario()
     s.target.ip_address = ip
     other = make_user(s.instance, 'altaccount', local=True)

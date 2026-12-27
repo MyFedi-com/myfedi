@@ -1,6 +1,7 @@
-"""The alpha API's placeholders for Lemmy V3 paths it does not implement, and user/mention, renamed (ruling FR4,
-2026-11-13): a 400 in alpha's own error format, {code, message, status}, keeping the `error` they always had, so an app
-reading either still works. Found by the route fuzzing (FR1: a 4xx not in the API's format)."""
+"""The alpha API's placeholders for Lemmy v3 paths that it doesn't implement, and for user/mention, which was renamed.
+They answer 400 in alpha's format, {code, message, status}, and also carry the older `error`, so an app that reads
+either one works.
+"""
 import pytest
 
 pytestmark = pytest.mark.usefixtures('site')

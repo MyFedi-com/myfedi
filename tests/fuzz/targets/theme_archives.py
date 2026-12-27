@@ -1,12 +1,7 @@
-"""Property check for theme archive import (app/theme_code.py read_archive; theme code spec §3.5).
+"""Property check for theme archive import (app/theme_code.py read_archive).
 
-An archive is an upload from anyone who may import a theme, possibly made elsewhere, so every byte of it is hostile.
-
-* theme_archive: random bytes as an uploaded archive. No exception but ThemeCodeError; a theme that is read obeys
-  every limit: each file a sniffed image or font under its clean name and size, each template an app template name
-  that parses, sizes within their limits, and nothing outside manifest, stylesheet, script, files and templates.
-
-App context (config and the Jinja environment); no database.
+An archive is an upload from anyone who may import a theme, so every byte of it is hostile. The check needs an app
+context for the config and the Jinja environment, but no database.
 """
 from flask import current_app
 
@@ -18,6 +13,10 @@ MAX_INPUT = 256 * 1024
 
 
 def check_theme_archive(data: bytes) -> None:
+    """An archive is refused with ThemeCodeError, or gives a theme within every limit.
+
+    Its files are sniffed images or fonts under clean names, and its templates replace app templates and parse.
+    """
     try:
         found = read_archive(data[:MAX_INPUT])
     except ThemeCodeError:

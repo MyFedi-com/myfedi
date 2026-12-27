@@ -1,15 +1,8 @@
-"""The source of every module under app/, read and parsed once per worker.
+"""The source of every module under app/, read and parsed once per worker, for the many tests that sweep it for a
+pattern: parsing it all takes seconds.
 
-Many tests are source sweeps: they walk app/**/*.py and ast.parse each file to
-assert that some pattern is absent or present. A full parse of app/ measured
-about 1.9 s (plus the file reads through the container bind mount), and every
-sweep re-did it, so each cost about 3 s and a suite run parsed app/ some 25
-times. The tree does not change while the suite runs, so it is read and parsed
-here once per worker process and shared.
-
-Callers must treat the trees as read-only: they are shared by every test in the
-worker, so a NodeTransformer or an assignment to a node would leak into the next
-sweep. A sweep that needs to mutate a tree parses its own copy.
+Callers must treat the trees as read-only: every test in the worker shares them, so a change to a node would leak
+into the next sweep. A sweep that needs to change a tree parses its own copy.
 """
 import ast
 import functools

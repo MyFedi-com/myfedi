@@ -1,20 +1,8 @@
-"""Round 239: replacing a community's icon, the content listing's day window, and the
-registrations page's disposable-domain list.
+"""Three admin pages: replacing a community's icon and banner, the day window of the deleted-content list, and the
+registrations queue with its list of disposable email domains.
 
-Three clusters in `app/admin/routes.py`.
-
-    1585, 1591-1595   the admin community form's image replacement. Uploading a new icon
-                      or banner attaches it if saving it returned something, and the
-                      old file is deleted from disk once the edit is committed.
-    1893, 1897        the `?days=` window on the deleted-content listing, which is the only
-                      one of the three views whose two filters differ from the others.
-    1933-1942         the registrations queue's disposable-domain list, read from a file
-                      this repository does not ship.
-
-The icon rows carry the weight: a mistake in which File object is deleted takes somebody
-else's image with it. (`community.icon.delete_from_disk()` used to run before
-`save_icon_file`, so a community whose upload was rejected lost its old icon either way; the
-old files are now deleted only once the new ones are committed.)
+An old picture is deleted from disk only once the new one is committed. Deleting the wrong file, or too early, would
+lose somebody's picture.
 """
 import os
 from types import SimpleNamespace
@@ -83,11 +71,6 @@ def _png():
         b'\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82')
 
 
-# --------------------------------------------------------------------------
-# Replacing a community's icon and banner
-# --------------------------------------------------------------------------
-
-
 class TestReplacingACommunitysImages:
 
     @pytest.fixture
@@ -115,9 +98,7 @@ class TestReplacingACommunitysImages:
                                data=data, content_type='multipart/form-data')
 
     def test_a_new_icon_replaces_the_old_one_and_deletes_it_from_disk(self, seeded):
-        """`save_icon_file(...)`, then the old icon's `delete_from_disk()`. The old File row
-        stays in the database; what goes is the file on disk, which is why the assertion is
-        on that call and on the NEW attachment."""
+        """The old File row stays; only its file on disk is deleted."""
         deleted = []
         new_file = File(file_path='app/static/media/communities/new_icon.png',
                         source_url='https://test.piefed.local/new_icon.png')
@@ -136,8 +117,7 @@ class TestReplacingACommunitysImages:
         assert deleted == ['app/static/media/communities/old_icon.png']
 
     def test_a_new_banner_does_the_same_for_the_banner(self, seeded):
-        """The second copy of the block, on `image_id` rather than `icon_id`. Two copies is
-        two places to name the wrong column, and the row asserts the icon is untouched."""
+        """The banner has code of its own, so the icon must be untouched."""
         deleted = []
         new_file = File(file_path='app/static/media/communities/new_banner.png',
                         source_url='https://test.piefed.local/new_banner.png')
@@ -155,9 +135,7 @@ class TestReplacingACommunitysImages:
         assert deleted == ['app/static/media/communities/old_banner.png']
 
     def test_an_empty_file_field_changes_nothing(self, seeded):
-        """`if icon_file and icon_file.filename != ''`. A browser submits the field with an
-        empty filename when the admin picks nothing, and that must not delete the icon the
-        community already has -- which is what the guard is for."""
+        """A browser submits the field with an empty filename when nothing is picked."""
         deleted = []
 
         with patch('app.admin.routes.save_icon_file') as save, \
@@ -173,10 +151,7 @@ class TestReplacingACommunitysImages:
             'app/static/media/communities/old_icon.png'
 
     def test_a_save_that_returns_nothing_leaves_the_old_icon_alone(self, seeded):
-        """`if new_icon:` -- the old file used to be deleted from disk BEFORE the save, so a
-        save that returned None (or aborted) left the community pointing at a File row whose
-        image was gone. The old files are deleted only once a new image has replaced them
-        and the edit is committed, so nothing is deleted here."""
+        """Nothing replaced the old icon, so its file must stay."""
         deleted = []
 
         with patch('app.admin.routes.save_icon_file', return_value=None), \
@@ -191,7 +166,6 @@ class TestReplacingACommunitysImages:
             seeded.old_icon.id
 
     def test_a_community_with_no_icon_yet_just_gets_one(self, env):
-        """`if community.icon_id:` -- the first upload has nothing to delete."""
         community = make_community('newlywed')
         db.session.commit()
         env.community = community
@@ -211,16 +185,8 @@ class TestReplacingACommunitysImages:
             'app/static/media/communities/first_icon.png'
 
 
-# --------------------------------------------------------------------------
-# The deleted-content listing's day window
-# --------------------------------------------------------------------------
-
-
 class TestTheDeletedContentWindow:
-    """`/admin/content?show=deleted` lists deleted posts and replies. Its `?days=` window
-    filters on `posted_at` ALONE, unlike the other two views, which also require the
-    AUTHOR to be recent -- so it is the one arm whose filter is not a copy of another.
-    """
+    """`/admin/content?show=deleted&days=` filters on when the content was posted."""
 
     @pytest.fixture
     def seeded(self, env):
@@ -252,8 +218,7 @@ class TestTheDeletedContentWindow:
         assert 'a long deleted post' not in body
 
     def test_no_window_shows_everything(self, seeded):
-        """`if days > 0`. `?days=0` is how the page offers 'all time', so the filter has to
-        be skipped rather than applied with a zero-length window."""
+        """The page offers "all time" as `days=0`."""
         response = seeded.client.get('/admin/content?show=deleted&days=0')
 
         body = response.get_data(as_text=True)
@@ -261,8 +226,6 @@ class TestTheDeletedContentWindow:
         assert 'a long deleted post' in body
 
     def test_the_default_window_is_three_days(self, seeded):
-        """`request.args.get('days', 3, type=int)`. Asserted because the default is what an
-        admin opening the page from the menu gets, and it is narrow."""
         response = seeded.client.get('/admin/content?show=deleted')
 
         body = response.get_data(as_text=True)
@@ -270,16 +233,9 @@ class TestTheDeletedContentWindow:
         assert 'a long deleted post' not in body
 
 
-# --------------------------------------------------------------------------
-# The registrations queue's disposable-domain list
-# --------------------------------------------------------------------------
-
-
 class TestTheRegistrationsQueue:
-    """The queue flags applicants whose email domain is on a disposable-address list. That
-    list is a file this repository does not ship, read from a hardcoded relative path, and
-    only when `FLAG_THROWAWAY_EMAILS` is on -- so on every instance that has not set both
-    up, the list is empty and nothing is ever flagged.
+    """The queue flags an applicant whose email domain is on a list of disposable addresses. The list is a file this
+    repository does not ship, at a fixed relative path, and it is read only when `FLAG_THROWAWAY_EMAILS` is on.
     """
 
     LISTING = 'app/static/tmp/disposable_domains.txt'
@@ -302,10 +258,9 @@ class TestTheRegistrationsQueue:
         assert 'hopeful' in response.get_data(as_text=True)
 
     def test_an_approved_application_is_listed_separately(self, applicant, monkeypatch):
-        """`status=1` with `approved_at` descending is the 'recently approved' half; the
-        queue itself is `status=0`. The two lists are captured as the template receives
-        them, because an approved application appearing in BOTH would still put its name
-        on the page once."""
+        """The two lists are taken as the template receives them, because an application in both would look the same on
+        the page.
+        """
         other = make_user(applicant.baseline.instance_local, 'accepted', local=True)
         db.session.commit()
         db.session.add(UserRegistration(user_id=other.id, answer='sure', status=1,
@@ -327,9 +282,7 @@ class TestTheRegistrationsQueue:
 
     def test_the_domain_list_is_read_when_the_flag_and_the_file_are_both_there(
             self, applicant, monkeypatch):
-        """Both halves of `if current_app.config['FLAG_THROWAWAY_EMAILS'] and
-        os.path.isfile(...)`. The file is written into the path the route reads, since it
-        is hardcoded and relative, and removed afterwards."""
+        """The route's path is fixed, so the test writes the file there and removes it afterwards."""
         monkeypatch.setitem(applicant.app.config, 'FLAG_THROWAWAY_EMAILS', True)
         os.makedirs('app/static/tmp', exist_ok=True)
         existed = os.path.isfile(self.LISTING)
@@ -349,8 +302,7 @@ class TestTheRegistrationsQueue:
             applicant.client.get('/admin/approve_registrations')
 
             assert 'throwaway.example' in captured['disposable_domains']
-            # The trailing newline is stripped, so a domain read from the file compares
-            # equal to one taken from an email address.
+            # the newline is stripped, so a domain compares equal to that of an email address
             assert all('\n' not in domain
                        for domain in captured['disposable_domains'])
             assert real is not None
@@ -359,12 +311,7 @@ class TestTheRegistrationsQueue:
                 os.remove(self.LISTING)
 
     def test_the_list_is_empty_when_the_flag_is_off(self, applicant, monkeypatch):
-        """The `else`, which is the state every instance is in until an admin turns the
-        flag on AND supplies the file.
-
-        The file is written here as well: with it absent, the second half of the `and`
-        answers for the first, and a mutant dropping the flag check entirely would survive.
-        """
+        """The file exists here too, so it is the flag that keeps the list empty."""
         monkeypatch.setitem(applicant.app.config, 'FLAG_THROWAWAY_EMAILS', False)
         os.makedirs('app/static/tmp', exist_ok=True)
         existed = os.path.isfile(self.LISTING)

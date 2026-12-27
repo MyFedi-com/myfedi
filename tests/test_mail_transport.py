@@ -1,6 +1,5 @@
-"""The error mailer's transport (app/mail_transport.py).
-
-smtplib is patched: what is asserted is how the connection would be opened and secured, and what would be sent.
+"""The error mailer's transport (app/mail_transport.py). smtplib is patched, so the tests check how the connection
+would be opened and secured, and what would be sent.
 """
 import logging
 import ssl
@@ -34,6 +33,7 @@ def test_the_shared_context_checks_certificate_and_host_name():
 
 
 class TestSecuringTheConnection:
+    """The certificate is always checked, and nothing is sent in clear."""
     def test_starttls_checks_the_server_certificate(self):
         with patch('smtplib.SMTP') as plain, patch('smtplib.SMTP_SSL') as implicit:
             a_handler().emit(a_record())
@@ -42,7 +42,7 @@ class TestSecuringTheConnection:
         assert_verifying(plain.return_value.starttls.call_args.kwargs['context'])
 
     def test_it_upgrades_even_when_it_does_not_log_in(self):
-        """logging's own handler upgraded only when it also had credentials."""
+        """The standard library's handler upgrades only when it has credentials."""
         with patch('smtplib.SMTP') as plain:
             a_handler(credentials=None).emit(a_record())
         server = plain.return_value
@@ -51,7 +51,7 @@ class TestSecuringTheConnection:
         server.send_message.assert_called_once()
 
     def test_without_starttls_it_uses_implicit_tls_like_member_mail(self):
-        """logging's own handler sent in clear here, credentials included."""
+        """The standard library's handler would send in clear here, credentials included."""
         with patch('smtplib.SMTP') as plain, patch('smtplib.SMTP_SSL') as implicit:
             a_handler(use_tls=False, mailhost=('mail.probeland.test', 465)).emit(a_record())
         assert plain.call_count == 0
@@ -69,6 +69,7 @@ class TestSecuringTheConnection:
 
 
 class TestWhatIsSent:
+    """The report itself, and what happens when it cannot be sent."""
     def test_the_report(self):
         with patch('smtplib.SMTP') as plain:
             a_handler().emit(a_record('the database went away'))
@@ -100,7 +101,9 @@ class TestWhatIsSent:
 
 
 class TestHowOftenItMails:
-    """The account that mails error reports also sends password resets; a storm of errors must not spend it."""
+    """The account that mails error reports also sends password resets, so a storm of errors must not use up its
+    allowance.
+    """
 
     def test_one_report_per_interval_and_the_next_counts_the_rest(self):
         handler = a_handler(interval=300)
@@ -130,7 +133,7 @@ class TestHowOftenItMails:
         assert 'not mailed' not in sent[2]
 
     def test_a_report_that_fails_to_send_still_spends_the_interval(self):
-        """A mail server that refuses is not retried on every following error."""
+        """Otherwise a mail server that refuses would be tried again on every following error."""
         handler = a_handler(interval=300)
         with patch('smtplib.SMTP', side_effect=OSError('unreachable')) as plain, \
                 patch.object(ErrorMailHandler, 'handleError'), \

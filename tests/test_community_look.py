@@ -1,5 +1,6 @@
-"""A local community's appearance (modern UI plan P5 task 4; spec §7, MU8): checking and reading it, the appearance
-page and its sidebar buttons, and the community page honouring the header, banner, sidebar order, sort and mode."""
+"""A local community's appearance (app/community_look.py): checking and reading it, the appearance page and its sidebar
+buttons, and the community page honouring the header, banner, sidebar order, sort and mode.
+"""
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def world(app, db_session):
+    """The communities and users of test_token_sets' `world`, on the modern UI."""
     made = test_token_sets.world.__wrapped__(app, db_session)
     configure(default_ui='modern')
     return made
@@ -29,6 +31,7 @@ def page(response):
 
 
 class TestReading:
+    """The stored appearance is not trusted: what is not allowed reads as the default, and long text is cut."""
     def test_defaults_and_untrusted_values(self, world):
         community = world['community']
         assert look.look_of(community) == look.DEFAULT_LOOK
@@ -71,6 +74,7 @@ class TestReading:
 
 
 class TestTheAppearancePage:
+    """/community/<id>/appearance, where a moderator changes the look."""
     def url(self, world):
         return f"/community/{world['community'].id}/appearance"
 
@@ -138,6 +142,7 @@ class TestTheAppearancePage:
 
 
 class TestTheCommunityPage:
+    """What a visitor sees at /c/<name>."""
     def test_the_header_banner_and_link(self, app, world):
         community = world['community']
         community.image = File(source_url='https://cdn.example/banner.jpg')
@@ -157,8 +162,9 @@ class TestTheCommunityPage:
 
     @pytest.mark.parametrize('style', HEADER_STYLES)
     def test_the_header_style_class_is_not_a_class_inside_it(self, app, world, style):
-        """The header's style modifier must not share a class with anything it holds: as m-front-banner it took the
-        banner image's max-height, and the header's title, facts and merged line spilled under the tabs and sorts."""
+        """If the header's style modifier were also the class of something inside it, such as m-front-banner, the
+        header would take the banner image's max-height and its text would spill under the tabs.
+        """
         community = world['community']
         community.image = File(source_url='https://cdn.example/banner.jpg')
         community.appearance = {'header': style}
@@ -188,7 +194,7 @@ class TestTheCommunityPage:
         db.session.commit()
         client, _token = signed_in(app, world['member'])
         shown = page(client.get(f'/c/{community.name}'))
-        assert shown.find('ol', class_='m-timeline') is not None   # its posts as a timeline
+        assert shown.find('ol', class_='m-timeline') is not None
         assert shown.find('a', attrs={'aria-current': True}, string='New') or 'sort=new' in str(shown.find(class_='m-toolbar'))
         community.default_mode = 'tube'
         db.session.commit()
@@ -211,7 +217,9 @@ class TestTheCommunityPage:
 
 
 class TestFlairPalette:
-    """P5 task 5: a flair keeps its own colours only when they are colours that meet 4.5:1."""
+    """A flair keeps its own colours only when they are valid and their contrast is at least 4.5:1. Otherwise it gets
+    one of the palette's slots.
+    """
 
     @pytest.mark.parametrize('text, background, kept', [
         ('#000000', '#ffffff', True), ('#000', '#fff', True), (' #111111 ', '#eeeeee', True),
@@ -249,7 +257,9 @@ class TestFlairPalette:
 
 
 class TestAViewersOwnOrder:
-    """P8 task 1: a viewer's own arrangement of the community sidebar orders the modern page's boxes."""
+    """A viewer's own arrangement of the community sidebar orders the modern page's boxes. A box is hidden when either
+    the viewer or the community hides it.
+    """
 
     def test_their_order_and_either_ones_hiding(self, world):
         community, member = world['community'], world['member']

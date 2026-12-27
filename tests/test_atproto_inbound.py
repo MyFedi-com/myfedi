@@ -1,4 +1,5 @@
-"""ATProto P3: Bluesky into PieFed (spec 2026-11-23-atproto-federation-design.md §7; A4, A6).
+"""Bluesky into PieFed: actors made from their DID and profile, looking them up and following them, and their records
+ingested as posts, replies, boosts and deletes.
 
 tests/atproto_fake.py plays the PLC directory and the PDS: bob is an account there (the `inbound` fixture).
 """
@@ -17,23 +18,21 @@ from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrossp
 from app.shared.new_content import new_reply
 from tests.atproto_fake import cid, plc
 
-QUOTED = f"at://{plc('q')}/app.bsky.feed.post/3kq"   # a post another account quotes
+QUOTED = f"at://{plc('q')}/app.bsky.feed.post/3kq"
 INGESTED_CID = cid('ingested')
 
 POST = 'app.bsky.feed.post'
 
 
 def note(text='hello from bluesky', **fields):
+    """A Bluesky post record."""
     return {'$type': POST, 'text': text, 'createdAt': '2026-11-20T10:00:00.000Z', **fields}
 
 
 def bob(world) -> User:
+    """Bob as a user here, made on first use."""
     return actors.actor_for(world.bob)
 
-
-# --------------------------------------------------------------------------
-# names and addresses
-# --------------------------------------------------------------------------
 
 def test_addresses_of_actors_and_posts():
     did = 'did:plc:abcdefghijklmnopqrstuvwx'
@@ -80,10 +79,6 @@ def test_the_instance_is_made_once_and_kept_atproto(app, db_session):
     assert actors.instance().software == 'atproto'
 
 
-# --------------------------------------------------------------------------
-# actors
-# --------------------------------------------------------------------------
-
 def test_an_actor_is_made_from_its_did_and_profile(inbound):
     user = bob(inbound)
     assert (user.user_name, user.ap_id, user.title) == ('bob.bsky.example', 'bob.bsky.example', 'Bob')
@@ -91,7 +86,7 @@ def test_an_actor_is_made_from_its_did_and_profile(inbound):
     assert user.instance.software == 'atproto' and user.ap_inbox_url is None and not user.is_local()
     assert 'post' in user.about_html and user.avatar.source_url.endswith('cid=bafkavatar') and user.cover is None
     assert user.requires_login is False and user.ap_fetched_at is not None
-    assert actors.actor_for(inbound.bob).id == user.id   # stored: not made twice
+    assert actors.actor_for(inbound.bob).id == user.id  # stored: not made twice
 
 
 def test_a_refresh_follows_the_profile(inbound):
@@ -102,7 +97,7 @@ def test_a_refresh_follows_the_profile(inbound):
         'labels': {'values': [{'val': '!no-unauthenticated'}]}})
     inbound.pds.accounts[inbound.bob]['handle'] = 'bob.example'
     actors.refresh(user)
-    assert user.avatar is avatar and user.cover.source_url.endswith('cid=bafkbanner')   # an unchanged avatar is kept
+    assert user.avatar is avatar and user.cover.source_url.endswith('cid=bafkbanner')  # an unchanged avatar is kept
     assert (user.ap_id, user.title, user.about_html, user.requires_login) == ('bob.example', None, '', True)
     del inbound.pds.records[f'at://{inbound.bob}/app.bsky.actor.profile/self']
     actors.refresh(user)
@@ -135,7 +130,7 @@ def test_a_record_that_is_not_there_or_not_json(inbound):
 
 def test_finding_by_handle_or_did(inbound):
     assert actors.find('alice@mastodon.example', True) is None
-    assert actors.find('@bob.bsky.example', False) is None   # not stored, not to be looked up
+    assert actors.find('@bob.bsky.example', False) is None  # not stored, not to be looked up
     user = actors.find('@bob.bsky.example', True)
     assert user is not None and actors.find('BOB.bsky.example', False).id == user.id
     assert actors.find(inbound.bob, False).id == user.id
@@ -147,12 +142,12 @@ def test_the_refresh_task(inbound, monkeypatch):
     user.title = 'old'
     db.session.commit()
     actors.refresh_task(user.id)
-    db.session.expire_all()   # the task wrote through its own session
+    db.session.expire_all()  # the task wrote through its own session
     assert db.session.get(User, user.id).title == 'Bob'
     inbound.pds.fail['com.atproto.repo.getRecord'] = httpx.Response(200, json={})
     monkeypatch.setattr(actors, 'did_document', lambda did: (_ for _ in ()).throw(Permanent('gone')))
-    actors.refresh_task(user.id)   # logged, not raised
-    actors.refresh_task(inbound.author.id)   # not an ATProto actor: nothing
+    actors.refresh_task(user.id)  # logged, not raised
+    actors.refresh_task(inbound.author.id)  # not an ATProto actor: nothing
 
 
 def test_an_atproto_actor_is_never_refreshed_over_activitypub(inbound, monkeypatch):
@@ -165,10 +160,6 @@ def test_an_atproto_actor_is_never_refreshed_over_activitypub(inbound, monkeypat
     assert ran == [user.id]
 
 
-# --------------------------------------------------------------------------
-# looking up and following (A6)
-# --------------------------------------------------------------------------
-
 def test_a_profile_page_by_handle(inbound):
     response = inbound.client.get('/u/bob.bsky.example')
     assert response.status_code == 200 and 'Bob' in response.data.decode()
@@ -177,8 +168,8 @@ def test_a_profile_page_by_handle(inbound):
 
 def test_a_logged_out_reader_sees_only_known_actors(inbound, app):
     from app.activitypub.routes import resolve_remote_handle
-    with app.test_request_context('/u/bob.bsky.example'):   # nobody signed in
-        assert resolve_remote_handle('bob.bsky.example') is None   # never looked up for a stranger
+    with app.test_request_context('/u/bob.bsky.example'):  # nobody signed in
+        assert resolve_remote_handle('bob.bsky.example') is None  # never looked up for a stranger
         assert inbound.pds.calls.count('com.atproto.identity.resolveHandle') == 0
         user = bob(inbound)
         assert resolve_remote_handle('bob.bsky.example').id == user.id
@@ -226,9 +217,9 @@ def test_following_and_unfollowing_from_the_profile_page(inbound):
 
 def test_the_backfill_task(inbound, monkeypatch):
     user = bob(inbound)
-    ingest.backfill_task(inbound.author.id)   # not an ATProto actor: nothing
+    ingest.backfill_task(inbound.author.id)  # not an ATProto actor: nothing
     inbound.pds.fail['com.atproto.repo.listRecords'] = httpx.Response(502)
-    ingest.backfill_task(user.id)   # logged, not raised
+    ingest.backfill_task(user.id)  # logged, not raised
     ran = []
     monkeypatch.setattr(ingest.backfill_task, 'delay', lambda *args: ran.append(args))
     actors.followed(inbound.author.id, user.id)
@@ -242,14 +233,10 @@ def test_the_health_check_leaves_the_atproto_instance_alone(inbound, http_mock):
     from app.shared.tasks.maintenance import monitor_healthy_instances
     actors.instance()
     for row in Instance.query.filter(Instance.software != 'atproto').all():
-        row.dormant = True   # only the ATProto instance left to look at: a fetch of it would fail the test
+        row.dormant = True  # only the ATProto instance is left to look at: a fetch of it would fail the test
     db.session.commit()
     monitor_healthy_instances()
 
-
-# --------------------------------------------------------------------------
-# a record's shape
-# --------------------------------------------------------------------------
 
 def test_text_and_facets_as_html():
     text = 'héllo https://x.example/a and @bob.bsky.example\nbye <b>'
@@ -260,7 +247,7 @@ def test_text_and_facets_as_html():
                'features': [{'$type': 'app.bsky.richtext.facet#link', 'uri': 'https://x.example/a'}]},
               {'index': {'byteStart': mention, 'byteEnd': mention + 17},
                'features': [{'$type': 'app.bsky.richtext.facet#mention', 'did': plc('b')}]},
-              {'index': {'byteStart': link + 2, 'byteEnd': link + 5},   # overlaps the link: left as text
+              {'index': {'byteStart': link + 2, 'byteEnd': link + 5},  # overlaps the link: left as text
                'features': [{'$type': 'app.bsky.richtext.facet#link', 'uri': 'https://y.example'}]},
               {'index': {'byteStart': 0, 'byteEnd': 999}, 'features': [{'$type': 'app.bsky.richtext.facet#link',
                                                                         'uri': 'https://z.example'}]},
@@ -295,7 +282,7 @@ def test_attachments_and_embedded_links():
     assert ingest.attachments_of({'$type': 'app.bsky.embed.video'}, 'p', 'd') == []
     assert ingest.attachments_of(None, 'p', 'd') == [] and ingest.attachments_of({'$type': 'x'}, 'p', 'd') == []
     quote = {'$type': 'app.bsky.embed.record', 'record': {'uri': QUOTED}}
-    assert ingest.links_of(quote) == ''   # a quoted post is the Note's `quote` (P4), not a link
+    assert ingest.links_of(quote) == ''  # a quoted post is the Note's `quote`, not a link
     assert ingest.quoted_of(quote) == QUOTED
     nested = {'$type': 'app.bsky.embed.recordWithMedia', 'record': {'record': quote['record']}}
     assert ingest.quoted_of(nested) == QUOTED
@@ -309,10 +296,6 @@ def test_attachments_and_embedded_links():
         assert ingest.links_of(nothing) == ''
 
 
-# --------------------------------------------------------------------------
-# records in
-# --------------------------------------------------------------------------
-
 def test_a_post_goes_to_the_microblogs_with_its_labels(inbound):
     user = bob(inbound)
     made = ingest.post(inbound.bob, '3kone', note('a #tagged post', langs=['en'], labels={'values': [
@@ -325,7 +308,7 @@ def test_a_post_goes_to_the_microblogs_with_its_labels(inbound):
     assert (made.nsfw, made.nsfl, made.requires_login, made.local_only) == (True, True, True, True)
     row = AtprotoRecord.query.filter_by(uri=f'at://{inbound.bob}/{POST}/3kone').one()
     assert (row.direction, row.post_id, row.cid, row.collection) == ('in', made.id, INGESTED_CID, POST)
-    assert ingest.post(inbound.bob, '3kone', note()).id == made.id   # delivered twice: made once
+    assert ingest.post(inbound.bob, '3kone', note()).id == made.id  # delivered twice: made once
     assert Post.query.filter_by(user_id=user.id).count() == 1
 
 
@@ -334,7 +317,7 @@ def test_a_post_by_a_login_only_account(inbound):
     user.requires_login = True
     db.session.commit()
     made = ingest.post(inbound.bob, '3kq', note())
-    assert (made.requires_login, made.local_only) == (False, True)   # the account's ask, not the post's own
+    assert (made.requires_login, made.local_only) == (False, True)  # the account's ask, not the post's own
 
 
 def test_our_own_echo_is_skipped(inbound):
@@ -353,7 +336,7 @@ def test_our_own_echo_is_skipped(inbound):
     assert ingest.post(inbound.bob, '3kcopy', note()) is None
     assert ingest.post(inbound.bob, '3kout', note()) is None
     assert ingest.post(inbound.bob, '3kodd', 'not a record') is None
-    # a member's own account is never an actor here: what it writes outside PieFed is theirs to import (P5)
+    # A member's own account is never an actor here.
     assert ingest.post(connection.remote_id, '3kmine', note()) is None
     assert User.query.filter_by(ap_profile_id=actors.profile_url(connection.remote_id)).first() is None
 
@@ -367,7 +350,7 @@ def test_a_blocked_network_or_actor_brings_nothing(inbound):
     actors.instance().defederated = True
     db.session.commit()
     assert ingest.post(inbound.bob, '3kb', note()) is None
-    assert ingest.post('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', '3kb', note()) is None   # no such actor
+    assert ingest.post('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', '3kb', note()) is None  # no such actor
 
 
 def test_a_post_create_post_refuses_is_not_kept(inbound, monkeypatch):
@@ -396,7 +379,7 @@ def test_a_reply_whose_parent_cannot_be_had(inbound):
     assert ingest.post(inbound.bob, '3kl', note('odd', reply={'parent': 'x'})) is None
     assert ingest.post(inbound.bob, '3kl', note('far', reply={'parent': {'uri': 'at://x/app.bsky.feed.like/y'}})) is None
     assert ingest.fetched(f'at://{inbound.bob}/{POST}/gone', 0) is None
-    assert ingest.fetched('at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/x', 3) is None   # no DID document
+    assert ingest.fetched('at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/x', 3) is None  # no DID document
 
 
 def test_a_repost_is_a_boost(inbound):
@@ -405,7 +388,7 @@ def test_a_repost_is_a_boost(inbound):
     boosted = ingest.repost(inbound.bob, '3kre', {'subject': {'uri': target}})
     user = actors.actor_for(inbound.bob, fetch_new=False)
     assert isinstance(boosted, Post) and PostBoost.query.filter_by(user_id=user.id, post_id=boosted.id).count() == 1
-    assert ingest.repost(inbound.bob, '3kre', {'subject': {'uri': target}}) is None   # again: once
+    assert ingest.repost(inbound.bob, '3kre', {'subject': {'uri': target}}) is None  # again: once
     assert ingest.repost(inbound.bob, '3kx', {'subject': 'x'}) is None
     assert ingest.repost(inbound.bob, '3kx', {'subject': {'uri': f'at://{carol}/{POST}/none'}}) is None
     user.banned = True
@@ -422,7 +405,7 @@ def test_deletes(inbound):
     assert ingest.delete(inbound.bob, POST, '3kp') and db.session.get(Post, made.id).deleted
     assert ingest.delete(inbound.bob, POST, '3kr') and db.session.get(PostReply, reply.id).deleted
     assert ingest.delete(inbound.bob, ingest.REPOST, '3kb') and PostBoost.query.count() == 0
-    assert not ingest.delete(inbound.bob, POST, '3kp')   # gone already
+    assert not ingest.delete(inbound.bob, POST, '3kp')  # gone already
     assert not ingest.delete('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', POST, 'x')
 
 
@@ -446,10 +429,6 @@ def test_backfill_takes_posts_that_answer_nobody(inbound):
         {'uri': f'at://{inbound.bob}/{POST}/3k2', 'value': note('two', reply={'parent': {'uri': 'at://x/y/z'}})}]})
     assert ingest.backfill(bob(inbound), 20) == 1
 
-
-# --------------------------------------------------------------------------
-# events
-# --------------------------------------------------------------------------
 
 def test_events(inbound, monkeypatch):
     user = bob(inbound)
@@ -476,7 +455,7 @@ def test_events(inbound, monkeypatch):
                  'operation': 'update', 'rkey': 'self'},
                 {'did': inbound.bob, 'collection': 'app.bsky.feed.like', 'operation': 'create', 'rkey': 'x'},
                 {'did': inbound.bob, 'collection': 'app.bsky.graph.block', 'operation': 'create', 'rkey': 'x'}):
-        ingest.handle(odd)   # nothing to do, nothing raised
+        ingest.handle(odd)  # nothing to do, nothing raised
 
 
 def test_the_event_task(inbound, monkeypatch):
@@ -484,7 +463,7 @@ def test_the_event_task(inbound, monkeypatch):
     monkeypatch.setattr(ingest, 'handle', seen.append)
     ingest.event_task({'did': 'x'})
     monkeypatch.setattr(ingest, 'handle', lambda event: (_ for _ in ()).throw(Permanent('no')))
-    ingest.event_task({'did': 'y'})   # logged, not raised
+    ingest.event_task({'did': 'y'})  # logged, not raised
     queued = []
     monkeypatch.setattr(ingest.event_task, 'delay', queued.append)
     ingest.take({'did': 'z'})
@@ -494,21 +473,17 @@ def test_the_event_task(inbound, monkeypatch):
     assert seen == [{'did': 'x'}] and queued == [{'did': 'z'}, {'did': 'w'}]
 
 
-# --------------------------------------------------------------------------
-# signed-in readers only (§7)
-# --------------------------------------------------------------------------
-
 def test_a_record_is_kept_once_and_a_like_delete_finds_nothing_to_undo(inbound):
     bob(inbound)
     uri = f'at://{inbound.bob}/app.bsky.feed.like/3kl'
     ingest._keep(uri, None, inbound.bob, 'app.bsky.feed.like')
-    ingest._keep(uri, None, inbound.bob, 'app.bsky.feed.like')   # a race delivered it twice: one row
+    ingest._keep(uri, None, inbound.bob, 'app.bsky.feed.like')  # a race delivered it twice: one row
     assert AtprotoRecord.query.filter_by(uri=uri).count() == 1
     assert ingest.delete(inbound.bob, 'app.bsky.feed.like', '3kl') and AtprotoRecord.query.count() == 0
 
 
 def test_a_login_only_post_and_its_replies_are_hidden_from_strangers(inbound, app, monkeypatch):
-    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the post page renders form.csrf_token
+    monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)  # the post page renders form.csrf_token
     from app.local_only import hidden_here, hidden_here_clause
     from app.visibility import can_view
     carol = inbound.pds.account('carol.bsky.example')
@@ -525,14 +500,10 @@ def test_a_login_only_post_and_its_replies_are_hidden_from_strangers(inbound, ap
     assert inbound.client.get(f'/post/{post.id}').status_code == 200
 
 
-# --------------------------------------------------------------------------
-# from the security review of P3
-# --------------------------------------------------------------------------
-
 def test_a_handle_is_taken_only_when_it_resolves_back(inbound):
-    impostor = inbound.pds.account('bob.bsky.example')   # its DID document claims bob's handle
+    impostor = inbound.pds.account('bob.bsky.example')  # its DID document claims bob's handle
     user = actors.actor_for(impostor)
-    assert user.ap_id == user.user_name == impostor   # the resolver says bob's handle is bob's DID: not this one
+    assert user.ap_id == user.user_name == impostor  # the resolver says bob's handle is bob's DID: not this one
     assert actors.verified_handle(impostor, {'alsoKnownAs': ['at://Not A Handle']}) == impostor
     assert actors.verified_handle(inbound.bob, {'alsoKnownAs': ['at://BOB.bsky.example']}) == 'bob.bsky.example'
 
@@ -542,9 +513,9 @@ def test_a_handle_moves_to_the_actor_it_resolves_to(inbound):
     other = inbound.pds.account('other.bsky.example')
     second = actors.actor_for(other)
     inbound.pds.accounts[inbound.bob]['handle'] = 'bob-old.bsky.example'
-    inbound.pds.accounts[other]['handle'] = 'bob.bsky.example'   # bob's old handle is the other account's now
+    inbound.pds.accounts[other]['handle'] = 'bob.bsky.example'  # bob's old handle is the other account's now
     actors.refresh(second)
-    assert second.ap_id == 'bob.bsky.example' and first.ap_id == inbound.bob   # bob keeps only his DID until refreshed
+    assert second.ap_id == 'bob.bsky.example' and first.ap_id == inbound.bob  # bob keeps only his DID until refreshed
     actors.refresh(first)
     assert first.ap_id == 'bob-old.bsky.example'
 
@@ -572,18 +543,18 @@ def test_a_login_only_account_and_its_replies_are_hidden_from_strangers(inbound,
     assert not reply.local_only and not own.local_only and not under.local_only
     inbound.pds.put(inbound.bob, 'app.bsky.actor.profile', 'self', {'labels': {'values': [
         {'val': '!no-unauthenticated'}]}})
-    actors.refresh(author)   # the account says so later than its posts and replies: they are stamped again
+    actors.refresh(author)  # the account says so later than its posts and replies: they are stamped again
     db.session.expire_all()
     assert author.requires_login and reply.local_only and own.local_only and under.local_only
     assert member_reply.local_only and deeper.local_only and not elsewhere.local_only
     with app.test_request_context():
         assert hidden_here(reply, signed_in=False) and hidden_here(author, signed_in=False)
         assert not hidden_here(author, signed_in=True) and not hidden_here(reply, signed_in=True)
-        assert not hidden_here(reply.post, signed_in=False)   # carol's open post stays open
+        assert not hidden_here(reply.post, signed_in=False)  # carol's open post stays open
         assert {row.id for row in PostReply.query.filter(hidden_here_clause(PostReply, signed_in=False))} == \
             {reply.id, labelled.id, under.id, member_reply.id, deeper.id}
     inbound.pds.put(inbound.bob, 'app.bsky.actor.profile', 'self', {})
-    actors.refresh(author)   # and back
+    actors.refresh(author)  # and back
     db.session.expire_all()
     assert not author.requires_login and not reply.local_only and labelled.local_only and not own.local_only
-    assert not under.local_only and member_reply.local_only   # a member's stamp stays, as every such stamp does
+    assert not under.local_only and member_reply.local_only  # a member's stamp stays, as every such stamp does

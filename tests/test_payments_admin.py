@@ -1,4 +1,4 @@
-"""The admin's payments area (spec 2026-11-05-monetization-infrastructure-design.md, plan phase 1 Tasks 1 and 9)."""
+"""The admin's payments area: Stripe credentials and their import, offers, links, settings and the ledger."""
 from types import SimpleNamespace
 from unittest.mock import patch
 

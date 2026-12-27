@@ -1,5 +1,6 @@
-"""Interop D24 (spec D4): a Castopod Podcast actor is a User, because it authors the episodes, and a
-Community, because it is what a reader subscribes to. Both rows carry the same ActivityPub id."""
+"""A Castopod Podcast actor is stored twice under one ActivityPub id: as a User, because it authors the episodes, and
+as a Community, its "twin", because that is what a reader subscribes to.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -138,8 +139,6 @@ def test_a_banned_podcast_community_is_not_handed_out(app, db_session):
     assert Community.query.count() == 1
 
 
-# ---- M3: a feed is taken only from the podcast's own host ------------------------------------------------------
-
 @pytest.mark.parametrize('feed', ['https://elsewhere.example/@mypodcast/feed.xml',
                                   'https://peer.example.evil.example/feed.xml'])
 def test_a_feed_on_another_host_is_not_kept(app, db_session, feed):
@@ -167,8 +166,6 @@ def test_an_existing_feed_is_not_replaced_by_one_on_another_host(app, db_session
     assert Community.query.one().rss_url == FEED
 
 
-# ---- M6: podcast_route_for with a twin whose User is banned or deleted ------------------------------------------
-
 @pytest.mark.parametrize('field', ['banned', 'deleted'])
 def test_a_banned_or_deleted_podcast_user_with_a_twin_drops_its_episodes(app, db_session, field):
     peer_instance(PEER)
@@ -187,8 +184,6 @@ def test_a_podcast_in_good_standing_routes_to_its_twin(app, db_session):
 
     assert podcast_route_for(user) == Community.query.one()
 
-
-# ---- D1: an existing podcast community follows its actor document ---------------------------------------------
 
 def an_enabled_nsfw_site():
     site = make_site()

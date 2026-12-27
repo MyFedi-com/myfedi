@@ -1,5 +1,6 @@
-"""Modern UI P1 close-out: the classic features P1 left out, ported (quote cards, reactions, translate, the AI check,
-markdown source, flair, hover cards, the admin's charts, the settings search and font size, the compose editor)."""
+"""The smaller features classic has, in the modern UI: quote cards, reactions, translation, the AI check, markdown
+source, flair, hover cards, the admin's charts, the settings search and font size, and the compose editor's tools.
+"""
 import math
 from unittest.mock import patch
 
@@ -36,6 +37,7 @@ def quoting(world):
 
 
 class TestQuoteCards:
+    """The card shown for a post that another post or comment quotes."""
     def test_the_post_page_shows_a_card(self, app, world, quoting):
         response, soup = fetch(app, f'/post/{quoting.id}')
         assert response.status_code == 200 and is_ported(soup)
@@ -75,6 +77,9 @@ class TestQuoteCards:
 
 
 class TestSettingsScripts:
+    """What pages draw for their scripts: the settings page's search and text size, and the script that fits menus in
+    the window. Also the settings page's layout.
+    """
     def test_the_search_box_and_size_buttons_wait_for_their_scripts(self, app, world):
         response, soup = fetch(app, '/user/settings', world['member'])
         assert response.status_code == 200 and is_ported(soup)
@@ -102,8 +107,9 @@ class TestSettingsScripts:
         assert script['type'] == 'module' and script['nonce']
 
     def test_the_page_takes_the_full_width_and_its_sections_flow_in_columns(self, app, world):
-        """The page is not held to the reading column, and the five sections sit together in the box the stylesheet
-        flows into columns, in their reading order; the search box, section links and Save stay outside it."""
+        """The page is not held to the reading column, and the sections sit together in the box the stylesheet flows
+        into columns, in their reading order; the search box, section links and Save stay outside it.
+        """
         response, soup = fetch(app, '/user/settings', world['member'])
         assert 'm-column-full' in soup.find('h1').parent['class']
         flow = soup.find(class_='m-settings-sections')
@@ -117,6 +123,7 @@ CLASSIC = {'HX-Request': 'true'}
 
 
 def signed_in(app, user):
+    """A client for `user` and its CSRF token."""
     forget_login()
     client = app.test_client()
     login(client, user)
@@ -147,21 +154,24 @@ def languages(world):
 
 
 def menu(app, world, path, headers=None):
+    """The options menu at `path` as the member gets it."""
     client, _token = signed_in(app, world['member'])
     forget_login()
     return soup_of(client.get(path, headers=headers or {}))
 
 
 class TestScriptOnlyMenuItems:
-    """Translate, the AI check and markdown source: htmx alone, so only in the menu htmx fetched."""
+    """Translate, the AI check and markdown source need htmx, so they are only in the menu htmx fetched."""
 
     @pytest.fixture(autouse=True)
     def services(self, app, monkeypatch):
+        """Both services are configured, so the items may be offered."""
         monkeypatch.setitem(app.config, 'TRANSLATE_ENDPOINT', 'http://lt.test')
         monkeypatch.setitem(app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/x')
 
     @staticmethod
     def moderate(world):
+        """Make the member a moderator of their communities."""
         from app.models import CommunityMember
         CommunityMember.query.filter_by(user_id=world['member'].id).update({'is_moderator': True})
         db.session.commit()
@@ -215,7 +225,7 @@ class TestScriptOnlyMenuItems:
         self.moderate(languages)
         soup = menu(app, languages, f"/post/{languages['post'].id}/comment/{languages['reply'].id}/options_menu", MODERN)
         assert not soup.find('button', string='Written by AI?')
-        assert soup.find('button', string='Translate')   # the rest of the menu is there
+        assert soup.find('button', string='Translate')
 
     def test_the_pages_have_the_targets(self, app, languages):
         post, reply = languages['post'], languages['reply']
@@ -227,15 +237,19 @@ class TestScriptOnlyMenuItems:
 
 
 def fake_translation(text, source, target):
+    """Stands in for LibreTranslate: the text with its target language in front."""
     return f'[{target}]{text}'
 
 
 class TestTranslate:
+    """The answers of the translate routes, with the service faked."""
     @pytest.fixture(autouse=True)
     def endpoint(self, app, monkeypatch):
+        """A translation service is configured."""
         monkeypatch.setitem(app.config, 'TRANSLATE_ENDPOINT', 'http://lt.test')
 
     def post(self, app, world, path, headers):
+        """Post to a translate route as the member."""
         client, token = signed_in(app, world['member'])
         with patch('app.post.routes.libretranslate_string', side_effect=fake_translation):
             return client.post(path, data={'csrf_token': token}, headers=headers)
@@ -287,6 +301,7 @@ class TestTranslate:
 
 
 class TestAiVerdict:
+    """`ai_verdict`: any answer not of the documented shape is no verdict."""
     @pytest.mark.parametrize('answer', [None, [], 'ai', {}, {'detection_result': 'ai'}, {'confidence': 0.5},
                                         {'detection_result': 3, 'confidence': 0.5},
                                         {'detection_result': 'ai', 'confidence': '0.5'},
@@ -301,10 +316,11 @@ class TestAiVerdict:
         assert _ai_verdict({'detection_result': 'human', 'confidence': 1}) == {'result': 'human', 'ai': False, 'percent': 100}
 
 
-_DETECTORS = []   # this module's own patchers: stopped by TestAiCheck's fixture, never with patch.stopall()
+_DETECTORS = []   # this module's own patchers, stopped by TestAiCheck's fixture
 
 
 def detector(answer=None, status=200, not_json=False):
+    """Patch the request to the AI detector to answer this; TestAiCheck's fixture undoes it."""
     patcher = patch('app.post.routes.get_request')
     _DETECTORS.append(patcher)
     fetched = patcher.start()
@@ -317,16 +333,19 @@ def detector(answer=None, status=200, not_json=False):
 
 
 class TestAiCheck:
+    """The AI check's routes for a post and a comment, in classic's fragment and the modern one."""
     @pytest.fixture(autouse=True)
     def endpoint(self, app, monkeypatch):
+        """A detector is configured, and the patches a test made with `detector` are undone."""
         monkeypatch.setitem(app.config, 'DETECT_AI_ENDPOINT', 'https://ai.example/x')
         yield
-        # Not patch.stopall(): it stops EVERY patcher in the process, respx's session-wide httpcore mock among them,
-        # and every later test in the worker then made real requests (the full suite's 570 HTTP failures)
+        # Not patch.stopall(): it stops every patcher in the process, respx's session-wide httpcore mock among them, and
+        # later tests in the worker would then make real requests
         while _DETECTORS:
             _DETECTORS.pop().stop()
 
     def check(self, app, world, path, headers=CLASSIC):
+        """Post to a check route as the member; the answer's HTML."""
         client, token = signed_in(app, world['member'])
         return client.post(path, data={'csrf_token': token}, headers=headers).get_data(as_text=True)
 
@@ -354,7 +373,7 @@ class TestAiCheck:
         assert self.check(app, languages, f"/post_reply/{languages['reply'].id}/check_ai") == ''
 
     def test_a_comment_verdict_is_escaped(self, app, languages):
-        """Pre-existing: the comment route put the detector's words into its HTML unescaped."""
+        """The detector's words go into the page's HTML, so they are escaped."""
         detector({'detection_result': '<img src=x onerror=alert(1)>', 'confidence': 0.5})
         html = self.check(app, languages, f"/post_reply/{languages['reply'].id}/check_ai")
         assert '<img' not in html and '&lt;IMG SRC=X ONERROR=ALERT(1)&gt;' in html
@@ -383,7 +402,9 @@ class TestAiCheck:
 
 
 class TestMarkdownSource:
+    """The fragments that swap a post or comment for its markdown and back."""
     def get(self, app, world, path):
+        """The modern fragment at `path` as the member gets it."""
         client, _token = signed_in(app, world['member'])
         return soup_of(client.get(path, headers=MODERN))
 
@@ -406,6 +427,7 @@ class TestMarkdownSource:
 
 
 class TestReactions:
+    """The reactions block under a post or comment, and the picker's list of emoji."""
     def test_a_member_gets_a_picker_that_works_without_scripts(self, app, world):
         post = world['post']
         _response, soup = fetch(app, f'/post/{post.id}', world['member'])
@@ -467,10 +489,10 @@ class TestReactions:
                                headers={'Referer': f"http://test.piefed.local/post/{world['post'].id}"})
         assert response.status_code == 302 and response.headers['Location'].endswith(f"/post/{world['post'].id}")
         classic = client.post(url, data={'csrf_token': token, 'emoji': '👍'}, headers=CLASSIC).get_data(as_text=True)
-        assert 'message_reactions' in classic   # classic's fragment, unchanged
+        assert 'message_reactions' in classic
 
     def test_the_favourite_emoji_list(self, app, world):
-        """The picker's fragment is the member's favourites (spec 2026-12-10-favourite-emoji), not every emoji."""
+        """The picker's fragment is the member's favourites, not every emoji."""
         from app.emoji_favourites import add_favourite
         from app.models import Emoji
         blob = Emoji(token=':blob:', url='https://e.test/blob.png', category='custom', aliases='', instance_id=1)
@@ -492,7 +514,7 @@ class TestReactions:
 
     @pytest.mark.parametrize('kind', ['post', 'comment'])
     def test_an_overlong_emoji_is_refused_not_a_500(self, app, world, kind):
-        """Pre-existing: post_vote.emoji and post_reply_vote.emoji are String(50); a longer one was a 500."""
+        """The vote tables' emoji column holds 50 characters; a longer one is refused before the database sees it."""
         item = world['post'] if kind == 'post' else make_post_reply(world['post'], world['member'], 'hi')
         db.session.commit()
         client, token = signed_in(app, world['member'])
@@ -505,6 +527,7 @@ class TestReactions:
 
 @pytest.fixture
 def flairs(world):
+    """Two flairs of the community, 'question' and 'solved'."""
     from app.models import CommunityFlair
     found = [CommunityFlair(community_id=world['community'].id, flair=name, text_color='#000', background_color='#ff0')
              for name in ('question', 'solved')]
@@ -514,6 +537,7 @@ def flairs(world):
 
 
 class TestFlair:
+    """The flair and labels chooser: who is offered it, and where saving goes."""
     def test_the_author_is_offered_the_chooser_in_the_menu_and_the_page_without_scripts(self, app, world):
         post = world['post']
         soup = menu(app, world, f'/post/{post.id}/options_menu', MODERN)
@@ -571,8 +595,8 @@ class TestFlair:
 
     @pytest.mark.parametrize('field', ['flair-abc', 'flair-99999999999', 'flair--1', 'flair-0', 'flair-٣', 'flair-'])
     def test_a_field_that_names_no_flair_is_ignored_not_a_500(self, app, world, flairs, field):
-        """Pre-existing: a field after `flair-` was read with a bare int(): `flair-abc` was a 500, and an id past the
-        column's range a database error."""
+        """The name of a form field is the sender's choice, so only a whole number in the column's range is looked up.
+        """
         post = world['post']
         client, token = signed_in(app, world['member'])
         headers = dict(MODERN, **{'HX-Current-Url': 'http://test.piefed.local/', 'X-CSRFToken': token})
@@ -583,6 +607,7 @@ class TestFlair:
 
 
 class TestHovercards:
+    """The card about a person that opens from their name."""
     def test_every_name_carries_an_empty_card_that_loads_on_hover(self, app, world):
         member, post = world['member'], world['post']
         _response, soup = fetch(app, f'/post/{post.id}')
@@ -610,7 +635,7 @@ class TestHovercards:
         assert body['role'] == 'group' and body['aria-label'] == member.display_name()
         assert body.find('a', class_='m-hovercard-name')['href'] == f'/u/{member.link()}'
         assert 'Posts: ' in body.get_text()
-        assert not body.find(class_='m-hovercard-bio')   # a new account's bio is members' only, as on the profile
+        assert not body.find(class_='m-hovercard-bio')   # a new account's bio is for members only, as on the profile
         client, _token = signed_in(app, world['member'])
         member_view = soup_of(client.get(f'/user/{member.id}/preview', headers=MODERN))
         assert member_view.find(class_='m-hovercard-bio').get_text() == 'I build benches'
@@ -644,7 +669,9 @@ class TestHovercards:
 
 
 class TestPatternCharts:
+    """The hourly charts of posts, comments and votes an admin sees on a profile."""
     def admin_view(self, app, world):
+        """The member's profile as user 1 sees it."""
         from app.models import User
         founder = User.query.filter_by(user_name='founder').one()
         founder.verified = True
@@ -669,7 +696,7 @@ class TestPatternCharts:
         posting = soup.find('section', id='posting_pattern').find_all('span', class_='m-chart-bar')
         assert sum('--m-bar: 100.0%' in bar['style'] for bar in posting) == 1   # the busiest hour is the full height
         voting = soup.find('section', id='voting_pattern').find_all('span', class_='m-chart-bar')
-        assert all(bar['style'] == '--m-bar: 0%' for bar in voting)   # no votes: no bar divides by zero
+        assert all(bar['style'] == '--m-bar: 0%' for bar in voting)   # no votes: no division by zero
 
     def test_someone_with_nothing_posted_gets_only_the_votes(self, app, world):
         world['member'].post_count, world['member'].post_reply_count = 0, 0
@@ -684,7 +711,9 @@ class TestPatternCharts:
 
 
 class TestComposeTools:
+    """The image picker and the markdown editor on the compose page."""
     def compose(self, app, world, cookies=(), path=None):
+        """The compose page, or the one at `path`, as the member gets it with these cookies."""
         forget_login()
         client = app.test_client()
         login(client, world['member'])
@@ -702,7 +731,7 @@ class TestComposeTools:
         assert dialog['aria-labelledby'] == 'm-media-dialog-title' and dialog['data-confirm-delete'] == 'Delete for good?'
         assert dialog.find('label', attrs={'for': 'm-media-alt'}) and dialog.find('label', attrs={'for': 'm-media-file'})
         assert dialog.find('ul', class_='m-media-list') and dialog.find(attrs={'aria-live': 'polite'})
-        assert dialog.find_parent('form') is None   # its buttons never send the post
+        assert dialog.find_parent('form') is None   # so its buttons never send the post
         assert soup.find('script', src=lambda v: v and 'media_picker.js' in v)['type'] == 'module'
         assert not soup.find('script', src=lambda v: v and 'downarea.js' in v)
         assert not soup.find('textarea', attrs={'data-markdown-editor': True})

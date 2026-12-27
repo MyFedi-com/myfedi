@@ -1,8 +1,11 @@
-// Tests of app/static/js/admin_misc_referral.js. Run: npm run test:js.
+// Tests of app/static/js/admin_misc_referral.js: the prompt that referral-code registration puts in the application
+// question.
+// Run: npm run test:js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { REFERRAL_MODE, setupReferralPrompt } from '../../app/static/js/admin_misc_referral.js';
 
+/** A form field: the given properties, and its listeners by event name. */
 class FakeElement {
     constructor(attributes = {}) { Object.assign(this, attributes); this.listeners = {}; }
     addEventListener(type, fn) { this.listeners[type] = fn; }

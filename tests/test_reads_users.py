@@ -1,8 +1,8 @@
 """app/reads/users.py: one person as a viewer may read them, and the query behind a list of people.
 
-A person the viewer may not read is NoResultFound, for nobody and for a person hidden here alike (follow-up F6); the
-alpha API's handler answers it `Not found`. The lookups by id and by name disagree on a deleted person (`BY_ID`,
-`BY_NAME`); both spellings are pinned here.
+A person the viewer may not read raises NoResultFound, the same for one who does not exist and for one hidden here, so
+the answer does not tell them apart. The lookups by id and by name disagree about a deleted person (`BY_ID`, `BY_NAME`),
+and both are pinned here.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -20,7 +20,7 @@ from tests.two_domains import ONION, primary_request, onion_request
 
 
 def remote_named(name, ap_domain):
-    """The remote arm alpha's get_user hands person_named."""
+    """The condition that the alpha API's get_user passes for a remote person."""
     return and_(func.lower(User.user_name) == name, func.lower(User.ap_domain) == ap_domain)
 
 
@@ -33,8 +33,9 @@ def world(app, api_baseline):
 
 @pytest.fixture
 def onion_person(app, site, two_domains):  # -- two_domains is the fixture
-    """A local account of the local-only onion: hidden off the onion from everyone, and on it from a logged-out
-    viewer."""
+    """A local account of the local-only onion domain. Off the onion it is hidden from everyone, and on it from a
+    logged-out viewer.
+    """
     return two_domains.local_user('hermit', two_domains.domains[1])
 
 
@@ -44,6 +45,7 @@ def listed(people: People, signed_in: bool = True) -> list[str]:
 
 
 class TestById:
+    """`person_by_id`."""
     @pytest.mark.parametrize('signed_in', [False, True], ids=['anonymous', 'signed-in'])
     def test_a_person_is_found(self, world, signed_in):
         assert person_by_id(world.local.id, signed_in) is world.local
@@ -70,6 +72,7 @@ class TestById:
 
 
 class TestByName:
+    """`person_named`."""
     def test_a_bare_name_is_the_storefronts_account(self, world):
         assert person_named('user1', None) is world.local
 
@@ -103,6 +106,7 @@ class TestByName:
 
 
 class TestHidden:
+    """Accounts that are hidden on some domains."""
     @pytest.mark.parametrize('signed_in', [False, True], ids=['anonymous', 'signed-in'])
     def test_an_account_on_its_own_domain(self, app, onion_person, signed_in):
         with onion_request(app):
@@ -126,6 +130,7 @@ class TestHidden:
 
 
 class TestListing:
+    """`person_listing`: its scopes, search and sorts."""
     def test_all_lists_every_account_not_deleted_banned_ones_too(self, world):
         world.baseline.user4.deleted = True
         db.session.commit()

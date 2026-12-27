@@ -1,5 +1,7 @@
-"""A person's account in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §6): each endpoint over v3's function or
-alpha's handler, with its checks and buckets, each answer lemmy-js-client 1.0's type."""
+"""A person's account in Lemmy 1.0's API: login, sign-up, password, settings, blocks and uploads. The endpoints reuse
+the /api/v3 functions or the alpha API's handlers, with their checks and rate limits, and answer in lemmy-js-client
+1.0's types.
+"""
 import json
 from unittest.mock import patch
 
@@ -84,8 +86,7 @@ def test_the_password_is_reset_and_changed(lemmy_v4):
     assert refused(lemmy_v4, 'post', '/account/auth/password_change', {'token': token, 'password': 'x' * 9,
                                                                        'password_verify': 'x' * 9},
                    headers={}, status=404) == 'not_found'
-    # the reset ended every token, the one the fixture issued a moment ago too, however close in time (no same-second
-    # window: app.utils.authorise_api_user compares to the microsecond); a fresh login gets one
+    # The reset ended every token, the one the fixture issued a moment ago included, so a fresh login is needed.
     assert refused(lemmy_v4, 'get', '/account', status=401) == 'incorrect_login'
     fresh = call(lemmy_v4, 'post', '/account/auth/login', {'username_or_email': 'lemmyfour',
                                                            'password': 'reset password here'}, 'LoginResponse',
@@ -115,7 +116,9 @@ def test_the_emailed_check_and_its_resend(lemmy_v4):
 
 
 def test_two_factor_login_is_not_changed_by_a_token_alone(lemmy_v4):
-    """R1: Lemmy's generate and edit carry no password, so they are refused; the web sets it up."""
+    """Lemmy's generate and edit carry no password, so a stolen token could use them. They are refused; two-factor
+    login is set up on the web.
+    """
     assert refused(lemmy_v4, 'post', '/account/auth/totp/generate') == 'couldnt_generate_totp'
     assert refused(lemmy_v4, 'post', '/account/auth/totp/edit', {'totp_token': '123456', 'enabled': False}) in (
         'couldnt_update', 'couldnt_update_user')
@@ -214,6 +217,7 @@ def test_blocks(lemmy_v4):
 
 
 def _upload(person, name='cat.png'):
+    """A stored image that belongs to `person`."""
     stored = File(file_name=name, source_url=f'https://test.piefed.local/static/media/{name}')
     db.session.add(stored)
     db.session.commit()

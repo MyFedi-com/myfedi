@@ -1,15 +1,12 @@
-"""What a Mastodon or a PeerTube server fetches from us, it can read (spec 2026-12-11-federation-interop-contracts-
-design.md §4, for Mastodon 5.0.1 and PeerTube 9.0.0; rules in tests/mastodon_inbox.py, tests/peertube_inbox.py and
-their contracts).
+"""What a Mastodon 5.0.1 or a PeerTube 9.0.0 server fetches from us, it can read (rules in tests/mastodon_inbox.py and
+tests/peertube_inbox.py).
 
-Both sign every fetch (Mastodon: lib/mastodon/... signed_request_actor; PeerTube: its application actor), so each
-document is fetched signed, with secure mode off and on. What they fetch:
-- the signer of a delivery, and for Mastodon the WebFinger answer for it at preferredUsername@the id's host, which
-  must loop back to the same id (PAS:146-178); PeerTube reads only the self link
-  (lib/activitypub/actors/webfinger.ts:48-51);
-- a community: Mastodon stores a Group as an account; PeerTube only a video channel whose owner it can create;
-- a post or comment an Announce or a reply names: Mastodon by fetch_remote_status_service.rb; PeerTube a comment's
-  thread (VC:244-304)."""
+Both sign their fetches, so these are fetched signed, with secure mode off and on (one content-type test is unsigned):
+- the signer of a delivery, and its WebFinger answer, which for Mastodon must loop back to the same id;
+- a community: Mastodon stores a Group as an account, PeerTube only a video channel whose owner it can
+  create;
+- a post or comment that an Announce or a reply names.
+"""
 from types import SimpleNamespace
 
 import pytest
@@ -30,6 +27,7 @@ HOST = SERVER.removeprefix('https://')
 
 @pytest.fixture
 def world(app, db_session):
+    """Local actors and content (a community, a video channel, a post, a reply), and `signer`, a Mastodon user."""
     seed_actors()
     alice = make_user(None, 'alice', local=True, with_keys=True)
     bob = make_user(None, 'bob', local=True, with_keys=True)
@@ -53,6 +51,7 @@ def world(app, db_session):
 
 
 def _fetch(app, path: str, form: str, signer) -> dict:
+    """GET `path` signed, with secure mode on when `form` is 'secure'; must succeed."""
     db.session.get(Site, 1).require_signed_fetch = form == 'secure'
     db.session.commit()
     response = _get(app, path, signer)
@@ -77,8 +76,9 @@ def test_mastodon_stores_our_actors_and_finds_them_by_webfinger(app, world, path
 @pytest.mark.parametrize('form', FORMS)
 @pytest.mark.parametrize('path', ['/u/alice', '/actor', '/c/alices_videos'])
 def test_peertube_creates_our_accounts_and_channels(app, world, path, form):
-    """A video channel names its owner as a Person (app/activitypub/util.py), which PeerTube fetches and creates
-    first (actors/get.ts:214-297). Our ordinary community it cannot create: test_ap_contract_peertube_sent."""
+    """A video channel names its owner as a Person, which PeerTube fetches and creates first. It cannot create
+    our ordinary community; see tests/test_ap_contract_peertube_sent.py.
+    """
     fetch = lambda url: _fetch(app, url.removeprefix(SERVER), form, world.signer)   # noqa: E731
     actor = fetch(SERVER + path)
     assert peertube_reads(actor, 'Actor', PeerTube('peertube.example', fetch=fetch), SERVER + path) == []
@@ -89,7 +89,7 @@ def test_peertube_creates_our_accounts_and_channels(app, world, path, form):
 
 @pytest.mark.parametrize('form', FORMS)
 def test_both_read_our_collection_counts(app, world, form):
-    """Mastodon and PeerTube read a followers or outbox count as a whole number."""
+    """Both read the count as a whole number."""
     for path in ('/u/alice', '/c/books'):
         actor = _fetch(app, path, form, world.signer)
         followers = _fetch(app, actor['followers'].removeprefix(SERVER), form, world.signer)
@@ -107,8 +107,9 @@ def test_mastodon_reads_a_post_or_comment_it_fetches(app, world, which, form):
 
 @pytest.mark.parametrize('path', ACTORS + ['post', 'reply'])
 def test_peertube_takes_what_we_serve_as_an_activitypub_type(app, world, path):
-    """lib/activitypub/activity.ts:57-61 (PeerTube 9.0.0): a fetch answered with another type throws, and a failed
-    actor fetch fails the signature of everything we send. PeerTube asks with its own Accept header."""
+    """PeerTube 9.0.0 throws on another content type, and a failed actor fetch fails the signature of everything
+    we send. It asks with its own Accept header.
+    """
     path = {'post': f'/post/{world.post.id}', 'reply': f'/comment/{world.reply.id}'}.get(path, path)
     with app.test_client() as client:
         response = client.get(path, headers={'Accept': ACCEPT})

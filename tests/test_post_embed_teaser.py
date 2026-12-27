@@ -1,11 +1,9 @@
-"""The embed page's teaser is the embed's: `/post/<id>/embed` renders the post teaser with `embed=True`.
+"""/post/<id>/embed renders the post teaser with `embed=True`.
 
-The teaser macros (app/templates/post/post_teaser/_macros.html) do what an embed needs when `embed` is true: the
-instance's logo, absolute links that open in a new tab (the embed is a frame on another site), and no options menu or
-cross-posts. Upstream's macro refactor (8e328c6ed) stopped passing `embed` from the teaser to the macros, so none of
-it happened: an embed showed the teaser as a page of this site shows it. The Dillo theme's copy had the same gap.
-
-Pages of this site still show the teaser as they did: none of it applies when `embed` is not set."""
+An embed is a frame on another site, so its teaser has the instance's logo, absolute links that open in a new tab, and
+no options menu. The teaser macros must be passed `embed` for that, in the default theme and in Dillo's own copy.
+Pages of this site show the plain teaser.
+"""
 import re
 
 import pytest
@@ -24,6 +22,7 @@ EXTERNAL = f'https://{FIRST}'
 
 @pytest.fixture
 def embedded(branded):
+    """A post in the branded site's community, whose instance has a logo."""
     author = branded.local_user('embedauthor', branded.domains[0])
     community = db.session.query(Community).filter_by(name='goldart').one()
     make_community_member(author, community)
@@ -34,11 +33,13 @@ def embedded(branded):
 
 
 def embed_logo(body: str) -> list[str]:
+    """The <img> tags of the embed's logo."""
     logo = re.search(r'<div class="embed_logo">.*?</div>', body, re.S)
     return re.findall(r'<img [^>]*>', logo.group(0)) if logo else []
 
 
 def title_link(body: str) -> str:
+    """The opening tags of the teaser's title link."""
     return re.search(r'<h3 lang="[^"]*"><a [^>]*class="post_teaser_title_a"[^>]*>', body).group(0)
 
 

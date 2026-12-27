@@ -1,4 +1,6 @@
-"""Each hosted domain has its own instance row; the default keeps row 1 (plan C2 task 1, spec 2026-10-19 §3.1)."""
+"""Each hosted domain has its own instance row, and the primary domain keeps row 1. Covers the row a new domain gets or
+takes over, the migration that made them, and the instance that new accounts, communities, posts and replies carry.
+"""
 import importlib.util
 from datetime import timedelta
 import re
@@ -161,8 +163,6 @@ def test_local_rows_on_the_onion_carry_its_instance(app, db_session, two_domains
     assert two_domains.local_community('cave', first).instance_id == 1
 
 
-# --- the migration ---
-
 def test_the_revision_chain():
     migration = load_migration()
     assert (migration.revision, migration.down_revision) == ('c8f4d2a6b9e1', 'b7e3c1a9d5f2')
@@ -186,7 +186,7 @@ def _instance_ids(connection, table, ids):
 
 @pytest.fixture
 def pre_c2(app, db_session):
-    """The rows as plan C1 left them: every local row on instance 1, a sister domain, and a peer's rows."""
+    """The rows as they were before the migration: every local row on instance 1, a sister domain, and a peer's rows."""
     first_instance = make_instance(FIRST, software='piefed')
     peer = make_instance('peer.example')
     owner = make_user(first_instance, 'owner', local=True)    # user 1, make_community's owner
@@ -226,7 +226,7 @@ def pre_c2(app, db_session):
 
 
 def _upgrade_then_downgrade(connection, rows, peer_id, *, drop_onion_instance: bool):
-    """Downgrade to plan C1's schema, optionally remove the onion's instance row (prod has none), and upgrade."""
+    """Downgrade to the schema before the migration, optionally remove the onion's instance row, and upgrade."""
     migration = load_migration()
     with Operations.context(MigrationContext.configure(connection)):
         PrimaryAndDefault().downgrade()
@@ -263,7 +263,8 @@ def test_the_upgrade_gives_the_domain_a_new_instance_row_and_moves_its_rows(app,
                                            'gone_forever, trusted, silenced, popular FROM instance WHERE id = :id'),
                                       {'id': onion_instance}).one()
             assert tuple(made) == (ONION, 'PieFed', None, None, 0, False, False, False, False, True)
-            # Row 1 holds the primary domain's own users, communities and content: the primary takes it all the same.
+            # Row 1 holds the primary domain's own users, communities and content, and the primary takes it all the
+            # same.
             assert connection.execute(text('SELECT count(*) FROM "user" WHERE instance_id = 1')).scalar() > 0
             assert connection.execute(text('SELECT instance_id FROM site_domain WHERE is_default')).scalar() == 1
         finally:
@@ -294,7 +295,7 @@ def test_the_upgrade_reuses_an_instance_row_named_for_the_domain(app, pre_c2):
 
 
 def test_on_a_database_without_row_one_the_default_gets_a_row_of_its_own(app, db_session):
-    """A database migrated before `flask init-db` has made row 1, as the test stack's is."""
+    """The migrations may run before `flask init-db` has made row 1."""
     db.session.close()
     migration = load_migration()
     with db.engine.connect() as connection:
@@ -314,8 +315,6 @@ def test_on_a_database_without_row_one_the_default_gets_a_row_of_its_own(app, db
     # would be.
     assert tuple(made) == (1, FIRST, 'PieFed', None)
 
-
-# --- an instance row a new domain may not take over (fix round 1, I1) ---
 
 def _server_with_content(domain: str) -> Instance:
     """A peer this site federates with: one of its users is stored here."""
@@ -339,7 +338,7 @@ def test_the_domains_form_refuses_a_server_this_site_federates_with(app, db_sess
 
 
 def test_the_domains_form_refuses_the_main_instance_rows_domain(app, db_session, site):
-    """SERVER_NAME changed since init-db: row 1 still carries the old name, which is not the primary's to give."""
+    """SERVER_NAME changed after init-db, so row 1 still carries the old name. No other domain may take that row."""
     make_instance('old.example', software='piefed')
     db.session.add(SiteDomain(domain=FIRST, is_primary=True))
     db.session.commit()
@@ -468,8 +467,6 @@ def test_the_downgrade_leaves_remote_rows_on_a_sister_row_alone(app, pre_c2):
     assert after == ({rows['user']['remote']: existing}, {rows['post']['remote']: existing})
 
 
-# --- a hosted row never gets an inbox back ---
-
 def test_the_instance_profile_task_leaves_a_hosted_row_alone(app, db_session):
     make_instance(FIRST, software='piefed')
     db.session.add(SiteDomain(domain='faraway.test', federates=False))
@@ -485,10 +482,9 @@ def test_the_instance_profile_task_leaves_a_hosted_row_alone(app, db_session):
 
 
 def test_the_interop_harness_probes_a_table_only_init_db_fills():
-    """interop/run.sh runs `flask init-db` when its probe table is empty. `flask db upgrade` runs first and some
-    migrations seed rows (from c8f4d2a6b9e1 an instance row), so the probe must be a table no migration writes, and
-    no request either: not `site`, which the first request fills since D911 (run.sh's own wait_http is a request), but
-    `language`, which only init-db's `Language(...)` rows fill."""
+    """interop/run.sh runs `flask init-db` when its probe table is empty. `flask db upgrade` and a request run before
+    the probe, and both fill some tables. So the probe must be a table that only init-db fills: `language`.
+    """
     script = (Path(__file__).resolve().parent.parent / 'interop' / 'run.sh').read_text()
     probe = re.search(r"select count\(\*\) from (\w+)'", script)
     assert probe is not None and probe.group(1) == 'language'
@@ -496,8 +492,6 @@ def test_the_interop_harness_probes_a_table_only_init_db_fills():
     writes = re.compile(r'insert\s+into\s+"?language"?[\s(]|(?<!\w)table\(\s*[\'"]language[\'"]', re.IGNORECASE)
     assert [path.name for path in versions if writes.search(path.read_text())] == []
 
-
-# --- a new row takes its domain's instance (plan C2 task 2) ---
 
 def _admin_adding(app):
     """A client logged in as an administrator who may add users, and its CSRF token."""
@@ -573,8 +567,7 @@ def test_an_onion_users_community_post_and_reply_carry_the_onion_instance(app, d
 
 
 def test_a_clearnet_users_post_and_reply_keep_the_default_instance(app, db_session, site, per_domain_creation_domains):
-    """The primary domain unchanged (plan C2 final wave): a clearnet account's post and reply are on row 1, in its own
-    community and in the onion's alike, since a post's row is its author's."""
+    """A post's or reply's row is its author's, in the clearnet's community and in the onion's alike."""
     default, onion = per_domain_creation_domains
     client, token = _admin_adding(app)
     torfan = _admin_add_user(app, client, token, 'torfan', onion)

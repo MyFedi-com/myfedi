@@ -1,23 +1,8 @@
-"""Community moderation authority: who may ban, unban, promote and demote.
+"""Community moderation authority (app/community/routes.py): who may ban, unban, promote and demote, what an
+instance-banned moderator can still do, and what a ban deletes. A member's own block of a community is here as well.
 
-Sub-project 80, slice A. `app/community/routes.py` is the second-densest
-authorization surface in the repository (D891) and this is the group that
-decides what a moderator can do to other accounts.
-
-Three defects were found by reading, before a line of test was written:
-
-* `community_unban_user` accepted GET and had no form, and `login_required`
-  validates CSRF only for POST -- so a moderator who loaded an `<img>` tag
-  anywhere on the web unbanned that user (D955);
-* five routes in this group never checked `current_user.banned`, while every
-  neighbouring route did -- so an instance-banned account kept its power to ban
-  and unban other people and to promote and demote owners (D956);
-* `community_moderate_subscribers` ran its find-and-ban form BEFORE any
-  authorization check, so any logged-in account could make the instance fetch
-  an arbitrary remote actor (D957).
-
-The durable artefact is `test_no_state_changing_route_answers_a_banned_user`,
-in the shape D901 established for the admin blueprint.
+`community_world` has one community with `moderator` (also its owner), `second` (a plain moderator) and `member`.
+`moderator_client` is signed in as `moderator`.
 """
 import re
 from unittest.mock import patch
@@ -35,8 +20,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 
 def instance(domain='test.piefed.local', software='piefed'):
-    """Fact 394: `make_instance` always INSERTs and `Instance.domain` is
-    unique, so a second call for the local instance is a UniqueViolation."""
+    """The instance for `domain`, made if it is missing. make_instance always inserts, and domains are unique."""
     from app.models import Instance
 
     existing = Instance.query.filter_by(domain=domain).first()
@@ -52,8 +36,9 @@ def login(client, user):
 
 
 def csrf(app, client):
-    """Fact 355: `login_required` validates CSRF itself for POST, regardless of
-    WTF_CSRF_ENABLED."""
+    """A valid token, with its raw half put into the client's session. login_required checks it on every POST, whatever
+    WTF_CSRF_ENABLED says.
+    """
     from flask import session as flask_session
     from flask_wtf.csrf import generate_csrf
 
@@ -74,11 +59,10 @@ def url(app, endpoint, **values):
 
 @pytest.fixture
 def community_world(app, db_session):
-    """One community, four accounts: the instance owner, a moderator who is
-    also an owner, a second moderator, and an ordinary member to act on."""
+    """One community, its owner, a second moderator and an ordinary member. User 1, an admin, is made first."""
     local = instance()
     founder = make_user(local, 'founder', local=True)
-    assert founder.id == 1  # fact 347
+    assert founder.id == 1  # user 1 is an admin
     moderator = make_user(local, 'themod', local=True)
     second = make_user(local, 'secondmod', local=True)
     member = make_user(local, 'member', local=True)
@@ -103,11 +87,9 @@ def moderator_client(app, community_world):
 
 
 def _ban(community, user, by, flag_membership=True):
-    """`flag_membership=False` matters: `Community.moderators()` filters
-    `is_banned == False` (app/models.py:722), so flipping the membership flag
-    also removes the person from the moderator list -- and the routes' "you may
-    not act on a moderator" guard reads that list. A row that wants somebody to
-    stay a moderator has to ban them without it."""
+    """Ban `user` from `community`. `flag_membership=False` leaves their CommunityMember row alone, for a banned person
+    who has to stay a moderator: `Community.moderators()` leaves out memberships flagged `is_banned`.
+    """
     row = CommunityBan(community_id=community.id, user_id=user.id,
                        banned_by=by.id, reason='spam')
     db.session.add(row)
@@ -120,15 +102,8 @@ def _ban(community, user, by, flag_membership=True):
     return row
 
 
-# The tables this blueprint writes. A fingerprint over their CONTENTS, not
-# their row counts: these routes update as much as they insert, and a ratchet
-# that counted rows would miss `report.status`, `community_member.is_owner` and
-# every wiki edit.
-#
-# `user` is excluded and named here because app/request_hooks.py:110 sets
-# `current_user.last_seen` on every request, so it changes whatever the route
-# does. Nothing this blueprint does to a `user` row is invisible elsewhere:
-# the community-level effects all land in community_member or community_ban.
+# The tables this blueprint writes, compared by content because its routes update as much as they insert. `user` is left
+# out, because every request sets the visitor's last_seen.
 _WATCHED_TABLES = (
     'community', 'community_member', 'community_ban', 'community_block',
     'community_wiki_page', 'community_wiki_page_revision', 'community_flair',
@@ -164,25 +139,10 @@ def _is_owner(community, user):
     return bool(membership and membership.is_owner)
 
 
-# --------------------------------------------------------------------------
-# D955: the unban must not happen on a GET
-# --------------------------------------------------------------------------
-
-
 def test_an_unban_cannot_be_driven_by_a_bare_get(app, community_world,
                                                  moderator_client):
-    """D955's pin, inverted.
-
-    The route accepted GET, had no form, and unbanned on whichever method
-    arrived -- and `login_required` validates CSRF only for POST, so a GET
-    carried no token at all. A moderator who loaded
-
-        <img src="https://instance/community/community/1/3/unban_user_community">
-
-    on any page anywhere unbanned user 3. Measured before the fix:
-
-        PROBE c1 GET with NO csrf token, status: 302
-        PROBE c1 ban row still there? False
+    """login_required checks the CSRF token only on a POST. With a GET, an `<img>` on any page could make a moderator
+    unban somebody.
     """
     community, moderator, second, member = community_world
     client, token = moderator_client
@@ -199,8 +159,6 @@ def test_an_unban_cannot_be_driven_by_a_bare_get(app, community_world,
 
 def test_a_post_without_a_csrf_token_is_refused(app, community_world,
                                                 moderator_client):
-    """The other half of D955: POST-only is only a fix because POST is where
-    `login_required` validates the token. A POST with no token must fail."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     _ban(community, member, moderator)
@@ -210,20 +168,14 @@ def test_a_post_without_a_csrf_token_is_refused(app, community_world,
     with patch('app.community.routes.task_selector'):
         response = client.post(target, data={})
 
-    # 400, not 500. `validate_csrf` raises wtforms' ValidationError, and there
-    # is no CSRFProtect registered on this app to turn that into a response, so
-    # until D958 a missing or stale token answered 500 with a traceback on
-    # every route using this decorator.
     assert response.status_code == 400
     assert _is_banned(community, member)
 
 
 def test_a_moderator_can_unban(app, community_world, moderator_client):
-    """The feature itself, through the method the template now uses. Both the
-    CommunityBan row and the membership flag are asserted: the row is what
-    moderators control, the flag is what keeps the community out of the
-    person's feed, and leaving either behind is a different kind of
-    half-unbanned."""
+    """The CommunityBan row and the membership's flag both have to go. The flag is what keeps the community out of the
+    person's feed.
+    """
     community, moderator, second, member = community_world
     client, token = moderator_client
     _ban(community, member, moderator)
@@ -242,8 +194,7 @@ def test_a_moderator_can_unban(app, community_world, moderator_client):
 
 
 def test_an_unban_notifies_a_local_user(app, community_world, moderator_client):
-    """`if user.is_local():` -- the person is told, and their unread count goes
-    up. A remote user is told by the federated activity instead."""
+    """A remote user learns of it from the federated activity instead."""
     from app.models import Notification
 
     community, moderator, second, member = community_world
@@ -264,7 +215,6 @@ def test_an_unban_notifies_a_local_user(app, community_world, moderator_client):
 
 def test_an_unban_of_a_remote_user_creates_no_local_notification(
         app, community_world, moderator_client):
-    """The false arm. A remote account has no notifications page here."""
     from app.models import Notification
 
     community, moderator, second, member = community_world
@@ -284,8 +234,7 @@ def test_an_unban_of_a_remote_user_creates_no_local_notification(
 
 def test_unbanning_someone_who_is_not_banned_is_harmless(
         app, community_world, moderator_client):
-    """`if existing_ban:` -- the link is rendered from a list that may be
-    stale, and a second click must not raise."""
+    """The list with the button on it may be out of date."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -302,8 +251,7 @@ def test_unbanning_someone_who_is_not_banned_is_harmless(
 
 def test_a_moderator_cannot_be_unbanned_through_this_route(
         app, community_world, moderator_client):
-    """`and not community.is_moderator(user)` -- the guard that stops a
-    moderator acting on another moderator."""
+    """One moderator may not act on another."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     _ban(community, second, moderator, flag_membership=False)
@@ -317,7 +265,6 @@ def test_a_moderator_cannot_be_unbanned_through_this_route(
 
 
 def test_an_ordinary_member_cannot_unban(app, community_world):
-    """The route's own authorization, separate from the banned check."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -332,11 +279,6 @@ def test_an_ordinary_member_cannot_unban(app, community_world):
     assert _is_banned(community, member)
 
 
-# --------------------------------------------------------------------------
-# D956: a banned account keeps no authority
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize('endpoint, extra, target', [
     ('community.community_ban_user',
      {'reason': 'because', 'ban_until': '', 'submit': 'Ban'}, 'member'),
@@ -346,30 +288,10 @@ def test_an_ordinary_member_cannot_unban(app, community_world):
 ])
 def test_a_banned_moderator_cannot_use_its_authority(app, community_world,
                                                      endpoint, extra, target):
-    """D956's pin, inverted.
-
-    `current_user.banned` is checked by `add_post`, `community_edit`,
-    `community_delete`, `community_add_moderator`, `community_find_moderator`,
-    `community_moderate`, the RSS routes and `community_moderate_comments` --
-    and was checked by none of these. So an instance-banned account that held
-    community authority could not post or edit the community, but could still
-    ban and unban people and promote and demote owners. Measured:
-
-        PROBE c2 banned moderator ban POST status: 302
-        PROBE c2 victim now banned from community? True
-        PROBE c3 banned owner make_owner status: 302
-        PROBE c3 other is now an owner? True
-
-    `banned` is the instance's primary sanction; one that leaves the person's
-    power over other accounts intact is not a sanction.
-    """
+    """A ban from the instance must take away the power over other accounts too, and not only posting."""
     community, moderator, second, member = community_world
 
-    # Fact 350: each case is set up so the action WOULD change something. Three
-    # of these four were vacuous when first written -- unbanning someone who is
-    # not banned, promoting someone who is not a moderator and demoting someone
-    # who is not an owner all do nothing whether or not the guard is there, and
-    # the mutation of the guard survived them.
+    # Each case starts from a state the action would change. Otherwise it would pass without the check.
     if target == 'member':
         subject, before = member, lambda: _is_banned(community, member)
     elif target == 'banned_member':
@@ -378,10 +300,8 @@ def test_a_banned_moderator_cannot_use_its_authority(app, community_world,
     elif target == 'second':
         subject, before = second, lambda: _is_owner(community, second)
     else:
-        # The banned owner stands down -- the only remove_owner clause an owner
-        # can satisfy against themselves. `second` is made an owner too, or
-        # num_owners() == 1 refuses it for an unrelated reason and the row goes
-        # vacuous a second way.
+        # A banned owner stands down, the only removal an owner may do. `second` becomes an owner too, or the check on
+        # the last owner would refuse it instead.
         membership = CommunityMember.query.filter_by(community_id=community.id,
                                                      user_id=second.id).first()
         membership.is_owner = True
@@ -420,32 +340,16 @@ def test_a_banned_moderator_cannot_reach_the_subscriber_list(app,
 
 
 def test_no_state_changing_route_answers_a_banned_user(app, community_world):
-    """The durable artefact, in the shape D901 established for `app/admin`.
+    """Requests every rule of the community blueprint that changes something, as an instance-banned moderator, and
+    compares the tables the blueprint writes before and after. It is there to notice a new route that nobody wrote a
+    test for.
 
-    Every rule on the community blueprint that changes state is requested as an
-    instance-banned moderator, and the state this blueprint can write is
-    fingerprinted before and after: nothing may change.
+    It is a floor and not a proof. A bare POST with a plausible id does nothing on a route that needs a valid form, a
+    real slug or an actor it can resolve, so a missing check there does not show.
+    tests/test_community_wiki_flair_reports.py covers those one by one.
 
-    **WHAT THIS ROW DOES AND DOES NOT CATCH.** It drives each rule with a bare
-    POST and a plausible id, so it catches a route whose work that is enough to
-    trigger -- `community.community_report` was found exactly this way, and its
-    check removed again still fails this row. It does NOT catch a route that
-    needs a valid form body, a real slug or a resolvable actor to do anything,
-    because the request stops before the work either way. Measured: removing
-    the banned check from `community_wiki_add`, `community_flair_delete` and
-    `community_moderate_report_resolve` leaves this row passing.
-
-    So this is a FLOOR, not a proof. The per-route rows in
-    `tests/test_community_wiki_flair_reports.py` are what actually pin those
-    eight; this one is what notices a route nobody thought to write a row for.
-    Saying so matters: D973 is the finding that its earlier version -- which
-    only flagged a 200 -- passed while eight routes were unguarded, and a
-    ratchet that cannot fail for its own defect is worse than none, because it
-    is also a claim.
-
-    Read-only and self-service rules are excluded BY NAME rather than guessed
-    from the method, so adding a route means deciding which side of the line it
-    is on.
+    Routes that only read, or only change the caller's own relationship to a community, are listed by name, so whoever
+    adds a route has to decide which kind it is.
     """
     community, moderator, second, member = community_world
     moderator.banned = True
@@ -455,9 +359,7 @@ def test_no_state_changing_route_answers_a_banned_user(app, community_world):
     login(client, moderator)
     token = csrf(app, client)
 
-    # Rules that only read. Each is a deliberate decision, not an oversight:
-    # a banned user may still look at a community, its wiki and its modlog,
-    # because they can see all of that while logged out too.
+    # routes that only read: a banned user can see all of this while logged out too
     read_only = {
         'community.show_community', 'community.show_community_rss',
         'community.show_community_ical', 'community.community_mod_list',
@@ -473,11 +375,8 @@ def test_no_state_changing_route_answers_a_banned_user(app, community_world):
         'community.community_invite_accept', 'community.get_sidebar',
     }
 
-    # Routes that change state but only the CALLER'S OWN relationship to a
-    # community. A banned account may still leave a community or hide it from
-    # its own feed -- refusing that would trap somebody in a place they are
-    # already barred from taking part in. They are listed rather than inferred,
-    # for the same reason as the read-only set.
+    # routes that only change the caller's own relationship to a community: refusing these would trap a banned account
+    # in a community it can no longer take part in
     self_service = {
         'community.unsubscribe', 'community.community_block',
         'community.community_unblock', 'community.community_leave_all',
@@ -511,14 +410,11 @@ def test_no_state_changing_route_answers_a_banned_user(app, community_world):
                     getattr(client, method)(
                         path, data={'csrf_token': token})
         except Exception:
-            # A route that raises has not silently done the work, which is what
-            # this row is about; it is a different finding if it happens.
+            # a route that raises has not quietly done the work
             continue
 
-        # The STATUS IS NOT THE TEST. D973: this row used to flag a rule only
-        # when it answered 200, and every route on this blueprint redirects on
-        # success -- so it passed while eight state-changing routes had no
-        # banned check at all. What matters is whether the work happened.
+        # The status says nothing, because these routes redirect both on success and on refusal. What counts is whether
+        # anything changed.
         after = _state_fingerprint()
         if after != before:
             changed = sorted(k for k in set(before) | set(after)
@@ -532,26 +428,10 @@ def test_no_state_changing_route_answers_a_banned_user(app, community_world):
         'instance-banned moderator:\n  ' + '\n  '.join(answered))
 
 
-# --------------------------------------------------------------------------
-# D957: the subscriber page must check before it fetches
-# --------------------------------------------------------------------------
-
-
 def test_a_non_moderator_cannot_make_the_server_fetch_an_actor(app,
                                                                community_world):
-    """D957's pin, inverted.
-
-    The find-and-ban form was handled BEFORE any authorization check, and
-    `find_actor_or_create` reaches `create_actor_from_remote` -- an outbound
-    fetch of a handle the submitter chose. Measured, as a user with no
-    relationship to the community at all:
-
-        PROBE s1 is nobody a moderator? False
-        PROBE s1 find_actor_or_create called by a NON-moderator?
-            [call('victim@attacker.example')]
-
-    The ban itself was safe, because the redirect lands on
-    `community_ban_user`, which checks. The fetch was not.
+    """The find-and-ban form resolves a handle its sender chose, which can fetch from another server. So the
+    authorization check has to come before the form.
     """
     community, moderator, second, member = community_world
     nobody = make_user(instance('elsewhere.example'), 'nobody', local=True)
@@ -574,8 +454,6 @@ def test_a_non_moderator_cannot_make_the_server_fetch_an_actor(app,
 
 def test_a_moderator_can_still_find_and_ban(app, community_world,
                                             moderator_client):
-    """The feature the check must not break: a moderator submits a handle, the
-    actor is resolved, and the ban page opens for them."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -594,12 +472,8 @@ def test_a_moderator_can_still_find_and_ban(app, community_world,
 
 def test_a_handle_that_resolves_to_nothing_says_so(app, community_world,
                                                    moderator_client):
-    """The `else` of `isinstance(user_to_ban, User)` -- a handle may resolve to
-    a community or to nothing at all, and neither can be banned.
-
-    D964, fixed: the handle was interpolated into the string before gettext
-    saw it, so no catalogue entry could match. The msgid is fixed now and the
-    handle is passed as a parameter."""
+    """The handle is passed to gettext as a parameter. Formatted into the string first, no translation could match it.
+    """
     community, moderator, second, member = community_world
     client, token = moderator_client
     asked = []
@@ -624,9 +498,7 @@ def test_a_handle_that_resolves_to_nothing_says_so(app, community_world,
 
 def test_the_subscriber_list_shows_members_and_hides_the_banned(
         app, community_world, moderator_client):
-    """The list is what a moderator acts from, so who is on it matters: banned
-    members are shown separately, and deleted or instance-banned accounts are
-    not shown at all."""
+    """Moderators act from this list. Banned members are listed separately, and deleted accounts not at all."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     gone = make_user(instance(), 'gone', local=True)
@@ -661,10 +533,7 @@ def test_an_ordinary_member_cannot_read_the_subscriber_list(app,
 
 
 def test_staff_can_read_the_subscriber_list(app, community_world):
-    """D963, fixed (owner ruling): the subscriber list asks `can_moderate`,
-    like the other moderation routes, so staff who moderate nothing may see
-    who is subscribed and banned. It asked bare `is_admin()` and refused
-    them."""
+    """Staff who moderate nothing here may see it, as on the other moderation routes."""
     community, moderator, second, member = community_world
     staffer = _staff()
     client = app.test_client()
@@ -676,11 +545,6 @@ def test_staff_can_read_the_subscriber_list(app, community_world):
 
     assert response.status_code == 200
     assert render.call_args_list != []
-
-
-# --------------------------------------------------------------------------
-# Ownership
-# --------------------------------------------------------------------------
 
 
 def test_an_owner_can_promote_a_moderator(app, community_world, moderator_client):
@@ -697,8 +561,7 @@ def test_an_owner_can_promote_a_moderator(app, community_world, moderator_client
 
 def test_a_non_moderator_cannot_be_promoted_to_owner(app, community_world,
                                                      moderator_client):
-    """`and community.is_moderator(user)` -- ownership is an escalation of
-    moderator, not a way to grant authority to someone who has none."""
+    """Only a moderator can be made an owner."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -711,8 +574,6 @@ def test_a_non_moderator_cannot_be_promoted_to_owner(app, community_world,
 
 
 def test_an_ordinary_moderator_cannot_promote(app, community_world):
-    """`community.is_owner() or current_user.is_admin_or_staff()` -- a plain
-    moderator may not make owners."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, second)
@@ -727,11 +588,7 @@ def test_an_ordinary_moderator_cannot_promote(app, community_world):
 
 
 def _staff(name='staffer'):
-    """`is_admin_or_staff()` reads the ROLE NAME -- `is_admin()` looks for a
-    role called 'Admin' and `is_staff()` for one called 'Staff'
-    (app/models.py:1259-1275). A permission granted through a bespoke role, as
-    `grant_permission` makes, does not satisfy it.
-    """
+    """A user with the Staff role, which holds `moderate all communities`."""
     from app.models import Role, role_grant
 
     user = make_user(instance(), name, local=True)
@@ -748,8 +605,7 @@ def _staff(name='staffer'):
 
 
 def test_staff_can_promote_without_being_a_moderator(app, community_world):
-    """The `or current_user.is_admin_or_staff()` arm -- instance staff can
-    repair a community whose owners have gone."""
+    """Staff can repair a community whose owners have gone."""
     community, moderator, second, member = community_world
     staffer = _staff()
     client = app.test_client()
@@ -765,8 +621,7 @@ def test_staff_can_promote_without_being_a_moderator(app, community_world):
 
 
 def test_an_owner_can_stand_down(app, community_world, moderator_client):
-    """`community.is_owner() and user.id == current_user.id` -- the only way an
-    owner may remove an owner is themselves."""
+    """An owner can only be removed by themselves or by staff."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     membership = CommunityMember.query.filter_by(community_id=community.id,
@@ -784,8 +639,7 @@ def test_an_owner_can_stand_down(app, community_world, moderator_client):
 
 def test_the_last_owner_cannot_stand_down(app, community_world,
                                           moderator_client):
-    """`if community.num_owners() == 1` -- a community with no owner cannot be
-    administered by anyone but instance staff."""
+    """A community with no owner could only be administered by the instance's staff."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -802,8 +656,6 @@ def test_the_last_owner_cannot_stand_down(app, community_world,
 
 def test_an_owner_cannot_remove_another_owner(app, community_world,
                                               moderator_client):
-    """`community.is_owner() and ... and not community.is_owner(user)` -- one
-    owner may not depose another; only instance staff can."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     membership = CommunityMember.query.filter_by(community_id=community.id,
@@ -820,7 +672,6 @@ def test_an_owner_cannot_remove_another_owner(app, community_world,
 
 
 def test_staff_can_remove_an_owner(app, community_world):
-    """`current_user.is_admin_or_staff() and community.is_owner(user)`."""
     community, moderator, second, member = community_world
     membership = CommunityMember.query.filter_by(community_id=community.id,
                                                  user_id=second.id).first()
@@ -857,15 +708,10 @@ def test_the_ownership_routes_are_404_for_things_that_do_not_exist(
     assert missing_user.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# Banning
-# --------------------------------------------------------------------------
-
-
 def test_a_moderator_can_ban_a_member(app, community_world, moderator_client):
-    """Both rows again: CommunityBan is what moderators control, and
-    CommunityMember.is_banned is what keeps the community out of the person's
-    home feed. The route's own comment says so."""
+    """Two rows again: the CommunityBan, and the membership's `is_banned`, which keeps the community out of the
+    person's home feed.
+    """
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -891,7 +737,6 @@ def test_a_moderator_can_ban_a_member(app, community_world, moderator_client):
 
 def test_a_ban_until_a_future_date_is_stored(app, community_world,
                                              moderator_client):
-    """`if form.ban_until.data is not None and form.ban_until.data > utcnow().date()`."""
     from datetime import timedelta
 
     from app.models import utcnow
@@ -913,8 +758,7 @@ def test_a_ban_until_a_future_date_is_stored(app, community_world,
 
 def test_a_ban_until_a_past_date_is_ignored(app, community_world,
                                             moderator_client):
-    """The false arm. A date already gone would make the ban expire the moment
-    it was applied, which reads as the ban not working."""
+    """The ban would expire as soon as it was made, which would look like a ban that does not work."""
     from datetime import timedelta
 
     from app.models import utcnow
@@ -935,8 +779,7 @@ def test_a_ban_until_a_past_date_is_ignored(app, community_world,
 
 def test_banning_someone_already_banned_does_not_add_a_second_row(
         app, community_world, moderator_client):
-    """`if not existing:` -- two moderators acting on the same report would
-    otherwise leave two bans, and unbanning removes one."""
+    """Two moderators may act on the same report, and an unban removes only one row."""
     community, moderator, second, member = community_world
     client, token = moderator_client
     _ban(community, member, moderator)
@@ -968,7 +811,6 @@ def test_a_moderator_cannot_be_banned_through_this_route(app, community_world,
 
 def test_the_ban_form_renders_for_a_moderator(app, community_world,
                                               moderator_client):
-    """The GET arm -- the page the moderator fills in."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -981,14 +823,8 @@ def test_the_ban_form_renders_for_a_moderator(app, community_world,
 
 
 def test_an_ordinary_member_cannot_ban(app, community_world):
-    """The CALLER half of `(community.is_moderator() or
-    current_user.is_admin_or_staff()) and not community.is_moderator(user)`.
-
-    The target is a second ordinary member, not a moderator: aiming at a
-    moderator satisfies neither clause, so the row would pass with the caller
-    check deleted. The mutation pass found exactly that -- dropping the whole
-    left-hand side survived until this row named a target the guard would
-    otherwise allow.
+    """The target is another ordinary member. A moderator would be refused as a target, whoever asked, and the check on
+    the caller would not be tested.
     """
     community, moderator, second, member = community_world
     bystander = make_user(instance(), 'bystander', local=True)
@@ -1010,8 +846,6 @@ def test_an_ordinary_member_cannot_ban(app, community_world):
 
 
 def test_an_ordinary_member_cannot_ban_a_moderator_either(app, community_world):
-    """The TARGET half, kept separate so each clause has a row that only it
-    can satisfy."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -1028,19 +862,11 @@ def test_an_ordinary_member_cannot_ban_a_moderator_either(app, community_world):
 
 def test_staff_cannot_remove_ownership_from_someone_who_is_not_an_owner(
         app, community_world):
-    """`current_user.is_admin_or_staff() and community.is_owner(user)` -- the
-    second half.
-
-    A staff member aiming at a plain moderator satisfies no clause of the
-    three, so the route refuses. Without the `and community.is_owner(user)` it
-    would proceed and clear a flag that is already false -- invisible in the
-    database, which is why this row asserts the STATUS. The mutation pass found
-    it: dropping that half survived every row that checked rows rather than
-    responses.
+    """Going ahead would only clear a flag that is already clear, so the status is the one thing that shows the
+    refusal.
     """
     community, moderator, second, member = community_world
-    # A third owner, so num_owners() != 1 and the refusal cannot be mistaken
-    # for the last-owner guard.
+    # a second owner, so that the refusal cannot come from the check on the last one
     third = make_user(instance(), 'thirdowner', local=True)
     db.session.commit()
     membership = make_community_member(third, community, is_moderator=True)
@@ -1060,15 +886,8 @@ def test_staff_cannot_remove_ownership_from_someone_who_is_not_an_owner(
     assert not _is_owner(community, second)
 
 
-# --------------------------------------------------------------------------
-# community_block -- a member's own block, not moderation
-# --------------------------------------------------------------------------
-
-
 def test_blocking_a_community_hides_it(app, community_world):
-    """This is the ONE route in the group that is not moderation authority: it
-    is a member acting on their own feed, which is why a banned account may
-    still do it."""
+    """A block is about the member's own feed and is no moderation, so a banned account may still do it."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -1084,7 +903,6 @@ def test_blocking_a_community_hides_it(app, community_world):
 
 
 def test_blocking_twice_does_not_add_a_second_row(app, community_world):
-    """`if not existing:`."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -1101,8 +919,9 @@ def test_blocking_twice_does_not_add_a_second_row(app, community_world):
 
 def test_blocking_from_a_post_page_redirects_the_htmx_caller(app,
                                                              community_world):
-    """The HX-Request arm. Blocking from a post page whose post belongs to the
-    blocked community must move the reader somewhere that still exists."""
+    """Despite its name, the request comes from the home page (`HX-Current-Url: /`), and the reader is sent there
+    again.
+    """
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -1130,12 +949,8 @@ def test_blocking_a_community_that_does_not_exist_is_a_404(app,
     assert response.status_code == 404
 
 
-# --------------------------------------------------------------------------
-# D959: deleting a banned user's contributions
-# --------------------------------------------------------------------------
-
-
 def _post_and_reply(author, community, marker):
+    """A post and a reply to it by `author` in `community`. `marker` keeps the ids apart."""
     from app.models import Post, PostReply
 
     post = Post(user_id=author.id, community_id=community.id, title=f'post {marker}',
@@ -1152,22 +967,8 @@ def _post_and_reply(author, community, marker):
 
 def test_deleting_a_banned_users_replies_stays_in_this_community(
         app, community_world, moderator_client):
-    """D959's pin, inverted -- the sharpest defect in this slice.
-
-    The query filtered `PostReply.user_id == user.id, Post.community_id ==
-    community.id`, and `Post` is not joined. SQLAlchemy puts it in the FROM
-    clause on its own, so the condition holds whenever the community has ANY
-    post, and every reply the user had ever written anywhere matched. **A
-    moderator of one community, ticking "delete replies" while banning
-    somebody, destroyed that person's comments across the whole instance.**
-    Measured:
-
-        PROBE x1 replies the ban would delete for community "here":
-            ['reply in elsewhere', 'reply in here']
-        PROBE x1 replies actually in "here": ['reply in here']
-
-    The row bans from `general` and asserts the reply in `elsewhere` survives,
-    which is the only thing that separates the two queries.
+    """The member has replied in two communities. A query that fails to join the replies to their posts would match
+    both, and a moderator of one community could then delete somebody's replies everywhere.
     """
     community, moderator, second, member = community_world
     elsewhere = make_community('elsewhere')
@@ -1192,9 +993,6 @@ def test_deleting_a_banned_users_replies_stays_in_this_community(
 
 def test_deleting_a_banned_users_posts_stays_in_this_community(
         app, community_world, moderator_client):
-    """The posts arm, which was already correct -- `Post.community_id` on a
-    `Post` query. It is pinned so the fix to its neighbour cannot be copied
-    the wrong way."""
     community, moderator, second, member = community_world
     elsewhere = make_community('elsewhere')
     db.session.commit()
@@ -1216,9 +1014,6 @@ def test_deleting_a_banned_users_posts_stays_in_this_community(
 
 def test_a_ban_that_deletes_nothing_leaves_the_content_alone(
         app, community_world, moderator_client):
-    """Both checkboxes unticked. Banning without deleting is the common case,
-    and `if posts:` / `if post_replies:` also decide whether the operator is
-    told anything happened."""
     community, moderator, second, member = community_world
     post, reply = _post_and_reply(member, community, 'here')
 
@@ -1238,9 +1033,7 @@ def test_a_ban_that_deletes_nothing_leaves_the_content_alone(
 
 def test_deleting_when_there_is_nothing_to_delete_says_nothing(
         app, community_world, moderator_client):
-    """`if posts:` and `if post_replies:` -- the false arms. A moderator who
-    ticks the boxes for a user with no content must not be told content was
-    deleted."""
+    """A moderator who ticks the boxes for somebody with no content must not be told that content was deleted."""
     community, moderator, second, member = community_world
 
     with patch('app.community.routes.task_selector'):
@@ -1258,12 +1051,8 @@ def test_deleting_when_there_is_nothing_to_delete_says_nothing(
     assert 'have been deleted' not in messages
 
 
-# --------------------------------------------------------------------------
-# The subscriber list's search and sort
-# --------------------------------------------------------------------------
-
-
 def _subscribers(app, client, community, query=''):
+    """What the subscriber page gives its template."""
     with patch('app.community.routes.render_template', return_value='rendered') as render:
         client.get(url(app, 'community.community_moderate_subscribers',
                        actor=community.name) + (f'?{query}' if query else ''))
@@ -1292,10 +1081,7 @@ def test_the_subscriber_search_matches_a_user_name(app, community_world,
 ])
 def test_each_subscriber_sort_orders_the_list(app, community_world,
                                               moderator_client, sort_by, first):
-    """Every arm of the sort chain, including the `else` that catches an
-    unrecognised value. `first` is asserted only where the ordering is
-    deterministic -- the two members joined in a known order and were given
-    distinct last_seen values."""
+    """`first` is None where the order is not fixed. An unknown sort falls back to last_seen."""
     from datetime import timedelta
 
     from app.models import utcnow
@@ -1316,8 +1102,7 @@ def test_each_subscriber_sort_orders_the_list(app, community_world,
 
 def test_the_sort_button_redirects_and_keeps_the_search(app, community_world,
                                                         moderator_client):
-    """`sort_by_btn` turns a submit button back into a bookmarkable URL, and
-    the search must survive it."""
+    """The button becomes a URL that can be bookmarked."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 
@@ -1333,9 +1118,7 @@ def test_the_sort_button_redirects_and_keeps_the_search(app, community_world,
 
 def test_blocking_from_a_post_in_another_community_stays_put(app,
                                                              community_world):
-    """The `"/post/" in curr_url` arm of community_block: a reader blocking a
-    community from a post page that belongs to a DIFFERENT community should
-    stay where they are, because the post they are reading is still visible."""
+    """The post being read is still visible."""
     from app.models import Post
 
     community, moderator, second, member = community_world
@@ -1362,9 +1145,7 @@ def test_blocking_from_a_post_in_another_community_stays_put(app,
 
 def test_blocking_from_a_post_in_the_same_community_does_not_redirect_there(
         app, community_world):
-    """`if post.community.id != community_id` -- the false arm. The post is in
-    the community just blocked, so sending the reader back to it would show
-    them the thing they asked to hide."""
+    """That would show the reader what they just asked to hide."""
     from app.models import Post
 
     community, moderator, second, member = community_world
@@ -1389,7 +1170,6 @@ def test_blocking_from_a_post_in_the_same_community_does_not_redirect_there(
 
 def test_blocking_from_a_post_page_with_no_post_id_does_not_redirect(
         app, community_world):
-    """`if post_id:` -- the HTMX caller may not have sent one."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)
@@ -1406,10 +1186,7 @@ def test_blocking_from_a_post_page_with_no_post_id_does_not_redirect(
 def test_banning_a_remote_user_creates_no_local_notification(app,
                                                              community_world,
                                                              moderator_client):
-    """The `else` of `if user.is_local():` on the ban path -- a remote account
-    has no notifications page here, and the ban reaches them through the
-    federated activity instead. The branch body is `...` and a `todo`, so the
-    only thing to assert is that nothing local was written."""
+    """A remote account has no notifications page here, and learns of the ban from the federated activity."""
     from app.models import Notification
 
     community, moderator, second, member = community_world
@@ -1427,13 +1204,10 @@ def test_banning_a_remote_user_creates_no_local_notification(app,
 
     assert _is_banned(community, remote)
     assert Notification.query.filter_by(user_id=remote.id).count() == 0
-    # The ban still federates -- that is how a remote account learns of it.
     assert task.call_args.args == ('ban_from_community',)
 
 
 def test_an_unknown_community_is_a_404(app, community_world, moderator_client):
-    """`if community is None: abort(404)`, hoisted above the form with the
-    authorization check."""
     community, moderator, second, member = community_world
     client, token = moderator_client
 

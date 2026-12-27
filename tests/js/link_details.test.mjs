@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupLinkDetails } from '../../app/static/js/link_details.js';
 
+/** A post form after htmx has swapped in the link's details: `found` is that answer, `boxes` the form's fields. */
 function page(found, boxes) {
     let swapped;
     const place = { addEventListener: (type, listener) => { assert.equal(type, 'htmx:afterSwap'); swapped = listener; }, querySelector: () => found };

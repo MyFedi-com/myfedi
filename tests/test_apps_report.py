@@ -62,6 +62,7 @@ def test_render_has_both_tables_and_the_notes():
 
 @pytest.fixture
 def behavior(tmp_path, monkeypatch):
+    """The report reads APP and CATALOG, and writes to a temporary file, whose path this gives."""
     monkeypatch.setattr(report, 'BEHAVIOR', tmp_path / 'BEHAVIOR.md')
     monkeypatch.setattr(report, 'load_matrix', lambda: {'a': APP})
     monkeypatch.setattr(report, 'load_features', lambda: CATALOG)

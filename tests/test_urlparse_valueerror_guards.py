@@ -1,46 +1,10 @@
-"""`urlparse` raises `ValueError` on some netlocs, and the link helpers that
-parse user-submitted post URLs did not catch it.
+"""`urlparse` raises ValueError on some netlocs, and `httpx` raises InvalidURL on some while it builds a request. Urls
+come from members' forms and from peers, so the url helpers must answer for such a url as for one they cannot use, and
+`get_request` must raise the HTTPError its callers catch.
 
-Three shapes reach `urlparse` from a submitted link and make it raise:
-
-    urlparse('https://[::1/x')        -> ValueError: Invalid IPv6 URL
-    urlparse('http://[abc')           -> ValueError: Invalid IPv6 URL
-    urlparse('http://[1::2::3]')      -> ValueError: '1::2::3' does not appear
-                                         to be an IPv4 or IPv6 address
-    urlparse('http://exa℀mple.com/') -> ValueError: netloc '...' contains
-                                         invalid characters under NFKC
-                                         normalization
-
-All four raise out of `urlparse()` itself, so touching `.hostname` is not
-required to provoke them -- the constructor is enough. The out-of-range-port
-shape is different and is covered by `TestAnOutOfRangePortIsNotAffected`
-below.
-
-Each guarded function returns the value it already returns for a URL it cannot
-attribute a host to; it does not invent a new one. The point of the
-ordinary-URL classes in this file is that the guard did not become a
-catch-everything that turns every URL into that safe value -- a guard written
-as `try: ... except ValueError: return safe` around too much code would pass
-the malformed-input tests and still be a regression.
-
-The idiom copied here is `is_safe_redirect_target` (app/utils.py:2043-2048),
-which already caught `ValueError` around its parse before this commit.
-
-SECOND WAVE. Guarding `urlparse` was not enough on its own. Two more things
-refuse these same netlocs, one of them EARLIER in the same call path:
-
-* `httpx.InvalidURL`, raised while building a request, descends straight from
-  `Exception` -- it is neither an `httpx.HTTPError` nor a `ValueError`. It
-  escaped `mime_type_using_head`, which `is_image_url` calls BEFORE it reaches
-  the guarded `urlparse`, so post creation still 500'd. It escaped
-  `get_request` for the same reason, past four handlers whose whole job is to
-  normalise failures into `httpx.HTTPError`.
-* `extract_domain_and_actor` (app/activitypub/util.py) has the same unguarded
-  `urlparse`, on an actor id chosen by a remote peer.
-
-And `inbox_domain` had an adjacent hole with no exception involved at all: a
-URL that parses but carries no host yielded `None`, which two of its callers
-cannot take.
+Most helpers have two classes of tests. One feeds the helper malformed urls. The other feeds it ordinary ones, because
+an `except` around too much code would pass the first class and break the helper. Also here are the listing that shows a
+stored malformed url, and the federation gate that reads an actor url.
 """
 import httpx
 import pytest
@@ -58,9 +22,7 @@ from app.utils import (domain_from_url, fixup_url, get_request, inbox_domain,
 from tests.factories import (make_community, make_instance, make_post,
                             make_user)
 
-# Every input that makes urlparse itself raise. Each guarded function is run
-# over the whole list so no shape is guarded by accident in one place and
-# missed in another.
+# Every shape that makes urlparse itself raise. Each helper is run over the whole list.
 MALFORMED = [
     'https://[::1/x',            # unterminated IPv6 bracket
     'http://[abc',               # bracket, not even an address
@@ -68,27 +30,19 @@ MALFORMED = [
     'http://exa℀mple.com/',  # fails urllib's NFKC confusability check
 ]
 
-# urlparse accepts this; only reading `.port` raises `Port out of range
-# 0-65535`. None of the functions in this file reads `.port`, so none of them
-# raises on it -- see TestAnOutOfRangePortIsNotAffected.
+# urlparse accepts this; only reading `.port` raises. See TestAnOutOfRangePortIsNotAffected.
 OUT_OF_RANGE_PORT = 'http://example.com:99999/'
 
 
 class TestDomainFromUrlSurvivesAMalformedNetloc:
-    """`domain_from_url` already returns None for a URL with no hostname
-    (app/utils.py, the `else:` arm). Unparseable gets the same answer.
-
-    Before the fix each of these raised ValueError out of
-    app/shared/post.py's post-creation path.
-    """
+    """No domain, as for a url with no hostname."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_yields_no_domain(self, url, app, db_session):
         assert domain_from_url(url, create=True) is None
 
     def test_no_domain_row_is_created_for_a_malformed_netloc(self, app, db_session):
-        """The safe value is genuinely "no domain", not a row named after the
-        broken host."""
+        """Nor a row named after the broken host."""
         before = db_session.query(Domain).count()
         for url in MALFORMED:
             assert domain_from_url(url, create=True) is None
@@ -96,10 +50,9 @@ class TestDomainFromUrlSurvivesAMalformedNetloc:
 
 
 class TestDomainFromUrlStillAttributesOrdinaryUrls:
-    """The over-correction guard. A guard placed around the whole function
-    body -- or one that returned None for anything it found surprising --
-    passes the class above and silently stops attributing every post to its
-    domain, which is what Domain.banned and DomainBlock act on."""
+    """A helper that answered None for everything would silently stop filing posts under their domain, which domain bans
+    and blocks act on.
+    """
 
     def test_an_ordinary_url_still_gets_its_domain(self, app, db_session):
         assert domain_from_url('https://example.com/post/1').name == 'example.com'
@@ -114,26 +67,13 @@ class TestDomainFromUrlStillAttributesOrdinaryUrls:
         assert domain_from_url('not a url at all') is None
 
     def test_an_ipv6_literal_that_is_well_formed_still_parses(self, app, db_session):
-        """The guard must not reject every bracketed host -- only the ones
-        urlparse refuses."""
+        """Only the bracketed hosts that urlparse refuses are refused."""
         assert domain_from_url('https://[::1]/x').name == '::1'
 
 
 class TestDomainFromUrlAndANulByteInTheHost:
-    """A NUL in the host is a DIFFERENT defect from the one this commit fixes
-    and is deliberately NOT fixed here.
-
-    urlparse accepts 'http://ex\\x00ample.com/p' -- it is only the Postgres
-    driver, further down, that refuses the resulting host as a query
-    parameter. Catching that in the parse guard would mean wrapping the DB
-    query too, which would swallow real database errors. The guard is
-    therefore scoped to the `urlparse()` call alone, and this test records
-    that the NUL still reaches the driver so the finding stays visible rather
-    than being quietly absorbed.
-
-    Note the exception the driver raises is itself a ValueError: an
-    over-broad guard around the whole function body would turn this into a
-    silent None and hide it.
+    """urlparse accepts a NUL in the host; the Postgres driver refuses it, also with a ValueError. The guard covers only
+    the parse, so that real database errors are not swallowed. This test records that the NUL still reaches the driver.
     """
 
     def test_a_nul_byte_in_the_host_still_reaches_the_database_driver(self, app, db_session):
@@ -142,8 +82,7 @@ class TestDomainFromUrlAndANulByteInTheHost:
 
 
 class TestRemoveTrackingFromLinkSurvivesAMalformedNetloc:
-    """Its existing answer for a link it does not rewrite is the url
-    unchanged (the `else:` arm), so that is the safe value."""
+    """The url unchanged, as for any link it does not rewrite."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_comes_back_unchanged(self, url, app):
@@ -151,10 +90,8 @@ class TestRemoveTrackingFromLinkSurvivesAMalformedNetloc:
 
 
 class TestRemoveTrackingFromLinkStillRewritesYoutuBe:
-    """The over-correction guard: a guard that swallowed everything would
-    return every url unchanged, which is exactly what this function does in
-    its non-rewriting case -- so these are the only tests that can tell the
-    two apart."""
+    """A guard that swallowed everything would return every url unchanged, so only a rewritten link tells the two apart.
+    """
 
     def test_a_youtu_be_link_is_still_canonicalised(self, app):
         assert remove_tracking_from_link('https://youtu.be/abc123') == \
@@ -170,8 +107,7 @@ class TestRemoveTrackingFromLinkStillRewritesYoutuBe:
 
 
 class TestFixupUrlSurvivesAMalformedNetloc:
-    """Its existing passthrough is (url, url) -- the value it returns for any
-    host outside youtube_domains."""
+    """The url twice, as for any host that is not YouTube's."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_passes_through_in_both_slots(self, url, app):
@@ -180,9 +116,9 @@ class TestFixupUrlSurvivesAMalformedNetloc:
 
 
 class TestFixupUrlStillRewritesYoutubeLinks:
-    """The over-correction guard. `(url, url)` is also the ordinary answer for
-    a non-YouTube link, so only the YouTube matrix distinguishes a working
-    guard from one that swallows the whole function."""
+    """The url twice is also the ordinary answer for another host, so only YouTube links show that the guard is not too
+    wide.
+    """
 
     @pytest.mark.parametrize('url,video_id', [
         ('https://www.youtube.com/watch?v=abc123', 'abc123'),
@@ -202,17 +138,7 @@ class TestFixupUrlStillRewritesYoutubeLinks:
 
 
 class TestUrlNeedsArchiveSurvivesAMalformedNetloc:
-    """These pass BEFORE this commit as well, because app/post/util.py's
-    `except:` is bare and catches everything.
-
-    That bare `except:` is a separately reported defect scheduled for its own
-    fix. This commit adds an explicit `except ValueError:` ahead of it so the
-    function keeps this behaviour when the bare clause is narrowed, and these
-    tests are what will hold it then. They are a regression guard, not a
-    reproduction -- see the report for the experiment that confirms the
-    explicit clause is the thing carrying them once the bare clause no longer
-    catches ValueError.
-    """
+    """No archive link, as for a site that is not paywalled."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_does_not_need_an_archive_link(self, url):
@@ -220,7 +146,7 @@ class TestUrlNeedsArchiveSurvivesAMalformedNetloc:
 
 
 class TestUrlNeedsArchiveStillDetectsPaywalledSites:
-    """The over-correction guard."""
+    """The paywalled hosts and their exemption still work."""
 
     def test_a_paywalled_host_still_needs_an_archive_link(self):
         assert url_needs_archive('https://www.nytimes.com/2024/01/01/x.html') is True
@@ -234,9 +160,7 @@ class TestUrlNeedsArchiveStillDetectsPaywalledSites:
 
 
 class TestIsVideoUrlSurvivesAMalformedNetloc:
-    """Reached from app/shared/post.py with `post.url` straight off the
-    submission form. Its safe value is False -- the answer it already gives
-    for any URL whose path has no video extension."""
+    """Not a video, as for any path without a video extension. The url comes straight from the submission form."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_is_not_a_video(self, url):
@@ -244,10 +168,7 @@ class TestIsVideoUrlSurvivesAMalformedNetloc:
 
 
 class TestIsVideoUrlStillRecognisesVideos:
-    """The over-correction guard: False is also the ordinary answer for a
-    non-video link, so only these can tell a working guard from a broken one.
-    A guard that swallowed everything would silently stop every .mp4 post from
-    being typed POST_TYPE_VIDEO."""
+    """False is also the ordinary answer, so only a real video url shows that the guard is not too wide."""
 
     @pytest.mark.parametrize('url', [
         'https://example.com/clip.mp4',
@@ -262,23 +183,21 @@ class TestIsVideoUrlStillRecognisesVideos:
 
 
 class TestMimetypeFromUrlSurvivesAMalformedNetloc:
-    """Reached from seven route modules with `post.url` while rendering a post
-    list. Its safe value is None -- what mimetypes.guess_type already returns
-    for a path it does not recognise."""
+    """No mimetype, as for an unknown extension. Called while a list of posts is rendered."""
 
     @pytest.mark.parametrize('url', MALFORMED)
     def test_a_malformed_netloc_has_no_mimetype(self, url):
         assert mimetype_from_url(url) is None
 
     def test_a_path_that_reads_as_a_malformed_netloc_has_no_mimetype(self):
-        """mimetypes.guess_type urlparses the PATH it is given, and a path opening '//' has a netloc of its own:
-        'https://tps://[x/a.png' parses (host 'tps', so url_is_storable lets a peer store it), but its path
-        '//[x/a.png' does not, and the ValueError came from that second parse."""
+        """mimetypes.guess_type parses the path it is given as a url of its own. 'https://tps://[x/a.png' parses, so a
+        peer can store it, but its path '//[x/a.png' does not.
+        """
         assert mimetype_from_url('https://tps://[x/a.png') is None
 
 
 class TestMimetypeFromUrlStillGuessesTypes:
-    """The over-correction guard."""
+    """Known extensions still have their type."""
 
     def test_a_png_is_still_guessed(self):
         assert mimetype_from_url('https://example.com/a.png') == 'image/png'
@@ -291,15 +210,8 @@ class TestMimetypeFromUrlStillGuessesTypes:
 
 
 class TestInboxDomainSurvivesAMalformedNetloc:
-    """Reached with a remote instance's own `inbox` URL, which
-    app/activitypub/util.py:1874 copies verbatim out of the JSON that instance
-    served. app/activitypub/routes.py:1963 then passes it to
-    `instance_banned(instance.inbox)`, so a peer can choose this string.
-
-    The safe value is '' -- the value inbox_domain already returns for input
-    carrying no domain, and the only one that leaves all five callers on a
-    defined path (`instance_allowed` and `instance_banned` both call `.strip()`
-    or a regex on the result, which None would break).
+    """The url is a remote instance's own `inbox`, so a peer chooses it. The answer is '' and not None, because the
+    callers call str methods or a regex on it.
     """
 
     @pytest.mark.parametrize('url', MALFORMED)
@@ -308,7 +220,7 @@ class TestInboxDomainSurvivesAMalformedNetloc:
 
 
 class TestInboxDomainStillReducesOrdinaryValues:
-    """The over-correction guard."""
+    """Inbox urls and bare domains still give their host."""
 
     def test_an_inbox_url_still_reduces_to_its_host(self):
         assert inbox_domain('https://example.com/u/alice/inbox') == 'example.com'
@@ -324,33 +236,10 @@ class TestInboxDomainStillReducesOrdinaryValues:
 
 
 class TestIsImageUrlSurvivesAMalformedNetloc:
-    """THE USER-PATH TEST. `app/shared/post.py:410` and `:601` call this with a
-    submitted post URL, so whatever escapes here 500s post creation.
-
-    `is_image_url` tries a HEAD request first and only falls through to
-    `urlparse` when that yields no Content-Type. The two steps refuse DIFFERENT
-    inputs, which is why this test iterates all four shapes rather than picking
-    one:
-
-      'http://[abc'            httpx accepts -> HEAD fails as a transport error
-                               -> falls through -> urlparse raises ValueError
-      the other three          httpx.URL() itself raises InvalidURL, one call
-                               BEFORE the urlparse guard
-
-    The first commit of this fix guarded only the `urlparse`, so only
-    'http://[abc' was actually closed and the other three still crashed with
-    `httpx.InvalidURL` out of `mime_type_using_head`. This test is the one the
-    earlier tests could not make: it asserts the whole user path is closed, not
-    one layer of it.
-
-    The HEAD is routed to a ConnectError rather than left to reach the network
-    -- tests/conftest.py's `block_outbound_http` docstring prescribes exactly
-    this for observing a transport failure. `http_mock` asserts its routes are
-    called, and 'http://[abc' is the shape that reaches the transport, so the
-    route is satisfied. The assertion is still on what is_image_url returns.
-
-    Its safe value is False, the answer it already gives for a path with no
-    image extension.
+    """is_image_url sends a HEAD first and parses the url only when that gives no content type. The two steps refuse
+    different urls: httpx accepts 'http://[abc', which then fails in urlparse, and refuses the other three itself. So
+    all four shapes are tried in one test. The HEAD is routed to a ConnectError; 'http://[abc' is the shape that uses
+    the route, which `http_mock` requires.
     """
 
     def test_no_malformed_netloc_is_an_image(self, app, http_mock):
@@ -360,7 +249,7 @@ class TestIsImageUrlSurvivesAMalformedNetloc:
 
 
 class TestIsImageUrlStillRecognisesImages:
-    """The over-correction guard."""
+    """With the HEAD failing, the extension still decides."""
 
     @pytest.mark.parametrize('url', [
         'https://example.com/a.png',
@@ -377,16 +266,8 @@ class TestIsImageUrlStillRecognisesImages:
 
 
 class TestAnOutOfRangePortIsNotAffected:
-    """`urlparse('http://example.com:99999/')` succeeds, and so does reading
-    `.hostname` -- 'example.com'. Only reading `.port` raises `Port out of
-    range 0-65535`.
-
-    None of the functions in this file reads `.port`, so none of them raises
-    on this shape, before or after this commit. `is_safe_redirect_target`
-    touches `parsed.port` deliberately because it is deciding whether to send
-    a browser somewhere; these functions are not, and adding a `.port` read to
-    them would CHANGE behaviour -- turning a URL they handle today into the
-    safe value. These tests pin that they still handle it.
+    """urlparse accepts this url and so does reading `.hostname`; only `.port` raises, and none of these helpers reads
+    it. These tests would fail if one began to.
     """
 
     def test_domain_from_url_still_attributes_the_host(self, app, db_session):
@@ -413,20 +294,9 @@ class TestAnOutOfRangePortIsNotAffected:
 
 
 class TestMimeTypeUsingHeadSurvivesAnInvalidUrl:
-    """`httpx.InvalidURL` descends straight from `Exception` -- it is NOT an
-    `httpx.HTTPError` and NOT a `ValueError`:
-
-        issubclass(httpx.InvalidURL, httpx.HTTPError) -> False
-        issubclass(httpx.InvalidURL, ValueError)      -> False
-
-    So `except httpx.HTTPError: return ''` did not catch it, and httpx raises
-    it while BUILDING the request -- before any transport, so respx never sees
-    it and no route can absorb it. It escaped `mime_type_using_head` and, one
-    frame up, `is_image_url`.
-
-    '' is the safe value the existing `except httpx.HTTPError` handler already
-    returns: "no Content-Type could be determined", which sends the caller down
-    the extension-sniffing path.
+    """`httpx.InvalidURL` is neither an `httpx.HTTPError` nor a ValueError, and httpx raises it while it builds the
+    request, so it needs an `except` of its own. The answer is '', "no content type", which sends the caller on to the
+    extension.
     """
 
     @pytest.mark.parametrize('url', [
@@ -436,26 +306,16 @@ class TestMimeTypeUsingHeadSurvivesAnInvalidUrl:
         'http://[v1.x]/mime-probe',           # httpx refuses this though urlparse accepts it
     ])
     def test_a_url_httpx_refuses_yields_no_content_type(self, url, app):
-        """No `http_mock`: these never reach a transport, so registering a
-        route would leave it uncalled and fail the fixture's own assertion.
-
-        The '/mime-probe' path keeps these keys distinct from the bare
-        MALFORMED urls the `is_image_url` user-path test drives through this
-        same function. `mime_type_using_head` is `@cache.memoize(timeout=10)`
-        against a FileSystemCache, so a shared key could serve a cached '' on a
-        re-run within 10 seconds and mask a reverted guard -- the ordinary-URL
-        tests below already use distinct hosts for exactly this reason."""
+        """There is no `http_mock` because these urls never reach a transport, and an unused route would fail that
+        fixture. The '/mime-probe' path keeps the keys apart from the bare urls used above: mime_type_using_head is
+        memoized, and a cached '' would hide a missing guard.
+        """
         assert mime_type_using_head(url) == ''
 
 
 class TestMimeTypeUsingHeadStillReadsContentType:
-    """The over-correction guard. '' is also the answer for a transport
-    failure, so only a successful HEAD distinguishes a working guard from one
-    that swallowed the whole function.
-
-    Distinct hosts per test: `mime_type_using_head` is `@cache.memoize`d
-    against a FileSystemCache, so a URL reused across tests would serve a
-    cached answer rather than exercising the route.
+    """'' is also the answer for a transport failure, so only a successful HEAD shows that the guard is not too wide.
+    Each test has its own host because the function is memoized.
     """
 
     def test_a_successful_head_still_returns_the_content_type(self, app, http_mock):
@@ -475,17 +335,10 @@ class TestMimeTypeUsingHeadStillReadsContentType:
 
 
 class TestGetRequestConvertsAnInvalidUrlToHttpError:
-    """`get_request` already normalises `ValueError` and `httpx.StreamError`
-    into `httpx.HTTPError`, because that is what its callers catch. It did not
-    normalise `httpx.InvalidURL`, which is neither -- so the identical hole was
-    open here.
+    """`get_request` turns every failure into `httpx.HTTPError`, the one its callers catch, and InvalidURL is not one.
 
-    DEBUG is set for these because `is_invalid_get_request_uri` short-circuits
-    to False under it (app/utils.py), which is the real configuration a dev
-    install runs and is the shortest path to the httpx call. With DEBUG off,
-    'http://[v1.x]/y' reaches httpx anyway -- furl accepts that host and the
-    DNS check fails open -- but it costs a real `getaddrinfo`, so the flag is
-    used instead of relying on a name lookup.
+    DEBUG is set because `is_invalid_get_request_uri` then answers False at once. Without it the test would need a real
+    name lookup to reach httpx.
     """
 
     @pytest.mark.parametrize('url', [
@@ -501,9 +354,6 @@ class TestGetRequestConvertsAnInvalidUrlToHttpError:
                 get_request(url)
 
     def test_the_raised_error_is_not_an_invalid_url(self, app, monkeypatch):
-        """The sharp one. `httpx.InvalidURL` is not an `httpx.HTTPError`, so
-        `pytest.raises(httpx.HTTPError)` above already fails if it escapes --
-        this states it directly so the reason is not lost."""
         monkeypatch.setitem(app.config, 'DEBUG', True)
         with app.test_request_context('/'):
             with pytest.raises(Exception) as caught:
@@ -513,8 +363,7 @@ class TestGetRequestConvertsAnInvalidUrlToHttpError:
 
 
 class TestGetRequestStillFetchesOrdinaryUrls:
-    """The over-correction guard: a guard that swallowed everything would turn
-    a perfectly good response into an HTTPError."""
+    """A good response is still returned, not turned into an error."""
 
     def test_an_ordinary_url_still_returns_its_response(self, app, http_mock, monkeypatch):
         monkeypatch.setitem(app.config, 'DEBUG', True)
@@ -527,25 +376,9 @@ class TestGetRequestStillFetchesOrdinaryUrls:
 
 
 class TestExtractDomainAndActorSurvivesAMalformedNetloc:
-    """Remote input, not local: `app/activitypub/actor.py:43`
-    `validate_remote_actor(actor_url)` passes an actor id the PEER chose, on
-    the inbound federation path. A broken or hostile peer picks this string.
-
-    ('', '') is the safe value because it is what urlparse already yields for a
-    string with no authority and no path -- `netloc` is '' and
-    `path.split('/')[-1]` is ''. Nothing is invented. The callers that build
-    `'!' + actor + '@' + server` produce '!@', which `search_for_community`
-    splits into two empty strings and finds nothing.
-
-    **CORRECTED 2026-08-29.** This docstring used to say every caller "degrades
-    to 'not found'", and that `validate_remote_actor` gets `instance_allowed('')`
-    "which returns True on its own empty-host guard, and the actor fetch that
-    follows fails". The second clause was doing all the work, and passing a gate
-    is not the same thing as being refused by it. The gate PASSED; a later fetch
-    failure was what stopped the actor. A banned instance could evade its ban by
-    adding one '[' to its actor id. Registered as D48 and now guarded in
-    `validate_remote_actor` -- see
-    `TestAMalformedActorUrlDoesNotSkipTheInstanceGate` at the end of this file.
+    """The url is an actor id that a peer chose. The answer is ('', ''), which is what a string with no host and no path
+    gives. An empty host is not a refusal, so `validate_remote_actor` must refuse it itself: see
+    TestAMalformedActorUrlDoesNotSkipTheInstanceGate.
     """
 
     @pytest.mark.parametrize('url', MALFORMED)
@@ -554,14 +387,14 @@ class TestExtractDomainAndActorSurvivesAMalformedNetloc:
 
 
 class TestExtractDomainAndActorStillSplitsOrdinaryUrls:
-    """The over-correction guard."""
+    """Host and last path segment, from an ordinary actor url."""
 
     def test_an_ordinary_actor_url_still_splits(self):
         assert extract_domain_and_actor('https://example.com/c/news') == \
             ('example.com', 'news')
 
     def test_a_trailing_slash_is_still_stripped_first(self):
-        """The WordPress case the function opens with."""
+        """WordPress actor ids end in one."""
         assert extract_domain_and_actor('https://example.com/c/news/') == \
             ('example.com', 'news')
 
@@ -571,15 +404,8 @@ class TestExtractDomainAndActorStillSplitsOrdinaryUrls:
 
 
 class TestInboxDomainAnEmptyHost:
-    """Adjacent to the ValueError guard and pre-existing: a URL that PARSES but
-    carries no host ('https:///x') made `urlparse(...).hostname` return None,
-    and inbox_domain returned that None straight out.
-
-    Its callers cannot take None: `instance_allowed` calls `.strip()` on the
-    result (AttributeError) and `instance_banned` matches it against a compiled
-    regex (TypeError). '' is returned instead, matching the ValueError path in
-    the same function and the empty-input case at the top of it, and leaving
-    every caller on a defined path.
+    """A url that parses but has no host has the hostname None. `inbox_domain` answers '' for it, because
+    `instance_allowed` strips the result and `instance_banned` matches it against a regex.
     """
 
     @pytest.mark.parametrize('url', ['https:///x', 'http:///', 'https://'])
@@ -587,8 +413,6 @@ class TestInboxDomainAnEmptyHost:
         assert inbox_domain(url) == ''
 
     def test_instance_allowed_no_longer_raises_on_a_hostless_url(self, app, db_session):
-        """The consequence, asserted where it bites. Before this commit
-        `instance_allowed('https:///x')` raised AttributeError on None.strip()."""
         assert instance_allowed('https:///x') is False
 
     @pytest.mark.parametrize('value', MALFORMED + [
@@ -596,83 +420,44 @@ class TestInboxDomainAnEmptyHost:
         'https://example.com/inbox', 'Example.COM', '',
     ])
     def test_the_return_is_always_a_string(self, value):
-        """The invariant the callers actually need, stated once over every
-        shape. `instance_banned` matches the result against a compiled regex
-        and `instance_allowed` calls `.strip()` on it -- both need a str, and
-        neither the ValueError path nor the empty-host path may hand them
-        anything else.
-
-        Asserted as a type invariant rather than by driving `instance_banned`
-        with a wildcard ban row: that function is `@cache.memoize`d for 150
-        seconds against a FileSystemCache, so a data-driven version would serve
-        a stale answer on a re-run and could not be trusted as a revert check.
+        """The callers need a str for every shape. This asserts the type rather than calling `instance_banned`, which is
+        memoized and could answer from an earlier run.
         """
         assert isinstance(inbox_domain(value), str)
 
 
-# The attack url. It has to clear THREE gates at once, and finding one that
-# does is what makes the listing crash reachable rather than theoretical:
-#
-#   1. `youtube_can_embed`'s gate is `"youtube.com" not in self.url` -- a
-#      substring test over the whole string, which says nothing about the
-#      netloc.
-#   2. `urlparse` must still refuse it. 'https://youtube.com[abc' has netloc
-#      'youtube.com[abc' -- an unbalanced bracket -> ValueError: Invalid IPv6
-#      URL. The netloc runs to the first '/', '?' or '#', so appending '[abc'
-#      straight after the host corrupts the AUTHORITY while leaving the prefix
-#      intact.
-#   3. It must be typed POST_TYPE_VIDEO, because the listing teaser only calls
-#      youtube_can_embed inside `render_video`. `is_video_hosting_site` matches
-#      on `url.startswith('https://youtube.com')`, which this satisfies -- so
-#      app/models.py:1982 (federation) and app/shared/post.py:654 (local
-#      submission) both type it VIDEO of their own accord.
-#
-# A url that satisfies only 1 and 2 -- 'http://[abc/youtube.com', with the
-# literal in the path -- is typed POST_TYPE_LINK and never reaches the listing
-# macro at all. The first draft of this test used exactly that and passed
-# against the unfixed code: green, and proving nothing.
+# The attack url. It passes three gates at once: it contains 'youtube.com', all that `youtube_can_embed` asks first;
+# urlparse refuses it, because the bracket is in the host; and `is_video_hosting_site` matches its prefix, so posts are
+# typed as videos and the listing calls `youtube_can_embed`. With the bracket in the path, 'http://[abc/youtube.com', it
+# would be typed as a link and never reach the listing's macro.
 YOUTUBE_GATE_PASSING_MALFORMED_URL = 'https://youtube.com[abc'
 
 
 class TestAMalformedUrlIsStorable:
-    """The precondition for the stored-DoS below, asserted rather than assumed.
-
-    The guards from the earlier commits are what make this url PERSIST: every
-    function `create_post` runs over a submitted link now returns a safe value
-    instead of raising, so nothing rejects it and it reaches the column. That is
-    correct -- refusing to store it is a policy decision nobody made -- but it
-    means the display path has to survive it.
+    """The premise of the listing tests below: no helper that runs when a post is created refuses the url or raises on
+    it, so a page may find it in an old row.
     """
 
     def test_every_creation_time_helper_accepts_it(self, app, db_session):
         url = YOUTUBE_GATE_PASSING_MALFORMED_URL
-        assert domain_from_url(url, create=True) is None    # ban branch skipped
+        assert domain_from_url(url, create=True) is None    # so the ban check is skipped
         assert is_video_url(url) is False
         assert mimetype_from_url(url) is None
         with app.test_request_context('/'):
             assert fixup_url(url) == (url, url)
 
     def test_it_passes_youtube_can_embeds_substring_gate(self):
-        """Which is the whole reason the gate is not a guard."""
         assert 'youtube.com' in YOUTUBE_GATE_PASSING_MALFORMED_URL
 
     def test_production_types_it_as_a_video_of_its_own_accord(self):
-        """So the POST_TYPE_VIDEO the fixture sets is not the test arranging
-        its own crash: app/models.py:1982 and app/shared/post.py:654 both type
-        a post VIDEO when is_video_hosting_site(url) is True, and this url
-        satisfies that on `startswith('https://youtube.com')` alone."""
+        """So the fixture's POST_TYPE_VIDEO is what the app itself would set."""
         assert is_video_hosting_site(YOUTUBE_GATE_PASSING_MALFORMED_URL) is True
 
 
 @pytest.fixture
 def community_with_a_malformed_link_post(db_session):
-    """A community holding one video post whose url makes urlparse raise.
-
-    The viewer is a logged-in local user because Site.private_instance defaults
-    to True, so an anonymous GET is bounced to /auth/login before the listing
-    renders -- and a redirect would make this test pass without ever reaching
-    the template. Copied from tests/test_community_shows_microblogs.py, which
-    documents the same trap.
+    """A community with one crafted video post and one ordinary one, and a signed-in viewer. `Site.private_instance`
+    defaults to True, so an anonymous GET would be redirected and never reach the template.
     """
     make_instance('test.piefed.local', software='piefed')
     author = make_user(make_instance('m.example'), 'linkauthor')
@@ -692,6 +477,7 @@ def community_with_a_malformed_link_post(db_session):
 
 
 def logged_in_client(app, user):
+    """A test client signed in as `user`."""
     client = app.test_client()
     with client.session_transaction() as sess:
         sess['_user_id'] = str(user.id)
@@ -700,20 +486,9 @@ def logged_in_client(app, user):
 
 
 class TestAMalformedLinkDoesNotBreakTheListing:
-    """THE TEST THAT MATTERS -- the stored denial of service, end to end.
-
-    `Post.youtube_can_embed` is called from four templates, one of them the
-    post-teaser macro used by every listing (app/templates/post/post_teaser/
-    _macros.html, and the dillo theme's copy). So one crafted post url 500s
-    every listing page containing it, for EVERY user -- not just its own page.
-    That is strictly worse than the creation-path crash: the victim is the
-    reader, and the attacker only has to post once.
-
-    A function-level test cannot establish this. Rounds 1 and 2 of this fix
-    both passed their function-level tests while the user-visible crash stayed
-    live, twice, because each round guarded the layer it was looking at rather
-    than the path a user walks. This renders the real template through the real
-    route and asserts on the response.
+    """The post teaser macro calls `Post.youtube_can_embed`, so one crafted url could break every listing that shows it,
+    for every reader. This renders the real template through the real route, because tests of the single functions
+    cannot show that the page works.
     """
 
     def test_the_listing_still_renders(self, app, site, community_with_a_malformed_link_post):
@@ -727,8 +502,6 @@ class TestAMalformedLinkDoesNotBreakTheListing:
 
     def test_the_bystanders_post_is_still_listed(self, app, site,
                                                  community_with_a_malformed_link_post):
-        """The denial-of-service half stated directly: the OTHER post in the
-        community must still reach the reader."""
         viewer, community, victim, bystander = community_with_a_malformed_link_post
 
         body = logged_in_client(app, viewer).get(
@@ -738,9 +511,9 @@ class TestAMalformedLinkDoesNotBreakTheListing:
 
     def test_the_bystanders_youtube_embed_still_renders(self, app, site,
                                                         community_with_a_malformed_link_post):
-        """The over-correction guard, at the level that matters. A guard that
-        made youtube_can_embed always False would pass both tests above and
-        silently remove every YouTube embed from every listing on the site."""
+        """A `youtube_can_embed` that always answered False would pass the two tests above and remove every embed from
+        every listing.
+        """
         viewer, community, victim, bystander = community_with_a_malformed_link_post
 
         body = logged_in_client(app, viewer).get(
@@ -748,33 +521,11 @@ class TestAMalformedLinkDoesNotBreakTheListing:
 
         assert 'youtube.com/embed/abc123' in body
 
-    # NO route-level test for the post's OWN page (_post_full.html:142,190),
-    # deliberately: /post/<id> cannot be rendered in this harness at ALL, for
-    # any post. base.html:320 reads `form.csrf_token` and TestConfig disables
-    # WTF-CSRF, so NewReplyForm has no such attribute and every render of that
-    # route dies with jinja2.UndefinedError before reaching any post content.
-    # Verified by probe against an ORDINARY youtube post, which fails
-    # identically. A test that can never be green proves nothing, so the
-    # coverage for those two call sites is the unit-level
-    # TestYoutubeHelpersSurviveAMalformedUrl below -- they call exactly the same
-    # method as the listing macro. The harness gap is reported as a finding.
-
 
 class TestYoutubeHelpersSurviveAMalformedUrl:
-    """The three `Post` methods behind that page, unit level.
-
-    Safe values chosen by reading the templates, not by pattern:
-
-    * `youtube_can_embed` -> False. Every template calls it as `{% if %}`, and
-      False means "render no embed", which is the correct degradation for a url
-      whose authority cannot be parsed.
-    * `youtube_embed` and `youtube_video_id` -> ''. Both already return '' when
-      `self.url` is falsy, and both are interpolated straight into a url
-      attribute in all four templates. They are only ever reached INSIDE
-      `{% if post.youtube_can_embed() %}`, so with can_embed False these are
-      unreachable on the malformed path -- guarded anyway because they are
-      public methods that a future caller could reach directly, and '' is the
-      value that keeps them consistent with their own existing fallback.
+    """The three `Post` methods themselves, which the post's own page calls as well. `youtube_can_embed` is False, so no
+    embed is shown. The other two answer '', as they do without a url; the templates call them only after
+    `youtube_can_embed`, but they are public methods.
     """
 
     @pytest.mark.parametrize('url', MALFORMED + [YOUTUBE_GATE_PASSING_MALFORMED_URL])
@@ -794,8 +545,7 @@ class TestYoutubeHelpersSurviveAMalformedUrl:
 
 
 class TestYoutubeHelpersStillEmbedOrdinaryVideos:
-    """The over-correction guard at unit level. False/''/'' are also the answers
-    for any non-YouTube url, so only these distinguish a working guard."""
+    """False and '' are also the answers for any other site, so only real videos show that the guard is not too wide."""
 
     def test_a_watch_url_still_embeds(self, app, db_session):
         post = Post(url='https://www.youtube.com/watch?v=abc123')
@@ -819,46 +569,17 @@ class TestYoutubeHelpersStillEmbedOrdinaryVideos:
 
 
 class TestAMalformedActorUrlDoesNotSkipTheInstanceGate:
-    """`validate_remote_actor` (`app/activitypub/actor.py`) must not let a
-    `urlparse`-refusing actor id past the allowed/banned check.
+    """`validate_remote_actor` must refuse an actor url whose host cannot be read. `instance_allowed('')` is True and
+    `instance_banned('')` is False, so an empty host passes both lists, and one stray '[' in an actor id would evade its
+    instance's ban.
 
-    **This class exists because the reasoning in
-    `TestExtractDomainAndActorSurvivesAMalformedNetloc` above was wrong in one
-    load-bearing detail, and it was wrong for eight months.** That docstring
-    says every caller "degrades to 'not found'", and for
-    `validate_remote_actor` specifically that "`instance_allowed('')` returns
-    True on its own empty-host guard, and the actor fetch that follows fails."
-    The second half is what did the work, and it is not the same thing as the
-    gate refusing. The gate PASSED. Something later failed.
-
-    Demonstrated before this guard was added, with one variable changed:
-
-        BannedInstances row for 'banned.example'
-        instance_banned('banned.example')                -> True
-        instance_banned('')                              -> False
-        validate_remote_actor('https://banned.example/u/x')   -> False
-        validate_remote_actor('https://[banned.example/u/x')  -> True
-
-    One unbalanced bracket, and a banned instance's actor is accepted by the
-    check that exists to reject it. The pair fails open in both federation
-    modes: `instance_allowed('')` is True and `instance_banned('')` is False
-    (`app/utils.py`), so neither an allowlist nor a blocklist stops an empty
-    host. Registered as D48; D47 is the sibling shape reached through
-    `furl(dict).host`.
-
-    Why the guard is `'://' in actor_url and not server` rather than
-    `not server`: `extract_domain_and_actor` returns `('', '')` for two
-    unrelated inputs. One is a URL `urlparse` refused — the defect. The other
-    is a **webfinger handle**, which `find_actor_or_create` explicitly accepts
-    ("Find an actor by URL or webfinger") and which has no authority to find.
-    Refusing on `not server` alone would reject every handle lookup in the
-    codebase. `test_a_webfinger_handle_is_still_accepted` is that
-    over-correction guard and is the reason this fix is three tokens wider
-    than it looks like it should be.
+    A webfinger handle has no host for urlparse either, but is a legitimate input: its server is read from after the '@'
+    and checked in the same way.
     """
 
     @pytest.fixture
     def banned_peer(self, db_session):
+        """A Site row and a ban on 'banned.example'."""
         from app import db
         from app.models import BannedInstances
         from tests.factories import make_site
@@ -867,99 +588,45 @@ class TestAMalformedActorUrlDoesNotSkipTheInstanceGate:
         db.session.commit()
 
     def test_a_malformed_actor_url_from_a_banned_instance_is_refused(self, app, banned_peer):
-        """The defect, as a regression test. Before the guard this returned
-        True — the ban was evaded by malforming the id it was keyed on.
-
-        Production change that fails this: removing the `not server` guard from
-        `validate_remote_actor`.
-        """
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://[banned.example/u/x') is False
 
     def test_a_well_formed_actor_url_from_a_banned_instance_is_still_refused(self, app, banned_peer):
-        """The control the demonstration was paired against: the ban itself
-        works, so the test above is about the malformed shape and not about a
-        ban that never functioned."""
+        """The control: the ban itself works, so the test above is about the malformed url."""
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://banned.example/u/x') is False
 
     def test_a_webfinger_handle_is_still_accepted(self, app, banned_peer):
-        """The over-correction guard, and the reason the fix is not
-        `if not server`.
-
-        `urlparse('alice@friendly.example')` does not raise — it yields
-        `netloc=''` with the whole string as `path` — so this handle reaches
-        the same empty `server` the defect does, by an entirely legitimate
-        route. `find_actor_or_create` accepts handles by design.
-
-        Production change that fails this: broadening the guard to
-        `if not server: return False`.
+        """Refusing every actor without a url host would reject every handle, which `find_actor_or_create` accepts by
+        design.
         """
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('alice@friendly.example') is True
 
     def test_an_ordinary_actor_url_is_still_accepted(self, app, banned_peer):
-        """Baseline: an unbanned, well-formed actor still passes."""
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('https://friendly.example/u/alice') is True
 
     def test_a_webfinger_handle_from_a_banned_instance_is_refused(self, app, banned_peer):
-        """The second bypass, and the more serious of the two: no malformed
-        input is involved at all.
-
-        `extract_domain_and_actor('alice@banned.example')` returns
-        `('', 'alice@banned.example')` -- urlparse does not raise, it simply
-        finds no authority in a string with no scheme. So an ordinary
-        webfinger handle reached the instance gate with an empty host and
-        `instance_banned('')` waved it through. Measured before the fix:
-        this returned True, as did the '@'-prefixed spelling.
-
-        The fix derives the host from the handle via `normalise_actor_string`
-        before the gate, so the ban is checked against 'banned.example' as it
-        always should have been.
-
-        Production change that fails this: removing the `normalise_actor_string`
-        fallback from `validate_remote_actor`.
+        """No malformed input here: an ordinary handle would pass with an empty host if its server were not read from
+        the handle.
         """
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('alice@banned.example') is False
 
     def test_the_at_prefixed_handle_spelling_is_refused_too(self, app, banned_peer):
-        """`normalise_actor_string` strips a leading '@', '!' or '~'; this pins
-        that the prefixed spelling does not slip past the same check."""
+        """`normalise_actor_string` strips a leading '@', '!' or '~'."""
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor('@alice@banned.example') is False
 
 
 class TestHttpxFetchesHostsUrlparseRefuses:
-    """D32's open question, settled affirmatively.
+    """Some urls that urlparse refuses are fetched by httpx from a real host. The trigger is the userinfo part: urlparse
+    validates it with the host, and httpx splits it off first. So an unreadable url may still name a banned host, and a
+    gate that compares two empty hosts proves nothing.
 
-    D32 registered `actor_json_to_model`'s host gate as unsafe when both sides
-    fail to parse -- `host_of` degrades to `''` and `'' == ''` -- but filed the
-    reachability as UNPROVEN, because reaching it needs httpx to accept AND
-    SUCCESSFULLY FETCH a URL Python's `urlparse` refuses, and nobody had
-    exhibited one. This class exhibits one, and pins the divergence so the
-    claim cannot rot silently under a library upgrade.
-
-    The shape is USERINFO. urlparse validates the whole netloc, userinfo
-    included, and rejects the string; httpx splits userinfo off first and
-    validates only what remains, which is an ordinary registrable host. So the
-    two libraries disagree about which host -- if any -- the URL names, and
-    httpx's answer is the one the network sees.
-
-    A bracket is not the only trigger: an NFKC-confusable in the userinfo does
-    the same, which matters because it is not obviously malformed to a reader.
-
-    These tests parse rather than connect. What they establish is that httpx
-    resolves the URL to a REAL registrable host and would send the request
-    there -- 'https://[@banned.example/...' is a request to banned.example,
-    whatever urlparse says. Connecting is neither necessary to the finding nor
-    available under this suite's outbound block.
-
-    Which upgrade should fail these: any httpx or CPython release that changes
-    which of the two accepts these strings. That is a signal to re-check
-    `validate_remote_actor` and the `actor_json_to_model` gate, not a test to
-    relax.
+    These tests parse and do not connect. If a new httpx or CPython fails them, check `validate_remote_actor` and the
+    host gate of `actor_json_to_model` again rather than relaxing the test.
     """
 
     UNPARSEABLE_BUT_FETCHABLE = [
@@ -981,23 +648,13 @@ class TestHttpxFetchesHostsUrlparseRefuses:
 
     @pytest.mark.parametrize('url,expected_host', UNPARSEABLE_BUT_FETCHABLE)
     def test_the_codebases_own_helpers_see_no_host_at_all(self, url, expected_host):
-        """The consequence, in this codebase's terms rather than urlparse's:
-        both host helpers return the empty string for a URL httpx would fetch
-        from `expected_host`. Every gate downstream of them is comparing ''."""
+        """Every gate that uses these two helpers would be comparing ''."""
         from app.activitypub.objects import host_of
         assert host_of(url) == ''
         assert extract_domain_and_actor(url) == ('', '')
 
     @pytest.mark.parametrize('url,expected_host', UNPARSEABLE_BUT_FETCHABLE)
     def test_validate_remote_actor_refuses_them(self, app, db_session, url, expected_host):
-        """The first of the two independent stops. `validate_remote_actor`
-        refuses any `://` URL whose host it cannot derive, so
-        `create_actor_from_remote` -- the one caller that would otherwise pass
-        an empty `server` to `actor_json_to_model` -- is never reached.
-
-        No BannedInstances row is seeded here, deliberately: the refusal is for
-        the missing host, not for `banned.example`. Taking the ban away is what
-        proves the stop is the guard rather than the fixture.
-        """
+        """No ban is seeded on purpose: the refusal is for the unreadable host, not for 'banned.example'."""
         from app.activitypub.actor_lookup import validate_remote_actor
         assert validate_remote_actor(url) is False

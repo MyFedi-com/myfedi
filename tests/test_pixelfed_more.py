@@ -1,5 +1,6 @@
-"""The rest of Pixelfed's own API (spec 2026-11-30-peertube-pixelfed-completion §4): its /api/pixelfed/v1 paths served by
-the views of the same operations, what maps onto PieFed, and the honest answers for what PieFed has no form of."""
+"""The rest of Pixelfed's own API: its /api/pixelfed/v1 paths, served by the views of the same operations; what maps
+onto PieFed; and the answers for what PieFed has no form of.
+"""
 import io
 import uuid
 from unittest.mock import patch
@@ -29,11 +30,10 @@ def world(app, api_baseline):
 
 
 def _call(world, method, path, headers=True, **kwargs):
+    """Call the API as `me`; pass headers=None to call signed out."""
     chosen = world['headers'] if headers is True else (headers or {})
     return getattr(world['client'], method)(path, headers=chosen, **kwargs)
 
-
-# aliases
 
 @pytest.mark.parametrize('method, path', [
     ('get', '/api/pixelfed/v1/collections/self'), ('get', '/api/pixelfed/v1/compose/settings'),
@@ -50,7 +50,7 @@ def test_pixelfeds_other_paths_answer_as_their_operations_do(world, method, path
 
 @pytest.mark.parametrize('prefix', ['/api/v1.1', '/api/pixelfed/v1'])
 def test_an_accounts_posts_are_its_statuses(world, prefix):
-    """A remote author's (a local one's feed carries their microblog posts alone, by default)."""
+    """The author is remote because a local one's feed carries only their microblog posts by default."""
     peer = make_instance('pfm.example')
     remote = make_user(peer, 'pfmremote')
     post = make_post(world['community'], remote, ap_id=f'https://pfm.example/post/{uuid.uuid4().hex}')
@@ -78,8 +78,6 @@ def test_the_aliased_writes_validate_as_their_operations_do(world, path):
     response = _call(world, 'post', path, json={})
     assert 400 <= response.status_code < 500 and 'error' in response.get_json()
 
-
-# what maps
 
 def test_health_check_is_ok_signed_out(world):
     response = _call(world, 'get', '/api/service/health-check', headers=None)
@@ -224,8 +222,6 @@ def test_the_landing_directory_pages_by_position(world, monkeypatch):
     assert _call(world, 'get', '/api/landing/v1/directory?cursor=abc', headers=None).status_code == 400
 
 
-# refusals
-
 @pytest.mark.parametrize('method, path, status', [
     ('post', '/api/v1.1/collections/add', 422), ('post', '/api/pixelfed/v1/collections/add', 422),
     ('get', '/api/v1.1/collections/items/1', 404), ('get', '/api/pixelfed/v1/stories/viewers?id=99999999', 404), ('get', '/api/pixelfed/v1/collections/view/1', 404),
@@ -237,8 +233,8 @@ def test_the_landing_directory_pages_by_position(world, monkeypatch):
     ('post', '/api/v1.1/auth/iar', 404), ('get', '/api/v1.1/auth/iarer', 404),
     ('post', '/api/v1.1/auth/invite/admin/verify', 404),
     ('get', '/api/v0/groups', 404), ('get', '/api/v0/groups/config', 404), ('post', '/api/v0/groups/create', 404),
-    ('get', '/api/admin/stats', 404), ('post', '/api/admin/users/action', 404),   # served to admins alone
-    ('get', '/api/admin/posts/list', 404), ('post', '/api/admin/moderate/post/1', 403),   # admins alone, Pixelfed's
+    ('get', '/api/admin/stats', 404), ('post', '/api/admin/users/action', 404),  # served to admins alone
+    ('get', '/api/admin/posts/list', 404), ('post', '/api/admin/moderate/post/1', 403),
     ('get', '/api/admin/nothing/here', 403),
     ('get', '/api/v1/admin/domain_blocks', 403), ('post', '/api/v1/admin/domain_blocks', 403),
     ('get', '/api/v1/admin/domain_blocks/1', 403), ('put', '/api/v1/admin/domain_blocks/1', 403),
@@ -250,7 +246,7 @@ def test_what_is_not_offered_is_refused_in_mastodons_shape(world, method, path, 
 
 
 def test_what_administration_has_no_piefed_form_is_refused_to_admins_too(world, api_baseline):
-    """The rest of Pixelfed's admin API (app.mastodon.pixelfed_admin serves what maps)."""
+    """app.mastodon.pixelfed_admin serves the admin paths that do map."""
     admin_token, _refresh = tokens.issue_token(world['app'], api_baseline.user1, SCOPES)
     response = _call(world, 'get', '/api/admin/no/such/screen', headers={'Authorization': f'Bearer {admin_token}'})
     assert response.status_code == 403 and 'web pages' in response.get_json()['error']

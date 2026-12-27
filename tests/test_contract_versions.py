@@ -1,4 +1,4 @@
-"""interop/contract_versions.py: which peer contracts are older than the peer's newest release (spec 2026-12-11 §7)."""
+"""interop/contract_versions.py: which peer contracts were read from a release older than the peer's newest."""
 import io
 import json
 import subprocess

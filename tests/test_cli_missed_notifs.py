@@ -1,8 +1,6 @@
-"""`flask send_missed_notifs` (app/cli.py), run by email_notifs.sh: an account with unread notifications since its
-last visit, who asked for these emails, gets one digest listing them and up to 20 recent posts from its communities.
-
-Audit 2026-12-12, M2: the member's own filters on those posts -- bots, reposters, NSFL, NSFW, blocked domains and
-blocked communities -- were never exercised, so a digest could show posts the member chose never to see.
+"""`flask send_missed_notifs` (app/cli.py), run by email_notifs.sh: an account with unread notifications since its last
+visit, who asked for these emails, gets one digest listing them and up to 20 recent posts from its communities. The
+member's own filters apply to those posts.
 """
 from datetime import timedelta
 from types import SimpleNamespace
@@ -151,7 +149,7 @@ def test_no_digest_without_a_reason_to_send_one(app, digest, change):
 
 
 def test_a_failed_send_fails_the_job_and_leaves_the_member_unsettled(app, digest, monkeypatch):
-    """The error reaches cron; the member is not marked emailed, so the next run tries again."""
+    """The error reaches cron, and the member is not marked as emailed, so the next run tries again."""
     def refuse(subject, **kwargs):
         raise ConnectionRefusedError('smtp down')
     monkeypatch.setattr('app.cli.send_email', refuse)

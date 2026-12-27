@@ -1,6 +1,6 @@
-"""The community page keeps its own guards (security review, 2026-11-13): a helper inserted between show_community and
-its decorators took @login_required_if_private_instance and @check_anoobis off the page, so on a private instance a
-signed-out visitor read every community's page. A private instance sends them to the login page."""
+"""The community page on a private instance: a signed-out visitor is sent to the login page. This breaks if a helper is
+inserted between show_community and its decorators, which then no longer apply to the page.
+"""
 import pytest
 
 from app import db

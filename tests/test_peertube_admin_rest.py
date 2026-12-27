@@ -1,6 +1,7 @@
-"""PeerTube's administration, the rest (spec 2026-11-30-peertube-pixelfed-completion §14): the server's watched words
-and automatic tags, the comments list with its tags, the server blocklist subscriptions (the federation page's
-defederation subscriptions), and read-only jobs, logs, audit logs and custom config; plugins none installed."""
+"""The rest of PeerTube's administration: the server's watched words and automatic tags, the comments list with its
+tags, the blocklist subscriptions, and the read-only jobs, logs, audit logs and custom config. No plugin is ever
+installed. Also the web page for watched words, the federation page's list of subscriptions, and the table's migration.
+"""
 import uuid
 from datetime import timedelta
 from types import SimpleNamespace
@@ -40,6 +41,7 @@ def _role(name, *permissions):
 
 @pytest.fixture
 def world(app, api_baseline):
+    """A staffer whose role covers all of these pages, a member with no role, and tokens with the admin scopes."""
     staff = _role('Staff', 'manage blocklists', 'remove and restore content', 'change instance settings',
                   'view modlog')
     set_setting(admin_scopes.SETTING, staff.id)
@@ -63,8 +65,6 @@ def _call(world, method, path, headers=None, **kwargs):
 def _logged_in(app, user):
     return Visitor(app, user, FIRST)
 
-
-# The normaliser and the tagger ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('raw, normal', [
     ('Spam', 'spam'), ('  Two   Words ', 'two words'), ('ＳＰＡＭ', 'spam'), ('Straße', 'strasse'), ('', None),
@@ -115,8 +115,6 @@ def test_an_id_naming_no_list_finds_none(world, list_id):
     assert watched_words.find_list(list_id) is None
 
 
-# PeerTube's watched words and tags -----------------------------------------------------------------------------------
-
 def test_peertube_keeps_the_servers_lists(world):
     made = _call(world, 'post', '/api/v1/watched-words/server/lists', json={'listName': 'Scams', 'words': ['Crypto']})
     assert made.status_code == 200, made.get_data(as_text=True)
@@ -156,8 +154,6 @@ def test_each_needs_the_admin_scopes_and_the_pages_permission(world, method, pat
     assert _call(world, method, path, headers=world.nobody, json={}).status_code == 403
     assert getattr(world.client, method)(path, json={}).status_code == 401
 
-
-# The comments list with its tags -------------------------------------------------------------------------------------
 
 def _video(community, author, title='A video'):
     post = make_post(community, author, ap_id=f'https://test.piefed.local/post/pr{uuid.uuid4().hex[:8]}', title=title)
@@ -207,8 +203,6 @@ def test_the_owners_comment_list_carries_the_tags_too(world):
     assert row['automaticTags'] == ['external-link']
 
 
-# The web page --------------------------------------------------------------------------------------------------------
-
 def test_the_web_page_adds_edits_and_deletes_lists(world):
     client = _logged_in(world.flask, world.staffer)
     assert client.get('/admin/watched_words').status_code == 200
@@ -232,8 +226,6 @@ def test_the_web_page_needs_the_permission(world):
     client = _logged_in(world.flask, world.member)
     assert client.get('/admin/watched_words').status_code == 302
 
-
-# Blocklist subscriptions ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('raw, domain', [
     ('lists.example.test', 'lists.example.test'), ('https://Lists.Example.TEST/api/x', 'lists.example.test'),
@@ -284,8 +276,6 @@ def test_the_federation_page_names_a_line_that_is_no_server(world):
     assert BannedInstances.query.count() == 0
     assert sorted(call.args[1] for call in download.call_args_list) == ['new.example.test', 'old.example.test']
 
-
-# Jobs, logs, audit logs, config, plugins -----------------------------------------------------------------------------
 
 def test_jobs_are_the_activities_pages_outgoing_deliveries(world):
     now = utcnow()
@@ -351,8 +341,6 @@ def test_no_plugin_is_installed(world):
     assert _call(world, 'post', '/api/v1/plugins/install', json={}).status_code == 403
 
 
-# The migration -------------------------------------------------------------------------------------------------------
-
 def test_the_migration_adds_and_drops_the_table(world):
     migration = load_revision('d4b9e1f7a2c3_watched_word_list.py')
     watched_words.create_list(world.staffer, 'Kept', ['a'])
@@ -368,8 +356,6 @@ def test_the_migration_adds_and_drops_the_table(world):
     assert WatchedWordList.query.count() == 0
 
 
-# A grant scoped to one domain reaches none of these instance-wide lists (security review, 2026-12-01) --------------
-
 SCOPED_REFUSED = [
     ('get', '/api/v1/watched-words/server/lists'), ('post', '/api/v1/watched-words/server/lists'),
     ('put', '/api/v1/watched-words/server/lists/{list_id}'), ('delete', '/api/v1/watched-words/server/lists/{list_id}'),
@@ -382,6 +368,9 @@ SCOPED_REFUSED = [
 
 @pytest.fixture
 def scoped(world):
+    """An admin whose grant covers one domain only, and rows of the instance-wide lists, which that grant must not
+    reach.
+    """
     elsewhere = SiteDomain(domain='x.scoped.example.test', scheme='https', federates=True)
     db.session.add(elsewhere)
     db.session.commit()

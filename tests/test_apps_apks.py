@@ -8,6 +8,7 @@ from interop.apps.apks import _abi_rank, extracting_native_libs, fetch, resolve
 
 
 def _client(routes, served=None):
+    """A client that answers `routes` as JSON and any .apk with bytes. `served` collects the urls asked for."""
     served = served if served is not None else []
 
     def handle(request):

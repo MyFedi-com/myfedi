@@ -1,5 +1,6 @@
-"""interop/capture_peer_activities.py turns what a harness peer sent into a whole recording (spec
-2026-12-11-federation-interop-contracts-design.md §6.2, §7): the peer's version, the actors it served, the steps."""
+"""interop/capture_peer_activities.py turns what a harness peer sent into a whole recording: the peer's version, the
+actors it served and the steps.
+"""
 import json
 
 import pytest
@@ -12,6 +13,7 @@ CHANNEL = 'https://peertube.test/video-channels/carol_channel'
 
 
 def entry(document):
+    """One captured activity, as the harness stores it."""
     return {'document': document, 'result': 'success', 'message': None}
 
 
@@ -25,6 +27,7 @@ def test_the_actors_are_the_instance_actor_then_each_actor_and_video_owner_once(
 
 
 class Answer:
+    """Stands in for an HTTP response: `raise_for_status` and `json` are all `recording` uses."""
     def __init__(self, body):
         self.body = body
 

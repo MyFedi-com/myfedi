@@ -1,6 +1,6 @@
 """The NNTP server's TLS (app/nntp/nntpserver.py, use_ssl): one SSLContext built at start-up from the certificate and
-key, wrapping every accepted connection. It used ssl.wrap_socket, which Python 3.12 removed, so every TLS connection
-raised AttributeError."""
+key, wrapping every accepted connection.
+"""
 import datetime
 import socket
 import ssl
@@ -34,6 +34,7 @@ def certificate(tmp_path):
 
 
 def _server(**kwargs):
+    """A server on a free port, with an app that has no configuration."""
     return PieFedNNTPServer(SimpleNamespace(config={}), ('127.0.0.1', 0), PieFedNNTPConnectionHandler, **kwargs)
 
 

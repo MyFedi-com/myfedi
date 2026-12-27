@@ -4,9 +4,9 @@ Moving an account HERE: Mastodon moves an account only to one whose actor names 
 (a back-reference). A local user adds the old account as an alias at /user/settings/aliases, and the actor document
 then lists it.
 
-A Move received: `{type: Move, actor: old, object: old, target: new}`. It reached Lemmy's post-Move branch and
-raised KeyError('origin'). Now each local user who followed the old account follows the new one instead -- only
-when the account itself sent it and the target names it in alsoKnownAs.
+A Move received: `{type: Move, actor: old, object: old, target: new}`. Each local user who followed the old account
+follows the new one instead, only when the account itself sent it and the target names it in alsoKnownAs, and unless a
+block or a ban stands between them.
 """
 from unittest.mock import patch
 
@@ -66,9 +66,9 @@ def move(old, target_url, **fields):
     return inbox_activity(old, activity_type='Move', object_uri=old.ap_profile_id, target=target_url, **fields)
 
 
-# --- the actor document ---
-
 class TestTheActorDocument:
+    """`alsoKnownAs` in what we serve about an account."""
+
     def test_an_alias_is_published_as_also_known_as(self, app, accounts):
         old, new, fan = accounts
         new.also_known_as = [old.ap_profile_id]
@@ -88,9 +88,10 @@ class TestTheActorDocument:
         assert 'alsoKnownAs' not in response.get_json()
 
 
-# --- the settings page ---
-
 class TestTheAliasesPage:
+    """/user/settings/aliases: what is accepted, what is refused and why. `add` posts a handle with the lookup of it
+    doubled."""
+
     def add(self, app, client, handle, found):
         with patch('app.user.routes.find_actor_or_create', return_value=found) as lookup:
             response = client.post('/user/settings/aliases', data={'handle': handle, 'csrf_token': csrf(app, client)})
@@ -122,8 +123,8 @@ class TestTheAliasesPage:
 
     @pytest.mark.parametrize('handle', ['wakko@peer.example', 'https://peer.example/@wakko'])
     def test_an_account_on_a_blocked_server_says_so(self, app, accounts, handle):
-        """validate_remote_actor refuses a banned server's actors silently, so the page said "no account was found"
-        for an account that exists. It names the block now, and does not look the account up."""
+        """The page names the block, instead of saying that an account that exists was not found, and does not look it
+        up."""
         from app.models import BannedInstances
         old, new, fan = accounts
         db.session.add(BannedInstances(domain='peer.example'))
@@ -159,7 +160,7 @@ class TestTheAliasesPage:
         return client
 
     def test_the_alias_limit_refuses_one_more(self, app, accounts):
-        """Audit M7: ACCOUNT_ALIASES_MAX caps `alsoKnownAs`; at the cap a new alias is refused and the list unchanged."""
+        """At ACCOUNT_ALIASES_MAX a new alias is refused and the list unchanged."""
         from app.user.routes import ACCOUNT_ALIASES_MAX
         old, new, fan = accounts
         full = [f'https://elsewhere.example/u/old{n}' for n in range(ACCOUNT_ALIASES_MAX)]
@@ -263,13 +264,13 @@ class TestTheAliasesPage:
         assert db.session.get(User, new.id).also_known_as == []
 
 
-# --- a Move received ---
-
 class TestAMoveReceived:
+    """A Move dispatched from the inbox. What the server would send in answer is recorded in `self.sent`."""
+
     @pytest.fixture(autouse=True)
     def logged(self, app, monkeypatch):
         monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
-        # the old account is remote: its Undo goes out through this; nothing is sent from a test
+        # The old account is remote, so its Undo would go out through this.
         self.sent = []
         monkeypatch.setattr('app.shared.user.task_selector', lambda *args, **kwargs: self.sent.append((args, kwargs)))
 
@@ -383,8 +384,7 @@ class TestAMoveReceived:
         assert (('follow_user',), {'to_follow_id': elsewhere.id, 'user_id': fan.id}) in self.sent
 
     def test_a_post_move_still_takes_its_own_branch(self, app, accounts):
-        """An `origin` marks a post Move, which PieFed itself sends (app/shared/tasks/pages.py; Lemmy 0.19's
-        activities, tests/fixtures/ap_documents/lemmy-0.19.22/, include no Move): not read as an account Move."""
+        """An `origin` marks a post Move, which PieFed itself sends: not read as an account Move."""
         old, new, fan = accounts
         new.also_known_as = [old.ap_profile_id]
         db.session.commit()

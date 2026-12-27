@@ -1,8 +1,5 @@
-"""RBAC build step 2: role grants, and Admin as the one built-in role.
-
-Spec docs/superpowers/specs/2026-11-03-rbac-design.md (RB1, RB2, RB11, RB16). The migration
-(b4e8d2a6f1c9_role_grants.py) turns `user_role` into `role_grant` and makes the role named Admin the built-in role;
-the model reads instance-wide, unexpired grants; user_access, is_admin and Site.admins find Admin by `built_in`.
+"""Role grants, and Admin as the one built-in role: the migration that turns `user_role` into `role_grant`, the model,
+which reads only unexpired grants, and the checks that find Admin by its `built_in` flag.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -29,15 +26,12 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def people(db_session):
+    """Four local members, none of them user 1, who is an admin by id."""
     instance = make_instance('test.piefed.local', software='piefed')
     founder = make_user(instance, 'founder', local=True)
     assert founder.id == 1
     return [make_user(instance, f'person{n}', local=True) for n in range(4)]
 
-
-# --------------------------------------------------------------------------
-# The migration
-# --------------------------------------------------------------------------
 
 def _rows(sql, **params):
     return [tuple(row) for row in db.session.execute(text(sql), params)]
@@ -181,10 +175,6 @@ def test_the_downgrade_keeps_instance_wide_grants_and_gives_admin_its_rows_back(
         db.session.rollback()
 
 
-# --------------------------------------------------------------------------
-# The model and the checks
-# --------------------------------------------------------------------------
-
 def test_the_seeded_roles_are_the_built_in_admin_and_a_public_staff(db_session):
     roles = seed_default_roles()
     db.session.commit()
@@ -265,8 +255,8 @@ def test_roles_with_names_admin_first(db_session):
 
 
 def test_a_held_post_is_shown_to_whoever_may_open_the_queue(people):
-    """notify_admins_of_post_needing_approval: the admins always, and the holders of 'administer communities pages',
-    which opens the approval queue it links to (RBAC step 8). The seeded Staff role holds it on the primary domain."""
+    """The admins always, and the holders of 'administer communities pages', which opens the approval queue the
+    notification links to. The seeded Staff role holds it on the primary domain."""
     first = SiteDomain(domain='first.grants.example', scheme='https', federates=True, is_primary=True)
     db.session.add(first)
     db.session.commit()

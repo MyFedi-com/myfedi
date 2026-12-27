@@ -1,14 +1,8 @@
-"""Two of v1.8.10's post routes: approving a held post (/post/<id>/approve) and editing a comment in place
+"""Approving a post held for review (/post/<id>/approve) and editing a comment in place
 (/post/<id>/comment/<id>/edit_inline).
 
-Defects in v1.8.10's versions, fixed here:
-
-* approve published, and federated again, any post it was pointed at -- one already published, or deleted -- and
-  answered None, a 500, to a permission holder who neither wrote the post nor moderates it; it approves only a post
-  held for review (POST_STATUS_REVIEWING), and only for its community's moderators, staff and admins (or its author);
-* the inline edit built its redirect for a request that was not htmx and dropped it, edited a comment through a post
-  it does not belong to, and showed a comment hidden here or one the reader may not see -- the full edit page refuses
-  all three (D1077, interop D7, follow-up F6).
+Only a post held for review can be approved, and only by a holder of the 'moderate all communities' permission on its
+domain. The inline edit refuses what the full edit page refuses.
 """
 import pytest
 
@@ -25,6 +19,9 @@ pytestmark = pytest.mark.usefixtures('site')
 
 @pytest.fixture
 def held(app, db_session, monkeypatch):
+    """A post held for review, by an author whose posts are held, with federation and notifications recorded: (admin,
+    author, community, post, federated, notified).
+    """
     local = make_instance('test.piefed.local', software='piefed')
     admin, author = make_user(local, 'boss', local=True), make_user(local, 'newcomer', local=True)
     for user in (admin, author):
@@ -72,8 +69,7 @@ def test_a_post_not_held_for_review_is_not_published_again(app, held, state):
 
 
 def test_a_permission_holder_with_no_say_over_the_post_is_refused(app, held):
-    """The permission is what lets the route run, and on the post's own domain. A holder of it on another domain only
-    has no say over a post homed elsewhere. v1.8.10 answered None, a 500."""
+    """The permission lets the route run, but a holder of it on another domain has no say over this post."""
     admin, author, community, post, federated, notified = held
     elsewhere = SiteDomain(domain='elsewhere.approval.example', scheme='https', federates=False)
     shop = SiteDomain(domain='shop.approval.example', scheme='https', federates=False)
@@ -99,6 +95,9 @@ def test_a_permission_holder_with_no_say_over_the_post_is_refused(app, held):
 
 @pytest.fixture
 def comment(app, db_session, monkeypatch):
+    """A comment on one post, and a second post it does not belong to: (author, other user, post, second post,
+    comment).
+    """
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the form renders form.csrf_token, as in production
     local = make_instance('test.piefed.local', software='piefed')
     author, other = make_user(local, 'writer', local=True), make_user(local, 'other', local=True)

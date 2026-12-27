@@ -1,8 +1,9 @@
-"""The admin sets where this server's source code, bug tracker and get-involved page are (app/project_links.py).
+"""Where this server says its source code, bug tracker and get-involved page are (app/project_links.py).
 
-Owner rulings, 2026-11-12: three site-wide URLs on the site profile, each blank by default and then upstream PieFed's;
-the source URL (the AGPL compliance link) is used everywhere the server names its source: the footer, nodeinfo 2.0's
-PixelDroid metadata and 2.1's repository, and the Mastodon API's source_url. Nodeinfo's homepage stays PieFed's."""
+An admin sets three site-wide URLs on the site profile; a blank one means upstream PieFed's. The source URL is the AGPL
+compliance link, so it is used everywhere the server names its source: the footer, nodeinfo and the Mastodon API.
+Nodeinfo's homepage stays PieFed's.
+"""
 import io
 import re
 from pathlib import Path
@@ -34,9 +35,6 @@ UPSTREAM = ProjectLinks(UPSTREAM_SOURCE, UPSTREAM_BUG_REPORT, UPSTREAM_GET_INVOL
 INVITATION = ('Please <a href="https://codeberg.org/rimu/pyfedi/issues">report bugs</a> or '
               '<a href="https://join.piefed.social/get-involved/">get involved</a>.')
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The links
 
 def test_a_site_that_sets_none_names_upstream_piefed():
     assert project_links(Site(source_url='', bug_report_url=None)) == UPSTREAM
@@ -74,8 +72,9 @@ def po_entries(text: str):
 
 
 def test_every_translation_of_the_invitation_keeps_the_upstream_links():
-    """footer_invitation finds the links by upstream's URLs, so a translation that changed them would keep pointing
-    upstream: every translation must copy them as they are."""
+    """`footer_invitation` finds the links by upstream's URLs, so every translation must copy them as they are. One that
+    changed them would keep pointing upstream.
+    """
     msgid = INVITATION.replace('"', '\\"')
     checked = 0
     for po in sorted((REPO / 'app' / 'translations').glob('*/LC_MESSAGES/messages.po')):
@@ -86,11 +85,9 @@ def test_every_translation_of_the_invitation_keeps_the_upstream_links():
     assert checked > 0
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Where they show
-
 @pytest.fixture
 def public_site(app, site):
+    """An open site with nothing cached."""
     site.private_instance = False
     site.show_inoculation_block = False
     db.session.commit()
@@ -100,6 +97,7 @@ def public_site(app, site):
 
 
 def set_links(site, **values):
+    """Set columns of the site, and forget what was cached from them."""
     for field, value in values.items():
         setattr(site, field, value)
     db.session.commit()
@@ -107,6 +105,7 @@ def set_links(site, **values):
 
 
 def footer(app) -> str:
+    """The footer of a page, as a logged-out reader sees it."""
     forget_login()
     body = app.test_client().get('/keyboard_shortcuts').get_data(as_text=True)
     return body[body.rindex('<footer'):]
@@ -149,12 +148,10 @@ def test_the_mastodon_api_names_the_source(app, public_site):
     assert app.test_client().get('/api/v2/instance').get_json()['source_url'] == FORK
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# The site profile sets them
-
 def post_profile(client, token, **fields):
-    """render_template patched as tests/test_admin_site_profile.py's _post does: admin/site.html renders
-    form.csrf_token, which tests (WTF_CSRF_ENABLED False) don't have."""
+    """Submit the site profile form. `render_template` is patched because admin/site.html renders form.csrf_token, which
+    tests don't have (WTF_CSRF_ENABLED is False).
+    """
     forget_login()
     with patch('app.admin.routes.render_template', return_value='rendered'):
         return client.post('/admin/site', data={**_payload(token, **fields), 'logo': (io.BytesIO(b''), '')},
@@ -162,6 +159,7 @@ def post_profile(client, token, **fields):
 
 
 def site_row() -> Site:
+    """The Site row as the database has it now."""
     db.session.expire_all()
     return db.session.get(Site, 1)
 
@@ -185,7 +183,9 @@ def test_the_site_profile_refuses_a_link_that_is_not_a_web_url(admin_site_profil
 
 
 def test_the_site_profile_shows_the_links_and_upstreams_as_placeholders(admin_site_profile_admin_client):
-    """admin/site.html renders form.csrf_token, which tests (WTF_CSRF_ENABLED False) don't have: read the form."""
+    """Reads the form and the template's source, because admin/site.html can't be rendered in tests: it needs
+    form.csrf_token.
+    """
     from app.admin.forms import SiteProfileForm
     text = (REPO / 'app' / 'templates' / 'admin' / 'site.html').read_text()
     for field in ('source_url', 'bug_report_url', 'get_involved_url'):
@@ -194,9 +194,6 @@ def test_the_site_profile_shows_the_links_and_upstreams_as_placeholders(admin_si
                     for field in ('source_url', 'bug_report_url', 'get_involved_url')}
     assert tuple(placeholders.values()) == UPSTREAM
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# The migration
 
 def test_the_migration_adds_and_drops_the_link_columns(db_session):
     migration = load_migration('*_project_links.py')
