@@ -34,7 +34,7 @@ from flask import current_app, g
 from sqlalchemy import text
 
 from app import db
-from app.models import File, Post, Site, User, user_file
+from app.models import File, Post, PostReply, Site, User, user_file
 
 
 @pytest.fixture
@@ -77,6 +77,7 @@ def url_for(env, path):
 UPLOAD = 'app/static/media/users/zz/zz/upload_longname.webp'
 AVATAR = 'app/static/media/users/zz/zz/avatar_longname.webp'
 POSTIMG = 'app/static/media/posts/zz/zz/postimg_longname.webp'
+REPLYIMG = 'app/static/media/posts/zz/zz/replyimg_longname.webp'
 
 
 class TestABannedUsersUploads:
@@ -204,13 +205,47 @@ class TestWhatPurgeContentPurges:
         finally:
             cleanup(AVATAR, UPLOAD, POSTIMG)
 
-    def test_flush_false_purges_the_uploads_nothing(self, env):
-        """The upload is the file `flush` could not reach before."""
+    def test_flush_false_purges_nothing(self, env):
+        """The avatar and the pictures of posts and replies were purged all the same."""
         user = self.a_user_with_everything(env)
+        reply_image = a_file(REPLYIMG)
+        reply = PostReply.query.filter_by(user_id=user.id).first()
+        reply.image_id = reply_image.id
+        db.session.commit()
         try:
             user.purge_content(flush=False)
 
-            assert url_for(env, UPLOAD) not in env.purged
+            assert env.purged == []
+            for path in (AVATAR, UPLOAD, POSTIMG, REPLYIMG):
+                assert not os.path.isfile(path), path
+        finally:
+            cleanup(AVATAR, UPLOAD, POSTIMG, REPLYIMG)
+
+    def test_one_purge_names_every_file_once(self, env, monkeypatch):
+        user = self.a_user_with_everything(env)
+        requests = []
+        monkeypatch.setattr('app.models.flush_cdn_cache_task', requests.append)
+        try:
+            user.purge_content(flush=True)
+
+            assert len(requests) == 1
+            assert sorted(requests[0]) == sorted(url_for(env, path) for path in (AVATAR, UPLOAD, POSTIMG))
+        finally:
+            cleanup(AVATAR, UPLOAD, POSTIMG)
+
+    def test_a_purge_that_fails_part_way_still_purges_what_it_deleted(self, env, monkeypatch):
+        """The files are gone from disk by then, so an edge must not go on serving them."""
+        user = self.a_user_with_everything(env)
+
+        def fails(self, cache_urls=None):
+            raise RuntimeError('the post would not go')
+
+        monkeypatch.setattr(Post, 'delete_dependencies', fails)
+        try:
+            with pytest.raises(RuntimeError, match='the post would not go'):
+                user.purge_content(flush=True)
+
+            assert sorted(env.purged) == sorted(url_for(env, path) for path in (AVATAR, UPLOAD, POSTIMG))
         finally:
             cleanup(AVATAR, UPLOAD, POSTIMG)
 

@@ -1684,7 +1684,6 @@ def remove_icon(community_id):
     if not (community.is_owner() or community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community)):
         abort(403)
     if community.icon_id:
-        community.icon.delete_from_disk()
         file = db.session.get(File, community.icon_id)
         file.delete_from_disk()
         community.icon_id = None
@@ -1702,7 +1701,6 @@ def remove_header(community_id):
     if not (community.is_owner() or community.is_moderator() or user_access('administer all communities', current_user.get_id(), on=community)):
         abort(403)
     if community.image_id:
-        community.image.delete_from_disk()
         file = db.session.get(File, community.image_id)
         file.delete_from_disk()
         community.image_id = None

@@ -451,7 +451,7 @@ def test_an_admin_can_remove_any_communitys_images(app, env, what, column, kept,
     assert getattr(community, kept) == other
     assert db.session.get(File, removed) is None
     assert db.session.get(File, other) is not None
-    assert deleted.called
+    assert deleted.call_count == 1
 
 
 @pytest.mark.parametrize('what,answer', [('remove_icon', 'Icon removed!'),

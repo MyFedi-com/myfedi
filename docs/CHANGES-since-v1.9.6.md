@@ -2378,6 +2378,11 @@ Residues of earlier fixes, found after the register was closed:
   community name no longer runs out of its box among a profile's favourites. On a
   phone the post editor scrolls under the tab bar, not over it.
 
+- **Removing a user's content without purging the CDN purged it all the same**, for the avatar, the cover and the
+  pictures of posts and replies, one request each. It purges nothing now, and with the purge asked for it makes one
+  for all of it.
+- **Removing a community's icon or banner deleted its file twice**, and purged the CDN twice.
+
 ### Fixes in the feature tracks
 
 The feature tracks after 2026-10-01 were built test-first, so most of their

@@ -2294,9 +2294,9 @@ class User(UserMixin, db.Model):
             return
         return user
 
-    def delete_dependencies(self, purge_cdn=True):
-        """Remove everything that belongs to this account. `purge_cdn` decides whether its uploads are purged from
-        the CDN (D1348)."""
+    def delete_dependencies(self, purge_cdn=True, cache_urls=None):
+        """Remove everything that belongs to this account. `purge_cdn` decides whether its files are purged from
+        the CDN (D1348); `cache_urls` collects their URLs instead, as in `File.delete_from_disk`."""
         # their profile's and own token sets go with them (modern UI P5)
         db.session.query(TokenSet).filter(TokenSet.owner_kind.in_(('profile', 'user')),
                                           TokenSet.owner_id == self.id).delete(synchronize_session=False)
@@ -2314,7 +2314,7 @@ class User(UserMixin, db.Model):
             if file is not None and not db.session.query(User).filter(
                     User.id != self.id, or_(User.cover_id == file_id, User.avatar_id == file_id)).count() and \
                     not db.session.query(user_file).filter(user_file.c.file_id == file_id).count():
-                file.delete_from_disk()
+                file.delete_from_disk(purge_cdn=purge_cdn, cache_urls=cache_urls)
                 doomed.append(file)
 
         # Clear references first
@@ -2342,7 +2342,7 @@ class User(UserMixin, db.Model):
             removable = not shared and not db.session.query(User).filter(
                 or_(User.cover_id == file.id, User.avatar_id == file.id)).count()
             if removable:
-                file.delete_from_disk(purge_cdn=purge_cdn)
+                file.delete_from_disk(purge_cdn=purge_cdn, cache_urls=cache_urls)
             db.session.execute(
                 text('DELETE FROM "user_file" WHERE file_id = :file_id AND user_id = :user_id'),
                 {'file_id': file.id, 'user_id': self.id})
@@ -2401,13 +2401,24 @@ class User(UserMixin, db.Model):
         db.session.query(CommunityThemeAllowed).filter(CommunityThemeAllowed.user_id == self.id).delete()
 
     def purge_content(self, soft=True, flush=True):
+        """Delete what this account posted, its files included. The CDN gets one purge for all of it, or none without
+        `flush`; a failure part way still purges the files deleted so far."""
+        cache_urls = []
+        try:
+            self._delete_content(soft, cache_urls)
+        finally:
+            if flush and cache_urls:
+                flush_cdn_cache(list(dict.fromkeys(cache_urls)))
+
+    def _delete_content(self, soft, cache_urls):
+        """The deletions of `purge_content`, its only caller. Each post and reply commits on its own, so a failure keeps
+        what went before it; the URLs to purge are added to `cache_urls` as the files go."""
         files = File.query.join(Post).filter(Post.user_id == self.id).all()
         for file in files:
-            file.delete_from_disk(purge_cdn=flush)
+            file.delete_from_disk(cache_urls=cache_urls)
         db.session.commit()
-        self.delete_dependencies(purge_cdn=flush)
+        self.delete_dependencies(cache_urls=cache_urls)
         db.session.commit()
-        cache_urls = [] if flush else None
         posts = Post.query.filter_by(user_id=self.id).all()
         for post in posts:
             post.delete_dependencies(cache_urls=cache_urls)
@@ -2427,8 +2438,6 @@ class User(UserMixin, db.Model):
             db.session.commit()
 
         db.session.commit()
-        if cache_urls:
-            flush_cdn_cache(cache_urls)
 
     def mention_tag(self):
         if self.ap_domain is None:
