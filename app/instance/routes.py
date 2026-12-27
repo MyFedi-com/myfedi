@@ -259,12 +259,11 @@ def instance_posts(instance_domain):
     if current_user.is_anonymous:
         posts = Post.query.filter(Post.instance_id == instance.id, Post.from_bot == False, Post.nsfw == False,
                                   Post.nsfl == False, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                  Post.private == False, listable_clause(Post))
+                                  listable_clause(Post))
         content_filters = {}
     else:
         posts = Post.query.filter(Post.instance_id == instance.id, Post.deleted == False,
-                                  Post.status > POST_STATUS_REVIEWING, Post.private == False,
-                                  listable_clause(Post))
+                                  Post.status > POST_STATUS_REVIEWING, listable_clause(Post))
 
         if current_user.ignore_bots == 1:
             posts = posts.filter(Post.from_bot == False)

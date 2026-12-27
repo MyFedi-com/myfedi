@@ -1,7 +1,4 @@
-"""Microblog posts are listed on their community's page and in its RSS feed. `Post.private` marks a microblog (see
-tests/test_post_private_is_only_the_microblog_marker.py), so filtering on it in either place hides them from the
-community they belong to.
-"""
+"""Microblog posts are listed on their community's page and in its RSS feed."""
 
 import pytest
 

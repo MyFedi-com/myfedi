@@ -1743,64 +1743,16 @@ The fuzz corpus this sub-project built lives at `tests/fuzz/corpus/<target>/`
 (gitignored); see "Fuzzing" above for how the two differ and how to run a
 campaign.
 
-## `Post.private` is the microblog marker, not a privacy flag
+## Who may see a post, and what marks a microblog
 
-Three different tables have a `private` column and they mean three different
-things. Do not reason from one to another.
+- `Post.visibility` and `PostReply.visibility` hold the audience, taken from the object's own `to` and `cc`. Lists ask
+  `listable_clause()` or `listable_sql()` (`app/visibility.py`): public posts only.
+- `Post.microblog` marks a post that came without a title. No list leaves microblogs out for being microblogs.
+- `Community.private` is access control: members only.
+- `Post.private` and `PostReply.private` are upstream's columns. This app neither reads nor writes them, but rows
+  stored earlier may hold True. `tests/test_post_visibility_alone.py` fails if a query filters on one again.
 
-- `Community.private` -- invite-only. Real access control.
-- `PostReply.private` -- followers-only. Real audience restriction
-  (`app/models.py:2866`, set from the reply's `to`).
-- `Post.private` -- **set by `Post.new()` for any object with no `name`**, i.e.
-  every ingested microblog (`app/models.py:1834-1835`, under the comment
-  `# Microblog posts`). It is not access control.
-
-`Post.new()` is the ONLY writer of `Post.private`, and `create_post()`
-(`app/activitypub/util.py` ~2496) is the only caller of `Post.new()`.
-`create_post()` refuses `followers` and `direct` object visibility before calling
-it, so **no non-public object is ever stored as a Post at all** -- which is what
-makes `Post.private` unusable as a privacy filter: there is nothing for it to
-protect. Within microblogs it tracks ACTIVITY-level addressing, a second and less
-reliable source of truth than the object-level check: a genuinely unlisted post
-comes out `private=False`, while a public post arriving through
-`create_resolved_object()`'s synthesised wrapper (no activity-level addressing at
-all) comes out `private=True`.
-
-`tests/test_post_private_is_only_the_microblog_marker.py` pins all of that,
-including a `Post.new()` call-site scan (parsed with `ast`, because the name also
-appears in three docstrings) that fails if a second caller appears without the
-visibility refusal.
-
-Where the marker is and is not applied:
-
-- **The community's own listing and RSS feed do NOT filter it.** They used to, and
-  the result was that `/c/microblogs@piefed.social` showed nothing while those
-  same posts turned up in the subscribed feed. If a post is in a community and you
-  are looking at that community, you see it.
-  `tests/test_community_shows_microblogs.py`.
-- **The aggregate feeds gate the COMMUNITY source only**, never the whole query
-  and never the follow/boost disjuncts:
-
-      ((community_disjunct) AND p.private is false) OR followed_author OR followed_booster
-
-  So a microblog reaches an aggregate feed because you follow its author or its
-  booster -- never merely because you subscribed to a community that carries it.
-  `get_deduped_post_ids` previously dropped the gate for the whole query whenever
-  `include_following` was true, which is how Mastodon posts reached the subscribed
-  feed of a user following nobody. `tests/test_subscribed_feed_microblogs.py`
-  asserts both directions.
-- Discovery surfaces (search, tags, domains, user profiles) still filter it, and
-  were not touched.
-
-The three SQL fragments are module-level constants in `app/utils.py` --
-`FOLLOWED_AUTHOR_SQL`, `FOLLOWED_BOOSTER_SQL`, `MICROBLOG_GATE` -- specifically so
-tests import them instead of copying them.
-`tests/test_feed_boost_visibility.py` used to hold a hand-transcribed copy of the
-boost clause plus a test asserting the copy still appeared in
-`inspect.getsource(get_deduped_post_ids)`. That guarded the fragment's own text
-but not the structure around it: when the gate moved onto the community disjunct,
-that test kept passing while its docstring described a line the function no longer
-contained. Import the string; do not transcribe it.
+The feed's SQL fragments are constants in `app/followed_sql.py`. Import them in a test; do not transcribe them.
 
 Note also that `find_microblogging_community()` filters `instance_id == 1`, so it
 only ever returns the LOCAL `microblogs` community. A remote aggregator community

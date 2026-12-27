@@ -2636,6 +2636,8 @@ class Post(db.Model):
     indexable = db.Column(db.Boolean, default=True, index=True)
     from_bot = db.Column(db.Boolean, default=False, index=True)
     from_reposter = db.Column(db.Boolean, default=False, index=True)
+    # Upstream's, neither read nor written here, and kept so that upstream's migrations still apply: `visibility`
+    # decides who may see it.
     private = db.Column(db.Boolean, default=False, index=True)
     relay_id = db.Column(db.Integer, db.ForeignKey('relay.id', ondelete='SET NULL', name='fk_post_relay_id'), nullable=True)
     visibility = db.Column(db.String(10), default='public', server_default='public', nullable=False, index=True)
@@ -3406,6 +3408,8 @@ class PostReply(db.Model):
     indexable = db.Column(db.Boolean, default=True, index=True)
     nsfw = db.Column(db.Boolean, default=False, index=True)
     content_warning = db.Column(db.Text)  # a peer's `summary`, shown collapsed above the body
+    # Upstream's, neither read nor written here, and kept so that upstream's migrations still apply: `visibility`
+    # decides who may see it.
     private = db.Column(db.Boolean, default=False, index=True)
     visibility = db.Column(db.String(10), default='public', server_default='public', nullable=False, index=True)
     distinguished = db.Column(db.Boolean, default=False)

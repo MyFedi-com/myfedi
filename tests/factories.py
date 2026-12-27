@@ -265,22 +265,15 @@ def seed_community_owner(domain: str = 'peer.example') -> Instance:
     return instance
 
 
-def make_post(community, user, ap_id: str, title: str = 'a post', private: bool = False,
-              microblog: bool = False) -> Post:
+def make_post(community, user, ap_id: str, title: str = 'a post', microblog: bool = False) -> Post:
     """A published Post.
 
     Use microblog=True in a test of how ingested content shows in feeds: it sets the columns new_post() sets for a
-    Mastodon Note with no 'name' (empty title, private, microblog, a body_html). Passing private= alone sets the column
-    without the rest of that shape. body_html is set because the RSS route needs a title or a description, and the
-    product always stores one of them.
-
-    Post.private marks a microblog; it does not mean followers-only, since create_post() refuses such objects. It hides
-    the post from search, tags, domains and profiles, but not from its own community's listing or RSS.
-    PostReply.private is the one that means followers-only.
+    Mastodon Note with no 'name' (empty title, microblog, a body_html). body_html is set because the RSS route needs a title or a
+    description, and the product always stores one of them.
     """
     body_html = None
     if microblog:
-        private = True
         title = ''
         body_html = '<p>a short toot</p>'
     post = Post(
@@ -295,7 +288,6 @@ def make_post(community, user, ap_id: str, title: str = 'a post', private: bool 
         from_bot=False,
         nsfw=False,
         deleted=False,
-        private=private,
         microblog=microblog,
     )
     db.session.add(post)

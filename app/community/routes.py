@@ -359,8 +359,6 @@ def community_post_query(community: Community, content_type: str, flair: str = '
     `community` among them; a post cross-posted to several of them is listed once, as its oldest copy that is still
     up.
     """
-    # Post.private is not filtered on: new_post() sets it for any titleless object, so it marks a microblog and is no
-    # privacy flag. create_post() refuses non-public objects at ingest.
     if not member_ids and is_local_microblogs(community):
         member_ids = microblogs_pool(community)
     if member_ids:

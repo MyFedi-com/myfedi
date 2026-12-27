@@ -1,7 +1,6 @@
 """A private community's HTML page is for its members only.
 
-`Community.private` is real access control, unlike `Post.private`
-(tests/test_post_private_is_only_the_microblog_marker.py). The refusal is a 403; 404 is for a banned community, or a
+The refusal is a 403; 404 is for a banned community, or a
 local-only one hidden from the reader. The viewer in these tests is always signed in.
 """
 

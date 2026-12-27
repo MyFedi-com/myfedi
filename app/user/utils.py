@@ -374,8 +374,7 @@ def _get_user_posts_and_replies(user, page):
             post_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
             reply_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
     else:
-        # NOT EXISTS keeps a row with no community. Post.private only marks microblogs; the visibility predicate
-        # appended below decides the audience.
+        # NOT EXISTS keeps a row with no community. The visibility predicate appended below decides the audience.
         member_of = ','.join(intlist_to_strlist(community_membership_private(viewer_id))) if viewer_id else ''
         carve_out = f" AND pc.id NOT IN ({member_of})" if member_of else ''
         hidden = "NOT EXISTS (SELECT 1 FROM community pc WHERE pc.id = {table}.community_id AND pc.private" + carve_out + ")"

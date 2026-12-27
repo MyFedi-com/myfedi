@@ -4624,7 +4624,7 @@ def create_resolved_object(uri, post_data, uri_domain, community, announce_id, s
         activity = 'update' if 'updated' in post_data else 'create'
         # make a fake activity, to feed in to the usual content creation functions
         request_json = {'id': f"https://{uri_domain}/activities/{activity}/{gibberish(15)}", 'object': post_data}
-        for field in ('to', 'cc'):      # to / cc are used to determine if a post is private
+        for field in ('to', 'cc'):      # an activity is addressed as its object is
             if field in post_data:
                 request_json[field] = post_data[field] if isinstance(post_data[field], list) else [post_data[field]]
         if 'inReplyTo' in request_json['object'] and request_json['object']['inReplyTo']:
@@ -5121,7 +5121,7 @@ ADDRESSING_FIELDS = ('to', 'cc', 'audience', 'target')
 
 def _with_object_addressing(activity: dict) -> dict:
     """The activity with its addressing taken from its (refetched) object, not the LD-signed wrapper: find_community
-    and the microblog private flag read the activity's to/cc/audience/target."""
+    reads the activity's to/cc/audience/target."""
     addressed = {key: value for key, value in activity.items() if key not in ADDRESSING_FIELDS}
     addressed.update({key: activity['object'][key] for key in ADDRESSING_FIELDS if key in activity['object']})
     return addressed

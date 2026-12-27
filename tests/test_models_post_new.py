@@ -475,26 +475,6 @@ class TestAMicroblogPost:
         assert post.title
         assert post.microblog is True
 
-    def test_one_addressed_to_the_public_is_not_private(self, env):
-        post = self.a_note(env, content='<p>hello</p>')
-        assert post.private is False
-
-    def test_one_addressed_to_nobody_in_particular_is(self, env):
-        activity = an_activity(content='<p>hello</p>')
-        del activity['object']['name']
-        activity['to'] = []
-        activity['object']['to'] = []
-        post = new_post(env.author, env.community, activity)
-        assert post.private is True
-
-    def test_one_public_only_by_its_cc(self, env):
-        activity = an_activity(content='<p>hello</p>')
-        del activity['object']['name']
-        activity['to'] = ['https://remote.test/u/someone/followers']
-        activity['cc'] = [PUBLIC]
-        post = new_post(env.author, env.community, activity)
-        assert post.private is False
-
     @pytest.mark.parametrize('marker,attribute', [
         ('[NSFL]', 'nsfl'), ('(NSFL)', 'nsfl'), ('[COMBAT]', 'nsfl'),
         ('[NSFW]', 'nsfw'), ('(NSFW)', 'nsfw'),

@@ -214,7 +214,7 @@ def test_an_unknown_name_is_a_404(app, db_session):
         assert client.get('/d/nosuch.test').status_code == 404
 
 
-def test_an_anonymous_reader_never_sees_bot_deleted_or_private_posts(app, db_session):
+def test_an_anonymous_reader_never_sees_bot_deleted_or_unlisted_posts(app, db_session):
     """One post per exclusion plus a good one, so that dropping any part of the filter fails."""
     instance, alice, bob = _seed()
     domain = _domain()
@@ -226,14 +226,15 @@ def test_an_anonymous_reader_never_sees_bot_deleted_or_private_posts(app, db_ses
     _post_on(domain, community, alice, title='bot', from_bot=True)
     _post_on(domain, community, alice, title='deleted', deleted=True)
     _post_on(domain, community, alice, title='reviewing', status=POST_STATUS_REVIEWING)
-    _post_on(domain, community, alice, title='microblog', private=True)
+    _post_on(domain, community, alice, title='unlisted', visibility='unlisted')
+    _post_on(domain, community, alice, title='microblog', private=True, microblog=True)
     _post_on(domain, banned_community, alice, title='banned community')
     client = app.test_client()
 
     with patch('app.domain.routes.render_template', return_value='rendered') as render:
         client.get(f'/d/{domain.id}')
 
-    assert [p.title for p in render.call_args.kwargs['posts'].items] == ['good']
+    assert sorted(p.title for p in render.call_args.kwargs['posts'].items) == ['good', 'microblog']
 
 
 def test_a_reader_who_wants_bots_sees_them(app, db_session):
@@ -548,7 +549,7 @@ def test_an_unchanged_feed_answers_304(app, db_session):
     assert after.status_code == 200
 
 
-def test_the_feed_never_carries_bot_deleted_or_private_posts(app, db_session):
+def test_the_feed_never_carries_bot_deleted_or_unlisted_posts(app, db_session):
     """The feed has one filter for everybody, so every exclusion is asserted here."""
     instance, alice, bob = _seed()
     domain = _domain()
@@ -562,14 +563,15 @@ def test_the_feed_never_carries_bot_deleted_or_private_posts(app, db_session):
     _post_on(domain, community, alice, title='bot', from_bot=True)
     _post_on(domain, community, alice, title='deleted', deleted=True)
     _post_on(domain, community, alice, title='reviewing', status=POST_STATUS_REVIEWING)
-    _post_on(domain, community, alice, title='microblog', private=True)
+    _post_on(domain, community, alice, title='unlisted', visibility='unlisted')
+    _post_on(domain, community, alice, title='microblog', private=True, microblog=True)
     _post_on(domain, private_community, alice, title='private community')
     _post_on(domain, banned_community, alice, title='banned community')
 
     body = app.test_client().get(f'/d/{domain.id}/feed').get_data(as_text=True)
 
-    assert body.count('<item>') == 1
-    assert '<title>good</title>' in body
+    assert body.count('<item>') == 2
+    assert '<title>good</title>' in body and '<title>microblog</title>' in body
 
 
 def test_a_feed_entry_links_to_the_posts_slug_or_its_id(app, db_session):

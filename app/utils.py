@@ -113,8 +113,7 @@ from app.url_checks import UNSAFE_SRC_SCHEMES, canonical_host, domain_name_from_
 from app.markdown_limits import limit_quote_depth, neutralise_quadratic_markdown
 from app.svg_guard import MAX_SVG_SIZE, discard_unsanitized_svg, refuse_svg_entity_declarations
 from app.followed_sql import FOLLOWED_AUTHOR_PUBLIC_SQL, FOLLOWED_AUTHOR_SQL, FOLLOWED_BOOSTER_PUBLIC_SQL, \
-    FOLLOWED_BOOSTER_SQL, FOLLOWED_TAG_PUBLIC_SQL, FOLLOWED_TAG_SQL, GALLERY_SQL, JOINED_SERVER_SQL, MICROBLOG_GATE, \
-    MICROBLOG_SQL
+    FOLLOWED_BOOSTER_SQL, FOLLOWED_TAG_PUBLIC_SQL, FOLLOWED_TAG_SQL, GALLERY_SQL, JOINED_SERVER_SQL, MICROBLOG_SQL
 from app.user_names import is_reserved_local_name
 from app.media_ranges import accepted_media_ranges
 from app.emoji_html import replace_emoji
@@ -5038,10 +5037,8 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
         community_disjunct = 'c.id IN :community_ids'
         params['community_ids'] = tuple(community_ids)
 
-    # The microblog gate rides with the community source, not the whole query, or following (include_following) would
-    # need it dropped for everyone. The extra parentheses keep caller-supplied community_sql from binding looser than
-    # the AND.
-    sources = [f'(({community_disjunct}) AND {MICROBLOG_GATE} AND {listable_sql("p")})']
+    # The inner parentheses keep caller-supplied community_sql from binding looser than the AND
+    sources = [f'(({community_disjunct}) AND {listable_sql("p")})']
     if current_user.is_authenticated and current_user.num_following and include_following:
         if public_only:
             sources.extend((FOLLOWED_AUTHOR_PUBLIC_SQL, FOLLOWED_BOOSTER_PUBLIC_SQL))

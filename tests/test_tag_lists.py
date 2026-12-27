@@ -216,7 +216,7 @@ def test_a_private_communitys_posts_reach_its_members_only(app, db_session, a_me
     assert sorted(_posted(fl.render_template)) == expected
 
 
-def test_an_ingested_microblog_is_not_in_the_tags_post_list(app, db_session):
+def test_an_ingested_microblog_is_in_the_tags_post_list(app, db_session):
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -229,7 +229,7 @@ def test_an_ingested_microblog_is_not_in_the_tags_post_list(app, db_session):
         fl.render_template.return_value = 'rendered'
         client.get(f'/tags/posts/{tag.id}')
 
-    assert _posted(fl.render_template) == ['an article']
+    assert sorted(_posted(fl.render_template)) == ['a toot', 'an article']
 
 
 

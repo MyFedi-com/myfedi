@@ -53,8 +53,6 @@ def world(app, db_session, monkeypatch):
     db.session.add_all([domain, tag])
     db.session.commit()
 
-    # w.post is a microblog, which Post.private already excludes. These two are ordinary posts, so only the visibility
-    # clause can exclude them.
     followers_post = make_post(w.community, w.author, 'https://m.example/s/3', title=f'{WORD} followers')
     followers_post.visibility = 'followers'
     unlisted_post = make_post(w.community, w.author, 'https://m.example/s/4', title=f'{WORD} unlisted')

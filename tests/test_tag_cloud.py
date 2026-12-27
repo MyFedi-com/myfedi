@@ -135,7 +135,7 @@ def test_a_category_id_naming_nothing_is_a_404(app, db_session, category):
 
 @pytest.mark.parametrize('column, value', [
     ('status', 0),
-    ('private', True),
+    ('visibility', 'unlisted'),
     ('deleted', True),
 ])
 def test_the_cloud_does_not_offer_a_tag_that_leads_nowhere(app, db_session, column, value):
@@ -169,7 +169,7 @@ def test_the_count_beside_a_tag_counts_only_the_posts_it_can_reach(app, db_sessi
     with patch('app.tag.routes.render_template', return_value='rendered') as render:
         client.get(f'/tags/cloud/community/{community.id}')
 
-    assert _counts(render) == {'solarstorm': 2}
+    assert _counts(render) == {'solarstorm': 3}
 
 
 def test_a_banned_tag_is_not_in_the_cloud(app, db_session):
@@ -277,7 +277,7 @@ def test_tags_that_never_share_a_post_are_not_related(app, db_session):
 
 @pytest.mark.parametrize('column, value', [
     ('status', 0),
-    ('private', True),
+    ('visibility', 'unlisted'),
     ('deleted', True),
 ])
 def test_a_post_the_cloud_does_not_count_does_not_relate_its_tags(app, db_session,

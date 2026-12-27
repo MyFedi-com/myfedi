@@ -1,11 +1,7 @@
-"""What `Post.private` means. It marks a post that came without a title in an activity not addressed to the public, and
-does not decide who may read the post: `Post.visibility` does.
+"""`Post.visibility` alone decides which lists a post is in. `Post.private` is upstream's column: rows stored before it
+went out of use may still hold True, and that must change nothing.
 
-`new_post()` sets it from the addressing of the delivering activity, not of the object, so a public microblog in a
-wrapper with no addressing comes out private. A direct post never reaches `new_post()`, because `create_post()` refuses
-it first (tests/test_visibility_ingest.py).
-
-`PostReply.private` is a different column; nothing here applies to it.
+A direct post never reaches `new_post()`, because `create_post()` refuses it first (tests/test_visibility_ingest.py).
 """
 
 import ast
@@ -16,7 +12,6 @@ import re
 import pytest
 
 from app.activitypub.util import create_post
-from app.models import Post
 from tests.factories import make_community, make_instance, make_site, make_user
 from tests.app_source import app_trees
 
@@ -57,50 +52,32 @@ def create_activity(obj_extra, activity_to=None, activity_cc=None):
     return activity
 
 
-def test_a_titled_post_is_never_private(ingest):
+@pytest.mark.parametrize('activity_to', [None, [PUBLIC], ['as:Public']])
+def test_a_public_note_is_stored_public_whatever_its_wrapper_says(ingest, activity_to):
+    """The object's own addressing counts. A wrapper made for a boost or a looked-up link may have none."""
+    author, community = ingest
+
+    post = create_post(False, community, create_activity({}, activity_to=activity_to), author)
+
+    assert (post.microblog, post.visibility, post.private) == (True, 'public', False)
+
+
+def test_a_titled_post_is_no_microblog(ingest):
     author, community = ingest
 
     post = create_post(False, community, create_activity({'name': 'A titled article'}), author)
 
-    assert post is not None
-    assert post.private is False
-    assert post.microblog is False
+    assert (post.microblog, post.visibility, post.private) == (False, 'public', False)
 
 
-def test_a_titleless_post_is_stored_private_and_microblog(ingest):
-    author, community = ingest
+def test_the_app_reads_no_post_private():
+    """A filter on it would hide public microblogs again."""
+    readers = [f'{path}:{node.lineno}' for path, _source, tree in app_trees() for node in ast.walk(tree)
+               if isinstance(node, ast.Attribute) and node.attr == 'private'
+               and getattr(node.value, 'id', None) in ('Post', 'PostReply', 'post', 'post_reply', 'reply')]
+    in_sql = [str(path) for path, source, _tree in app_trees() if re.search(r'\bpr?\.private\b', source)]
 
-    post = create_post(False, community, create_activity({}), author)
-
-    assert post is not None
-    assert post.private is True
-    assert post.microblog is True
-
-
-def test_activity_level_public_addressing_clears_the_flag_on_the_same_object(ingest):
-    """The object and its audience are the same as above; only the wrapper differs, and the flag flips. That is why
-    `private` can't be used as a privacy signal.
-    """
-    author, community = ingest
-
-    post = create_post(False, community, create_activity({}, activity_to=[PUBLIC]), author)
-
-    assert post is not None
-    assert post.private is False
-    assert post.microblog is True
-
-
-def test_every_stored_private_post_is_a_microblog(ingest):
-    author, community = ingest
-    for i, obj_extra in enumerate([{}, {'name': 'titled one'}, {}, {'name': 'titled two'}]):
-        activity = create_activity(obj_extra)
-        activity['id'] = f'https://m.example/users/alice/statuses/{i}/activity'
-        activity['object']['id'] = f'https://m.example/users/alice/statuses/{i}'
-        create_post(False, community, activity, author)
-
-    assert Post.query.count() == 4
-    assert Post.query.filter(Post.private == True).count() == 2  # noqa: E712 - SQLAlchemy column comparison
-    assert Post.query.filter(Post.private == True, Post.microblog == False).count() == 0  # noqa: E712
+    assert readers == [] and in_sql == []
 
 
 def test_post_new_is_reached_only_through_create_post():

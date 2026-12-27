@@ -262,7 +262,8 @@ def finalize_user_login(user, token, ip, country):
 
 def find_new_username(email: str) -> str:
     """The user name an OAuth signup gets: the email's local part, made to meet the rules
-    `RegistrationForm.validate_user_name` enforces. A name taken already gets a random number."""
+    `RegistrationForm.validate_user_name` enforces. A name taken already gets a random number, and when those
+    are taken too, a random name. Raises RuntimeError if even those are."""
     base = re.sub(r'[^a-z0-9_]', '', email.lower().split('@')[0])
     # The form's rules. A base that fails them is replaced outright.
     if len(base) < 3 or base in RESERVED_USER_NAMES or \
@@ -270,11 +271,12 @@ def find_new_username(email: str) -> str:
         base = gibberish(10)
 
     candidate = base
-    attempts = 0
-    while attempts < 1000:
+    for _attempt in range(1000):
         if not user_name_is_taken(candidate, primary_domain().id):
             return candidate
         candidate = base + str(randint(1, 1000))
-        attempts += 1
-
-    return gibberish(10)
+    for _attempt in range(10):
+        candidate = gibberish(10)
+        if not user_name_is_taken(candidate, primary_domain().id):
+            return candidate
+    raise RuntimeError('No free user name was found')

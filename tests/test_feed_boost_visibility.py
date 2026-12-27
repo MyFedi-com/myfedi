@@ -11,7 +11,7 @@ from sqlalchemy import text
 from app import db
 import app.utils as app_utils
 from app.activitypub.objects import record_boost
-from app.followed_sql import FOLLOWED_AUTHOR_SQL, FOLLOWED_BOOSTER_SQL, MICROBLOG_GATE
+from app.followed_sql import FOLLOWED_AUTHOR_SQL, FOLLOWED_BOOSTER_SQL
 from tests.factories import make_community, make_follow, make_instance, make_post, make_user
 
 # Wrapped so the fragment can run by itself against "post" as p.
@@ -90,10 +90,6 @@ def test_inward_follow_does_not_open_visibility(db_session):
 
 
 def test_boosted_microblog_post_is_visible(db_session):
-    """new_post sets `private` for every object without a title, so a gate on p.private would hide every boosted
-    microblog post.
-    """
-
     instance = make_instance('m.example')
     booster = make_user(instance, 'booster')
     stranger = make_user(make_instance('other.example'), 'stranger')
@@ -105,14 +101,6 @@ def test_boosted_microblog_post_is_visible(db_session):
     ids = [row[0] for row in db.session.execute(text(BOOST_CLAUSE), {'local_user_id': local.id, 'visibility_viewer_id': local.id})]
 
     assert post.id in ids
-
-
-def test_the_boost_disjunct_carries_no_microblog_gate():
-    """The same rule on the SQL itself, for both follow sources: neither may be gated on `private`."""
-    assert MICROBLOG_GATE not in FOLLOWED_BOOSTER_SQL
-    assert MICROBLOG_GATE not in FOLLOWED_AUTHOR_SQL
-    assert 'private' not in FOLLOWED_BOOSTER_SQL
-    assert 'private' not in FOLLOWED_AUTHOR_SQL
 
 
 def test_a_pending_follow_of_the_booster_does_not_surface_the_boost(db_session):

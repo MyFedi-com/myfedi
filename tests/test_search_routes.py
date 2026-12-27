@@ -236,21 +236,22 @@ def test_a_search_finds_a_post_by_its_title_and_body(app, db_session):
     assert _titles(render) == ['gardening in winter']
 
 
-def test_a_search_never_returns_deleted_unreviewed_or_microblog_posts(app, db_session):
-    """One post for each exclusion, plus one that is found."""
+def test_a_search_returns_microblogs_and_never_deleted_unreviewed_or_unlisted_posts(app, db_session):
+    """One post for each exclusion, plus an article and a microblog that are found."""
     instance, alice, bob = _seed()
     community = make_community('microblogs')
     _post(community, alice, 'visible article')
     _post(community, alice, 'deleted article', deleted=True)
     _post(community, alice, 'pending article', status=POST_STATUS_REVIEWING)
-    _post(community, alice, 'microblog article', private=True)
+    _post(community, alice, 'microblog article', private=True, microblog=True)
+    _post(community, alice, 'unlisted article', visibility='unlisted')
     _post(community, alice, 'unindexed article', indexable=False)
     client = app.test_client()
 
     with patch('app.search.routes.render_template', return_value='rendered') as render:
         client.get('/search?q=article')
 
-    assert _titles(render) == ['visible article']
+    assert sorted(_titles(render)) == ['microblog article', 'visible article']
 
 
 def test_an_anonymous_search_never_returns_bot_or_nsfl_posts(app, db_session):

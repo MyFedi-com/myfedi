@@ -2164,6 +2164,10 @@ A passive web scan of a test instance found:
   reason it was sent to the moderator's followers, and with one to nobody's. It now goes to the author's followers'
   servers in the author's name, and so does undoing it. The moderator's reason is left out. A remote author's own server
   tells their followers.
+- **Some public microblogs were missing** from the home feeds, search, tag, domain and server pages. Upstream's
+  `Post.private`, set from how the delivering activity was addressed, hid them there although the post was public.
+  `Post.visibility` alone now decides, and the column is no longer read or written.
+- **An OAuth sign-up whose name was taken** could be given a random name that was taken as well; it is checked now.
 
 ## 4. Other fixes by area
 

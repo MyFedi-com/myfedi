@@ -109,8 +109,7 @@ def test_the_previous_link_addresses_the_tag_by_name(app, db_session):
 
 
 
-def test_an_ingested_microblog_is_not_published_in_the_tags_feed(app, db_session):
-    """`Post.private` marks a microblog, and the feed leaves those out as the classic tag page does."""
+def test_an_ingested_microblog_is_published_in_the_tags_feed(app, db_session):
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -121,11 +120,10 @@ def test_an_ingested_microblog_is_not_published_in_the_tags_feed(app, db_session
     response = client.get('/tag/solarstorm/feed')
 
     assert response.status_code == 200
-    assert b'<item>' not in response.data
+    assert response.data.count(b'<item>') == 1
 
 
-def test_an_ordinary_post_is_still_published_in_the_tags_feed(app, db_session):
-    """The control: a feed that left out everything would pass the test above."""
+def test_an_ordinary_post_is_published_in_the_tags_feed(app, db_session):
     instance, alice, bob = _seed()
     tag = _tag()
     community = make_community('microblogs')
@@ -233,7 +231,7 @@ def test_a_banned_community_hides_its_posts_from_the_tag(app, db_session):
 @pytest.mark.parametrize('column, value', [
     ('deleted', True),
     ('status', 0),
-    ('private', True),
+    ('visibility', 'unlisted'),
 ])
 def test_a_post_that_is_not_publicly_readable_is_left_out(app, db_session, column, value):
     """A readable post sits beside each hidden one, so an empty page cannot pass."""

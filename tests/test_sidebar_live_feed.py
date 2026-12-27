@@ -190,8 +190,8 @@ def test_followed_only_includes_a_followed_persons_post_in_a_community_not_joine
 
 
 def microblog(home, community, **columns):
-    """A microblog post by the home author in `community`. The box's All takes in microblogs that the All tab leaves
-    out.
+    """A microblog post by the home author in `community`. The box's All takes in the local microblogs community,
+    which the All tab leaves out.
     """
     post = make_post(community, home.author, f'https://test.piefed.local/m/{community.name}/{len(columns)}', microblog=True)
     for name, value in columns.items():
@@ -207,13 +207,13 @@ def shown_in_all_community(name):
     return community
 
 
-def test_all_takes_in_microblogs_the_all_tab_leaves_out(home):
+def test_all_takes_in_the_microblogs_community_that_the_all_tab_leaves_out(home):
     landed = microblog(home, find_microblogging_community())
     in_all = microblog(home, shown_in_all_community('elsewhere'))
     login(home.client, home.reader)
     assert {landed.id, in_all.id} <= set(item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True)))
     tab = home.client.get(f'/home/live_posts/all?after={home.baseline.post2.id}')
-    assert landed.id not in teaser_ids(tab.get_data(as_text=True)) and in_all.id not in teaser_ids(tab.get_data(as_text=True))
+    assert landed.id not in teaser_ids(tab.get_data(as_text=True)) and in_all.id in teaser_ids(tab.get_data(as_text=True))
 
 
 def test_a_microblog_outside_all_is_not_taken_in(home):
@@ -248,15 +248,17 @@ def test_a_blocked_authors_microblog_is_left_out(home):
     assert post.id not in item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
 
 
-def test_followed_only_still_needs_a_follow_for_a_microblog(home):
+def test_followed_only_needs_a_follow_for_a_microblog_in_a_community_not_joined(home):
     in_joined = microblog(home, home.community)
+    elsewhere = microblog(home, find_microblogging_community())
     home.reader.sidebar_live_feed = 'subscribed'
     db.session.commit()
     login(home.client, home.reader)
-    assert in_joined.id not in item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
+    before = item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
+    assert in_joined.id in before and elsewhere.id not in before
     make_follow(home.reader, home.author)
     db.session.commit()
-    assert in_joined.id in item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
+    assert elsewhere.id in item_ids(home.client.get(f'{URL}?after=0').get_data(as_text=True))
 
 
 @pytest.mark.parametrize('body_html, label', [('<p>Hello <b>world</b> from a toot</p>', 'Hello world from a toot'),

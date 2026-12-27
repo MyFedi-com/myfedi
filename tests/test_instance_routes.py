@@ -570,12 +570,13 @@ def test_the_posts_page_shows_that_instances_posts(app, db_session):
 
 
 @pytest.mark.parametrize('signed_in', [False, True])
-def test_the_posts_page_leaves_out_private_posts(app, db_session, signed_in):
+def test_the_posts_page_lists_microblogs_and_leaves_out_unlisted_posts(app, db_session, signed_in):
     instance, alice, bob = _seed()
     peer = _instance('peer.example')
     community = make_community('microblogs')
     _post_from(peer, community, alice, 'public')
-    _post_from(peer, community, alice, 'private', private=True)
+    _post_from(peer, community, alice, 'microblog', private=True, microblog=True)
+    _post_from(peer, community, alice, 'unlisted', visibility='unlisted')
     client = app.test_client()
     if signed_in:
         login(client, alice)
@@ -583,7 +584,7 @@ def test_the_posts_page_leaves_out_private_posts(app, db_session, signed_in):
     with patch('app.instance.routes.render_template', return_value='rendered') as render:
         client.get('/instance/peer.example/posts')
 
-    assert _post_titles(render) == ['public']
+    assert sorted(_post_titles(render)) == ['microblog', 'public']
 
 
 def test_an_anonymous_reader_sees_no_bots_nsfw_nsfl_or_deleted_posts(app, db_session):
