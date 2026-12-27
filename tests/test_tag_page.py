@@ -11,7 +11,7 @@ Three defects are pinned here and repaired together:
       rebound to the Tag ROW at :32, so the URL builder wrote Flask-SQLAlchemy's
       repr into the path: /tag/%3CTag%201%3E?page=2. A tag with more than 100
       posts was readable only to its first page.
-  P2  the RSS feed carried no `Post.private == False`, so it published the
+  P2  the RSS feed carried no microblog filter, so it published the
       ingested microblogs its own HTML page hides.
   P3  `description` and `og_image` were assigned None and immediately tested,
       leaving four lines no test could reach -- the residue of the copy from
@@ -157,8 +157,7 @@ def test_the_previous_link_addresses_the_tag_by_name(app, db_session):
 
 
 def test_an_ingested_microblog_is_not_published_in_the_tags_feed(app, db_session):
-    """Post.private is the microblog marker (tests/factories.py:294) and its
-    job is to keep ingested microblogs off the discovery surfaces. show_tag
+    """Post.microblog's job is to keep ingested microblogs off the discovery surfaces. show_tag
     filters it at :38; the feed of the same page did not:
 
         PROBE k5 show_tag posts: 0
@@ -302,10 +301,11 @@ def test_a_banned_community_hides_its_posts_from_the_tag(app, db_session):
 @pytest.mark.parametrize('column, value', [
     ('deleted', True),
     ('status', 0),
-    ('private', True),
+    ('microblog', True),
+    ('visibility', 'followers'),
 ])
 def test_a_post_that_is_not_publicly_readable_is_left_out(app, db_session, column, value):
-    """The three columns in the base filter, one row each, with a readable post
+    """The columns in the base filter, one row each, with a readable post
     beside each one so a filter that stopped working returns the other rather
     than nothing.
     """

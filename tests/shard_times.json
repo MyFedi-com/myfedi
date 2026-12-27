@@ -926,7 +926,7 @@
 "tests/test_post_fragments.py": 10.96,
 "tests/test_post_moderation.py": 11.48,
 "tests/test_post_page_blur.py": 7.35,
-"tests/test_post_private_is_only_the_microblog_marker.py": 1.43,
+"tests/test_post_microblog_marker.py": 1.43,
 "tests/test_post_refusal.py": 1.78,
 "tests/test_post_replies.py": 14.18,
 "tests/test_post_reply_new_no_private_writer.py": 0.01,

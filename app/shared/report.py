@@ -139,6 +139,8 @@ def moderator_refusal(actor: User, report: Report, community: Community) -> str 
     if report.suspect_user_id == actor.id:
         return SELF_REFUSAL
     suspect = db.session.get(User, report.suspect_user_id)
+    if suspect is None:
+        return None
     if suspect.is_admin():
         return None if actor.is_admin() else ABOVE_REFUSAL
     if any(may_act_on_user(actor, suspect, permission)

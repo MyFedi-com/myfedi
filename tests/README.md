@@ -897,8 +897,7 @@ Found while fixing the cache key, reported there as still open, and now FIXED.
 A viewer who belongs to no private community makes that guard falsy, so the
 clause was never appended and NO private restriction applied to the query at all;
 the anonymous branch appended none either. `Community.private` is invite-only real
-access control ("only members can view. no federation.", `app/models.py:594`) --
-not `Post.private`, the microblog marker. On the "All" feed (`community_ids=[-1]`)
+access control ("only members can view. no federation.", `app/models.py:594`). On the "All" feed (`community_ids=[-1]`)
 the community filter is just `c.show_all is true` and `Community.show_all`
 defaults to True, so every private community's posts were visible to any
 anonymous visitor and to any authenticated viewer with no private membership.
@@ -1743,33 +1742,19 @@ The fuzz corpus this sub-project built lives at `tests/fuzz/corpus/<target>/`
 (gitignored); see "Fuzzing" above for how the two differ and how to run a
 campaign.
 
-## `Post.private` is the microblog marker, not a privacy flag
-
-Three different tables have a `private` column and they mean three different
-things. Do not reason from one to another.
+## `Post.microblog` marks a microblog, `Post.visibility` says who may see a post
 
 - `Community.private` -- invite-only. Real access control.
-- `PostReply.private` -- followers-only. Real audience restriction
-  (`app/models.py:2866`, set from the reply's `to`).
-- `Post.private` -- **set by `Post.new()` for any object with no `name`**, i.e.
-  every ingested microblog (`app/models.py:1834-1835`, under the comment
-  `# Microblog posts`). It is not access control.
+- `Post.visibility` and `PostReply.visibility` -- the audience, from the object's own `to` and `cc`
+  (`app/visibility.py`).
+- `Post.microblog` -- set by `new_post()` for any object with no `name`. It is not access control.
+- `Post.private` and `PostReply.private` -- upstream's columns. Nothing reads or writes them here. `Post.private` used
+  to be a second mark of a microblog, worked out from the delivering activity's addressing, and an ordinary public Note
+  came out unmarked. Code merged from upstream that filters on it wants `Post.microblog.is_not(True)` (the column is
+  nullable: a row older than it holds NULL).
 
-`Post.new()` is the ONLY writer of `Post.private`, and `create_post()`
-(`app/activitypub/util.py` ~2496) is the only caller of `Post.new()`.
-`create_post()` refuses `followers` and `direct` object visibility before calling
-it, so **no non-public object is ever stored as a Post at all** -- which is what
-makes `Post.private` unusable as a privacy filter: there is nothing for it to
-protect. Within microblogs it tracks ACTIVITY-level addressing, a second and less
-reliable source of truth than the object-level check: a genuinely unlisted post
-comes out `private=False`, while a public post arriving through
-`create_resolved_object()`'s synthesised wrapper (no activity-level addressing at
-all) comes out `private=True`.
-
-`tests/test_post_private_is_only_the_microblog_marker.py` pins all of that,
-including a `Post.new()` call-site scan (parsed with `ast`, because the name also
-appears in three docstrings) that fails if a second caller appears without the
-visibility refusal.
+`tests/test_post_microblog_marker.py` pins all of that, including a `new_post()` call-site scan (parsed with `ast`)
+that fails if a second caller appears without `create_post()`'s refusal of direct objects.
 
 Where the marker is and is not applied:
 
@@ -1781,7 +1766,7 @@ Where the marker is and is not applied:
 - **The aggregate feeds gate the COMMUNITY source only**, never the whole query
   and never the follow/boost disjuncts:
 
-      ((community_disjunct) AND p.private is false) OR followed_author OR followed_booster
+      ((community_disjunct) AND p.microblog is not true) OR followed_author OR followed_booster
 
   So a microblog reaches an aggregate feed because you follow its author or its
   booster -- never merely because you subscribed to a community that carries it.

@@ -256,6 +256,17 @@ def test_a_hashtag_over_the_limit_is_refused_with_a_message(app, world, monkeypa
     assert 'as many hashtags' in client.get('/tag/pie').get_data(as_text=True)
 
 
+@pytest.mark.parametrize('action', ['follow', 'feature'])
+def test_a_failure_that_is_not_the_limit_is_not_told_as_the_limit(app, world, monkeypatch, action):
+    def broken(_user_id, _tag):
+        raise RuntimeError('the database went away')
+
+    monkeypatch.setattr(featured, f'{action}_tag', broken)
+    client = logged_in(app, world.me)
+    with pytest.raises(RuntimeError):
+        client.post(f'/tag/pie/{action}', data={'csrf_token': csrf(app, client)})
+
+
 def test_the_web_needs_a_login_to_follow_a_hashtag(app, world):
     assert world.client.post('/tag/pie/follow').status_code in (302, 401)
     assert FollowedTag.query.count() == 0

@@ -1,9 +1,8 @@
 """A private community's HTML page is for its members only.
 
 `Community.private` means invite-only: "only members can view. no federation."
-(app/models.py:594). It is real access control, unlike `Post.private`, the
-microblog marker (tests/test_post_private_is_only_the_microblog_marker.py) --
-do not reason from one to the other.
+(app/models.py:594). It is real access control, unlike `Post.private`, which nothing
+reads (tests/test_post_microblog_marker.py).
 
 The defect these tests pin: `show_community` (app/community/routes.py) never
 looked at `community.private` at all. The only `.private` matches inside its

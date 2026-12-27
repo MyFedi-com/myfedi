@@ -21,13 +21,17 @@ MAX_ENDORSEMENTS = 100
 SUGGESTIONS = 10
 
 
+class TooMany(Exception):
+    """The person already follows or features as many as they may."""
+
+
 def follow_tag(user_id: int, tag: Tag) -> None:
-    """Raises Exception('too_many') at MAX_FOLLOWED_TAGS. Following again changes nothing."""
+    """Raises TooMany('too_many') at MAX_FOLLOWED_TAGS. Following again changes nothing."""
     if db.session.get(FollowedTag, (user_id, tag.id)) is not None:
         return
     if db.session.query(func.count()).select_from(FollowedTag).filter(FollowedTag.user_id == user_id).scalar() \
             >= MAX_FOLLOWED_TAGS:
-        raise Exception('too_many')
+        raise TooMany('too_many')
     db.session.add(FollowedTag(user_id=user_id, tag_id=tag.id))
     db.session.commit()
 
@@ -44,12 +48,12 @@ def followed_tag_ids(user_id: int) -> list[int]:
 
 
 def feature_tag(user_id: int, tag: Tag) -> FeaturedTag:
-    """The featured tag, made unless it is already. Raises Exception('too_many') at MAX_FEATURED_TAGS."""
+    """The featured tag, made unless it is already. Raises TooMany('too_many') at MAX_FEATURED_TAGS."""
     existing = FeaturedTag.query.filter_by(user_id=user_id, tag_id=tag.id).first()
     if existing is not None:
         return existing
     if FeaturedTag.query.filter_by(user_id=user_id).count() >= MAX_FEATURED_TAGS:
-        raise Exception('too_many')
+        raise TooMany('too_many')
     featured = FeaturedTag(user_id=user_id, tag_id=tag.id)
     db.session.add(featured)
     db.session.commit()
@@ -98,7 +102,7 @@ def _follows(user_id: int, target_id: int) -> bool:
 
 
 def endorse(user: User, target: User) -> None:
-    """Raises Exception('cannot_endorse_self'), ('not_following') or ('too_many'). Again changes nothing."""
+    """Raises Exception('cannot_endorse_self') or ('not_following'), or TooMany('too_many'). Again changes nothing."""
     if target.id == user.id:
         raise Exception('cannot_endorse_self')
     if not _follows(user.id, target.id):
@@ -106,7 +110,7 @@ def endorse(user: User, target: User) -> None:
     if Endorsement.query.filter_by(user_id=user.id, target_id=target.id).first() is not None:
         return
     if Endorsement.query.filter_by(user_id=user.id).count() >= MAX_ENDORSEMENTS:
-        raise Exception('too_many')
+        raise TooMany('too_many')
     db.session.add(Endorsement(user_id=user.id, target_id=target.id))
     db.session.commit()
 

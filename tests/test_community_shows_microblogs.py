@@ -1,7 +1,6 @@
 """A post in a community is visible when you browse that community.
 
-`Post.private` is the microblog marker (see
-tests/test_post_private_is_only_the_microblog_marker.py). Filtering on it in the
+Filtering microblogs (`Post.microblog`, tests/test_post_microblog_marker.py) out of the
 community listing and the community RSS feed hid microblog posts from the one
 place they belong -- `/c/microblogs@piefed.social` showed nothing while the same
 posts turned up in the subscribed feed.

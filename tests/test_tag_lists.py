@@ -11,7 +11,7 @@ Five defects are pinned here and repaired together:
       the end of the view and returns None -- a TypeError and a 500.
   P2  tags_blocked_list's pagination links were copied from tags() and point at
       tag.tags, so page 2 of the banned list is page 2 of the unbanned one.
-  P3  tag_posts filtered neither Community.private nor Post.private, so an
+  P3  tag_posts filtered neither Community.private nor microblogs, so an
       anonymous request was served posts from invite-only communities.
   P4  community_id reached int(), and topic_id and feed_id reached .get()
       followed by an attribute access -- three crafted parameters, three 500s.
@@ -275,7 +275,7 @@ def test_a_private_communitys_posts_reach_its_members_only(app, db_session, a_me
 
 
 def test_an_ingested_microblog_is_not_in_the_tags_post_list(app, db_session):
-    """The other half of P3. show_tag filters Post.private; this route did not:
+    """The other half of P3. show_tag leaves microblogs out; this route did not:
 
         PROBE k5 microblog posts: 1
         PROBE k5 show_tag posts: 0

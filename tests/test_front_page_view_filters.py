@@ -16,7 +16,7 @@ the place that matters: whether the reader's own private communities are added b
 Twelve statements of those arms had no test.
 
 WHY THE PRIVATE COMMUNITY IS IN EVERY ROW HERE. `Community.private` is invite-only
-access control, not the `Post.private` microblog marker. The `local` and `popular`
+access control, not the microblog marker (`Post.microblog`). The `local` and `popular`
 fragments carry `c.private is false` themselves, and `all` does not -- it hands
 `[-1]` to `get_deduped_post_ids`, which appends the private restriction
 unconditionally for every viewer at `app/utils.py:4405-4416`, in one place kept

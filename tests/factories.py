@@ -373,43 +373,25 @@ def seed_community_owner(domain: str = 'peer.example') -> Instance:
     return instance
 
 
-def make_post(community, user, ap_id: str, title: str = 'a post', private: bool = False,
-              microblog: bool = False) -> Post:
+def make_post(community, user, ap_id: str, title: str = 'a post', microblog: bool = False) -> Post:
     """Build a Post.
 
-    microblog=True reproduces the columns new_post() sets for a Mastodon Note with
-    no 'name': title='', private=True, microblog=True, and a non-empty body_html.
-    It does NOT reproduce new_post()'s activity-level Public check that can clear
-    private back to False for a genuinely unlisted post (app/models.py:1834-1846)
-    -- private here is exactly the object-titleless default, nothing more. status is
-    left at the column default (POST_STATUS_PUBLISHED = 1), which already matches
-    what new_post() implicitly leaves it at, since new_post() never sets status
-    itself.
+    microblog=True reproduces the columns new_post() sets for a Mastodon Note with no 'name': title='',
+    microblog=True, and a non-empty body_html. status is left at the column default (POST_STATUS_PUBLISHED = 1), as
+    new_post() leaves it.
 
-    title='' is the WORST case new_post() can leave, not the usual one: it derives a
-    title from the body via microblog_content_to_title(), which returns '' for a
-    body with no paragraph of five characters or more (an image-only toot, say).
-    body_html is what makes that case survivable -- app/community/routes.py's RSS
-    route calls feedgen's fe.title() and fe.description(), and feedgen raises
-    "Required fields not set" only when BOTH are empty. A factory that left
-    body_html unset would manufacture a crash production cannot reach.
+    title='' is the WORST case new_post() can leave, not the usual one: it derives a title from the body via
+    microblog_content_to_title(), which returns '' for a body with no paragraph of five characters or more (an
+    image-only toot, say). body_html is what makes that case survivable -- app/community/routes.py's RSS route calls
+    feedgen's fe.title() and fe.description(), and feedgen raises "Required fields not set" only when BOTH are empty.
+    A factory that left body_html unset would manufacture a crash production cannot reach.
 
-    Post.private is the microblog marker, NOT a followers-only flag: no non-public
-    object ever becomes a Post, because create_post() refuses `followers` and
-    `direct` visibility before new_post() is reached
-    (tests/test_post_private_is_only_the_microblog_marker.py). It filters the
-    discovery surfaces -- search, tags, domains, user profiles -- and, in the
-    aggregate feeds, the community source only, so a microblog arrives there via a
-    follow rather than a subscription. It does NOT filter the community's own
-    listing or RSS feed: a post in a community is visible when you browse that
-    community. PostReply.private is the one that means followers-only.
-
-    Prefer microblog=True in any test about feed visibility of ingested content.
-    Passing private= directly sets the column without the rest of the shape.
+    A microblog is left out of the discovery surfaces -- search, tags, domains, server pages -- and, in the aggregate
+    feeds, of the community source only, so it arrives there via a follow rather than a subscription. It is NOT left
+    out of the community's own listing or RSS feed (tests/test_post_microblog_marker.py).
     """
     body_html = None
     if microblog:
-        private = True
         title = ''
         body_html = '<p>a short toot</p>'
     post = Post(
@@ -424,7 +406,6 @@ def make_post(community, user, ap_id: str, title: str = 'a post', private: bool 
         from_bot=False,
         nsfw=False,
         deleted=False,
-        private=private,
         microblog=microblog,
     )
     db.session.add(post)

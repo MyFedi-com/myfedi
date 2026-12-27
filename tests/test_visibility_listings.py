@@ -52,7 +52,7 @@ def world(app, db_session, monkeypatch):
     db.session.add_all([domain, tag])
     db.session.commit()
 
-    # w.post is the microblog (Post.private) followers-only post. The two below are
+    # w.post is the followers-only microblog post. The two below are
     # ordinary, non-microblog posts, so the visibility clause is what excludes them.
     followers_post = make_post(w.community, w.author, 'https://m.example/s/3', title=f'{WORD} followers')
     followers_post.visibility = 'followers'

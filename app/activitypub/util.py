@@ -4648,7 +4648,7 @@ def create_resolved_object(uri, post_data, uri_domain, community, announce_id, s
         activity = 'update' if 'updated' in post_data else 'create'
         # make a fake activity, to feed in to the usual content creation functions
         request_json = {'id': f"https://{uri_domain}/activities/{activity}/{gibberish(15)}", 'object': post_data}
-        for field in ('to', 'cc'):      # to / cc are used to determine if a post is private
+        for field in ('to', 'cc'):      # an activity is addressed as its object is
             if field in post_data:
                 request_json[field] = post_data[field] if isinstance(post_data[field], list) else [post_data[field]]
         if 'inReplyTo' in request_json['object'] and request_json['object']['inReplyTo']:

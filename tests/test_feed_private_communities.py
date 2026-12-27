@@ -2,9 +2,8 @@
 EVERY viewer -- including the two who used to slip past it.
 
 `Community.private` means invite-only: "only members can view. no federation."
-(app/models.py:594). It is not `Post.private`, the microblog marker
-(tests/test_post_private_is_only_the_microblog_marker.py) -- do not reason from
-one to the other.
+(app/models.py:594). `Post.private` is another column, which nothing reads
+(tests/test_post_microblog_marker.py).
 
 The defect these tests pin: `get_deduped_post_ids`' only `c.private` guard lived
 inside a walrus, `if private_community_ids := community_membership_private(

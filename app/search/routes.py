@@ -80,7 +80,7 @@ def run_search():
         db.session.execute(text("SET work_mem = '100MB';"))
         if search_for == 'posts':
             posts = without_local_only(Post.query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                                         Post.private == False, listable_clause(Post)), Post)
+                                                         Post.microblog.is_not(True), listable_clause(Post)), Post)
             if current_user.is_authenticated:
                 if current_user.ignore_bots == 1:
                     posts = posts.filter(Post.from_bot == False)

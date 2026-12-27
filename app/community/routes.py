@@ -365,8 +365,8 @@ def community_post_query(community: Community, content_type: str, flair: str = '
     `community` among them; a post cross-posted to several of them is listed once, as its oldest copy that is still
     up.
     """
-    # Post.private is not filtered on: new_post() sets it for any titleless object, so it marks a microblog and is no
-    # privacy flag. create_post() refuses non-public objects at ingest.
+    # Microblogs are listed too: a post in a community is seen when you browse that community. Who may see a post is
+    # its `visibility` (listable_clause).
     if not member_ids and is_local_microblogs(community):
         member_ids = microblogs_pool(community)   # every domain's microblogs it may see: one pool (PM5)
     if member_ids:
@@ -950,7 +950,7 @@ def show_community_rss(actor):
         flair_id = find_flair_id(flair.strip(), community.id)
 
 
-        # No Post.private filter, for the same reason as show_community above.
+        # Microblogs are listed, as in show_community above.
         posts = Post.query.filter(Post.community_id.in_(microblogs_pool(community, rss=True)
                                                         if is_local_microblogs(community) else (community.id,))). \
             filter(Post.from_bot == False, Post.deleted == False,

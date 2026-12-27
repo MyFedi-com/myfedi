@@ -2378,6 +2378,18 @@ Residues of earlier fixes, found after the register was closed:
   community name no longer runs out of its box among a profile's favourites. On a
   phone the post editor scrolls under the tab bar, not over it.
 
+- **Microblogs filled home feeds, search and tags again.** A microblog is meant to reach a home feed through a follow
+  of its author or booster, not through a community joined, and to stay out of search, the classic tag page, tag feeds
+  and clouds, domain pages and server pages. Those filters read `Post.private`, which was worked out from how the
+  delivering activity was addressed, so an ordinary public Note passed them. They read `Post.microblog` now, the one
+  mark of a microblog, and `Post.visibility` alone says who may see a post. A microblog written here is left out as one
+  from elsewhere is, and the sidebar's live box set to all posts shows every new microblog. `Post.private` and
+  `PostReply.private` stay in the table, unread and unwritten. No migration.
+- **A failure while following or featuring a hashtag was told as the limit reached.** Only the limit is now; anything
+  else is an error, and logged as one.
+- **A sign-up through another service could get a user name already taken**, in the last resort of a random one, which
+  is now checked as the others are.
+
 ### Fixes in the feature tracks
 
 The feature tracks after 2026-10-01 were built test-first, so most of their

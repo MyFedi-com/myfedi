@@ -175,7 +175,7 @@ def test_a_category_id_naming_nothing_is_a_404(app, db_session, category):
 
 @pytest.mark.parametrize('column, value', [
     ('status', 0),
-    ('private', True),
+    ('microblog', True),
     ('deleted', True),
 ])
 def test_the_cloud_does_not_offer_a_tag_that_leads_nowhere(app, db_session, column, value):
@@ -345,7 +345,7 @@ def test_tags_that_never_share_a_post_are_not_related(app, db_session):
 
 @pytest.mark.parametrize('column, value', [
     ('status', 0),
-    ('private', True),
+    ('microblog', True),
     ('deleted', True),
 ])
 def test_a_post_the_cloud_does_not_count_does_not_relate_its_tags(app, db_session,

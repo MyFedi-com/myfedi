@@ -64,8 +64,6 @@ def an_activity(**object_overrides):
            'attributedTo': AUTHOR, 'to': [PUBLIC],
            'published': '2026-01-01T00:00:00Z'}
     obj.update(object_overrides)
-    # `to` on the ACTIVITY is what decides whether a microblog post is
-    # private; the copy on the object is not read for that.
     return {'id': 'https://remote.test/c/1', 'type': 'Create', 'to': [PUBLIC],
             'object': obj}
 
@@ -506,25 +504,19 @@ class TestAMicroblogPost:
         assert post.title
         assert post.microblog is True
 
-    def test_one_addressed_to_the_public_is_not_private(self, env):
-        post = self.a_note(env, content='<p>hello</p>')
-        assert post.private is False
-
-    def test_one_addressed_to_nobody_in_particular_is(self, env):
-        activity = an_activity(content='<p>hello</p>')
+    @pytest.mark.parametrize('to, cc, visibility', [
+        ([PUBLIC], [], 'public'),
+        (['https://remote.test/u/someone/followers'], [PUBLIC], 'unlisted'),
+        (['https://remote.test/u/someone/followers'], [], 'followers'),
+    ])
+    @pytest.mark.parametrize('wrapped', [True, False], ids=['activity addressed', 'activity not addressed'])
+    def test_it_is_a_microblog_whoever_it_is_for(self, env, to, cc, visibility, wrapped):
+        """`microblog` says what it is and `visibility`, from the object's own addressing, who may see it."""
+        activity = an_activity(content='<p>hello</p>', to=to, cc=cc)
         del activity['object']['name']
-        activity['to'] = []
-        activity['object']['to'] = []
+        activity['to'], activity['cc'] = (to, cc) if wrapped else ([], [])
         post = new_post(env.author, env.community, activity)
-        assert post.private is True
-
-    def test_one_public_only_by_its_cc(self, env):
-        activity = an_activity(content='<p>hello</p>')
-        del activity['object']['name']
-        activity['to'] = ['https://remote.test/u/someone/followers']
-        activity['cc'] = [PUBLIC]
-        post = new_post(env.author, env.community, activity)
-        assert post.private is False
+        assert (post.microblog, post.visibility) == (True, visibility)
 
     @pytest.mark.parametrize('marker,attribute', [
         ('[NSFL]', 'nsfl'), ('(NSFL)', 'nsfl'), ('[COMBAT]', 'nsfl'),
