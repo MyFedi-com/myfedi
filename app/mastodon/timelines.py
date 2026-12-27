@@ -26,11 +26,11 @@ from app.microblog_feed import feed_posts_clause, feed_replies_clause
 from app.mastodon.readable import readable
 from app.mastodon.paging import Source, link_header, page, window
 from app.mastodon.statuses import Page
-from app.models import Community, CommunityMember, Post, PostReply, Tag, UserFollower
+from app.models import Community, CommunityFlair, CommunityMember, Post, PostReply, Tag, UserFollower
 from app.oauth_server.protect import require_oauth
 from app.reads import post as reads_post
 from app.reads import users as reads_users
-from app.reads.posts import KEYSET_PAGES, Listing, post_listing
+from app.reads.posts import C2S_KEYSET_PAGES, KEYSET_PAGES, Listing, Spelling, post_listing
 from app.reads.replies import WHOLE_THREAD, CommentListing, comment_listing, reply_tree, thread_replies
 from app.reads.viewer import Restrictions
 from app.shared import featured
@@ -63,9 +63,16 @@ def _restrictions() -> Restrictions:
     return Restrictions(_viewer_id())
 
 
-def _posts(listing: Listing):
-    """The posts of a listing, as the viewer is shown them. Its order is left to the caller."""
-    return post_listing(g.oauth_user, _restrictions(), listing, KEYSET_PAGES).posts
+def _posts(listing: Listing, spelling: Spelling = KEYSET_PAGES):
+    """The posts of a listing, as the viewer is shown them, spelt as `spelling` (the C2S reads pass C2S_KEYSET_PAGES,
+    which keeps event posts). Its order is left to the caller."""
+    return post_listing(g.oauth_user, _restrictions(), listing, spelling).posts
+
+
+def _of_flair(posts, flair_id: int | None):
+    """`posts` narrowed to those carrying the flair `flair_id`, or all of them for None: the C2S read of a community's
+    posts of one flair."""
+    return posts if flair_id is None else posts.filter(Post.flair.any(CommunityFlair.id == flair_id))
 
 
 def _comments(listing: CommentListing):
@@ -199,18 +206,20 @@ def _front_page_ids():
 def front_page_sources() -> list[Source]:
     """The posts of the communities the owner joined and keeps on their front page, as the website's Joined tab draws
     them."""
-    posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True)).filter(Post.community_id.in_(_front_page_ids()))
+    posts = _posts(Listing(type='Subscribed', sort='', ignore_sticky=True), C2S_KEYSET_PAGES).filter(
+        Post.community_id.in_(_front_page_ids()))
     return _without_muted([Source(posts, Post)])
 
 
-def sorted_posts(sort: str, community_id: int | None = None):
+def sorted_posts(sort: str, community_id: int | None = None, flair_id: int | None = None):
     """The posts a community's read (`community_id`) or the front page's lists, ordered by the listing's `sort` (one of
     post_listing's: Hot, Active, New, Old or a named Top), pinned posts first as the website shows them: the C2S sorted
-    read. Hot orders by its ranking, then time, as a community's page does, without the storefront's domain boost."""
+    read, with event posts, and a community's narrowed to the flair `flair_id` when given. Hot orders by its ranking,
+    then time, as a community's page does, without the storefront's domain boost."""
     listing = Listing(sort=sort, community_id=community_id) if community_id is not None else \
         Listing(type='Subscribed', sort=sort)
-    built = post_listing(g.oauth_user, _restrictions(), listing, KEYSET_PAGES)
-    posts = built.posts
+    built = post_listing(g.oauth_user, _restrictions(), listing, C2S_KEYSET_PAGES)
+    posts = _of_flair(built.posts, flair_id)
     if community_id is None:
         posts = posts.filter(Post.community_id.in_(_front_page_ids()))
     if built.boosted:
@@ -234,21 +243,25 @@ def joined(user_id: int, community_id: int) -> Community | None:
     return community if community is not None and not hidden_here(community, True) else None
 
 
-def community_sources(community_id: int) -> list[Source]:
+def community_sources(community_id: int, c2s: bool = False, flair_id: int | None = None) -> list[Source]:
     """A community's posts as the viewer is shown them, joined or not (the caller decides whether they may see it): the
-    list timeline's source, and the C2S read of a community's posts."""
-    return _without_muted([Source(_posts(Listing(sort='', community_id=community_id, ignore_sticky=True)), Post)])
+    list timeline's source, and with `c2s` the C2S read of a community's posts, which lists event posts and may be
+    narrowed to the flair `flair_id`."""
+    listing = Listing(sort='', community_id=community_id, ignore_sticky=True)
+    posts = _of_flair(_posts(listing, C2S_KEYSET_PAGES if c2s else KEYSET_PAGES), flair_id)
+    return _without_muted([Source(posts, Post)])
 
 
 def feed_sources(feed_id: int) -> list[Source]:
     """A feed's posts as the viewer is shown them (the caller checked they may read it): the C2S read of a feed's
     posts."""
-    return _without_muted([Source(_posts(Listing(sort='', feed_id=feed_id, ignore_sticky=True)), Post)])
+    return _without_muted([Source(_posts(Listing(sort='', feed_id=feed_id, ignore_sticky=True), C2S_KEYSET_PAGES), Post)])
 
 
 def topic_sources(topic_id: int) -> list[Source]:
     """A topic's posts as the viewer is shown them, its sub-topics' too when it says so."""
-    return _without_muted([Source(_posts(Listing(sort='', topic_id=topic_id, ignore_sticky=True)), Post)])
+    return _without_muted([Source(_posts(Listing(sort='', topic_id=topic_id, ignore_sticky=True), C2S_KEYSET_PAGES),
+                                  Post)])
 
 
 def list_sources(list_id: int) -> list[Source] | None:

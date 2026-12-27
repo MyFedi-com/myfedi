@@ -1359,6 +1359,15 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   feed or takes it out with an `Add` or `Remove` whose `target` is the feed. Follow under `write:follows`, the rest
   under `write:statuses`; secure mode's minimal actor keeps the three addresses (spec
   `2026-12-26-c2s-feeds-topics-design.md`).
+- **C2S flair and events.** A community's item names its flairs under `lemmy:tagsForPosts`, as its `Group` actor
+  does, and its posts read takes `flair=<a flair's id>` for that flair's posts. A post's `tag` may name the
+  community's flairs (`lemmy:CommunityTag`) on a `Create` and an `Update`, and an `Update` without `tag` keeps the
+  post's flair and hashtags, which an outbox edit used to remove. The outbox makes and edits event posts from an
+  `Event` (times with an offset, kept in UTC; zone, online link or address, cost as `joinMode`, attendee limit, a
+  'More info' link, a picture as banner) with the website's event form's checks and words, refused where the
+  community's server takes no events. The reads leave out posts of flairs the owner hid, but in a read of that flair,
+  and the community, feed, topic and joined reads now list event posts, which the Mastodon API still leaves out (spec
+  `2026-12-27-c2s-flair-events-design.md`).
 - **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
   Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
   them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's

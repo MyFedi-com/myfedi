@@ -341,11 +341,12 @@ def is_joined(user: User, community: Community) -> bool:
                                                        CommunityMember.is_banned.isnot(True)).first() is not None
 
 
-def community_posts_page(user: User, community: Community, size: int) -> tuple[list, str | None, bool]:
-    """One page of a community's posts as the owner is shown them, newest first, at most `size`; the `max_id` it
-    continues from (None for the first page); and whether older posts remain. The inbox's paging over the Mastodon
-    API's list source for the community."""
-    return _posts_page(user, timelines.community_sources(community.id), size)
+def community_posts_page(user: User, community: Community, size: int,
+                         flair_id: int | None = None) -> tuple[list, str | None, bool]:
+    """One page of a community's posts as the owner is shown them, newest first, at most `size`, event posts included
+    and narrowed to the flair `flair_id` when given (F2, F7); the `max_id` it continues from (None for the first page);
+    and whether older posts remain. The inbox's paging over the Mastodon API's list source for the community."""
+    return _posts_page(user, timelines.community_sources(community.id, c2s=True, flair_id=flair_id), size)
 
 
 def media_reader_refused(user: User):
@@ -517,10 +518,13 @@ def _numbered(query, size: int) -> tuple[list, int, bool]:
     return rows[:size], number, len(rows) > size and number < TUBE_LAST_PAGE
 
 
-def sorted_posts_page(sort: str, size: int, community: Community | None = None) -> tuple[list, int, bool]:
-    """One page of a community's posts, or of the joined communities' posts, in `sort`'s order: its rows, its number and
-    whether another follows. The viewer is the owner the read's refusal check named (g.oauth_user)."""
-    return _numbered(timelines.sorted_posts(POST_SORTS[sort], community.id if community is not None else None), size)
+def sorted_posts_page(sort: str, size: int, community: Community | None = None,
+                      flair_id: int | None = None) -> tuple[list, int, bool]:
+    """One page of a community's posts, or of the joined communities' posts, in `sort`'s order, a community's narrowed
+    to the flair `flair_id` when given: its rows, its number and whether another follows. The viewer is the owner the
+    read's refusal check named (g.oauth_user)."""
+    return _numbered(timelines.sorted_posts(POST_SORTS[sort], community.id if community is not None else None,
+                                            flair_id), size)
 
 
 def search_text() -> str:

@@ -25,7 +25,7 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_feeds, c2s_media, c2s_mutes, c2s_proxy, reader_media
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_mutes, c2s_proxy, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
@@ -3249,6 +3249,8 @@ def community_item(user, community, joined: bool) -> dict:
             "posts": community_posts_url(user, community), "joined": joined}
     if community.description_html:
         item['summary'] = community.description_html
+    if flairs := c2s_flair_events.community_flairs(community):
+        item['lemmy:tagsForPosts'] = flairs
     if (icon := reader_media.reader_image(community.icon if community.icon_id is not None else None,
                                           reader_media.reader_base(user))) is not None:
         item['icon'] = icon
@@ -3302,8 +3304,9 @@ def user_community_directory(actor):
 
 @bp.route('/u/<actor>/communities/<int:community_id>', methods=['GET'])
 def user_community_posts(actor, community_id):
-    """A community's posts as the owner is shown them, newest first or in `sort`'s order, joined or not; 404 for one
-    they may not see."""
+    """A community's posts as the owner is shown them, newest first or in `sort`'s order, joined or not, event posts
+    included (F7); with `flair` (a flair's id as the community item names it, F2) only that flair's posts, none for an
+    id of no flair of the community; 404 for a community they may not see."""
     actor = actor.strip()
     if not is_activitypub_request():
         return redirect(url_for('activitypub.user_profile', actor=actor))
@@ -3315,20 +3318,24 @@ def user_community_posts(actor, community_id):
         abort(404)
     address = community_posts_url(user, community)
     context = default_context() + [c2s_terms(user)]
+    named = request.args.get('flair')
+    flair = c2s_flair_events.flair_named(named, community) if named is not None else None
+    narrowed = f"flair={quote(named, safe='')}&" if named is not None else ''
+    flair_id = (flair.id if flair is not None else -1) if named is not None else None
     sort = request.args.get('sort')
     if sort is not None:
         if sort not in c2s_reading.POST_SORTS:
             return c2s_reading.unknown('sort')
-        return _sorted_posts(context, address, sort, community)
+        return _sorted_posts(context, address, sort, community, narrowed, flair_id)
     if 'page' not in request.args:
-        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
-                                  "first": f"{address}?page=true", "sorts": list(c2s_reading.POST_SORTS)})
-    rows, cursor, more = c2s_reading.community_posts_page(user, community, OUTBOX_PAGE_SIZE)
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": f"{address}?{narrowed}".rstrip('?&'),
+                                  "first": f"{address}?{narrowed}page=true", "sorts": list(c2s_reading.POST_SORTS)})
+    rows, cursor, more = c2s_reading.community_posts_page(user, community, OUTBOX_PAGE_SIZE, flair_id)
     document = {"@context": context, "type": "OrderedCollectionPage",
-                "id": f"{address}?page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
-                "partOf": address, "orderedItems": _listed(user, 'posts', rows)}
+                "id": f"{address}?{narrowed}page=true" + (f"&max_id={cursor}" if cursor is not None else ''),
+                "partOf": f"{address}?{narrowed}".rstrip('?&'), "orderedItems": _listed(user, 'posts', rows, flair_id)}
     if more:
-        document['next'] = f"{address}?page=true&max_id={status_id(rows[-1])}"
+        document['next'] = f"{address}?{narrowed}page=true&max_id={status_id(rows[-1])}"
     return _owner_collection(document)
 
 
@@ -3461,23 +3468,27 @@ def user_topic_posts(actor, topic_id):
                              lambda: c2s_reading.topic_posts_page(user, topic.id, OUTBOX_PAGE_SIZE))
 
 
-def _listed(user, place: str, rows: list) -> list[dict]:
-    """`rows` as an owner read lists them, as the owner's keyword filters for `place` show them."""
+def _listed(user, place: str, rows: list, flair_id: int | None = None) -> list[dict]:
+    """`rows` as an owner read lists them, as the owner's keyword filters for `place` show them, without the posts of
+    flairs the owner hid (F6) but the one a read is narrowed to (`flair_id`, F2)."""
+    rows = c2s_flair_events.shown(rows, c2s_flair_events.hidden_flair_ids(user), flair_id)
     return c2s_mutes.screened(user, place, rows, [readers_create(row, user) for row in rows])
 
 
-def _sorted_posts(context: list, address: str, sort: str, community=None):
+def _sorted_posts(context: list, address: str, sort: str, community=None, narrowed: str = '',
+                  flair_id: int | None = None):
     """A sorted read of a community's posts or the joined communities' posts: the collection, naming its first page and
-    the sorts, or a numbered page."""
-    sorted_address = f"{address}?sort={sort}"
+    the sorts, or a numbered page; a community's narrowed to the flair `flair_id`, whose query part (`narrowed`, ending
+    in '&') every address keeps."""
+    sorted_address = f"{address}?{narrowed}sort={sort}"
     if 'page' not in request.args:
         return _owner_collection({"@context": context, "type": "OrderedCollection", "id": sorted_address,
                                   "first": f"{sorted_address}&page=1", "sorts": list(c2s_reading.POST_SORTS)})
-    rows, number, more = c2s_reading.sorted_posts_page(sort, OUTBOX_PAGE_SIZE, community)
+    rows, number, more = c2s_reading.sorted_posts_page(sort, OUTBOX_PAGE_SIZE, community, flair_id)
     user = g.oauth_user
     document = {"@context": context, "type": "OrderedCollectionPage", "id": f"{sorted_address}&page={number}",
                 "partOf": sorted_address,
-                "orderedItems": _listed(user, 'posts' if community is not None else 'home', rows)}
+                "orderedItems": _listed(user, 'posts' if community is not None else 'home', rows, flair_id)}
     if more:
         document['next'] = f"{sorted_address}&page={number + 1}"
     return _owner_collection(document)

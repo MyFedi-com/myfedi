@@ -109,7 +109,7 @@ def test_another_persons_post_is_not_allowed_and_unknown_things_are_unknown(worl
 def test_an_update_needs_an_embedded_object(world):
     post = _post(world)
     for obj in (post.ap_id, {'type': 'Group', 'id': post.ap_id}, None):  # an embedded Person is an edit of the profile
-        _refused(_send(world, {'type': 'Update', 'object': obj}), 422, 'an Update needs a Note, Article or Page')
+        _refused(_send(world, {'type': 'Update', 'object': obj}), 422, 'an Update needs a Note, Article, Page or Event')
     body = {'type': 'Update', 'object': {'type': 'Note', 'id': post.ap_id, 'attributedTo':
                                          world['other'].public_url(), **_text('x')}}
     _refused(_send(world, body), 403, 'the activity names another actor')
