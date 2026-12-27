@@ -1,12 +1,10 @@
 """The admin navigation, from one list (usability D1).
 
-There were three menus: 24 tabs in one row (admin/_tabbed_nav.html), 22 links in another (admin/_nav.html), shown
-together on many pages and disagreeing on what they held, and the base layout's Admin dropdown. Now `SECTIONS` is the
-one list: each admin page shows its sections as one row and the current section's pages as a second, and the dropdown
-lists the sections. Each page shows only to someone who may open it, by the same test the page itself makes.
+Each admin page shows `SECTIONS` as one row and the current section's pages as a second, and the base layout's Admin
+dropdown lists the sections. Each page shows only to someone who may open it, by the same test the page itself makes.
 
-A page is current by the `active_child` its template sets, or else by the longest path prefix it owns, so an edit
-page with no `active_child` of its own (a user's, a theme's) still marks its list as current.
+A page is current by the `active_child` its template sets, or else by the longest path prefix it owns, so an edit page
+with no `active_child` of its own (a user's, a theme's) still marks its list as current.
 """
 from __future__ import annotations
 

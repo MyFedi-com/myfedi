@@ -56,9 +56,7 @@ CHUNK = 1024 * 1024
 MAX_VIDEO_BYTES = 256 * 1024 ** 3   # what videos.insert takes
 
 
-# --------------------------------------------------------------------------
-# Google's answers
-# --------------------------------------------------------------------------
+# --- Google's answers ---
 
 def google_app() -> App:
     """The Google client this call runs under: the context domain's own, or the instance's (spec 18)."""
@@ -105,9 +103,7 @@ def api(method: str, url: str, token: str, **kwargs) -> dict:
     return answer_of(fetch(method, url, headers=headers, **kwargs))
 
 
-# --------------------------------------------------------------------------
-# the daily allowance
-# --------------------------------------------------------------------------
+# --- the daily allowance ---
 
 def take_upload() -> None:
     """Count one upload against today's allowance (Pacific date), or wait for the reset when it is spent."""
@@ -121,9 +117,7 @@ def take_upload() -> None:
         raise QuotaWait(_("Waiting for YouTube's daily upload allowance."), next_reset())
 
 
-# --------------------------------------------------------------------------
-# what a post becomes
-# --------------------------------------------------------------------------
+# --- what a post becomes ---
 
 def _plain(text: str) -> str:
     return text.replace('<', '‹').replace('>', '›')   # YouTube refuses < and > in titles and descriptions
@@ -149,9 +143,7 @@ def _chunks(handle):
         yield chunk
 
 
-# --------------------------------------------------------------------------
-# the service
-# --------------------------------------------------------------------------
+# --- the service ---
 
 class YouTubeService(Service):
     name = 'youtube'

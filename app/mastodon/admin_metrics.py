@@ -1,19 +1,16 @@
 """Mastodon's admin dashboard: `measures`, `dimensions`, `retention` and the admin `trends` (owner instruction
 2026-11-30), computed from PieFed's own rows.
 
-Who sees what is the admin pages' rule (spec 2026-11-30-peertube-pixelfed-completion §11.1): the accounts counted are
-those the admin users page lists the person ('administer all users', their domains only, nothing hidden here); the
-reports those the reports queue lists them; an instance's numbers, servers and the site's own figures (space,
-software) only to whoever may change instance settings, and only for an instance shown on this storefront. A key the
-person may not see, or one PieFed keeps nothing for, is left out of the answer, as Mastodon leaves out a key it does
-not know.
+Who sees what is the admin pages' rule (spec 2026-11-30-peertube-pixelfed-completion §11.1): accounts as the admin
+users page lists them to the person, reports as the reports queue does, and instances' and the site's figures only for
+whoever may change instance settings. A key the person may not see, or one PieFed keeps nothing for, is left out, as
+Mastodon leaves out a key it does not know.
 
-What PieFed keeps decides each number (for the owner, §8.4 of spec 2026-11-07):
-- `active_users` counts each account on the day it was last seen: PieFed keeps no record of each visit, so earlier
-  days undercount;
+What PieFed keeps decides each number (spec 2026-11-07 §8.4):
+- `active_users` counts each account on the day it was last seen, so earlier days undercount;
 - `interactions` are others' upvotes, comments and boosts of posts by the accounts counted;
 - `resolved_reports` count by the day a report was last changed (`Report.updated`, set at resolution);
-- `retention` counts a cohort's accounts last seen on or after each period, the most PieFed's last-seen time can say.
+- `retention` counts a cohort's accounts last seen on or after each period.
 """
 import platform
 from datetime import date, datetime, timedelta

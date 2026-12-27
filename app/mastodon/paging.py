@@ -1,11 +1,11 @@
 """Mastodon's paging (plan W1.2): `max_id`, `since_id` and `min_id` bound a page, `limit` sizes it (20, at most 40),
-and a `Link` header names the next and previous pages, which every app surveyed follows and some follow only (plan W1.0
-inventory: no Link header, no second page).
+and a `Link` header names the next and previous pages, without which some apps show no second page (plan W1.0
+inventory).
 
 A timeline may draw on posts and comments both. Each source is ordered by (posted_at, table, row id), which the
-posted_at index serves, and is cut at the bounds; the page is the top of the sources merged, which is exact, since the
-top `limit` of a union lies within the top `limit` of each part. Statuses keep that order; their ids follow it to the
-second (app.mastodon.ids)."""
+posted_at index serves, and is cut at the bounds; the page is the top of the sources merged. Ids follow that order to
+the second (app.mastodon.ids).
+"""
 from dataclasses import dataclass
 from urllib.parse import urlencode
 

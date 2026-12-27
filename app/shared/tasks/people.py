@@ -1,8 +1,8 @@
 """A local person's profile change, federated (modern UI plan P4 task 2; spec §6, MU19).
 
-Until P4 nothing was sent when a person edited their profile: other servers saw it only when they next fetched the
-actor. Now an `Update` of the Person (app.activitypub.person) goes to the instances of their accepted followers, which
-is where Mastodon sends one, and which carries the fields and the `featured` collection of pinned posts."""
+An `Update` of the Person (app.activitypub.person), which carries the fields and the `featured` collection of pinned
+posts, goes to the instances of their accepted followers, as Mastodon sends one.
+"""
 import app.extensions as app_pkg
 from flask import current_app
 
@@ -168,9 +168,9 @@ UPDATE_GAP_SECONDS = 30
 
 
 def queue_person_update(user) -> bool:
-    """Queue the Person Update, at most once every UPDATE_GAP_SECONDS for each person (a Redis key), sent after the
-    gap so it carries the latest state: pinning and unpinning in a loop sends one Update, not one each (security
-    review: a profile change fans out to every follower's instance). Answers whether one was queued."""
+    """Queue the Person Update, at most once every UPDATE_GAP_SECONDS for each person (a Redis key), sent after the gap
+    so it carries the latest state (security review: a profile change fans out to every follower's instance). Answers
+    whether one was queued."""
     redis_client = app_pkg.redis_client   # read when called: create_app rebinds it
     if not user.is_local():
         return False

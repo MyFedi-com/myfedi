@@ -113,9 +113,9 @@ offer_role = db.Table('offer_role',
 
 
 class PromoCode(db.Model):
-    """A code to join or renew with (spec 2026-11-15-paid-membership-design.md D3, plan phase 2 G1): a gift of a free
-    period of a tier now; percent and amount off later (phase 3). A member's referral code has a row too (owner_id),
-    which carries the gift that joining with it gives (PM7)."""
+    """A code to join or renew with (spec 2026-11-15-paid-membership-design.md D3, plan phase 2 G1): a gift of free
+    periods of a tier, or a percentage or amount off. A member's referral code has a row too (owner_id), carrying
+    the gift that joining with it gives (PM7)."""
     id = db.Column(db.Integer, primary_key=True)
     code = db.Column(db.String(64), nullable=False, unique=True)   # stored lower case and stripped (gifts.normalise)
     kind = db.Column(db.String(10), nullable=False)   # gift, percent, amount

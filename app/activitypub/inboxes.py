@@ -13,13 +13,12 @@ from app.utils import get_setting
 
 
 def shared_inbox_of(actor_json: dict) -> str | None:
-    """The actor's shared inbox, or None when `endpoints` does not carry a usable one.
+    """The actor's shared inbox, or None when `endpoints` does not carry a usable one; the caller then falls back to
+    the actor's own inbox.
 
-    The spec lets `endpoints` omit sharedInbox or be a URI string naming a document to fetch. Neither is an
-    error: the caller falls back to the actor's own inbox. A string `endpoints` is fetched only on the actor's own
-    host, and its sharedInbox is used only on that host too (interop C1 item 4). An inline sharedInbox is held to
-    the same host: a peer cannot have us deliver an actor's mail to a host the actor does not speak for (owner
-    ruling, 2026-10-11). The actor's host is the host of its `id`; an id with no host matches nothing."""
+    A string `endpoints` names a document, which is fetched. It and the sharedInbox must be on the host of the actor's
+    `id`, so a peer cannot have an actor's mail delivered elsewhere (interop C1 item 4; owner ruling, 2026-10-11).
+    """
     actor_host = _actor_host(actor_json.get('id'))
     shared_inbox = _declared_shared_inbox(actor_json, actor_host)
     return shared_inbox if actor_host and shared_inbox is not None and inbox_trusted(shared_inbox, actor_host) else None
@@ -67,13 +66,10 @@ def _usable_shared_inbox(endpoints: dict) -> str | None:
 
 
 def _shared_inbox_from_endpoints_document(endpoints_url: str, actor_host: str) -> str | None:
-    """The sharedInbox of the endpoints document at `endpoints_url`, fetched once with fetch_object_capped (capped,
-    no retry, no sleep). The URL must be on the actor's own host, so a peer cannot make us fetch from a host it
-    does not speak for; the callers hold the sharedInbox it names to that host too. An actor with no host matches
-    nothing, rather than '' matching ''.
-
-    Worst case, accepted (C1 residual R1 item 5): a same-host endpoints URL that answers slowly costs one unsigned
-    fetch and, on a 401, up to two signed ones, each with a 15 s deadline -- about 45 s inline on the inbox path."""
+    """The sharedInbox of the endpoints document at `endpoints_url`, or None. It is fetched once, and only on the
+    actor's own host. A slow answer can cost about 45 s inline on the inbox path (one unsigned and up to two signed
+    fetches of 15 s each), which is accepted (C1 residual R1 item 5).
+    """
     if not actor_host or host_of(endpoints_url) != actor_host:
         return None
     document, _reason = fetch_object_capped(endpoints_url)
@@ -91,20 +87,19 @@ def off_host_inbox(actor_json: dict) -> str | None:
     return None
 
 
-# The width of ap_inbox_url on User, Community and Feed. A longer URL from a peer is not stored: it would be a
-# DataError at commit, which aborts the refresh task and leaves the actor unrefreshable (the D1372 family).
+# The width of ap_inbox_url on User, Community and Feed. A longer URL from a peer is not stored: a DataError at commit
+# would abort the refresh task.
 INBOX_URL_MAX = 255
 
 
 def delivery_inbox_of(actor_json: dict, actor_id: str) -> str | None:
-    """The inbox to deliver to, as a refresh stores it: the shared inbox when `endpoints` carries a usable one, else
-    the actor's own `inbox`. Each must be a non-empty string that fits the column. None when neither is usable, and
-    the refresh then keeps the inbox it already holds (interop C1 item 2).
+    """The inbox to deliver to, as a refresh stores it: the shared inbox when there is a usable one, else the actor's
+    own `inbox`. None when neither is usable; the refresh then keeps the stored inbox (interop C1 item 2).
 
-    Both are trusted only on the host of `actor_id`, the STORED actor's ap_profile_id, never the document's own
-    `id`. A document naming either on another host keeps the stored inbox, and that is logged (owner ruling,
-    2026-10-11): falling back from an off-host sharedInbox to the inbox would still let the peer change where the
-    actor's mail goes."""
+    Both must be on the host of `actor_id`, the stored actor's ap_profile_id, never the document's own `id`. If either
+    is not, the answer is None and that is logged (owner ruling, 2026-10-11): falling back to the other would let the
+    peer move the actor's mail.
+    """
     actor_host = _actor_host(actor_id)
     if not actor_host:   # an id with no host matches nothing, rather than '' matching ''
         return None
@@ -123,21 +118,20 @@ def delivery_inbox_of(actor_json: dict, actor_id: str) -> str | None:
 
 
 def own_inbox_of(actor_json: dict) -> str | None:
-    """The actor's own `inbox`, where the Accept or Reject of its Follow goes (spec 2026-10-14 §10 A12): a non-empty
-    string that fits the column, else None. Its host is not checked here: actor_json_to_model refuses an actor whose
-    inbox is on another host (off_host_inbox), and a refresh stores it only when delivery_inbox_of found no inbox
-    off the actor's host."""
+    """The actor's own `inbox`, where the Accept or Reject of its Follow goes (spec 2026-10-14 §10 A12), or None
+    unless it is a non-empty string that fits the column. Its host is not checked here; the callers do that.
+    """
     inbox = actor_json.get('inbox')
     return inbox if isinstance(inbox, str) and inbox and len(inbox) <= INBOX_URL_MAX else None
 
 
 def follow_answer_inbox(follower: User) -> str:
-    """Where the Accept or Reject of `follower`'s Follow goes: their own inbox (spec 2026-10-14 §10 A12).
+    """Where the Accept or Reject of `follower`'s Follow goes: their own inbox (spec 2026-10-14 §10 A12), as PeerTube
+    ignores one at its shared inbox.
 
-    A remote follower stored before ap_own_inbox_url existed has none yet. Their actor document is fetched once,
-    here and synchronously, so that the first answer after the upgrade reaches it: PeerTube ignores one at its
-    shared inbox and the follow would stay pending. The document must name the follower and pass delivery_inbox_of's
-    own-host rule. If the fetch or a check fails, the answer goes to the shared inbox, as it did before."""
+    A remote follower without a stored ap_own_inbox_url has their actor document fetched once, synchronously, and the
+    inbox stored and committed. If the fetch or a check fails, the answer goes to the shared inbox.
+    """
     if follower.ap_own_inbox_url is None and not follower.is_local():
         document = remote_object_to_json(follower.ap_public_url, retry_delay=0)   # a request path: no sleep (D775)
         if isinstance(document, dict) and names_actor(document.get('id'), follower) \
@@ -164,9 +158,9 @@ def usable_instance_inbox(shared_inbox, domain: str) -> str | None:
 
 
 def learn_shared_inbox(instance_id, shared_inbox) -> None:
-    """Deliver to `instance_id` at `shared_inbox`, the sharedInbox one of its actors names, from now on (P1, Pixelfed
-    spike 2026-10-28). The instance's /inbox is only find_instance_id's guess, and new_instance_profile_task keeps a
-    learned one over its own. The caller commits."""
+    """Deliver to `instance_id` at `shared_inbox`, the sharedInbox one of its actors names, from now on (P1): the
+    instance's /inbox is only find_instance_id's guess. The caller commits.
+    """
     instance = db.session.get(Instance, instance_id) if instance_id else None
     if instance is not None and usable_instance_inbox(shared_inbox, instance.domain):
         instance.inbox = instance.shared_inbox = shared_inbox

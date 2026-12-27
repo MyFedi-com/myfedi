@@ -1,13 +1,10 @@
 """Post listings: the posts a viewer is shown for one listing request, as an ordered query.
 
-One builder, `post_listing`, for every client API's list of posts. The alpha API's two listings use it today:
-`get_post_list` (offset pages, with a raw-SQL fast path) and `get_post_list2` (keyset pages). Each filter is stated
-once here with its raw-SQL spelling beside it, so the fast path and the query cannot drift apart again (D1227, D1228
-and D1230 were each a filter one path had and the other did not).
+One builder, `post_listing`, for every client API. Each filter is stated once, with its raw-SQL spelling beside it, so
+the alpha API's raw-SQL fast path and the query cannot drift apart (D1227, D1228, D1230).
 
-The two alpha listings disagreed before they were merged (W0.1 step 2). Each disagreement is a field of `Spelling`,
-and each caller passes its own, so neither changed; the owner rules on them later (the plan's W0.1 section lists
-them). Paging stays with the caller: an offset page, a keyset bookmark and the boosted window are its business.
+Alpha's `get_post_list` (offset pages) and `get_post_list2` (keyset pages) disagree in places. Each disagreement is
+a field of `Spelling`, listed in the plan's W0.1 section for the owner to rule on. Paging stays with the caller.
 """
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -36,9 +33,9 @@ from app.visibility import listable_clause, listable_sql, visible_to_clause, vis
 @dataclass(frozen=True)
 class Listing:
     """One request for a list of posts. `type` is the scope (All, Local, Popular, Subscribed, Moderating or
-    ModeratorView); an All listing narrows to one community (by id or by name), a feed, a topic, an author or a set
-    of authors (`person_ids`: a Mastodon home timeline's, plan W1.2), or a hashtag (`tag`: any community). `nsfw` is '', 'Exclude', 'Only' or 'Include';
-    `query` searches the full text, or the url when `search_type` is 'Url'."""
+    ModeratorView); an All listing narrows to one community (by id or by name), a feed, a topic, an author, a set
+    of authors (`person_ids`: a Mastodon home timeline's, plan W1.2) or a hashtag (`tag`: any community). `nsfw` is
+    '', 'Exclude', 'Only' or 'Include'; `query` searches the full text, or the url when `search_type` is 'Url'."""
     type: str = 'All'
     sort: str = 'Hot'
     community_id: int | None = None
@@ -109,10 +106,10 @@ class RawListing:
 
 @dataclass(frozen=True)
 class PostListing:
-    """What `post_listing` answers. `posts` is filtered and ordered; a boosted sort (`boosted`: its rank column and
-    the columns that break its ties) is ordered by the caller, who knows the page, ahead of which go `sticky_columns`.
-    `fast` is the raw-SQL fast path when the request allows one and the spelling asks for it, else None.
-    `content_filters` are the viewer's keyword filters for the posts' views, `read_post_ids` the posts they read."""
+    """What `post_listing` answers. `posts` is filtered and ordered, except by a boosted sort: the caller, who
+    knows the page, orders by `sticky_columns`, then `boosted` (its rank column and the columns that break its
+    ties). `fast` is the raw-SQL fast path when the request allows one and the spelling asks for it, else None.
+    `content_filters` are the viewer's keyword filters, `read_post_ids` the posts they read."""
     posts: object
     boosted: tuple | None
     sticky_columns: tuple
@@ -339,8 +336,7 @@ def _feed_community_ids(feed_id: int, user_id) -> list[int]:
     feed_ids = shared_feed.get_all_child_feed_ids(feed) if feed.show_posts_in_children else [feed.id]
     community_ids = []
     for fid in feed_ids:
-        # filter_by, not `join(Feed, FeedItem.feed_id == fid)`: that join names no predicate between the two tables
-        # and fetched each row once per feed on the instance (D1394)
+        # filter_by, not `join(Feed, FeedItem.feed_id == fid)`, which joins the two tables on nothing (D1394)
         items = FeedItem.query.filter_by(feed_id=fid).join(Community, Community.id == FeedItem.community_id)
         for item in shown_feed_communities(items, user_id is not None):   # one hidden here lists no posts
             community_ids.append(item.community_id)

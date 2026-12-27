@@ -1,14 +1,12 @@
 """Calls to a connected service, and what their answers mean (spec §8).
 
-Every call goes through the shared pinned client (R162) with PieFed's user agent. An answer becomes a Transient
-(429, 5xx, a network failure: worth trying again), an AuthFailed (401, 403: the member must connect again) or a
-Permanent (any other 4xx). A network failure after the request went out is a MaybeSent, a Transient the service may
-have acted on (spec 19.2). The service's own error text is kept, trimmed, for the author; a token never is, since
-none of these calls puts one in a URL.
+Every call goes through the shared pinned client (R162) with PieFed's user agent. An answer becomes a Transient (429,
+5xx, a network failure: worth trying again), an AuthFailed (401, 403: the member must connect again) or a Permanent
+(any other 4xx). A network failure after the request went out is a MaybeSent, a Transient the service may have acted on
+(spec 19.2). The service's own error text is kept, trimmed, for the author; no call puts a token in a URL.
 
-An answer may come compressed (gzip or deflate, the two PieFed offers), and is inflated in steps whose output is
-capped, so a small answer that would inflate to a huge one (a decompression bomb) is refused once its inflated
-bytes reach the cap, with no more than the cap held. Raw bytes are capped too.
+An answer may come compressed (gzip or deflate). Raw and inflated bytes are both capped, so a decompression bomb is
+refused with no more than the cap held.
 """
 import zlib
 from zlib import decompressobj
@@ -65,9 +63,8 @@ def _too_large(max_bytes: int) -> Permanent:
 
 
 class _BoundedInflater:
-    """One gzip or deflate stream, inflated into `out` but never past `max_bytes`: each step may make at most the
-    room left plus one byte, and the input zlib holds back for lack of room is fed again, so memory holds at most
-    the cap however far the stream would inflate."""
+    """One gzip or deflate stream, inflated into `out` but never past `max_bytes`: each step makes at most the room
+    left plus one byte, and the input zlib holds back is fed again."""
 
     def __init__(self, encoding: str, max_bytes: int):
         self.encoding, self.max_bytes = encoding, max_bytes

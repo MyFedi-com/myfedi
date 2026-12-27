@@ -337,9 +337,7 @@ def make_community(input, src, auth=None, uploaded_icon_file=None, uploaded_bann
         if user.created_very_recently() and not user_access('exempt from account limits', user.id):
             raise Exception('Your account is too new to create a community')
 
-    # slugify() answers '' for a name made entirely of characters it strips, and
-    # the empty name was accepted: a community addressed as /c/, which nothing
-    # can link to and which takes that URL for itself.
+    # slugify() answers '' for a name made entirely of characters it strips, and /c/ is no community's address.
     if not name:
         raise Exception('A community needs a name')
 
@@ -460,17 +458,8 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         discussion_languages = input['discussion_languages']
         question_answer = input['question_answer']
         user = authorise_api_user(auth, return_type='model')
-        # D1408. `fields.String(metadata={"format": "url"})` again (fact 904):
-        # marshmallow does not validate `metadata`, so these two arrive unchecked
-        # and become `File.source_url`, which `icon_image()`/`header_image()`
-        # return unchanged -- and `admin/edit_community.html:35` puts
-        # `header_image()` in a bare href. `is_image_url` below is not the guard
-        # it looks like: it sniffs the extension off `urlparse(url).path`, so
-        # `javascript:alert(1)/x.png` passed it. That predicate now refuses unsafe
-        # schemes too, and this is the allowlist half: an icon url from an API
-        # client is one this instance FETCHES, so http(s) is the whole of what is
-        # useful. Refused rather than dropped, as the API's other urls are -- the
-        # caller is waiting and can fix the value.
+        # marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare
+        # href, so only http(s) is taken (D1408). Refused, not dropped: the caller can fix the value.
         for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
             if value and _as_url(value) is None:
                 raise Exception(f'{field} must be an http:// or https:// url')
@@ -480,8 +469,7 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         description_html = markdown_to_html(description, link_base=link_base)
 
     elif not from_scratch:
-        # The web edit form (community_edit). D641: the route used to set all
-        # of this itself.
+        # The web edit form (community_edit), D641
         title = input.title.data
         description = piefed_markdown_to_lemmy_markdown(input.description.data, link_base)
         description_html = markdown_to_html(input.description.data, anchors_new_tab=False, link_base=link_base)
@@ -624,11 +612,8 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
     db.session.commit()
 
     if src != SRC_API and not from_scratch:
-        # The web edit form: an uploaded image replaces the old one. Both new
-        # images are stored before anything old is touched, and a banner
-        # save_banner_file refuses (its 400) deletes the icon just stored for
-        # it, so a refused upload leaves the community's images exactly as
-        # they were. The old files go only once the new ones are committed.
+        # The web edit form: both new images are stored before anything old is touched, and a banner save_banner_file
+        # refuses (its 400) deletes the icon just stored for it. The old files go only once the new ones are committed.
         new_icon = new_banner = None
         if uploaded_icon_file and uploaded_icon_file.filename != '':
             new_icon = save_icon_file(uploaded_icon_file)

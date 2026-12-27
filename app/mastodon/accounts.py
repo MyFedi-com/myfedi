@@ -1,15 +1,11 @@
 """A person's own account from a Mastodon app beyond update_credentials (app.mastodon.routes): signing up, the emailed
-check sent again, the profile (Mastodon 4.5's editing of it, avatar and banner removal), private notes on others, and
-OpenID Connect's userinfo. Each runs through what the web's pages run, with their checks.
+check sent again, the profile, private notes on others, the accounts featured on it (R7), and OpenID Connect's
+userinfo. Each runs through what the web's pages run, with their checks.
 
-Signing up is the web form's rules over the alpha API's registration (app.auth.util.register_user_from_api): its
-gates, captcha and terms, its rate, and its openness on a private instance. A token is issued only for an account that
-may act at once; one whose address must be checked or whose application waits for an admin is made, and answered 403
-with Mastodon's reason and no token (the app signs in once it may, as on the web). Every token checks the same again
-when used (app.oauth_server.tokens.usable_user).
-
-What PieFed has no form of answers as Mastodon answers a refusal: featuring accounts on a profile (endorsements,
-pins), which PieFed's profiles do not show, and removing a follower, which PieFed offers nowhere but by blocking them."""
+Signing up follows the web form's rules (app.auth.util.register_user_from_api). A token is issued only for an account
+that may act at once; one that must confirm its address or wait for an admin is made and answered 403 with Mastodon's
+reason. Every token checks the same again when used (app.oauth_server.tokens.usable_user).
+"""
 import time
 
 from flask import g, jsonify, request

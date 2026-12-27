@@ -71,10 +71,9 @@ import app.shared.tasks.s3 as s3_tasks
 
 def federation_base(obj) -> str:
     """The origin a post's or comment's URLs are named on: the author's domain when the author is ours, else the
-    domain of the local community it is in, else the primary domain's (SERVER_URL); a local-only domain's
-    (`storefront.federating_base`) is the primary's too. `federation_urls.object_base`
-    returns this for a post or comment (that module imports this one, so this one cannot import it). Never the
-    storefront a request came in on: a Celery task has none."""
+    local community's, else the primary domain's; a local-only domain stands for the primary
+    (`storefront.federating_base`). Never the storefront a request came in on: a Celery task has none.
+    `federation_urls.object_base` returns this (that module imports this one)."""
     for actor in (obj.author, obj.community):
         if actor is not None and actor.is_local():
             return storefront.federating_base(actor.home_domain())   # a local-only domain's: the primary's
@@ -84,10 +83,9 @@ def federation_base(obj) -> str:
 def media_local_path(post) -> str | None:
     """The local file behind `post.url`, when it is media this server stored for this post, else None.
 
-    `post.url` is not trusted: a link post can name any URL, including another post's media or a traversal. A path
-    is returned only for a local post with a media record (which only store_uploaded_media writes) whose URL is
-    exactly a name store_uploaded_media would write, resolving inside the media tree. It lives here, not in
-    app.shared.media, so that Post.delete_dependencies can use the same rule."""
+    `post.url` is not trusted: a link post can name any URL, including another post's media or a traversal. So the
+    post must be local and have a media record, and the URL must be exactly a name store_uploaded_media writes,
+    resolving inside the media tree."""
     if media_of(post) is None or not post.is_local() or not isinstance(post.url, str):
         return None
     name = ''
@@ -108,20 +106,17 @@ def media_local_path(post) -> str | None:
 
 
 def is_local_url(url) -> bool:
-    """True when `url` is on the primary domain: SERVER_URL itself or SERVER_URL then '/'. A bare prefix test took a
-    lookalike host (https://piefed.example.evil.com for https://piefed.example) for this one.
+    """True when `url` is on the primary domain: SERVER_URL itself, or SERVER_URL then '/' (a bare prefix would match
+    https://piefed.example.evil.com).
 
-    The primary domain only, on purpose (plan C3): it backs User/Community/Feed.is_local, where a row of any hosted
-    domain is local by its NULL ap_id and only a legacy default-domain row is told by its URL, and feeds are the
-    default's. `is_hosted_url` is the test for any hosted domain's URL, `storefront.is_federating_url` the inbound
-    "is it ours" test of federation (federating domains only, never the onion)."""
+    The primary domain only, on purpose (plan C3): it backs User/Community/Feed.is_local. Use `is_hosted_url` for
+    any hosted domain's URL, and `storefront.is_federating_url` for federation's inbound "is it ours"."""
     base = current_app.config['SERVER_URL']
     return isinstance(url, str) and (url == base or url.startswith(base + '/'))
 
 
 def _hosted_bases() -> tuple[str, ...]:
-    """Every hosted domain's base URL, read once per request (a page tests many rows): a worker reads them each time,
-    as it keeps one app context for life and a request-less g would never see a new domain."""
+    """Every hosted domain's base URL, read once per request; every time outside one, as a worker's `g` never ends."""
     if has_request_context() and '_hosted_bases' in g:
         return g._hosted_bases
     bases = tuple(storefront.domain_base_url(row) for row in storefront.domain_rows())
@@ -132,7 +127,7 @@ def _hosted_bases() -> tuple[str, ...]:
 
 def is_hosted_url(url) -> bool:
     """`is_local_url` for any hosted domain: a post, comment or private message is named on its owner's domain
-    (plan C3), so a sister domain's is ours too. SERVER_URL is tested first, so the primary domain's reads no rows."""
+    (plan C3)."""
     return is_local_url(url) or (isinstance(url, str) and
                                  any(url == base or url.startswith(base + '/') for base in _hosted_bases()))
 
@@ -142,10 +137,9 @@ def votes_cast_key(user_id: int) -> str:
 
 
 def votes_cast_today(user_id: int, needed: bool = True) -> int:
-    """Votes `user_id` cast today: the clearnet ones, counted in the main Redis, plus the onion ones, counted in the
-    RAM-only onion store (app/onion_store.py), so neither path gets a quota of its own. A vote's quota check is
-    `needed`, so an onion request finding its store down is answered 503; a page that only shows the count
-    (needed=False) reads 0 instead."""
+    """Votes `user_id` cast today, clearnet and onion (app/onion_store.py) added up, so neither path has its own
+    quota. A quota check is `needed`: an onion request that finds its store down is answered 503. With needed=False
+    it reads 0."""
     total = 0
     with onion_store_needed() if needed else onion_store_optional():
         total = int(request_redis().get(votes_cast_key(user_id)) or 0) \
@@ -164,11 +158,9 @@ def count_vote_cast(user_id: int) -> None:
 
 
 def recent_ai_detections(user_id: int, detection: dict, now: float) -> list:
-    """Add `detection` (scored by `now`) to the user's AI-detection results of the last 24 hours, and return them all,
-    from both paths: it is written to this request's own store (app/onion_store.py), and the other store's last 24
-    hours are read with it, so a streak split across clearnet and the onion is still one streak. An onion request
-    that finds its store down records nothing and gets nothing back: the tally is a heuristic, and the post or reply
-    still goes in."""
+    """Add `detection` (scored by `now`) to this request's own store, and return the user's AI-detection results of
+    the last 24 hours from both stores (app/onion_store.py). An onion request that finds its store down records
+    nothing and gets an empty list, so the post or reply still goes in."""
     redis_key = f'ai_detection:user:{user_id}'
     detections = []
     with onion_store_optional():
@@ -184,17 +176,9 @@ def recent_ai_detections(user_id: int, detection: dict, now: float) -> list:
 
 
 def ai_verdict(response):
-    """The AI-detection endpoint's answer as `(detection_result, confidence)`.
+    """The AI-detection endpoint's answer as `(detection_result, confidence)`, or None when it is not usable (D1331).
 
-    None when the endpoint did not answer usably. D1331: `new_post` and
-    `new_reply` both read `is_ai.json()['confidence']` and
-    `['detection_result']` outright, so an endpoint answering a 200 with an error
-    body, a different version of its API, or a proxy's own HTML page raised a
-    KeyError (or a JSON decode error before that) and lost the post or the
-    comment. Neither one is worth a post.
-
-    `bool` is excluded explicitly because `True` is an `int` in Python and
-    `True > 0.8`, so a `confidence: true` would otherwise count as certainty.
+    A `bool` confidence is refused: `True` is an `int` and would count as certainty.
     """
     try:
         payload = response.json()
@@ -212,31 +196,11 @@ def ai_verdict(response):
 
 
 def adjust_domain_post_count(post, delta):
-    """Move `Domain.post_count` by `delta` for the domain this post's url belongs to.
+    """Move `Domain.post_count` by `delta` for the domain this post's url belongs to, never below 0 (D1362).
 
-    D1362. `Domain.post_count` was incremented when a post was created and
-    decremented in exactly one place -- an EDIT that moved a post from one domain to
-    another. Deleting a post left it alone, and unlike `Community.post_count` and
-    `Tag.post_count` there is no nightly recount for domains
-    (`update_community_stats` and `update_hashtag_counts` cover those two), so the
-    number only ever grew.
-
-    Two things read it, and both are wrong once it has drifted:
-
-      * `app/domain/routes.py` offers the domain's RSS feed only `if
-        domain.post_count > 0`, so a domain whose only post was deleted keeps
-        advertising a feed with nothing in it;
-      * that feed's ETag is `f"{domain.id}_{hash(domain.post_count)}"`, and a
-        conditional request matching it gets a 304 -- so a reader holding the ETag
-        KEEPS THE DELETED POST until some other post arrives on the same domain.
-
-    A post with no url has no domain and is nothing to do with this. The floor at 0
-    is here because rows written before this existed are already too high, and a
-    later delete must not push them negative.
+    No nightly job recounts domains, and the domain page's feed link and the feed's ETag both depend on the count.
     """
-    # `db.session.get(Domain, None)` would answer None and the next guard would
-    # catch it, so this early return is unobservable -- it is here to keep a SELECT
-    # out of every delete of a post that has no url, which is most of them.
+    # saves a SELECT for the many posts that have no url
     if not post.domain_id:
         return
     domain = db.session.get(Domain, post.domain_id)
@@ -246,41 +210,13 @@ def adjust_domain_post_count(post, delta):
 
 
 def markdown_source(document, require_media_type=True):
-    """The markdown a peer offered in an object's `source`, or None if it offered
-    none usable.
+    """The markdown a peer offered in an object's `source`, or None if it offered none usable (D1346).
 
-    D1346. Eleven sites read this by hand, in three spellings, and every one of
-    them subscripted `content` outright:
+    `source` is optional in ActivityPub and its shape is the peer's choice. On None, callers use the HTML in
+    `content`. An empty string is markdown the peer really sent, so it is returned.
 
-        if 'source' in x and x['source'].get('mediaType') == 'text/markdown':
-            body = x['source']['content']
-
-    `source` is optional in ActivityPub and its shape is entirely the peer's
-    choice, so each of those reads is a way to lose the whole object. Measured
-    against `new_post`, with `content` present on the object as normal:
-
-        source={}                                       KeyError: 'mediaType'
-        source={'content': 'x'}                         KeyError: 'mediaType'
-        source={'mediaType': 'text/markdown'}           KeyError: 'content'
-        source={'mediaType': 'text/markdown',
-                'content': 5}                           TypeError: expected
-                                                        string or bytes-like
-                                                        object, got 'int'
-
-    -- the last from `markdown_to_html`, which hands the value to a regex. A
-    `source` that is a string rather than an object was `AttributeError: 'str'
-    object has no attribute 'get'` at the six sites spelled with `.get`.
-
-    Returning None means "the peer offered no markdown", which every caller
-    already has an arm for: they fall back to the HTML in `content`, which is
-    what an object without `source` has always done. An empty string is markdown
-    the peer really sent, so it is returned rather than treated as absent.
-
-    `require_media_type=False` for the one caller that has no HTML to fall back
-    to -- `Feed(description=...)`, whose html comes from `summary` instead, and
-    which accepted a `source` with no `mediaType` at all before this helper
-    existed. Everywhere else a missing `mediaType` means the HTML in `content` is
-    used, which is the older and safer reading of an ambiguous document.
+    `require_media_type=False` also accepts a `source` with no `mediaType`, for a caller with no HTML to fall back
+    to.
     """
     if not isinstance(document, dict):
         return None
@@ -295,22 +231,11 @@ def markdown_source(document, require_media_type=True):
 
 
 def s3_object_is_referenced_elsewhere(url, file_id=None, post_id=None):
-    """Whether any row other than this one still names the bucket object `url` names.
+    """Whether any row other than this one still names the bucket object `url` names (D1343).
 
-    D1343. Two separate reasons the caller needs this, both measured:
-
-    * a peer can put this instance's own S3 URL in a post's image, so the row
-      being deleted may never have owned the object it names; and
-    * `Post.url` is shared BY DESIGN. Cross-posts are found by url equality
-      (`Post.cross_posts`), so a federated video mirrored into the bucket is
-      named by up to ten Post rows, and deleting one of them must not take the
-      file the other nine still play.
-
-    Matched by the key each row's value resolves to (`s3_key_from_url`: `%61` is
-    `a`, a query string is no part of a key), not by the stored spelling: a peer
-    spelling a victim's URL another way named another "object" to an exact match,
-    and had the victim's deleted (final re-review N-I1). Candidates are narrowed by
-    the key's last segment, which our own rows store as written.
+    A peer can put this instance's S3 URL in its own post, and cross-posts share a `Post.url`, so deleting one row
+    must not take the file from the others. Compared by the key each value resolves to (`s3_key_from_url`), as one
+    object's URL has many spellings.
     """
     key = s3_key_from_url(url)
     if key is None:
@@ -320,9 +245,9 @@ def s3_object_is_referenced_elsewhere(url, file_id=None, post_id=None):
 
 
 def _locally_owned_files(file_ids):
-    """Of the File ids given, those a local record owns: one our upload code made (`file_name`), one in a local
-    account's media library (`user_file`), a local account's avatar or cover, a local community's or feed's icon or
-    banner, or the image of a local author's post or comment. A peer's File is none of these."""
+    """Of the File ids given, those a local record owns: made by our upload code (`file_name`), in a media library
+    (`user_file`), or the avatar, cover, icon, banner or image of a local account, community, feed, post or
+    comment."""
     hosted = storefront.hosted_instance_ids()
     local_users = select(User.id).where(User.instance_id.in_(hosted))
     owners = [select(File.id).where(File.id.in_(file_ids), File.file_name.isnot(None)),
@@ -338,9 +263,8 @@ def _locally_owned_files(file_ids):
 
 
 def _local_owners(file_ids) -> dict[int, set[int]]:
-    """The local accounts that own each of the File ids given: the uploader of a media-library row (`user_file`), the
-    account whose avatar or cover it is, the owner of the local community or feed whose icon or banner it is, and the
-    local author of the post (its image or album) or comment whose image it is. A peer's File has none."""
+    """The local accounts that own each of the File ids given: whose media library, avatar, cover, community or
+    feed icon or banner, or post (image or album) or comment image it is. A peer's File is not in the result."""
     hosted = storefront.hosted_instance_ids()
     local_users = select(User.id).where(User.instance_id.in_(hosted))
     pairs = [select(user_file.c.file_id, user_file.c.user_id).where(user_file.c.file_id.in_(file_ids),
@@ -363,10 +287,9 @@ def _local_owners(file_ids) -> dict[int, set[int]]:
     return owners
 
 
-# The retention lookup's bounds (security review, DoS). A name is looked up only when its stem has at least
-# NAME_STEM_MIN characters: ours have 15 (gibberish), and a peer naming `.../a` would otherwise LIKE '%a%' across
-# file and post. Each candidate select reads at most RETENTION_CANDIDATES rows; one that reaches it is unsure, which
-# keeps the file (fail closed).
+# Bounds on the retention lookup, against denial of service. A name is looked up only when its stem has NAME_STEM_MIN
+# characters (ours have 15), as a peer's `.../a` would mean LIKE '%a%'. A select that reaches RETENTION_CANDIDATES
+# rows is unsure, which keeps the file.
 NAME_STEM_MIN = 12
 RETENTION_CANDIDATES = 200
 
@@ -378,14 +301,15 @@ def _too_vague(path: str) -> bool:
 
 def _records_naming(path: str, file_id: int | None, any_author: bool = False, in_s3: bool = False,
                     post_id: int | None = None) -> tuple[list[int], list[int], set[int], bool]:
-    """The records other than File `file_id` that name the local media file at `path` (a resolved path in the media
-    folders), or with `in_s3` the bucket object `path` is the key of: the Files naming it by a path only we write
-    (`file_path`, `thumbnail_path`), the Files naming it by URL, and the local authors (with `any_author`, all
-    authors) of posts linking it (other than the post whose own image this File is, and post `post_id`). Compared by
-    the path or key each candidate's value resolves to, never by its spelling: the candidates are only narrowed by
-    the file's name (a `LIKE '%<name>%'` on file's three columns and post's url and archived). The last value is
-    `unsure`: the name is too vague to look up (`_too_vague`, nothing is queried) or a select reached its bound
-    (`RETENTION_CANDIDATES`); a caller then keeps the file."""
+    """The records other than File `file_id` that name the local media file at `path` (a resolved path), or with
+    `in_s3` the bucket object of that key, as (written, by_url, authors, unsure).
+
+    `written`: ids of Files naming it by a path only we write. `by_url`: ids of Files naming it by URL. `authors`: the
+    local authors (with `any_author`, all) of posts linking it, other than post `post_id` and the post whose own image
+    this File is. `unsure`: the name is too vague to look up or a select reached RETENTION_CANDIDATES; keep the file.
+
+    Compared by what each value resolves to, not its spelling; the LIKE on the file's name only narrows the
+    candidates."""
     if _too_vague(path):
         return [], [], set(), True
     if in_s3:
@@ -422,13 +346,11 @@ def _records_naming(path: str, file_id: int | None, any_author: bool = False, in
 
 
 def local_file_is_referenced_elsewhere(path: str, file_id: int, in_s3: bool = False) -> bool:
-    """Whether a record other than File `file_id`, our upload of the local media file at `path`, keeps that file
-    (`_records_naming`): a File naming it by a path only we write, or a record of the upload's own uploader (its
-    `_local_owners`): their media-library row, avatar, cover, community's or feed's icon or banner, or their post or
-    comment image or link post. Another account's reference never keeps it: deleting your upload removes it. An
-    upload no account owns (made before its record was linked to one) is kept by any locally owned record
-    (`_locally_owned_files`, a local author's post). A peer's row never keeps a file. With `in_s3`, `path` is the
-    bucket key of our upload, and the same rule holds for the bucket."""
+    """Whether a record other than File `file_id`, our upload at `path` (with `in_s3`, a bucket key), keeps that file.
+
+    Kept by a File naming it by a path only we write, or by another record of the uploader's own (`_local_owners`).
+    Another account's reference does not keep it, nor a peer's. An upload no account owns is kept by any locally
+    owned record."""
     written, by_url, authors, unsure = _records_naming(path, file_id, in_s3=in_s3)
     if unsure or written:
         return True
@@ -442,25 +364,17 @@ def local_file_is_referenced_elsewhere(path: str, file_id: int, in_s3: bool = Fa
 
 
 def named_by_any_other_record(path: str, file_id: int, in_s3: bool = False) -> bool:
-    """Whether any record other than File `file_id` names the local media file at `path` (with `in_s3`, the bucket
-    object of that key) (`_records_naming`): a File of any owner, a peer's or none included, or a post by any author.
-    A match blocks (fail closed)."""
+    """Whether any record other than File `file_id`, whoever owns it, names the local media file at `path` (with
+    `in_s3`, the bucket object of that key). True when unsure."""
     written, by_url, authors, unsure = _records_naming(path, file_id, any_author=True, in_s3=in_s3)
     return bool(unsure or written or by_url or authors)
 
 
 def reputation_delta(old_effect: float, new_effect: float, low_quality: bool) -> float:
-    """What a change of vote does to the author's reputation.
+    """What a change of vote does to the author's reputation. Effects are 0 for no vote, +1 up and -1 down.
 
-    The policy, which the community flag states in its own label ("Low quality /
-    toxic - upvotes in here don't add to reputation"): an upvote in a low-quality
-    community earns nothing, a downvote always costs, and no vote is worth
-    nothing. The delta is the difference between the two votes, so withdrawing a
-    vote gives back exactly what it gave, and reversing one applies the new vote
-    as well as removing the old.
-
-    `old_effect` and `new_effect` are 0 for 'no vote', +1 for an upvote and -1
-    for a downvote.
+    In a low-quality community an upvote earns nothing and a downvote still costs. The delta is the new vote's
+    worth less the old one's, so withdrawing a vote gives back exactly what it gave.
     """
 
     def earned(effect: float) -> float:
@@ -475,9 +389,7 @@ class PostReplyValidationError(Exception):
 
 
 class FullTextSearchQuery(Query):
-    """A legacy Query with `.search()`. SQLAlchemy-Searchable 3 removed SearchQueryMixin; its
-    module-level search() still accepts a legacy Query (it uses only column_descriptions,
-    filter, order_by and params)."""
+    """A legacy Query with `.search()`, through SQLAlchemy-Searchable's module-level search()."""
 
     def search(self, search_query, vector=None, regconfig=None, sort=False):
         return fulltext_search(self, search_query, vector=vector, regconfig=regconfig, sort=sort)
@@ -718,9 +630,8 @@ conversation_member = db.Table('conversation_member',
                                db.Column('conversation_id', db.Integer, db.ForeignKey('conversation.id')),
                                db.Column('joined', db.Boolean, default=True),
                                # each member's own (spec 2026-11-10-pixelfed-app-design §6): 'active', or 'request'
-                               # until a recipient who does not follow the sender accepts or answers; hidden (filed
-                               # away by the person, back with the next message); muted (its messages notify nobody
-                               # who muted it)
+                               # until a recipient who does not follow the sender accepts or answers; hidden until the
+                               # next message; muted (no notifications)
                                db.Column('state', db.String(10), nullable=False, default='active',
                                          server_default='active'),
                                db.Column('hidden', db.Boolean, nullable=False, default=False, server_default='false'),
@@ -832,17 +743,15 @@ ALT_TEXT_MAX = 1500  # the width of File.alt_text
 
 
 def storable_alt_text(value) -> str | None:
-    """A peer's alt text as File.alt_text can hold it: a non-empty string, cut to the column, else None.
-    A longer one was a StringDataRightTruncation at the next flush, and a dict one could not be adapted at all."""
+    """A peer's alt text as File.alt_text can hold it: a non-empty string, cut to the column, else None."""
     return value[:ALT_TEXT_MAX] if isinstance(value, str) and value else None
 
 
 class File(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     file_path = db.Column(db.String(255))
-    # True when OUR server wrote the file at file_path (the 512px copy of a peer's thumbnail, a resized image, an
-    # upload), set with the path by the code that writes the file and by nothing a peer, an API caller or a form
-    # supplies; the same rule as thumbnail_written_by_us (follow-up F3). False for every row from before the column.
+    # True when our server wrote the file at file_path. Set only by the code that writes the file, never from what a
+    # peer, an API caller or a form supplies (follow-up F3).
     file_written_by_us = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     file_name = db.Column(db.String(255))
     width = db.Column(db.Integer)
@@ -850,16 +759,14 @@ class File(db.Model):
     alt_text = db.Column(db.String(ALT_TEXT_MAX))
     source_url = db.Column(db.String(1024))
     thumbnail_path = db.Column(db.String(255))
-    # True when OUR thumbnailer wrote the file at thumbnail_path, set in the same transaction as the path by the code
-    # that writes the file and by nothing a peer, an API caller or a form supplies (follow-up F3). Rows from before
-    # the column are False: a path shaped like our thumbnailer's is no proof that we wrote it.
+    # The same for thumbnail_path (follow-up F3). False on older rows: a path shaped like our thumbnailer's is no
+    # proof.
     thumbnail_written_by_us = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     thumbnail_width = db.Column(db.Integer)
     thumbnail_height = db.Column(db.Integer)
     hash = db.Column(BIT(256), index=True)
-    # True once our resizer tried a peer's image and could not make a copy of it (too many pixels, an unreachable or
-    # non-image address). Feeds then show no preview rather than load the peer's original, which may be many
-    # megabytes (usability L1). Pages that show the one image, the post page, still load it.
+    # True once our resizer failed to copy a peer's image. Feeds then show no preview rather than load the peer's
+    # original, which may be many megabytes (usability L1); the post page still loads it.
     local_copy_failed = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
 
     user = db.relationship('User', lazy='dynamic', secondary=user_file)
@@ -873,9 +780,9 @@ class File(db.Model):
         return storefront.canonical_url() if canonical else storefront.storefront_url()
 
     def stored_here(self) -> bool:
-        """Whether the picture is ours, kept on disk or in our media storage at a hosted domain's address (an upload
-        through the APIs keeps only that), rather than a peer's we name by its address. Only the media path, with no
-        query or fragment: a page shows ours as an <img>, whose request carries the reader's cookies."""
+        """Whether the picture is ours: on disk, or in our media storage at a hosted domain's address, rather than
+        a peer's. Only the bare media path counts: a page shows ours as an <img>, whose request carries the
+        reader's cookies."""
         if self.file_path:
             return True
         if not is_hosted_url(self.source_url):
@@ -885,10 +792,9 @@ class File(db.Model):
             not parts.fragment
 
     def poster_url(self, canonical=False, base=None) -> str:
-        """The picture a <video> shows before it plays, and a search engine's thumbnail of it: our own copy only, else
-        ''. A peer's address is left out: a crawler that cannot reach the peer, or is told to fetch less from it,
-        reports the video as unindexable, and a reader's browser would ask the peer for it. A picture that is itself a
-        video file (a Loops post) is no picture."""
+        """The picture a <video> shows before it plays, and a search engine's thumbnail of it: our own copy only,
+        else ''. A peer's address would have readers' browsers and crawlers ask the peer for it. A video file (a
+        Loops post's) is no picture."""
         if self.file_path:
             url = self.medium_url(canonical, base)
         elif self.thumbnail_path and self.thumbnail_written_by_us:
@@ -951,11 +857,9 @@ class File(db.Model):
         return ''
 
     def is_image(self):
-        # D1409, as `is_image_url` (app/utils.py) one round earlier: the value read here is
-        # `thumbnail_url()`, which falls back to `source_url` -- a string a peer or an API
-        # client supplied -- and an extension sniffed off `urlparse(url).path` is the
-        # sender's to choose, because for a `javascript:` url the whole string after the
-        # colon IS the path. `admin/media.html:34` gates a link on this method.
+        # `thumbnail_url()` falls back to `source_url`, which a peer or an API client supplied. For a `javascript:`
+        # URL the path is whatever follows the colon, so an extension proves nothing; `admin/media.html` gates a link
+        # on this (D1409).
         common_image_extensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.webp', '.avif', '.svg+xml',
                                    '.svg+xml; charset=utf-8']
         url = self.thumbnail_url()
@@ -967,31 +871,11 @@ class File(db.Model):
 
     @staticmethod
     def local_path_for_url(url: str):
-        """The file this URL names on THIS server's disk, or None if it names none.
+        """The file this URL names on this server's disk, or None if it names none (D1324).
 
-        D1324. `delete_from_disk` used to turn `source_url` into a path by string
-        replacement -- `url.replace(f"{SERVER_URL}/", 'app/')` -- behind the test
-        `url.startswith('http') and SERVER_NAME in url`. Both halves are wrong for
-        a value that ARRIVES FROM A PEER, and `source_url` does: it is set from
-        `request_json['object']['image']['url']` and `['icon'][-1]['url']` when a
-        Create is processed (:2186, :2204, :2350) and from a remote actor's icon
-        and image in `app/activitypub/util.py` (:741, :750).
-
-        `SERVER_NAME in url` is a substring test, so any URL mentioning this
-        instance anywhere passed it; and `replace` does not anchor, so a path
-        could climb out of `app/`. Measured: a File whose source_url was
-        `https://<this host>/../../tmp/probe_delete_target` deleted
-        `/tmp/probe_delete_target` -- a remote instance could delete any file the
-        application user can, by naming it in a post's image url and waiting for
-        the post to be deleted.
-
-        So: the host must EQUAL this server's (SERVER_NAME's, or the origin of a
-        hosted domain, `is_hosted_url`), the path is unquoted before it is
-        resolved (`%2e%2e` is `..`), and the resolved path must be inside the
-        media folders (`app/static/media`), where every file of ours a URL names
-        is stored. Inside `app/` was not enough: a peer naming a post image
-        `https://<our host>/models.py` had the application's own code unlinked
-        when the File was deleted.
+        A peer supplies `source_url`, so the host must equal this server's (SERVER_NAME, or a hosted domain's
+        origin), the path is unquoted before it is resolved (`%2e%2e` is `..`), and the result must be inside the
+        media folders: inside `app/` would let a peer name the application's own code.
         """
         try:
             parsed = urlparse(url)
@@ -1010,28 +894,26 @@ class File(db.Model):
             return None
 
     def wrote_its_source(self) -> bool:
-        """Whether our upload code wrote the local file this record's `source_url` names: only our upload sites give a
-        record the file's name. A peer's record has none, whatever URL it holds, and neither has a media-library URL
-        row: its `user_file` link records a URL someone typed, not a file we wrote."""
+        """Whether our upload code wrote the local file `source_url` names: only our upload sites set `file_name`.
+        A peer's record has none, nor has a media-library row for a URL someone typed."""
         return bool(self.file_name)
 
     @staticmethod
     def _in_the_media_folders(value) -> str | None:
-        """The resolved path of `value`, a local path, when it is inside the media folders (`MEDIA_ROOT`, as
-        `local_path_for_url` confines a URL), else None: nothing else is ever unlinked."""
+        """The resolved path of `value`, a local path, when it is inside the media folders (`MEDIA_ROOT`), else
+        None. Nothing outside them is ever unlinked."""
         if not value or value.startswith('http'):
             return None
         resolved = os.path.realpath(value)
         return resolved if resolved.startswith(os.path.realpath(MEDIA_ROOT) + os.sep) else None
 
     def _may_remove_written(self, path: str, in_s3: bool = False, written_by_us: bool = False) -> bool:
-        """Whether this record may unlink `path` (resolved, in the media folders), its `file_path` or
-        `thumbnail_path`. Our upload's record may (`file_name`). A path our server marked as written by it
-        (`written_by_us`: `file_written_by_us` or `thumbnail_written_by_us`) may when no other record names it. Any other only when a local account,
-        community or feed owns it (`_local_owners`) and no other record of any kind names the path
-        (`named_by_any_other_record`, fail closed). A peer post's File never does: until 397a91156 a peer's
-        attachment could set `file_path`, and a path on our disk, even one shaped like our thumbnailer's, is no
-        proof that we wrote it; only the mark is."""
+        """Whether this record may unlink `path`, its own `file_path` or `thumbnail_path` (resolved, in the media
+        folders; with `in_s3`, a bucket key).
+
+        Our upload's record (`file_name`) may. Any other may only when no other record names the path, and then
+        only when our server marked the file as its own (`written_by_us`) or a local account, community or feed
+        owns the record. A path on our disk is no proof by itself: a peer's attachment could once set `file_path`."""
         if _too_vague(path):
             return False
         if self.file_name:
@@ -1042,31 +924,20 @@ class File(db.Model):
             not named_by_any_other_record(path, self.id, in_s3=in_s3)
 
     def _left_on_disk(self, path: str) -> None:
-        """A delete failed closed on a local file: say which, as the caller may blank the record (a moderation purge
-        does), so an admin can still find an abusive original and remove it by hand (final re-review N-M3)."""
+        """Log a local file that a delete left in place: the caller may blank the record, and an admin may still
+        need to find an abusive original and remove it by hand (final re-review N-M3)."""
         current_app.logger.info(f'delete_from_disk: File {self.id} left {path} on disk: its record cannot prove the '
                                 f'file is ours to remove')
 
     def delete_from_disk(self, purge_cdn=True, cache_urls=None, purge=False):
-        """`cache_urls`, when given, receives the URLs this delete invalidates
-        instead of them being flushed here.
+        """Remove this record's files from disk or the bucket, and purge the CDN copies of any of ours.
 
-        A local file named by `source_url` is unlinked by an ordinary delete only
-        when our upload code wrote it (`wrote_its_source`) and no other record
-        that keeps it still names it (`local_file_is_referenced_elsewhere`); a
-        moderation or admin purge (`purge`) removes it whatever names it. A record
-        that cannot prove we wrote the file (a peer's, a typed URL's, one made
-        before upload names were kept) never removes it, purge or not: fail
-        closed. The copies the server wrote for a record (`file_path`,
-        `thumbnail_path`) go with it, a record made before upload names were
-        kept keeping any copy another record names (`_may_remove_written`). The
-        CDN copy of a local file is purged whenever its record goes.
+        A file named by `source_url` goes only when our upload code wrote it (`wrote_its_source`) and no record that
+        keeps it still names it (`local_file_is_referenced_elsewhere`); a moderation or admin purge (`purge`) skips
+        the second test, never the first. `file_path` and `thumbnail_path` follow `_may_remove_written`.
 
-        D1350. Deleting a post's image with `purge_cdn=False` was how every caller
-        avoided one Cloudflare request per file, and the cost was that no post
-        image was ever purged at all. A list lets the caller deleting a hundred
-        posts flush once for all of them, so there is no reason left to turn the
-        purge off.
+        `cache_urls`, when given, receives the URLs to purge, so a caller deleting many files flushes once (D1350).
+        `purge_cdn=False` skips the CDN.
         """
         purge_from_cache = []
         s3_files_to_delete = []
@@ -1077,12 +948,7 @@ class File(db.Model):
                     s3_files_to_delete.append(s3_key)
                 purge_from_cache.append(self.file_path)
             else:
-                # D1349. The purge used to live inside `if os.path.isfile(...)`, so
-                # a file already gone from disk was never purged from the CDN --
-                # and the CDN is what the public reads. Measured: deleting a user
-                # whose files had already been removed by any other means purged
-                # nothing at all. Whether the local copy is still there says
-                # nothing about whether an edge still holds it.
+                # purged even when the local file is already gone: an edge may still hold it (D1349)
                 written = self._in_the_media_folders(self.file_path)
                 if written and os.path.isfile(written):
                     if self._may_remove_written(written, written_by_us=self.file_written_by_us):
@@ -1113,11 +979,7 @@ class File(db.Model):
                 purge_from_cache.append(
                     self.thumbnail_path.replace('app/', f"{current_app.config['SERVER_URL']}/"))
         if self.source_url:
-            # `source_url` is the one of these three that a PEER writes, so naming
-            # an object in this instance's bucket is not enough to have it deleted:
-            # something else still pointing at it means this row did not own it
-            # (D1343). The on-disk branch below is D1324's repair of the same
-            # field.
+            # a peer writes `source_url`, so naming an object in our bucket is no proof this row owns it (D1343)
             s3_key = s3_key_from_url(self.source_url) if _store_files_in_s3() else None
             if s3_key:   # as on disk (N-I1): only our upload's record, and only while nothing keeps the object
                 if self.wrote_its_source() and not _too_vague(s3_key) and \
@@ -1125,14 +987,11 @@ class File(db.Model):
                     s3_files_to_delete.append(s3_key)
                 purge_from_cache.append(self.source_url)
             elif self.source_url.startswith('http'):
-                # `local_path_for_url` answers None for anything that is not a
-                # file of ours (D1324), and only a record our upload code made may
-                # remove the file: a peer can name someone else's.
+                # None for anything that is not a file of ours (D1324)
                 local_path = self.local_path_for_url(self.source_url)
                 if local_path:
                     purge_from_cache.append(self.source_url)   # whoever wrote it, as at BASE: the edge refetches
-                    # A record that cannot prove we wrote the file (no `file_name`) never removes it, purge or
-                    # not: a URL someone typed can name anyone's file (fail closed)
+                    # only our upload's record removes it, purge or not: a peer or a typed URL can name anyone's file
                     if self.wrote_its_source() and not _too_vague(local_path):
                         if purge or not local_file_is_referenced_elsewhere(local_path, self.id):
                             try:
@@ -1164,10 +1023,10 @@ class File(db.Model):
             flush_cdn_cache(purge_from_cache)
 
     def evict_local_copies(self, cache_urls: list) -> None:
-        """Drop our copies of a peer's image, so pages load it from `source_url` (`app/media_cap.py`). A value that is
-        not a path inside `media/posts` is left as it is: a peer could set `file_path` until 397a91156, so the column
-        can name anyone's file. This record stops naming the file either way, and the file itself goes once no other
-        record names it (`named_by_any_other_record`, fail closed): the last record out removes it."""
+        """Drop our copies of a peer's image, so pages load it from `source_url` (`app/media_cap.py`).
+
+        A value that is not a path inside `media/posts` is left alone, as the column can name anyone's file. The
+        file is unlinked only when no other record names it. The URLs to purge are added to `cache_urls`."""
         posts_root = os.path.realpath(os.path.join(MEDIA_ROOT, 'posts')) + os.sep
         for column in ('file_path', 'thumbnail_path'):
             value = getattr(self, column)
@@ -1233,12 +1092,7 @@ def flush_cdn_cache_task(to_purge: Union[str, List[str]]):
                     }
 
             if body:
-                # D1351. Cloudflare's purge_cache endpoint takes at most 30 files
-                # per request and answers 400 for a longer list. This sent whatever
-                # it was given in one request and never read the response, so a
-                # purge of 31 files failed silently -- and the callers that batch
-                # (a community, a domain, a user's whole history) are exactly the
-                # ones that exceed it.
+                # Cloudflare's purge_cache takes at most 30 files per request and answers 400 for more (D1351).
                 batches = [{'purge_everything': True}] if 'purge_everything' in body \
                     else [{'files': body['files'][index:index + 30]}
                           for index in range(0, len(body['files']), 30)]
@@ -1268,12 +1122,8 @@ class Topic(db.Model):
 
     def path(self):
         return_value = [self.machine_name]
-        # D1308. The walk ended at a topic with no parent, and a cycle has none:
-        # two topics each naming the other went round for ever, with the request
-        # that asked for the path never answered. `topics_for_form` no longer
-        # offers a topic its own descendant (D1307), so no new cycle can be
-        # written here -- but a database that already holds one is a hung worker
-        # per request, and this ends the walk instead.
+        # `seen` ends the walk when topics name each other in a cycle: the form refuses new ones (D1307), but a
+        # database can already hold one (D1308).
         seen = {self.id}
         parent_id = self.parent_id
         while parent_id is not None and parent_id not in seen:
@@ -1535,9 +1385,9 @@ class Community(db.Model):
         return self.ap_id is None or is_local_url(self.profile_id())
 
     def is_gone(self) -> bool:
-        """Interop C1 item 10: a remote Group whose home server deleted it, verified there (delete_remote_group).
-        Read-only from then on: its posts and comments stay readable and searchable, but nothing new is posted,
-        replied, voted or joined there, and nothing is delivered to it. There is no undelete."""
+        """A remote Group whose home server deleted it, as verified there (delete_remote_group; interop C1 item
+        10). It stays readable and searchable, but nothing is posted, replied, voted, joined or delivered there.
+        There is no undelete."""
         return self.ap_deleted_at is not None
 
     def local_url(self):
@@ -1613,25 +1463,10 @@ class Community(db.Model):
         return 'gifs' in self.name
 
     def scale_by(self) -> int:
-        """The boost this community's posts get in `ranking_scaled`: bigger for a
-        smaller community, so a large one does not drown the feed.
+        """The boost this community's posts get in `ranking_scaled`: 0 to 4, bigger for a smaller community, so a
+        large one does not drown the feed.
 
-        D1378. The fast path returned 3 where the computation below returns 4 for
-        the same community. The two agreed by construction until 0aa6993d7
-        ("smarter large community calculation #495") added the `influence < 0.05`
-        band returning 4 -- before it, the top band and this guard were both 3 --
-        and left this line at the old maximum. Measured, with the top-15% average
-        at 100 subscribers:
-
-            subscribers  1 -> 3     2 -> 4     5 -> 3
-
-        so a brand-new community, which has exactly one subscriber because its
-        creator joined it, got LESS of the small-community boost than one with two.
-        The guard is a fast path around a cached query, not a policy: it returns
-        what the computation would, which is the largest boost.
-
-        Invisible on a small instance -- at a top-15% average of 20 or below,
-        `1/largest` is not under 0.05 and the old value was right by coincidence.
+        At one subscriber or none it returns the largest boost without the cached query (D1378).
         """
         if self.subscriptions_count <= 1:
             return 4
@@ -1684,10 +1519,8 @@ class Community(db.Model):
         return result
 
     def delete_dependencies(self):
-        # One flush for every post in the community rather than one per file, which
-        # is what `purge_cdn=False` was standing in for (D1350).
-        # its token set and history go with it (modern UI P5; the owner columns name no foreign key), and its
-        # uploads, files and all (P8)
+        # its token set and history go with it (modern UI P5; the owner columns name no foreign key), and its uploads,
+        # files and all (P8)
         db.session.query(TokenSet).filter_by(owner_kind='community', owner_id=self.id).delete()
         for asset in db.session.query(TokenAsset).filter_by(owner_kind='community', owner_id=self.id):
             db.session.delete(asset)   # its file goes once this commits (app.tokens.assets, a delete event)
@@ -1766,9 +1599,9 @@ read_posts = db.Table('read_posts',
 
 
 class StoryView(db.Model):
-    """A story (a microblog post with a picture, of the last day) its viewer has seen, written only by Pixelfed's
-    app's stories `seen` (W1.4c; spec 2026-11-10-pixelfed-app-design §7, ruling S1). It greys the story out for that
-    viewer; nobody else is shown it. Rows older than two days are pruned as new ones are written."""
+    """A story (a microblog post with a picture, of the last day) its viewer has seen, which greys it out for them
+    alone. Written only by Pixelfed's app's stories `seen` (W1.4c; spec 2026-11-10-pixelfed-app-design §7, ruling
+    S1). Rows older than two days are pruned as new ones are written."""
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), primary_key=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
@@ -1805,29 +1638,20 @@ class Passkey(db.Model):
 
 @cache_function
 def dummy_password_hash() -> str:
-    """What a login for an account that does not exist (or has no password) is checked against, so it costs what a
-    wrong password costs and its time does not tell which names have accounts: werkzeug's default method and cost, as
-    set_password uses, over a random password nobody knows. Made on first use and kept, not at import."""
+    """A hash of a random password nobody knows, made on first use. A login for an account that does not exist or
+    has no password is checked against it, so its time does not tell which names have accounts."""
     return generate_password_hash(secrets.token_urlsafe(32))
 
 
 def verify_password_hash(password_hash, password) -> tuple[bool, bool]:
-    """Whether `password` matches `password_hash`, and whether the match was against a legacy bcrypt hash: the
-    verification half of User.check_password, with no side effects. Also run, result ignored, for an onion login
-    refused in hidden backoff (User.check_password(refuse=True)), which is why the two share it: that refusal must
-    cost exactly what a wrong password costs.
+    """(whether `password` matches `password_hash`, whether that was against a legacy bcrypt hash). No side effects.
 
-    Total: any stored hash, however malformed, yields a non-match. The bcrypt fallback deliberately runs OUTSIDE the
-    first try, not inside its `except ValueError:` block. Handlers on the same `try` guard the try body, not one
-    another, so a fallback that raised from inside the ValueError handler escaped check_password entirely -- past
-    the sibling `except Exception: return False` that was written to make it total -- and turned a login against a
-    malformed password_hash into a 500 rather than a failed login. Every hash shape that makes werkzeug raise
-    ValueError can also make bcrypt raise: a truncated column, a partial migration from another system, a
-    hand-edited row.
+    Total: a malformed stored hash is a non-match, never an exception. An onion login refused in hidden backoff
+    runs this too and ignores the answer, so that a refusal costs what a wrong password costs.
     """
     if not password_hash:
-        # An account with no password (OAuth or LDAP only) matches nothing, after a wrong password's hash work, or the
-        # time taken tells which names are such accounts
+        # An account with no password (OAuth or LDAP only) must take as long as a wrong password, or the time tells
+        # which names are such accounts.
         verify_password_hash(dummy_password_hash(), password)
         return False, False
     if isinstance(password, str):
@@ -1836,7 +1660,7 @@ def verify_password_hash(password_hash, password) -> tuple[bool, bool]:
         return check_password_hash(password_hash, password), False
     except ValueError:
         # Caused when invalid hash method used, check bcrypt as a fallback
-        # (below, so that its own failures are caught too).
+        # (after this try, not in this handler, so that its own failures are caught too).
         pass
     except Exception:
         return False, False
@@ -2071,40 +1895,28 @@ class User(UserMixin, db.Model):
     def set_password(self, password, revoke_sessions=True):
         """Change the password, and by default stamp password_updated_at.
 
-        `password_updated_at` is what authorise_api_user() compares a bearer
-        token's `iat` against: a token issued before the stamp is refused. That
-        is the ONLY mechanism by which changing a password invalidates existing
-        API sessions, so the stamp belongs here rather than at each call site --
-        it used to be written only by the settings form, which left the
-        forgot-password reset (the path a compromised user actually takes), the
-        admin reset and the CLI resets unable to sign an attacker out.
+        authorise_api_user() refuses a bearer token issued before the stamp, and nothing else signs API clients out
+        when a password changes. So revoke_sessions=False is only for check_password(), which re-saves the hash of a
+        password the user has just proved they know.
 
-        revoke_sessions=False is for one caller only: check_password()'s
-        legacy-bcrypt fallback just below, which re-saves the hash of a password
-        the user has *just proved they know*. Nothing about the password changed
-        there, only its encoding, so it is not a reason to sign that user's API
-        clients out. Any genuine password change must leave the default alone.
-
-        D862: edge whitespace is stripped here and in check_password, so a
-        password means the same thing whichever form or API set or submits it.
+        Edge whitespace is stripped here and in check_password, so a password means the same whichever form or API
+        submits it (D862).
         """
         self.password_hash = generate_password_hash(password.strip())
         if revoke_sessions:
             self.password_updated_at = utcnow()
 
     def check_password(self, password, refuse=False):
-        """Total: any stored hash, however malformed, yields True or False (`verify_password_hash`). A match against
+        """Whether `password` is this account's; a malformed stored hash is False, never an exception. A match against
         a legacy bcrypt hash re-saves it with the current method.
 
-        `refuse`: verify all the same, then answer False and save nothing. For an onion login whose account is in
-        hidden backoff (app.onion_guard.OnionLoginGate), which must cost and answer what a wrong password does."""
+        `refuse`: verify all the same, then answer False and save nothing, for an onion login whose account is in
+        hidden backoff (app.onion_guard.OnionLoginGate)."""
         matched, legacy = verify_password_hash(self.password_hash, password)
         if refuse:
             return False
 
-        # If pw validates, resave the hash using a more secure hashing algorithm.
-        # revoke_sessions=False: this is a hash migration on a successful
-        # login, not a password change -- see set_password's docstring.
+        # revoke_sessions=False: the hash changes, not the password
         if matched and legacy:
             self.set_password(password, revoke_sessions=False)
             db.session.commit()
@@ -2199,9 +2011,10 @@ class User(UserMixin, db.Model):
         return self.registration_pending_since is None
 
     def access_has_lapsed(self) -> bool:
-        """Whether this member of a paid domain is past their grace period, so may only renew or leave (M12). Admins and
-        anyone holding a role never are: they'd lock themselves out of the pages that put it right (PM5). Nor is an account
-        made before its domain began charging, which is grandfathered for good (PM5, plan M2)."""
+        """Whether this member of a paid domain is past their grace period, so may only renew or leave (M12).
+
+        Never an admin or anyone holding a role, who would lock themselves out of the pages that put it right
+        (PM5), nor an account made before its domain began charging (PM5, plan M2)."""
         if self.access_lapsed_at is None:
             return False
         home = storefront.domain_by_id(self.site_domain_id)
@@ -2286,20 +2099,10 @@ class User(UserMixin, db.Model):
         return (self.email or '').partition('@')[2]   # '' for an account without an address
 
     def reset_password_fingerprint(self):
-        """A short digest of the credential a reset token is issued against.
+        """A short digest of the password hash a reset token is issued against (D1130).
 
-        D1130. The token is a JWT and therefore stateless, so nothing about
-        using one changed anything: the same link reset the password again,
-        and again, until it expired. Measured: `PROBE ar3 first reset worked:
-        True | same token reused: True`. Anyone who came by the link
-        afterwards -- browser history, a forwarded message, a shared device --
-        could take the account from the person who had just secured it.
-
-        Carrying a digest of the current `password_hash` makes the token
-        single-use without any storage: the reset changes the hash, so the
-        digest in an already-used token no longer matches. A digest rather
-        than the hash itself, because a JWT is signed and NOT encrypted --
-        whoever holds the token can read its payload.
+        It makes the stateless token single-use: the reset changes the hash, so the digest no longer matches. A
+        digest, not the hash, because a JWT is signed but not encrypted.
         """
         return sha256((self.password_hash or '').encode()).hexdigest()[:16]
 
@@ -2336,13 +2139,6 @@ class User(UserMixin, db.Model):
             return None
         return payload['to']
 
-    # D1365. `expires_soon`, `is_expired` and `expired_ages_ago` were here, each
-    # reading `self.expires`. `User` has no such column -- the only `expires` in this
-    # file is in the commented-out `IngressQueue` model -- so all three raised
-    # `AttributeError` on any call, and all three date from the initial commit.
-    # Nothing called them, so there was no behaviour to keep and nothing to point
-    # them at: three methods that could not be called, referencing a column that does
-    # not exist.
 
     def recalculate_attitude(self):
         # Use direct SQL queries to avoid potential ORM-related deadlocks
@@ -2461,9 +2257,9 @@ class User(UserMixin, db.Model):
             f"{storefront.domain_base_url(self.home_domain())}/u/{self.user_name}"
 
     def follow_answer_inbox(self):
-        """Where the Accept or Reject of this remote user's Follow goes: their own `inbox` (spec 2026-10-14 §10 A12).
-        PeerTube ignores one at its shared inbox. An actor stored before the own inbox was is answered at
-        `ap_inbox_url` until its next refresh stores it."""
+        """Where the Accept or Reject of this remote user's Follow goes: their own `inbox` (spec 2026-10-14 §10
+        A12), as PeerTube ignores one at its shared inbox. `ap_inbox_url` stands in until a refresh stores the own
+        one."""
         return self.ap_own_inbox_url or self.ap_inbox_url
 
     def created_recently(self):
@@ -2493,19 +2289,14 @@ class User(UserMixin, db.Model):
         user = db.session.get(User, id)
         if user is None:
             return
-        # D1130. A token issued against one password is spent once that
-        # password changes -- by this reset or by any other route to it.
-        # Tokens minted before this field existed carry no 'pw' and are
-        # refused rather than honoured, which costs their holders one more
-        # click on "forgot password" and closes the window for everyone else.
+        # a token is spent once the password it was issued against changes, by any route (D1130)
         if payload.get('pw') != user.reset_password_fingerprint():
             return
         return user
 
     def delete_dependencies(self, purge_cdn=True):
-        """`purge_cdn` reaches the `user_file` uploads, which is what D1348 was
-        about: `purge_content(flush=...)` could not control them, because by the
-        time it ran they were already gone."""
+        """Remove everything that belongs to this account. `purge_cdn` decides whether its uploads are purged from
+        the CDN (D1348)."""
         # their profile's and own token sets go with them (modern UI P5)
         db.session.query(TokenSet).filter(TokenSet.owner_kind.in_(('profile', 'user')),
                                           TokenSet.owner_id == self.id).delete(synchronize_session=False)
@@ -2515,8 +2306,8 @@ class User(UserMixin, db.Model):
         # Get cover and avatar file IDs before clearing references
         cover_file_id = self.cover_id
         avatar_file_id = self.avatar_id
-        # Their files go from disk while this account still names them: that is what makes them ours to remove
-        # (File._may_remove_written). The rows go below, once nothing else references them
+        # Their files go from disk while this account still names them, which is what makes them ours to remove
+        # (File._may_remove_written). The rows go below, once nothing else references them.
         doomed = []
         for file_id in (cover_file_id, avatar_file_id):
             file = db.session.get(File, file_id) if file_id is not None else None
@@ -2534,27 +2325,15 @@ class User(UserMixin, db.Model):
         if self.waiting_for_approval():
             db.session.query(UserRegistration).filter(UserRegistration.user_id == self.id).delete()
 
-        # Its referral records are personal details, deleted with the account although its row stays: the record that
-        # it joined with a code goes (its referrer's lifetime count falls by one), it is no longer named as the referrer
-        # of anyone, and its own code goes.
+        # Its referral records are personal details, so they go although its row stays: who referred it, whom it
+        # referred, and its own code.
         db.session.query(Referral).filter(Referral.referred_id == self.id).delete(synchronize_session=False)
         db.session.query(Referral).filter(Referral.referrer_id == self.id).update({Referral.referrer_id: None},
                                                                                   synchronize_session=False)
         self.referral_code = None
 
-        # Handle user_file associations -- the images this user uploaded.
-        #
-        # D1348. These were deleted with `purge_cdn=False` and their File rows
-        # left behind, and `purge_content`'s own `user_file` block -- the one that
-        # would have purged them with `purge_cdn=flush` and deleted the rows --
-        # could never run, because this method had already removed every
-        # association it looked for. So a banned user's uploads went from disk but
-        # stayed in the CDN, which is what the public reads.
-        #
-        # The other-user check is the same policy as round 152's S3 delete:
-        # `DELETE FROM user_file WHERE file_id = :file_id` removes EVERY user's
-        # association with that file, not only this user's, so a file somebody
-        # else also uploaded must lose this association and nothing more.
+        # The images this user uploaded (`user_file`), files and rows. One that somebody else also uploaded loses this
+        # user's association and nothing more (D1348).
         user_files = db.session.query(File).join(user_file).filter(user_file.c.user_id == self.id).all()
         for file in user_files:
             shared = db.session.query(user_file).filter(
@@ -2567,13 +2346,8 @@ class User(UserMixin, db.Model):
             db.session.execute(
                 text('DELETE FROM "user_file" WHERE file_id = :file_id AND user_id = :user_id'),
                 {'file_id': file.id, 'user_id': self.id})
-            # D1426. The cover/avatar loop below checks `User.cover_id` / `User.avatar_id`
-            # before deleting a File; this loop checked only OTHER USERS' `user_file`
-            # associations. So a file this account uploaded that another account references as
-            # its avatar or cover was deleted here, and the DELETE hit
-            # `user_avatar_id_fkey` -- a ForeignKeyViolation that aborts the whole
-            # `delete_dependencies` call, leaving the account half-deleted. Same check, same
-            # policy as the loop below (`removable`).
+            # another account may reference the File as its avatar or cover, and deleting it would then violate a
+            # foreign key (D1426)
             if removable:
                 db.session.delete(file)
         
@@ -2652,10 +2426,6 @@ class User(UserMixin, db.Model):
                 db.session.delete(reply)
             db.session.commit()
 
-        # The `user_file` block that used to be here is gone: `delete_dependencies`
-        # above has already removed every association this query looked for, so it
-        # could never run. Its intent -- purge the CDN and delete the row -- moved
-        # into that method instead, where it does happen (D1348).
         db.session.commit()
         if cache_urls:
             flush_cdn_cache(cache_urls)
@@ -2772,11 +2542,6 @@ class User(UserMixin, db.Model):
         if user_follow:
             if user_follow.is_accepted is True:
                 return 'following'
-            # D1431. An `else: return 'no'` stood below the next arm and was
-            # unreachable: `is_accepted` is a nullable Boolean, so True, None and
-            # False exhaust its values and the arms here cover all three. The
-            # value it would have returned is the one the fall-through already
-            # gives.
             elif user_follow.is_accepted is None:
                 return 'pending'
             # R265: a pending follow is stored as None, so False is the other side's refusal
@@ -2813,10 +2578,8 @@ def vote_lock(voted_on):
 
 def author_blocks_voter(author, voter) -> bool:
     """Whether `author` has blocked `voter` or `voter`'s instance, which refuses the voter's downvotes on the
-    author's posts and comments. Any author's block counts, not only a local author's as upstream has it: a remote
-    author's block of a local voter is recorded too (InstanceBlock/UserBlock). A local author's blocks are read
-    through the memoized lists that blocking and unblocking invalidate; a remote author's are read fresh, since a
-    federated Block does not invalidate those lists."""
+    author's posts and comments. A remote author's block counts too (InstanceBlock/UserBlock); it is read fresh, as
+    a federated Block does not invalidate the memoized lists."""
     if author.is_local():
         return voter.id in blocked_users(author.id) or voter.instance_id in blocked_instances(author.id)
     return author.has_blocked_user(voter.id) or author.has_blocked_instance(voter.instance_id)
@@ -2846,13 +2609,8 @@ class Post(db.Model):
     has_embed = db.Column(db.Boolean, default=False)
     reply_count = db.Column(db.Integer, default=0, index=True)
     reply_count_cross_posted = db.Column(db.Integer, default=0)
-    # The seven columns the API's post sorts page by are NOT NULL, and that is
-    # load-bearing rather than tidiness: sqlakeyset pages with
-    # `WHERE (sort columns) < (the last row's values)`, and a NULL anywhere in
-    # that comparison makes the predicate NULL instead of true, so the row comes
-    # back on NO page of that sort while still being counted in the total. It
-    # warns about exactly this, and migration c4f1a9d7e2b8 backfilled the rows
-    # written before these defaults existed.
+    # The seven columns the API's post sorts page by are NOT NULL: sqlakeyset compares `(sort columns) < (the last
+    # row's values)`, and a row with a NULL there would come back on no page of that sort.
     score = db.Column(db.Integer, default=0, server_default='0', index=True, nullable=False)  # used for 'top' ranking
     nsfw = db.Column(db.Boolean, default=False, index=True)
     nsfl = db.Column(db.Boolean, default=False, index=True)
@@ -2870,10 +2628,7 @@ class Post(db.Model):
     visibility = db.Column(db.String(10), default='public', server_default='public', nullable=False, index=True)
     created_at = db.Column(db.DateTime, index=True, default=utcnow)  # this is when the content arrived here
     posted_at = db.Column(db.DateTime, index=True, default=utcnow, server_default=db.func.now(), nullable=False)  # this is when the original server created it
-    # `default=utcnow` is new with the NOT NULL: this column had no default of
-    # any kind, so a post whose last_active was never written was omitted from
-    # every page of the Active sort. A new post's last activity is its own
-    # arrival, which is what Community.last_active and Feed.last_active use.
+    # A new post's last activity is its own arrival, as Community.last_active and Feed.last_active have it.
     last_active = db.Column(db.DateTime, index=True, default=utcnow, server_default=db.func.now(), nullable=False)
     ip = db.Column(db.String(50))
     up_votes = db.Column(db.Integer, default=0)
@@ -3072,11 +2827,8 @@ class Post(db.Model):
     def delete_dependencies(self, cache_urls=None):
         # Handle non-cascading deletes and special cleanup
         #
-        # D1350. The two image deletes below passed `purge_cdn=False`, so a post
-        # deleted by a moderator kept its image at the edge -- the CDN is what the
-        # public reads. `cache_urls` collects instead, so a caller deleting many
-        # posts still makes one request; when nobody passes one, this method flushes
-        # its own at the end.
+        # `cache_urls` collects the URLs to purge from the CDN, so a caller deleting many posts makes one request;
+        # without it, this method flushes its own at the end (D1350).
         owns_cache_urls = cache_urls is None
         if owns_cache_urls:
             cache_urls = []
@@ -3098,9 +2850,9 @@ class Post(db.Model):
         db.session.execute(text('UPDATE "rss_feed_item" SET post_id = null WHERE post_id = :post_id'), {'post_id': self.id})
 
         # Handle file deletions from disk before cascade deletes the File records
-        # The gallery first: post_file has no cascade, and its File rows belong to this post alone. A gallery
-        # picture may be a copy naming the image's own files (migration c3e9a7d1f5b2), which the image may remove
-        # only once no other record names them -- so the copies go, and are flushed, before the image is asked.
+        # The gallery first: post_file has no cascade, and its File rows belong to this post alone. A picture may be a
+        # copy naming the image's own files (migration c3e9a7d1f5b2), which go only once no other record names them,
+        # so the copies are deleted and flushed first.
         gallery_ids = [row.file_id for row in db.session.execute(
             post_file.select().where(post_file.c.post_id == self.id)).all()]
         if gallery_ids:
@@ -3123,14 +2875,8 @@ class Post(db.Model):
             with suppress(OSError):   # emptied above; gone already, or holding something not ours, it stays
                 os.rmdir(hls_directory(local_media))
         if (owns_media or self.type == POST_TYPE_VIDEO) and _store_files_in_s3() and self.url:
-            # D1343. This passed `self.url` -- the whole `https://...` -- as an S3
-            # KEY, so `delete_objects` was asked for an object that cannot exist
-            # and every mirrored video stayed in the bucket for good. The key it
-            # meant is what the sibling branches strip out.
-            #
-            # And `url` is both peer-written AND shared: cross-posts are found by
-            # url equality, so up to ten Post rows name one video and deleting one
-            # of them must not take the file the others play.
+            # `url` is written by the peer and shared by cross-posts, so the object goes only when no other row names
+            # it (D1343)
             s3_key = s3_key_from_url(self.url)
             if s3_key and (owns_media or not s3_object_is_referenced_elsewhere(self.url, post_id=self.id)):
                 # an upload's renditions and HLS copies sit beside it in the bucket (W2.1b, H4); a mirrored video
@@ -3177,23 +2923,6 @@ class Post(db.Model):
 
     def youtube_can_embed(self) -> bool:
         if not self.url:
-            # `"youtube.com" not in None` is TypeError, and this method was the
-            # only one of the three youtube_* siblings without the `if
-            # self.url:` its neighbours already carry -- youtube_embed and
-            # youtube_video_id both have one.
-            #
-            # NOT a live crash today, and that is worth stating rather than
-            # implying: all four call sites are inside a template block that
-            # already tested post.url --
-            # app/templates/post/post_teaser/_macros.html:397 under `{% if
-            # post.url -%}` at :367, app/templates/themes/dillo/post/
-            # post_teaser/_macros.html:369 under the same at :339, and
-            # app/templates/post/_post_full.html:142 and :190 under
-            # `{% elif post.type == POST_TYPE_LINK and post.url ... %}` at :109
-            # and its VIDEO twin at :150. So this is defence in depth for a
-            # public method whose safe value the templates already agree on:
-            # every call site is `{% if post.youtube_can_embed() %}`, and False
-            # means "render no embed".
             return False
         if "youtube.com" not in self.url:
             return False
@@ -3201,17 +2930,7 @@ class Post(db.Model):
         try:
             parsed_url = urlparse(self.url)
         except ValueError:
-            # The gate above is a substring test over the whole url, so it says
-            # nothing about the authority: 'https://youtube.com[abc' passes it
-            # and then makes urlparse raise. Reachable from a stored post.url,
-            # and this method is called from four templates -- including the
-            # post-teaser macro every listing renders -- so an unguarded raise
-            # here 500s every listing page containing that post, for every
-            # reader, not just the post's own page.
-            #
-            # False is the correct degradation: all four call sites are
-            # `{% if post.youtube_can_embed() %}`, and False means "render no
-            # embed".
+            # the gate above is only a substring test: 'https://youtube.com[abc' passes it and makes urlparse raise
             return False
         query_params = parse_qs(parsed_url.query)
 
@@ -3227,14 +2946,6 @@ class Post(db.Model):
             try:
                 parsed_url = urlparse(self.url)
             except ValueError:
-                # '' is this method's own existing fallback for a url it cannot
-                # build an embed from (the bare `return ''` below). Every
-                # template interpolates the result straight into a url
-                # attribute, so a str is required. Unreachable in practice --
-                # all four call sites sit inside
-                # `{% if post.youtube_can_embed() %}`, which now returns False
-                # first -- but guarded because this is a public method and the
-                # two gates are independent.
                 return ''
             query_params = parse_qs(parsed_url.query)
 
@@ -3245,9 +2956,7 @@ class Post(db.Model):
 
             if 'v' in query_params:
                 video_id = query_params.pop('v')[0]
-                # D1424. The `/shorts/` branch below renamed `t` to `start` and this one did
-                # not, so an ordinary `watch?v=...&t=90` link embedded from the beginning: the
-                # iframe player ignores `t` and honours `start`. Same rename, same two lines.
+                # the iframe player ignores `t` and honours `start` (D1424)
                 if 't' in query_params:
                     query_params['start'] = query_params.pop('t')[0]
                 if rel:
@@ -3271,9 +2980,6 @@ class Post(db.Model):
             try:
                 parsed_url = urlparse(self.url)
             except ValueError:
-                # Same as youtube_embed above: '' is this method's own existing
-                # fallback, and the templates interpolate it into an
-                # img.youtube.com thumbnail url.
                 return ''
             query_params = parse_qs(parsed_url.query)
 
@@ -3369,9 +3075,8 @@ class Post(db.Model):
                 self.spoiler_flair()
 
     def album_images(self) -> list:
-        """The post's pictures in order: a gallery post's gallery by weight (spec 2026-11-01 G-2), an image post's
-        image, leaving out the rows that only remember a blocked image (GALLERY_BLOCKED_WEIGHT). What the post
-        federates (Pixelfed interop R5); the same rows the API's galleries_for_posts reads."""
+        """The post's pictures in order, as it federates them (Pixelfed interop R5): a gallery post's gallery by
+        weight (spec 2026-11-01 G-2), any other post's own image, if it has one."""
         if self.type == constants.POST_TYPE_GALLERY:
             return self.gallery_pictures()
         if self.image is None:
@@ -3379,8 +3084,8 @@ class Post(db.Model):
         return [self.image]
 
     def gallery_pictures(self) -> list:
-        """The post's gallery rows in order, without the ones that only remember a blocked image: a gallery post's
-        pictures, or the images beside a link. None are looked up when gallery_count says there are none."""
+        """The post's gallery rows in order, without those that only remember a blocked image (a negative weight):
+        a gallery post's pictures, or the images beside a link."""
         if not self.gallery_count:
             return []
         return db.session.query(File).join(post_file, post_file.c.file_id == File.id) \
@@ -3390,11 +3095,9 @@ class Post(db.Model):
     def blur_images(self, user):
         """Whether the post page blurs this post's images for `user`.
 
-        Unlike blurred(), which says what a feed teaser does for a viewer who
-        has chosen 'Blur' (a viewer on 'Hide' never sees the teaser), a post
-        opened by its link is blurred for everyone except a viewer who chose
-        'Show' for that kind of content. A spoiler flair blurs for everyone, as
-        it does in teasers.
+        A feed teaser is blurred only for a viewer who chose 'Blur' (blurred()). A post opened by its link is
+        blurred for everyone except a viewer who chose 'Show' for that kind of content; a spoiler flair blurs it
+        for all.
         """
         return bool((self.nsfw and getattr(user, 'hide_nsfw', None) != 0) or
                     (self.nsfl and getattr(user, 'hide_nsfl', None) != 0) or
@@ -3485,15 +3188,7 @@ class Post(db.Model):
         return False
 
     def post_reply_count_recalculate(self):
-        """Recount this post's live replies.
-
-        D1365. This assigned to `self.post_reply_count`, which is a column on
-        Community and on User and NOT on Post -- Post's is `reply_count`. Assigning
-        an attribute a model does not have raises nothing: it set a stray Python
-        attribute and the recount went nowhere, which is worse than the
-        AttributeErrors found beside it because a caller would have seen a plausible
-        number on the object and no change in the database.
-        """
+        """Recount this post's live replies into `reply_count`; the caller commits."""
         self.reply_count = db.session.execute(
             text('SELECT COUNT(*) as c FROM "post_reply" WHERE post_id = :post_id AND deleted is false'),
             {'post_id': self.id}).scalar()
@@ -3554,10 +3249,6 @@ class Post(db.Model):
                 else:
                     return None      # cannot reverse non-existent vote
             if vote_direction != 'upvote' and vote_direction != 'downvote':
-                # Was an assert, and asserts vanish under `python -O`. Here every
-                # 'reversal' has already returned above, so this catches a direction
-                # that is none of the three -- but it is still a real check rather
-                # than one the interpreter can delete.
                 raise ValueError(f'unresolvable vote direction: {vote_direction!r}')
             undo = None
             if existing_vote:
@@ -3571,13 +3262,7 @@ class Post(db.Model):
                     return None  # No undo, vote stays as-is with new emoji
 
                 with app_pkg.redis_client.lock(f"lock:vote:{existing_vote.id}", timeout=10, blocking_timeout=6):
-                    # D1302. This subtracted the old vote's effect and stopped there,
-                    # so a reversal moved the score by 2 and the reputation by 1: an
-                    # author's reputation depended on the order a voter clicked in
-                    # rather than on the votes standing against them. And the whole
-                    # update was skipped in a low-quality community, where only
-                    # UPVOTES are meant to be worth nothing, so a downvote taken back
-                    # there kept costing the author forever (D1303).
+                    # the old vote's worth is taken back and the new one's added (D1302, D1303)
                     same_direction = (existing_vote.effect > 0) == (vote_direction == 'upvote')
                     new_effect = 0.0 if same_direction else -existing_vote.effect
                     with app_pkg.redis_client.lock(f"lock:user:{self.user_id}", timeout=10, blocking_timeout=6):
@@ -3643,8 +3328,7 @@ class Post(db.Model):
                 self.update_reaction_cache()
 
             # Calculate new ranking values
-            # posted_at, not created_at: a backfilled post arrives long after it was published, and the hot sort
-            # would move it back to the top (posted_at is clamped to now where a peer supplies it)
+            # posted_at, not created_at: a backfilled post arrives long after it was published
             self.ranking = self.post_ranking(self.spicy_score() + self.reply_count, self.posted_at)
             self.ranking_scaled = self.ranking + self.community.scale_by()
 
@@ -3863,9 +3547,7 @@ class PostReply(db.Model):
         Handle non-cascading deletes and special cleanup.
         Note: PostReplyBookmark and PostReplyVote are now handled by cascade='all, delete-orphan'
 
-        `cache_urls` as in `Post.delete_dependencies`: collect the URLs this
-        invalidates rather than flushing them here, so a caller deleting many
-        replies makes one request (D1350).
+        `cache_urls` collects the URLs to purge, as in `Post.delete_dependencies` (D1350).
         """
         owns_cache_urls = cache_urls is None
         if owns_cache_urls:
@@ -3887,13 +3569,7 @@ class PostReply(db.Model):
             flush_cdn_cache(cache_urls)
 
     def child_replies(self):
-        """The replies directly under this one.
-
-        D1365. This read `db.session(PostReply)` -- calling the scoped session
-        rather than `db.session.query(...)`, which is what `has_replies` two lines
-        below does with the same filter. Nothing called it, so the TypeError had
-        never been seen; the next caller would have been the first.
-        """
+        """The replies directly under this one, deleted ones included."""
         return db.session.query(PostReply).filter_by(parent_id=self.id).all()
 
     def has_replies(self, include_deleted=False):
@@ -3907,40 +3583,15 @@ class PostReply(db.Model):
         return self.reports > 0 and current_user.is_authenticated and self.community.is_moderator()
 
     def blocked_by_content_filter(self, content_filters, user_id):
-        r"""The reply half of the user's keyword filters, matching `Post`'s exactly.
+        r"""The title of the first of the user's keyword filters that the reply's text matches, else False. Your own
+        reply is never filtered.
 
-        D1364. This had NO CALLERS -- `Post.blocked_by_content_filter` is the one the
-        API and the three post-teaser templates use -- and it disagreed with that one
-        four ways. Measured, with the filter `{'spoilers': ['ass']}`:
-
-            'a classic passage'   post: False      reply: 'spoilers'
-                                  Post tokenizes on `\w+` and matches whole words;
-                                  this matched any substring, so one filter hid
-                                  every reply containing "class" or "passage".
-            keyword 'Ass'         post: 'spoilers' reply: False
-                                  Post lowercases each keyword; this did not, so a
-                                  filter typed with a capital silently did nothing.
-            viewer is the author  post: False      reply: n/a
-                                  Post exempts your own content; this took no
-                                  user_id at all, so your own reply could be hidden
-                                  from you.
-            body is NULL          -- reply: AttributeError: 'NoneType' object has no
-                                  attribute 'lower'. `PostReply.body` is nullable and
-                                  a peer's `source.content` of null lands there
-                                  (D1333), so wiring this up would have crashed the
-                                  page for every filtering user who met one.
-
-        Because nothing calls it, aligning it with `Post`'s had no user-visible
-        consequence -- which is the only reason the substring-versus-word difference
-        could be settled here rather than left as a product question. If reply
-        filtering is ever wired up, a filter now means the same thing in both places.
+        A keyword matches as a whole word or phrase, in any case, as in `Post.blocked_by_content_filter` (D1364).
         """
         if self.user_id == user_id:
             return False
 
-        # a whole word or phrase of the body, as Post matches its title
-        # S2: a viewer may be shown a language variant, so its text is filtered too. Newline-joined, as Post's titles
-        # app.utils imports this module, so it is reached through the package, not imported
+        # S2: a viewer may be shown a language variant, so its text is filtered too
         texts = [self.body or ''] + [html_to_text(v['body_html']) for v in (self.language_variants or {}).values()]
         body_lower = '\n'.join(texts).lower()
 
@@ -3957,27 +3608,11 @@ class PostReply(db.Model):
         return existing_notification is not None
 
     def vote(self, user: User, vote_direction: str, emoji: str):
-        # D1304. `Post.vote` has had this refusal all along and this method had
-        # none, so blocking someone stopped them downvoting your POSTS and left
-        # them free to downvote every COMMENT you wrote -- which is where a
-        # follow-around does its work.
         if vote_direction == 'downvote':
             if author_blocks_voter(self.author, user):
                 return None
         with vote_lock(self):
             existing_vote = db.session.query(PostReplyVote).filter_by(user_id=user.id, post_reply_id=self.id).first()
-            # D1196. This used to read `if existing_vote and vote_direction ==
-            # 'reversal':`, so a reversal with NOTHING TO REVERSE fell through
-            # to the ValueError below -- while `Post.vote` answers None for
-            # exactly the same request. The API sends '0' for a reversal, so
-            # the same call was a 500 for a comment and a no-op for a post:
-            #
-            #     PROBE bn1 comment: ValueError: unresolvable vote direction: 'reversal'
-            #     PROBE bn2 post: accepted
-            #
-            # The early return is what `Post.vote` has, and it keeps the
-            # ValueError below load-bearing for a direction that is none of
-            # the three -- which is what :3357's comment is about.
             if vote_direction == 'reversal':  # api sends '1' for upvote, '-1' for downvote, and '0' for reversal
                 if existing_vote:
                     if existing_vote.effect == 1:
@@ -3989,12 +3624,6 @@ class PostReply(db.Model):
                 else:
                     return None      # cannot reverse non-existent vote
             if vote_direction != 'upvote' and vote_direction != 'downvote':
-                # Was an assert, and asserts vanish under `python -O`. This one is
-                # load-bearing: unlike Post.vote above, `:3321` remaps 'reversal' only
-                # when an existing vote is found, so a reversal with no existing vote
-                # arrives here still spelled 'reversal'. Under -O the assert vanished,
-                # it fell through to the else-branch below, and `effect` became -1 --
-                # a NEW downvote cast past the caller's permission gates.
                 raise ValueError(f'unresolvable vote direction: {vote_direction!r}')
             undo = None
             if existing_vote:
@@ -4007,9 +3636,7 @@ class PostReply(db.Model):
                     db.session.commit()
                     return None  # No undo, vote stays as-is with new emoji
 
-                # D1302, the comment half: the same half-applied reversal as
-                # `Post.vote` had, on a method that never exempted a low-quality
-                # community from earning reputation on an upvote at all (D1305).
+                # as in `Post.vote` (D1302, D1305)
                 same_direction = (existing_vote.effect > 0) == (vote_direction == 'upvote')
                 new_effect = 0.0 if same_direction else -existing_vote.effect
                 with app_pkg.redis_client.lock(f"lock:user:{self.user_id}", timeout=10, blocking_timeout=6):
@@ -4138,16 +3765,7 @@ class Domain(db.Model):
         return block is not None
 
     def purge_content(self):
-        # D1350. Banning a domain removed its posts' images from disk and left the
-        # CDN serving them, because both deletes passed `purge_cdn=False`. One
-        # flush for the whole domain now.
-        #
-        # The `File.query.join(Post).filter(Post.domain_id == self.id)` loop that
-        # used to run first is gone: that join is on `post.image_id == file.id`, so
-        # it selected exactly the images `post.delete_dependencies` deletes a few
-        # lines below, and deleting each of them twice was the only thing it added.
-        # No mutant of it could die, which is what said it was redundant rather
-        # than untested (fact 708).
+        # one flush for the whole domain (D1350)
         cache_urls = []
         posts = Post.query.filter_by(domain_id=self.id).all()
         for post in posts:
@@ -4180,9 +3798,9 @@ class CommunityBlock(db.Model):
 
 
 class CommunityDeletion(db.Model):
-    """An admin's deletion of a community, waiting out its grace period (usability D8): the community is hidden
-    (banned) meanwhile, and an admin may restore it until `due_at`, when the daily job deletes it for good.
-    `was_banned` is what `banned` was before, so a restore puts it back as it was."""
+    """An admin's deletion of a community, waiting out its grace period (usability D8). The community is hidden
+    (banned) until `due_at`, when the daily job deletes it for good; until then an admin may restore it, and
+    `was_banned` is what `banned` goes back to."""
     community_id = db.Column(db.Integer, db.ForeignKey('community.id', ondelete='CASCADE'), primary_key=True)
     requested_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), index=True)
     reason = db.Column(db.Text, nullable=False, default='', server_default='')
@@ -4240,18 +3858,8 @@ class CommunityWikiPage(db.Model):
                                 lazy='dynamic')
 
     def can_edit(self, user: User, community: Community):
-        # The page's OWN community, first. `community` is an argument and
-        # self.community_id used to be ignored entirely, so this answered "may
-        # this user edit some page of that community" -- and every caller takes
-        # the community from the URL and the page from an id. A moderator of
-        # any community could therefore rewrite any other community's wiki
-        # pages by passing their page_id. Measured: a moderator of 'mine'
-        # POSTed to /community/mine/wiki/<page in 'theirs'>/edit and the body
-        # became HIJACKED.
-        #
-        # Fixed here rather than in the four routes, because the routes are not
-        # the only callers -- three templates ask the same question to decide
-        # whether to show an edit link.
+        # Every caller takes the community from the URL and the page from an id, so check here that they belong
+        # together, or a moderator of one community could edit another's wiki.
         if community is None or self.community_id != community.id:
             return False
         if user.is_anonymous:
@@ -4383,9 +3991,8 @@ class Endorsement(db.Model):
 
 
 class ThreadMute(db.Model):
-    """`user_id` muted the thread of post `post_id` (ruling R4, Mastodon's conversation mute): no notification of a reply
-    anywhere in it, nor of a mention in one, reaches them, whichever subscription or mention would have sent it, until
-    they unmute it. Nothing else changes: the thread stays in every listing."""
+    """`user_id` muted the thread of post `post_id` (ruling R4, Mastodon's conversation mute): no notification of a
+    reply or mention anywhere in it reaches them. The thread stays in every listing."""
     __tablename__ = 'thread_mute'
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), primary_key=True, index=True)
@@ -4398,9 +4005,9 @@ class ThreadMute(db.Model):
 
 
 class AccountWarning(db.Model):
-    """An admin's moderation action on `target_user_id`, with the words they gave (Mastodon's AccountWarning, a
-    "strike"): kept for the account's admins and shown to the account itself (app.shared.account_state). `action` is
-    Mastodon's: none (a warning alone), disable, sensitive, silence, suspend."""
+    """An admin's moderation action on `target_user_id` with their words (Mastodon's AccountWarning), shown to the
+    account itself (app.shared.account_state). `action` is Mastodon's: none (a warning alone), disable, sensitive,
+    silence, suspend."""
     __tablename__ = 'account_warning'
     id = db.Column(db.Integer, primary_key=True)
     target_user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -4412,9 +4019,9 @@ class AccountWarning(db.Model):
 
 
 class UserMute(db.Model):
-    """`muter_id` muted `muted_id` (owner ruling 2026-11-08: build mutes): their posts and comments leave the muter's
-    timelines, and with `notifications` their notifications too, until `expires_at` (None: until unmuted). Unlike a
-    block, nothing else changes: the muted can still see, reply to and follow the muter."""
+    """`muter_id` muted `muted_id` (owner ruling 2026-11-08) until `expires_at` (None: until unmuted): their posts
+    and comments leave the muter's timelines, and with `notifications` their notifications too. Unlike a block, the
+    muted can still see, reply to and follow the muter."""
     __tablename__ = 'user_mute'
     __table_args__ = (db.UniqueConstraint('muter_id', 'muted_id', name='uq_user_mute_pair'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -4608,10 +4215,8 @@ class Notification(db.Model):
 
 @event.listens_for(Session, 'after_flush')
 def stamp_new_notifications(session, flush_context):
-    """Stamp each notification this flush inserted, or whose link, targets or author it changed, by
-    `app.local_only.notification_stamps`: one query for the rows they name and one UPDATE of the stamps that changed,
-    and none on a site where every domain federates (follow-up F6). No database function is involved, so nothing
-    depends on the notification table (re-review 4, I-A)."""
+    """Stamp `local_only` on each notification this flush inserted, or whose link, targets or author it changed, by
+    `app.local_only.notification_stamps` (follow-up F6), in one UPDATE of the stamps that changed."""
     new = [row for row in session.new if isinstance(row, Notification)]
     new += [row for row in session.dirty if isinstance(row, Notification) and any(   # one whose link changed too
         inspect(row).attrs[name].history.has_changes() for name in ('url', 'targets', 'author_id'))]
@@ -4668,12 +4273,11 @@ class Report(db.Model):
 
 @event.listens_for(Session, 'do_orm_execute')
 def _without_deleted_reports(execute_state):
-    """A deleted report (app.shared.report.delete_report) is in no list or count: every ORM read of reports leaves it
-    out, but one made with the execution option `include_deleted_reports`.
+    """Leave deleted reports (app.shared.report.delete_report) out of every ORM read, except one made with the
+    execution option `include_deleted_reports`.
 
-    Not propagated to loaders: this hook adds it to every ORM execution, lazy and relationship loads included, so it
-    needn't ride along. Propagated, it was kept in every loaded object's state, holding the Report mapper, and no
-    loaded object could be pickled: every cache.memoize returning model objects missed and logged a traceback."""
+    Not propagated to loaders: the hook runs on every load anyway, and a propagated option stays in each loaded
+    object's state, which then cannot be pickled for the cache."""
     if execute_state.is_select and not execute_state.is_column_load \
             and not execute_state.execution_options.get('include_deleted_reports', False):
         execute_state.statement = execute_state.statement.options(
@@ -4993,9 +4597,9 @@ class WatchedWordList(db.Model):
 
 
 class Site(db.Model):
-    """The server: what is one thing for every domain it answers on (spec 2026-11-20-multitenant-domain-config-design.md).
-    What each domain configures for itself is its `DomainConfig`; the default domain's is the row with no domain, and the
-    names it had here still read and write it (`TENANT_COLUMNS`, below), so `site.enable_nsfw` is the default domain's."""
+    """The server: what is one thing for every domain it answers on (spec
+    2026-11-20-multitenant-domain-config-design.md). What each domain configures for itself is its `DomainConfig`;
+    reading or writing one of those names here means the default domain's (`SITE_TENANT_COLUMNS`)."""
     id = db.Column(db.Integer, primary_key=True)
     icon_id = db.Column(db.Integer, db.ForeignKey('file.id'))
     public_key = db.Column(db.Text)
@@ -5028,9 +4632,9 @@ class Site(db.Model):
     @staticmethod
     def listed_role_holders() -> List[User]:
         """Who /about names as the site's moderators and the API's site document lists beside the admins: each
-        holder, instance-wide, of an ordinary role marked `listed_on_about` (spec 2026-11-03-rbac-design.md, Public
-        display of roles). Not `listed_publicly`, which only puts a role's name on profiles: a badge a subscription
-        tier carries would make every subscriber a moderator. The seeded Staff role is marked."""
+        instance-wide holder of an ordinary role marked `listed_on_about` (spec 2026-11-03-rbac-design.md, Public
+        display of roles). Not `listed_publicly`, which only puts a role's name on profiles, as a subscription's
+        badge."""
         return db.session.query(User).filter_by(deleted=False, banned=False).filter(
             User.roles.any(and_(Role.built_in.is_(False), Role.listed_on_about.is_(True)))).order_by(User.id).all()
 
@@ -5119,9 +4723,8 @@ class SiteDomain(db.Model):
         super().__init__(**kwargs)
 
     def set_paid_membership(self, paid: bool) -> None:
-        """Whether this domain's members pay. Turning it on dates it, once: an account made before then stays free for
-        good (PM5, plan M2). Turning it off forgets the date, so turning it on again grandfathers everyone who joined in
-        between."""
+        """Set whether this domain's members pay. Turning it on dates it: accounts made before then stay free for
+        good (PM5, plan M2). Turning it off forgets the date."""
         if paid and not self.paid_membership:
             self.paid_since = utcnow()
         elif not paid:
@@ -5130,8 +4733,8 @@ class SiteDomain(db.Model):
 
     @property
     def is_default(self) -> bool:
-        """Whether this is the default domain, whose configuration is the row with no domain and every other domain's
-        blank setting (spec 2026-12-05-default-domain-design.md, DD2): the one Site names, else the primary."""
+        """Whether this is the default domain (spec 2026-12-05-default-domain-design.md, DD2): the one Site names,
+        else the primary."""
         chosen = chosen_default_id()
         return self.id is not None and self.id == chosen if chosen is not None else bool(self.is_primary)
 
@@ -5174,12 +4777,12 @@ def refuse_a_federating_onion(target) -> None:
 
 
 class DomainConfig(db.Model):
-    """One domain's configuration: the site is multitenant, each domain a tenant (spec 2026-11-20-multitenant-domain-
-    config-design.md, MT1). The one row with no `site_domain_id` is the default domain's: the domain Site names (spec
-    2026-12-05-default-domain-design.md, DD2), else the primary domain, whether or not a `site_domain` row names it, as
-    local rows with no domain are the primary domain's. Every other row is a sister
-    domain's: a NULL (or, in a text column, '') there is the default domain's value (MT3), except in `OWN_COLUMNS`, which
-    each domain holds for itself. Read through `app.domain_config`."""
+    """One domain's configuration (spec 2026-11-20-multitenant-domain-config-design.md, MT1). Read through
+    `app.domain_config`.
+
+    The one row with no `site_domain_id` is the default domain's: the domain Site names (spec
+    2026-12-05-default-domain-design.md, DD2), else the primary. In every other row a NULL (or '' in a text column)
+    means the default domain's value (MT3), except in `OWN_COLUMNS`, which each domain holds for itself."""
     __tablename__ = 'domain_config'
     __table_args__ = (
         # One row with no domain: the default domain's
@@ -5304,8 +4907,8 @@ DEFAULT_DOMAIN_VALUES = {
     'community_creation_admin_only': False, 'reports_email_admins': True, **OWN_COLUMNS,
 }
 
-# What were settings keys and are now each domain's: get_setting and set_setting read and write them here, a NULL
-# being the caller's default as a missing key was. logo_192 and logo_512 were the default domain's PWA icons.
+# Each domain's own, but read and written through get_setting and set_setting; a NULL is the caller's default.
+# logo_192 and logo_512 are the PWA icons.
 SETTING_COLUMNS = (
     'logo_192', 'logo_512', 'announcement', 'announcement_html', 'registration_approved_email', 'email_verification',
     'captcha_enabled', 'captcha_kind', 'choose_topics', 'filter_selection', 'auto_decline_countries',
@@ -5346,11 +4949,10 @@ def chosen_default_id() -> int | None:
 
 
 def default_config() -> DomainConfig:
-    """The default domain's configuration row, made with DEFAULT_DOMAIN_VALUES the first time it is needed. A row made and not
-    yet flushed is kept on the session, so that two writes before a flush land on the same row; a stored one is found
-    by its id in the session's identity map, so a row deleted since (or rolled back) is never handed out. The session
-    keeps the row itself too: the identity map holds its objects weakly, and a row nothing else holds would be
-    collected and queried again on every call."""
+    """The default domain's configuration row, made with DEFAULT_DOMAIN_VALUES the first time it is needed.
+
+    The session keeps it: the row itself while it is unflushed, so two writes land on the same row, and because the
+    identity map holds its objects weakly. A stored one is looked up by id, so a deleted row is never returned."""
     session = db.session()
     kept = session.info.get(_DEFAULT_CONFIG)
     with session.no_autoflush:
@@ -5429,10 +5031,9 @@ def instance_row_referenced(connection, instance_id: int) -> bool:
 
 
 def instance_row_to_take(connection, domain: str) -> int | None:
-    """The instance row a new non-default `domain` takes over, or None when no row is named for it (the domain then
-    gets a new one). The row named for it in any case, the exact spelling first, because find_instance_id looks a host
-    up by that. Only a sparse row may be taken, such as one find_instance_id made for the host: InstanceInUse for
-    row 1 (the primary domain's) or a server whose users, communities or content are stored here."""
+    """The instance row a new non-default `domain` takes over, or None when no row is named for it. Any case
+    matches, the exact spelling first, as find_instance_id looks a host up. InstanceInUse for row 1 (the primary
+    domain's) or a server whose users, communities or content are stored here."""
     instances = Instance.__table__
     found = connection.execute(select(instances.c.id).where(func.lower(instances.c.domain) == domain.lower())
                                .order_by((instances.c.domain == domain).desc(), instances.c.id).limit(1)).scalar()
@@ -5443,12 +5044,12 @@ def instance_row_to_take(connection, domain: str) -> int | None:
 
 @event.listens_for(SiteDomain, 'before_insert')
 def _give_the_domain_its_instance(mapper, connection, target):
-    """A new domain row gets its instance row in the same transaction, however it is added. The default keeps row 1,
-    whatever is on it. Another domain takes the sparse row already named for it, if any (the unique domain index
-    allows no second; `instance_row_to_take` refuses one with content), else a new one. Either way it is PieFed's and
-    has no inbox: nothing is ever delivered to a domain of our own. An Instance already loaded in the session keeps
-    its old inbox until the commit expires it. A non-primary domain also gets its instance actor's key pair, unless
-    it was given one."""
+    """Give a new domain row its instance row in the same transaction, and, unless it is primary or has one, its
+    instance actor's key pair.
+
+    The primary domain keeps row 1. Another takes the sparse row already named for it (`instance_row_to_take`
+    refuses one with content), else a new one. Either way it has no inbox, as nothing is delivered to a domain of
+    our own."""
     refuse_a_federating_onion(target)
     if not target.is_primary and target.private_key is None:
         target.private_key, target.public_key = RsaKeys.generate_keypair()
@@ -5733,8 +5334,8 @@ class Feed(db.Model):
 
     def path(self):
         """The feed's path: its parents' machine names, then its own, written for the current storefront
-        (`name@domain` when the feed belongs to another hosted domain), and a remote feed's own segment is its handle, so
-        a path never names a local namesake."""
+        (`name@domain` when it belongs to another hosted domain). A remote feed's own segment is its handle, so a
+        path never names a local namesake."""
         return_value = [storefront.path_name(self.machine_name, self.site_domain_id) if self.ap_id is None
                         else self.ap_id.lower()]
         return_value.extend(parent_feed.machine_name for parent_feed in self.ancestors())
@@ -5758,12 +5359,7 @@ class Feed(db.Model):
         return owner.link()
 
     def parent_feed_name(self):
-        # D1434, as D1422 in RssFeedItem.delete_dependencies: a top-level feed has
-        # `parent_feed_id` NULL, and `db.session.get(Feed, None)` answers
-        # "SAWarning: fully NULL primary key identity cannot load any object. This
-        # condition may raise an error in a future release." The `if parent_feed`
-        # below already treats it as no parent; asking the question at all is what
-        # warns, once per render of every top-level feed.
+        # SQLAlchemy warns when asked to load a NULL primary key (D1434)
         parent_feed = db.session.get(Feed, self.parent_feed_id) if self.parent_feed_id \
             else None
         return parent_feed.title if parent_feed else ""
@@ -5821,10 +5417,6 @@ class Feed(db.Model):
 
     # instances that have users which are members of this feed. (excluding the current instance)
     def following_instances(self, include_dormant=False) -> List[Instance]:
-        # D1365, the same copy-paste as `has_followers_from_domain` below: this
-        # filtered `FeedMember.community_id`, which does not exist. Only
-        # `Community.following_instances` has callers, so the AttributeError had
-        # never been raised.
         instances = Instance.query.join(User, User.instance_id == Instance.id).join(FeedMember,
                                                                                     FeedMember.user_id == User.id)
         instances = instances.filter(FeedMember.feed_id == self.id, FeedMember.is_banned == False)
@@ -5834,10 +5426,6 @@ class Feed(db.Model):
         return instances.all()
 
     def has_followers_from_domain(self, domain: str) -> bool:
-        # D1365. This filtered `FeedMember.community_id`, which does not exist --
-        # the Community method above was copied with the model swapped and the
-        # column left behind, so every call was `AttributeError: type object
-        # 'FeedMember' has no attribute 'community_id'`. Nothing called it.
         instances = Instance.query.join(User, User.instance_id == Instance.id).join(FeedMember, FeedMember.user_id == User.id)
         instances = instances.filter(FeedMember.feed_id == self.id, FeedMember.is_banned == False)
         for instance in instances:
@@ -5971,11 +5559,12 @@ def _stored_emoji_filter() -> list[str]:
 
 
 def reaction_rows(vote_model, of_target) -> list:
-    """(emoji, url, count, authors) of the reactions in `vote_model` matching `of_target`, most first. A custom
-    emoji's image is the reactor's instance's first, then ours (spec 2026-12-10-mastodon-custom-emoji); for a member
-    of a hosted domain only, who may pick another server's from search or favourites, then any instance's the admin's
-    emoji filter allows (spec 2026-12-10-favourite-emoji). A remote reactor never gets a third server's image. A
-    Unicode one has none. Scalar subqueries, so a token several instances share never multiplies the votes."""
+    """(emoji, url, count, authors) of the reactions in `vote_model` matching `of_target`, most first. A Unicode emoji
+    has no url.
+
+    A custom emoji's image is the reactor's instance's, else ours (spec 2026-12-10-mastodon-custom-emoji), else,
+    for a member of a hosted domain only, any instance's the admin's emoji filter allows (spec
+    2026-12-10-favourite-emoji). Scalar subqueries, so a token several instances share never multiplies the votes."""
     def image_of(instance_id):   # None: any instance's, the lowest id, unfiltered only
         query = select(Emoji.url).where(Emoji.token == vote_model.emoji, Emoji.url.isnot(None))
         if instance_id is not None:
@@ -6058,20 +5647,8 @@ class CronJobLog(db.Model):
             return timedelta(hours=1)  # runs every 15 minutes
         elif self.name == 'fix_btc_price':
             return timedelta(hours=2)  # runs hourly
-        # D1334. This used to fall off the end and answer None for any name not
-        # listed above, and `app/admin/routes.py` does
-        # `if diff_last_run > cron_task.get_frequency():`, so the admin dashboard
-        # answered `TypeError: '>' not supported between instances of
-        # 'datetime.timedelta' and 'NoneType'`. `log_cron_task_to_db` writes its
-        # row with `frequency` NULL, so ADDING OR RENAMING A CRON TASK broke the
-        # first page an admin opens, with the failure landing nowhere near the
-        # change that caused it.
-        #
-        # A day is the conservative answer: a task whose schedule nobody declared
-        # is still watched, and an operator is told late rather than not at all.
-        # `tests/test_admin_cron_overdue.py` asserts that every name actually
-        # passed to `log_cron_task_to_db` is listed above, so a rename fails a
-        # test rather than quietly falling back to this.
+        # A task nobody declared a schedule for is still watched (D1334). `tests/test_admin_cron_overdue.py` checks
+        # that every name passed to `log_cron_task_to_db` is listed above.
         return timedelta(days=1)
 
 
@@ -6086,10 +5663,9 @@ PEERTUBE_LOCAL_CLIENT_PREFIX = 'peertube-local-'
 
 
 class OAuthApp(db.Model):
-    """A client app registered with POST /api/v1/apps (plan W0.2), a domain's PeerTube local client, or one named by
-    a Client ID Metadata Document (app.oauth_server.cimd), whose client_id is that document's https URL and which has
-    no secret. A registered app's secret is shown once and kept as a SHA-256 digest; its redirect URIs are matched
-    exactly."""
+    """A client app registered with POST /api/v1/apps (plan W0.2), a domain's PeerTube local client, or one named
+    by a Client ID Metadata Document (app.oauth_server.cimd), whose client_id is that document's https URL and
+    which has no secret. A secret is shown once and kept as a SHA-256 digest; redirect URIs are matched exactly."""
     __tablename__ = 'oauth_app'
     id = db.Column(db.Integer, primary_key=True)
     client_id = db.Column(db.String(2000), unique=True, nullable=False)
@@ -6148,9 +5724,8 @@ class OAuthApp(db.Model):
 
 class PushSubscription(db.Model):
     """An app's Web Push subscription (owner ruling 2026-11-09; app.mastodon.push), one per token and gone with it:
-    where the push service waits (`endpoint`), the keys to encrypt for (`p256dh`, `auth`), which notifications it wants
-    (`alerts`, Mastodon's names) and from whom (`policy`: all, followed, follower or none). Clearnet only: none is made
-    on an onion, and a token bound to an onion is never sent to."""
+    the push service's `endpoint`, the keys to encrypt for, which notifications it wants (`alerts`, Mastodon's
+    names) and from whom (`policy`: all, followed, follower or none). Clearnet only: none is made on an onion."""
     __tablename__ = 'push_subscription'
     id = db.Column(db.Integer, primary_key=True)
     token_id = db.Column(db.Integer, db.ForeignKey('oauth_token.id', ondelete='CASCADE'), nullable=False, unique=True)
@@ -6177,11 +5752,10 @@ class MediaCaption(db.Model):
 
 
 class VideoUpload(db.Model):
-    """A video uploaded in parts through PeerTube's resumable upload (W2.3, spec 2026-11-10-peertube-upload-design §3):
-    who sends it, to which community, its declared size and type, the bytes held so far in `path` (a file named by 160
-    random bits, never shown), and its post once made. The post is made when the details come (`details`, or those the
-    start carried), so its visibility is fixed when it is made. Kept 24 hours past its last part while unfinished
-    (ruling U2)."""
+    """A video uploaded in parts through PeerTube's resumable upload (W2.3, spec 2026-11-10-peertube-upload-design
+    §3). `path` holds the bytes received so far, in a file named by 160 random bits, never shown. The post is made
+    once its details are known, so its visibility is right from the start. An unfinished one is kept 24 hours past
+    its last part (ruling U2)."""
     __tablename__ = 'video_upload'
     id = db.Column(db.Integer, primary_key=True)
     upload_id = db.Column(db.String(64), unique=True, nullable=False)
@@ -6225,9 +5799,9 @@ class OAuthCode(db.Model):
 
 
 class OAuthToken(db.Model):
-    """An access token, with its refresh token when it has one, kept as SHA-256 digests. It never expires; it ends
-    when revoked (ruling M6). An app's own token (client credentials) has no user. It works only on the domain it was
-    issued on (owner ruling 2026-11-08)."""
+    """An access token, with its refresh token when it has one, kept as SHA-256 digests. It ends only when revoked
+    (ruling M6), and works only on the domain it was issued on (owner ruling 2026-11-08). An app's own token
+    (client credentials) has no user."""
     __tablename__ = 'oauth_token'
     id = db.Column(db.Integer, primary_key=True)
     app_id = db.Column(db.Integer, db.ForeignKey('oauth_app.id', ondelete='CASCADE'), nullable=False, index=True)
@@ -6311,12 +5885,8 @@ class RssFeedItem(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
     def delete_dependencies(self):
-        # D1422. `db.session.get(Post, None)` is a real state here -- the RSS importer
-        # records an item with `post_id=None` when it decides not to create a post
-        # (app/cli.py) -- and SQLAlchemy answers it with
-        # "SAWarning: fully NULL primary key identity cannot load any object. This
-        # condition may raise an error in a future release." The `if post:` below already
-        # treats it as nothing to delete; asking the question at all is what warns.
+        # the RSS importer records an item it made no post for with `post_id=None`, and SQLAlchemy warns when asked to
+        # load a NULL primary key (D1422)
         post = db.session.get(Post, self.post_id) if self.post_id else None
         if post:
             try:
@@ -6458,17 +6028,15 @@ def blocklist_membership(user: User, blocklist: Blocklist) -> int:
 
 
 def rss_token_user():
-    """The local account whose RSS token this request's `?token=` carries, or None.
+    """The local account whose RSS token this request's `?token=` carries, or None; a banned or deleted account's
+    token does not work (D1356).
 
-    R219 (owner ruling): an RSS reader presents no session, so on a private instance the
-    token in the url is how a member's reader gets in; anonymous readers still get 404.
-    D1356's rules for the token: a banned or deleted account's token no longer works.
+    It is how a member's reader, which has no session, gets in on a private instance (R219, owner ruling).
     """
     rss_token = request.args.get('token')
     if not rss_token:
         return None
-    # Asked up to three times per RSS request (refuse_if_private_instance, as_rss_reader, local_only_visible_rss), so
-    # the answer is kept on g for this request object: g can outlive one request where an app context stays open
+    # Asked several times per RSS request, so kept on g; for this request object only, as g can outlive a request.
     request_now = request._get_current_object()
     kept = g.get('_rss_token_user')
     if kept is None or kept[0] is not request_now:

@@ -10,10 +10,11 @@ from app.extensions import db
 
 class TokenSet(db.Model):
     """A design token set of the modern UI (modern UI spec §5.4, plan P0 task 6): a domain's (owner_id its instance
-    row), a local community's, a profile's or a user's own. `published` is the set as validated JSON (None while only a
-    draft exists); `version` rises with every change and names the stylesheet's URL, so browsers cache it for good.
-    `draft` is a set being edited, checked for types and bounds but not yet contrast (P5); the last published
-    versions are kept in TokenSetVersion for rollback."""
+    row), a local community's, a profile's or a user's own.
+
+    `published` is the set as validated JSON (None while only a draft exists), and `version`, which rises with
+    every change, is in the stylesheet's URL. `draft` is checked for types and bounds but not yet contrast (P5).
+    TokenSetVersion keeps the last published versions for rollback."""
     __tablename__ = 'token_set'
     __table_args__ = (db.UniqueConstraint('owner_kind', 'owner_id', name='uq_token_set_owner'),)
     id = db.Column(db.Integer, primary_key=True)
@@ -28,9 +29,9 @@ class TokenSet(db.Model):
 
 
 class TokenAsset(db.Model):
-    """A font or image a token set's owner uploaded (modern UI spec §5.1, §5.2, §5.4; plan P8): checked and re-encoded
-    on upload (app.tokens.assets), stored under a random name, served only at /tokens/assets/<id> with its type and
-    the owner's visibility. It belongs to the owner and is removed with it."""
+    """A font or image a token set's owner uploaded (modern UI spec §5.1, §5.2, §5.4; plan P8), checked and
+    re-encoded by app.tokens.assets. Served only at /tokens/assets/<id>, with the owner's visibility, and removed
+    with the owner."""
     __tablename__ = 'token_asset'
     __table_args__ = (db.Index('ix_token_asset_owner', 'owner_kind', 'owner_id'),)
     id = db.Column(db.Integer, primary_key=True)

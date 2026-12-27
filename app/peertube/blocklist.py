@@ -1,9 +1,8 @@
-"""A person's blocks from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.2): their account blocks and
-their server blocks, through the shared functions the web and the Mastodon API call (app.shared.user.block_another_user,
-app.shared.site.block_remote_instance), and the status of accounts and hosts.
-
-`blockedByServer` says, for a host, whether this site has banned it, which the web's instances page already shows
-anyone; for an account it is false, as a banned account is not found here at all (O9)."""
+"""A person's blocks from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.2): their account and server
+blocks, through the shared functions the web and the Mastodon API call, and the status of accounts and hosts.
+`blockedByServer` says, for a host, whether this site has banned it, which the web's instances page shows anyone; for
+an account it is false, as a banned account is not found here (O9).
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

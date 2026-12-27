@@ -6,9 +6,8 @@ from app.utils import blocked_communities, blocked_domains, blocked_or_banned_in
 
 
 class Restrictions:
-    """The viewer's block lists, private-community memberships and read languages, each loaded on first use (a caller
-    pays only for the lists it reads). With no viewer (`user_id` None) every list is empty: an anonymous reader has
-    blocked nothing and belongs to no private community."""
+    """The viewer's block lists, private-community memberships and read languages, each loaded on first use. With
+    no viewer (`user_id` None) every list is empty."""
 
     def __init__(self, user_id: int | None):
         self.user_id = user_id

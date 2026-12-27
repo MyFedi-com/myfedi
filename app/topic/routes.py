@@ -198,9 +198,8 @@ def show_topic(topic_path):
             communities_banned_from_list = []
             content_filters = {}
 
-        # The topic's own URL (its path as the topics' machine names), with the page and the comments listing but none
-        # of the sort and layout options, so search engines see one page per listing (and per page of it) instead of
-        # a duplicate for every option. Pages count from 0, the first page, which needs no parameter.
+        # The topic's own URL without the sort and layout options, so search engines see one page per listing (and per
+        # page of it). Pages count from 0, which needs no parameter.
         canonical = site_page_base() + url_for('topic.show_topic', topic_path='/'.join(machine_names),
                                                page=page if page > 0 else None,
                                                content_type=content_type if content_type != 'posts' else None)

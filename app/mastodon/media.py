@@ -1,8 +1,8 @@
-"""Media from a Mastodon app (plan W1.3; Tusky's contract in plan W1.0): POST /api/v2/media stores an image through
-the shared upload (app.shared.upload.process_upload, which records the uploader in user_file) and answers it at once,
-processed (200); GET and PUT /api/v1/media/:id read it and set its description, DELETE deletes it. Only the uploader reaches an upload.
-Images only, as the alpha API's uploads: PieFed takes video and audio with a post, from moderators of media communities
-(spec A13.6)."""
+"""Media from a Mastodon app (plan W1.3): POST /api/v2/media stores an image through the shared upload
+(app.shared.upload.process_upload) and answers it processed (200); GET and PUT /api/v1/media/:id read it and set its
+description, DELETE deletes it. Only the uploader reaches an upload. Images only: PieFed takes video and audio with a
+post (spec A13.6).
+"""
 import mimetypes
 import os
 

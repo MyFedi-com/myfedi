@@ -1,8 +1,8 @@
-"""What a signed-in person does to a video in PeerTube's API (spec 2026-11-09-peertube-login-design §3): rate it (a like
-is an upvote and a dislike a downvote, as M5 rules for favourites) and comment on it, reply to a comment and delete
-their own. Each runs through the shared function the web and the alpha API use (app.shared.post, app.shared.reply),
-with its permissions, rate limits, spam checks and federation. PeerTube's rating is a state, not a toggle, so each
-acts only when something changes."""
+"""What a signed-in person does to a video in PeerTube's API (spec 2026-11-09-peertube-login-design §3): rate it (a
+like is an upvote, a dislike a downvote: M5), comment on it, reply to a comment and delete their own. Each runs
+through the shared function the web and the alpha API use. PeerTube's rating is a state, not a toggle, so each acts
+only when something changes.
+"""
 from flask import g, jsonify, request
 
 from app.extensions import db

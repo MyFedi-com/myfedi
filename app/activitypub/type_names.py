@@ -17,8 +17,9 @@ NO_STRING_TYPE_MESSAGE = 'Activity type has no single string value'
 
 def _single_type(value):
     """`value` unchanged unless it is an array. For an array: its one type the inbox dispatches on, else its first
-    string, else None. None too when it names more than one dispatched type: picking one would let a peer that picks
-    another act on a type this instance never checked."""
+    string, else None. None too when it names several dispatched types: a peer picking another one would act on a type
+    never checked here.
+    """
     if not isinstance(value, list):
         return value
     strings = [entry for entry in value if isinstance(entry, str)]
@@ -40,12 +41,12 @@ def _type_holders(activity: dict) -> list:
 
 
 def normalise_activity_types(activity: dict) -> dict | None:
-    """The activity with each array-valued `type` the dispatcher reads reduced to one string (interop C1 item 8).
+    """The activity with each array-valued `type` the dispatcher reads reduced to one string (interop C1 item 8), or
+    None when an array holds no usable type (_single_type) or the document is not an object.
 
-    JSON-LD lets `type` be an array; the dispatcher compares it as a string. Returns `activity` itself when no type
-    it covers is an array, else a deep copy with each array replaced by `_single_type`'s choice, so the original --
-    what is stored, logged and LD-verified -- is never changed. Returns None when an array holds no string or names more than one dispatched type,
-    and for a document that is not an object at all."""
+    The original, which is stored, logged and LD-verified, is never changed: the result is `activity` itself when
+    there is nothing to reduce, else a deep copy.
+    """
     if not isinstance(activity, dict):
         return None
     if not any(isinstance(holder.get('type'), list) for holder in _type_holders(activity)):

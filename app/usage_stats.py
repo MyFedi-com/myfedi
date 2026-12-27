@@ -1,65 +1,39 @@
-"""Basic usage statistics for the admin home page: how many anonymous visitors and how many signed-in users the
-instance saw in the last 24 hours, and which browsers and apps the anonymous visitors used.
+"""Basic usage statistics for the admin home page: how many anonymous visitors and how many signed-in users the instance
+saw in the last 24 hours, and which browsers and apps the anonymous visitors used.
 
-Users seen are counted from `user.last_seen`, which every signed-in request stamps (`app.onion.stamp_activity`).
+Users seen are counted from `user.last_seen` (`app.onion.stamp_activity`). Anonymous visitors are unique client
+addresses that loaded a page signed out and did not sign in from there in the same window: |anonymous ∪ signed in| -
+|signed in|. `record_visit` (an after_request hook) keeps, per UTC hour, Redis HyperLogLogs of both sets of addresses,
+and per browser or app family (`agent_family`) one of addresses and a count of page views.
 
-Anonymous visitors are unique client addresses that loaded a page without being signed in and did not sign in from
-that address in the same window. Nothing else records them, so `record_visit` (an after_request hook) keeps, per UTC
-hour, Redis HyperLogLogs of the addresses served an HTML page while signed out and of those that made a signed-in
-request; and for the signed-out page views, per browser or app family (`agent_family`), a HyperLogLog of addresses
-and a count of page views. The count is |anonymous ∪ signed in| - |signed in| over the window.
+Most signed-out "visitors" are crawlers that rotate through proxy addresses, so more is counted beside them:
 
-Telling people from crawlers: on today's web most signed-out "visitors" are crawlers that rotate through proxy
-addresses, one page per address, so the count alone says little. Two more HyperLogLogs say more:
-
-- **Ran the page's script.** A signed-out page loads app/static/js/usage_beacon.js, which POSTs to
-  `/usage/script` at most once an hour per browser (`record_script_run`). An address that did ran the page's
-  JavaScript: a browser, most likely a person. Crawlers that only fetch HTML never do. Kept per family too. One rule,
-  `is_visit`, decides both whether a page carries the script (the page frames ask it as `usage_beacon`) and whether
-  it counts as a visit, so those that ran the script are some of the visitors and never more than all of them. It
-  used to be on every signed-out page, a failed sign-in or a 404 included, and more addresses ran it than were
-  counted at all.
-- **Turned away by the bot challenge.** When `ANOOBIS` is on (app/anoobis.py), an address served the challenge
-  page is noted (`CHALLENGED_KEY`). Those that never got a page in the window, |challenged ∪ anonymous| -
-  |anonymous|, are what the challenge stopped.
+- **Ran the page's script.** A signed-out page loads app/static/js/usage_beacon.js, which POSTs to `/usage/script` at
+  most once an hour per browser (`record_script_run`): most likely a person. One rule, `is_visit`, decides both whether
+  a page carries the script and whether it counts as a visit, so these are always some of the visitors.
+- **Turned away by the bot challenge.** With `ANOOBIS` on (app/anoobis.py), the addresses served the challenge page,
+  which is not a visit. Those that never solved it, |anonymous ∪ challenged| - |anonymous|, are what it stopped.
 - **Followed the honeypot link.** `/honey` (app/main/routes.py `honey_pot`), hidden in pages and disallowed in
-  robots.txt, answers gibberish: no person reads it. A crawler fleet fetching one honeypot URL per address once made
-  nearly all the "anonymous visitors" and their pages, so its requests are not page views here. `record_trap_hit`
-  counts them (`TRAP_KEY`, `TRAP_HITS_KEY`) on a line of their own.
-- **Fediverse servers sent to the login page.** Another server fetching one of this site's pages (a link preview, a
-  profile check) with a browser's Accept header, signed out, is redirected to the login page when that page needs an
-  account: a view behind `login_required`, or any page of a storefront that requires login to browse. The server
-  then shows its users the login page in place of the page linked. Its next request, for the login page, counts as
-  an `auth.login` page view, which says nothing of what it asked for. `record_visit` counts each such redirect by the
-  fediverse family (`agent_family`) and the Flask endpoint it asked for (`LOGIN_REDIRECTS_KEY`), never the URL and
-  never the address: a server, not a person. At most LOGIN_REDIRECTS_PER_HOUR pairs an hour; further endpoints count
-  under OTHER.
+  robots.txt: crawlers, counted by `record_trap_hit` and never as page views.
+- **Fediverse servers sent to the login page.** A server that asks, signed out, for a page needing an account is
+  redirected, and its users see the login page in the link's preview. Counted by fediverse family and the Flask
+  endpoint asked for (`LOGIN_REDIRECTS_KEY`), never the URL or the address.
 
-HyperLogLogs, not sets: a HyperLogLog takes at most 12 KB however many addresses it counts, at a standard error of
-0.81%. Sets of every address took several MB an hour once crawlers rotating through proxy addresses came by, in the
-cache Redis, which evicts what it has least recently used when it fills: they pushed out the app's cache and their
-own older hours. For the same reason `keep_window_warm` touches the window's keys every few minutes, and the counts
-say how many of the window's hours they found.
+HyperLogLogs, not sets: at most 12 KB each at a standard error of 0.81%, where sets of rotating addresses would fill the
+cache Redis and push out the app's cache. `keep_window_warm` touches the window's keys so that Redis does not evict
+them. The names kept an hour are capped (AGENTS_PER_HOUR, PAGES_PER_HOUR, LOGIN_REDIRECTS_PER_HOUR) and the rest count
+under OTHER, so a client inventing user agents cannot grow the keyspace.
 
-At most AGENTS_PER_HOUR families are kept an hour; the page views of any further family count under OTHER, so a
-client inventing user agents cannot grow the keyspace. Each family's page views are also counted by kind of page
-(`AGENT_PAGES_KEY`), under the same two caps (families, and PAGES_PER_HOUR kinds), so the families table can say which
-pages a family fetched: one page per address on the sign-in page reads differently from one on the home page.
+A kind of page is its Flask endpoint; a CMS page, which the 404 handler serves (`mark_cms_page`), is CMS_PAGE, and a
+page with no endpoint otherwise is NO_AGENT.
 
-A kind of page is its Flask endpoint. A CMS page has none: it matches no route, and the 404 handler serves it
-(`mark_cms_page`), so it counts as CMS_PAGE. A page with no endpoint otherwise counts as NO_AGENT.
+Privacy: no address is stored. Each is reduced to a keyed hash (HMAC-SHA256 with the app's SECRET_KEY, truncated to 128
+bits), an IPv6 address to its /64 first, and only that hash goes into a HyperLogLog, which keeps no element at all.
+Everything expires an hour after it leaves the window. An onion request has no address of its own and is not counted.
 
-Privacy: no address is stored. Each is reduced to a keyed hash (HMAC-SHA256 with the app's SECRET_KEY, truncated to
-128 bits, in hex), an IPv6 address to its /64 first, since one client may hold a whole /64, and only that hash goes
-into a HyperLogLog, which keeps no element at all. Everything expires an hour after it leaves the window. An onion
-request has no address of its own (`app.get_ip_address` answers '') and is not counted.
-
-Not counted as visitors: crawlers that say so in their user agent (`app.utils.is_bot`), and anything but a GET
-answered 200 with an HTML page. An error page says so itself (`mark_error_page`, from app/errors/handlers.py), since
-its frame is rendered before its status is set. That leaves out redirects, errors, the bot challenge page, static files, ActivityPub
-and API JSON, feeds and media, and the POSTs other servers make to the inbox (pyfedi answers those 200 with an
-empty `text/html` body, so before this rule each delivery counted as a page). The uptime endpoints (`NOT_PAGES`)
-are not pages either, though they answer 200 with `text/html`.
+Not counted as visitors: crawlers that say so in their user agent (`app.utils.is_bot`), the uptime endpoints
+(`NOT_PAGES`), and anything but a GET answered 200 with an HTML page. An error page says so itself (`mark_error_page`),
+since its frame is rendered before its status is set.
 """
 from __future__ import annotations
 
@@ -127,10 +101,9 @@ WARM_EVERY_SECONDS = 300
 LOGIN_REDIRECTS_PER_HOUR = 50
 LOGIN_REDIRECTS_SHOWN = 15
 
-# Fediverse software fetching a page (a link preview, mostly) names itself, often inside another client's product
-# token ("http.rb/5.1.1 (Mastodon/4.3.0; +https://example.com/)"), which ua-parser reads as no browser
-# Misskey's forks name themselves in place of Misskey ("Catodon/24.10 (https://catodon.example)"): Sharkey,
-# Iceshrimp (Iceshrimp.NET the rewrite), Firefish (Calckey until 2023), Catodon, CherryPick, Foundkey, Cutiekey, Meisskey
+# Fediverse software fetching a page (a link preview, mostly) names itself, often inside another client's product token
+# ("http.rb/5.1.1 (Mastodon/4.3.0; +https://example.com/)"), which ua-parser reads as no browser. Misskey's forks name
+# themselves in place of Misskey: Sharkey, Iceshrimp, Firefish (once Calckey), Catodon, CherryPick, Foundkey ...
 FEDIVERSE = ('Mastodon', 'Misskey', 'Sharkey', 'Iceshrimp', 'Iceshrimp.NET', 'Firefish', 'Calckey', 'Catodon',
              'CherryPick', 'Foundkey', 'Cutiekey', 'Meisskey', 'Pleroma', 'Akkoma', 'Lemmy', 'PieFed', 'Mbin',
              'Friendica', 'Hubzilla', 'GoToSocial', 'Pixelfed', 'PeerTube', 'BookWyrm', 'WriteFreely')
@@ -197,9 +170,9 @@ def address_digest(address: str) -> str | None:
 
 
 def agent_family(user_agent: str) -> str:
-    """A browser or app family for `user_agent`, coarse enough to group by: the browser and its major version and
-    the operating system ("Chrome 131 / Windows"), the fediverse software named in it, or else its first product
-    token ("curl", "python-requests")."""
+    """A browser or app family for `user_agent`, coarse enough to group by: the fediverse software named in it, else the
+    browser, its major version and the operating system ("Chrome 131 / Windows"), else its first product token ("curl"),
+    else OTHER; NO_AGENT for none."""
     user_agent = (user_agent or '').strip()
     if not user_agent:
         return NO_AGENT
@@ -221,8 +194,8 @@ def agent_family(user_agent: str) -> str:
 
 
 def mark_error_page() -> None:
-    """An error handler's page is not a visit: it says so before its frame renders, which is before its status is
-    set, so the frame leaves the usage beacon out (`is_visit`)."""
+    """Say that this request's page is an error page, so not a visit. Call it before the page's frame renders, which is
+    before its status is set, so that the frame leaves the usage beacon out (`is_visit`)."""
     request.environ[ERROR_PAGE] = True
 
 
@@ -241,10 +214,9 @@ def page_kind() -> str | None:
 
 def is_visit() -> bool:
     """Whether this request, answered with a page, counts as an anonymous visit: a signed-out GET for a page (not the
-    bot challenge, the honeypot, an uptime check or an error page) from a client with an address that does not say
-    it is a crawler, while Redis can count it. The page frames ask it as `usage_beacon` before loading the beacon,
-    and `record_visit` counts the page when it was answered 200 with HTML, so a page carries the beacon only where
-    its visit counts."""
+    bot challenge, the honeypot, an uptime check or an error page) from a client with an address that does not say it is
+    a crawler, while Redis can count it. The page frames ask it (`usage_beacon`), and `record_visit` once the page is
+    answered."""
     if not current_user.is_anonymous or request.method != 'GET':
         return False
     if request.endpoint in NOT_PAGES or request.endpoint in (CHALLENGE_ENDPOINT, HONEYPOT_ENDPOINT):
@@ -288,8 +260,8 @@ def sent_to_login(response) -> bool:
 
 def record_visit(response):
     """after_request: note the client's address as signed in; or, signed out, as served the bot challenge, or for an
-    HTML page as anonymous with its browser or app family, or, for fediverse software, a redirect to the login page.
-    A Redis failure is logged and the response goes out as it was."""
+    HTML page as anonymous with its browser or app family, or, for fediverse software, a redirect to the login page. A
+    Redis failure is logged. Warns BeaconOnErrorPage when a page carried the beacon and was not answered 200."""
     if request.environ.get(BEACON_SHOWN) and response.status_code != 200:
         warnings.warn(f'{request.endpoint} answered {response.status_code} with the usage beacon: call '
                       f'usage_stats.mark_error_page() before rendering it', BeaconOnErrorPage, stacklevel=2)
@@ -378,9 +350,8 @@ def record_login_redirect(redis, hour: str, agent: str, endpoint: str | None) ->
 
 
 def record_script_run() -> None:
-    """`/usage/script`: a signed-out browser ran the page's script. Its family is the one its page views counted
-    under this hour, or OTHER when that family was not kept (or the hour has turned since its page). A Redis failure
-    is logged."""
+    """`/usage/script`: a signed-out browser ran the page's script. Counted under its family, or OTHER when that family
+    has no page views kept this hour. A Redis failure is logged."""
     redis = app_pkg.redis_client
     if redis is None or current_user.is_authenticated:
         return
@@ -424,9 +395,9 @@ def record_trap_hit() -> None:
 
 
 def record_verdict(verdict) -> None:
-    """A guarded page asked the classifier about a signed-out request (app/anoobis.py): count the request under its
-    class and under each signal within that class, and its address under its class. At most VERDICT_FIELDS_PER_HOUR names an hour, so a
-    classifier answering with ever new signals cannot grow the keyspace. A Redis failure is logged."""
+    """Count a classifier's verdict on a signed-out request (app/anoobis.py): the request under its class and under each
+    signal within that class, and its address under its class. At most VERDICT_FIELDS_PER_HOUR names an hour are kept. A
+    Redis failure is logged."""
     if verdict.cls not in VERDICT_CLASSES:
         return
     _record_verdict_fields([f'class:{verdict.cls}'] + [f'signal:{verdict.cls}:{signal}' for signal in verdict.signals], verdict.cls,
@@ -434,8 +405,8 @@ def record_verdict(verdict) -> None:
 
 
 def record_challenge_passed() -> None:
-    """A signed-out visitor solved the challenge while a classifier is configured: count it, and its address, beside
-    the classes. The classifier's likely-human means only "not identified"; the people are the ones who solve it."""
+    """A signed-out visitor solved the challenge while a classifier is configured: count it, and its address, beside the
+    classes. The classifier's likely-human means only "not identified"; the people are those who solve it."""
     _record_verdict_fields([f'event:{PASSED}'], PASSED, 'a solved challenge')
 
 
@@ -465,8 +436,7 @@ def keep_window_warm(redis, now: datetime) -> None:
     """Touch every key of the window, at most every WARM_EVERY_SECONDS in this process, so a full cache evicts the
     app's idle entries before the window's older hours, which nothing reads or writes until the admin home asks."""
     global _last_warmed
-    # Not `0.0` for "never": time.monotonic() counts from boot, so a process started within WARM_EVERY_SECONDS of
-    # boot would have skipped its first warming.
+    # None for "never", not 0.0: time.monotonic() counts from boot, which may be moments ago.
     started = time.monotonic()
     if _last_warmed is not None and started - _last_warmed < WARM_EVERY_SECONDS:
         return
@@ -581,9 +551,9 @@ def _agent_pages(redis, buckets: list[str], agents: list[str]) -> dict[str, tupl
 
 
 def _verdicts(redis, buckets: list[str]) -> tuple[dict[str, int], dict[str, int]]:
-    """The window's verdict counts (field -> requests) and addresses per class and for solved challenges. The
-    classes and solved challenges come most first, each class followed by its own signals, most first; signals
-    recorded before they carried their class ("signal:<name>") come last."""
+    """The window's verdict counts (field -> requests) and addresses per class and for solved challenges. The classes
+    and solved challenges come most first, each class followed by its own signals, most first; any other field comes
+    last."""
     pipe = redis.pipeline(transaction=False)
     for bucket in buckets:
         pipe.hgetall(VERDICTS_KEY.format(hour=bucket))

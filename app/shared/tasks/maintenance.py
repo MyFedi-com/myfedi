@@ -298,9 +298,8 @@ def update_hashtag_counts():
     """Ensure accurate count of posts associated with each hashtag"""
     session = get_task_session()
     try:
-        # One grouped count over post_tag, rather than a correlated count per tag: post_tag's key is
-        # (post_id, tag_id), so each per-tag count scanned the whole table, which took most of the daily job.
-        # Only a tag whose count changed is written, so the nightly run no longer rewrites every tag row.
+        # One grouped count, not a correlated count per tag, which scans post_tag each time (its key is (post_id,
+        # tag_id)). Only a tag whose count changed is written.
         session.execute(text('''
             UPDATE tag
             SET post_count = counted.n
@@ -383,10 +382,9 @@ def delete_old_soft_deleted_content():
                     ).scalars()
                 )
 
-                # A commit per POST_BATCH posts, not per post; each post in a savepoint of its own, because its files
-                # leave the disk before the commit: one that fails rolls back alone, is logged, and the rest of the
-                # batch still goes. The step then fails, after the replies have had their turn. The CDN is asked once
-                # a batch (D1350).
+                # A commit per POST_BATCH posts, each post in a savepoint of its own because its files leave the disk
+                # before the commit: one that fails rolls back alone, is logged, and the rest of the batch still goes.
+                # The step then fails, after the replies have had their turn. The CDN is asked once a batch (D1350).
                 failed_posts = []
                 for start in range(0, len(post_ids), POST_BATCH):
                     cache_urls = []
@@ -405,10 +403,9 @@ def delete_old_soft_deleted_content():
                         flush_cdn_cache(cache_urls)
 
                 # Delete old post replies. A reply that still has replies under it stays, as the thread's placeholder:
-                # its dependencies are removed once and it is left alone after that. The select takes only replies
-                # with something left to do (KEPT_REPLY_WORK), so a kept reply is not picked up again every night.
-                # Each round removes the replies nothing replies to; a round that removed any is followed by another,
-                # which finds their parents, so a deleted thread goes in one night rather than a level a night.
+                # its dependencies are removed once, and the select takes only replies with something left to do
+                # (KEPT_REPLY_WORK). A round that removed any is followed by another, which finds their parents, so a
+                # deleted thread goes in one night.
                 removed_any = True
                 while removed_any:
                     removed_any = False
@@ -691,11 +688,9 @@ def check_instance_health():
 
 
 def _version_at_least(version: str, minimum: str) -> bool:
-    """Compare dotted numeric versions numerically rather than lexically.
+    """Compare dotted numeric versions numerically: as strings `'0.19.10' >= '0.19.4'` is False.
 
-    `'0.19.10' >= '0.19.4'` is False as strings, which is backwards for every
-    caller that means "this release or newer". A segment's leading digit run
-    is kept, not folded to 0: `_version_at_least('1.2.3-rc1', '1.2.3')` is True.
+    Each segment counts by its leading digits: `_version_at_least('1.2.3-rc1', '1.2.3')` is True.
     """
     def _parts(value):
         parts = []
@@ -882,8 +877,8 @@ def monitor_healthy_instances():
                             session.commit()
 
                         # determine if they're a liability - open registration with no captcha makes them a source of problems
-                        # (.get: a peer's document without these keys is not a liability, and must not undo the roles
-                        # and emoji above by raising into the handler below)
+                        # (.get: a peer's document may lack these keys, and raising would undo the roles and emoji
+                        # above)
                         local_site = (instance_data.get('site_view') or {}).get('local_site') or {}
                         instance.liability = local_site.get('registration_mode') == 'Open' \
                                              and local_site.get('captcha_enabled') is False \
@@ -1219,8 +1214,7 @@ def archive_old_users():
 
 def archive_user(user_id, session):
     user = session.get(User, user_id)
-    # D1350. Both of these passed `purge_cdn=False`, so an archived user's avatar
-    # and cover went from disk and stayed at the edge. One flush for the two.
+    # One CDN flush for the avatar and the cover (D1350)
     cache_urls = []
     if user.avatar_id:
         avatar_file = user.avatar
@@ -1285,9 +1279,9 @@ def refresh_instance_chooser():
                 observer_domains.add(domain)
                 nodes.append((node, domain))
 
-        # The peers are asked INSTANCE_CHOOSER_FETCHES at a time, not one after another: asked in turn, each slow or
-        # dead peer (10 s, then a 20 s retry) added to the step. Only the requests run in the pool, each in a copy of
-        # this context (app, acting domain); the session is used only here, the answers taken in the shuffled order.
+        # The peers are asked INSTANCE_CHOOSER_FETCHES at a time, as a slow or dead one takes up to 30 s. Only the
+        # requests run in the pool, each in a copy of this context (app, acting domain); the session is used only here,
+        # the answers taken in the shuffled order.
         def ask(domain):
             try:
                 return get_request(f'https://{domain}/api/alpha/site/instance_chooser', retry=True), None
@@ -1379,9 +1373,8 @@ def refresh_chooser_rows(session, nodes, futures):
 
 
 def version_at_least(version, minimum: str) -> bool:
-    """Whether the dotted `version` a peer reports is `minimum` or later, compared number by number: as strings
-    '1.10.0' sorted below '1.6.0'. Each part counts by its leading digits ('0-dev' is 0); a version with none at all,
-    or none given, is not known to be anything."""
+    """Whether the dotted `version` a peer reports is `minimum` or later, compared number by number. Each part counts
+    by its leading digits ('0-dev' is 0); a version that is missing or does not start with a digit is False."""
     def numbers(text):
         parts = []
         for part in str(text).split('.'):

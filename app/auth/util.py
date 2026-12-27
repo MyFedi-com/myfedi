@@ -75,14 +75,8 @@ def ip2location(ip: str):
         if not current_app.config['IPINFO_TOKEN']:
             return {}
         url = 'http://ipinfo.io/' + ip + '?token=' + current_app.config['IPINFO_TOKEN']
-        # D1159. Nothing caught this. `get_request` raises httpx.HTTPError for
-        # every transport failure, and it is the retrying kind: two attempts
-        # and a 3-10 second sleep between them. `get_country` -- the only
-        # caller -- runs on every registration, every login and every OAuth
-        # callback, so an ipinfo.io outage took the whole authentication
-        # surface down with it. Measured: `PROBE az1 outcome: HTTPError:
-        # boom`. A country nobody could look up is a country we do not know,
-        # which is what the empty answer already means.
+        # `get_country` runs on every registration and login, so an ipinfo.io outage must not raise: the country is
+        # unknown (D1159).
         try:
             response = get_request(url)
             data = response.json() if response.status_code == 200 else None
@@ -92,12 +86,7 @@ def ip2location(ip: str):
             return {}
         cache.set('ip_' + ip, data, timeout=86400)
 
-    # D1160. `data['city']` on an answer that carries no city. ipinfo replies
-    # `{"ip": ..., "bogon": true}` for a private or reserved address -- no
-    # city, region, country or timezone -- and every LAN address reaches this
-    # (127.0.0.1 is rewritten above; 192.168.x.x is not). Measured: `PROBE az2
-    # outcome: KeyError: 'city'`. An answer with no country is no answer, and
-    # `get_country`'s own fallback is what should apply.
+    # ipinfo answers a private or reserved address with no city, region or country (D1160).
     if 'country' not in data:
         return {}
     return {'city': data.get('city', ''), 'region': data.get('region', ''),
@@ -124,13 +113,8 @@ def get_country(ip: str, fallback: Any = '', user=None) -> str:
 
 
 def no_admins_logged_in_recently():
-    """D1161. `user.last_seen > a_week_ago` on a column that can be null:
-    `TypeError: '>' not supported between instances of 'NoneType' and
-    'datetime.datetime'`. Measured as `PROBE az3`. An admin who has never
-    signed in has not signed in recently, which is the answer this function
-    wants anyway -- and the caller is `handle_abandoned_open_instance`, on the
-    registration page, so the exception closed registration by crashing it.
-    """
+    """Whether nobody who may approve registrations has been seen for a week. One who has never signed in counts as
+    absent (D1161)."""
     a_week_ago = utcnow() - timedelta(days=7)
     # the admins, and whoever else may approve registrations: those who would notice an abandoned open instance
     for user in recipients_for('approve registrations'):
@@ -139,14 +123,6 @@ def no_admins_logged_in_recently():
 
     return True
 
-
-# D1157. `create_user_application(user, registration_answer)` stood here and
-# was called from nowhere. It ignored its own `registration_answer` and wrote
-# `answer='Signed in with Google'` for every caller, and it set no `status`,
-# where `create_registration_application` -- the live function, four lines
-# down -- sets -1 when the address is still unverified so an application
-# cannot be approved before the email is. A second, wronger copy of a live
-# function is how a fix reaches one of them and not the other.
 
 
 def notify_admins_of_registration(application):
@@ -157,13 +133,8 @@ def notify_admins_of_registration(application):
 
     targets_data = {'gen': '0', 'application_id': application.id, 'user_id': application.user_id}
 
-    # D1162. The two loops this replaces sent one notification each, so
-    # somebody holding BOTH roles -- which is the ordinary shape on a small
-    # instance, where the founder is admin and staff -- was told twice about
-    # one application and had `unread_notifications` moved by two. Measured:
-    # `PROBE az4 notifications: 2 | unread counter: 2`.
     # The admins, and the holders of `approve registrations` instance-wide or on the applicant's domain (RB13): each
-    # account once, however many of those it is.
+    # account once, however many of those it is (D1162).
     recipients = recipients_for('approve registrations', on=db.session.get(User, application.user_id))
 
     for admin in recipients:
@@ -192,20 +163,9 @@ def create_registration_application(user, answer):
     return application
 
 def invalid_login_message():
-    """One answer for every way a login can fail (D1131).
+    """One answer for every way a login can fail, so it never tells which accounts exist (D1131).
 
-    The web arm used to say "No account exists with that user name." for a
-    name it does not know and "Invalid password" for one it does, so the pair
-    told a caller which accounts exist here, one guess at a time -- on the
-    most-probed form on the site. The API arm of the same flow
-    (`app/shared/auth.py`) already raises a single `incorrect_login` for both,
-    so this is fact 478 once more: one question asked at two ends, guarded at
-    one.
-
-    The reset link stays in the message. It is useful to everyone who has
-    genuinely forgotten a password -- including the OAuth-created accounts
-    that have no password at all (D1073) -- and, because it is shown for every
-    failure, it distinguishes nothing.
+    The reset link is shown for every failure, so it distinguishes nothing.
     """
     return Markup(_('Invalid user name or password. If you have forgotten your '
                     'password you can <a href="/auth/reset_password_request">'
@@ -214,17 +174,8 @@ def invalid_login_message():
 
 def handle_abandoned_open_instance():
     if g.site.registration_mode == "Open" and no_admins_logged_in_recently():
-        # D1137. This used to set the mode on `g.site` alone. `before_request`
-        # builds that as `Site(**get_site_as_dict())` -- a TRANSIENT object
-        # constructed from a plain dict, never added to the session -- so the
-        # write reached the current request and nothing else: the next request
-        # rebuilt `g.site` from the database and the instance was Open again.
-        # The safety exists to shut the door on an unattended instance before
-        # it is found by a spam run, and it never shut it.
-        #
-        # The row itself is written now, and `get_site_as_dict`'s 60-second
-        # memoization is cleared so the next request does not read the old
-        # value back out of the cache.
+        # `g.site` is a transient copy built from get_site_as_dict(), so the row itself is written and the memo cleared
+        # (D1137).
         g.site.registration_mode = "Closed"
         site = db.session.get(Site, 1)
         if site is not None and site.registration_mode == "Open":
@@ -234,10 +185,10 @@ def handle_abandoned_open_instance():
 
 
 def register_on_paid_domain(form):
-    """/register where it costs a first fee (M10), for any of the domain's tiers (paid membership plan M3). The site's
-    mode closes it and nothing else: payment is the gate, so no application question applies, and money isn't taken for
-    an application an admin may refuse (plan S10). Nor does it reach OAuth, LDAP or a directory's password (C10, S11).
-    An admin's gift code admits for free on any of them that sells its tier, a discount code takes money off, and with
+    """/register where it costs a first fee (M10), for any of the domain's tiers (paid membership plan M3). Only the
+    site's Closed mode closes it: payment is the gate, so no application question applies, and money isn't taken for an
+    application an admin may refuse (plan S10). It does not reach OAuth, LDAP or a directory's password (C10, S11). An
+    admin's gift code admits for free on any domain that sells its tier, a discount code takes money off, and with
     referral codes on, a referral code admits with what it gives there (M4, RC10); an empty one means paying."""
     offer = registration_offer()
     tiers = registration_tiers()
@@ -362,12 +313,10 @@ def is_invalid_email_or_username(form, disallowed_usernames):
 
 
 def email_or_username_refusal(form, disallowed_usernames):
-    """Why `form`'s name or address may not register, or None. Shared by the web form and the API (one rule each).
+    """Why `form`'s name or address may not register, or None. Shared by the web form and the API.
 
-    D1133. The web check used to open with `if form.email.data.strip(): return False` -- `email` was the HONEYPOT
-    (now `hp_field`) beside `real_email`, which a human never fills -- so filling the honeypot SKIPPED the reserved
-    name and role address checks below it (`PROBE at3 honeypot + reserved name "admin": users created=1`). The checks
-    run for every registration now, and a filled honeypot is itself refused (D1134)."""
+    A filled honeypot (`hp_field`) is refused, and never skips the other checks (D1133, D1134).
+    """
     if form.hp_field.data:
         return _("Sorry, we could not register you.")
     if form.real_email.data.lower().startswith(("postmaster@", "abuse@", "noc@")):
@@ -453,8 +402,8 @@ def normalize_username(form):
 def create_new_user(form, ip, country, verification_token, referrer=None, pending=False, gift=None):
     """The account `form` asks for. Where its address already has an account (and the form did not say so:
     forms.tells_taken_address), it is made without an address. It can then never be verified, so never used, but its
-    name is taken and its password answers "check your email", as any unverified account's: whoever signed up can't
-    tell from either that the address was taken."""
+    name is taken and its password answers "check your email", as any unverified account's, so whoever signed up can't
+    tell that the address was taken."""
     storefront = current_storefront()
     address_taken = account_with_address(form.real_email.data) is not None
     user = User(
@@ -577,14 +526,6 @@ def handle_user_application(user, form):
 
 
 def finalize_user_registration(user, form):
-    # D1163. A second `sync_user_to_ldap(user.user_name, user.email,
-    # form.password.data.strip())` stood here, with its own copy of the
-    # try/except that `sync_user_with_ldap` already carries -- and
-    # `register_new_user` calls that helper a few lines earlier, with the same
-    # three arguments. Every registration on an instance with LDAP writing
-    # enabled therefore wrote the directory TWICE: one bind, search and
-    # modify, then the whole thing again. Measured: `PROBE az5
-    # sync_user_to_ldap calls: 2`.
     if user.verified and not user.waiting_for_approval():
         finalize_user_setup(user)
         login_user(user, remember=True)
@@ -598,17 +539,20 @@ def register_from_api(data: dict) -> dict:
 def register_user_from_api(data: dict, address_checked: bool = False, captcha_checked: bool = False) -> tuple:
     """POST /api/alpha/user/register (spec 2026-10-31 referral codes, API registration section).
 
-    The web form's rules, applied to a JSON body: the same `RegistrationForm` validates the name, address and
-    password, then the same gates run in the same order as `process_registration_form`. Differences, by ruling:
-    registering is agreeing to the terms (apps show them, as Lemmy's do); the captcha comes as captcha_uuid and
-    captcha_answer from GET /user/get_captcha; the onion refuses, because its proof-of-work and wait step are the
-    web form's; and the account is never logged in -- a jwt is returned instead, when the account is usable now.
+    The web form's rules, applied to a JSON body: the same `RegistrationForm` validates the name, address and password,
+    then the same gates run in the same order as `process_registration_form`. Differences, by ruling: registering is
+    agreeing to the terms (apps show them, as Lemmy's do); the captcha comes as captcha_uuid and captcha_answer from
+    GET /user/get_captcha; the onion refuses, because its proof-of-work and wait step are the web form's; and the
+    account is never logged in: a jwt is returned instead, when the account is usable.
+
     Answers the new account, Lemmy's {jwt, registration_created, verify_email_sent}, and whether the account may act
-    now (its address checked, no application waiting, not banned), which is when a token is handed out. A refusal is a bare `Exception`, which the API's
-    error handler hands back as a 400 with that message (app/api/alpha/__init__.py, D895); a subclass would be a 500.
+    (its address checked, no application waiting, not banned), which is when a token is handed out. A refusal is a bare
+    `Exception`, which the API's error handler answers as a 400 with that message (app/api/alpha/__init__.py, D895); a
+    subclass would be a 500.
+
     `address_checked`: the caller had a code mailed to the address come back (Pixelfed's in-app sign-up, R5), so the
-    account starts verified, as the emailed link would leave it; `captcha_checked`: the caller's own web step asked
-    the captcha."""
+    account starts verified; `captcha_checked`: the caller's own web step asked the captcha.
+    """
     storefront = current_storefront()
     if storefront.is_onion or is_onion_request():
         raise Exception('registration_closed')
@@ -717,11 +661,8 @@ def render_registration_form(form, paid_offer=None, tiers=(), tier_groups=False)
 
 
 def redirect_next_page():
-    # `?next=` is attacker-supplied and this is the login flow, so it gets the
-    # same origin check as every other user-influenced redirect target. The
-    # urlsplit-netloc emptiness test this replaces rejected `//evil.example` but
-    # ACCEPTED `///evil.example`, `/\evil.example` and `\\evil.example`, all of
-    # which a browser reads as an authority and navigates off-origin.
+    # `?next=` is attacker-supplied, so it gets the same origin check as every other redirect target; an empty urlsplit
+    # netloc is not enough, as browsers also leave the site for `///evil.example` and `/\evil.example`.
     return redirect(safe_redirect_target(request.args.get("next"), url_for("main.index")))
 
 
@@ -746,9 +687,8 @@ def process_login(form: LoginForm):
     if current_app.config['LDAP_READ_ENABLE']:
         user = validate_user_ldap_login(username, password, ip, refuse=refuse)
         if user is False:
-            # The directory authenticated them and this instance will not have
-            # them: banned, deleted, or a name that cannot be a local account
-            # (D1148, D1149, D1150). A local password does not overrule that.
+            # The directory authenticated them but the account is refused: banned, deleted, or a name that cannot be a
+            # local account (D1148, D1149, D1150). A local password does not overrule that.
             return redirect(url_for("auth.login"))
         if user is not None:  # LDAP authentication succeeded
             ldap_sync = False  # setting it to false avoids writing to LDAP later on
@@ -797,9 +737,9 @@ def split_handle(typed: str, storefront: DomainInfo) -> tuple[str, DomainInfo | 
 
 def reached_by_email():
     """Which accounts an email address may name at a login: not one whose address is still to be checked, which is
-    reached by its name alone. Signing up with an address and then logging in with it would otherwise tell whether
-    another account has it: "check your email" for the new account, a wrong password for the other's. One waiting for
-    its first fee is reached, to finish joining (its form says a taken address is taken: forms.tells_taken_address)."""
+    reached by its name alone. Otherwise signing up with an address and then logging in with it would tell whether
+    another account has it. One waiting for its first fee is reached, to finish joining (its form says a taken address
+    is taken: forms.tells_taken_address)."""
     if not get_setting('email_verification', True):
         return true()
     return not_(and_(User.verified.is_(False), User.registration_pending_since.is_(None)))   # no OR: see find_user
@@ -812,7 +752,7 @@ def find_user_lookups(user_name, storefront: DomainInfo | None = None):
     local = and_(User.ap_id.is_(None), User.deleted.is_(False))
     # A domain this site does not host has no accounts, but its lookups run all the same
     by_name = and_(User.deleted.is_(False), local_named(User, name, domain)) if domain else false()
-    # Equality, not ILIKE: in a pattern the typed '%' and '_' were wildcards, so '%' found some account
+    # Equality, not ILIKE: in a pattern a typed '%' or '_' is a wildcard, so '%' would find some account
     by_profile = (User.deleted.is_(False) &
                   (func.lower(User.ap_profile_id) == f"{domain_base_url(domain)}/u/{name}".lower())) if domain else false()
     return (User.query.filter(by_name),
@@ -822,11 +762,10 @@ def find_user_lookups(user_name, storefront: DomainInfo | None = None):
 
 def find_user(user_name, storefront: DomainInfo | None = None):
     """The account a typed login identifier names: a local user name on the storefront's domain (or the domain a full
-    handle names), else a local email anywhere on the site (both case-insensitive), else the profile URL for the
-    name on that domain. All three lookups run every time, whatever matches, or the query count
-    would tell which names have accounts; each is a single equality on one lower() expression, which has its own
-    expression index (idx_user_user_name_lower, idx_user_email_lower, idx_user_ap_profile_id_lower), unlike one OR
-    across them."""
+    handle names), else a local email anywhere on the site (both case-insensitive), else the profile URL for the name
+    on that domain. All three lookups run every time, or the query count would tell which names have accounts; each has
+    its own lower() index (idx_user_user_name_lower, idx_user_email_lower, idx_user_ap_profile_id_lower), which one OR
+    across them could not use."""
     by_name, by_email, by_profile = (query.first() for query in find_user_lookups(user_name, storefront))
     return by_name or by_email or by_profile
 
@@ -839,35 +778,17 @@ def validate_user_login(user, password, ip, refuse=False):
 
     if not user.check_password(password, refuse=refuse):
         log_login_failure()
-        # D1131. One message whether or not the account has a password, and
-        # whether or not it exists at all.
+        # One message whether or not the account has a password, or exists at all (D1131).
         flash(invalid_login_message(), "error")
         return False
 
-    # The ban is tested AFTER the password, or the ban message itself tells a
-    # caller which accounts exist and which of them are banned.
+    # The ban is tested after the password, or the ban message would tell a caller which accounts exist and are banned.
     return refuse_if_banned(user, ip)
 
 
 def refuse_if_banned(user, ip):
-    """Everything `validate_user_login` checks that is not the password.
-
-    D1148. The LDAP arm of `process_login` made none of these checks: a
-    directory bind was the whole of it, so an account this instance had
-    BANNED logged in anyway. Measured:
-
-        PROBE ax4 user: <User person_2> | banned: True
-
-    Fact 478 again -- one question asked at two ends, guarded at one.
-
-    D1151. `validate_user_login` used to close with a SECOND deleted test,
-    after the one it opens with -- unreachable, and worded
-    "This account has been deleted." where the first answers the same
-    message every other failure gets, because saying which accounts were
-    deleted is the enumeration D1131 closed. The LDAP arm cannot reach it
-    either: `find_user` filters deleted rows out, and a deleted name is
-    refused by `can_be_a_local_user_name`.
-    """
+    """Whether `user` may log in by everything but the password: bans, a disabled login and a blocked address. Flashes
+    the reason and returns False when not. The password and LDAP logins both ask it (D1148)."""
     if not user.is_ban_exempt() and (user.banned or user_ip_banned() or user_cookie_banned()):
         handle_banned_user(user, ip)
         return False
@@ -886,10 +807,8 @@ def refuse_if_banned(user, ip):
 def validate_user_ldap_login(user_name: str, password: str, ip: str, refuse: bool = False):
     """The account a successful directory bind resolves to.
 
-    Answers None when LDAP did not authenticate -- the caller then tries a
-    local password -- and **False** when it did but the account may not be
-    let in, which is not something a local password should be able to
-    override.
+    None when LDAP did not authenticate, so the caller tries a local password; **False** when it did but the account
+    may not be let in, which a local password must not override.
     """
     name, domain = split_handle(user_name, current_storefront())
     if domain is None:   # not a handle of a hosted domain: an email, which any storefront takes
@@ -916,24 +835,10 @@ def validate_user_ldap_login(user_name: str, password: str, ip: str, refuse: boo
 
 
 def can_be_a_local_user_name(user_name):
-    """D1149, D1150. Whether a directory name may be written into a local
-    account.
+    """Whether a directory name may be written into a local account (D1149, D1150): the charset an actor URL and a feed
+    regex need, not a reserved name, and not one any account holds, a deleted one included.
 
-    `create_new_user_from_ldap` wrote whatever it was handed. Measured:
-
-        PROBE ax6 admin exists: True
-        PROBE ax7 names: ['founder', 'person', 'we ird/../x']
-        PROBE ax5 users before: 2 | after: 3 | names: ['founder', 'person', 'person']
-
-    So a directory could mint the name this instance reserves, a name outside
-    USER_NAME_CHARSET_RE -- which exists because a local name is interpolated
-    into an actor URL, a webfinger answer and a feed regex -- and a SECOND row
-    holding a name a deleted account already holds, because `find_user`
-    filters deleted rows out and nothing downstream looked again.
-
-    A name that fails here is refused rather than altered: the local name has
-    to be a stable function of the directory name, or the next login would not
-    find the account this one created.
+    A name that fails is refused rather than altered, or the next login would not find the account this one created.
     """
     return bool(USER_NAME_CHARSET_RE.match(user_name)) and \
         user_name not in RESERVED_USER_NAMES and \
@@ -1058,7 +963,7 @@ def password_reset_requested(email: str) -> None:
 
 def confirm_email(user: User) -> None:
     """`user`'s address is verified: a new token, an application waiting for it goes to the admins, and a brand new
-    account is set up. Not for a banned account, which the caller refuses. Asked by the emailed link and by Lemmy's
+    account is set up. The caller refuses a banned account first. Asked by the emailed link and by Lemmy's
     verify_email."""
     user.verified = True
     user.verification_token = random_token(16)
@@ -1075,8 +980,8 @@ def confirm_email(user: User) -> None:
 
 def request_new_address(user: User, address: str) -> None:
     """`user` asks to have `address` instead of theirs. The link that changes it goes to that address, and until it is
-    opened and confirmed (give_new_address) the account keeps the one it has, so a mistyped address locks nobody out. If another
-    account has it, that account's holder is told instead. The caller answers the same either way."""
+    opened and confirmed (give_new_address) the account keeps the one it has. If another account has it, that account's
+    holder is told instead. The caller answers the same either way."""
     holder = user.other_holder_of(address)
     if holder is not None:
         send_address_taken_email(holder, changing=True)
@@ -1126,9 +1031,9 @@ def resend_verification(user) -> None:
 
 
 def verification_resent(email: str) -> None:
-    """The web's resend page (auth.resend_email), for an address: the emailed check sent again to the local account
-    that has it, if one does, else nothing, so the caller answers the same either way and tells nobody which addresses
-    have accounts. Lemmy's resend_verification_email asks it too. Raises what sending raises."""
+    """The emailed check sent again to the local account that has this address, if one does, else nothing, so the
+    caller answers the same either way and tells nobody which addresses have accounts. Asked by the web's resend page
+    (auth.resend_email) and Lemmy's resend_verification_email. Raises what sending raises."""
     user = User.query.filter(func.lower(User.email) == func.lower(email.strip())).filter_by(
         ap_id=None, deleted=False, registration_pending_since=None).first()
     if user is not None:

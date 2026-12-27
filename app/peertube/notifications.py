@@ -1,14 +1,13 @@
-"""Notifications in PeerTube's API (spec 2026-11-09-peertube-login-design §3, ruling P3). Four of PieFed's kinds have
-a PeerTube type the app shows truthfully, and only those are listed:
+"""Notifications in PeerTube's API (spec 2026-11-09-peertube-login-design §3, ruling P3). Only these kinds are listed,
+as the official app fails the whole list on one unknown type:
 
 - a new post by someone or in somewhere the person follows, when it is a video: 1 NEW_VIDEO_FROM_SUBSCRIPTION;
 - a comment on their post or a reply to their comment, on a video: 2 NEW_COMMENT_ON_MY_VIDEO;
 - a mention of them in a comment on a video: 11 COMMENT_MENTION;
 - a new follower: 10 NEW_FOLLOW.
 
-The official app decodes every element and fails the whole list on one unknown type, so nothing else is sent: chat,
-bans, moderation and the rest stay on the web. What a person may be told of is the Mastodon API's rule
-(app.mastodon.notifications.shown): not hidden here, the author not muted, the subject still readable."""
+What a person may be told of is app.mastodon.notifications.shown's rule.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import text, update
 

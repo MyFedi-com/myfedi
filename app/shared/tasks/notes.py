@@ -217,11 +217,10 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
         for instance in community.following_instances():
             if instance.inbox and instance.online() and not user.has_blocked_instance(instance.id) and not instance_banned(instance.domain):
                 if instance.software in MICROBLOG_APPS:
-                    # Mastodon fetches the id a community announces (activity.rb:168-176) and takes only a status, a
-                    # Create or an Announce there (fetch_remote_status_service.rb:28-38), and the Create is not
-                    # served on its own: a comment goes to it as the comment's id announced, and an edit as its
-                    # author's Update, as a post does (send_post; spec 2026-12-11-federation-interop-contracts-design
-                    # .md §5)
+                    # Mastodon fetches the id a community announces and takes only a status, a Create or an Announce
+                    # there, and the Create is not served on its own: it gets the comment's id announced, and an edit
+                    # as its author's Update, as for a post (send_post; spec
+                    # 2026-12-11-federation-interop-contracts-design.md §5)
                     if edit:
                         send_post_request(instance.inbox, dict(create, **{'@context': default_context()}),
                                           user.private_key, user.public_url() + '#main-key')

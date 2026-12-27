@@ -1,11 +1,11 @@
 """Every PeerTube operation PieFed has no form of, answered as PeerTube answers for nothing there (spec
 2026-11-30-peertube-pixelfed-completion §3.4, O4, O5): an empty list where none is true, 404 for an id of something
-never kept, 403 with the reason for a write PieFed cannot do or a feature its config already says is off, and
-PeerTube's administration refused to everyone, admins too, as PieFed is administered on its web pages. Nothing claims
-a success that did not happen; the two writes accepted are ones whose end state already holds.
+never kept, 403 with the reason for a write PieFed cannot do or a feature that is off, and PeerTube's remaining
+administration refused to everyone. The two writes accepted are ones whose end state already holds.
 
 Each route asks for the token PeerTube's does: a read of the instance takes one optionally (so a private domain still
-asks first), a person's or an admin's needs one, and a runner's or a client log's none."""
+asks first), a person's or an admin's needs one, and a runner's or a client log's none.
+"""
 import re
 
 from flask import jsonify, request

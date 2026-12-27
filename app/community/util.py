@@ -40,18 +40,11 @@ allowed_extensions = ['.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'
 
 
 def open_upload_image(path, every_frame=False):
-    """Image.open(path), decoded, or a 400 -- with the upload removed -- for an image Pillow reads as a format the
-    extension list does not name, or cannot decode.
+    """Image.open(path), decoded (with `every_frame`, every frame of an animation). Aborts with a 400, and removes the
+    upload, for an image Pillow reads as a format the extension list does not name or cannot decode.
 
-    The extension is the uploader's to choose and Pillow sniffs the bytes, so without the format check a TGA, BMP,
-    TIFF or any other format Pillow opens went through its decoder under a .png or .gif name. Pillow calls a .heic
-    file HEIF (D579).
-
-    The decode happens here, inside the try, so that what Pillow raises for a broken file is a refusal and not a 500
-    further down with the upload left in the media root. It raises no one type: UnidentifiedImageError at open,
-    OSError for data cut short, SyntaxError for a broken PNG chunk, RuntimeError from the AVIF plugin
-    (tests/fuzz/targets/images.py) -- so Exception, as url_to_thumbnail_file catches (D1328). every_frame decodes an
-    animation's every frame too, for the caller that goes on to scale_gif, which seeks through them all."""
+    The uploader chooses the extension and Pillow sniffs the bytes, so the format is checked. Pillow calls a .heic
+    file HEIF (D579), and raises no one type for a broken file (tests/fuzz/targets/images.py, D1328)."""
     img = None
     try:
         img = Image.open(path)
@@ -75,20 +68,15 @@ def search_for_community(address: str, allow_fetch: bool = True, retry: bool = F
     """The community `address` names, fetched through WebFinger when it is not known yet. Only a Celery caller
     passes retry: a request path makes one attempt at each URL and never sleeps (D738/D775)."""
     if address.startswith('!'):
-        # Exactly one '@', with something on each side of it. `split('@')`
-        # alone raised `ValueError: not enough values to unpack` for `!name`
-        # and `too many values to unpack` for `!a@b@c` -- and the addresses
-        # reaching here are built from URL segments and search boxes, so
-        # `/c/a@b@c/subscribe` was a 500 rather than a "no such community".
+        # exactly one '@', with something on each side: these addresses come from URL segments and search boxes
         parts = address[1:].split('@')
         if len(parts) != 2 or not parts[0] or not parts[1]:
             return None
         name, server = parts
 
         hosted = domain_for_host(server)
-        # One of ours is neither allowed nor banned: those lists govern the servers we federate with (plan C4). Ours
-        # by is_hosted_server, the one rule those gates use. A port none of our domains names passes the lists as any
-        # server; if they let it through, the hosted branch below still answers from the database, never by a fetch
+        # The allow and block lists govern the servers we federate with, so not one of ours (plan C4).
+        # is_hosted_server is the rule those gates use; a port none of our domains names passes them as any server.
         if not is_hosted_server(server):
             if get_setting('use_allowlist') and not instance_allowed(server):
                 return None
@@ -120,10 +108,7 @@ def search_for_community(address: str, allow_fetch: bool = True, retry: bool = F
 
         if webfinger_data.status_code == 200:
             webfinger_json = webfinger_data.json()
-            # D1397. Both of these are a REMOTE host's webfinger document, which
-            # this function fetches from a hostname a caller supplied. `links` not
-            # being a list was a TypeError, and a string element made
-            # `'rel' in links` a substring test whose subscript raises.
+            # a remote host's document, so the types are checked (D1397)
             if not isinstance(webfinger_json, dict) or not isinstance(webfinger_json.get('links'), list):
                 return None
             for links in webfinger_json['links']:
@@ -266,13 +251,7 @@ def delete_post_from_community_task(post_id, user_id):
                         }
 
                         for instance in post.community.following_instances():
-                            # `user`, not `current_user`. This runs in a Celery
-                            # worker, where there is no request and
-                            # `current_user` is None, so the announce loop was
-                            # an AttributeError -- the post was already marked
-                            # deleted and committed, and the delete never
-                            # federated. The sibling task below names the
-                            # author for the same reason.
+                            # `user`, not `current_user`, which is None in a Celery worker
                             if instance.inbox and not user.has_blocked_instance(instance.id) and not instance_banned(
                                     instance.domain):
                                 send_to_remote_instance(instance.id, post.community.id, announce)
@@ -375,13 +354,8 @@ def save_icon_file(icon_file, directory='communities') -> File:
     final_place_thumbnail = os.path.join(local_directory, new_filename + '_thumbnail.webp')
     icon_file.save(final_place)
 
-    # An SVG that cannot be sanitized is rejected. The '.svg' branch below skips
-    # the Pillow re-encode ("svgs don't need to be resized"), so nothing
-    # downstream would repair or re-check the file -- it would be served from
-    # this site's own origin exactly as uploaded. sanitize_svg has already
-    # destroyed the file by the time it returns False. abort(400) is this
-    # function's own convention for an upload it will not accept, the same as
-    # the extension check above and the trailing else below.
+    # A rejected SVG is refused here: the '.svg' branch below skips the Pillow re-encode, and the file would be served
+    # from this site's own origin. sanitize_svg has already destroyed it.
     if file_ext.lower() == '.svg' and not sanitize_svg(final_place):
         abort(400)
 
@@ -407,9 +381,8 @@ def save_icon_file(icon_file, directory='communities') -> File:
         final_ext = file_ext.lower()
         thumbnail_ext = '.gif'
         final_place_thumbnail = os.path.join(local_directory, new_filename + '_thumbnail.gif')
-        # Pillow can decode a GIF it cannot write back: scale_gif gives every frame the first one's duration, the
-        # writer merges identical consecutive frames by adding theirs, and past the format's 16-bit delay it raises
-        # struct.error. Like open_upload_image, refuse what Pillow raises with a 400 and remove the upload.
+        # scale_gif can raise for a GIF that Pillow decodes: merged identical frames can add up to a delay past the
+        # format's 16 bits
         try:
             # Use scale_gif for resizing animated GIFs
             if img.width > 250 or img.height > 250:
@@ -546,14 +519,7 @@ def save_banner_file(banner_file, directory='communities') -> File:
     final_place_thumbnail = os.path.join(local_directory, new_filename + '_thumbnail.webp')
     banner_file.save(final_place)
 
-    # No SVG banner, clean or otherwise. '.svg' is in allowed_extensions, which
-    # is shared with save_icon_file, and THAT function has an '.svg' branch that
-    # skips the Pillow work. This one does not, so every SVG banner reached
-    # `Image.open` and raised UnidentifiedImageError: a 500, with the uploaded
-    # bytes left sitting in the media root and nothing to clean them up. A
-    # refusal is the answer, and it is the same 400 the extension check above
-    # gives. The sanitize_svg call stays ahead of it so that a hostile SVG is
-    # destroyed on the way past rather than merely refused.
+    # No SVG banner: '.svg' is in allowed_extensions, shared with save_icon_file, but Pillow cannot open one here.
     if file_ext.lower() == '.svg':
         sanitize_svg(final_place)
         os.unlink(final_place) if os.path.exists(final_place) else None

@@ -351,13 +351,13 @@ def unfollow_user_as(user: User, to_unfollow: User):
 
 
 def move_account_followers(old: User, new: User) -> int:
-    """An account moved from `old` to `new` (an ActivityPub Move, verified by the caller): each local user who
-    followed `old` follows `new` instead, as Mastodon's own followers do. Returns how many follows moved. A follower
-    `new` refuses contact with keeps neither follow; one who already follows `new` just drops `old`.
+    """An account moved from `old` to `new` (an ActivityPub Move, verified by the caller): each local user who followed
+    `old` follows `new` instead. Returns how many follows moved. A follower `new` refuses contact with keeps neither
+    follow; one who already follows `new` just drops `old`.
 
-    As Mastodon's own move does, a block is never overridden: a follower who blocks `new` or its server, or whom
-    `new` blocks, is left as they were (still following `old`), and a banned or deleted `new` moves nobody. A server
-    banned here never gets this far: find_actor_or_create refuses its actors."""
+    As in Mastodon's own move, a block is never overridden: a follower who blocks `new` or its server, or whom `new`
+    blocks, still follows `old`, and a banned or deleted `new` moves nobody.
+    """
     if new.banned or new.deleted:
         return 0
     followers = db.session.query(User).join(UserFollower, UserFollower.local_user_id == User.id).filter(
@@ -459,10 +459,10 @@ def _answer_follow(user: User, requester: User, accept: bool) -> None:
 
 
 def remove_follower(user: User, follower_id: int) -> bool:
-    """`follower_id` no longer follows `user` (R3, Mastodon's remove_from_followers): their follow's row goes, whether
-    accepted or still asked, and the counts with it. A remote follower's server is told by a Reject of the Follow, as a
-    refused request tells it (`_answer_follow`); a local follower's own follow row goes, as their unfollow would take
-    it. False when they do not follow `user`, or are nobody here (hidden here: one answer, F6)."""
+    """`follower_id` no longer follows `user` (R3, Mastodon's remove_from_followers): the row of their follow goes,
+    whether accepted or still asked, and the counts with it. A remote follower's server is told by a Reject of the
+    Follow, as for a refused request (`_answer_follow`). False when they do not follow `user`, or are nobody here
+    (hidden here: one answer, F6)."""
     follower = found_here(User, follower_id)
     if follower is None or follower.id == user.id:
         return False

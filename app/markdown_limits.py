@@ -25,10 +25,9 @@ MARKDOWN_MAX_BACKTICK_RUN = 32
 # written '&lt;', as markdown2 writes a '<' that opens no tag.
 MARKDOWN_TAG_SCAN_LIMIT = 1_000_000
 
-# markdown2's table regex backtracks over a line in time proportional to its '|' count times its length (about
-# 9 ns a unit: 0.1 s for 500 '|' in 20,000 characters). When the lines' products add up past the first limit, each
-# line whose product is past the second has its '|' written '&#124;'. A table row with long cells is about 100,000
-# (5 '|' in 20,000 characters, in this repository's own docs); a whole document of them stays far under 20,000,000.
+# markdown2's table regex backtracks over a line in time proportional to its '|' count times its length. When the
+# lines' products add up past the first limit, each line whose product is past the second has its '|' written '&#124;'.
+# A table row with long cells is about 100,000, so a whole document of them stays far under 20,000,000.
 MARKDOWN_PIPE_SCAN_LIMIT = 20_000_000
 MARKDOWN_LINE_PIPE_LIMIT = 100_000
 
@@ -38,14 +37,12 @@ _MARKDOWN_QUOTE_MARKERS_RE = re.compile(r'^[ \t>]+', re.M)
 _MARKDOWN_LONG_BACKTICK_RUN_RE = re.compile('`{%d,}' % (MARKDOWN_MAX_BACKTICK_RUN + 1))
 
 # markdown2's markdown-in-html extra splits the first line of a block tag carrying markdown="1" (handle_blockquotes
-# writes <blockquote markdown="1">) after the tag with re.split(r'(.*?<tag.*markdown=.*?>)'), which retries from
-# every character after the tag to the end of the line: 2.8 s for 24,000 characters. When more than this many follow
-# the tag on its line, the rest goes on the next line first -- the split markdown2 makes itself.
+# writes <blockquote markdown="1">) with a regex that is quadratic in what follows the tag. When more than this many
+# characters follow it on its line, the rest goes on the next line first: the split markdown2 makes itself.
 MARKDOWN_IN_HTML_LINE_LIMIT = 2000
 
-# markdown2's breaks extra looks for a hard break with '(?: *\\| {2,})\n', which from every space of a run that no
-# newline ends scans the rest of the run: 0.9 s for 12,000 spaces. In such a run, the spaces past this many are
-# written '&#32;' (each still a space to a browser).
+# markdown2's breaks extra looks for a hard break with '(?: *\\| {2,})\n', quadratic in a run of spaces no newline ends.
+# In such a run, the spaces past this many are written '&#32;' (each still a space to a browser).
 MARKDOWN_MAX_SPACE_RUN = 64
 _MARKDOWN_LONG_SPACE_RUN_RE = re.compile(' {%d,}' % (MARKDOWN_MAX_SPACE_RUN + 1))
 
@@ -72,13 +69,9 @@ def limit_quote_depth(text: str) -> str:
 
 
 def _neutralise_links(text: str) -> str:
-    """`text` with '[' written '&#91;' where markdown2's link reader would be slow on it.
-
-    It scans from each '[' for its balancing ']' (at most _MARKDOWN_LINK_TEXT_SENTINEL characters) and from the
-    '(' after a ']' for its balancing ')' (to the end of the text); past MARKDOWN_LINK_SCAN_LIMIT characters in all,
-    every '[' is written '&#91;'. And it rebuilds the whole text for every link and image it makes; past
-    MARKDOWN_LINK_COPY_LIMIT characters copied, the '[' of each later link -- a '[' whose ']' is followed by '(' or
-    '[' -- is written '&#91;', so it stays text."""
+    """`text` with '[' written '&#91;' where markdown2's link reader would be slow on it: every '[' when its scans would
+    pass MARKDOWN_LINK_SCAN_LIMIT characters, else the '[' of each link (one whose ']' is followed by '(' or '[') past
+    those MARKDOWN_LINK_COPY_LIMIT allows."""
     cost, opened, links = 0, [], []
     for match in re.finditer(r'[\[\]]', text):
         if match.group() == '[':
@@ -178,9 +171,8 @@ def _neutralise_space_runs(text: str) -> str:
 
 def neutralise_quadratic_markdown(text: str) -> str:
     """`text`, about to be given to markdown2, with each construct markdown2 reads in super-linear time written as
-    character references when the text holds enough of it to be slow (see MARKDOWN_RENDER_CAP above), and a long
-    line after a markdown="1" block tag moved to the next line, as markdown2 would split it. The identity on ordinary
-    markdown."""
+    character references when the text holds enough of it to be slow (see MARKDOWN_RENDER_CAP in app/utils.py), and a
+    long line after a markdown="1" block tag moved to the next line. The identity on ordinary markdown."""
     if '[' in text:
         text = _neutralise_links(text)
     text = _MARKDOWN_LONG_BACKTICK_RUN_RE.sub(lambda match: '&#96;' * len(match.group()), text)

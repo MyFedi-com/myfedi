@@ -1,11 +1,10 @@
-"""Pages of what a person keeps, newest kept first: bookmarks and favourites (each a marker on a post or a comment, two
-tables apiece), blocks and domain blocks. Mastodon pages these by the marker, not by the status or account it marks,
-and names the next page in a Link header, which apps follow as given.
+"""Pages of what a person keeps, newest kept first: bookmarks and favourites, blocks and domain blocks. Mastodon pages
+these by the marker, not by what it marks, and names the next page in a Link header.
 
-A cursor is digits, as a Mastodon id is: the moment the marker was made (microseconds since 2000), its table (0, or 1
-for a comment's) and its row id in ten digits, so cursors sort as the markers do and each names one. A cursor that is
-none of that bounds nothing. As app.mastodon.paging does for statuses, each source is cut at the bounds and the page is
-the top of the sources merged."""
+A cursor is digits, as a Mastodon id is: when the marker was made (microseconds since 2000), its table (0, or 1 for a
+comment's) and its row id in ten digits, so cursors sort as the markers do. A malformed cursor bounds nothing. Each
+source is cut at the bounds and the page is the top of the sources merged, as in app.mastodon.paging.
+"""
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 

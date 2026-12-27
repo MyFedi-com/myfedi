@@ -230,12 +230,7 @@ def get_user_replies(auth, data, mentions=False):
         for result in results:
             # result[0] = Notification.targets
             # result[1] = Notification.read
-            # D1184. The second append had no membership test, while the one
-            # above it does -- so a notification of the right subtype whose
-            # `targets` carry no `comment_id` broke the whole endpoint:
-            # `KeyError: 'comment_id'`, measured as PROBE bg3 and bg4. The
-            # column is a free-form JSON dict and several subtypes write
-            # different keys into it.
+            # `targets` is free-form JSON, and some subtypes carry no `comment_id` (D1184).
             if 'comment_id' in result[0]:
                 all_comment_ids.append(result[0]['comment_id'])
                 if result[1] == True:
@@ -356,14 +351,6 @@ def put_user_save_user_settings(auth, data):
     genai_visibility = data['genai_visibility'] if 'genai_visibility' in data else None
     show_read_posts = data['show_read_posts'] if 'show_read_posts' in data else None
     about = data['bio'] if 'bio' in data else None
-    # D1186. These read `default_sort_type` and tested for `default_sort` --
-    # two different keys. The schema declares `default_sort_type` and
-    # marshmallow passes only declared fields, so the test could never be
-    # true: BOTH settings were unchangeable through the API, silently.
-    # Measured:
-    #
-    #     PROBE bh1 outcome: accepted | default_sort now: 'hot'   (asked for 'New')
-    #     PROBE bh2 outcome: KeyError: 'default_sort_type'        (sending the tested key)
     default_sort = data['default_sort_type'] if 'default_sort_type' in data else None
     default_comment_sort = data['default_comment_sort_type'] if 'default_comment_sort_type' in data else None
     extra_fields = data['extra_fields'] if 'extra_fields' in data else None
@@ -384,18 +371,9 @@ def put_user_save_user_settings(auth, data):
     bot = data['bot'] if 'bot' in data else None
     display_name = data['display_name'] if 'display_name' in data else False
 
-    # D1405. The comment below used to read "valid url passed", and nothing checked
-    # that: the schema field is `fields.String` with `metadata={"format": "url"}`, and
-    # marshmallow does not validate `metadata`. The string became `File.source_url`,
-    # which `User.avatar_image()` and `cover_image()` return unchanged when there is no
-    # local copy, and eight templates put those in a bare `href` -- so any authenticated
-    # user could give themselves an avatar of `javascript:...` and have it clicked on
-    # their own profile page by anyone who visited it.
-    #
-    # Refused rather than dropped, unlike the federated path: this value came from a
-    # caller who is waiting for an answer and can fix it, where a peer's document is
-    # ingested as much as it can be. http(s) is the rule because make_image_sizes
-    # FETCHES this url with httpx.
+    # The URL is fetched by make_image_sizes and shown in a bare `href`, so only http(s) is allowed (the schema's
+    # "format" is not validated); a `javascript:` one would run on the profile page (D1405). Refused, not dropped as in
+    # the federated path: this caller can fix it.
     if "avatar" in data:
         if not data["avatar"]:
             # null value passed, remove avatar image
@@ -935,12 +913,8 @@ def put_user_notification_state(auth, data):
     # commit that change to the db
     db.session.commit()
 
-    # D1187. `_process_notification_item` builds `status` from `item.read`,
-    # and it runs ABOVE the write -- so marking a notification read answered
-    # `'Unread'`, contradicting the change it had just made. Measured: `PROBE
-    # bh4 answered status: 'Unread' | stored read: True`. The view is built
-    # first on purpose: it is what validates the notification is one this
-    # endpoint can represent, and nothing should be written if it is not.
+    # The view is built before the write, because building it checks that this endpoint can represent the notification,
+    # so its status is set here (D1187).
     res['status'] = 'Read' if read_state else 'Unread'
 
     return res
@@ -964,12 +938,7 @@ def put_user_mark_all_notifications_read(auth):
     user = authorise_api_user(auth, return_type='model')
     # set all the user's notifs as read
     db.session.execute(text('UPDATE notification SET read=true WHERE user_id = :user_id'), {'user_id': user.id})
-    # D1188. The rows were updated and `user.unread_notifications` was not --
-    # and that column is what `get_user_unread_count` answers with, so the
-    # badge kept its number after "mark all as read". Measured: `PROBE bh5
-    # counter column: 1 | counted unread: {'count': 0}`.
-    # `post_user_mark_all_as_read`, the same intent one endpoint away, zeroes
-    # it: fact 478 again.
+    # The column `get_user_unread_count` answers with.
     user.unread_notifications = 0
     # save the changes to the db
     db.session.commit()
@@ -986,14 +955,8 @@ def post_user_verify_credentials(data):
     # email anywhere. A handle on a domain this site does not host finds nobody, and fails as a wrong password does
     user = auth_util.find_user(username)
 
-    # D1179. The API's own login (`api_log_user_in`) refuses a
-    # banned account with `incorrect_login`; this endpoint answered 200 for
-    # one. A client that asks here whether a password is good was told yes for
-    # an account that cannot log in -- and the pair of answers distinguished a
-    # banned account from a wrong password, which is the account-state oracle
-    # D1131 closed on the web arm. Measured: `PROBE bf6 outcome: accepted`.
-    # `is_ban_exempt()` matches the login's own carve-out for whoever set the
-    # instance up.
+    # A banned account is refused as the API's own login (`api_log_user_in`) refuses it, so the answer never tells one
+    # from a wrong password (D1179). `is_ban_exempt()` is the login's own exception for whoever set the instance up.
     # Onion only (spec 3.7): a password check like /user/login, counted on the same counters (OnionLoginGate)
     gate = onion_login_gate(username, user)
     if gate.wait:
@@ -1027,10 +990,6 @@ def post_user_set_flair(auth, data):
     user = authorise_api_user(auth, return_type='model')
     community_id = data['community_id']
 
-    # D1175. `community_id` is whatever the caller sent, and the INSERT below
-    # carries it into `user_flair.community_id`, which is a foreign key:
-    # `psycopg2.errors.ForeignKeyViolation ... user_flair_community_id_fkey`,
-    # measured as PROBE bf1.
     a_community(community_id)   # hidden here or nobody's: one answer (follow-up F6)
 
     try:
@@ -1072,9 +1031,6 @@ def post_user_set_note(auth, data):
     target_user_id = data["person_id"]
     note_text = data["note"] if "note" in data else None
 
-    # D1176. `user_note.target_id` is a foreign key and `person_id` is
-    # whatever the caller sent: `psycopg2.errors.ForeignKeyViolation ...
-    # user_note_target_id_fkey`, measured as PROBE bf3.
     a_person(target_user_id)   # hidden here or nobody's: one answer (follow-up F6)
 
     if note_text:
@@ -1112,10 +1068,6 @@ def post_user_ban(auth, data):
                             f"Current time: {utc_z(utcnow(), 'microseconds')} - "
                             f"Time provided: {utc_z(expires_at, 'microseconds')}")
 
-    # D1177. `ban_user` does `db.session.get(User, person_id)` and then
-    # `to_ban.banned = True`, so an id that does not resolve was
-    # `AttributeError: 'NoneType' object has no attribute 'banned'`.
-    # Measured as PROBE bf5.
     target = a_person(target_user_id)   # hidden here or nobody's: one answer (follow-up F6)
     # the profile's ban page's rule (D1178: only an admin bans an admin, nobody user 1; RB6: a holder scoped to a
     # domain bans nobody holding a role)

@@ -148,25 +148,9 @@ def post_feed_follow(auth, data):
     user = authorise_api_user(auth, return_type='model')
     feed = a_feed(feed_id, 'could not find feed')
 
-    # D1173. Nothing here asked whether this account may see the feed at all.
-    # `get_feed` refuses a private one to anybody but its owner --
-    # `PROBE bb1 outcome: Exception: access_denied` -- and this endpoint, one
-    # function below it, took the id and joined:
-    #
-    #     PROBE bb2 outcome: accepted | member now: True
-    #
-    # which is not merely an unwanted membership row. `show_feed`
-    # (app/feed/routes.py:447) serves a private feed to anyone for whom
-    # `feed.subscribed(current_user.id)` is true, so following by id was a way
-    # around the restriction entirely:
-    #
-    #     PROBE bb7 subscribed before: 0 | after: 1
-    #
-    # Fact 478 again: the same question asked at two ends, guarded at one.
-    # Leaving is not gated -- somebody who is already a member may always get
-    # out, including of a feed that has since been made private.
-    # A feed the caller may not read answers as one nobody holds, joining or leaving (per-domain feeds Task 7, review
-    # I2: `access_denied` told which ids are private feeds); one it still holds a membership row of it may leave.
+    # A feed the caller may not read answers as one nobody holds, joining or leaving: `access_denied` would tell which
+    # ids are private feeds (per-domain feeds Task 7, review I2). A member may leave one that has since been made
+    # private. Joining is gated because `show_feed` serves a private feed to its members (D1173).
     if not feed_readable_by(feed, user.id) and (follow or feed_membership(user, feed) == SUBSCRIPTION_NONMEMBER):
         raise Exception('could not find feed')
 
@@ -179,11 +163,10 @@ def post_feed_follow(auth, data):
 
 
 def _require_own_parent_feed(parent_feed_id, current_feed_id, user_id, domain):
-    # The web form offers only the feed owner's own feeds (feeds_for_form), and for an
-    # edit not the feed itself; the API holds to the same list. None/0 means no parent.
-    # This is the API's first guard and answers parent_feed_not_allowed alike for a missing, non-integer, other-domain
-    # or other-owner parent; shared make_feed/edit_feed's parent_feed_invalid is the second, which no HTTP caller reaches.
-    # `user_id` is the owner: the caller creating a feed, the feed's owner when an admin edits it.
+    # The web form offers only the feed owner's own feeds (feeds_for_form), and for an edit not the feed itself; the
+    # API holds to the same list. None/0 means no parent. A missing, non-integer, other-domain or other-owner parent
+    # all answer parent_feed_not_allowed. `user_id` is the owner: the caller creating a feed, the feed's owner when an
+    # admin edits it.
     if not parent_feed_id:
         return
     try:
@@ -197,9 +180,6 @@ def _require_own_parent_feed(parent_feed_id, current_feed_id, user_id, domain):
 def post_feed(auth, data):
     user = authorise_api_user(auth, return_type='model')
     public = data['public'] if 'public' in data else True
-    # D1371. The slugify/lower/owner-suffix rule used to be applied here as well
-    # as in `make_feed` and `edit_feed`. `make_feed` owns it now, so the name a
-    # feed is created under cannot depend on which caller made it.
     url = data['name']
     title = data['title']
     description = data['description'] if 'description' in data else ''

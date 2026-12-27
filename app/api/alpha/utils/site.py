@@ -55,11 +55,8 @@ def get_site_instance_chooser_search(query_params):
     for instance in instances.all():
         if instance.hide or instance_banned(instance.domain):
             continue
-        # InstanceChooser.data is free-form JSON filled in by whoever added the
-        # row, so every key here is read with `.get`: one row missing
-        # `registration_mode` or `language` used to be a KeyError that took the
-        # whole listing with it, for every caller, until someone edited that
-        # row.
+        # InstanceChooser.data is free-form JSON, so every key is read with `.get`: one bad row must not fail the
+        # listing.
         instance_data = dict(instance.data or {})
         if instance_data.get('registration_mode') == 'Closed':
             continue
@@ -100,10 +97,6 @@ def post_site_block(auth, data):
     instance_id = data['instance_id']
     block = data['block']
 
-    # An instance nobody holds used to reach the database as an insert against
-    # a missing foreign key: the caller got psycopg2's ForeignKeyViolation with
-    # the SQL in it, and the rest of the request's session was poisoned behind
-    # it.
     if not db.session.get(Instance, instance_id):
         raise Exception('instance not found')
 

@@ -53,15 +53,11 @@ def feeds_for_form_children(feeds, current_feed: int, depth: int) -> List[Tuple[
 
 
 def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False, *, signed_in: bool):
-    """The feed `~name@server` names: one of ours on that hosted domain (never fetched), else the stored remote feed,
-    else, with `allow_fetch`, the one WebFinger finds. Never one this storefront hides from its reader
-    (`feed_shown_here`), who is signed in when `signed_in` says so. Every caller says (Task 7 review M5, Task 9
-    review M4): the API its caller's, a page its session's, a worker True (the primary domain's signed-in reader)."""
+    """The feed `~name@server` names: one of ours on that hosted domain (never fetched), else the stored remote
+    feed, else, with `allow_fetch`, the one WebFinger finds. None for one this storefront hides from its reader
+    (`feed_shown_here`), who is signed in when `signed_in` says so (a worker passes True)."""
     if address.startswith('~'):
-        # Exactly two parts, or the address is not one: '~a@b@c' used to raise
-        # ValueError out of this unpacking, and feed_add_remote's first arm
-        # accepts any '~...@...' string, so that was a 500 from the add-remote
-        # box. The callers already have a not-found path for None.
+        # exactly two parts: feed_add_remote accepts any '~...@...' string
         parts = address[1:].split('@')
         if len(parts) != 2:
             return None
@@ -102,7 +98,7 @@ def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False,
 
         if webfinger_data.status_code == 200:
             webfinger_json = webfinger_data.json()
-            # D1397, as search_for_community:77.
+            # a remote host's document, so the types are checked (D1397)
             if not isinstance(webfinger_json, dict) or not isinstance(webfinger_json.get('links'), list):
                 return None
             for links in webfinger_json['links']:
@@ -131,10 +127,9 @@ def search_for_feed(address: str, allow_fetch: bool = True, retry: bool = False,
 
 
 def actor_to_feed(actor, signed_in: bool | None = None) -> Feed | None:
-    """The unbanned feed a `/f/<actor>` path segment names: a local name on its domain (a bare name is the
-    storefront's, `name@host` that hosted domain's, never fetched), else the remote feed whose `ap_id` the handle is.
-    The one resolver for every path that names a feed. None for a feed this storefront hides from its reader
-    (`feed_shown_here`; `signed_in` as there), as for one nobody holds: an onion feed exists on the onion only."""
+    """The unbanned feed a `/f/<actor>` path segment names, or None: a local name on its domain (a bare name is the
+    storefront's, `name@host` that hosted domain's, never fetched), else the remote feed whose `ap_id` the handle
+    is. A feed this storefront hides from its reader (`feed_shown_here`) is None too."""
     return Feed.query.filter(named_by_actor(Feed, actor.strip().lower()), Feed.banned.is_(False),
                              feeds_shown_here_clause(signed_in)).first()
 

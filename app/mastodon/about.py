@@ -1,19 +1,18 @@
 """The instance's documents beyond v1 and v2 (app.mastodon.instance): its extended description, privacy policy and
-terms, the servers it knows, its weekly activity, and the language pairs its translator offers.
+terms, the servers it knows, its weekly activity, and its translator's language pairs.
 
-- extended_description: the about page's text, the CMS page at /about where an admin wrote one (as the web's about
-  page shows it), else the domain's own about text.
-- privacy_policy: the CMS page at /privacy where there is one, else the privacy page PieFed ships, as the web's
-  /privacy page chooses. These two and the terms are open on a private instance, as their web pages are; a CMS page
-  for members only is answered to a signed-in person alone.
-- terms_of_service: the terms the sign-up form links (the site's terms URL); 404 where none is set, as Mastodon
-  answers. PieFed keeps no dated versions, so the one version there is is the only one a date finds.
+- extended_description: the CMS page at /about where there is one, else the domain's own about text.
+- privacy_policy: the CMS page at /privacy where there is one, else the page PieFed ships. This and the terms are open
+  on a private instance, as their web pages are; a CMS page for members only is answered to a signed-in person alone.
+- terms_of_service: the site's terms URL, 404 where none is set. PieFed keeps no dated versions, so the one there is
+  is the only one a date finds.
 - peers: the domains of the servers this one has met and not lost, as Lemmy's federated_instances lists them.
-- activity: twelve weeks of local statuses, sign-ups and logins. PieFed keeps when an account was last seen, not each
-  login, so a week's logins are the accounts last seen in it: an earlier week leaves out whoever came back since.
-- translation_languages: the translator's (TRANSLATE_ENDPOINT) pairs; none when no translator is set up.
+- activity: twelve weeks of local statuses, sign-ups and logins. PieFed keeps only when an account was last seen, so
+  an earlier week leaves out whoever came back since.
+- translation_languages: the translator's (TRANSLATE_ENDPOINT) pairs; none when none is set up.
 
-A time PieFed does not keep (when a text was last changed) is the epoch, as the announcement's is (app.mastodon.extras)."""
+A time PieFed does not keep (when a text was last changed) is the epoch.
+"""
 import re
 from datetime import datetime, timedelta
 

@@ -1,10 +1,10 @@
 """Pixelfed people (interop D24): up to MAX_PAGES pages of each host's landing directory, which lists only public
 accounts marked `is_suggestable`. A 404 means the host's admin has the directory off; that host is skipped.
 
-Two sources of hosts, each refreshed and capped on its own. `pixelfed.org`: the servers pixelfed.org lists at
-/servers (they applied and follow its guidelines), by user count; one it files under Adult has its people marked NSFW.
-`fedidb`: FediDB's Pixelfed hosts, leaving out those the curated list covers, so no directory is read twice; if the
-curated list cannot be read, none is left out."""
+Two sources of hosts, each refreshed and capped on its own: `pixelfed.org`, the servers listed at /servers, where one
+filed under Adult has its people marked NSFW; and `fedidb`, FediDB's Pixelfed hosts without those (all of them if the
+first list cannot be read).
+"""
 from app.discovery import KIND_PERSON, sources
 
 FEDIDB_URL = 'https://api.fedidb.org/v1/servers'

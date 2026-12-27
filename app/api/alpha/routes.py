@@ -133,10 +133,7 @@ def get_alpha_site_instance_chooser():
 @site_bp.response(200, GetSiteInstanceChooserSearchResponse)
 @site_bp.alt_response(400, schema=DefaultError)
 def get_alpha_site_instance_chooser_search(data):
-    # The API gate as well as the chooser's own, which is what every other
-    # route here has and what the sibling /site/instance_chooser has. Without
-    # it, an instance that had turned the chooser on and the alpha API off
-    # answered this one endpoint anyway.
+    # The API gate as well as the chooser's own, as every other route here has.
     if not enable_api():
         return abort(400, message="alpha api is not enabled")
     if get_setting('enable_instance_chooser', False):
@@ -1936,12 +1933,6 @@ def post_alpha_user_register(data):
     if not enable_api():
         return abort(400, message="alpha api is not enabled")
     resp = post_user_register(data)
-    # D1417. This was `UserRegistrationRequest().load(resp)` -- the REQUEST schema, whose
-    # required fields are `username`, `password` and `password_verify`. A response shaped
-    # like `UserRegistrationResponse` (jwt / registration_created / verify_email_sent)
-    # could never satisfy it, so the endpoint would have answered 400 to every successful
-    # registration. It was latent while `post_user_register` was a stub (D1181); the
-    # endpoint is implemented now (app.auth.util.register_from_api).
     return UserRegistrationResponse().load(resp)
 
 

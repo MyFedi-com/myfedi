@@ -24,16 +24,16 @@ CHARSET = "UTF-8"
 
 
 def from_header(name: str, address: str) -> str:
-    """A From header value for `address` under the display name `name`, as a reader parses it back: a name with a
-    comma, quote or other special quoted (RFC 5322 §3.2.5, §3.4), a non-ASCII one an RFC 2047 encoded-word of the
-    name alone, never of the address too (RFC 2047 §5), which is also what Amazon SES asks for."""
+    """A From header value for `address` under the display name `name`: a name with a comma, quote or other special is
+    quoted (RFC 5322 §3.2.5, §3.4), a non-ASCII one is an RFC 2047 encoded-word, of the name alone and never the
+    address (RFC 2047 §5)."""
     return formataddr((name, address), charset=CHARSET)
 
 
 def mail_name(user=None) -> str:
-    """The name mail to `user` goes by: their home domain's display name, its own or else Site's, as its pages show
-    it; the primary domain's for mail to no account (per-domain branding, spec §3.3). Read through `branding_for`, not
-    the request's site row, which a Celery task or a cron job has none of."""
+    """The name mail to `user` goes by: their home domain's display name, its own or else Site's; the primary domain's
+    for mail to no account (per-domain branding, spec §3.3). Read through `branding_for`, because a Celery task or a
+    cron job has no request's site row."""
     return branding_for(user.home_domain() if user is not None else primary_domain()).name
 
 
@@ -403,14 +403,6 @@ class SMTPEmailService:
 
         self.recipients = in_recipients
 
-    # `set_cc_bcc` was removed here. It read `self.msg.CC` and `self.msg.BCC`,
-    # which are not attributes of `email.message.Message` -- the headers are
-    # `self.msg['CC']` -- so calling it was `AttributeError: 'MIMEText' object
-    # has no attribute 'CC'`. It also ignored both of its arguments and
-    # appended the lists it built to `self.recipients`, where a list rather
-    # than an address would have been handed to `replace_header('To', ...)`.
-    # Nothing called it.
-
     def add_recipient(self, in_recipient):
         """Adds a recipient to the back of the list
         :param in_recipient: Recipient email addresses
@@ -426,12 +418,7 @@ class SMTPEmailService:
         if self.username and self.password:
             self.smtpserver.login(self.username, self.password)
         self.connected = True
-        # The one line here worth keeping, and kept at debug rather than
-        # printed: it is the only signal that separates "could not reach or log
-        # in to the SMTP server" from "reached it and the send failed", and
-        # send_async_email swallows neither -- an operator reading a bug report
-        # about undelivered mail has nothing else to distinguish the two. The
-        # server name is config, not user data.
+        # Separates "could not reach or log in to the SMTP server" from "reached it and the send failed".
         current_app.logger.debug('SMTP connected to %s', self.server_name)
 
     def disconnect(self):

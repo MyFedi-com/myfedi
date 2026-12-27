@@ -1,12 +1,11 @@
 """PayPal's REST API: Subscriptions v1 for what recurs, Orders v2 for a one-off. Never offered on the onion (C11).
 
-**Not run against PayPal.** Its API docs confirm the calls, but not the fields inside a webhook's payload, which are written here
-from what PayPal is known to send. So a payload of another shape grants nothing rather than something wrong, and a sandbox
-run is owed before anybody is charged.
+**Not run against PayPal.** Its API docs confirm the calls, but not the fields inside a webhook's payload, so a payload
+of another shape grants nothing, and a sandbox run is owed before anybody is charged.
 
-A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount can only
-be checked against a payment (spec, Security). A browser coming back from PayPal does nothing: an order is captured when the
-webhook says it was approved.
+A subscription starts on its first completed payment, not on being approved: an approval isn't money, and the amount
+can only be checked against a payment (spec, Security). A browser coming back from PayPal does nothing: an order is
+captured when the webhook says it was approved.
 """
 import json
 from datetime import datetime, timezone

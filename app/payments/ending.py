@@ -1,7 +1,6 @@
-"""When a cancelled subscription ends (plan 2026-11-15-btc-daily-price.md, B6): at the end of its current
-subscription month, counted from its start, or when what was paid for runs out if that is sooner. Never mid-month, and
-never past the month. A whole refund is the exception: it ends the subscription at once (`end_now`; refund policy
-2026-12-18), because nothing of it is paid for any more."""
+"""When a cancelled subscription ends (plan 2026-11-15-btc-daily-price.md, B6): at the end of its current subscription
+month, counted from its start, or when what was paid for runs out if that is sooner. The exception is a whole refund,
+which ends it at once (`end_now`; refund policy 2026-12-18)."""
 import calendar
 from datetime import datetime
 

@@ -79,9 +79,7 @@ def graph(method: str, path: str, token: str | None, params: dict | None = None,
     return answer_of(fetch('POST', graph_url(path), data=fields, **kwargs), 'Facebook')
 
 
-# --------------------------------------------------------------------------
-# pausing before Graph refuses (spec 18.3, taken from Mixpost)
-# --------------------------------------------------------------------------
+# --- pausing before Graph refuses (spec 18.3, taken from Mixpost) ---
 
 def _pause_key(scope: str, ident) -> str:
     return f'connections:pause:meta:{scope}:{ident}'
@@ -171,9 +169,9 @@ def _granted_pages(user_token: str, scope: str) -> list[str]:
 
 
 def pages_of(user_token: str, fields: str, scope: str) -> list[dict]:
-    """The Pages a sign-in gave access to. `/me/accounts` can leave out a Page the member chose (Pages a business
-    portfolio owns are reported missing from it), so each Page granted for `scope` that it does not list is read by its
-    id, and marked `granted`: it has no `tasks`, which only the list gives. A failure here keeps what the list gave."""
+    """The Pages a sign-in gave access to. `/me/accounts` can leave out a Page the member chose (one a business
+    portfolio owns), so each Page granted for `scope` that it does not list is read by its id, and marked `granted`: it
+    has no `tasks`, which only the list gives. A failure here keeps what the list gave."""
     listed = graph('GET', 'me/accounts', user_token, {'fields': f'{fields},tasks', 'limit': 100})
     pages = [page for page in listed.get('data') or [] if isinstance(page, dict)]
     known = {str(page.get('id')) for page in pages}

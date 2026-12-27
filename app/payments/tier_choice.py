@@ -1,9 +1,8 @@
 """Registering for a paid domain's tiers in three short questions: which tier, how often, paid how.
 
-An offer is one tier for one period with one provider, so three tiers sold monthly and yearly in three ways make a list
-of eighteen. What ties a tier's offers together is their titles up to the first comma or bracket: 'Gold, monthly (Card)'
-and 'Gold, yearly (PayPal)' are both 'Gold'. Offers that this can't tell apart, or whose price depends on how they are
-paid, stay one list, where each has its own title and price.
+An offer is one tier for one period with one provider. What ties a tier's offers together is their titles up to the
+first comma or bracket: 'Gold, monthly (Card)' and 'Gold, yearly (PayPal)' are both 'Gold'. Offers that this can't tell
+apart, or whose price depends on how they are paid, stay one list, where each has its own title and price.
 """
 import re
 
@@ -45,9 +44,10 @@ def _tier_label(name: str, tiers: list[Offer]) -> str:
 
 
 def ask_in_groups(form, tiers: list[Offer], default: Offer) -> bool:
-    """Fill the form's three questions from `tiers`, and its `tier` from their answers. A question left unanswered has
-    `default`'s answer, but for how to pay: that is the first method it is sold by, a card where it can be. A `tier` sent by id is taken as it is, and shown as the answers. False, with nothing done, where
-    the tiers can only be a list."""
+    """Fill the form's three questions from `tiers`, and its `tier` from their answers. An unanswered question takes
+    `default`'s answer, except how to pay: that is the first method the tier is sold by, a card where it can be. A
+    `tier` sent by id is taken as it is, and shown as the answers. False, with nothing done, where the tiers can only
+    be a list."""
     if not groupable(tiers):
         return False
     form.tier_name.choices = [(name, _tier_label(name, tiers)) for name in dict.fromkeys(tier_name(o) for o in tiers)]

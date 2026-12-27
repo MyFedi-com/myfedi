@@ -120,9 +120,10 @@ def send_microblog_note(post, user, community, recipients: list, edit: bool) -> 
     """Push a local microblogs post as the Note microblog_note builds (spec 2026-10-14 §4.2, §6.1, §10 A6).
 
     Two independent fan-outs. The community Announces a public post to its threadiverse followers, as any local
-    community does. The author's Create (or Update) goes to every mentioned user's instance and every follower's
-    instance, whether or not that instance also got the Announce. A Mastodon follower given only a boost would not
-    see the post as its author's own status, and a receiver dedupes by object id."""
+    community does. The author's Create (or Update) goes to every mentioned user's and every follower's instance,
+    whether or not it also got the Announce: a Mastodon follower given only a boost would not see the post as its
+    author's own status, and a receiver dedupes by object id.
+    """
     note = microblog_note(post, recipients)
     verb = 'update' if edit else 'create'
     remote_author = not user.is_local()   # as send_post: only the community's Announce goes out for it
@@ -495,10 +496,7 @@ def send_post(post_id, edit=False, session=None):
     # send the amended copy of the Create to anyone who is following the User, but hasn't already received something
     # S7.2: a followers-only post's cc is its mentions; the followers collection in `to` already names its followers
     for follower in ([] if followers_only else followers):
-        # remote_user_id is a nullable FK -- see the same shape in
-        # app/shared/tasks/deletes.py. The None is kept out of .get(), which
-        # SQLAlchemy warns may stop answering None, and `if user_details`
-        # below remains the single decision this loop makes.
+        # remote_user_id is nullable, and SQLAlchemy warns about get() with a NULL primary key.
         user_details = (session.get(User, follower.remote_user_id)
                         if follower.remote_user_id else None)
         if user_details:

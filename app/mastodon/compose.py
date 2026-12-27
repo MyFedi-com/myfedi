@@ -3,16 +3,15 @@
 Where a status goes (M4):
 - `in_reply_to_id`: a comment on that post, or under that comment.
 - otherwise, a status mentioning a community (`@name@host` or `!name@host`, the first one it names): a post there,
-  titled as an inbound Mastodon note is (its first sentence, `microblog_content_to_title`).
-- otherwise: a post in the person's microblogs (the local `microblogs` community), titled the same way.
+  titled as an inbound Mastodon note is (`microblog_content_to_title`).
+- otherwise: a post in the person's microblogs, titled the same way.
 
-Each runs through the shared create, edit and delete functions the alpha API and the web use, as the token's person
-(app.utils.Authorised). Mastodon's `spoiler_text` is the content warning, `sensitive` NSFW, `private` visibility
-followers-only (microblogs alone take it); `direct` is a chat message (app.mastodon.chats). A repeat with the same `Idempotency-Key` within
-an hour answers the status the first one made, as Mastodon's does (Tusky sends one with every status). `media_ids`
-(the person's own uploads, app.mastodon.media) make an image post (one) or a gallery (two to four), and go
-in a comment's body as pictures. A `poll` makes a poll post (app.mastodon.polls), and `scheduled_at` a
-scheduled post (app.mastodon.scheduled)."""
+Each runs through the shared create, edit and delete functions, as the token's person. `spoiler_text` is the content
+warning, `sensitive` NSFW, `private` visibility followers-only (microblogs alone take it); `direct` is a chat message
+(app.mastodon.chats). A repeat with the same `Idempotency-Key` within an hour answers the status the first one made.
+`media_ids` make an image post (one) or a gallery (two to four), and go in a comment's body as pictures. A `poll`
+makes a poll post (app.mastodon.polls), and `scheduled_at` a scheduled one (app.mastodon.scheduled).
+"""
 import re
 
 from flask import g, jsonify, request

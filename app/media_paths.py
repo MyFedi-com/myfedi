@@ -10,24 +10,8 @@ from flask import current_app
 
 
 def served_path(value):
-    """The path `value` is served at, or `value` unchanged when it is not ours.
-
-    D1363. Two spellings of one normalisation lived in this file. `File.view_url`,
-    `medium_url` and `thumbnail_url` anchor it, taking `value[4:]` when the string
-    starts with the media root; seventeen places in the icon, header, avatar and
-    cover methods instead rewrote every occurrence of that prefix anywhere in the
-    string. Both are reached with `source_url`, which is a peer's string, so one
-    File could render two different URLs depending on which method a template
-    called.
-
-    Our own generated paths cannot contain a second copy of the prefix -- the shards
-    are two characters each and the filename is last -- so this is about what a peer
-    can put in `source_url`, and about there being one answer rather than two.
-
-    The seventeen sites were each an `if startswith(...) / else` pair returning the
-    rewritten value or the value itself, which is exactly this function; collapsing
-    them removed thirty-four lines that no test could reach separately.
-    """
+    """The path `value` is served at: '/static/...' for one of our 'app/static/...' paths, or `value` unchanged when it
+    is not ours. Only a leading 'app/' is read, as a peer chooses `source_url` (D1363)."""
     if not isinstance(value, str):
         return value
     return f'/{value[4:]}' if value.startswith('app/') else value
@@ -38,8 +22,8 @@ JPEG_RENDITION_ROOT = MEDIA_ROOT + '/jpeg'   # the JPEGs app/jpeg converts our W
 
 
 def jpeg_rendition_path(file_id: int) -> str:
-    """Where the JPEG of File `file_id`'s upload is cached (app/jpeg). Only that converter writes it, for that row only,
-    so the row's delete removes it without asking who else names it."""
+    """Where the JPEG of File `file_id`'s upload is cached (app/jpeg). It belongs to that row only, so the row's delete
+    removes it without asking who else names it."""
     return f'{JPEG_RENDITION_ROOT}/{file_id % 100:02d}/{file_id}.jpg'
 
 
@@ -68,10 +52,9 @@ def rendition_name(source: str, side: int) -> str:
     return f'{os.path.splitext(source)[0]}_{side}p.mp4'
 
 
-# Owner ruling H4: an upload's HLS copies, when the admin offers HLS (app.shared.tasks.media's make_hls), in
-# `<name>_hls/` beside it: a master playlist, and for each variant (the upload itself when it is H.264, then each
-# rendition) a playlist and the one fragmented MP4 it plays by byte range. The names are derived, never stored, so a
-# removal never trusts a name from the record.
+# Owner ruling H4: an upload's HLS copies (app.shared.tasks.media's make_hls), in `<name>_hls/` beside it: a master
+# playlist, and for each variant (the upload itself when it is H.264, then each rendition) a playlist and the one
+# fragmented MP4 it plays by byte range. Derived names, as rendition_name's.
 HLS_VARIANTS = ('source',) + tuple(f'{side}p' for side in RENDITION_SIDES)
 HLS_SETTING = 'video_hls'
 
@@ -119,39 +102,13 @@ def renditions_of(post) -> list[dict]:
 
 
 def s3_key_from_url(url):
-    """The object key this URL names in OUR bucket, or None if it names none.
+    """The object key this URL names in our bucket, or None if it names none.
 
-    D1343, and the S3 half of D1324. Six places turned a URL into a key by
-    `url.replace(f'https://{S3_PUBLIC_URL}/', '')` behind
-    `url.startswith(f'https://{S3_PUBLIC_URL}')`, and both halves are wrong for a
-    value that ARRIVES FROM A PEER. `File.source_url` does arrive from a peer --
-    it is set from `request_json['object']['image']['url']` and
-    `['icon'][-1]['url']`, which is what D1324 repaired for the on-disk branch of
-    the same method while leaving this one alone. Measured, with
-    `S3_PUBLIC_URL = cdn.example.com`:
+    A peer chooses `File.source_url`, and the key may be deleted (D1343). So the host must equal S3_PUBLIC_URL's, not
+    just start with it, any path prefix there must match as a whole segment, and a key with an empty, `.` or `..`
+    segment (after unquoting, as `%2e%2e` is `..`) is refused.
 
-        source_url                                     key sent to delete_objects
-        https://cdn.example.com/users/victim/avatar.webp  users/victim/avatar.webp
-        https://cdn.example.com.evil.test/x/y.png         the whole URL
-        https://cdn.example.com/../../secret.png          ../../secret.png
-        https://cdn.example.com/%2e%2e/secret.png         %2e%2e/secret.png
-        https://cdn.example.com/                          '' (the empty key)
-
-    The first line is a remote instance deleting any object in this instance's
-    bucket -- another user's avatar, another community's icon -- by naming it as
-    its post's image and waiting for the post to be deleted. The second is the
-    prefix test having no boundary, so a host that merely STARTS with ours passed
-    it.
-
-    So: the host must EQUAL the host of `S3_PUBLIC_URL`, any path prefix in
-    `S3_PUBLIC_URL` must be matched as a whole segment, the path is unquoted
-    before it is read (`%2e%2e` is `..`), and a key with an empty, `.` or `..`
-    segment is refused. Refusing is safe: nothing this instance wrote has such a
-    key, so no legitimate delete is lost.
-
-    Naming an object is not the same as owning it, which no URL can settle;
-    `s3_object_is_referenced_elsewhere` is what answers that.
-    """
+    Naming an object is not owning it: `s3_object_is_referenced_elsewhere` answers that."""
     if not isinstance(url, str) or not url:
         return None
     public = current_app.config.get('S3_PUBLIC_URL') or ''
@@ -162,9 +119,7 @@ def s3_key_from_url(url):
         parsed = urlparse(url)
     except ValueError:   # a peer's URL such as 'https://[abc/x.png'
         return None
-    # Hosts are case-insensitive, so a peer echoing the same object back in a
-    # different case names the same object. Keys are NOT, so the path is left
-    # exactly as it reads.
+    # Hosts are case-insensitive; keys are not, so the path keeps its case.
     if parsed.scheme not in ('http', 'https') or \
             parsed.netloc.lower() != base.netloc.lower():
         return None
@@ -174,9 +129,6 @@ def s3_key_from_url(url):
         if not key.startswith(prefix + '/'):
             return None
         key = key[len(prefix) + 1:]
-    # An empty key needs no test of its own: `''.split('/')` is `['']`, and an
-    # empty SEGMENT is already refused below. A separate `if not key` was here
-    # and no mutant could kill it (fact 708).
     if any(segment in ('', '.', '..') for segment in key.split('/')):
         return None
     return key

@@ -1,12 +1,10 @@
-"""Mastodon's grouped notifications (v2, Mastodon 4.3), over the same notifications as v1 (app.mastodon.notifications).
-PieFed's kinds that have a Mastodon form are a new status, a mention and a follow or follow request; Mastodon groups
-favourites, boosts and follows, none of which PieFed notifies but the follow, and an app takes any notification as a
-group of its own (`ungrouped-<id>`, the group_key v1 gives it too). So each group is one notification, and its key
-names it.
+"""Mastodon's grouped notifications (v2, Mastodon 4.3), over the same notifications as v1
+(app.mastodon.notifications). Each group is one notification (`ungrouped-<id>`, the group_key v1 gives it too): of the
+kinds Mastodon groups PieFed notifies only follows.
 
-Notification requests (Mastodon's filtered notifications, 4.3) do not exist: PieFed filters no notification into a
-pending queue (the policy accepts every kind), so there are none to list, accept or dismiss, and the policy can be set
-only to what it is."""
+PieFed holds no notification back as a request, so there are none to list, accept or dismiss, and the policy can be
+set only to what it is: every kind accepted.
+"""
 import re
 
 from flask import g, jsonify, request

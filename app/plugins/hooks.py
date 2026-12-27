@@ -9,11 +9,7 @@ import traceback
 
 logger = logging.getLogger(__name__)
 
-# Values people actually write for FLASK_DEBUG. Flask's own documentation uses
-# `true`, this repo's compose.dev.yaml uses `1`, and int() accepts only the
-# second -- which used to raise ValueError while a plugin was being imported,
-# so load_plugins' own exception handler swallowed it and the plugin silently
-# did not load.
+# FLASK_DEBUG is `true` in Flask's documentation and `1` in compose.dev.yaml.
 _DEBUG_VALUES = {'1', 'true', 'yes', 'on'}
 
 

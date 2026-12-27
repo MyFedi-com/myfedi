@@ -32,8 +32,8 @@ bp = Blueprint('tokens', __name__)
 
 LONG_CACHE = 'public, max-age=31536000, immutable'
 # A domain's set and a custom theme's counterpart are the same for everyone on their own domain and refused on every
-# other: cached for good. Every other set: who may see a community's or profile's depends on the reader (a private community's
-# members, a local-only owner hidden from visitors), so no shared cache may keep one answer for everyone
+# other: cached for good. Who may see any other set depends on the reader (a private community's members, a local-only
+# owner hidden from visitors), so no shared cache may keep one answer for everyone
 PRIVATE_CACHE = 'private, max-age=31536000, immutable'
 
 

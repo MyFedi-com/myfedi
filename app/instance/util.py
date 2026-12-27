@@ -19,14 +19,11 @@ def is_fedi_handle(handle):
 
 
 def mastodon_csv_handles(csv_bytes: bytes) -> list[str]:
-    """The handles in the first column of an uploaded Mastodon follows export, in file order.
-
-    Rows whose first field is not a handle -- the header row, blank lines, anything else -- are skipped. Raises
-    csv.Error for a file that decodes but will not parse as CSV; instance_add_people answers that with a message.
+    """The handles in the first column of an uploaded Mastodon follows export, in file order. Rows whose first
+    field is not a handle (the header, blank lines) are skipped. Raises csv.Error for a file that will not parse as
+    CSV.
     """
-    # D805: UTF-8, then UTF-8 with a byte-order mark, then Latin-1, which decodes any bytes at all. UTF-8 with a mark
-    # is UTF-8 that starts with U+FEFF, so it needs no decode of its own: whatever fails as UTF-8 fails as utf-8-sig
-    # too, and the mark utf-8 keeps as text is stripped below.
+    # D805: UTF-8, else Latin-1, which decodes any bytes. A byte-order mark decodes as U+FEFF, stripped below.
     try:
         csv_text = csv_bytes.decode('utf-8')
     except UnicodeDecodeError:

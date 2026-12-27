@@ -166,10 +166,8 @@ _AP_ALTERNATE_FORBIDDEN = re.compile(r'[\s\x00-\x1f\x7f<>"\',;\\`]')
 
 def ap_alternate_url(actor) -> str | None:
     """The ActivityPub id an HTML page about `actor` (a User, Community or Feed) advertises as its alternate (C1
-    item 1). A local actor's is public_url(), the id its actor document serves. A remote actor's is its own id,
-    ap_profile_id -- not ap_public_url, which a peer may point at its HTML page (Mastodon's /@name).
-    A remote server chose that id and it goes into a Link header, so it is returned only when it is a clean
-    http(s) URL with a host and none of the characters that could add Link values or parameters; else None."""
+    item 1): a local actor's public_url(), a remote one's ap_profile_id (ap_public_url may be an HTML page). None when
+    it is not a clean URL, since a remote server chose it and it goes into a Link header."""
     return clean_ap_url(actor.public_url() if actor.is_local() else actor.ap_profile_id)
 
 
@@ -187,20 +185,18 @@ def mark_site_active():
 
 
 def site_last_active() -> str:
-    # timestamp of when the most recent post or comment arrived, for use in ETags.
-    # Read only: a page view (an onion one too, which writes nothing to the main redis) never sets it. Until the first
-    # new content marks it, every ETag carries the same '0', which is as stable as a stamp would be.
+    # When the newest post or comment arrived, for use in ETags; '0' until the first one. Read only: an onion page view
+    # must write nothing to the main redis.
     return app_pkg.redis_client.get('site_last_active') or '0'
 
 
-# The characters an entity-tag may hold unescaped (RFC 9110 section 8.8.3: etagc is %x21 / %x23-7E / obs-text) that
-# quote() would otherwise escape; space, DQUOTE, backslash, controls and '%' itself are percent-encoded instead.
+# The etagc characters (RFC 9110 section 8.8.3) that quote() would otherwise escape.
 _ETAGC_SAFE = "!#$&'()*+,-./:;<=>?@[]^_`{|}~"
 
 
 def etag_opaque(value) -> str:
-    """The opaque part of the entity-tag for `value` (a view's state string): only etagc characters, the rest
-    percent-encoded, so a sort or a host taken from the request can never break the header."""
+    """The opaque part of the entity-tag for `value` (a view's state string): anything but etagc characters is
+    percent-encoded, so request text in it cannot break the header."""
     return quote(str(value), safe=_ETAGC_SAFE)
 
 
@@ -210,17 +206,15 @@ def quoted_etag(value) -> str:
 
 
 def request_etag_matches(etag) -> bool:
-    """Whether the request's If-None-Match matches the current state `etag` (unquoted, as views build it), by RFC
-    9110 section 13.1.2: the field is a list, compared weakly (`W/"x"` matches `"x"`, as a proxy that compresses
-    weakens it), and `*` matches any current representation. An unquoted validator, as this app sent before it
-    quoted them, still matches its own value."""
+    """Whether the request's If-None-Match matches the current state `etag` (unquoted, as views build it): a list,
+    compared weakly, where `*` matches anything (RFC 9110 section 13.1.2). An unquoted validator matches its value."""
     if 'If-None-Match' not in request.headers:
         return False
     return request.if_none_match.contains_weak(etag_opaque(etag))
 
 
 def return_304(etag, content_type=None):
-    """A 304 for the current state `etag`: anonymous visitors get its ETag, quoted, whatever list or `*` they sent."""
+    """A 304 for the current state `etag`: anonymous visitors get its ETag, quoted."""
     resp = make_response('', 304)
     resp.headers.add_header('Cache-Control', 'no-cache, must-revalidate')
     if current_user.is_anonymous:
@@ -239,10 +233,9 @@ def getmtime(filename):
         return os.path.getmtime('app/static/' + filename)
 
 
-# do a GET request to a uri, return the result. At most max_bytes of body within max_seconds (_capped_get), or
-# ResponseTooLarge, which is not retried. A transport error is not retried either: one attempt, no sleep, so no
-# request or inbox path can wait (D738/D775). Only a housekeeping Celery task passes retry=True, which sleeps 3-10 s
-# and tries once more with a doubled timeout. An ActivityPub GET answered with a web page is sent once more, for one type
+# GET a uri: at most max_bytes of body within max_seconds (_capped_get), or ResponseTooLarge. One attempt, so no
+# request or inbox path can wait (D738/D775); only a housekeeping Celery task passes retry=True, which sleeps 3-10 s and
+# tries once more with a doubled timeout. An ActivityPub GET answered with a web page is sent once more, for one type
 # (_single_type_headers), within what is left of max_seconds; if that fails the page is the answer.
 def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BYTES,
                 max_seconds: float = FETCH_MAX_SECONDS, retry: bool = False) -> httpx.Response:
@@ -268,12 +261,7 @@ def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BY
     try:
         response = fetch(timeout)
     except (ResponseTooLarge, RequestNotSendable):
-        # Neither is retried. Retrying a hostile body doubles what it costs. RequestNotSendable is httpx refusing
-        # the request (InvalidURL, ValueError, StreamError), normalised by _capped_get for the same reason these
-        # were always normalised here: callers of get_request catch httpx.HTTPError. httpx.InvalidURL is neither an
-        # HTTPError nor a ValueError -- it descends straight from Exception -- so without this it escaped past
-        # every handler here. Reachable whenever is_invalid_get_request_uri lets the uri through: under DEBUG it
-        # short-circuits to False, and 'http://[v1.x]/y' passes its checks even with DEBUG off.
+        # Never retried: a second try doubles what a hostile body costs, and an unsendable request stays unsendable.
         raise
     except httpx.ReadError as connection_error:
         if not retry:
@@ -283,13 +271,7 @@ def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BY
             response = fetch(timeout * 2)
         except Exception as e:
             current_app.logger.info(f"{uri} {connection_error}")
-            # httpx.ReadError, not httpx_client.ReadError: httpx_client is an
-            # httpx.Client INSTANCE and carries no such attribute, so the old
-            # spelling raised AttributeError out of this handler instead of the
-            # intended read error. That broke the invariant every caller relies
-            # on -- that get_request normalises transport failure to
-            # httpx.HTTPError -- and it is load-bearing for fixup_url's narrowed
-            # except below, which would otherwise let the AttributeError escape.
+            # httpx.ReadError, not httpx_client.ReadError: the client instance has no such attribute.
             raise httpx.ReadError(f"HTTPReadError: {str(e)}") from connection_error
     except httpx.HTTPError as read_timeout:
         if not retry:
@@ -313,17 +295,13 @@ def get_request(uri, params=None, headers=None, *, max_bytes: int = FETCH_MAX_BY
 
 
 def get_request_capped(uri, max_bytes: int, headers=None, max_seconds: float = 15) -> tuple[int, bytes | None]:
-    """GET with get_request's guards (uri validation, User-Agent, timeout, no redirects, errors normalised to
-    httpx.HTTPError) that reads the body as a stream and gives up once it passes max_bytes, so a chunked or
-    lying response is never buffered whole. The whole download also has a wall-clock deadline (max_seconds), and
-    only an identity-encoded body is read (raw bytes), so a compressed body cannot expand past the cap. Returns
-    (status_code, body); body is None when over max_bytes or when the body is complete only after the deadline.
-    The deadline also holds at the transport (fetch_deadline): every connect, read and write gets at most the time
-    left, and one past it raises httpx.ReadTimeout (or another httpx.TimeoutException). Limit: DNS resolution is a
-    blocking lookup that neither httpx's timeouts nor the deadline interrupt, so a slow resolver can hold the call
-    past max_seconds.
-    No retry: callers use it for optional, best-effort fetches. But an ActivityPub GET answered with a web page is
-    sent once more, for one type (_single_type_headers), under the same deadline; if that fails the page is the answer."""
+    """GET with get_request's guards, streaming the body: returns (status_code, body), with body None when it is over
+    max_bytes or complete only after the deadline (max_seconds of wall clock). The body is read identity-encoded, so a
+    compressed one cannot expand past the cap.
+    Raises httpx.HTTPError, including httpx.TimeoutException past the deadline, which also bounds every connect, read
+    and write (fetch_deadline). DNS resolution is a blocking lookup the deadline does not interrupt.
+    No retry, except that an ActivityPub GET answered with a web page is sent once more, for one type
+    (_single_type_headers), under the same deadline; if that fails the page is the answer."""
     if _refused_hosted_fetch(uri, headers):
         return HOSTED_FETCH_STATUS, None
     if is_invalid_get_request_uri(uri):
@@ -391,8 +369,7 @@ SETTING_NAMES = frozenset(SETTING_COLUMNS)
 
 
 def captcha_enabled() -> bool:
-    """Whether registration asks for a captcha. One default for every reader (D1398): required until an admin turns
-    it off, because no migration or seed writes a `captcha_enabled` row."""
+    """Whether registration asks for a captcha: yes until an admin turns it off (D1398)."""
     return bool(get_setting('captcha_enabled', True))
 
 
@@ -400,10 +377,9 @@ CAPTCHA_KINDS = ('image', 'proof')
 
 
 def registration_check() -> str | None:
-    """Which check the registration form asks for while `captcha_enabled` is on (usability A11): 'image', the
-    transcription captcha with its audio, or 'proof', the proof-of-work the onion forms ask for (app/onion_guard.py),
-    with its no-JavaScript wait. None while it is off. An unknown value is the image, what was asked before. The
-    app API's registration asks for the image either way: an app cannot solve a form's puzzle."""
+    """Which check the registration form asks for (usability A11): 'image', the transcription captcha with its audio,
+    or 'proof', the onion forms' proof-of-work (app/onion_guard.py) with its no-JavaScript wait; None while
+    `captcha_enabled` is off. The app API asks for the image either way: an app cannot solve a form's puzzle."""
     return captcha_kind() if captcha_enabled() else None
 
 
@@ -429,9 +405,8 @@ def set_setting(name: str, value):
 
 
 def max_album_images() -> int:
-    """How many images a local album post may hold: the domain's `max_album_images` (an integer column), held to
-    1..MAX_ALBUM_IMAGES_CEILING whatever it says, else MAX_ALBUM_IMAGES_DEFAULT. Every reader goes through here, so
-    there is one default."""
+    """How many images a local album post may hold: the domain's `max_album_images`, held to
+    1..MAX_ALBUM_IMAGES_CEILING, else MAX_ALBUM_IMAGES_DEFAULT."""
     return min(max(get_setting('max_album_images', MAX_ALBUM_IMAGES_DEFAULT), 1), MAX_ALBUM_IMAGES_CEILING)
 
 
@@ -453,8 +428,8 @@ random_chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 
 def etag_stamp(value) -> str:
-    """A stable stand-in for a datetime (or any value) in an ETag. `hash()` of a datetime is salted per process, so
-    each worker and each restart computed another ETag for the same state and a client's If-None-Match never matched."""
+    """A stable stand-in for a datetime (or any value) in an ETag: `hash()` is salted per process, so each worker
+    would compute a different ETag for the same state."""
     return hashlib.md5(str(value).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -476,51 +451,10 @@ def is_image_url(url):
     common_image_extensions = ['.jpg', '.jpeg', '.jxl', '.png', '.gif', '.bmp', '.tiff', '.webp', '.avif', '.svg+xml',
                                '.svg+xml; charset=utf-8']
     if not url:
-        # THE FALSY GUARD, and the reason every url-shaped helper below carries
-        # one. `except ValueError` cannot stand in for it: urlparse(None) does
-        # NOT raise. It returns a ParseResultBytes whose members are all b'',
-        # and the crash arrives one line later from a str method called on
-        # bytes -- b''.endswith('.jpg') is
-        # "TypeError: endswith first arg must be bytes or a tuple of bytes".
-        # TypeError is not a ValueError, so the guard this branch added for
-        # malformed STRINGS is blind to None.
-        #
-        # A None url is a normal state in this codebase now, not an error: this
-        # branch made Post.url NULL-able in practice (new_post() and
-        # update_post_from_activity both store None for a url they will not
-        # keep, without resetting post.type). So it belongs in a plain
-        # conditional and not in exception handling.
-        #
-        # False is the same answer this returns for a url with no image
-        # extension, and it also skips the mime_type_using_head HEAD request,
-        # which has nothing to fetch.
+        # A post's url may be None, and urlparse(None) does not raise: it returns bytes, which fail later.
         return False
-    # D1408. This predicate decided whether a user's or peer's url was safe to
-    # store as `File.source_url` at six sites in app/shared, and it sniffed the
-    # extension off `urlparse(url).path` -- which for a `javascript:` url is
-    # everything after the colon. Measured:
-    #
-    #     is_image_url('javascript:alert(1)')            False
-    #     is_image_url('javascript:alert(1)/x.png')      True
-    #     is_image_url('javascript:x//y.png')            True
-    #     is_image_url('data:image/svg+xml,<svg/>.png')  True
-    #
-    # So `javascript:alert(1)/x.png` was an image url, and in an href the script
-    # evaluated is `alert(1)/x.png`: the alert runs and the division is nonsense
-    # nobody sees. `admin/edit_community.html:35` puts `header_image()` in a bare
-    # href, and `icon_image()`/`header_image()` return `source_url` unchanged.
-    #
-    # A BLOCKLIST here rather than the http(s) allowlist the ingest paths use,
-    # because the callers legitimately pass values that are not http urls at all:
-    # `process_upload` returns `app/static/media/...` for a web upload when S3 is
-    # off, and an allowlist would refuse every uploaded community icon. A path
-    # with no scheme has no scheme to block, so it still passes. The API's own
-    # icon and banner fields get the allowlist separately, at their boundary.
-    # UNSAFE_URL_SCHEMES, the href set, which is UNSAFE_SRC_SCHEMES plus `data:`.
-    # `data:` belongs here even though an <img src="data:image/png;..."> is
-    # harmless: what this predicate gates is storing the string as
-    # `File.source_url`, and `make_image_sizes` cannot fetch a data: url, so one
-    # was never a working image for this codebase.
+    # An extension on the path proves nothing for a scheme like `javascript:`, whose whole text is the path (D1408).
+    # A blocklist, not an http(s) allowlist: process_upload's scheme-less `app/static/media/...` paths must pass.
     if has_unsafe_url_scheme(url):
         return False
     mime_type = mime_type_using_head(url)
@@ -531,10 +465,7 @@ def is_image_url(url):
         try:
             parsed_url = urlparse(url)
         except ValueError:
-            # Malformed netloc (unbalanced IPv6 bracket, bad IPv6 literal, or a
-            # host urllib rejects under NFKC normalization). No path to inspect,
-            # so not an image -- the same answer this gives for a path with no
-            # image extension.
+            # Malformed netloc: no path to inspect.
             return False
         path = parsed_url.path.lower()
         return any(path.endswith(extension) for extension in common_image_extensions)
@@ -550,32 +481,14 @@ def is_local_image_url(url):
 def is_video_url(url: str) -> bool:
     common_video_extensions = ['.mp4', '.webm', '.mov']
     if not url:
-        # See is_image_url above for why this is a conditional and not a wider
-        # `except`. This is the site the guard's absence actually reached
-        # users: app/post/routes.py's post_edit calls is_video_url(post.url)
-        # while building the form, BEFORE its ownership check, so any logged-in
-        # reader of a VIDEO post with a NULL url got a 500 where the route owed
-        # them a 401. tests/test_post_edit_null_url.py drives that route.
+        # See is_image_url: a post's url may be None.
         return False
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc (unbalanced IPv6 bracket, bad IPv6 literal, or a
-        # host urllib rejects under NFKC normalization). No path to inspect, so
-        # not a video -- the same answer this gives for a path with no video
-        # extension.
+        # Malformed netloc: no path to inspect.
         return False
-    # D1409, the twin of D1408 one function up: an extension sniffed off
-    # `urlparse(url).path` is the attacker's to choose, because for a
-    # `javascript:` url the whole string after the colon IS the path.
-    # `is_video_url('javascript:x/y.mp4')` was True.
-    #
-    # Smaller reach than the image case and fixed for the same reason
-    # `livescript` and `mocha` are in UNSAFE_URL_SCHEMES: nothing currently
-    # stores a url on this answer -- callers use it to set POST_TYPE_VIDEO, and
-    # `Post.url` can no longer hold one of these schemes (D1404, D1407) -- so
-    # this closes the shape rather than a live hole, and it means the two
-    # predicates cannot drift apart again.
+    # As in is_image_url: a `javascript:` url's path is the attacker's to choose (D1409).
     if has_unsafe_url_scheme(url):
         return False
     path = parsed_url.path.lower()
@@ -592,18 +505,7 @@ def is_video_hosting_site(url: str) -> bool:
         if url.startswith(starts_with):
             return True
 
-    # D1409. Every other entry above is an anchored `https://` prefix; this one is
-    # an unbounded substring test, so ANY url carrying those eleven characters
-    # anywhere is "a video hosting site" -- `javascript:videos/watch` included.
-    # `_post_full.html:195` and `post_teaser/_macros.html:403` gate a PeerTube
-    # iframe on the same substring and feed it `Post.peertube_embed()`
-    # (`self.url.replace('watch', 'embed')`), so the template shares the shape.
-    #
-    # Requiring an http(s) scheme is the narrow fix: it leaves every real
-    # PeerTube url matching (they are all https) and stops the class, without
-    # guessing at a path-segment anchor that some peer's url shape might not
-    # match. Same argument as the D1402 validators: the check is a boundary, so
-    # it should be exact about what it admits.
+    # A substring test, so it needs the scheme check: `javascript:videos/watch` would match without it (D1409).
     if url.lower().startswith(('http://', 'https://')) and 'videos/watch' in url:  # PeerTube
         return True
 
@@ -624,13 +526,7 @@ def mime_type_using_head(url):
         else:
             return ''
     except (httpx.HTTPError, httpx.InvalidURL):
-        # httpx.InvalidURL is NOT an httpx.HTTPError -- it descends straight
-        # from Exception -- and httpx raises it while BUILDING the request, so
-        # no transport-level handler ever sees it. A submitted post URL like
-        # 'https://[::1/x' or 'http://exa℀mple.com/' lands here, and before
-        # this clause it escaped into is_image_url and 500'd post creation.
-        # '' is the same "no Content-Type could be determined" answer the
-        # HTTPError case returns, which sends the caller to extension sniffing.
+        # httpx.InvalidURL is not an httpx.HTTPError; httpx raises it while building the request.
         return ''
 
 
@@ -641,12 +537,8 @@ allowed_tags = ['p', 'strong', 'a', 'ul', 'ol', 'li', 'em', 'blockquote', 'cite'
                 's', 'tg-spoiler', 'ruby', 'rt', 'rp', 'input']
 
 
-# The host used to be its own group, \w[\w_\-]*(?:\.\w[\w_\-]*)*, followed by the rest of the url, [^<>\s\"']*.
-# Every host character is also a rest-of-url character, so a link with nowhere to end could be split between the
-# two in as many ways as it has characters, and each split was retried: 'https://' and 4 KiB of letters ending
-# in a quote took 0.8 s, 'www.' repeated over 4 KiB took 163 s. A word character followed by rest-of-url
-# characters is exactly the same set of strings, and greedy backtracking over it still finds the longest end the
-# two lookarounds allow, so _LINK_RE matches what the old pattern matched, in time linear in the run.
+# One run for the host and the rest: every host character is also a rest-of-url character, so matching them as two
+# groups makes a failed match backtrack through every split.
 _LINK_HEAD = r"""
         \b
         (?:https?://|(?<!//)www\.)    # prefix - https:// or www.
@@ -662,10 +554,8 @@ _LINK_RE = re.compile(
     """,
     re.X
 )
-# Where _LINK_RE fails at a start, it fails at every later start in the same run of url characters: they all end
-# where it does, at the first space, quote or angle bracket, and the lookarounds depend only on that end. So the
-# scan consumes the rest of the run (the second alternative, which has no group) instead of retrying each later
-# position, which was quadratic in the run's length when 'www.' or 'https://' repeated.
+# Where _LINK_RE fails at a start, it fails at every later start in the same run of url characters, so the second
+# alternative (no group) consumes the rest of the run: retrying each position is quadratic.
 _LINK_SCAN_RE = re.compile(_LINK_RE.pattern + r"|" + _LINK_HEAD, re.X)
 
 
@@ -686,45 +576,35 @@ class _LinkPattern:
 LINK_PATTERN = _LinkPattern()
 
 PERSON_PATTERN = re.compile(r"(?<![\/])@([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
-# Not after '<' either: the '!' of '<!--' or '<!DOCTYPE' opens markup, and linking it broke the comment open.
+# Not after '<' either: the '!' of '<!--' or '<!DOCTYPE' opens markup.
 COMMUNITY_PATTERN = re.compile(r"(?<![\/<])!([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 FEED_PATTERN = re.compile(r"(?<![\/])~([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 
 
 def sub_skipping(pattern: re.Pattern, replacement: str, text: str) -> str:
-    """pattern.sub(replacement, text) for a pattern whose LAST alternative has no groups: a match of that
-    alternative is put back unchanged rather than replaced.
+    """pattern.sub(replacement, text) for a pattern whose last alternative has no groups: a match of that alternative
+    is put back unchanged.
 
-    That alternative is how a lazy pattern is kept linear. Python's re retries a pattern at every position, and a
-    pattern like \\{(.+?)\\|(.+?)\\} scans to the end of the line from each one before it fails, so a line of
-    unclosed openers costs the square of its length. Where a failure at one start means failure at every later
-    start up to some point (for that pattern, the end of the line), a last alternative that consumes up to that
-    point skips the doomed starts and leaves the text as it was."""
+    That alternative keeps a lazy pattern linear. Python's re retries at every position, so a line of unclosed openers
+    costs the square of its length; where one failure means every later start up to some point fails too, the last
+    alternative consumes up to that point."""
     return pattern.sub(lambda match: match.group(0) if match.lastindex is None else match.expand(replacement), text)
 
 
-# {base|ruby}, the ruby markup allowlist_html renders, as \{(.+?)\|(.+?)\} matched it. Each lazy group ends at
-# the first delimiter after its first character, and if no '}' follows the first '|' none follows a later one, so
-# the possessive classes give the same matches. When a start fails, every later start on the line fails as well
-# (the '|' and the '}' it needs come later still), so the last alternative skips the rest of the line: a line of
-# '{|' took 31 s per 4 KiB, cubic.
+# {base|ruby}, the ruby markup allowlist_html renders. Possessive classes, and a last alternative that skips the rest
+# of a line where one start failed (every later start on it fails too), keep it linear (see sub_skipping).
 _RUBY_RE = re.compile(r'\{(.[^|\n]*+)\|(.[^}\n]*+)\}|\{[^\n]*')
 
 
 @lru_cache(maxsize=None)
 def _embedded_media_re(extension: str) -> re.Pattern:
-    """<img ... src="https://....EXT" ... /> as <img .*?src="(https://.*?\\.EXT)".*?/> matched it. That pattern took
-    the first src="https:// on the line, the first .EXT" after it and the first /> after that, and when no />
-    followed it retried every later .EXT" and every later src=" -- cubic: a line of '<img src="https://' took 21 s
-    per 16 KiB. Every retry fails where the first did (a later candidate has no /> after it either), so atomic
-    groups give the same matches, and the skip alternative ends a failed start's line, where every later start
-    fails too."""
+    """Matches <img ... src="https://....EXT" ... />, with the source as its group. Atomic groups, and a last
+    alternative that skips the line where one start failed, keep it linear (see sub_skipping)."""
     return re.compile(r'<img (?>.*?src="(?=https://))(https://(?>.*?\.' + extension + r'(?=")))".*?/>|<img [^\n]*')
 
 
-# An image hotlinked from fandom's static host. The lazy alt text ends at the first point the rest matches, and a
-# start that fails (nothing on the line matches the rest) leaves nothing for a later start on the line, so the skip
-# alternative ends the line: a line of '<img alt="' took 2.4 s per 64 KiB.
+# An image hotlinked from fandom's static host. A start that fails fails for the whole line, so the last alternative
+# skips it (see sub_skipping).
 _FANDOM_HOTLINK_RE = re.compile(r'<img alt="(.*?)" loading="lazy" src="https://static.wikia.nocookie.net|<img alt="[^\n]*')
 
 
@@ -733,11 +613,8 @@ _FANDOM_HOTLINK_RE = re.compile(r'<img alt="(.*?)" loading="lazy" src="https://s
 _EMPTY_ANCHOR_RE = re.compile(r'(<a href="((?!#)[^"<>]*+)"[^<>]*+>)</a>')
 
 
-# Lemmy's '::: spoiler title' block left in HTML. The title ends at the first newline or </p>; if no closing
-# ':::' follows that, none follows a later one either, so the atomic group gives the same matches as the old
-# lazy group that retried every later newline (quadratic per start). And when a start fails, so does every later
-# start, which needs its title end and its ':::' later still: the skip alternative takes the rest of the text.
-# 64 KiB of ':::spoiler x</p>' took minutes.
+# Lemmy's '::: spoiler title' block left in HTML. The title ends at the first newline or </p>. If no closing ':::'
+# follows one start, none follows a later one, so the last alternative takes the rest of the text (see sub_skipping).
 _SPOILER_RE = re.compile(r':{3}\s*?spoiler\s+?(?>(\S.+?)(?:\n|</p>))(.+?)(?:\n|<p>):{3}'
                          r'|:{3}\s*?spoiler\s+?\S[\s\S]*', re.S)
 
@@ -828,12 +705,7 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
             words = tag_content[:-1].split()
         else:
             words = tag_content.split()
-        # words is empty when the brackets name no tag at all: '</>' strips to
-        # '', and ''.split() is []. Taking words[0] there raised IndexError, so
-        # a three-character string in any federated post, comment or profile was
-        # an unhandled 500 on the ingest path. An empty tag name matches nothing
-        # in html_tags below, so the content is escaped as text - the same
-        # treatment the tag_content == '' guard above gives '<>'.
+        # '</>' names no tag: it is escaped as text, like '<>'.
         tag_name = words[0] if words else ''
 
         # Check if this looks like a valid HTML tag (allowed or not)
@@ -904,28 +776,8 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
             for attr in list(tag.attrs):
                 if attr not in allowed_attrs:
                     del tag[attr]
-            # Scheme-check `src`, the same way `href` is checked below.
-            #
-            # `src` is on allowed_attrs for EVERY element and used to be
-            # scheme-checked nowhere, so <img src="javascript:alert(1)">
-            # survived sanitisation verbatim - safe only because no current
-            # browser executes it, which is an argument about browsers rather
-            # than about filtering. allowed_tags carries no iframe/object/embed/
-            # svg, so src is loadable on img, video and source and nowhere else,
-            # but the check is applied wherever the attribute survives rather
-            # than to a hardcoded list of three: the attribute filter above is
-            # what decides where src can appear, and this should not have to be
-            # kept in step with it by hand.
-            #
-            # Same helper and same normalisation as the href path, differing
-            # only in the scheme set: UNSAFE_SRC_SCHEMES permits `data:`, which
-            # href blocks. The reasoning for that difference is at
-            # UNSAFE_SRC_SCHEMES.
-            #
-            # A rejected src is blanked, matching what the href path does with a
-            # rejected href: the element stays, its URL goes nowhere. An
-            # accepted src is kept exactly as it arrived - the normalisation
-            # decides, it does not rewrite.
+            # `src` is scheme-checked like `href` below, but `data:` is allowed: a data: image is harmless, a data: link
+            # is not (UNSAFE_SRC_SCHEMES).
             if tag.attrs.get('src') is not None and has_unsafe_url_scheme(tag['src'], UNSAFE_SRC_SCHEMES):
                 tag['src'] = ''
             # Unwrap Mastodon's hidden URL fragments: without them the link's text is not its address
@@ -937,31 +789,12 @@ def allowlist_html(html: str, a_target='_blank', test_env=False, link_base=None,
                 if not tag.attrs.get('href', "").startswith("#"):
                     tag.attrs['rel'] = 'nofollow ugc'
                     tag.attrs['target'] = a_target
-                    # The scheme test comes FIRST, and is has_unsafe_url_scheme
-                    # rather than furl(...).scheme: furl does not perform the
-                    # WHATWG normalisation a browser performs before reading a
-                    # scheme, so it saw no javascript scheme in
-                    # href=" javascript:alert(1)" or href="java<LF>script:..."
-                    # and left the attribute intact - stored XSS on every piece
-                    # of federated content. Testing the scheme before the host
-                    # also means a hostile href can never reach rewrite_href.
-                    #
-                    # A rejected href is blanked, which is what this function
-                    # already did for an unpadded javascript: URL. An ACCEPTED
-                    # href is kept exactly as it arrived: the normalisation
-                    # above decides, it does not rewrite. Every browser applies
-                    # the same normalisation itself when it follows the link, so
-                    # rewriting would change stored content for no gain.
-                    #
-                    # `src` is checked too, a few lines above, against
-                    # UNSAFE_SRC_SCHEMES rather than this set - same helper,
-                    # same normalisation, one scheme's difference.
+                    # The scheme test comes first, so a hostile href never reaches rewrite_href; it normalises as a
+                    # browser does, which furl does not (" javascript:", "java<LF>script:").
                     if has_unsafe_url_scheme(tag['href']):
                         tag['href'] = ''
                     elif url_host(tag['href']) in instance_domains:
-                        # url_host, not furl(...).host: furl raises ValueError on
-                        # a host it cannot parse, and an unguarded call here made
-                        # one malformed anchor fail the whole document to render.
+                        # url_host, not furl(...).host, which raises ValueError on a host it cannot parse.
                         tag['href'] = rewrite_href(tag['href'])
                 else:
                     # This is a same-page anchor - a footnote, give unique suffix for href
@@ -992,11 +825,7 @@ def escape_non_html_angle_brackets(text: str) -> str:
         tag_content = match.group(1).strip().lower()
         # Handle closing tags by removing the leading slash before extracting tag name
         words = tag_content[1:].split() if tag_content.startswith('/') else tag_content.split()
-        # Same defect as escape_non_html_brackets, plus one more case: this
-        # function has no empty-content guard, so '< >' raised IndexError here
-        # as well as '</>'. An empty tag name is in neither allowed_tags nor
-        # emoticons and matches no LINK_PATTERN, so the content is escaped as
-        # text, which is what it is.
+        # '</>' and '< >' name no tag: escaped as text.
         tag_name = words[0] if words else ''
         emoticons = ['3', # heart
                      '\\3', # broken heart
@@ -1018,13 +847,8 @@ def escape_non_html_angle_brackets(text: str) -> str:
 
 def _wrap_emphasis(text: str, width: int, opening: str, closing: str) -> str:
     """re.sub(r"(D|U)(?=\\S)(.+?)(?<=\\S)\\1", opening + r"\\2" + closing, text, flags=re.S), D being `width`
-    asterisks and U `width` underscores, without the regex.
-
-    The regex scanned to the end of the text from every opening delimiter that had no closing one after it:
-    64 KiB of '**x ' took 12 s. The matches it makes are these: from an opening delimiter followed by a non-space,
-    the first matching delimiter after at least one character that follows a non-space. If an opening delimiter
-    has no such closing one, no later opening delimiter of the same kind has one either, so that kind is not
-    looked for again; the other kind still is."""
+    asterisks and U `width` underscores, in linear time: once an opening delimiter has no closing one, no later one of
+    its kind has either, so that kind is not looked for again."""
     delimiters = ('*' * width, '_' * width)
     closings = {delimiter: [match.start() for match in re.finditer(r'(?<=\S)(?=' + re.escape(delimiter) + ')', text)]
                 for delimiter in delimiters}
@@ -1090,10 +914,8 @@ def handle_escaped_angle_brackets(text: str) -> str:
     return text
 
 
-# An <img ...> tag, up to the first '>' after it. In any case and across lines, as the HTML parser reads it: <img.+?>
-# missed <IMG src=...> and an <img whose attributes start on the next line, and both loaded on the pages that render
-# with allow_img=False. Without a '>' after one '<img' there is none after a later one, so the skip alternative (no
-# group) takes the rest instead of each scanning it again: 5 s per 64 KiB line.
+# An <img ...> tag, up to the first '>' after it, in any case and across lines, as the HTML parser reads it. The last
+# alternative takes the rest of the text where no '>' follows (see sub_skipping).
 _IMG_TAG_RE = re.compile(r"(<img[\s\S]+?>)|<img[\s\S]*", re.IGNORECASE)
 
 
@@ -1105,10 +927,8 @@ def escape_img(raw_html: str) -> str:
     return raw_html
 
 
-# [!c@host](url), [@u@host](url) or [~f@host](url) as \[((!|@|~).*?)\]\(.*?\) matched it. That pattern retried
-# every later '](' when no ')' followed the first, though none can follow a later one either: the atomic group
-# commits to the first. A start that fails leaves nothing for a later start on the line, so the skip alternative
-# ends the line. A line of '[!' took 12 s per 64 KiB.
+# [!c@host](url), [@u@host](url) or [~f@host](url). Where one start fails, every later one on the line does too, so the
+# last alternative skips the line (see sub_skipping).
 _LEMMY_AUTOCOMPLETE_RE = re.compile(r"\[((!|@|~)(?>.*?(?=\]\()))\]\(.*?\)|\[[!@~][^\n]*")
 
 
@@ -1227,17 +1047,11 @@ _WHITESPACE = re.compile(r'\s')
 
 
 def _markdown_images(text: str) -> list:
-    """(start, end, alt, link) for each ![alt](link) that re.sub over !\\[(.*?)\\]\\((\\S*?)\\) replaced, left to right.
-
-    That regex retried every '](' on the line from every '![', and for each one scanned the rest of the word
-    after it looking for ')': cubic, 11 s for 4 KiB of '![]('. The matches it makes are these: from a '![', the
-    first '](' on the same line whose word (the run of non-space characters it starts) holds a ')' after it; the
-    alt is what lies between, the link is the word up to that first ')'. A '](' later in a word that holds no ')'
-    cannot do better, so the next candidate is after the word; and when a '![' finds nothing, no later '![' on its
-    line can, so the search moves to the next line."""
+    """(start, end, alt, link) for each ![alt](link), left to right: the matches of !\\[(.*?)\\]\\((\\S*?)\\), in linear
+    time. From a '![', the match ends at the first '](' on its line whose word (its run of non-space characters) holds a
+    ')'. A word without one is skipped whole, and a '![' that finds nothing ends the search on its line."""
     matches, position, length = [], 0, len(text)
-    # The candidates only move right, so the whitespace found for one serves every later one before it: searching
-    # again from each '](' scanned the same run to the end of the text, 0.4 s for 25,000 characters of '![a](b)'.
+    # The candidates only move right, so the word end found for one serves every later one before it.
     word_end = -1
     while True:
         start = text.find('![', position)
@@ -1336,10 +1150,8 @@ def make_quotes_straight(text: str) -> str:
     return text
 
 
-# >!spoiler!<, as >!\s?(.+?)\s?!< matched it. When a start fails, no '!<' ends a spoiler anywhere later on its
-# line, so every later start on the line fails too -- except a '>!' that ends the line, whose optional space can
-# be the newline itself, carrying it to the next line. The skip alternative ends at the line or just before such
-# a '>!'. A line of '>!' took 32 s per 64 KiB.
+# >!spoiler!<. Where one start fails, every later one on the line does too, except a '>!' that ends the line, whose
+# optional space can be the newline itself; so the last alternative skips to the line's end or such a '>!'.
 _REDDIT_SPOILER_RE = re.compile(r'>!\s?(.+?)\s?!<|>![^\n]*?(?=>!\n|\n|\Z)')
 
 
@@ -1409,17 +1221,16 @@ def links_with_parens(text: str) -> str:
         if target_url is None:
             continue  # an <a name=...> has no URL whose parens could need balancing
         following_text = link.next_sibling
-        # Plain text only. A Comment (or CDATA, a doctype...) subclasses NavigableString, and rewriting one as a str
-        # turned it into visible text (owner ruling 2026-10-14).
+        # Plain text only: a Comment, CDATA or doctype subclasses NavigableString, and rewriting one as a str would make
+        # it visible (owner ruling 2026-10-14).
         if type(following_text) is not NavigableString:
             following_text = None
 
         num_left_paren = target_url.count("(")
         num_right_paren = target_url.count(")")
 
-        # The ')' moves into or out of the end of the link's last text node. Rewriting the link's whole content as
-        # text instead (link.string = ...) dropped every element inside it -- nested markup and nested links -- and
-        # cut the last character off text that did not end in ')' (owner ruling 2026-10-13).
+        # The ')' moves into or out of the end of the link's last text node: setting link.string would drop the elements
+        # inside the link (owner ruling 2026-10-13).
         if following_text and following_text.startswith(")"):
             if num_left_paren - num_right_paren == 1:
                 # Link dropped the trailing paren, add it back and remove it from trailing text
@@ -1428,8 +1239,8 @@ def links_with_parens(text: str) -> str:
                 link.append(")")
         elif target_url.endswith(")"):
             if num_right_paren - num_left_paren == 1:
-                # Trailing paren added to link, strip it and, when the link's text shows it, move it to the
-                # trailing text
+                # Trailing paren added to link: strip it and, when the link's text shows it, move it to the trailing
+                # text
                 link['href'] = link['href'][:-1]
                 texts = [node for node in link.descendants if type(node) is NavigableString]
                 if texts and texts[-1].endswith(")"):
@@ -1580,38 +1391,24 @@ def handle_indented_codeblocks(text: str) -> str:
     return text
 
 
-# markdown2 2.5.5 reads several constructs in time that grows with the square of their number (or worse), and
-# remote markdown has no length cap on ingest. markdown_to_html therefore (a) rewrites each such construct, when a
-# text holds enough of it to be slow, into numeric character references markdown2 does not read as markup, and
-# (b) renders at most MARKDOWN_RENDER_CAP characters. (a) leaves every ordinary text unchanged -- the trigger
-# levels below sit far above anything the markdown tests, the fuzz corpus or this repository's own docs reach
-# (tests/test_markdown_to_html.py checks that) -- so their output is byte-identical. A text over a trigger loses
-# that construct's markup (its links, its long backtick runs ...) and keeps the characters, which a browser shows
-# as before outside code; inside code it shows the reference.
-#
-# Measured in the test container, 2026-10-13, on 64 KiB of one construct (the markdown_to_html/pump_* fuzz seeds).
-# Before: '![a::b](' 32 s, '<img ' 9 s, '![' 7 s, a quoted line 21 s, a run of spaces 21 s; at 16 KiB, '[a](' 4.3 s,
-# '[' 3.7 s, a backtick run 2.7 s, '<div ' 1.5 s, '<a ' 1.2 s, '|a' 1.0 s, and the quadratic ones four times as
-# slow per doubling. After, each cut to the cap: every pump under 0.6 s (pump_image_links 0.57, pump_quote_depth
-# 0.44, pump_bare_urls 0.33, the rest under 0.25). What is left is linear, about 40 microseconds a character for
-# the heaviest shapes (64 KiB of '`*', "'`", '# a\n' or '\n=' all render in 1.0-1.1 s at the cap), most of it
-# BeautifulSoup reading the output: so the cap is 25,000 characters, not the local form's 50,000, which took
-# 2.1 s for those shapes. A 60 s fuzz campaign on markdown_to_html (9,667 inputs, up to 16 KiB) found no input
-# slower than a second.
+# markdown2 reads several constructs in quadratic time or worse, and remote markdown has no length cap on ingest. So
+# markdown_to_html (a) rewrites such a construct, when a text holds enough of it to be slow, into numeric character
+# references markdown2 does not read as markup, and (b) renders at most MARKDOWN_RENDER_CAP characters. The trigger
+# levels sit far above any ordinary text, which is unchanged (tests/test_markdown_to_html.py checks that); a text over
+# one loses that construct's markup and keeps its characters.
+# What is left is linear, up to about 40 microseconds a character, hence a cap below the local form's 50,000.
 
 # The most characters of one text markdown_to_html renders; the rest is dropped and '…' put in its place.
 MARKDOWN_RENDER_CAP = 25_000
-# For every bare URL markdown2's link-patterns extra links, it searches the whole text again with two regexes
-# (its <url> autolink and [text](url) patterns). It is given only as many bare URLs as keep those searches under
-# this many characters in all; the rest stay text.
+# markdown2's link-patterns extra searches the whole text again for every bare URL it links. It is given only as many
+# as keep those searches under this many characters in all; the rest stay text.
 MARKDOWN_AUTOLINK_SCAN_LIMIT = 10_000_000
 
 
 class _MarkdownAutolinks:
-    """LINK_PATTERN as markdown2's link-patterns extra is given it, one per markdown_to_html call: the same
-    matches, but only as many of those the extra searches the whole text again for as keep the searches of all its
-    calls (it is called once per block) under MARKDOWN_AUTOLINK_SCAN_LIMIT characters. The matches it skips without
-    searching -- a URL in a link's [text] or (url), or in triple quotes -- are always given and cost nothing."""
+    """LINK_PATTERN as markdown2's link-patterns extra is given it, one per markdown_to_html call: the same matches,
+    but no more once the extra's searches of the text, over all its calls (one per block), would pass
+    MARKDOWN_AUTOLINK_SCAN_LIMIT characters. A URL in a link's [text] or (url), or in triple quotes, costs no search."""
     pattern = _LINK_RE.pattern
 
     def __init__(self):
@@ -1685,8 +1482,7 @@ def markdown_to_html(markdown_text, anchors_new_tab=True, allow_img=True, a_targ
             # Apply enhanced image attributes after markdown processing
             raw_html = apply_enhanced_image_attributes(raw_html, md)
         except RecursionError:
-            # markdown2 recurses once per nesting level (a blockquote level costs it several frames), so a few
-            # hundred nested '>' -- a few hundred bytes -- exhaust the stack. Such a body is refused: nothing renders.
+            # markdown2 recurses once per nesting level, so a few hundred nested '>' exhaust the stack. Nothing renders.
             raw_html = ''
         except TypeError:
             # weird markdown, like https://mander.xyz/u/tty1 and https://feddit.uk/comment/16076443,
@@ -1733,9 +1529,8 @@ def markdown_to_html(markdown_text, anchors_new_tab=True, allow_img=True, a_targ
 #    b. anything coming from another PieFed instance would get reduced with html_to_text()
 #    c. raw 'https' strings in code blocks are being converted into <a> links for HTML that Lemmy then converts back into []()
 def piefed_markdown_to_lemmy_markdown(piefed_markdown: str, link_base=None):
-    """Markdown a person wrote, as it is stored and federated: soft breaks made hard (the only difference from
-    Lemmy's Markdown), and links to a local-only host of this site moved onto `link_base`, its federating owner's
-    base, or the canonical origin when none is given (`canonicalise_text`)."""
+    """Markdown a person wrote, as it is stored and federated: soft breaks made hard, and links to a local-only host of
+    this site moved onto `link_base`, its federating owner's base, or the canonical origin when none is given."""
     re_breaks = re.compile(r'(\S)(\r\n)')
     lemmy_markdown = re_breaks.sub(r'\1  \2', piefed_markdown)
     return canonicalise_text(lemmy_markdown, link_base)
@@ -1769,9 +1564,8 @@ def emoji_url_filtered(url: str) -> bool:
 
 @cache.memoize(timeout=5000)
 def get_emoji_replacements():
-    # Keyed lowercase: allowlist_html matches tokens case-insensitively and looks the match up lowercased, and
-    # remote emoji keep their instance's spelling (':Blobhaj_Knife:').
-    # ours win a token several instances have, then the lowest instance id: the one the Emoji tags we send name
+    # Keyed lowercase, as allowlist_html looks tokens up; remote emoji keep their instance's spelling in the table. The
+    # last row wins a token several instances have: ours, then the lowest instance id, which our Emoji tags name.
     query = db.session.query(Emoji).order_by(Emoji.instance_id.desc(), Emoji.id.desc())
     return {e.token.lower(): e.url for e in unfiltered_emoji(query) if e.token and e.url}
 
@@ -1828,8 +1622,7 @@ def microblog_content_to_title(html: str) -> Tuple[str, str]:
                 break
     else:
         title = html_to_text(html)
-    # one space per run: get_text's separator doubles the space before a link (`album <a>#tag</a>`), and a newline
-    # has no place in a title (P4)
+    # one space per run: get_text's separator doubles the space before a link, and a title has no newlines (P4)
     title = ' '.join(title.split())
 
     period_index = title.find('.')
@@ -1892,8 +1685,8 @@ def _is_visible_element(tag) -> bool:
 
 def strip_quote_fallback(html: str, quote_id: str | None) -> str:
     """`html` without the "RE: <link>" a quote's sender adds for software that cannot show quotes (C2): Mastodon's
-    `quote-inline` element, and a final `RE: <a href=quote_id>` -- its own paragraph, or the tail of the last one after
-    line breaks (Misskey). Text the author wrote is never removed."""
+    `quote-inline` element, or a final `RE: <a href=quote_id>`, its own paragraph or the last one's tail (Misskey).
+    Nothing else the author wrote is removed."""
     if not quote_id or not html:
         return html
     soup = BeautifulSoup(html, 'html.parser')
@@ -1925,10 +1718,9 @@ def strip_quote_fallback(html: str, quote_id: str | None) -> str:
 
 
 def microblog_content_to_link(html: str, exclude: str, skip: str | None = None, tagged=()):
-    """The first link in a microblog post's body that is its link: not on the author's host (`exclude`), not the
-    quoted post (`skip`, C2), and not a mention or a hashtag. Those are the links the post names in its `tag` list
-    (`tagged`), and the links whose text starts with @ or # (a mention a peer did not tag); a mention of someone on
-    another server made the post a link to their profile (federation contracts §6.2)."""
+    """The href of the first link in a microblog post's body that is the post's own link, or None: not on the author's
+    host (`exclude`), not the quoted post (`skip`, C2), and not a mention or hashtag, which is a link in the post's
+    `tag` list (`tagged`) or one whose text starts with @ or # (federation contracts §6.2)."""
     soup = BeautifulSoup(html, "html.parser")
 
     for link in soup.find_all("a"):
@@ -1966,22 +1758,8 @@ def first_paragraph(html):
                 first_para.text.lower().startswith('cross-posted from:'):
             if len(paragraphs) > 1:
                 second_paragraph = paragraphs[1]
-                # D1381. This branch returned the same construction as the line
-                # below WITHOUT allowlist_html, and the result is rendered
-                # `{{ first_paragraph(post.body_html) | safe }}` in four post
-                # teaser macros -- the feed listing.
-                #
-                # `.text` DECODES entities, so a body carrying
-                # `&lt;img src=x onerror=alert(1)&gt;` -- which is exactly what
-                # allowlist_html produces from an author who typed a literal
-                # `<img ...>` -- came back out as live markup:
-                #
-                #     second.text = '<img src=x onerror=alert(1)>'
-                #     returned    = '<p><img src=x onerror=alert(1)></p>'
-                #
-                # Reached by any author: the branch needs a first paragraph of
-                # `Summary`, `*Summary*`, `Comments`, or one starting
-                # `cross-posted from:`, all of which they write.
+                # `.text` decodes entities, so escaped markup in the body comes back as live markup: sanitise again
+                # (D1381).
                 return allowlist_html(f'<p>{second_paragraph.text}</p>')
         return allowlist_html(f'<p>{first_para.text}</p>')
     else:
@@ -1991,7 +1769,7 @@ def first_paragraph(html):
 def community_link_to_href(link: str, server_name_override: str | None = None) -> str:
     origin = f'https://{server_name_override}' if server_name_override else storefront_url()
 
-    # A NUL first: a placeholder of letters and digits right after a handle was read as more of its host.
+    # A NUL first, so the placeholder is not read as more of the host of a handle right before it.
     code_placeholder = '\x00' + gibberish(10)
     link_placeholder = '\x00' + gibberish(10)
     tag_placeholder = '\x00' + gibberish(10)
@@ -2022,7 +1800,7 @@ def community_link_to_href(link: str, server_name_override: str | None = None) -
 def feed_link_to_href(link: str, server_name_override: str | None = None) -> str:
     origin = f'https://{server_name_override}' if server_name_override else storefront_url()
 
-    # A NUL first: a placeholder of letters and digits right after a handle was read as more of its host.
+    # A NUL first, so the placeholder is not read as more of the host of a handle right before it.
     code_placeholder = '\x00' + gibberish(10)
     link_placeholder = '\x00' + gibberish(10)
     tag_placeholder = '\x00' + gibberish(10)
@@ -2053,7 +1831,7 @@ def feed_link_to_href(link: str, server_name_override: str | None = None) -> str
 def person_link_to_href(link: str, server_name_override: str | None = None) -> str:
     origin = f'https://{server_name_override}' if server_name_override else storefront_url()
 
-    # A NUL first: a placeholder of letters and digits right after a handle was read as more of its host.
+    # A NUL first, so the placeholder is not read as more of the host of a handle right before it.
     code_placeholder = '\x00' + gibberish(10)
     link_placeholder = '\x00' + gibberish(10)
     tag_placeholder = '\x00' + gibberish(10)
@@ -2083,23 +1861,17 @@ def person_link_to_href(link: str, server_name_override: str | None = None) -> s
     return link
 
 
-# <code>...</code>, the leftmost <code> to the first </code> after it. Without a </code> after a <code>, there is
-# none after any later one either, so the second alternative (no group) takes the rest of the text in one step
-# instead of every later <code> scanning to the end again: 3.6 s for 64 KiB of '<code>'.
+# <code>...</code>, the leftmost <code> to the first </code> after it. Where none follows, the last alternative takes
+# the rest of the text (see sub_skipping).
 _CODE_HTML_RE = re.compile(r'(<code>[\s\S]*?</code>)|<code>[\s\S]*')
-# <a href=...</a>, the same shape and the same skip: 2.5 s for 64 KiB of '<a href='.
+# <a href=...</a>, the same shape and the same skip.
 _LINK_HTML_RE = re.compile(r'(<a href=[\s\S]*?</a>)|<a href=[\s\S]*')
-# Any <code> or <a> element, whatever its attributes, for the actor-link filters. allowlist_html keeps class and id
-# and keeps attribute order, so a peer's <a class="mention" href=...>, an <a> whose only attribute was dropped,
-# and a <code class="language-x"> all reach them; the two patterns above, written for markdown2's own output,
-# miss those, and the filters then linked a handle inside an existing link or code span. A start that fails here
-# fails for every later one too (each needs a '>' and then a closing tag later still), so the skip takes the rest.
+# Any <code> or <a> element, whatever its attributes, for the actor-link filters: a peer's <a class="mention" href=...>
+# or <code class="language-x"> reaches them, and the two patterns before these match only markdown2's own output.
 _ANY_CODE_HTML_RE = re.compile(r'(<code\b[^>]*>[\s\S]*?</code>)|<code\b[\s\S]*')
 _ANY_LINK_HTML_RE = re.compile(r'(<a\b[^>]*>[\s\S]*?</a>)|<a\b[\s\S]*')
-# Any tag, for the actor-link filters, which never rewrite inside one (owner ruling 2026-10-13): a handle in an
-# attribute value, such as the alt text markdown2 makes of '![shot of @u@h](img)', was linked and broke the tag
-# open. allowlist_html writes '<' and '>' in an attribute value as entities, so a tag is a '<', no '<' or '>', and
-# a '>'. Linear: a failed start stops at the next '<', where the next attempt begins.
+# Any tag, for the actor-link filters, which never rewrite inside one (owner ruling 2026-10-13). allowlist_html
+# writes '<' and '>' in an attribute value as entities, so a tag holds neither.
 _ANY_TAG_HTML_RE = re.compile(r'(<[^<>]*>)')
 
 
@@ -2124,8 +1896,7 @@ def stash_code_md(text: str, placeholder: str, ignore_indented: bool = False) ->
         code_snippets.append(match.group(0))
         return f"{placeholder}{len(code_snippets) - 1}$"
 
-    # Closed <code> elements: markdown passes inline HTML through, so the preprocessors that use this must leave a
-    # <code> block's lines alone as they leave a fence's (the property tests/fuzz/targets/markdown.py checks)
+    # Closed <code> elements: markdown passes inline HTML through, so a <code> block is left alone as a fence is.
     text = _CODE_HTML_RE.sub(lambda match: match.group(0) if match.group(1) is None else store_code(match), text)
 
     # Fenced code blocks (```...```)
@@ -2144,13 +1915,9 @@ def stash_code_md(text: str, placeholder: str, ignore_indented: bool = False) ->
 
 
 def _restore_snippets(snippets: list, text: str, placeholder: str) -> str:
-    """Every '{placeholder}{i}$' in `text` replaced by snippets[i], in one pass over the text.
-
-    It used to be one str.replace over the whole text per snippet, which is the number of snippets times the
-    length of the text: 2 s for one preprocessor over 64 KiB of `a` spans, and markdown_to_html runs eight.
-    A snippet can hold an earlier snippet's placeholder (stash_code_md lifts inline code after fenced blocks, so an
-    inline span can carry a block's), so a restored snippet is restored in turn. An index no snippet has is left
-    as it is, as replace() left it."""
+    """Every '{placeholder}{i}$' in `text` replaced by snippets[i], in one pass over the text. A snippet can hold
+    another's placeholder (stash_code_md lifts inline code after fenced blocks), so a restored snippet is restored in
+    turn. An index no snippet has is left as it is."""
     if not snippets:
         return text
     token = re.compile(re.escape(placeholder) + r'(0|[1-9][0-9]*)\$')
@@ -2272,7 +2039,7 @@ def stash_footnotes(text: str, placeholder: str) -> tuple[list, str]:
             if candidate_lines:
                 for candidate_line in candidate_lines:
                     temp_footnote.append(candidate_line)
-                candidate_lines = []   # they are the footnote's now; kept, they were written out again after it
+                candidate_lines = []   # they belong to the footnote
 
             # Then, add the non-whitespace line
             temp_footnote.append(line)
@@ -2386,10 +2153,7 @@ def domain_from_url(url: str, create=True) -> Domain:
     find_this = domain_name_from_url(url)
     if find_this is None:
         return None
-    # The Domain query below raises its own ValueError from the Postgres driver
-    # when the host contains a NUL byte; domain_name_from_url's guard is scoped
-    # to the parse alone so that it does not swallow that (see
-    # tests/test_urlparse_valueerror_guards.py).
+    # A NUL in the host makes this query raise the driver's ValueError, which must reach the caller.
     domain = db.session.query(Domain).filter_by(name=find_this).first()
     if create and domain is None:
         domain = Domain(name=find_this)
@@ -2424,45 +2188,14 @@ def domain_from_email(email: str) -> str:
 
 
 def sanitise_posting_warning(html: str) -> str:
-    """A posting warning that is safe to render, cut to its column.
-
-    D1377. `Community.posting_warning` and `Instance.posting_warning` are rendered
-    `{{ ...|safe }}` (app/templates/post/post.html:91, :94). That is deliberate --
-    a moderator may format the warning -- so the value has to be sanitised where it
-    is WRITTEN, which is what every other `|safe` field in this codebase relies on
-    (`description_html`, `about_html`, `rules_html` all come out of
-    `allowlist_html`). Four writers had no sanitiser at all: the community create
-    and edit forms, the admin community form, and the two ActivityPub paths, where
-    the warning is whatever a peer published.
-
-    Cut after sanitising because escaping can lengthen the string, and the column
-    is `String(512)`. A tag the cut splits is dropped by the browser, and nothing
-    that survives `allowlist_html` can execute.
-    """
+    """A posting warning sanitised for `|safe` rendering (a moderator may format it) and cut to its String(512) column.
+    Every writer calls this, forms and ActivityPub alike (D1377). The cut comes last, as escaping can lengthen it."""
     return allowlist_html(html)[:512]
 
 
 def community_link_markup(community) -> Markup:
-    """A safe `<a>` for a community, for the flash messages that need markup.
-
-    D1376. Four places built this by hand as
-
-        community_name=f'<a href="/c/{community.link()}">{community.display_name()}</a>'
-
-    and handed the result to `Markup(_(...))`. `Markup` marks a string safe, and
-    Jinja renders a safe string verbatim -- so `{{ message }}` in base.html put
-    both interpolated values straight into the DOM. Neither is safe to put there:
-    `display_name()` is `title` (or `title@ap_domain`) and `link()` is `name` or
-    `ap_id`, and for a REMOTE community all of those come from the peer's actor
-    document, which restricts no characters (fact 797). Measured, the whole
-    rendered message for a community whose title a peer set:
-
-        You joined <a href="/c/memes@peer.example"></a><img src=x
-        onerror=alert(1)>@peer.example</a>
-
-    `Markup.format` escapes its arguments, which is the construction that cannot
-    be got wrong; the four call sites could each be fixed and one of them missed.
-    """
+    """A safe `<a>` to a community, for the flash messages that need markup. `Markup.format` escapes the title and the
+    name, which a remote community's server chose (D1376)."""
     return Markup('<a href="/c/{link}">{name}</a>').format(
         link=community.link(), name=community.display_name())
 
@@ -2506,28 +2239,8 @@ def digits(input: int) -> int:
 
 
 def decrement_unread_counts(user_ids) -> None:
-    """Take one off `User.unread_notifications` for each id in `user_ids`.
-
-    D1360. Three places did this as
-
-        update(User).where(User.id.in_(user_ids))
-                    .values({User.unread_notifications: User.unread_notifications - 1})
-
-    and an `IN` list is a SET: the arithmetic runs ONCE per matching user however
-    many times their id appears, so an admin with two unread notifications from one
-    registration lost one of them and kept a badge for a notification that had been
-    marked read. There was no floor either, so a list naming somebody with nothing
-    unread drove the count NEGATIVE. Measured through `finalize_user_setup` with an
-    admin holding notifications from one registration:
-
-        2 unread  -> 1   (expected 0)
-        1 unread  -> 0   (expected 0)
-        0 unread  -> -1  (expected 0)
-
-    `user_ids` may hold duplicates and is counted, not de-duplicated. `GREATEST(...,
-    0)` is the floor, which is what `app/api/alpha/utils/reply.py`'s single-row
-    decrement already had as `AND unread_notifications > 0`.
-    """
+    """Take one off `User.unread_notifications` for each id in `user_ids`, never below 0 (D1360). A duplicate id
+    counts each time, which an `IN` list would not do."""
 
     for user_id, how_many in Counter(user_ids).items():
         db.session.execute(
@@ -2543,9 +2256,9 @@ def user_access(permission: str, user_id: int, on=None, anywhere: bool = False) 
 
 
 def can_moderate(community, user, permission: str = 'moderate all communities') -> bool:
-    # D422/D521/D642/D963: the one moderation gate -- a moderator (owners included), or a holder of `permission`, which
-    # an action split out of 'moderate all communities' names. Deleting or restoring a whole community is narrower:
-    # owner and admins (D615).
+    # D422/D521/D642/D963: the one moderation gate: a moderator (owners included), or a holder of `permission`, an
+    # action split out of 'moderate all communities'. Deleting or restoring a whole community is narrower: owner and
+    # admins (D615).
     return community.is_moderator(user) or user_access(permission, user.id, on=community)
 
 
@@ -2595,13 +2308,8 @@ def communities_banned_from(user_id: int) -> List[int]:
 
 
 def user_banned_from_community(user_id: int, community_id: int) -> bool:
-    """D995: the one answer to "is this user banned from this community".
-
-    A community ban or a ban from the community's whole instance, through the
-    memoized `communities_banned_from` -- and, because that list is cached for a
-    day and a ban arriving by a path that does not invalidate it would leave it
-    stale, a fresh read of the CommunityBan row as well (D991).
-    """
+    """Whether this user is banned from this community, by a community ban or a ban from its whole instance (D995).
+    `communities_banned_from` is cached for a day, so the CommunityBan row is read as well (D991)."""
     if community_id in communities_banned_from(user_id):
         return True
     return db.session.query(CommunityBan).filter_by(user_id=user_id, community_id=community_id).first() is not None
@@ -2652,15 +2360,7 @@ def blocked_or_banned_instances(user_id) -> List[int]:
 @cache.memoize(timeout=86400)
 def blocked_phrases() -> List[str]:
     site = db.session.get(Site, 1)
-    # D1429. `site.blocked_phrases` was read outright, so with no Site row this
-    # raised `AttributeError: 'NoneType' object has no attribute
-    # 'blocked_phrases'` -- and `new_reply` two lines above its own
-    # `if site is None: site = Site()` calls this, so that default could only
-    # ever be reached by a reply with an EMPTY BODY. The row is written by
-    # `flask init-db`, and an instance whose migrations have run but whose setup
-    # has not can already be delivered to: every incoming post and reply with a
-    # body was lost, `new_post` and `new_reply` alike. No row means no
-    # blocked phrases, which is the same answer as an empty setting.
+    # No Site row until `flask init-db`, though posts can already be delivered (D1429).
     if site and site.blocked_phrases:
         blocked_phrases = []
         for phrase in site.blocked_phrases.split('\n'):
@@ -2689,8 +2389,8 @@ def blocked_referrers() -> List[str]:
 
 def block_honey_pot():
     # Return 403 for any IP address that has visited /honey/* too many times. See honey_pot()
-    # An onion request has no address of its own (every onion visitor shares the tor container's), so it is never
-    # banned by address; honey_pot ends its session instead.
+    # Every onion visitor shares the tor container's address, so none is banned by it; honey_pot ends the session
+    # instead.
     if is_onion_request():
         return
     if current_user.is_anonymous and g.site.honeypot:
@@ -2747,23 +2447,7 @@ def retrieve_peertube_block_list():
 
 
 def ensure_directory_exists(directory):
-    """Ensure a directory exists and is writable, creating it if necessary.
-
-    Handles absolute and relative paths alike. It previously handled only
-    relative ones: it split the argument on '/' and rebuilt the path one
-    component at a time starting from '', and an absolute path's split always
-    begins with an empty component, so the very first os.mkdir('') raised
-    FileNotFoundError before any real directory was created or touched. That
-    was unconditional for every absolute path, not an edge case. It stayed
-    latent because every caller in app/ happens to pass a relative path
-    ('app/static/...'), but this function is used for upload directories and a
-    future absolute path would have failed confusingly.
-
-    os.makedirs does the component-at-a-time creation the loop was hand-rolling,
-    and exist_ok=True gives the same tolerance of an already-existing directory
-    the `if not os.path.isdir(...)` test gave. Relative paths still resolve
-    against the working directory - nothing is absolutised here.
-    """
+    """Create a directory (absolute or relative) and its parents if missing; log a warning when it is not writable."""
     os.makedirs(directory, exist_ok=True)
 
     # Check if the final directory is writable
@@ -2781,33 +2465,25 @@ def feed_entry_body(post) -> str | None:
 
 def mimetype_from_url(url):
     if not url:
-        # See is_image_url for why this is a conditional. Without it,
-        # urlparse(None).path is b'' and b''.split('?') raises
-        # "TypeError: a bytes-like object is required, not 'str'". None is the
-        # same "no mimetype could be determined" answer mimetypes.guess_type
-        # gives for an unrecognised path, and every one of the seven RSS
-        # callers already writes `if type and not type.startswith('text/')`.
+        # urlparse(None) does not raise: it returns bytes, which fail later.
         return None
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc (unbalanced IPv6 bracket, bad IPv6 literal, or a host
-        # urllib rejects under NFKC normalization). No path to guess from, which
-        # is the same None mimetypes.guess_type returns for an unrecognised one.
+        # Malformed netloc: no path to guess from.
         return None
     path = parsed_url.path.split('?')[0]  # Strip off anything after '?'
     try:
         mime_type, _ = mimetypes.guess_type(path)
     except ValueError:
-        # guess_type urlparses the path too, and a path opening '//' has a netloc of its own: the path of the
-        # storable 'https://tps://[x/a.png' is '//[x/a.png', an unbalanced bracket. The same None as above.
+        # guess_type urlparses the path too, and a path like '//[x/a.png' has a malformed netloc of its own.
         return None
     return mime_type
 
 
 def is_activitypub_request():
     """Whether the Accept header asks for ActivityPub: it lists application/activity+json or application/ld+json with
-    a q-value above 0. A wildcard does not count. (A substring test used to count q=0, which means "not this".)"""
+    a q-value above 0. A wildcard does not count."""
     return any(media_type in AP_MEDIA_TYPES and quality > 0
                for media_type, _params, quality in accepted_media_ranges(request.headers.get('Accept', '')))
 
@@ -2863,10 +2539,8 @@ def login_required_here() -> bool:
 
 
 def login_redirect():
-    """To the login page, and back again afterwards. A page asked for is where to come back to; the referrer was the
-    page before it, and on the login page itself that nested the login URL in its own `next`. A POST came from the page
-    the visitor was on. From request.args, not request.full_path: the args are where a query that is not UTF-8 becomes
-    a 400."""
+    """To the login page, and back again afterwards: to the page asked for, or for a POST to the page it came from.
+    Built from request.args, not request.full_path: reading the args answers 400 to a query that is not UTF-8."""
     if request.method in ('GET', 'HEAD'):
         query = urlencode(list(request.args.items(multi=True)))
         next_url = f'{request.path}?{query}' if query else request.path
@@ -2880,9 +2554,9 @@ def login_required_if_private_instance(func):
 
 
 def login_required_if_private_instance_unless(opens):
-    """`login_required_if_private_instance`, except that a logged-out reader is also let through when `opens`, given the
-    view's arguments, says so: a members-only domain's page that one member has chosen to make public (their profile,
-    app.profile_search). The content warning still comes first. None opens nothing."""
+    """`login_required_if_private_instance`, except that a logged-out reader is also let through when `opens`, called
+    with the view's arguments, is true: a member can make their profile on a members-only domain public
+    (app.profile_search). The content warning still comes first. None opens nothing."""
     def decorator(func):
         @wraps(func)
         def decorated_view(*args, **kwargs):
@@ -2903,28 +2577,12 @@ def login_required_if_private_instance_unless(opens):
 
 
 def refuse_if_private_instance(func):
-    """404 every request to this view while the instance is private.
+    """404 an RSS view while the instance is private, unless the request carries a member's `?token=` (R219,
+    `rss_token_user`): a feed reader has no session and cannot follow a login redirect (D1410).
 
-    D1410 put this rule inline at the top of six RSS views. D1411's commit review found
-    the hole that leaves: `show_community_rss`, `show_profile_rss` and `show_topic_rss`
-    carry `@cache.cached`, which is ABOVE the function body, so a response cached while
-    the instance was public is replayed for up to 600 seconds after an admin makes it
-    private -- and an inline check inside the function never runs at all. The same
-    arithmetic in reverse leaves a cached 404 answering for ten minutes after an instance
-    is made public again.
-
-    As a decorator listed directly under `@bp.route` it is the OUTERMOST wrapper, so it
-    runs before `cache.cached` consults its store and the cached body is never reached.
-    That is the same "refuse first, then answer conditionally" ordering `index_rss`'s
-    comment argues for against its own 304 -- whose `@cache.cached` line is commented out,
-    which is why its inline check was enough.
-
-    An RSS reader presents no session and follows no redirect to a login form, so an
-    anonymous request gets 404 as `index_rss` writes it. A member's reader gets in with the
-    `?token=` of their RSS token (R219, `rss_token_user`); that is the only way in.
-    `login_required_if_private_instance` is the right decorator for a route a person opens
-    in a browser (D1411 uses it on the embeds); this one is for the machine-readable views.
-    """
+    List it directly under `@bp.route`, outside `@cache.cached`: inside, a response cached while the instance was public
+    would be replayed after it went private (D1411). Routes a person opens in a browser use
+    `login_required_if_private_instance`."""
 
     @wraps(func)
     def decorated_view(*args, **kwargs):
@@ -2945,14 +2603,11 @@ def ensure_rss_token(user) -> str:
 
 
 def as_rss_reader(func):
-    """Run an RSS view as the account its `?token=` names (rss_token_user), else as an anonymous reader: never as
-    the session's user. Listed under `@cache.cached`, so a cached feed depends only on its key, which holds the token
-    and not the session; otherwise one member's blocks, NSFW settings and memberships were replayed to every reader
-    of the same URL.
+    """Run an RSS view as the account its `?token=` names (rss_token_user), else as an anonymous reader, never as the
+    session's user. Listed under `@cache.cached`, whose key holds the token and not the session: one member's blocks
+    and memberships must not be replayed to every reader of the URL.
 
-    flask-login keeps the request's user in `g._login_user` (login_user sets it the same way); the session's user is
-    put back afterwards for whatever runs after the view.
-    """
+    Works through flask-login's `g._login_user`; the session's user is put back after the view."""
     @wraps(func)
     def decorated_view(*args, **kwargs):
         session_user = g.pop('_login_user', None)
@@ -2969,9 +2624,8 @@ def as_rss_reader(func):
 def auth_required_if_private(func):
     """An alpha API view that refuses a caller with no valid token while the instance is private (upstream #1953).
 
-    app.login_gate already refuses such a caller for every /api/ path before the view runs; this is the same rule at the
-    view, so it holds wherever the view is reached from. login_required_here() is the fork's test of "private", so a
-    sister storefront that inherits the default domain's setting counts (M11, MT7)."""
+    The same rule as app.login_gate's for every /api/ path, held at the view wherever it is reached from.
+    login_required_here() makes an inheriting sister storefront count (M11, MT7)."""
     @wraps(func)
     def decorated_view(*args, **kwargs):
         if not login_required_here():
@@ -3025,8 +2679,8 @@ def permission_required(permission):
 
 def permission_held_anywhere(permission):
     """For a list route a holder scoped to some domains may open: it passes anyone who holds `permission` on any domain,
-    and the route filters what it lists to `app.admin.scope.scope_for(permission)` (spec 2026-11-03-rbac-design.md,
-    What scoped holders see). tests/test_rbac_lint.py checks each such route asks scope_for."""
+    and the route must filter its list with `app.admin.scope.scope_for(permission)` (spec 2026-11-03-rbac-design.md;
+    checked by tests/test_rbac_lint.py)."""
     def decorator(func):
         @wraps(func)
         def decorated_view(*args, **kwargs):
@@ -3065,13 +2719,8 @@ def login_required(csrf=True):
                     validate_csrf(request.form.get('csrf_token',
                                                    request.headers.get('x-csrftoken')))
                 except ValidationError:
-                    # abort(400), not the bare ValidationError. There is no
-                    # CSRFProtect registered on this app, so nothing turned
-                    # that into a response and a POST with a missing or stale
-                    # token answered 500 with a traceback -- on every route
-                    # using this decorator. A stale token is what an ordinary
-                    # user gets from a page left open too long, so it is a
-                    # request error, not a server error.
+                    # No CSRFProtect is registered to turn the ValidationError into a response, and a stale token is a
+                    # request error.
                     abort(400, description='The CSRF token is missing or invalid.')
 
             # flask 1.x compatibility
@@ -3125,16 +2774,8 @@ def is_bot(user_agent) -> bool:
     return False
 
 
-# The admin-configurable redirect policy: which HOSTS is_safe_redirect_target will
-# accept, over and above this server itself. Stored in the Setting table (no
-# migration), read through the memoized get_setting.
-#
-# The default is SAME_ORIGIN, and is the value get_setting is asked for whenever
-# no row exists -- so an install that upgrades into this feature keeps exactly the
-# behaviour it had before, without an admin touching anything. Any value that is
-# not one of the four below is also treated as SAME_ORIGIN: this fails closed, so
-# a typo, a hand-edited row or a value written by a future version can only ever
-# narrow the check, never widen it.
+# The admin-configurable redirect policy: which hosts is_safe_redirect_target accepts besides this server. No row, or
+# any value but these four, means SAME_ORIGIN: it fails closed.
 REDIRECT_POLICY_SETTING = 'redirect_policy'
 REDIRECT_POLICY_SAME_ORIGIN = 'same_origin'
 REDIRECT_POLICY_TRUSTED_SERVERS = 'trusted_servers'
@@ -3144,47 +2785,11 @@ REDIRECT_POLICY_ALL_REFERRERS = 'all_referrers'
 
 @cache.memoize(timeout=150)
 def instance_redirect_allowed(host: str, trusted_only: bool) -> bool:
-    """True when `host` is a federated instance a redirect may point at.
+    """Whether `host` is a federated instance a redirect may point at; with `trusted_only`, one marked `trusted`.
 
-    `trusted_only` narrows the answer to instances an admin has marked
-    `trusted`; otherwise any instance we know about qualifies.
-
-    Memoized like its siblings instance_banned / instance_online /
-    instance_gone_forever, because is_safe_redirect_target runs on every "go
-    back" and every `?next=`. None of those siblings answers this question:
-    instance_allowed reads the AllowedInstances federation allowlist rather than
-    Instance; instance_online adds `dormant` to the test, which is not wanted
-    here (see below); and instance_gone_forever would answer it only by relying
-    on its "unknown domain -> True" convention, which is a fragile thing for a
-    security decision to lean on -- flipping that default, a defensible change
-    on its own terms, would silently turn this mode into "any host".
-    trusted_instance_ids() returns ids, not domains, so it cannot match a host.
-
-    BANNED and GONE_FOREVER instances are excluded, in both modes:
-
-    * Banned: an admin has declared the instance unwanted and we send it no
-      activities. Sending it a *person* -- which is what a redirect does -- is
-      strictly worse than sending it an activity, and a redirect to a hostile
-      host is exactly the phishing shape this whole check exists to prevent. A
-      ban is also a later and more deliberate act than the `trusted` flag, so
-      where a row is both banned and trusted, the ban wins.
-    * Gone forever: set after ~12 days of unreachability. The row then records
-      that nobody has answered on that domain for nearly a fortnight, so it is no
-      longer evidence about who *does* answer -- a lapsed domain can be
-      re-registered by anyone, and the stale row would hand them our users.
-
-    `dormant` is NOT excluded. It is a transient five-day send-failure state
-    that clears itself once the instance responds again; it says nothing about
-    who owns the domain, so it is not a reason to refuse a person's own "go
-    back".
-
-    Host matching is case-insensitive, done the way every other instance lookup
-    in this module does it: the input is lower-cased with inbox_domain() and
-    compared to the stored `Instance.domain`, which is written lower-case by the
-    same function. That keeps the unique index on `domain` in play on a hot
-    path. A row somehow stored with upper-case would not match and the redirect
-    would be refused -- failing closed, which is the right direction here.
-    """
+    Refused in both modes: a banned instance, even a trusted one, and one gone forever, whose lapsed domain anyone may
+    have registered since. A dormant one is accepted: that is a transient delivery state. Memoized, as it runs on every
+    "go back" and `?next=`."""
     if not host:
         return False
     domain = inbox_domain(host.strip())
@@ -3201,80 +2806,23 @@ def instance_redirect_allowed(host: str, trusted_only: bool) -> bool:
 
 
 def is_safe_redirect_target(url) -> bool:
-    """True when `url` can be handed to `redirect()` under the site's policy.
+    """Whether `url` can be handed to `redirect()` under the site's policy: the one origin check, for every redirect
+    target a user can influence.
 
-    This is THE origin check. Every place a user-influenced URL becomes a
-    redirect target -- `back()`, and all three of `referrer()`'s sources -- goes
-    through it, so there is one implementation and one behaviour.
+    Accepted: relative URLs, and absolute http(s) URLs whose host is this site's (SERVER_NAME or a registered storefront
+    domain, `app.storefront.is_local_host`) or one the `redirect_policy` setting allows:
 
-    Accepted:
-      - relative URLs (`/foo`, `foo`, `?x=1`, `#frag`): same-origin by definition.
-      - absolute `http://` or `https://` URLs whose HOST is this site's: `SERVER_NAME`
-        or any registered storefront domain (`app.storefront.is_local_host`).
-      - absolute `http://` or `https://` URLs whose HOST the admin's
-        `redirect_policy` setting additionally allows (see below).
+      same_origin        this server only (the default)
+      trusted_servers    plus instances marked `trusted`
+      federated_servers  plus every instance we federate with
+      all_referrers      any host: an open redirect by choice
 
-    Rejected: any host the policy does not allow, protocol-relative `//host/x`, a
-    backslash standing in for the authority slashes, any non-http(s) scheme
-    (`javascript:`, `data:`, ...), control characters, and anything `urlparse`
-    will not parse.
+    Refused under every policy: protocol-relative URLs, a backslash standing in for a slash of the authority, other
+    schemes, control characters, and anything `urlparse` refuses. The policy only widens which hosts pass.
 
-    THE POLICY WIDENS WHICH HOSTS ARE ACCEPTABLE. IT NEVER CHANGES HOW A URL IS
-    PARSED, NOR HOW ITS HOST IS DETERMINED.
-
-    Everything above the `POLICY` marker in the body below is parsing, and runs
-    identically in all four modes. Only the host decision underneath it branches.
-    That split is what keeps `javascript:`, a control character, an unparseable
-    URL and a bare authority rejected even under `all_referrers`, and it is what
-    makes userinfo smuggling impossible to use as a disguise: the host every mode
-    matches on is `urlparse(...).hostname`, the part after any `@`, which is the
-    host the browser will actually navigate to. Under `all_referrers`,
-    `https://our.host@evil.example/` IS accepted -- because its real host is
-    `evil.example` and that mode accepts every host, not because the userinfo
-    fooled anything. Under `trusted_servers` the identical URL is rejected unless
-    `evil.example` itself is a trusted instance.
-
-    The four modes, from `redirect_policy` (default `same_origin`):
-
-      same_origin        this server only. What every install had before this
-                         setting existed, and what one that has never been
-                         configured still gets.
-      trusted_servers    plus instances marked `trusted`.
-      federated_servers  plus every instance we federate with.
-      all_referrers      any host. DANGEROUS -- this is an open redirect by
-                         choice, and the admin form says so.
-
-    Consequence worth knowing: this function is no longer pure. Under the default
-    it touches the database only for an absolute URL off SERVER_NAME -- a relative
-    URL and SERVER_NAME are both decided before anything is read; the registered
-    domains are read (cached) next, the setting after that -- but it can query, so
-    it needs an app context with a working database, not just a request context.
-
-    Two decisions worth stating, because they are the ones that make this
-    different from what it replaces:
-
-    * It compares the parsed HOST, not `SERVER_NAME in url`. The substring form
-      that used to guard `referrer()` and two community routes accepts
-      `https://evil.example/?x=<SERVER_NAME>` -- the server name is in the query
-      string -- and also `https://<SERVER_NAME>@evil.example/`, where everything
-      before the `@` is userinfo the browser ignores.
-
-    * `SERVER_NAME` may carry a port (`env.sample` ships `127.0.0.1:5000`), so the
-      port is stripped from it before comparing, and the URL's port is IGNORED.
-      Ports are a deployment detail -- a dev server on :5000, a public origin on
-      :443 behind a proxy -- and a same-host different-port URL requires an
-      attacker to already control a service on this very host, at which point a
-      redirect is not the weak link. Host identity is the control that matters.
-      Requiring an exact port match would instead break "go back" on real
-      deployments whose `SERVER_NAME` and public port disagree.
-
-    Scheme mismatch (`http://` to an https site, or the reverse) is ACCEPTED.
-    Rejecting it buys nothing: an attacker cannot make `http://<our host>` serve
-    their content, so both schemes land on this site either way. PieFed also
-    supports `HTTP_PROTOCOL = 'mixed'`, and a Referer legitimately arrives with
-    either scheme from behind a TLS-terminating proxy. Every scheme that is
-    actually dangerous is not http(s) at all, and those are rejected outright.
-    """
+    The host compared is `urlparse(...).hostname`, never a substring, so `https://<our host>@evil.example/` is
+    evil.example. The port and the choice of http or https are ignored: either way the visitor lands on that host.
+    A host that is not local may need the database, so call this in an app context."""
     if not isinstance(url, str):
         return False
     candidate = url.strip().translate(URL_STRIPPED_BY_BROWSERS)
@@ -3282,24 +2830,20 @@ def is_safe_redirect_target(url) -> bool:
         return False
     if any(ord(char) < 0x20 or ord(char) == 0x7f for char in candidate):
         return False
-    # WHATWG URL treats a backslash in the authority position as a forward slash,
-    # so `/\evil.example` navigates to another origin even though urlparse reports
-    # it as an ordinary relative path. Normalise before deciding.
+    # Browsers read a backslash as a slash (WHATWG URL), so `/\evil.example` leaves the site though urlparse calls it
+    # relative.
     candidate = candidate.replace('\\', '/')
     try:
         parsed = urlparse(candidate)
         host = parsed.hostname
         parsed.port  # raises ValueError on a port that is not a number in range
     except ValueError:
-        # Malformed IPv6 literals ('http://[::1') and out-of-range ports land
-        # here. Unparseable is not same-origin.
+        # A malformed IPv6 literal or an out-of-range port.
         return False
 
     if not parsed.scheme and not parsed.netloc:
-        # Relative -- unless it opens with the authority marker. urlparse reports
-        # '///evil.example' as the relative path '/evil.example' with no netloc,
-        # but a browser reads three-or-more leading slashes as an authority and
-        # navigates off-site. Anything starting '//' is not relative here.
+        # urlparse reports '///evil.example' as a relative path, but a browser reads the leading slashes as an
+        # authority.
         return not candidate.startswith('//')
 
     if parsed.scheme.lower() not in ('http', 'https'):
@@ -3308,22 +2852,13 @@ def is_safe_redirect_target(url) -> bool:
     if not host:
         return False
 
-    # ---- POLICY ------------------------------------------------------------
-    # Everything above this line is parsing, and is identical in all four modes.
-    # Below it, only WHICH HOSTS are acceptable changes. `host` is
-    # urlparse's .hostname -- the authority with any userinfo already discarded,
-    # which is the host the browser will navigate to -- and it is the only value
-    # any mode below is allowed to match on.
+    # The policy decides on `host` only: the authority without its userinfo, which is where the browser goes.
 
-    # `.lower()` is belt-and-braces: urlparse's .hostname normalises the case of
-    # an ASCII host, so it is not discriminated by a test. It is here so the
-    # comparison stays correct if that normalisation goes away.
+    # urlparse lower-cases an ASCII host already; this keeps the comparison right whatever it does.
     host = host.lower()
 
     if is_local_host(host):
-        # Our own hosts -- SERVER_NAME and every registered storefront domain
-        # (spec 2026-10-17 §3.4) -- are acceptable under every policy, and
-        # deciding them here means the common case never reads the setting.
+        # Our own hosts (spec 2026-10-17 §3.4) pass under every policy, without reading the setting.
         return True
 
     policy = get_setting(REDIRECT_POLICY_SETTING, REDIRECT_POLICY_SAME_ORIGIN)
@@ -3338,28 +2873,10 @@ def is_safe_redirect_target(url) -> bool:
 
 
 def safe_redirect_target(candidate, default: str) -> str:
-    """`candidate` if it is safe to redirect to, otherwise `default`.
+    """`candidate` if it is safe to redirect to (is_safe_redirect_target), otherwise `default`. For one target taken out
+    of the request, such as `?next=`; `referrer()` picks from several. `candidate` may be None or not a string.
 
-    The single-source form of the origin check, for the ~25 route sites that
-    take ONE user-supplied redirect target out of the request -- `?next=`,
-    `?redirect=`, `?return_to=`, a posted `referrer` field -- and have their own
-    per-site fallback. `referrer()` is the multi-source form of the same
-    decision; both defer to `is_safe_redirect_target`, so there is still exactly
-    one implementation of the control.
-
-    A rejected candidate is REPLACED, not raised on: these are ordinary
-    navigations, and a user who arrives with a mangled `?redirect=` should land
-    on the page the route would have chosen anyway.
-
-    `candidate` is deliberately untyped. `request.args.get` returns None when the
-    parameter is absent, and a form field can hand back a list; both are handled
-    here rather than at 25 call sites, because `is_safe_redirect_target` returns
-    False for any non-`str`.
-
-    Callers whose default is expensive or has a side effect (the login flow's
-    `determine_next_page` commits `finished_onboarding`) call
-    `is_safe_redirect_target` directly instead, so the default stays lazy.
-    """
+    A caller whose default is expensive or has a side effect calls `is_safe_redirect_target` directly."""
     if candidate and is_safe_redirect_target(candidate):
         return candidate
     return default
@@ -3370,9 +2887,7 @@ def back(default_url):
     # Get the referrer from the request headers
     referrer = request.referrer
 
-    # Redirect to the referrer when there is one, it is not the URL being requested
-    # (which would be a loop), and it points at this site (an unchecked Referer is an
-    # open redirect -- see is_safe_redirect_target).
+    # Not to the URL being requested, which would loop, and not off this site by an unchecked Referer.
     if referrer and referrer != request.url and is_safe_redirect_target(referrer):
         return redirect(referrer)
 
@@ -3382,8 +2897,8 @@ def back(default_url):
 
 # format a datetime in a way that is used in ActivityPub
 def ap_datetime(date_time: datetime) -> str:
-    """An RFC 3339 UTC time for ActivityPub. A naive datetime is UTC here (utcnow); an aware one is converted to UTC
-    first, rather than given a second offset ('...+00:00+00:00', which RFC 3339 parsers refuse)."""
+    """An RFC 3339 UTC time for ActivityPub. A naive datetime is taken as UTC, as utcnow's is; an aware one is
+    converted."""
     if date_time.utcoffset() is not None:   # None for a naive datetime
         date_time = date_time.astimezone(timezone.utc).replace(tzinfo=None)
     return date_time.isoformat() + '+00:00'
@@ -3394,58 +2909,42 @@ class MultiCheckboxField(SelectMultipleField):
     option_widget = CheckboxInput()
 
 
-# The client IP address. One implementation, shared with Flask-Limiter's key function:
-# this used to be a copy of app.get_ip_address and the two drifted apart, so rate
-# limiting and IP bans could bucket the same request differently. It lives in
-# app/__init__.py because that module builds the limiter at import time and cannot
-# import from app.utils (app.utils imports from app). See app.get_ip_address for what
-# is trusted and why.
+# The client IP address, as Flask-Limiter's key function reads it, so rate limits and IP bans bucket a request alike.
+# See app.get_ip_address for what is trusted and why.
 ip_address = get_ip_address
 
-# What fail2ban may be handed: an address is hex digits, '.' and ':' and nothing else, so the value can never carry
-# a second log line or a field of its own.
+# What fail2ban may be handed: only these characters, so the value cannot carry a second log line or field.
 LOGGABLE_IP_RE = re.compile(r'[0-9a-fA-F:.]+')
 
 
 def loggable_client(client: str | None = None) -> str:
     """What a fail2ban line may say about the caller: the address, or `invalid` for anything outside [0-9a-fA-F:.].
-    `client` is a peer address given by a caller with no HTTP request to read one from (NNTP, which is not served on
-    the onion). An onion request never reaches here: its fail2ban lines are not written at all."""
+    `client` is the peer address when there is no HTTP request to read one from (NNTP)."""
     client = ip_address() if client is None else client
     return client if client and LOGGABLE_IP_RE.fullmatch(client) else 'invalid'
 
 
 def fetched_by_hand() -> bool:
-    """False for a request a web page made (an <img>, a form, a fetch); true for a typed URL, or a client that sends
-    no Sec-Fetch-Site (scanners and bots). Browsers always send it, as `none` only for a typed URL. A fail2ban line
-    written for a page-made request would let any web page get its visitors' addresses banned, so register attempts
-    and refused probes are logged only when this is true."""
+    """False for a request a web page made (an <img>, a form, a fetch); true for a typed URL, or a client that sends no
+    Sec-Fetch-Site (scanners and bots). Logging page-made requests for fail2ban would let any web page get its
+    visitors' addresses banned."""
     return request.headers.get('Sec-Fetch-Site', 'none') == 'none'
 
 
-# The rule: this logs failed CREDENTIAL checks only -- a wrong password, an unknown name, a failed LDAP bind, a failed
-# NNTP credential check. A refusal of an account that authenticated correctly (banned, deleted, unverified,
-# registrations closed, a declined country, an OAuth profile with no email or an email already in use) is not one,
-# whichever way the credential was accepted. The one exception is the onion's hidden-backoff refusal, which logs as the
-# wrong password it imitates; it is not logged at all on the onion.
+# Failed credential checks only: a wrong password, an unknown name, a failed LDAP bind or NNTP check. Refusing an
+# account that authenticated correctly (banned, unverified, a declined country ...) is not one.
 def log_login_failure(client: str | None = None):
-    """One WARNING line for a failed credential check: `auth: login failed ip=<ip>`, which fail2ban on the host
-    matches to ban a clearnet address that keeps failing. `client` is the peer address of a login that has no HTTP
-    request to read one from (NNTP, which is not served on the onion); otherwise the request's address is used.
+    """One WARNING line for a failed credential check, `auth: login failed ip=<ip>`, which fail2ban on the host matches.
+    `client` is as in loggable_client. The line never holds the user name or email.
 
-    An onion request writes no line: they all share the proxy's address, so no ban could act on one, and the line
-    would only record that the onion was used. An address with anything outside [0-9a-fA-F:.] logs as
-    `ip=invalid`. The line never holds the user name or email. Callers log only after a password was really
-    checked (or the account was not found): a refused proof-of-work or wait token, and a visible wait refusal,
-    are not failed checks.
-    """
+    An onion request writes no line: all share the proxy's address, so no ban could act on one, and the line would
+    only record that the onion was used."""
     if not is_onion_request():
         current_app.logger.warning('auth: login failed ip=%s', loggable_client(client))
 
 
 def log_register_attempt():
-    """One WARNING line per registration POST, valid or not: `auth: register attempt ip=<ip>`, which fail2ban on the
-    host matches to ban a clearnet address that keeps posting the form. The address is as in log_login_failure."""
+    """One WARNING line per registration POST, valid or not: `auth: register attempt ip=<ip>`, for fail2ban."""
     if not is_onion_request():
         current_app.logger.warning('auth: register attempt ip=%s', loggable_client())
 
@@ -3462,9 +2961,9 @@ def log_probe_refused():
 
 
 def record_ip_ban(raw_ip: str, notes: str) -> None:
-    """A ban's IP ban of `raw_ip`: a new row, or the row already there for that address (in any spelling) made the
-    ban's, so the blocklists may no longer lift it (app.shared.sign_up_blocks). Every ban that bans an address comes
-    through here."""
+    """Ban `raw_ip` because a member was banned, and commit: a new row, or the row already there for that address (in
+    any spelling) made the ban's, so the blocklists may not lift it (app.shared.sign_up_blocks). Every ban that bans
+    an address comes through here."""
     ip = normalised_ip(raw_ip) or raw_ip
     existing = IpBan.query.filter(IpBan.ip == ip).first()
     if existing is None:
@@ -3483,14 +2982,7 @@ def user_ip_banned() -> bool:
 
 @cache.memoize(150)
 def instance_allowed(host: str) -> bool:
-    # An absent host is NOT on the allowlist. This returned True until
-    # 2026-08-29 -- "allowed by default" -- which made the function fail OPEN on
-    # the one input its callers cannot vouch for. Two producers hand it an empty
-    # host and both are fed by remote input: extract_domain_and_actor returns
-    # ('', '') when urlparse refuses an actor id the peer chose, and
-    # inbox_domain returns '' for the same reason on a peer-chosen inbox URL.
-    # See instance_banned below, which was inverted in the same change; read
-    # together the pair used to admit an empty host in both federation modes.
+    # Fail closed: an empty host comes from an actor id or inbox URL urlparse refused, which the peer chose.
     if host is None or host == '':
         return False
     host = inbox_domain(host)
@@ -3502,17 +2994,8 @@ def instance_allowed(host: str) -> bool:
 def instance_banned(domain: str) -> bool:
     session = get_task_session()  # noqa: F811
     try:
-        # An absent domain is refused rather than waved through. This returned
-        # False -- "not banned" -- until 2026-08-29; with instance_allowed's
-        # empty case returning True, the pair failed open in both federation
-        # modes, and a banned instance evaded its ban either by malforming its
-        # actor id or simply by being referenced as a webfinger handle.
-        #
-        # This direction has a cost and it is deliberate: many callers read
-        # `not instance_banned(instance.domain)` as an outbound delivery gate,
-        # and Instance.domain is nullable, so a row with no domain now stops
-        # receiving deliveries. Not federating with a row whose identity is
-        # unknown is the safe direction, and such a row is already broken.
+        # Fail closed, as instance_allowed does. An Instance row with no domain therefore receives no deliveries, which
+        # is deliberate: we do not federate with an unknown identity.
         if domain is None or domain == '':
             return True
         domain = inbox_domain(domain.strip())
@@ -3520,15 +3003,9 @@ def instance_banned(domain: str) -> bool:
         if banned is not None:
             return True
 
-        # Mastodon sometimes bans with a * in the domain name, meaning "any letter", e.g. "cum.**mp"
-        #
-        # re.escape first, then reinstate the wildcard. Interpolating the domain
-        # raw made every '.' in a wildcard ban a metacharacter, so 'ev*l.com'
-        # banned 'evilXcom' as well as 'evXl.com' -- and an entry that also held
-        # a regex metacharacter did not compile at all: 'ev*l.co(m' raised
-        # re.PatternError out of this function, which re-raises. This gates
-        # inbound activity processing and outbound delivery, so one malformed
-        # entry in the admin blocklist box took federation down instance-wide.
+        # Mastodon sometimes bans with a * in the domain name, meaning "any letter", e.g. "cum.**mp" Escape first, then
+        # reinstate the wildcard: a bare '.' would match any character, and a stray metacharacter would not compile,
+        # which stops all federation.
         regex_patterns = [re.compile('^' + re.escape(cond.domain).replace(r'\*', '[a-zA-Z0-9]') + '$')
                           for cond in
                           session.query(BannedInstances).filter(BannedInstances.domain.like('%*%')).all()]
@@ -3670,10 +3147,9 @@ def can_create_post(user, content: Community) -> bool:
     if user.ban_posts and not user.is_local():
         return False
 
-    # D24: a Castopod podcast owns its Community twin (same ap_profile_id, user_id is the podcast's User), so it
-    # posts its episodes there even when the twin is restricted_to_mods or private, and a newly seen podcast is not
-    # held to the new-account cap there (its backfill brings up to 50 episodes at once); every other check still
-    # applies. Inline rather than app.discovery.podcast, which imports this module.
+    # D24: a Castopod podcast owns its Community twin (same ap_profile_id), so it posts there even when the twin is
+    # restricted_to_mods or private, and is exempt from the new-account cap (its backfill brings up to 50 episodes at
+    # once). Inline because app.discovery.podcast imports this module.
     is_podcast_owner = content.user_id == user.id and not user.is_local() and bool(user.ap_profile_id) and \
         content.ap_profile_id == user.ap_profile_id
 
@@ -3704,9 +3180,7 @@ def can_create_post(user, content: Community) -> bool:
     if content.local_only and not user.is_local():
         return False
 
-    # Private communities are invite-only (Community.private, app/models.py:594):
-    # only members may post. Placed after the moderator/admin early return above,
-    # alongside the ban checks, so the existing mod/admin model is preserved.
+    # Private communities are invite-only: only members may post. Moderators and admins have returned already.
     if content.private and not is_podcast_owner and content.id not in community_membership_private(user.id):
         return False
 
@@ -3755,11 +3229,8 @@ def can_create_post_reply(user, content: Community) -> bool:
 
 
 def upload_access_allows(setting: str, user: User | None = None) -> bool:
-    """One rule for every upload switch (spec §5.1): 'no', 'user 1', 'admins' or 'users'.
-
-    :param setting: The name of the Setting that holds the switch.
-    :param user: The user to check, e.g. for API contexts. If not provided, uses the current_user from flask_login.
-    """
+    """Whether an upload switch (spec §5.1), the setting named `setting`, lets `user` (default: current_user) upload.
+    Its values are 'no', 'user 1', 'admins' and 'users'."""
     upload_access = get_setting(setting, 'no')
     upload_user = user or current_user
     if upload_access == 'no':
@@ -3799,11 +3270,7 @@ def reply_already_exists(user_id, post_id, parent_id, body) -> bool:
 
 
 def reply_is_just_link_to_gif_reaction(body) -> bool:
-    # D1333. `body` reaches here from a peer's Note, where
-    # `request_json['object']['source']['content']` is whatever the peer put
-    # there -- including null, which made this `AttributeError: 'NoneType' object
-    # has no attribute 'strip'` and lost the comment. A comment with no body is
-    # not a gif link.
+    # A peer chooses `body`, and null is allowed (D1333).
     if not isinstance(body, str):
         return False
     tmp_body = body.strip()
@@ -3823,7 +3290,7 @@ def reply_is_just_link_to_gif_reaction(body) -> bool:
 
 
 def reply_is_low_effort(body) -> bool:
-    # D1333's sibling, reached from the same call site with the same value.
+    # A peer chooses `body`, as in reply_is_just_link_to_gif_reaction (D1333).
     if not isinstance(body, str):
         return False
     lower_body = body.lower().strip()
@@ -3838,76 +3305,27 @@ def trusted_instance_ids() -> List[int]:
 
 
 def inbox_domain(inbox: str) -> str:
-    """Reduce an ActivityPub URL, or a bare domain, to a lower-case hostname.
-
-    Accepts both forms because callers hold values from either source: an inbox
-    or actor URL from a remote payload, or a domain already stored on a row. A
-    value with no scheme is only lower-cased. `.hostname` rather than `.netloc`,
-    so any port is dropped.
-
-    This is the single implementation of a normalisation that used to be copied
-    inline into instance_allowed, instance_banned, instance_online and
-    instance_gone_forever. It does not strip surrounding whitespace: those
-    callers strip before or after to preserve their own long-standing behaviour.
-    """
+    """Reduce an ActivityPub URL, or a bare domain, to a canonical lower-case hostname with no port; '' for a URL
+    urlparse refuses or that has no host. A bare domain keeps its surrounding whitespace: callers strip it."""
     inbox = inbox.lower()
     if 'https://' in inbox or 'http://' in inbox:
         try:
-            # `or ''` for the adjacent empty-host case: 'https:///x' PARSES,
-            # but .hostname is None, and returning that None broke the same two
-            # callers named below -- no exception involved, so the guard alone
-            # did not cover it.
+            # 'https:///x' parses, with a hostname of None
             inbox = urlparse(inbox).hostname or ''
         except ValueError:
-            # A remote instance chooses its own `inbox` URL -- refresh_instance
-            # copies it verbatim out of the JSON that instance served -- and
-            # instance_banned() is later handed it whole, so a peer can send a
-            # netloc urlparse refuses. '' is the no-domain answer this already
-            # returns for input with nothing URL-shaped in it, and is the only
-            # one that leaves every caller on a defined path: instance_allowed
-            # calls .strip() on the result and instance_banned matches it
-            # against a regex, neither of which accepts None.
+            # A peer chooses its inbox URL. '' and not None: the callers use the result as a string.
             return ''
-    # The root label's trailing dot is stripped LAST, so it is removed whether
-    # the value arrived as a URL or as a bare domain. 'evil.com.' is the
-    # fully-qualified form of 'evil.com' -- DNS resolves the two identically and
-    # TLS works either way -- but it is a different string, so a banned instance
-    # that presented its actor ids as 'https://evil.com./users/x' missed its own
-    # row in banned_instances and federated normally. The allowlist direction
-    # failed safe (an unrecognised string is simply not on the list), which is
-    # why this only ever showed up as a ban bypass.
-    #
-    # An IPv6 literal is put in canonical_host's one spelling for the same
-    # reason: [0:0::1] and [::1] are one address, and a ban stored as '::1'
-    # missed the other spelling (owner ruling 2026-10-13).
+    # 'evil.com.' and 'evil.com' are one host to DNS, and [0:0::1] and [::1] one address: without one spelling a banned
+    # instance could evade its ban (owner ruling 2026-10-13).
     return canonical_host(inbox.rstrip('.'))
 
 
 def awaken_dormant_instance(instance):
-    """Decide whether a dormant instance is due another try, called from the
-    inbox when something arrives from it.
+    """On an arrival from a dormant instance: start its wait (failures ** 4 seconds) if none is set, or wake it once the
+    wait is over. Marks it gone forever when that wait ends more than five days ahead.
 
-    `start_trying_again` is meaningful only while the instance is dormant: it is
-    the time the wait ends. D1380 -- waking the instance left the timestamp
-    behind, so the value outlived the dormancy that produced it, and two
-    different readers then believed it:
-
-    * this function. `Instance.update_dormant_gone` sets `dormant = True` without
-      setting the timestamp, so on the SECOND dormancy the `else` arm ran against
-      a value already in the past and woke the instance immediately. The backoff
-      applied once per instance, ever. Measured -- `dormant=False` straight out of
-      a fresh dormancy, with `sta` still holding the previous one's time;
-    * `app/shared/tasks/maintenance.py:435`, which gives up on
-      `dormant == True, start_trying_again < five_days_ago`. A stale value is
-      older than five days by definition, so an instance that was dormant once
-      months ago and has a brief failure spell now is marked `gone_forever` on the
-      next maintenance pass -- never delivered to again -- without having waited
-      five days for anything. Measured: the query matches.
-
-    Clearing it on wake restores the invariant, and both readers then behave: the
-    next dormancy recomputes the backoff from `failures`, and `NULL < x` is NULL,
-    so the give-up query cannot match an instance that is not actually waiting.
-    """
+    `start_trying_again` is the time the wait ends and means nothing once awake, so waking clears it: a stale value
+    would wake the next dormancy at once and make maintenance mark the instance gone forever (D1380)."""
     if instance and not instance.gone_forever:
         if instance.dormant:
             if instance.start_trying_again is None:
@@ -3979,10 +3397,8 @@ def user_filters_replies(user_id):
 def reply_filter_keyword(post_reply) -> str | None:
     """The keyword of the viewer's reply filters that `post_reply` matches, or None.
 
-    R168 (owner ruling): the reader views of post/_post_reply_teaser.html render a match as a collapsed
-    'Filtered: <keyword>' stub, 'hide completely' filters included; admin and moderation views pass
-    no_content_filter. `PostReply.blocked_by_content_filter` decides the match, as Post's does for posts.
-    """
+    R168 (owner ruling): post/_post_reply_teaser.html renders a match as a collapsed 'Filtered: <keyword>' stub, even
+    for a 'hide completely' filter; admin and moderation views pass no_content_filter."""
     if not current_user.is_authenticated:
         return None
     for name, keywords in user_filters_replies(current_user.id).items():
@@ -4064,8 +3480,8 @@ def moderating_communities_ids_all_users() -> dict[int, List[int]]:
 
 @cache.memoize(timeout=300)
 def joined_server_views(user_id) -> set:
-    """The instance ids of the server views (/c/microblogs@<host>) a user joined. Deleted from the
-    cache on join and leave (spec 2026-10-13-server-view-join-design.md)."""
+    """The instance ids of the server views (/c/microblogs@<host>) a user joined. Deleted from the cache on join and
+    leave (spec 2026-10-13-server-view-join-design.md)."""
     if not user_id:
         return set()
     return set(db.session.scalars(select(ServerViewMember.instance_id).where(ServerViewMember.user_id == user_id)))
@@ -4178,13 +3594,7 @@ def finalize_user_setup(user):
         user.ap_inbox_url = f"{base_url}/u/{user.user_name.lower()}/inbox"
 
     # find all notifications from this registration and mark them as read
-    #
-    # D1360. `Notification.read == False` is part of the WHERE now: without it the
-    # update returned every notification of this type from this author, READ ONES
-    # INCLUDED, and each of those took another one off the admin's count -- so
-    # approving a registration whose notification had already been read left the
-    # count at -1. And the decrement itself is `decrement_unread_counts`, which
-    # counts the ids rather than treating them as a set.
+    # Only the unread ones: each id returned takes one off an admin's count (D1360).
     unread_notification_users = db.session.scalars(
         update(Notification)
             .where(Notification.notif_type == NOTIF_REGISTRATION, Notification.author_id == user.id,
@@ -4228,37 +3638,16 @@ def topic_tree() -> List:
             if parent_topic:
                 parent_topic['children'].append(topics_dict[topic.id])
 
-    # A topic whose parent row is gone is shown at the top rather than not at
-    # all (D1310): the tree used to root on `parent_id is None` alone, so a
-    # dangling parent_id -- which nothing in the schema forbids, the column
-    # being a plain Integer -- hid the topic and everything under it.
+    # A topic whose parent row is gone is shown at the top: parent_id is a plain Integer, so it can dangle (D1310).
     return [topic for topic in topics_dict.values()
             if topic['topic'].parent_id is None or topic['topic'].parent_id not in topics_dict]
 
 
 # feeds, in a tree
 def feed_readable_by(feed: Feed, user_id) -> bool:
-    """Whether the holder of `user_id` may see what is inside `feed`.
-
-    D1394. One rule for every caller that takes a feed id from the request.
-    `show_feed` serves a private feed to its owner and its members only, and
-    `/f/<name>/following`, `/f/<name>/outbox` and the API's `get_feed` refuse one
-    outright -- but nine other readers of a caller-supplied feed id asked
-    nothing, and each of them reports the feed's community membership in one
-    form or another.
-
-    `user_id` is the id of the account making the request, or None for an
-    anonymous one; callers in the web app pass `current_user.id` and callers in
-    the API pass the id they authorised, because `user` is not bound there
-    unless a token was presented.
-
-    `>= SUBSCRIPTION_MEMBER`, not a bare truth test: `subscribed()` answers -1
-    for an unapproved join request and -2 for a member the owner banned, and
-    both of those are truthy. `show_feed` tested truth, so asking to join a
-    private feed was enough to read it and being thrown out of one did not stop
-    you -- which is the same reading the rest of the codebase avoids by
-    comparing (app/feed/routes.py:134, :781, app/community/routes.py:229).
-    """
+    """Whether the account `user_id` (None for an anonymous reader) may see what is inside `feed`: the one rule for
+    every caller that takes a feed id from the request (D1394). `user_id` is passed in because an API caller has no
+    current_user."""
     if feed is None:
         return False
     if hidden_here(feed, bool(user_id)):   # an onion feed is unreadable off the onion, as one nobody holds (task 7)
@@ -4267,8 +3656,9 @@ def feed_readable_by(feed: Feed, user_id) -> bool:
 
 
 def feed_open_to(feed: Feed, user_id) -> bool:
-    """`feed_readable_by` without the storefront's part: whether `feed` is public, or `user_id` owns it or is a
-    member. For a reader with no storefront, a task notifying the feed's subscribers wherever they read it."""
+    """`feed_readable_by` without the storefront's part: whether `feed` is public, or `user_id` owns it or is a member
+    (`subscribed()` is negative, so truthy, for a pending or banned one). For a reader with no storefront, such as a
+    task."""
     if feed.public:
         return True
     if not user_id:
@@ -4286,9 +3676,8 @@ def feed_open_to_clause(user_id):
 
 
 def feed_tree(user_id, domain: DomainInfo | None = None) -> List[dict]:
-    """`user_id`'s feeds as a tree; with `domain`, only the ones on that domain (a feed tree lives on one domain).
-    Never one this storefront hides (`hidden_here`): an onion account's onion feeds are listed on the onion only. The
-    reader is the owner, so only the storefront's part of the rule is asked."""
+    """`user_id`'s feeds as a tree; with `domain`, only the ones on that domain. Never one this storefront hides
+    (`hidden_here`). The reader is the owner, so only the storefront's part of the rule is asked."""
     feeds = Feed.query.filter(Feed.user_id == user_id, not_(hidden_here_clause(Feed, True))).order_by(Feed.name)
     if domain is not None:
         feeds = feeds.filter(on_domain(domain, Feed))
@@ -4305,9 +3694,9 @@ def feed_tree(user_id, domain: DomainInfo | None = None) -> List[dict]:
 
 
 def feed_tree_public(search_param=None, domain: DomainInfo | None = None, signed_in: bool | None = None) -> List[dict]:
-    """The public feeds as a tree; with `domain`, its feeds and the remote ones. The feeds this storefront hides from
-    its reader are never in it (`signed_in` as in `hidden_here`: the session's login unless a caller with no session
-    says). With `signed_in=False` that is `federating_feed_clause`, the list other servers may read (ruling a2)."""
+    """The public feeds as a tree; with `domain`, its feeds and the remote ones. Without the feeds this storefront hides
+    from its reader (`signed_in` as in `hidden_here`). With `signed_in=False` that is `federating_feed_clause`, the list
+    other servers may read (ruling a2)."""
     feeds = Feed.query.filter(Feed.public == True).filter(not_(hidden_here_clause(Feed, signed_in)))
     if domain is not None:
         feeds = feeds.filter(feeds_on_domain_clause(domain))
@@ -4339,18 +3728,16 @@ def opengraph_parse(url):
         return None
 
 
-# The extensions a remote thumbnail may be written under. Taken from
-# `app/community/util.py:allowed_extensions`, which is what PieFed accepts from
-# its own users, plus the two Pillow reads that are not in that list. Anything
-# else becomes '.img': see D1327 in `url_to_thumbnail_file`.
+# The extensions a remote thumbnail may be written under: those we accept from our own users
+# (app/community/util.py:allowed_extensions) except '.heif', plus '.bmp' and '.tiff'. Anything else becomes '.img'
+# (D1327).
 allowed_thumbnail_extensions = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic',
                                 '.mpo', '.avif', '.svg', '.bmp', '.tiff')
 
 
 def refuse_over_remote_thumbnail_cap(img: Image.Image) -> None:
-    """Raise ValueError for an image a peer served that is larger than REMOTE_THUMBNAIL_PIXEL_CAP, counting its
-    width x height once per frame. Read from the header Image.open has parsed, so call it before anything decodes:
-    n_frames walks a GIF's frame headers without decoding them, and every other format states its count."""
+    """Raise ValueError for an image a peer served that is larger than REMOTE_THUMBNAIL_PIXEL_CAP, counting its width x
+    height once per frame. Call it before anything decodes: it needs only the headers."""
     pixels = img.width * img.height * getattr(img, 'n_frames', 1)
     if pixels > REMOTE_THUMBNAIL_PIXEL_CAP:
         raise ValueError(f'{pixels} pixels is over the remote thumbnail cap of {REMOTE_THUMBNAIL_PIXEL_CAP}')
@@ -4366,29 +3753,15 @@ def url_to_thumbnail_file(filename) -> File:
         return None
 
     if response.status_code == 200:
-        # D1427. Case-folded once, because RFC 9110 section 8.3.1 makes a media
-        # type and its subtype case-insensitive and both readings below used to
-        # be case-sensitive. `Content-Type: IMAGE/PNG` failed `startswith` and
-        # the whole thumbnail was silently discarded, and `image/SVG+XML` --
-        # which is what a peer serving an SVG may legitimately send -- failed the
-        # `"svg" in content_type` test, so the sanitiser was not reached and the
-        # extension fell through to `.img`, where Pillow refused it. Both
-        # spellings are a peer's, so neither should decide whether the fetch
-        # works.
+        # A media type is case-insensitive (RFC 9110 section 8.3.1), and both tests that follow must see 'image/SVG+XML'
+        # (D1427).
         content_type = response.headers.get('content-type')
         if content_type:
             content_type = content_type.lower()
         if content_type and content_type.startswith('image'):
-            # Sanitize SVG files to remove potentially dangerous elements.
-            #
-            # sanitize_svg_bytes raises ValueError on input it will not sanitize
-            # -- an entity declaration, a UTF-16 encoding, or over MAX_SVG_SIZE.
-            # A remote thumbnail we cannot sanitize is DROPPED, exactly as a
-            # thumbnail we could not fetch is dropped a few lines above: this
-            # function reports failure by returning None, and letting the
-            # ValueError out instead would crash edit_post, which calls this and
-            # does not catch it. The two sanitize_svg_bytes calls are the only
-            # statements below that raise ValueError.
+            # Sanitize SVG files to remove potentially dangerous elements. sanitize_svg_bytes raises ValueError on input
+            # it will not sanitize; such a thumbnail is dropped like one that could not be fetched, as edit_post does
+            # not catch the error.
             response_content = response.content
             try:
                 if "svg" in content_type:
@@ -4399,39 +3772,14 @@ def url_to_thumbnail_file(filename) -> File:
                     if ';' in content_type:
                         content_type_parts = content_type.split(';')
                         content_type = content_type_parts[0]
-                    # D1327. This used to be `'.' + content_type.split('/')[-1]`,
-                    # so the REMOTE SERVER chose the extension of a file written
-                    # into `app/static/media/posts`, which this instance serves.
-                    # `Content-Type: image/html` passed the `startswith('image')`
-                    # gate above and wrote the peer's body to `<name>.html` --
-                    # measured, `<html><script>alert(document.domain)</script>`
-                    # served from our own origin, which is stored XSS. Other
-                    # measured spellings: `.php`, an extension with a space in
-                    # it, a bare `.`, and a 200-character one.
-                    #
-                    # An extension PieFed itself accepts is kept, because Pillow
-                    # and the code below read it; anything else becomes `.img`,
-                    # which no web server serves as script. Pillow sniffs the
-                    # CONTENT, so a format it supports under a content type not
-                    # listed here still works -- and one it does not support is
-                    # dropped below either way.
-                    #
-                    # The `else` this replaces was dead: `str.split` never
-                    # returns an empty list, so `if content_type_parts:` was
-                    # always true and the url-derived fallback never ran.
+                    # The peer chooses the content type, and the file is written where this instance serves it:
+                    # 'image/html' must not become '.html', which is stored XSS (D1327). Pillow reads the content, so
+                    # '.img' still works.
                     subtype = content_type.split('/')[-1].strip().lower()
                     file_extension = '.jpg' if subtype == 'jpeg' else '.' + subtype
                     if file_extension not in allowed_thumbnail_extensions:
                         file_extension = '.img'
 
-                # D1428. A second `if file_extension == '.svg' and "svg" not in
-                # content_type: sanitize` stood here, and with D1427's case-fold
-                # above it is unreachable: `file_extension` is `'.svg'` only when
-                # `subtype` is `svg`, `subtype` is a substring of `content_type`,
-                # and a `content_type` containing `svg` takes the arm above
-                # instead. It was reachable before the case-fold, for the single
-                # spelling `image/SVG`, which now takes that arm too. Every SVG
-                # still passes through `sanitize_svg_bytes` exactly once.
             except ValueError as e:
                 current_app.logger.info(f"Discarding unsanitizable remote SVG {filename}: {e}")
                 response.close()
@@ -4444,22 +3792,7 @@ def url_to_thumbnail_file(filename) -> File:
                 directory = 'app/static/media/posts/' + new_filename[0:2] + '/' + new_filename[2:4]
             ensure_directory_exists(directory)
             temp_file_path = os.path.join(directory, new_filename + file_extension)
-            # D1345. Keep the name the peer's bytes were written under. When the
-            # configured medium format differs from the fetched one, the resize
-            # below moves `temp_file_path` to a new extension, and the original
-            # was then orphaned AT WRITE TIME: no column names it, so nothing
-            # later can find it. Measured, for one remote PNG with
-            # MEDIA_IMAGE_MEDIUM_FORMAT=WEBP (the default):
-            #
-            #   posts/Rq/Mk/RqMkzFBw22MVyW1.png       <- left for ever
-            #   posts/Rq/Mk/RqMkzFBw22MVyW1.webp      <- thumbnail_path
-            #   posts/Rq/Mk/RqMkzFBw22MVyW1_512.webp  <- file_path
-            #
-            # On the S3 arm the leftover lands in `app/static/tmp`, where
-            # `clean_up_tmp` sweeps only eight extensions after a day, so `.img`
-            # -- D1327's fallback for a content type PieFed does not accept --
-            # and `.avif`, `.bmp`, `.tiff`, `.mpo` were never swept at all. Both
-            # directories are under `app/static`, which this instance serves.
+            # The resize may move temp_file_path to a new extension, leaving this file named by no column (D1345).
             original_file_path = temp_file_path
 
             with open(temp_file_path, 'wb') as f:
@@ -4474,17 +3807,8 @@ def url_to_thumbnail_file(filename) -> File:
 
                 final_ext = file_extension.lower()
 
-                # D1328. This used to run unguarded, so a body Pillow refuses --
-                # anything that is not an image, and a peer chooses what it serves --
-                # raised `UnidentifiedImageError` out of this function AND LEFT THE
-                # DOWNLOAD ON DISK, under `app/static/media/posts`, which this
-                # instance serves. That is how the html measured in D1327 stayed
-                # reachable. The exception also reached `edit_post`, which does not
-                # catch it.
-                #
-                # A thumbnail that cannot be processed is dropped, exactly as one
-                # that cannot be fetched or sanitized is, and its bytes go with it.
-                # So is one over REMOTE_THUMBNAIL_PIXEL_CAP, refused at its header.
+                # A thumbnail that cannot be processed, or is over REMOTE_THUMBNAIL_PIXEL_CAP, is dropped and its
+                # download deleted: the peer chose those bytes, and this instance would serve them (D1328).
                 try:
                     with Image.open(temp_file_path) as img:
                         refuse_over_remote_thumbnail_cap(img)
@@ -4525,10 +3849,7 @@ def url_to_thumbnail_file(filename) -> File:
                             os.unlink(path)
                     return None
 
-                # The resize wrote its own files, so the peer's original bytes are
-                # no longer wanted (D1345). `os.path.isfile` rather than a plain
-                # unlink because a format that matched the fetched extension leaves
-                # the two paths equal, and that one file IS the thumbnail.
+                # Drop the peer's original bytes (D1345), unless that file is itself the thumbnail.
                 if original_file_path != temp_file_path and \
                         os.path.isfile(original_file_path):
                     os.unlink(original_file_path)
@@ -4647,11 +3968,9 @@ def parse_page(page_url):
 
 
 def current_theme():
-    """The theme a page is shown in (per-domain branding, spec 3.2): the user's own theme if they set one, else the
-    domain's default theme, else the site's, else piefed. A stored default theme no longer shipped is passed over, so
-    the page renders in the next one. piefed has no theme directory, so it is never shipped, but it is a theme a domain
-    or the site can choose. A custom theme (`custom:<id>`) counts only on the domain that owns it (custom themes
-    spec §3.4); a user's pick of one is passed over elsewhere and kept for its own domain."""
+    """The theme a page is shown in (per-domain branding, spec 3.2): a theme being previewed, else the user's own, else
+    `domain_default_theme`. A custom theme (`custom:<id>`) counts only on the domain that owns it (custom themes spec
+    §3.4); a user's pick of one is passed over elsewhere and kept for its own domain."""
     domain = current_storefront()
     previewed = theme_preview(domain)
     if previewed is not None:
@@ -4663,8 +3982,8 @@ def current_theme():
 
 
 def domain_default_theme(domain) -> str:
-    """The theme `domain`'s pages default to: its own default theme, else the default domain's (app.domain_config: one
-    value for the default domain), the first that counts there; else piefed."""
+    """The theme `domain`'s pages default to: its own default theme, else the default domain's, the first that counts
+    there (one no longer shipped does not); else piefed, which has no theme directory."""
     themes = (branding_for(domain).default_theme, branding_for(default_domain()).default_theme)
     return next((theme for theme in themes if theme_counts(theme, domain)), 'piefed')
 
@@ -4754,8 +4073,8 @@ def theme_list():
 
 def theme_choices(domain_id: int | None, current: str | None = '') -> list[tuple[str, str]]:
     """What a theme picker for something on domain `domain_id` offers (custom themes spec §3.4): `theme_list()`, then
-    that domain's custom themes that are not retired. A retired one is added only when it is `current`, the field's
-    saved value, so a form saved unchanged keeps it (CT9)."""
+    that domain's custom themes. A retired one only when it is `current`, the saved value, so a form saved unchanged
+    keeps it (CT9)."""
     custom = [(custom_identifier(theme.id), _('%(name)s (custom)', name=theme.name))
               for theme in custom_themes_for(domain_id, include_retired=False)] if domain_id is not None else []
     retired = custom_theme_here(current, domain_by_id(domain_id)) if domain_id is not None else None
@@ -4782,19 +4101,11 @@ def sha256_digest(input_string):
 # still used to hint to a local user that a post to a URL has already been submitted
 def remove_tracking_from_link(url):
     if not url:
-        # See is_image_url for why this is a conditional. Alone among these
-        # helpers this one SURVIVES None today, and only by accident: the
-        # bytes netloc b'' can never equal the str 'youtu.be', so the rewrite
-        # branch (which does call str methods on the parse result) is never
-        # entered. That is one added line away from being a crash, so the
-        # passthrough is made explicit rather than left to the accident.
         return url
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc (unbalanced IPv6 bracket, bad IPv6 literal, or a
-        # host urllib rejects under NFKC normalization). Nothing to rewrite --
-        # the same answer the else: arm gives for any non-youtu.be link.
+        # Malformed netloc: nothing to rewrite.
         return url
 
     if parsed_url.netloc == 'youtu.be':
@@ -4824,19 +4135,11 @@ def remove_tracking_from_link(url):
 def fixup_url(url):
     thumbnail_url = embed_url = url
     if not url:
-        # See is_image_url for why this is a conditional. This one crashes
-        # before the parse result is ever touched -- len(None) at the peertube
-        # length test below is TypeError -- so guarding the urlparse alone
-        # could never have covered it. (url, url) is this function's own
-        # passthrough, and it is what an empty string already returns.
         return url, url
     try:
         parsed_url = urlparse(url)
     except ValueError:
-        # Malformed netloc (unbalanced IPv6 bracket, bad IPv6 literal, or a
-        # host urllib rejects under NFKC normalization). Nothing to fix up --
-        # the same passthrough this returns for any host outside
-        # youtube_domains.
+        # Malformed netloc: nothing to fix up.
         return url, url
 
     # fixup embed_url for peertube videos shared outside of the channel
@@ -4852,25 +4155,11 @@ def fixup_url(url):
                             embed_url = video_json['id']
                         response.close()
                     except (ValueError, TypeError):
-                        # ValueError: the body is not JSON at all. httpx's
-                        # .json() is json.loads(self.content) over BYTES, so a
-                        # malformed body surfaces as json.JSONDecodeError for
-                        # some inputs (b'not json') and UnicodeDecodeError for
-                        # others (b'\x80\x81\x82'). Both descend from
-                        # ValueError; neither descends from the other.
-                        # TypeError: the body is valid JSON but not a mapping.
-                        # `'id' in None` and `'id' in 5` raise, and a bare
-                        # string body that happens to contain "id" gets past
-                        # the membership test and raises on the subscript
-                        # ("string indices must be integers").
+                        # Not JSON (JSONDecodeError or UnicodeDecodeError, both ValueErrors), or JSON that is not an
+                        # object.
                         response.close()
             except httpx.HTTPError:
-                # get_request normalises every transport failure it can raise
-                # to httpx.HTTPError: the is_invalid_get_request_uri refusal,
-                # httpx.InvalidURL, ValueError, httpx.StreamError, and both
-                # retry paths (one re-raises httpx.ReadError, an HTTPError
-                # subclass). urlparse's own ValueError cannot reach here -- it
-                # is caught at the top of this function.
+                # every transport failure: get_request normalises them
                 pass
 
     youtube_domains = ['www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube.com', 'youtu.be']
@@ -5020,25 +4309,8 @@ def read_language_choices() -> List[tuple]:
 
 
 def actor_contains_blocked_words(actor: str):
-    """Whether an actor name is one the admin has blocked.
-
-    D1388. `'' in anything` is True, and nothing skipped an empty entry -- so one
-    blank line in the setting blocked EVERY actor. A textarea submits `'spam\r\n'`
-    for one word and an Enter, and `'\r'.strip()` is `''`, so the most ordinary
-    way to fill this setting was enough. Measured against an innocent actor:
-
-        'spam'          not blocked   (correct)
-        'spam\n'        BLOCKED
-        'spam\r\n'      BLOCKED
-        '\nspam'        BLOCKED
-        'spam\n\nscam'  BLOCKED
-
-    Three callers made that a silent outage: `find_actor_or_create`
-    (app/activitypub/actor.py:72) resolves no remote actor at all,
-    `app/auth/util.py:219` refuses every registration, and
-    `app/auth/oauth_util.py:277` every OAuth signup. `blocked_phrases()` in this
-    same module already skips empty entries with `if phrase != ''`.
-    """
+    """Whether an actor name contains a word the admin has blocked. A blank line in the setting is skipped: '' is in
+    every name (D1388)."""
     actor = actor.lower().strip()
     blocked_words = get_setting('actor_blocked_words')
     if blocked_words and blocked_words.strip() != '':
@@ -5058,9 +4330,7 @@ def actor_profile_contains_blocked_words(user: User) -> bool:
     if blocked_words and blocked_words.strip() != '':
         for blocked_word in blocked_words.split('\n'):
             blocked_word = blocked_word.lower().strip()
-            # D1388, as in actor_contains_blocked_words above: an empty entry
-            # matched every bio, so `find_actor_or_create` refused every user who
-            # had one.
+            # a blank line would match every bio (D1388)
             if not blocked_word:
                 continue
             if user.about_html and blocked_word in user.about_html.lower():
@@ -5077,8 +4347,9 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
                   community: Community = None, post: Post = None, reply: PostReply = None,
                   link: str = '', link_text: str = '', site_domain_id: int | None = None, public: bool = True,
                   remove_data: bool | None = None):
-    """ Adds a new entry to the Moderation Log. `site_domain_id` is the domain a scoped grant acted under (RB9).
-    `public` False keeps the entry out of a public modlog whatever the setting (a private community's theme). """
+    """Add an entry to the moderation log, commit, and tell a local author when the action is one they are told of
+    (MODERATION_NOTICE_ACTIONS). `site_domain_id` is the domain a scoped grant acted under (RB9). `public` False keeps
+    the entry out of a public modlog whatever the setting (a private community's theme). Raises on an unknown action."""
     if action not in ModLog.action_map.keys():
         raise Exception('Invalid action: ' + action)
     if actor.is_instance_admin() or user_access('view modlog', actor.id, on=community or target_user):
@@ -5089,7 +4360,7 @@ def add_to_modlog(action: str, actor: User, target_user: User = None, reason: st
     target_user_id = target_user.id if target_user else None
     if site_domain_id is None and (community or target_user):   # RB9: the domain the action was about
         site_domain_id = permissions.home_domain_id(community or target_user)
-    # The modlog can be public. Content only some viewers may see (D19) is named neither by its title or body nor by its author.
+    # The modlog can be public, so content only some viewers may see (D19) is not named by its title or body.
     if any(obj is not None and (obj.visibility or 'public') not in OPEN_VISIBILITIES
            for obj in (post, reply, reply.post if reply else None)):
         link_text = 'followers-only content'  # the target user is kept; readers who are not admins never see it (R3)
@@ -5131,8 +4402,7 @@ def _moderation_notice_title(action: str, action_type: str, community: Community
 def _tell_author(action: str, action_type: str, actor: User, author: User | None, community: Community | None,
                  post: Post | None, reply: PostReply | None, reason: str) -> None:
     """Tell a local author that a moderator or admin acted on their content (spec 2026-11-03-rbac-design.md, follow-up
-    3). The notice names no one, so it has no author_id, and nothing in it says who acted. A remote author is told by
-    their own server, from the activity sent there."""
+    3), without saying who. A remote author is told by their own server, from the activity sent there."""
     post = post or (reply.post if reply else None)
     if post is None or author is None or author.id == actor.id or not author.is_local():
         return
@@ -5175,8 +4445,8 @@ def record_label_change(post: Post, before: dict, actor: User) -> None:
 
 class Authorised:
     """A person a route has already authorised by other means than the alpha API's JWT (a Mastodon app's OAuth token,
-    app.oauth_server.protect.require_oauth): what such a route passes the shared functions as their `auth`, which
-    authorise_api_user takes in place of a bearer JWT. Only server code makes one, after its own check."""
+    app.oauth_server.protect.require_oauth). Passed to the shared functions as their `auth`, in place of a bearer JWT;
+    only server code makes one, after its own check."""
     __slots__ = ('user',)
 
     def __init__(self, user: User):
@@ -5184,9 +4454,8 @@ class Authorised:
 
 
 class ApiAuthError(Exception):
-    """A bearer token is missing, malformed, revoked, expired or no longer usable
-    (account unverified, banned, deleted or awaiting approval). The API error
-    handler maps this to HTTP 401 so apps know to sign in again."""
+    """A bearer token is missing, malformed, revoked, expired or no longer usable (account unverified, banned, deleted
+    or awaiting approval). The API error handler maps this to HTTP 401 so apps know to sign in again."""
 
 
 def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | int:
@@ -5207,27 +4476,9 @@ def authorise_api_user(auth, return_type=None, id_match=None) -> User | dict | i
     try:
         decoded = jwt.decode(token, current_app.config['SECRET_KEY'], algorithms=["HS256"])
     except InvalidTokenError as e:
-        # InvalidTokenError, not DecodeError: PyJWT raises ExpiredSignatureError
-        # for an expired token and ImmatureSignatureError for one dated in the
-        # future, and both are SIBLINGS of DecodeError under InvalidTokenError
-        # rather than subclasses of it. Catching only DecodeError let them
-        # escape as themselves, and app/api/alpha/__init__.py's error handler
-        # treats any exception whose message is not exactly 'incorrect_login' as
-        # an application error -- logging it and capturing it to Sentry, and
-        # echoing its text back to the caller. Expiry is the commonest
-        # legitimate rejection there is; it is not an application error.
-        #
-        # InvalidTokenError covers every way a token itself can be bad
-        # (DecodeError, InvalidSignatureError, ExpiredSignatureError,
-        # ImmatureSignatureError, InvalidAlgorithmError, MissingRequiredClaimError,
-        # and any future sibling) without swallowing InvalidKeyError, which sits
-        # outside it and means this server's SECRET_KEY is unusable -- that one
-        # IS an application error and must keep escaping.
-        #
-        # The reason goes to the log, where it is useful; the caller gets the
-        # same bare 'incorrect_login' as every other rejection, because the
-        # handler compares on that exact string and because telling a caller
-        # WHICH check its token failed narrows an attacker's search.
+        # InvalidTokenError covers every way a token can be bad, expiry included; InvalidKeyError stays outside it, as
+        # it means this server's SECRET_KEY is unusable. The reason is only logged: telling the caller would help an
+        # attacker.
         current_app.logger.info('authorise_api_user: bearer token rejected by jwt.decode: %s: %s',
                                 type(e).__name__, e)
         raise ApiAuthError('incorrect_login')
@@ -5402,19 +4653,14 @@ def download_defeds_worker(defederation_subscription_id: int, domain: str, repla
         allowed_instances = {canonical_host(instance.domain) for instance in session.query(AllowedInstances).all()}
         defederation_list = retrieve_defederation_list(domain)
         if defederation_list is None:
-            # Could not fetch the list: that is not an empty list, so the
-            # subscription's existing bans stay as they are.
+            # Not fetched is not empty: the subscription's existing bans stay.
             current_app.logger.warning(f'Could not download the defederation list from {domain}')
             return
-        # The periodic sync replaces the subscription's bans. The old rows go in
-        # the same transaction the new ones arrive in, and only once the new
-        # list is in hand, so a failed download never leaves instances unbanned.
+        # The periodic sync replaces the subscription's bans, in the transaction that adds the new ones.
         if replace:
             session.query(BannedInstances).filter(
                 BannedInstances.subscription_id == defederation_subscription_id).delete()
-        # A domain the list names twice, or a subscription downloaded twice
-        # from the admin screen, used to insert a second row: nothing here
-        # looked for one, and `BannedInstances.domain` is not unique.
+        # BannedInstances.domain is not unique, and a list can name a domain twice.
         already = {row.domain for row in session.query(BannedInstances).filter(
             BannedInstances.subscription_id == defederation_subscription_id)}
         for defederation_url in map(canonical_host, defederation_list):
@@ -5439,9 +4685,7 @@ def retrieve_defederation_list(domain: str) -> Optional[List[str]]:
             response = None
         if not response or response.status_code != 200:
             return None
-        # Everything below is another instance's answer, and this runs in a
-        # Celery worker: a missing key was a KeyError that stopped the
-        # subscription updating and left the task session open.
+        # Another instance's answer: check its shape before reading it.
         try:
             instance_data = response.json()
         except ValueError:
@@ -5483,20 +4727,11 @@ NODEINFO_MAX_BYTES = 64 * 1024   # a nodeinfo document is a few hundred bytes
 
 
 def remote_instance_software(remote_url: str, timeout: float | None = None) -> str:
-    """Return a remote instance's software name, lowercased, from its nodeinfo.
+    """Return a remote instance's software name, lowercased, from its nodeinfo 2.0/2.1, or from NodeInfo2
+    (/.well-known/x-nodeinfo2) when it advertises neither: Castopod 1.13.5 serves only that (interop D24).
 
-    Raises if nodeinfo is missing, malformed, or advertises no schema 2.0/2.1
-    link, so the caller can report that rather than failing further downstream on
-    an endpoint the software does not have.
-
-    When /.well-known/nodeinfo gives no 2.0/2.1 link, NodeInfo2
-    (/.well-known/x-nodeinfo2, `server.software`) is read instead: Castopod
-    1.13.5 answers /.well-known/nodeinfo with 404 and serves only NodeInfo2
-    (interop D24, observed 2026-10-04 on casto.bitcoinaudible.de).
-
-    `timeout`, in seconds, caps the whole read (every request together, no retry,
-    through get_request_capped); None keeps get_request's own timeouts and retry.
-    """
+    Raises when neither names the software. `timeout`, in seconds, caps the whole read (every request together, no
+    retry); None keeps get_request's own timeouts."""
     deadline = None if timeout is None else time.monotonic() + timeout
     try:
         nodeinfo = _nodeinfo_json(f'{remote_url}/.well-known/nodeinfo', deadline)
@@ -5524,9 +4759,8 @@ def remote_instance_software(remote_url: str, timeout: float | None = None) -> s
 
 
 def _nodeinfo_href_on_host(href, remote_url: str) -> bool:
-    """True when a nodeinfo 2.x `href` is https on remote_url's own host (lower-case, no trailing dot): a host may
-    not make this server fetch a URL on another host (interop D24 security review). Otherwise the NodeInfo2 path runs,
-    as when no 2.x link exists."""
+    """Whether a nodeinfo 2.x `href` is https on remote_url's own host: a host may not make this server fetch a URL on
+    another host (interop D24 security review)."""
     if not isinstance(href, str) or not href.lower().startswith('https://'):
         return False
     href_host = (url_host(href) or '').lower().rstrip('.')
@@ -5568,17 +4802,8 @@ def _nodeinfo2_software(remote_url: str, deadline: float | None = None) -> str:
 # ----------------------------------------------------------------------
 # Return contents of referrer with a fallback
 def referrer(default: str = None) -> str:
-    """Where to send the user next, from the first source that is safe to use.
-
-    All three sources are user-controlled and ~29 call sites hand the result
-    straight to `redirect()`, so each one is checked with is_safe_redirect_target
-    -- the same function `back()` uses. `?next=` and the posted `referrer` field
-    used to be returned verbatim (`?next=https://evil.example` was an open
-    redirect) and the header was guarded only by a bypassable substring test.
-
-    A source that fails the check is skipped, not raised on: the next source is
-    tried, and finally the default.
-    """
+    """Where to send the user next: the first of `?next=`, the posted `referrer` field and the Referer header that is
+    safe to redirect to (is_safe_redirect_target; all three are user-controlled), else `default`, else the home page."""
     for candidate in (request.args.get('next'), request.form.get('referrer'), request.referrer):
         if candidate and is_safe_redirect_target(candidate):
             return candidate
@@ -5591,10 +4816,8 @@ NOISE = bytes(value % 4 + 126 for value in range(256))   # what the library's cr
 
 
 def captcha_noise(length: int, level: int = 4) -> bytearray:
-    """The audio captcha's background noise, from one read of the system's random bytes.
-
-    The library's own asks for them a sample at a time, some 200,000 system calls that each hand the interpreter to
-    another thread: 0.15 s alone, but minutes beside a few busy threads, with the registration page waiting for it."""
+    """The audio captcha's background noise, from one read of the system's random bytes: the library's own makes a
+    system call per sample, which takes minutes beside a few busy threads."""
     return bytearray(os.urandom(length).translate(NOISE))
 
 
@@ -5635,11 +4858,7 @@ def decode_captcha(uuid: str, code: str):
         return False
 
     redis_client = captcha_store()
-    # GETDEL reads and deletes in a single atomic command (requires Redis >= 6.2,
-    # already the version pinned by compose.yaml/compose.dev.yaml/compose.test.yaml).
-    # A separate get() then delete() left a TOCTOU window: two concurrent callers
-    # could both read the code before either deleted it, so one solved captcha
-    # could validate more than once.
+    # GETDEL is atomic, so two concurrent callers cannot both use one captcha.
     with onion_store_needed():
         saved_code = redis_client.getdel("captcha_" + uuid)
     if saved_code is not None and code is not None:
@@ -5766,24 +4985,19 @@ def paginate_post_ids(post_ids, page: int, page_length: int):
 def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, hashtag: str = '', include_following=False, community_sql: str = None, newer_than=None,
                          show_local_only: bool | None = None, public_only: bool = False, include_galleries=False,
                          include_microblogs=False) -> List[int]:
-    """`public_only` (the RSS views): only publicly listable content, whoever reads it. The follow sources keep only
-    public posts and no private community is listed, members included, since a feed's ?token= is a bearer secret.
-    `include_galleries` (the Media tab) adds GALLERY_SQL's image posts; `include_microblogs` (the sidebar's live feed
-    box) adds MICROBLOG_SQL's microblogs."""
+    """The ids of a feed's posts, in order, for the current reader; cached per reader under `result_id`.
+
+    `public_only` (the RSS views): only publicly listable content, whoever reads it, since a feed's ?token= is a bearer
+    secret. `include_galleries` (the Media tab) adds GALLERY_SQL's image posts; `include_microblogs` (the sidebar's live
+    feed box) adds MICROBLOG_SQL's microblogs."""
     joined_servers = include_following and current_user.is_authenticated and joined_server_views(current_user.id)
     followed_tags = include_following and current_user.is_authenticated and current_user.home_followed_tags
     if not community_sql and (community_ids is None or len(community_ids) == 0):
         if not joined_servers and not followed_tags:
             return []
         community_ids = [0]     # no community matches id 0: the joined server views and followed tags are the sources
-    # result_id is client-controlled (every web caller reads it from ?result_id= and
-    # echoes it back into its pagination links), while the cached value is a list of
-    # post ids filtered for ONE viewer's authorisation that nothing downstream
-    # re-checks. So the key is namespaced per user, and the SAME key governs both the
-    # read below and the write at the end of this function -- two separate conditions
-    # could disagree, and did: the read used to require a non-empty result_id while
-    # the write required only an authenticated user.
-    # and per domain: the list was filtered for the domain it was built on (Local, local-only content)
+    # result_id is the client's, and the cached ids are filtered for one viewer on one domain and not checked again: so
+    # the key holds both, and the same key governs the read here and the write at the end.
     cache_key = f'feed:{current_storefront().domain}:{current_user.id}:{result_id}' if result_id and current_user.is_authenticated else None
     # the onion's in the RAM-only onion store (app/onion_store.py); a page does without it when that is down
     feed_cache = request_redis()
@@ -5805,12 +5019,9 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
         community_disjunct = 'c.id IN :community_ids'
         params['community_ids'] = tuple(community_ids)
 
-    # The microblog gate rides with the community source, not with the whole query.
-    # Gating the whole query instead meant the gate had to be dropped wholesale for
-    # the subscribed feed (include_following=True), which put every ingested Mastodon
-    # post in front of users who follow nobody. The extra parentheses are
-    # load-bearing: community_sql is caller-supplied (app/main/routes.py) and must
-    # not be able to bind looser than the AND.
+    # The microblog gate rides with the community source, not the whole query, or following (include_following) would
+    # need it dropped for everyone. The extra parentheses keep caller-supplied community_sql from binding looser than
+    # the AND.
     sources = [f'(({community_disjunct}) AND {MICROBLOG_GATE} AND {listable_sql("p")})']
     if current_user.is_authenticated and current_user.num_following and include_following:
         if public_only:
@@ -5861,15 +5072,9 @@ def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, ha
             post_id_where.append('p.instance_id NOT IN :filtered_out_instance_ids2 ')
             params['filtered_out_instance_ids2'] = tuple(bi)
 
-    # Private communities are invite-only real access control (Community.private,
-    # not the Post.private microblog marker), so the base restriction applies to
-    # EVERY viewer -- anonymous included -- and membership only WIDENS it. Unlike
-    # the blocklist filters below, an empty list here does not mean "filter
-    # nothing": it means this viewer has no exceptions, so the restriction must
-    # still be appended. Kept as one unconditional site above the
-    # anonymous/authenticated split so no branch can be added that lacks it.
-    # `public_only` (the RSS views) leaves the restriction unwidened for members too: a feed's ?token= is a bearer
-    # secret that people paste into third-party readers, so no feed lists a private community.
+    # Private communities are invite-only access control (Community.private), so the restriction applies to every viewer
+    # and membership only widens it: an empty list means no exceptions, not no filter. `public_only` is never widened,
+    # as people paste a feed's ?token= into third-party readers.
     if not public_only and current_user.is_authenticated and \
             (private_community_ids := community_membership_private(current_user.id)):
         post_id_where.append('(c.private is false OR c.id IN :private_community_ids) ')
@@ -6212,11 +5417,7 @@ def days_to_add_for_next_month(start_date):
                 # Should never happen, but just in case
                 new_day = 1
 
-    # Calculate the number of days to add. On the DATES, not the datetimes:
-    # `target_date` is midnight, so subtracting a `start_date` with any time of
-    # day on it lost the remainder and answered one day short -- a post
-    # scheduled for 12:00 on the 15th moved to the 14th, and again the month
-    # after that.
+    # On the dates, not the datetimes: target_date is midnight, so a start_date with a time of day would lose a day.
     days_to_add = (target_date.date() - start_date.date()).days
 
     return days_to_add
@@ -6299,22 +5500,7 @@ def filtered_out_communities(user: User) -> List[int]:
 @cache.memoize(timeout=300)
 def retrieve_image_hash(image_url):
     def fetch_hash(retries_left):
-        # D1336. Everything this reads comes out of the hashing endpoint's answer,
-        # and none of it was checked. Measured against the four shapes an endpoint
-        # can return with a 200:
-        #
-        #   quality as a string -> TypeError: '>=' not supported between
-        #                          instances of 'str' and 'int'
-        #   quality as null     -> the same (the key EXISTS, so `.get('quality', 0)`
-        #                          answers None rather than the default)
-        #   a body that is not json -> JSONDecodeError
-        #   a json list         -> AttributeError: 'list' object has no attribute 'get'
-        #
-        # None of those is an `httpx.HTTPError`, so all four escaped the clauses
-        # below -- and this function is called from `new_post`, so a federated post
-        # was lost, and from `app/post/routes.py` and `app/admin/routes.py`, where
-        # it is a 500. A hash this instance cannot obtain is no hash, which is what
-        # every caller already handles.
+        # The endpoint's answer is checked for shape: a hash we cannot obtain is no hash, not an exception (D1336).
         try:
             response = get_request(current_app.config['IMAGE_HASHING_ENDPOINT'], {'image_url': image_url})
             if response.status_code == 200:
@@ -6325,27 +5511,15 @@ def retrieve_image_hash(image_url):
                 if not isinstance(result, dict):
                     return None
                 quality = result.get('quality', 0)
-                # No `isinstance(quality, bool)` clause: `True >= 70` and
-                # `False >= 70` are both False, so a boolean is refused by the
-                # comparison itself and excluding it explicitly changes nothing.
-                # A mutant removing such a clause survives, which is the test
-                # telling the truth about it.
                 if not isinstance(quality, (int, float)):
                     return None
                 if quality >= 70:
                     pdq_hash = result.get('pdq_hash_binary', '')
-                    # D1402. Stripped, so surrounding whitespace from the endpoint does
-                    # not turn an otherwise good hash into no hash at all once
-                    # `hash_matches_blocked_image` compares it exactly. Without this
-                    # the blocklist would silently stop checking such an image rather
-                    # than raising, which is the quieter of the two failures.
+                    # Stripped, as hash_matches_blocked_image compares it exactly (D1402).
                     return pdq_hash.strip() if isinstance(pdq_hash, str) else None
             elif response.status_code == 429 and retries_left > 0:
                 sleep(random.uniform(1, 3))
                 return fetch_hash(retries_left - 1)
-        # `httpx.ReadError` had a clause of its own below this one, and it is a
-        # subclass of `HTTPError` (ReadError -> NetworkError -> TransportError ->
-        # RequestError -> HTTPError), so it never ran.
         except httpx.HTTPError as e:
             current_app.logger.warning(f"Error retrieving image hash: {e}")
         finally:
@@ -6366,23 +5540,9 @@ def hash_matches_blocked_image(hash: str) -> bool:
     # the hamming distance is a value between 0 and 256 indicating how many bits are different.
     # 15 is the number of different bits we will accept. Anything less than that and we consider the images to be the same.
 
-    # only accept a string with 0 and 1 in it. This makes it safe to use sql injection-prone code below, which greatly simplifies the conversion of binary strings
-    #
-    # D1402. `fullmatch`, not `match`. `$` also matches immediately BEFORE a trailing
-    # newline, so `'0' * 256 + '\n'` passed this guard and reached Postgres as
-    # `B'000...0\n'`:
-    #
-    #     BINARY_RE.match('0'*256 + '\n')   ->  True
-    #     hash_matches_blocked_image(...)   ->  DataError:
-    #         (psycopg2.errors.InvalidTextRepresentation)
-    #
-    # The newline stays inside the quoted literal, so it is not an injection -- it is a
-    # DataError that poisons the transaction. `new_post` (app/models.py:2685) calls
-    # this, so a federated post was lost and the aborted transaction took the rest of
-    # the inbox request; `app/shared/post.py:570` calls it on a local upload, where it
-    # is a 500. Reachable because `retrieve_image_hash` returns the hashing endpoint's
-    # `pdq_hash_binary` verbatim, and a service emitting a trailing newline is
-    # ordinary.
+    # only accept a string with 0 and 1 in it. This makes it safe to use sql injection-prone code below, which greatly
+    # simplifies the conversion of binary strings `fullmatch`, not `match`: `$` also matches before a trailing newline,
+    # which Postgres refuses (D1402).
     if not BINARY_RE.fullmatch(hash):
         current_app.logger.warning(f"Invalid binary hash: {hash}")
         return False
@@ -6413,9 +5573,8 @@ def posts_with_blocked_images() -> List[int]:
 
 
 def recipients_for(permission: str, on=None) -> List[User]:
-    """The accounts told of something `permission` deals with: the admins, its instance-wide holders and its holders
-    on `on`'s domain (app.permissions.recipient_ids). This replaces `Site.admins()` and `Site.staff()` as a list of
-    whom to notify (spec 2026-11-03-rbac-design.md, Notifications)."""
+    """The accounts told of something `permission` deals with: the admins, its instance-wide holders and its holders on
+    `on`'s domain (app.permissions.recipient_ids; spec 2026-11-03-rbac-design.md, Notifications)."""
     ids = permissions.recipient_ids(permission, on=on)
     return User.query.filter(User.id.in_(ids)).order_by(User.id).all() if ids else []
 
@@ -6434,8 +5593,8 @@ def notify_admin(title, url, author_id, notif_type, subtype, targets):
 
 
 def reachable_community_ids(permission: str, user_id: int) -> set[int] | None:
-    """The communities whose reports and content this user deals with: None (every one) for an instance-wide holder
-    of `permission`; otherwise those they moderate and, under a grant on some domains, those homed there (spec
+    """The communities whose reports and content this user deals with: None (every one) for an instance-wide holder of
+    `permission`; otherwise those they moderate and, under a grant on some domains, those homed there (spec
     2026-11-03-rbac-design.md, What scoped holders see)."""
     domains = permissions.domains_for(permission, user_id)
     if domains is None:
@@ -6464,18 +5623,12 @@ def _reported(table: str, user_id: int | None) -> List[int]:
 
 @cache.memoize(timeout=60)
 def reported_posts(user_id: int | None) -> List[int]:
-    """The reported posts behind the sidebar's report count, called from nine route contexts."""
+    """The reported posts behind the sidebar's report count."""
     return _reported('post', user_id)
 
 
 def reported_post_replies(user_id: int | None) -> List[int]:
-    """The reply twin of `reported_posts`.
-
-    D1366. This one had no callers and could not have run either way. It passed a
-    LIST to an `IN :community_ids` parameter, which `text()` renders as a Postgres
-    array literal rather than expanding, and it had no guard for the empty case.
-    Both share one body now, so they cannot disagree.
-    """
+    """The reply twin of `reported_posts`."""
     return _reported('post_reply', user_id)
 
 
@@ -6527,13 +5680,8 @@ def possible_communities(plain: bool = True):
     if len(comms) > 0:
         which_community['Joined communities'] = comms
     comms = []
-    # Private communities are invite-only real access control (Community.private,
-    # app/models.py:594), so they must not be disclosed -- nor offered as a post
-    # destination -- to anyone who is not a member. One unconditional filter,
-    # base restriction widened by membership, rather than an if/else that a later
-    # branch could drop the restriction out of. can_create_post carries the
-    # matching authorisation check; the form field is client-supplied, so hiding
-    # them here is not on its own enough.
+    # Private communities are invite-only, so they are not disclosed to anyone who is not a member: one unconditional
+    # filter, widened by membership. The form field is client-supplied; can_create_post is the authorisation check.
     others = db.session.query(Community.id, Community.ap_id, Community.title, Community.ap_domain, Community.name,
                               Community.site_domain_id, Community.subscriptions_count,
                               Community.total_subscriptions_count).\
@@ -6635,15 +5783,15 @@ _NOTIFS_CHANGED = 'notifs_changed'   # session.info: the accounts whose unread c
 
 
 def _publish_notifs_changed(user_id) -> None:
-    # a change, not the count: the count shown depends on the storefront the page is on, which an event for the
-    # account cannot know, so the page asks its own (/notifications/unread_count, follow-up F6)
+    # a change, not the count: the count depends on the storefront the page is on, so the page asks for its own
+    # (/notifications/unread_count, follow-up F6)
     publish_sse_event(f"notifications:{user_id}", json.dumps({'notifs_changed': True}))
 
 
 @event.listens_for(User.unread_notifications, 'set')
 def on_unread_notifications_set(target, value, oldvalue, initiator):
-    """Publish the change once its transaction commits, so the page's fetch of the count reads the new one
-    (re-review 4, M4). An account in no session has no transaction to wait for."""
+    """Publish the change once its transaction commits, so the page's fetch of the count reads the new one (re-review 4,
+    M4). An account in no session is announced at once."""
     if value != oldvalue and current_app.config['NOTIF_SERVER']:
         session = object_session(target)
         if session is None:
@@ -6654,9 +5802,8 @@ def on_unread_notifications_set(target, value, oldvalue, initiator):
 
 @event.listens_for(Session, 'after_commit')
 def publish_changed_notification_counts(session):
-    """One event per account whose count the committed transaction changed. An account taken out of the session
-    before it was ever written has no row to announce. A savepoint's release is not the commit: the events wait for
-    the outermost one (re-review 5, m2)."""
+    """One event per account whose count the committed transaction changed. Nothing on a savepoint's release: the events
+    wait for the outermost commit (re-review 5, m2). An account never written has no row to announce."""
     if session.in_nested_transaction():
         return
     for target in session.info.pop(_NOTIFS_CHANGED, {}).values():
@@ -6670,8 +5817,8 @@ def publish_changed_notification_counts(session):
 
 @event.listens_for(Session, 'after_soft_rollback')
 def forget_changed_notification_counts(session, previous_transaction):
-    """A rolled-back change is never announced. Only the outermost rollback forgets the pending events: a
-    savepoint's rollback leaves the outer transaction's alone (re-review 5, m2)."""
+    """A rolled-back change is never announced. A savepoint's rollback leaves the outer transaction's events alone
+    (re-review 5, m2)."""
     if previous_transaction.parent is None:
         session.info.pop(_NOTIFS_CHANGED, None)
 
@@ -6702,13 +5849,8 @@ def apply_feed_url_rules(self):
     if self.public.data:
         regex = r'^[a-zA-Z0-9_]+$'
     else:
-        # re.escape: user_name is DATA here, not pattern. Without it a name
-        # carrying a regex metacharacter changes what the optional suffix
-        # group matches -- 'a.b' made '/aXb' validate, letting that user
-        # claim a private feed url in another user's namespace, and 'a(b'
-        # raised re.error out of this function. This is the defence that
-        # holds for names ALREADY in the database; USER_NAME_CHARSET_RE
-        # above only governs names created from now on.
+        # Escaped: a user name already in the database may hold a regex metacharacter, and 'a.b' would match '/aXb',
+        # another user's namespace.
         regex = r'^[a-zA-Z0-9_]+(?:/' + re.escape(owner_user_name) + ')?$'
     if not re.match(regex, self.url.data):
         self.url.errors.append(_l('Feed urls can only contain letters, numbers, and underscores.'))
@@ -6790,11 +5932,7 @@ def safe_order_by(sort_param: str, model, allowed_fields: set):
         else:
             return asc(column)
     else:
-        # Return a default safe order if invalid input. This must not be
-        # `next(iter(allowed_fields))`: a set has no order, and Python
-        # randomizes string hashing per process, so that picked a different
-        # column in every worker -- and raised AttributeError in the workers
-        # where it picked a name the model does not have.
+        # Sorted: a set's order differs between processes, so each worker would pick a different column.
         for default_field in sorted(allowed_fields):
             if hasattr(model, default_field):
                 return desc(getattr(model, default_field))
@@ -6862,14 +6000,8 @@ def orjson_response(obj, status=200, headers=None):
     )
 
 
-# The complement of the XML 1.0 (Fifth Edition) section 2.2 Char production:
-#
-#   Char ::= #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
-#
-# A single search therefore finds any character XML cannot represent. Matching on
-# code points rather than on byte patterns is what makes the check unbypassable:
-# a forbidden code point has exactly one code point value however it was spelled.
-# Lone surrogates are included because a Python str can hold them and XML cannot.
+# The complement of the XML 1.0 (Fifth Edition) section 2.2 Char production, so one search finds any character XML
+# cannot represent, lone surrogates included.
 _XML_CHAR_RANGES = (
     (0x9, 0x9), (0xA, 0xA), (0xD, 0xD),
     (0x20, 0xD7FF), (0xE000, 0xFFFD), (0x10000, 0x10FFFF),
@@ -6880,22 +6012,10 @@ _XML_FORBIDDEN_CHAR_RE = re.compile(
 
 
 def is_valid_xml_utf8(pystring):
-    """Check if a string is valid UTF-8 XML character data.
+    """Whether a str or bytes holds only characters XML 1.0 (5th ed., section 2.2 Char) allows.
 
-    Accepts str or bytes.
-
-    bytes must decode as *strict* UTF-8. RFC 3629 section 3 forbids overlong
-    forms, stray continuation bytes, truncated sequences, surrogate encodings and
-    anything above U+10FFFF; none of them denotes a code point, so a decode
-    failure is an outright rejection. Decoding strictly is also what closes the
-    respelling bypass RFC 3629 section 10 describes: a forbidden code point
-    re-encoded as a longer sequence decodes to the same code point and is caught
-    by the same test as its shortest form.
-
-    Every resulting code point must then satisfy the XML 1.0 5e section 2.2 Char
-    production. A str is checked directly, without an encode/decode round trip,
-    so a lone surrogate is reported invalid instead of being silently discarded.
-    """
+    bytes must decode as strict UTF-8, which refuses overlong forms (RFC 3629 section 10). A str is checked as it is, so
+    a lone surrogate makes it invalid."""
     if isinstance(pystring, bytes):
         try:
             pystring = pystring.decode('utf-8')
@@ -6916,8 +6036,8 @@ def libretranslate_string(text: str, source: str, target: str):
         lt = LibreTranslateAPI(current_app.config['TRANSLATE_ENDPOINT'], api_key=current_app.config['TRANSLATE_KEY'])
         return lt.translate(text, source=source, target=target)
     except httpx.HTTPStatusError as e:
-        # LibreTranslate refusing a request (e.g. 400 for a language pair it has no model for) is its answer, not a
-        # bug here: one line with its reason, no traceback.
+        # LibreTranslate refusing a request (e.g. a language pair it has no model for) is its answer: one line, no
+        # traceback.
         try:
             body = e.response.json()
         except ValueError:
@@ -6937,19 +6057,11 @@ IMAGE_METADATA_KEYS = ('exif', 'xmp', 'XML:com.adobe.xmp')
 
 
 def save_image_without_metadata(img: Image.Image, fp, **kwargs) -> None:
-    """img.save(fp, **kwargs) with no EXIF and no XMP in what is written.
+    """img.save(fp, **kwargs) with no EXIF and no XMP in what is written: they can hold the uploader's GPS position.
+    Every re-encode of an upload or of a peer's image saves through this.
 
-    Every re-encode of an upload or of a peer's image saves through this. Pillow reads a file's EXIF and XMP into
-    img.info, and they survive exif_transpose, convert and thumbnail. The pillow_avif writer copies both from
-    img.info into the file it writes, so with MEDIA_IMAGE_FORMAT=AVIF the uploader's GPS position and camera make
-    were published with the image, and so does pillow_heif's (the WebP, PNG and JPEG writers read them only from
-    the save's own arguments). A malformed EXIF block made the AVIF writer raise 'Invalid Exif payload', or write
-    an AVIF Pillow cannot reopen (tests/fuzz/corpus/upload_decode/avif_*_exif*).
-
-    So both are dropped from img itself, the copy in img.info and any EXIF already parsed from it (getexif(), which
-    pillow_heif falls back to), rather than overridden per save: the writers disagree on what an empty override
-    means (pillow_heif refuses exif=b'', JpegImagePlugin refuses exif=None). img is the caller's re-encoded copy,
-    which nothing reads metadata from afterwards."""
+    Pillow keeps both in img.info through every transform, and the AVIF and HEIF writers copy them from there. They are
+    dropped from img itself, not overridden per save, because the writers disagree on what an empty override means."""
     for key in IMAGE_METADATA_KEYS:
         img.info.pop(key, None)
     img.getexif().clear()
@@ -6963,26 +6075,8 @@ def to_srgb(im: Image.Image, assume="sRGB"):
     srgb_wrap = ImageCms.ImageCmsProfile(srgb_cms)
 
     # 1) source profile
-    #
-    # The ICC bytes come out of an uploaded or federated image, so they are
-    # attacker-controlled and may be corrupt. littlecms refuses bytes it cannot
-    # parse by raising OSError("cannot open profile from string") -- NOT
-    # PyCMSError, and not AttributeError. This construction used to sit outside
-    # the try below, so neither `except` arm could see that OSError and it
-    # escaped to_srgb entirely, defeating the graceful fallback this function
-    # exists to provide. Both routes into app/shared/post.py's upload path turn
-    # an escaped exception into a RAW MESSAGE SHOWN TO THE USER: the web routes
-    # flash `_('Your post was not accepted because %(reason)s', reason=str(ex))`
-    # (app/community/routes.py:1083, app/post/routes.py:155/840/1077), and the
-    # API's shared_error_handler falls through to
-    # `{"code": 400, "message": str(e), "status": "Bad Request"}`
-    # (app/api/alpha/__init__.py:113).
-    #
-    # A profile we cannot parse is treated exactly as no profile at all: the
-    # `assume` profile is substituted and the conversion below proceeds
-    # normally. PyCMSError is caught alongside OSError because ImageCms wraps
-    # some failures in its own exception type, which is not an OSError
-    # subclass; between them they cover every refusal this constructor makes.
+    # An uploaded or federated image's ICC bytes may be corrupt: ImageCms raises OSError or its own PyCMSError, and the
+    # image is then converted as if it had no profile.
     icc_bytes = im.info.get("icc_profile")
     src = None
     if icc_bytes:
@@ -7011,21 +6105,6 @@ def to_srgb(im: Image.Image, assume="sRGB"):
         im = im.convert("RGB")
     except AttributeError:  # pragma: no cover -- unreachable on the pinned Pillow.
         # Fallback, older versions of PIL have a different attribute name.
-        # This arm exists for Pillow releases whose ImageCms module exposed
-        # the BLACKPOINTCOMPENSATION flag as `ImageCms.FLAGS` rather than
-        # `ImageCms.Flags`. The pinned version (Pillow 12.3.0, confirmed via
-        # `hasattr`) has `Flags` and not `FLAGS`, so the `ImageCms.Flags[...]`
-        # lookup in the try block above always succeeds, and every failure
-        # profileToProfile can raise on this version surfaces as
-        # ImageCms.PyCMSError (proven interactively: mismatched mode/profile
-        # combinations, e.g. a LAB profile against an RGB image, raise
-        # PyCMSError -- "cannot build transform" -- never AttributeError).
-        # Reaching this branch would require downgrading Pillow, which is out
-        # of scope for a test-only change. Note also that if this arm were
-        # ever reached, its own fallback below still references the
-        # nonexistent `ImageCms.FLAGS` and would itself raise AttributeError,
-        # uncaught by the `except ImageCms.PyCMSError` two lines down -- a
-        # latent bug in this dead code, reported rather than fixed here.
         try:
             im = ImageCms.profileToProfile(
                 im, src, srgb_cms,
@@ -7112,35 +6191,20 @@ def following_user_ids(user_id):
 
 SHORTHAND_HEX_COLOR_PATTERN = re.compile(r'#[0-9A-Fa-f]{3}')
 
-# A CSS colour as '#' and three or six hex digits: the one rule a flair colour is held to, whether a local API client
-# or a remote peer sent it, because both end up inside a style attribute.
+# A CSS colour as '#' and three or six hex digits: the one rule for a flair colour, from an API client or a peer,
+# because it ends up inside a style attribute.
 HEX_COLOR_CODE = re.compile(r'#([a-fA-F0-9]{6}|[a-fA-F0-9]{3})')
 
 
 def is_hex_color(value) -> bool:
-    """True when `value` is a string that is a #hex colour in full. fullmatch rather than a `$` anchor, which also
-    matches just before a final newline; anything else -- 'red; background: url(...)', a number, None -- is False."""
+    """Whether `value` is a string that is a #hex colour in full. fullmatch, as `$` also matches before a final
+    newline."""
     return isinstance(value, str) and HEX_COLOR_CODE.fullmatch(value) is not None
 
 
 def expand_hex_color(text: str) -> str:
-    """Expand CSS three-digit shorthand: '#abc' -> '#aabbcc'. Case is preserved.
-
-    Total on str input: anything that is not '#' followed by exactly three hex
-    digits is returned UNCHANGED, and nothing is raised. The values reaching
-    this function are CSS colours supplied by API clients
-    (app/api/alpha/utils/community.py, lines 547, 553, 600 and 606), so raising
-    would turn bad input into a 500. Two things that guard motivates:
-
-    * it used to index text[1]..text[3] with no guard at all, so
-      expand_hex_color('#ab') raised IndexError. Every call site happens to
-      test `len(...) == 4` first, so that was unreachable -- but only by
-      accident of the caller.
-    * a length test is not a format test. 'abcd' is four characters, passed
-      every one of those guards, and was silently expanded to '#bbccdd'. It is
-      now stored as the client sent it rather than turned into a different
-      colour.
-    """
+    """Expand CSS three-digit shorthand, keeping the case: '#abc' -> '#aabbcc'. Anything else is returned unchanged: the
+    value is an API client's."""
     if not SHORTHAND_HEX_COLOR_PATTERN.fullmatch(text):
         return text
     return "#" + text[1] * 2 + text[2] * 2 + text[3] * 2
@@ -7164,8 +6228,7 @@ def scale_gif(path, scale, new_path=None):
 
 def get_new_frames(gif, scale):
     new_frames = []
-    # Not every format Pillow opens has frames: a JPEG (which save_icon_file sends here under a .gif name) has no
-    # n_frames at all, and is one frame.
+    # A JPEG (which save_icon_file sends here under a .gif name) has no n_frames: it is one frame.
     actual_frames = getattr(gif, 'n_frames', 1)
     for frame in range(actual_frames):
         gif.seek(frame)
@@ -7260,9 +6323,8 @@ def get_site_as_dict() -> dict:
         db.session.add(site)
         db.session.commit()
     elif not site.public_key:
-        # a row made by the branch above before it made keys has none, and nothing else fills them: the instance actor
-        # would publish no key. A private key it has signed with is kept, and only its public half derived; a public
-        # key already published is never replaced.
+        # A row with no public key would leave the instance actor without one. A private key it has signed with is kept,
+        # and its public half derived.
         current_app.logger.warning('Site(id=1) has no public key; filling it in')
         if site.private_key:
             site.public_key = RsaKeys.public_key_for(site.private_key)
@@ -7346,14 +6408,7 @@ def is_invalid_get_request_uri(uri):
         if f.scheme not in ("http", "https"):
             return True
 
-        # D1358, and the half that mattered most. `furl(...).host` keeps the
-        # BRACKETS of an IPv6 literal: for `https://[::1]/x` it is `'[::1]'`, so
-        # `ipaddress.ip_address` raised ValueError, `getaddrinfo('[::1]', None)`
-        # raised `gaierror [Errno -2] Name or service not known`, and the DNS
-        # handler below FAILS OPEN -- so every IPv6 literal was allowed, `[::1]`
-        # and `[fd00::1]` included, with no DNS control needed to get there.
-        # Measured for all three of `[::1]`, `[fd00::1]` and
-        # `[::ffff:127.0.0.1]`.
+        # furl keeps an IPv6 literal's brackets, which ip_address and getaddrinfo refuse (D1358).
         host = f.host
         if host.startswith('[') and host.endswith(']'):
             host = host[1:-1]
@@ -7363,9 +6418,8 @@ def is_invalid_get_request_uri(uri):
             ip = ipaddress.ip_address(host)
             ips = [ip]
         except ValueError:
-            # furl keeps a space, '|' or brace in a host, which httpx -- the client that makes the request --
-            # percent-encodes ('a b.example' is fetched as 'a%20b.example'), so the name resolved below would not
-            # be the name fetched. No hostname holds an ASCII character outside letters, digits, '-', '.' and '_'.
+            # httpx percent-encodes a space, '|' or brace that furl keeps in a host, so the name resolved here would not
+            # be the name fetched. No hostname holds them.
             if any(char.isascii() and not (char.isalnum() or char in '-._') for char in host):
                 return True
             # otherwise, resolve hostname and check the IP(s) associated with that.
@@ -7384,30 +6438,9 @@ def is_invalid_get_request_uri(uri):
                 ip_str = sockaddr[0]
                 ips.append(ipaddress.ip_address(ip_str))
 
-        # D1358. `not ip.is_global` alone let four kinds of address through, all of
-        # which can reach this host or its neighbours. Measured with Python
-        # 3.13.15's own `ipaddress`:
-        #
-        #   ::7f00:1             is_global=True   IPv4-compatible IPv6 (RFC 4291),
-        #                                         127.0.0.1 in the low 32 bits
-        #   ::ffff:0:127.0.0.1   is_global=True   the same, in the other spelling
-        #   64:ff9b::7f00:1      is_global=True   the NAT64 well-known prefix
-        #                                         (RFC 6052) embedding 127.0.0.1 --
-        #                                         on a host behind a NAT64 gateway
-        #                                         that is a route to loopback
-        #   64:ff9b::a00:1       is_global=True   the same, embedding 10.0.0.1
-        #   ff02::1              is_global=True   IPv6 all-nodes multicast
-        #   224.0.0.1            is_global=True   IPv4 all-hosts multicast
-        #
-        # `is_reserved` covers the first four and `is_multicast` the last two, so
-        # the three tests together need no prefix list to maintain. Checked against
-        # 8.8.8.8, 1.1.1.1, 93.184.216.34, 2606:4700:4700::1111,
-        # 2001:4860:4860::8888 and 2a00:1450:4001:827::200e, all still accepted.
-        #
-        # The request resolves the name again to connect, so a name that answers
-        # differently the second time (DNS rebinding) would get past this check
-        # alone; R162 pins the connection itself, in app/pinned_http.py, which
-        # refuses the same addresses with this same predicate.
+        # is_refused_address covers more than `not is_global`, which lets IPv4-compatible, NAT64 and multicast addresses
+        # through (D1358). The request resolves the name again, so app/pinned_http.py applies the same test to the
+        # connection itself, against DNS rebinding (R162).
         if any(is_refused_address(ip) for ip in ips):
             return True
 
@@ -7418,40 +6451,11 @@ def is_invalid_get_request_uri(uri):
 
 
 def sanitize_svg_bytes(svg_bytes: bytes) -> bytes:
-    """Sanitize an SVG, or raise ValueError if it cannot be sanitized.
+    """Sanitize an SVG, or raise ValueError if it cannot be sanitized: it is over MAX_SVG_SIZE, declares entities, or
+    filter_svg refuses it.
 
-    Two refusals of our own -- oversize input and entity declarations -- and then
-    py-svg-hush's filter_svg, which does the actual sanitizing. Nothing here
-    rewrites the bytes before filter_svg sees them: byte-level pre-processing was
-    what previously both corrupted valid documents and let hostile ones through.
-
-    filter_svg is safe on its own against XXE: verified by execution against this
-    exact version, a SYSTEM entity naming file:/// or http:// is never
-    dereferenced (it expands to nothing) and an external DTD is never fetched.
-
-    It is NOT safe on its own against entity expansion, and an earlier revision
-    of this docstring wrongly said it refused nested entity references outright.
-    It does not. What it has is an expansion BUDGET, measured against the
-    installed version:
-
-    * expanding one entity's value may trigger at most two further expansions,
-      counted transitively. `<!ENTITY b "&a;&a;">` expands and
-      `<!ENTITY b "&a;&a;&a;">` does not, which is what refuses classic billion
-      laughs -- a fanout of ten blows the budget on the first nested entity, at
-      depth 2 as much as at depth 9. Nesting itself is permitted.
-    * references in element content are not subject to that budget at all. A
-      single non-nested entity referenced many times amplifies freely until a
-      TOTAL expansion budget of 256 MiB is reached: 255.990 MiB of expansion
-      succeeds, 256.010 MiB is refused, and a 787 KB input is enough to get
-      there. MAX_SVG_SIZE bounds the input, not the output.
-
-    So refuse_svg_entity_declarations is NOT merely defence in depth against
-    expansion -- it is the only thing standing between a 10 MB upload and a
-    quarter-gigabyte allocation, which is why its encoding blind spot (UTF-16)
-    was worth closing. It remains defence in depth against XXE, where filter_svg
-    is safe by itself. All of the above is pinned by
-    TestFilterSvgIsSafeWithoutPreStripping.
-    """
+    The entity refusal is needed: filter_svg never dereferences an external entity, but it lets a small input expand to
+    256 MiB. Never rewrite the bytes before filter_svg sees them."""
     if len(svg_bytes) > MAX_SVG_SIZE:
         raise ValueError(f"SVG file too large: {len(svg_bytes)} bytes (max {MAX_SVG_SIZE})")
 
@@ -7470,17 +6474,8 @@ def sanitize_svg(filepath: str) -> bool:
     Sanitize an SVG file using py-svg-hush to remove potentially dangerous elements.
     Returns True if sanitization was successful, False otherwise.
 
-    On failure the file is destroyed before returning. Sanitized bytes are only
-    written when sanitizing succeeded, so without this a failure would leave the
-    attacker's original bytes on disk -- and a caller that ignored the False
-    return would go on to publish them. Failing this way makes the function safe
-    regardless of what the caller does with the return value.
-
-    The invariant, stated without a count so it cannot go stale: EVERY caller
-    checks the return and rejects the upload on False, and the file is destroyed
-    before False is returned, so a caller that forgets is still safe. Do not
-    weaken either half -- the destruction is what makes a forgetful caller safe,
-    and the check is what tells the user their upload was refused.
+    On failure the file is destroyed first, so a caller that ignores the False cannot publish the attacker's bytes.
+    Callers must still check it, to tell the user the upload was refused.
     """
     try:
 
@@ -7505,8 +6500,8 @@ def requestor_domain():
         if '+' in user_agent:
             parts = user_agent.split('+')
             requesting_domain = parts[-1].replace(')', '')
-            # url_host, not furl(...).host: the User-Agent is the visitor's to write, and a claim furl refuses
-            # ('+https://[x') raised ValueError out of webfinger and every signed-fetch route. It names no domain.
+            # url_host, not furl(...).host, which raises ValueError on a host it refuses: the visitor writes the
+            # User-Agent.
             requesting_domain = url_host(requesting_domain)
     return requesting_domain
 
@@ -7707,76 +6702,7 @@ def months_since(dt: datetime):
 
 
 class TaskError(Exception):
-    """Raised by app/shared/tasks/ when a task is given arguments it cannot act on.
-
-    DEFINED AT THE END OF THIS FILE DELIBERATELY, not beside get_task_session
-    and patch_db_session where it thematically belongs. The reason is
-    STRUCTURAL and needs no count, and it is ANCHORED TO A COMMIT because the
-    un-anchored form of it was falsified within one round -- see below.
-
-    AS OF 2a63f063^, THE COMMIT THIS CLASS WAS APPENDED IN: this file's last
-    line was :5798, and the highest app/utils.py line cited anywhere in the
-    tracked tree was :5743. Appending below :5798 therefore could not move a
-    single cited line, however many there were. Citations written AFTER the
-    append -- including this class's own register entry, D315, which cites
-    :5801 -- point INTO the appended region by construction and cannot be
-    shifted by it either. So the placement is safe in both directions and the
-    argument does not depend on a count. Inserting beside the task-session
-    helpers at :3673 WOULD move every cited line above it, which is the
-    placement this argument rules out. Do not "tidy" this upward without
-    re-deriving those citations first.
-
-    DO NOT RE-DERIVE THE MAXIMUM AT HEAD AND EXPECT :5743. At dce6eee2 the
-    same sweep gives 323 occurrences, 136 at or after :3673, and a maximum of
-    :5801 -- because the register entry for this very class cites it. That is
-    not drift; it is the claim being changed by the commit that made it, and
-    anchoring, not a better number, is the fix. Later commits will move it
-    again for the same reason.
-
-    THIS DOCSTRING FIRST GAVE THE REASON AS A BARE COUNT AND THE COUNT DID NOT
-    REPRODUCE, which is why it is now stated structurally. It read "358
-    `utils.py:NNN` citations in tracked files, 135 of them at or after :3673".
-    Sweep definition, since it is what the derivations disagree about, and
-    stated precisely because "count the endpoint" alone is AMBIGUOUS and the
-    two readings give different answers. Occurrences of `app/utils.py:NNN` in
-    tracked files, excluding the auto-generated `#: app/utils.py:NNN` source
-    references in app/translations/**/*.po AND in
-    app/translations/lt/LC_MESSAGES/messages.po.original, which that glob
-    misses and which carries the same references. Then:
-
-      - for the MAXIMUM, take the ENDPOINT of a range citation. A naive `:NNN`
-        regex stops at the start and reports `app/utils.py:5736-5743`'s
-        maximum as 5736, which is wrong: the citation reaches 5743.
-      - for the AT-OR-AFTER :3673 test, take the START. Exactly one citation
-        straddles that boundary -- `app/utils.py:3663-3673`, in D60's cell at
-        findings.md:2799 -- so endpoint-counting there gives 136, not 135.
-
-    NO SINGLE RULE APPLIED UNIFORMLY YIELDS BOTH 135 AND :5743: endpoints
-    everywhere gives 136 and :5743, starts everywhere gives 135 and :5736. The
-    split above is what reproduces the figures below, and it is not arbitrary
-    -- a range is at-or-after a line when it BEGINS there, and it reaches a
-    line when it ENDS there.
-
-    Under that definition, AS OF 2a63f063^: 322 occurrences and 135 at or
-    after :3673, so the 135 reproduces exactly -- 324 if only the *.po glob is
-    excluded, 844 if the whole .po family is counted. The 358 is none of
-    those, and a third reviewer's sweep gave 239 unique / ~330-346 occurrences
-    / 105 at-or-after. Three derivations, three answers, and the .po family is
-    the main reason they diverge. The counts are withdrawn rather than
-    arbitrated, because the placement never depended on one; the structural
-    argument is also the only form stable under the .po question, since that
-    family's own highest cited line is :4484 and including it does not change
-    the maximum.
-
-    Introduced by sub-project 22 for app/shared/tasks/pages.py's
-    `move_object`, which previously raised a bare `Exception`. `raise
-    Exception(...)` is the established idiom across app/shared/ -- by `ast`,
-    69 bare `raise Exception(...)` statements in 9 files, so this is the FIRST
-    and ONLY narrow raise in the package, not "the first among eleven sites"
-    as this docstring first said (that was the design's ten-site sample plus
-    this one, and the design itself wrote "and more"). It is intended as the
-    migration target for the rest; see the findings register for D315.
-    """
+    """Raised by app/shared/tasks/ when a task is given arguments it cannot act on (D315)."""
 
 
 def build_gallery_thumbnail(files: list[str], post, return_file_id=True):
@@ -7872,7 +6798,7 @@ def activity_is_type(obj: dict, type_to_find: str | list | tuple | set) -> bool:
         if isinstance(type_to_find, str):
             return type_to_find in obj_type
         elif isinstance(type_to_find, (list, tuple, set)):
-            # Not set(obj_type): a peer's list may hold a dict or a list, which are unhashable, and that was a TypeError
+            # Not set(obj_type): a peer's list may hold a dict or a list, which are unhashable
             return any(isinstance(one_type, str) and one_type in type_to_find for one_type in obj_type)
 
     return False

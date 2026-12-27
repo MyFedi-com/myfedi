@@ -1,20 +1,20 @@
-"""Mastodon's admin API (`/api/v1/admin/*`, `/api/v2/admin/accounts`), mapped onto what PieFed's admin pages do
-(owner instruction 2026-11-30; spec 2026-11-07-mastodon-client-api-design §8.4).
+"""Mastodon's admin API (`/api/v1/admin/*`, `/api/v2/admin/accounts`), mapped onto what PieFed's admin pages do (owner
+instruction 2026-11-30; spec 2026-11-07-mastodon-client-api-design §8.4).
 
-A token reaches it only with Mastodon's admin scopes, which are granted to a person holding the role an admin maps them
-to, and reach no further than that role's permissions the person holds (app.oauth_server.admin_scopes, ruling
-2026-11-09). Each route then asks the permission its web page asks, on the row acted on (RBAC, app/permissions.py), and
-writes through that page's code (app.shared.admin, app.shared.registration, app.shared.report, the profile's ban):
+A token reaches it only with Mastodon's admin scopes, and no further than the permissions the person holds through the
+role they map to (app.oauth_server.admin_scopes, ruling 2026-11-09). Each route then asks its web page's permission on
+the row acted on, and writes through that page's code:
 
 - accounts: the admin users page ('administer all users'); a suspension is PieFed's ban ('ban users' or 'manage
-  users', the ban page's rule), an approval or rejection the approve registrations page's ('approve registrations'),
-  a deletion the users page's (never the first account);
+  users'), an approval or rejection the registrations page's ('approve registrations'), a deletion the users page's
+  (never the first account);
 - reports: the admin reports queue ('administer all users');
 - domain blocks and allows: the federation page's lists ('change instance settings').
 
-`disable`, `silence` and `sensitive`, their reverses, and warnings are app.shared.account_state's, which the admin's
-edit page writes through too. What PieFed has no form of is refused (422). Ids name rows through the gate in front of every id argument (app/hidden_routes.py); a list leaves out what is
-hidden on this domain, as the web's admin pages do."""
+`disable`, `silence` and `sensitive`, their reverses, and warnings are app.shared.account_state's. What PieFed has no
+form of is refused (422). Ids pass the gate in front of every id argument (app/hidden_routes.py); a list leaves out
+what is hidden on this domain.
+"""
 import hashlib
 import ipaddress
 from datetime import datetime
@@ -128,11 +128,10 @@ def _role(person: User) -> dict:
 
 
 def admin_account(person: User) -> dict:
-    """Mastodon's Admin::Account. Personal data only as the web's admin pages show it to the actor for this person,
-    on the person's home domain (a report's reporter may be homed where the actor administers nobody): the e-mail
-    address and the application's answer to whoever administers the person's account ('administer all users', the
-    users page and its edit page), the address they signed in from to whoever may see account details ('view user
-    details', which shows the accounts sharing it). Otherwise '' and null, as Mastodon's schema has them."""
+    """Mastodon's Admin::Account, with personal data only as the web's admin pages show it to the actor for this
+    person, on the person's home domain. The e-mail address and the application's answer need 'administer all users',
+    the address they signed in from 'view user details'; otherwise they are '' and null.
+    """
     actor = g.oauth_user
     application = UserRegistration.query.filter_by(user_id=person.id).order_by(UserRegistration.id.desc()).first()
     held = admin_permissions(g.oauth_token.scope, actor, False)

@@ -1,13 +1,11 @@
-"""Who signed this ActivityPub GET, and may that signer see a given audience.
+"""Who signed this ActivityPub GET, and may that signer see a given audience (spec
+2026-10-10-ap-security-track-design.md, "Shared helpers"). Used by /activities, /private_message, the post and comment
+routes and secure mode.
 
-Security track (docs/superpowers/specs/2026-10-10-ap-security-track-design.md, "Shared helpers"). One answer
-used by /activities, /private_message, the post and comment routes and secure mode, so a fix to who is entitled
-lands everywhere at once.
-
-Identifying an account signer never fetches: only Users and Communities already stored here are considered. A peer
-server's own actor (Lemmy's site actor, Mastodon's /actor) is never stored as an account, so under secure mode its key
-is learned with one bounded, rate-limited fetch from a server this instance already federates with, and kept on its
-Instance row (spec 2026-12-10-secure-mode-instance-signers-design.md). Without secure mode nothing is fetched.
+An account signer is only looked up among the Users and Communities stored here, never fetched. A server's own actor
+(Lemmy's site actor, Mastodon's /actor) is never stored as an account: under secure mode its key is fetched once from
+a server this instance federates with and kept on its Instance row (spec
+2026-12-10-secure-mode-instance-signers-design.md).
 """
 import json
 import time
@@ -55,13 +53,13 @@ _KEY_PATH_TRIMS = 2
 
 
 def _owner_candidates(key_id: str) -> list[str]:
-    """Actor ids a keyId may belong to, most specific first, all on the keyId's own host.
+    """Actor ids a keyId may belong to, most specific first, all on the keyId's own host, or [] when it names none.
 
-    The fragment is dropped (Mastodon '#main-key'), the host is lowercased and a default port removed
-    (Review Focus 3). The first candidate keeps the path exactly, root slash and query included (R-SECUREACTORS:
-    Lemmy's site actor is 'https://host/', WordPress authors are 'https://host/?author=1'); then the path without
-    its trailing slash and query, and up to _KEY_PATH_TRIMS trailing path segments trimmed (GoToSocial '/main-key').
-    A wrong candidate is harmless: the signature still has to verify against that actor's own key."""
+    The first keeps the path and query exactly (R-SECUREACTORS: Lemmy's site actor is 'https://host/', WordPress
+    authors are 'https://host/?author=1'); then without its trailing slash and query; then with up to _KEY_PATH_TRIMS
+    trailing segments trimmed (GoToSocial's '/main-key'). A wrong candidate is harmless: the signature must verify
+    against that actor's own key.
+    """
     owner = key_id.split('#', 1)[0].strip()
     host = host_of(owner)
     if not host:
@@ -89,12 +87,12 @@ def _owner_candidates(key_id: str) -> list[str]:
 
 
 def signed_requester_actor():
-    """The stored User or Community whose key validly signed the current GET; failing that, the InstanceSigner of a
-    peer server whose own actor signed it (instance_signer); else None.
+    """The stored User or Community whose key validly signed the current GET, or else the InstanceSigner of a peer
+    server whose own actor signed it (instance_signer), or None.
 
-    GET_REQUIRED is enforced whatever SIG_REQUIRED_HEADERS_ENFORCE says: authorized fetch is a new privilege, and
-    with `date` unsigned the Date check below would mean nothing. An RFC 9421 GET needs no Date: verify_request
-    checks its signed `created` time instead, and GET_REQUIRED maps onto "@method" and "@target-uri"."""
+    GET_REQUIRED is enforced whatever SIG_REQUIRED_HEADERS_ENFORCE says: with `date` unsigned the Date check means
+    nothing. An RFC 9421 GET needs no Date; verify_request checks its signed `created` time.
+    """
     key_id = request_key_id(request)
     if not key_id:
         return None
@@ -136,9 +134,10 @@ class InstanceSigner:
 
 
 def server_actor_key(document, owner: str, key_id: str) -> str | None:
-    """The PEM `document` publishes for `key_id`, when it is `owner`'s server actor: its id is `owner` exactly, it
-    stands for a whole server (is_instance_or_relay_actor), and a publicKey entry (one object or a list of them) has
-    `key_id` as its id and `owner` as its owner. Else None."""
+    """The PEM `document` publishes for `key_id`, or None unless it is `owner`'s server actor: its id is `owner`, it
+    stands for a whole server (is_instance_or_relay_actor), and a publicKey entry (one object or a list) has `key_id`
+    and `owner`.
+    """
     if not isinstance(document, dict) or document.get('id') != owner or not is_instance_or_relay_actor(document):
         return None
     keys = document.get('publicKey')
@@ -152,9 +151,12 @@ def server_actor_key(document, owner: str, key_id: str) -> str | None:
 
 
 def server_actor_url(key_id: str) -> str | None:
-    """The server actor `key_id` names, when it has a server actor's shape: https, no userinfo, explicit port, query
-    or parameters, and a path of '/' (Lemmy), '/actor' (Mastodon, PieFed), '/i/actor' (Mbin) or '/users/<its host>'
-    (GoToSocial, whose keyId is that path followed by '/main-key'). Else None: a keyId cannot steer the fetch to another port or path of a server we federate with."""
+    """The server actor `key_id` names, or None unless it has a server actor's shape, so that a keyId cannot steer the
+    fetch to another port or path.
+
+    The shape is https with no userinfo, port, query or parameters, and a path of '/' (Lemmy), '/actor' (Mastodon,
+    PieFed), '/i/actor' (Mbin) or '/users/<its host>' (GoToSocial, whose keyId adds '/main-key').
+    """
     owner = key_id.split('#', 1)[0].strip()
     try:
         parsed = urlparse(owner)
@@ -209,11 +211,10 @@ def _secure_mode_on() -> bool:
 def instance_signer(key_id: str) -> InstanceSigner | None:
     """The InstanceSigner whose server actor validly signed the current GET as `key_id`, else None.
 
-    Only a keyId of a server actor's shape (server_actor_url), on a server this instance already has an Instance row
-    for, not gone for good, and federated with (the allowlist when it is on, else the ban list); no row is made here.
-    Its stored key is used when the keyId names the same actor; under secure mode a missing or rotated key is fetched
-    once (verify_refreshing_key's gates, rate key 'instance-signer:<actor url>', and the per-minute budget). Without
-    secure mode nothing is fetched."""
+    Its server must already have an Instance row, not be gone for good and be federated with; no row is made here.
+    Under secure mode a missing or rotated key is fetched once, within verify_refreshing_key's gates and a per-minute
+    budget. Without secure mode nothing is fetched.
+    """
     owner = server_actor_url(key_id)
     if owner is None:
         return None
@@ -291,10 +292,10 @@ def _hosts_a_follower(local_actor, requester, host: str) -> bool:
 def audience_entitles(addressees: list[str], requester, local_actor=None) -> bool:
     """May `requester` (signed_requester_actor()'s answer, possibly None) see something addressed to `addressees`?
 
-    1. a public addressee; 2. the requester itself is addressed; 3. the requester's host hosts an addressed actor
-    (followers collections excluded); 4. local_actor's followers collection is addressed and the requester, or
-    another account on its host, is an accepted follower (member, for a community). Rules 3 and 4 hold because
-    bulk delivery already went to that host's shared inbox."""
+    Yes for: 1. a public addressee; 2. the requester itself; 3. an addressed actor on the requester's host; 4.
+    local_actor's followers collection, when the requester or another account on its host is an accepted follower (or
+    member). Rules 3 and 4 hold because bulk delivery already went to that host's shared inbox.
+    """
     if any(addressee in AS_PUBLIC for addressee in addressees):
         return True
     if requester is None:
@@ -313,63 +314,46 @@ def audience_entitles(addressees: list[str], requester, local_actor=None) -> boo
     return False
 
 
-# Routes secure mode never refuses: the instance actor (whose key a peer needs before it can sign anything at all),
-# WebFinger and NodeInfo. A prefix ending in '/' matches by prefix; one without matches exactly or as a whole
-# path segment, so '/actor' covers '/actor/outbox' and '/actor/inbox' but not '/actors'.
+# Routes secure mode never refuses: the instance actor (a peer needs its key before it can check anything), WebFinger
+# and NodeInfo. '/actor' covers '/actor/outbox' but not '/actors'; a prefix ending in '/' matches everything under it.
 SIGNED_FETCH_EXEMPT_PREFIXES = ('/actor', '/.well-known/', '/nodeinfo/')
 
-# Paths exempt only exactly: the site root, which answers ActivityPub with the same instance actor /actor serves. A
-# site-wide Block names it as its `target`, and Lemmy fetches that unsigned to check the ban: an empty 401 made it
-# refuse every one ("Failed to parse object"). Not a prefix: '/' as a prefix would match every path.
+# Paths exempt only exactly: the site root answers with the same instance actor. Lemmy fetches it unsigned to check a
+# site-wide Block that names it as `target`, and refuses the Block when it gets a 401.
 SIGNED_FETCH_EXEMPT_EXACT = ('/',)
 
-# Routes that answer ActivityPub JSON whatever the Accept header says, so secure mode covers them even when the
-# request does not ask for ActivityPub. Matched as SIGNED_FETCH_EXEMPT_PREFIXES are. /activity_result/ is left out
-# on purpose: it answers only 'Ok' or an error for an activity id the asking peer sent itself, which is no content.
+# Routes that answer ActivityPub JSON whatever the Accept header says, so secure mode always covers them.
+# /activity_result/ is left out: it answers only 'Ok' or an error for an activity the asking peer sent itself.
 SIGNED_FETCH_AP_ONLY_PREFIXES = ('/activities/', '/quote_boost_auth')
 
-# R-SECUREACTORS: actor documents secure mode answers in minimal form instead of refusing. A peer that signs its key
-# fetches with an instance actor this instance has never stored could otherwise never learn a key at all. Matched on
-# the routed endpoint, so an actor's collections (/u/<name>/outbox, /c/<name>/followers...) stay refused.
+# R-SECUREACTORS: actor documents secure mode answers in minimal form instead of refusing, so that a peer signing with
+# an actor unknown here can still learn a key. An actor's collections stay refused.
 MINIMAL_ACTOR_ENDPOINTS = ('activitypub.user_profile', 'activitypub.community_profile', 'activitypub.feed_profile')
 
-# What the minimal actor document keeps: enough to verify a signature and to deliver, nothing about the actor -- but
-# its account aliases, which a user publishes so that another server will move an account to it: Mastodon resolves a
-# Move's target with an unsigned fetch first, and would read a minimal document without them as "no back-reference".
-# outbox is kept as Mastodon's own minimal document keeps it: Lemmy cannot parse a Person or Group without one, and
-# drops every activity whose signer it fetched that way. The outbox itself stays refused to an unsigned fetch.
-# followers is kept for the same reason as outbox: its address only, while the collection stays refused unsigned. A C2S
-# client fetches its person's actor unsigned and addresses a followers-only post to it (the Owner, 2026-12-19).
-# liked likewise: its address only, from which the person's own C2S client reads their likes with their token (C2S
-# stage 3); the collection, its public count included, stays refused unsigned (the Owner, 2026-12-19). following
-# the same way, for the person's C2S client to read whom they follow (C2S stage 4, the Owner, 2026-12-19). And
-# notifications, a person's own (C2S stage 5, spec 2026-12-19-c2s-notifications-read-design N6): its address only, and
-# `streams`, which lists the same address, is left out. And communities and communityDirectory, the person's own
-# community reads (C2S stage 6, spec 2026-12-20-c2s-communities-read-design K1): their addresses only.
-# The timelines and Tube's lists likewise (spec 2026-12-21-c2s-timelines-read-design T1).
-# And person, the owner's read of a person (C2S stage 19, spec 2026-12-23-c2s-profiles-design P1): its address only.
-# And the owner's lists of blocks, mutes and filters (C2S stage 27, spec 2026-12-26-c2s-mutes-filters-design F1):
-# their addresses only. And the owner's feeds and topics (C2S stage 29, spec 2026-12-26-c2s-feeds-topics-design G1):
-# their addresses only.
+# What the minimal actor document keeps: what verifying a signature and delivering need, plus addresses whose contents
+# stay refused unsigned. Among them:
+# - alsoKnownAs: Mastodon checks a Move's target with an unsigned fetch and needs its aliases.
+# - outbox: Lemmy cannot parse a Person or Group without one, and drops every activity from that signer.
+# - the rest: the person's own C2S client fetches the actor unsigned to find them (followers, liked and following: the
+#   Owner, 2026-12-19; notifications: spec 2026-12-19-c2s-notifications-read-design N6; communities:
+#   2026-12-20-c2s-communities-read-design K1; timelines and Tube: 2026-12-21-c2s-timelines-read-design T1; person:
+#   2026-12-23-c2s-profiles-design P1; mutes and filters: 2026-12-26-c2s-mutes-filters-design F1; feeds and topics:
+#   2026-12-26-c2s-feeds-topics-design G1).
 MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 'outbox', 'followers', 'following',
                         'liked', 'notifications', 'communities', 'communityDirectory', 'conversations', 'blocked', 'person',
                         'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
                         'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search',
                         'tagPosts', 'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
                         'feeds', 'feedDirectory', 'topics', 'publicKey', 'alsoKnownAs')
-# The endpoints a minimal document keeps: the shared inbox, and the OAuth endpoints a C2S client needs before it has
-# a token (C2S spec 2026-12-18 §1); all name the domain, none the actor. And uploadMedia, where the owner's client
-# sends a picture (C2S stage 20, spec 2026-12-23-c2s-media-upload-design U1): its address only. And proxyUrl and
-# tagPosts, where it opens what an address names and reads a tag's posts (C2S stage 26, spec
-# 2026-12-25-c2s-links-design L1, L5): their addresses only.
+# The endpoints a minimal document keeps, none of which tells anything about the actor: the shared inbox, and what a
+# C2S client needs (OAuth: C2S spec 2026-12-18 §1; uploadMedia: 2026-12-23-c2s-media-upload-design U1; proxyUrl:
+# 2026-12-25-c2s-links-design L1)
 MINIMAL_ACTOR_ENDPOINT_NAMES = ('sharedInbox', 'oauthAuthorizationEndpoint', 'oauthTokenEndpoint', 'uploadMedia',
                                 'proxyUrl')
 
 # Routes a C2S client reads unsigned with its Bearer token (C2S spec 2026-12-18 §3): secure mode leaves such a request
-# to the route, which serves the token's owner and refuses anyone else as secure mode would (bearer_read_refused).
-# The inbox (C2S stage 2, spec 2026-12-19-c2s-inbox-read-design I5) and the liked collection's items (stage 3,
-# spec 2026-12-19-c2s-liked-read-design L5) and the following collection's items (stage 4, spec
-# 2026-12-19-c2s-following-read-design F5) and the notifications (stage 5, N5) are read by their owner only.
+# to the route, which serves the token's owner and refuses anyone else (bearer_read_refused). Specs:
+# 2026-12-19-c2s-inbox-read-design I5, 2026-12-19-c2s-liked-read-design L5, 2026-12-19-c2s-following-read-design F5.
 BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                          'activitypub.user_following', 'activitypub.user_notifications',
                          'activitypub.user_communities', 'activitypub.user_community_directory',
@@ -418,12 +402,13 @@ def _secure_mode_covers(ap_response: bool = False) -> bool:
 
 
 def signed_fetch_refusal():
-    """The 401 secure mode answers an ActivityPub GET or HEAD that no stored actor, and no peer server's own actor
-    (instance_signer), validly signed, else None.
+    """The 401 secure mode answers an ActivityPub GET or HEAD that no stored actor and no peer server's own actor
+    validly signed, else None.
 
-    An unknown account signer is refused; a server actor is learned once from a server we federate with. A user,
-    community or feed actor document (MINIMAL_ACTOR_ENDPOINTS) is not refused but flagged, and its route serves the
-    minimal form (actor_document)."""
+    Two kinds of request are flagged and left to their route instead: actor documents (MINIMAL_ACTOR_ENDPOINTS),
+    served in minimal form, and BEARER_READ_ENDPOINTS with a Bearer token, which the route checks
+    (bearer_read_refused).
+    """
     if not _secure_mode_covers() or signed_requester_actor() is not None:
         return None
     if request.endpoint in MINIMAL_ACTOR_ENDPOINTS:
@@ -443,9 +428,10 @@ def _signature_refusal():
 
 
 def bearer_read_refused():
-    """For a BEARER_READ_ENDPOINTS route whose Bearer token is not its owner's: secure mode's 401 when secure mode let
-    the request through only for that token, else None. Without it any valid token would read what secure mode keeps
-    from an unsigned fetch."""
+    """Secure mode's 401 for a BEARER_READ_ENDPOINTS request it let through only for its Bearer token, else None. A
+    route calls this when the token is not its owner's; otherwise any valid token would read what an unsigned fetch
+    may not.
+    """
     return _signature_refusal() if request.environ.get(_BEARER_READ_FLAG) else None
 
 
@@ -463,13 +449,12 @@ def actor_document(actor_data: dict) -> dict:
 
 
 def secure_mode_cache_headers(response):
-    """Under secure mode an ActivityPub answer was earned by a signature, so no shared cache may hand it on: a proxy
-    cache answers before before_request runs, and an unsigned requester would get the signer's copy. The answer is
-    made private (the signer's own max-age stays) and varies on the signature. A no-store answer is left alone.
+    """Make `response` private and vary on the signature when secure mode covers it, since a proxy cache would hand
+    the signer's copy to an unsigned requester. A no-store answer is left alone.
 
-    A minimal actor document (actor_document) is the same for every unsigned requester and holds only public key
-    material, so it keeps the route's public cache policy: varying on the signature keeps it from ever answering a
-    signed request, and the signer's full document is private."""
+    A minimal actor document is the same for everyone, so it keeps the route's public cache policy and only varies on
+    the signature.
+    """
     if response.cache_control.no_store or not _secure_mode_covers(response.mimetype in AP_MEDIA_TYPES):
         return response
     if request.environ.get(_MINIMAL_ACTOR_FLAG):

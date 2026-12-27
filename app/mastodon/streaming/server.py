@@ -1,12 +1,11 @@
 """The streaming process's ASGI app (spec §9.1, §9.6): Mastodon's WebSocket at /api/v1/streaming and its server-sent
 events at /api/v1/streaming/<stream>, fed by Redis.
 
-One event loop holds every connection. What it must ask PieFed (who a token is, whether a stream may be had, what an
-event tells each viewer) is `render.Renderer`'s synchronous code, run through `blocking` (the thread pool in
-production). Every queue is bounded: a connection's outbound queue (a consumer that falls behind is dropped), the
-intake of events (past it an event is dropped and logged), the subscriptions a connection holds and the connections
-a person and the process hold. The clock, the feed, the sleeping and the thread pool are all passed in, so tests drive
-heartbeats, idle timeouts and slow consumers without real time or a real Redis."""
+One event loop holds every connection; what it must ask PieFed is `render.Renderer`'s synchronous code, run through
+`blocking` (the thread pool in production). Every queue is bounded: a consumer that falls behind is dropped, an event
+past the intake is dropped and logged, and the subscriptions of a connection and the connections of a person and the
+process are limited. The clock, the feed, the sleeping and the thread pool are passed in for tests.
+"""
 import asyncio
 import ipaddress
 import json

@@ -1,10 +1,8 @@
 """Polls from a Mastodon app: a poll post's Poll (on its status, and at /api/v1/polls/:id, whose id is the post's),
-the poll a status is written with (read here, made by the shared post), and a vote by the options' indexes, through
-the shared vote (app.shared.post.vote_for_poll), which checks who may vote. A poll that has ended takes no vote, as
-Mastodon's.
-
-Its limits are the ones the instance tells apps (app.mastodon.instance: 2 to 10 options of up to 50 characters,
-ending in five minutes to a month)."""
+the poll a status is written with, and a vote by the options' indexes, through the shared vote
+(app.shared.post.vote_for_poll). A poll that has ended takes no vote. Its limits are the ones app.mastodon.instance
+tells apps.
+"""
 from datetime import timedelta
 
 from flask import g, jsonify, request

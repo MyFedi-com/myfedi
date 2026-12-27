@@ -3,27 +3,20 @@
 Every onion visitor shares the Tor container's address, so the rate limiter keys onion requests by session, or by
 account on the alpha API (`app.onion.onion_rate_key`). This module adds the parts that need the rest of the app:
 
-- **Session first.** A cookieless onion request to a rate-limited web route gets a 303 to the same path and query,
-  plus `cookie_check=1`, with a session cookie that carries a fresh sid. The browser comes back with the cookie and is
-  sent on to the URL without the marker. A cookieless POST is not processed: it lands back on the form with a "please
-  try again" message (its CSRF token could not have been valid anyway). A client that comes back to the marker URL
-  still without a cookie gets a page saying cookies are needed, not another redirect. API routes are never sent round:
-  their clients do not keep cookies, and are keyed by account instead.
+- **Session first.** A cookieless onion request to a rate-limited web route gets a session cookie with a fresh sid and a
+  303 to the same URL plus `cookie_check=1`; back with the cookie, the browser is sent on to the URL without the marker,
+  and without it, it gets a page saying cookies are needed. A cookieless POST is not processed. API routes are never
+  sent round, as their clients keep no cookies.
 - **API keys.** For an onion alpha-API request, the bearer token's account is found before the view runs, so its
   `with limiter.limit(...)` blocks count per account.
-- **Login delay.** Failed onion logins slow down the identifier that was typed and the account it names: after 5
-  failures each attempt waits `min(2 ** (count - 5), 300)` seconds from the last one. The typed identifier's wait is
-  shown; the account's is enforced silently, as a wrong password (`OnionLoginGate`). The counters are onion-only, so
-  an onion attacker cannot slow the account down on clearnet. It covers web login, API login and verify_credentials.
+- **Login delay.** Failed onion logins (web, API and verify_credentials) slow down the typed identifier, whose wait is
+  shown, and the account it names, whose wait is enforced silently (`OnionLoginGate`). The counters are onion-only, so
+  an onion attacker cannot slow the account down on clearnet.
 - **Proof-of-work** (3.7a A). An onion login or registration POST must carry a solved challenge (`issue_challenge`,
-  solved by app/static/js/onion_pow.js) or, without JavaScript, a wait token at least 15 s old (`issue_wait_token`).
-  It is checked first, before the login delay, any account lookup, LDAP or password check, and each proof is good
-  once. Both are bound to the session's onion sid and count only when that sid came back from the browser, and a
-  session has one wait token outstanding at a time. A refused proof is a form error and costs the account nothing. API logins are not asked: an app cannot solve
-  a form's puzzle, so they rely on the login delay and the per-account buckets alone.
-  The registration form asks for the same proof on clearnet too when the admin picks it over the image captcha
-  (`registration_check`, usability A11). There it is bound to a `proof_sid` in the session, minted on the page that
-  issues it (clearnet has no session-first step), and kept in the main Redis, as the captcha's code is.
+  solved by app/static/js/onion_pow.js) or, without JavaScript, a wait token (`issue_wait_token`). Each is good once,
+  and only with the session sid it was issued to. API logins are not asked: an app cannot solve a form's puzzle.
+  The registration form asks for the same proof on clearnet when the admin picks it over the image captcha
+  (`registration_check`, usability A11), bound there to a `proof_sid` in the session.
 """
 from __future__ import annotations
 
@@ -86,7 +79,7 @@ ONION_SESSION_EXEMPT: frozenset[str] = frozenset({
     # OAuth app registration, tokens and revocation: apps keep no cookies (plan W0.2)
     'oauth_server.register_app', 'oauth_server.issue_token', 'oauth_server.revoke_token',
     # A theme customizer's framed preview and its live patches (modern UI P6): cookies are dropped on these paths
-    # (app.tokens.preview), so there is no session to be first; the signed link is their key
+    # (app.tokens.preview); the signed link is their key
     'tokens.preview', 'tokens.preview_compile',
 })
 
@@ -95,9 +88,8 @@ _COOKIE_CHECK = COOKIE_CHECK.encode()
 PATH_SAFE = "/:@!$&'()*+,;=-._~"            # not '%' (the path is decoded) and not '\\' (a browser reads it as '/')
 QUERY_SAFE = PATH_SAFE + '%?'               # the query string is still percent-encoded as it arrived
 
-# Two namespaces, so a typed name and the account it names never share a counter. Each typed identifier's counter
-# (its wait shown) is filled only by attempts typed that way; the account's (enforced silently) by every attempt
-# naming it. Shared, attempts typed as an email would have shown up as a wait on the account's name, linking the two.
+# Two namespaces: a counter shared by a typed identifier and the account it names would show attempts typed as an email
+# as a wait on the account's name, linking the two.
 TYPED_FAILURE_KEY = 'onion_login_fail:typed:{}'
 ACCOUNT_FAILURE_KEY = 'onion_login_fail:acct:{}'
 FREE_LOGIN_FAILURES = 5
@@ -124,16 +116,10 @@ PROOF_SID = 'proof_sid'                   # clearnet's session key for the sid a
 ARRIVED_PROOF_SID = 'pyfedi.arrived_proof_sid'
 
 
-# --------------------------------------------------------------------------
-# Session first
-# --------------------------------------------------------------------------
-
 def onion_session_missing() -> bool:
-    """Whether this is an onion request to a session-first endpoint that brought no session cookie.
-
-    Also a Flask-Limiter request filter: such a request is always answered by `require_onion_session` before its view
-    runs, so it is not counted. Otherwise every cookieless visitor's first request would spend the shared bucket, and
-    a flood of them would turn first visits into 429s."""
+    """Whether this is an onion request to a session-first endpoint that brought no session cookie. Also a Flask-Limiter
+    request filter: `require_onion_session` answers such a request before its view runs, so it must not spend the bucket
+    all cookieless visitors share."""
     return (request.endpoint in ONION_SESSION_ENDPOINTS and is_onion_request()
             and current_app.session_interface.get_cookie_name(current_app) not in request.cookies)
 
@@ -180,14 +166,10 @@ def require_onion_session():
     return None
 
 
-# --------------------------------------------------------------------------
-# Alpha API keys
-# --------------------------------------------------------------------------
-
 def resolve_onion_api_rate_key():
-    """`before_request`: for an onion alpha-API request with a valid bearer token, key its rate limits by that
-    account (`onion-user:<id>`). Without one the request stays in the shared bucket. A token refused for any reason
-    is `incorrect_login`; anything else is an application error and is not swallowed."""
+    """`before_request`: for an onion alpha-API request with a valid bearer token, key its rate limits by that account
+    (`onion-user:<id>`). Without one, or with a refused one (`incorrect_login`), it stays in the shared bucket; any
+    other error is raised."""
     if not is_onion_request() or not is_api_path():
         return None
     auth = request.headers.get('Authorization')
@@ -200,26 +182,21 @@ def resolve_onion_api_rate_key():
     return None
 
 
-# --------------------------------------------------------------------------
-# Per-account login delay
-# --------------------------------------------------------------------------
-
 def _now() -> float:
     return time.time()
 
 
 def onion_login_identifier(typed: str) -> str:
-    """The one normalisation of a typed onion login identifier (a name or an email): stripped and lower-cased. Web
-    login, API login and verify_credentials all count through it."""
+    """The one normalisation of a typed onion login identifier (a name or an email): stripped and lower-cased."""
     return typed.strip().lower()
 
 
 class OnionLoginGate(NamedTuple):
-    """What an onion login attempt may do. `wait` > 0: the typed identifier is in backoff, and the caller says so
-    ("try again in N seconds", or 429). `hidden`: the typed identifier is free but the account it names is in
-    backoff; the caller runs its normal flow told to refuse (User.check_password(refuse=True) and the LDAP bind's
-    refuse), so it answers and costs exactly what a wrong password does and nothing shows that this identifier and
-    that account are linked (on the onion that would deanonymise). Otherwise it may go ahead."""
+    """What an onion login attempt may do. `wait` > 0: the typed identifier is in backoff, and the caller says so ("try
+    again in N seconds", or 429). `hidden`: only the account it names is in backoff; the caller runs its normal flow
+    told to refuse (User.check_password(refuse=True), the LDAP bind's refuse), so it answers and costs what a wrong
+    password does and nothing links this identifier to that account, which would deanonymise. Otherwise it may go
+    ahead."""
     wait: int = 0
     hidden: bool = False
 
@@ -259,17 +236,13 @@ def reserve_onion_login_attempt(typed: str, account_id: int | None = None) -> On
     """Check and reserve one onion login attempt, typed as `typed` and naming the account `account_id` (None when it
     names none), atomically.
 
-    - The typed identifier's counter in backoff: a visible wait, and nothing counted.
-    - Otherwise the attempt is counted at once, on both counters, as a failure. A failure then needs nothing more
-      and a success clears both (`clear_onion_login_failures`). If the account's counter was in backoff the attempt
-      is `hidden`: refused as a wrong password would be. Counting both stops an attacker rotating the ways of naming
-      one account (name, email, case, spaces) for fresh free attempts; hiding the account's backoff keeps an email
-      from being linked to its account.
+    - The typed identifier in backoff: a visible wait, and nothing counted.
+    - Otherwise the attempt is counted at once as a failure, on both counters, and a success clears both
+      (`clear_onion_login_failures`); `hidden` when the account is in backoff. Counting both stops an attacker from
+      rotating the ways of naming one account for fresh free attempts.
 
-    Counting before the password is checked is what stops parallel attempts all passing the check before any of them
-    has failed: the read and the increment are one optimistic transaction (WATCH/MULTI, which fakeredis supports; it
-    has no Lua), and one that another attempt changed under it is decided again on the new state. Past
-    RESERVE_RETRIES such collisions the caller is told to wait 2 s, the shortest wait a backoff can show."""
+    Counting before the password is checked stops parallel attempts all passing the check. An attempt that keeps
+    colliding with others (RESERVE_RETRIES times) is told to wait 2 s, the shortest wait a backoff can show."""
     typed_key = _login_key(typed)
     keys = [typed_key] if account_id is None else [typed_key, _account_key(account_id)]
     with app_pkg.onion_redis_client.pipeline() as pipe:
@@ -289,7 +262,7 @@ def reserve_onion_login_attempt(typed: str, account_id: int | None = None) -> On
                 return OnionLoginGate(hidden=hidden)
             except WatchError:
                 continue
-    # Contention that will not settle: a refusal with nothing counted, showing the first wait a real backoff shows
+    # Contention that will not settle: refused with nothing counted
     return OnionLoginGate(wait=login_wait(FREE_LOGIN_FAILURES + 1))
 
 
@@ -308,8 +281,8 @@ def onion_wait_message(seconds: int) -> str:
 
 def onion_login_gate(typed: str, user=None) -> OnionLoginGate:
     """`reserve_onion_login_attempt` for an onion request, typed as `typed` and naming `user` (None for no account);
-    always go-ahead on clearnet, never touching Redis. Once it says go ahead the attempt is already counted as
-    failed, until `onion_login_succeeded` clears it."""
+    always go-ahead on clearnet, never touching Redis. An attempt that may go ahead is already counted as failed, until
+    `onion_login_succeeded` clears it."""
     if not is_onion_request():
         return OnionLoginGate()
     return reserve_onion_login_attempt(typed, user.id if user is not None else None)
@@ -319,10 +292,6 @@ def onion_login_succeeded(typed: str, user) -> None:
     if is_onion_request():
         clear_onion_login_failures(typed, user.id)
 
-
-# --------------------------------------------------------------------------
-# Proof-of-work and the no-JavaScript wait (3.7a A)
-# --------------------------------------------------------------------------
 
 class _ClockSigner(TimestampSigner):
     """Token timestamps on `_now`, the module's one clock, so a test that freezes it freezes token ages too."""
@@ -366,8 +335,8 @@ def _spend(key: str, salt: str, ttl: int) -> bool:
 
 
 def _arrived_sid() -> str | None:
-    """The sid this request's session cookie brought back: the onion sid on the onion, the proof sid on clearnet.
-    Read once, before any mint, so a sid minted during this request is never taken for one that came back."""
+    """The sid this request's session cookie brought back: the onion sid on the onion, the proof sid on clearnet. Read
+    once, before any mint, so a sid minted during this request is never taken for one that came back."""
     if is_onion_request():
         return arrived_onion_sid()
     if ARRIVED_PROOF_SID not in request.environ:
@@ -376,9 +345,8 @@ def _arrived_sid() -> str | None:
 
 
 def _issuing_sid() -> str | None:
-    """The sid a proof issued now is bound to: the session's, which the browser sends back with the form. The onion
-    pages that issue proofs are session first, so it is there (minted during this request at worst, for a session
-    cookie that had none). Clearnet has no such step, so the page mints one here."""
+    """The sid a proof issued now is bound to: the session's, which the browser sends back with the form. Onion pages
+    that issue proofs are session first, so it is there; clearnet has no such step, so one is minted here."""
     if is_onion_request():
         return session.get('onion_sid')
     _arrived_sid()
@@ -415,9 +383,9 @@ def issue_challenge() -> str:
 
 
 def verify_pow(token, nonce) -> bool:
-    """Whether `nonce` solves the challenge `token`: signed here for this session, at most POW_MAX_AGE old, at least as hard as the
-    difficulty is now (so raising it applies at once), `sha256(f"{salt}:{nonce}")` with at least its bits of leading
-    zeros, and not used before. A success uses it up; a refusal leaves it as it was."""
+    """Whether `nonce` solves the challenge `token`: signed here for this session, at most POW_MAX_AGE old, at least as
+    hard as the difficulty is at this moment, `sha256(f"{salt}:{nonce}")` with at least its bits of leading zeros, and
+    not used before. A success uses it up; a refusal does not."""
     loaded = _load(POW_SALT, token, POW_MAX_AGE)
     if loaded is None or not isinstance(nonce, str) or not NONCE_PATTERN.fullmatch(nonce):
         return False
@@ -433,9 +401,9 @@ def verify_pow(token, nonce) -> bool:
 
 @onion_store_needed()
 def issue_wait_token() -> str:
-    """A signed token for the no-JavaScript wait step, good from WAIT_MIN_AGE to WAIT_MAX_AGE seconds after now in
-    this session. It replaces the session's last one, so a session cannot queue up waits in parallel. That record is
-    in the onion store, by sid, not in the session: the session is a cookie, and an old cookie could be sent again."""
+    """A signed token for the no-JavaScript wait step, good from WAIT_MIN_AGE to WAIT_MAX_AGE seconds after now in this
+    session. It replaces the session's last one, so a session cannot queue up waits in parallel. That record is kept in
+    Redis by sid: the session is a cookie, and an old cookie could be sent again."""
     salt, sid = token_hex(16), _issuing_sid()
     if sid is not None:
         _store().set(WAIT_CURRENT_KEY.format(sid), salt, ex=WAIT_MAX_AGE)
@@ -445,7 +413,7 @@ def issue_wait_token() -> str:
 @onion_store_needed()
 def wait_token_ready(token) -> bool:
     """Whether `token` is a wait token signed here for this session, WAIT_MIN_AGE to WAIT_MAX_AGE seconds old, the
-    session's latest, and not used before. A success uses it up; one that is too early is left as it was."""
+    session's latest, and not used before. A success uses it up; a refusal does not."""
     loaded = _load(WAIT_SALT, token, WAIT_MAX_AGE)
     if loaded is None:
         return False
@@ -459,24 +427,25 @@ def wait_token_ready(token) -> bool:
 
 
 def onion_proof_refused(form, target: str = 'login') -> bool:
-    """For a POST of the login or registration (`target` 'register') form that asks for the proof (`proof_asked`):
-    True, with the form error flashed, unless it carries a wait token that is ready or a solved challenge (either will
-    do, and the one accepted is used up). Always False where nothing is asked, when nothing is read."""
+    """For a POST of the login or registration (`target` 'register') form: True, with the form error flashed, when the
+    form asks for the proof (`proof_asked`) and carries neither a ready wait token nor a solved challenge. The one
+    accepted is used up."""
     if not proof_asked(target):
         return False
     if wait_token_ready(form.wait_token.data) or verify_pow(form.pow_token.data, form.pow_nonce.data):
         return False
     flash(_("Your browser's check did not go through, or took too long. Please try again."), 'error')
-    # Trying again cannot work in a browser that runs no JavaScript (Tor Browser at Safest): the form shows the wait step
+    # In a browser that runs no JavaScript (Tor Browser at Safest) trying again cannot work: the form shows the wait
+    # step
     g.onion_proof_refused = True
     return True
 
 
 def prepare_onion_proof(form, target: str):
-    """For the onion login (`target` 'login') or registration ('register') page: a fresh challenge on the form's
-    hidden fields, the wait token the wait step sent here (if any), and what the template needs to offer the wait
-    step (shown openly, `refused`, after onion_proof_refused turned this request's form down). None where the form asks
-    for no proof (`proof_asked`), when the template renders none of it."""
+    """For the login (`target` 'login') or registration ('register') page: puts a fresh challenge, and any wait token
+    the wait step sent, on the form's hidden fields, and returns what the template needs to offer the wait step
+    (`refused`: shown openly, after onion_proof_refused turned this request's form down). None where the form asks for
+    no proof."""
     if not proof_asked(target):
         return None
     token, salt, bits = _new_challenge()

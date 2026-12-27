@@ -40,11 +40,6 @@ def unsubscribe_from_everything_then_delete_task(user_id):
         try:
             with patch_db_session(session):
                 user = db.session.get(User, user_id)
-                # Everything below is inside this guard. The delete and the
-                # UPDATE used to sit outside it, so a user already gone when
-                # the task ran -- two admins pressing Delete, or a retry --
-                # raised AttributeError: 'NoneType' object has no attribute
-                # 'delete_dependencies'.
                 if user:
                     # unsubscribe
                     communities = CommunityMember.query.filter_by(user_id=user_id).all()
@@ -108,16 +103,10 @@ def unsubscribe_from_community(community, user):
 
 
 def topics_for_form(current_topic: int) -> List[Tuple[int, str]]:
-    """The parents `current_topic` may be given, which is every topic but its own
-    subtree.
+    """The parents `current_topic` may be given: none, or any topic outside its own subtree.
 
-    D1307. This skipped `current_topic` itself and then walked into its children
-    anyway, so the edit form OFFERED a topic its own child as a parent. Choosing
-    it wrote a cycle -- each of the two the other's parent -- and `Topic.path()`
-    walks parents until it reaches None, so it never returned. `topic_tree` roots
-    on `parent_id is None`, so both topics also vanished from the topics screen
-    and from the menu, leaving nothing to undo it with. A `SelectField` validates
-    its choices, so withdrawing the offer is also what refuses the POST.
+    A child as parent would be a cycle, on which `Topic.path()` never returns. A `SelectField` validates its choices,
+    so leaving it out also refuses the POST (D1307).
     """
     result = [(-1, _('None'))]
     topics = topic_tree()
@@ -215,28 +204,15 @@ def move_community_images_to_here(community_id):
                                             if ';' in content_type:
                                                 content_type_parts = content_type.split(';')
                                                 content_type = content_type_parts[0]
-                                            # `str.split('/')` always returns a
-                                            # non-empty list, so the `else` that
-                                            # stood here -- deriving the
-                                            # extension from the url instead --
-                                            # could never run. Removed rather
-                                            # than left to look like a fallback.
                                             content_type_parts = content_type.split('/')
                                             file_extension = '.' + content_type_parts[-1]
                                             if file_extension == '.jpeg':
                                                 file_extension = '.jpg'
 
-                                            # A remote SVG must be sanitized before it is
-                                            # re-hosted under our own name. content_type is
-                                            # 'image/svg+xml' here, so file_extension is
-                                            # '.svg+xml' and guess_mime_type gives it back as
-                                            # 'image/svg+xml' when it is uploaded -- it really
-                                            # is served as an SVG from our bucket. An SVG we
-                                            # cannot sanitize is skipped: the ValueError is
-                                            # caught by the handler below, which logs and moves
-                                            # on to the next post, the same as a failed
-                                            # download. The post keeps pointing at the remote
-                                            # URL, which is where it pointed already.
+                                            # A remote SVG is sanitized before it is re-hosted under our own name (its
+                                            # extension is '.svg+xml', served as an SVG). One that cannot be is
+                                            # skipped: the handler below catches the ValueError and the post keeps its
+                                            # remote URL.
                                             image_bytes = response.content
                                             if 'svg' in content_type:
                                                 image_bytes = sanitize_svg_bytes(image_bytes)
@@ -268,13 +244,8 @@ def move_community_images_to_here(community_id):
                                             post.image.source_url = f"https://{current_app.config['S3_PUBLIC_URL']}/{new_path}"
                                             db.session.commit()
                                 except Exception as e:
-                                    # Close the response before moving on. Every way out of
-                                    # the try above that is not the success path lands here --
-                                    # a failed download, a failed upload, and the SVG we
-                                    # refused to sanitize -- and none of them had reached the
-                                    # response.close() on the success path, so each one leaked
-                                    # a pooled connection. get_request may itself have raised,
-                                    # hence the None guard.
+                                    # Every failure lands here, so the response is closed or its pooled connection
+                                    # leaks. get_request may itself have raised, hence the None guard.
                                     current_app.logger.error(f"Error downloading image for post {post_id}: {str(e)}")
                                     if response is not None:
                                         response.close()
@@ -305,24 +276,13 @@ def move_community_images_to_here(community_id):
                                             if ';' in content_type:
                                                 content_type_parts = content_type.split(';')
                                                 content_type = content_type_parts[0]
-                                            # `str.split('/')` always returns a
-                                            # non-empty list, so the `else` that
-                                            # stood here -- deriving the
-                                            # extension from the url instead --
-                                            # could never run. Removed rather
-                                            # than left to look like a fallback.
                                             content_type_parts = content_type.split('/')
                                             file_extension = '.' + content_type_parts[-1]
                                             if file_extension == '.jpeg':
                                                 file_extension = '.jpg'
 
-                                            # As above: a remote SVG is sanitized before it is
-                                            # re-hosted, and one we cannot sanitize is skipped
-                                            # rather than stored. This branch's handler only
-                                            # catches httpx.HTTPError, so the ValueError is
-                                            # caught here instead -- letting it out would abort
-                                            # the whole task and roll back the posts already
-                                            # moved.
+                                            # As above, but this branch's handler catches only httpx.HTTPError, and an
+                                            # escaping ValueError would roll back the posts already moved.
                                             image_bytes = response.content
                                             if 'svg' in content_type:
                                                 try:
@@ -355,9 +315,7 @@ def move_community_images_to_here(community_id):
                                             post.image.source_url = f"{base}/{new_path}"
                                             db.session.commit()
                                 except httpx.HTTPError as e:
-                                    # As above: close before moving on. This handler is
-                                    # narrower than the S3 branch's, so it only sees a failed
-                                    # download, but it leaked the same way.
+                                    # Close before moving on, as above.
                                     current_app.logger.error(f"Error downloading image for post {post_id}: {str(e)}")
                                     if response is not None:
                                         response.close()
@@ -480,12 +438,9 @@ def directory_candidates(accounts, domain: str, minimum_statuses: int, minimum_f
                          exclude_bots: bool, limit: int) -> Tuple[List[str], dict]:
     """Filter Mastodon /api/v1/directory entries into handles worth following.
 
-    Returns (handles, stats). `handles` is capped at `limit`; `stats` counts
-    everything seen so a dry run can report why accounts were skipped.
-
-    Mastodon returns `acct` as a BARE username for accounts local to the queried
-    instance, so the domain has to be appended -- an unqualified handle is one
-    search_for_user cannot resolve, which fails silently as "nothing happened".
+    Returns (handles, stats). `handles` is capped at `limit`; `stats` counts everything seen so a dry run can report
+    why accounts were skipped. Mastodon returns a bare `acct` for its own accounts, so `domain` is appended:
+    search_for_user cannot resolve an unqualified handle.
     """
     stats = {'seen': 0, 'below_minimum_statuses': 0, 'below_minimum_followers': 0,
              'bots': 0, 'malformed': 0, 'candidates': 0}
@@ -520,12 +475,9 @@ DIRECTORY_PAGE_SIZE = 80
 def fetch_mastodon_directory(remote_url: str, max_pages: int = 20) -> List[dict]:
     """Page Mastodon's public profile directory, returning the raw entries.
 
-    /api/v1/directory is opt-in twice over -- the instance enables it and each
-    account chooses to appear -- so it lists only accounts that consented to be
-    discoverable. `order=active` puts recently-active accounts first.
-
-    max_pages is a hard stop. A large instance, or one that keeps returning full
-    pages, must not be able to hold this loop open indefinitely.
+    /api/v1/directory is opt-in for both the instance and each account, so it lists only accounts that consented to be
+    discoverable. `order=active` puts recently active accounts first. `max_pages` stops an instance that keeps
+    returning full pages.
     """
     accounts: List[dict] = []
 
@@ -574,11 +526,10 @@ def ban_list_entries(contents: str | bytes) -> dict | None:
     decoder's stack, or not a JSON object at the top.
 
     Otherwise a dict holding every section, each a list in file order of the entries shaped as the ban lists export
-    writes them: names that are non-empty strings that fit their column, and for banned_tags objects with such a
-    name and a display_as that is one too or null (absent reads as null). Anything else -- a section that is not a
-    list, an entry of another shape -- is skipped, so one bad entry no longer fails the import of the rest. A host
-    (an instance or domain entry) is in canonical_host's spelling, the one every ban lookup compares: [0:0::1] and
-    ::1 are one address.
+    writes them: names that are non-empty strings that fit their column, and for banned_tags objects with such a name
+    and a display_as that is one too or null (absent reads as null). Anything else is skipped, so one bad entry does
+    not fail the import of the rest. A host (an instance or domain entry) is in canonical_host's spelling, the one
+    every ban lookup compares: [0:0::1] and ::1 are one address.
     """
     if isinstance(contents, bytes):
         try:

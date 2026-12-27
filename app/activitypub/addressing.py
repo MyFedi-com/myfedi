@@ -8,10 +8,7 @@ AS_PUBLIC = ('https://www.w3.org/ns/activitystreams#Public', 'as:Public', 'Publi
 
 
 def _addressing_list(obj: dict, field: str) -> list:
-    """Normalise one ActivityPub addressing field to a list of strings.
-
-    `to` and `cc` are each independently a string, a list, or absent.
-    """
+    """One ActivityPub addressing field as a list of strings; a peer sends a string, a list or nothing."""
     if not isinstance(obj, dict):
         return []
     value = obj.get(field)
@@ -23,25 +20,11 @@ def _addressing_list(obj: dict, field: str) -> list:
 
 
 def activitypub_visibility(obj: dict) -> str:
-    """Classify an object's audience as 'public', 'unlisted', 'followers' or 'direct'.
+    """Classify an object's audience, by its own `to` and `cc`, as 'public', 'unlisted', 'followers' or 'direct'.
 
-    Pass the OBJECT, never the wrapping activity. In the boost path
-    create_resolved_object() synthesises {'id': ..., 'object': post_data} with no
-    addressing at the activity level, so reading the activity would see nothing and
-    classify everything as public.
-
-    Note that Post.private does NOT mean "not public": new_post() sets it for any
-    titleless object, i.e. every microblog post, making it an unlisted marker.
-    PostReply.private is no longer read or written: a reply's visibility column
-    carries followers-only.
-
-    Also note new_post() clears that private flag whenever the ACTIVITY-level
-    'to' or 'cc' contains Public (app/models.py ~1802-1807), including via 'cc' --
-    i.e. for a genuinely unlisted post. This classifier reads the OBJECT's own
-    'to'/'cc' instead. So a directly-delivered unlisted Mastodon post ends up
-    stored with private=False (new_post's activity-level check) even though this
-    classifier would call it 'unlisted' (the object-level check): two sources of
-    truth for addressing, five hundred lines apart. Do not conflate them.
+    Pass the object, never the wrapping activity: create_resolved_object() wraps a boosted object in an activity with
+    no addressing. Post.private is no substitute: new_post() sets it for a titleless object unless the activity's own
+    `to` or `cc` names Public, so an unlisted post can be stored with private=False.
     """
     to = _addressing_list(obj, 'to')
     cc = _addressing_list(obj, 'cc')
@@ -56,10 +39,8 @@ def activitypub_visibility(obj: dict) -> str:
 
 
 def announce_target_uri(activity: dict) -> Union[str, None]:
-    """Return the URI of the object an Announce (or Undo/Announce) refers to.
-
-    Mastodon sends the object as a bare URI string. Some platforms embed the
-    object, in which case its 'id' is the URI. Returns None if neither is usable.
+    """The URI of the object an Announce (or Undo/Announce) refers to, or None. Mastodon sends a bare URI string; some
+    platforms embed the object.
     """
     if not isinstance(activity, dict):
         return None

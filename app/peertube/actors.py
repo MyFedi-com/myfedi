@@ -1,9 +1,9 @@
-"""PeerTube's accounts and channels (spec 2026-11-09-peertube-read-api-design §3.3, ruling V2): a person is an account,
-every community a channel, each named `name` (this domain's) or `name@host`. A banned, deleted, private or hidden one
-is not found, as a missing one is not.
+"""PeerTube's accounts and channels (spec 2026-11-09-peertube-read-api-design §3.3, ruling V2): a person is an
+account, every community a channel, each named `name` (this domain's) or `name@host`. A banned, deleted, private or
+hidden one is not found.
 
-Mastodon's /api/v1/accounts/<int> routes take a number; these take a name, which is never a bare number on PieFed,
-so the two never answer the same path."""
+Mastodon's /api/v1/accounts/<int> routes take a number; these take a name, which is never a bare number on PieFed.
+"""
 from flask import g, jsonify
 from sqlalchemy import desc, or_
 

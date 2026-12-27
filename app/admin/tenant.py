@@ -63,13 +63,13 @@ def tenant_for(may_edit: Callable[[DomainInfo], bool]) -> Tenant | None:
     A page shown (GET) is for the domain `?domain=<id>` picks, which is kept for the other pages; otherwise for the one
     picked before, else the default domain, else the first the user may edit.
 
-    A save (POST) writes the domain its form was shown for, which the form names (a hidden `domain` field, else the
-    address it was posted to; neither, the default domain), never the session: another tab, or a link from anywhere, may
-    have picked another domain since, and the save would otherwise land on that one. A save for a domain the user may
-    not edit is refused (None), never written to another; it never changes the pick.
+    A save (POST) writes the domain its form names (a hidden `domain` field, else the address it was posted to;
+    neither, the default domain), never the session's, which another tab may have changed since. A save for a domain
+    the user may not edit is refused (None).
 
     The picker offers the domains `app.admin.scope.domain_choices` names (a local-only one only on itself: follow-up
-    F6), and the one picked by its id (the Domains page links to each) beside them."""
+    F6), and the one picked by its id (the Domains page links to each) beside them.
+    """
     rows = [row for row in domain_rows() if may_edit(row)]
     if not rows:
         return None

@@ -18,9 +18,9 @@ def find_local_community(actor_url: str) -> Community:
 
 
 def podcast_twin_refused(community: Community) -> bool:
-    """D24: a podcast's Community shares its id with a User; a ban or deletion of that User hides the Community.
-    A remote Group community carries no user_id, so it pays no extra query. A local community stores its creator in
-    user_id (A15.1), so it pays one; the ap_profile_id match then tells a twin from a creator."""
+    """Whether `community` is a podcast's Community whose owner User, with the same id, is banned or deleted (D24). A
+    local community's `user_id` is its creator (A15.1); the ap_profile_id match tells the two apart.
+    """
     if community is None or not community.user_id:
         return False
     owner = db.session.get(User, community.user_id)
@@ -43,27 +43,14 @@ def validate_remote_actor(actor_url, actor=None, allow_banned=False):
     """Validate if a remote actor is allowed."""
     server, _ = extract_domain_and_actor(actor_url)
 
-    # extract_domain_and_actor yields an empty server for two unrelated inputs,
-    # and only one of them is a failure. A URL whose netloc urlparse REFUSED --
-    # an unbalanced IPv6 bracket, a doubled '::', an NFKC-confusable host -- has
-    # no host to check. A webfinger handle ('alice@example.com') has one, but it
-    # sits after the '@' rather than in an authority, because urlparse reads a
-    # string with no scheme as pure path. find_actor_or_create accepts handles by
-    # design, so the handle must be resolved rather than refused.
-    #
-    # Both used to reach the instance gate below with server == '', and that gate
-    # admitted them: a banned instance evaded its ban by adding one '[' to its
-    # actor id, or simply by being referenced as a handle. The pair now fails
-    # closed (app/utils.py), so an empty host would be refused there -- but it
-    # would refuse the handle too, which is why the host is derived here first.
+    # A webfinger handle ('alice@example.com') has its server after the '@', which urlparse does not see. A URL
+    # urlparse refuses has none, and is refused: otherwise a stray '[' in an actor id would evade its instance's ban.
     if not server and '://' not in actor_url:
         _, server = normalise_actor_string(actor_url)
     if not server:
         return False
 
-    # Check if instance is allowed/banned. One of our own domains is neither: the allowlist and ban list govern the
-    # servers we federate with, and we are not one of them (plan C4). Ours by is_hosted_server, the rule every such
-    # gate uses: the authority as named (userinfo is never ours) on a port one of our domains answers
+    # One of our own domains is neither allowed nor banned: both lists govern the servers we federate with (plan C4)
     if not is_hosted_server(server):
         if get_setting('use_allowlist', False):
             if not instance_allowed(server):
@@ -102,25 +89,7 @@ def find_remote_actor(actor_url):
         # URL contains /c/ - likely a community
         actor = db.session.query(Community).filter(Community.ap_profile_id == actor_url).first()
         if actor and actor.banned:
-            # D1414. This used to look for "a non-banned copy of the community" and
-            # fall back to it:
-            #
-            #     unbanned_actor = db.session.query(Community).filter(
-            #         Community.ap_profile_id == actor_url, Community.banned == False).first()
-            #     if unbanned_actor is None:
-            #         return None
-            #     actor = unbanned_actor
-            #
-            # `Community.ap_profile_id` is `unique=True` (app/models.py:1256), so a second
-            # row with this id cannot exist: the only row the second query could match is
-            # the banned one it filters out. `unbanned_actor` was therefore always None,
-            # `return None` always fired, and `actor = unbanned_actor` was unreachable --
-            # which is how it stayed uncovered while every line around it was tested.
-            #
-            # Collapsed to the refusal the constraint already guarantees. The fallback is
-            # only meaningful if that uniqueness is dropped, and
-            # tests/test_coverage_tail_224.py asserts the constraint so a migration doing
-            # that fails there rather than silently reviving dead code.
+            # No fallback to an unbanned copy: `Community.ap_profile_id` is unique (D1414)
             return None
         if actor:
             return actor
@@ -142,25 +111,7 @@ def find_remote_actor(actor_url):
     if actor is None:
         actor = db.session.query(Community).filter(Community.ap_profile_id == actor_url).first()
         if actor and actor.banned:
-            # D1414. This used to look for "a non-banned copy of the community" and
-            # fall back to it:
-            #
-            #     unbanned_actor = db.session.query(Community).filter(
-            #         Community.ap_profile_id == actor_url, Community.banned == False).first()
-            #     if unbanned_actor is None:
-            #         return None
-            #     actor = unbanned_actor
-            #
-            # `Community.ap_profile_id` is `unique=True` (app/models.py:1256), so a second
-            # row with this id cannot exist: the only row the second query could match is
-            # the banned one it filters out. `unbanned_actor` was therefore always None,
-            # `return None` always fired, and `actor = unbanned_actor` was unreachable --
-            # which is how it stayed uncovered while every line around it was tested.
-            #
-            # Collapsed to the refusal the constraint already guarantees. The fallback is
-            # only meaningful if that uniqueness is dropped, and
-            # tests/test_coverage_tail_224.py asserts the constraint so a migration doing
-            # that fails there rather than silently reviving dead code.
+            # As above: `Community.ap_profile_id` is unique (D1414)
             return None
 
     # Look for a remote feed if not found as user or community

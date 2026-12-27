@@ -1,15 +1,10 @@
-"""Notifications in (ATProto spec 2026-11-23 §7): what answers members on Bluesky from accounts nobody here follows.
+"""Notifications in (ATProto spec 2026-11-23 §7): what answers members on Bluesky from accounts nobody here follows,
+which Jetstream does not carry.
 
-Jetstream carries only the accounts someone here follows (and the members' own), so a reply, mention, quote, like,
-repost or follow by anyone else would never arrive. Each Bluesky connection that may read its notifications (an
-account hosted here, or an OAuth one granted the `rpc:` scope) is asked for them every INTERVAL through its PDS,
-which proxies `app.bsky.notification.listNotifications` to its AppView. Each notification carries the record that
-caused it, which goes through the same code as a Jetstream event (app.atproto.ingest): a record PieFed already has
-is made once, whichever way it came.
-
-A notification is only a pointer. Its answer comes from the member's own PDS, which for an OAuth account is any
-server the member chose, and could claim a record by anyone: so the record is read from its author's own PDS
-(found through the author's DID document), never taken from the notification.
+Each Bluesky connection that may read its notifications (a hosted account, or an OAuth one granted the `rpc:` scope)
+is asked for them every INTERVAL through its PDS. A notification is only a pointer: an OAuth member's PDS is any
+server they chose and could claim a record by anyone, so the record is read from its author's own PDS. It then goes
+through app.atproto.ingest, like a Jetstream event.
 
 The newest `indexedAt` read is kept per connection in Redis, and a poll reads back to it, at most MAX_PAGES. A
 connection's first poll reads one page.

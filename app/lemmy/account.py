@@ -1,8 +1,8 @@
 """A person's account in Lemmy's API (spec 2026-11-10-lemmy-v3-design §7, W3b): signing up and out, the password, the
-email check, two-factor login, deleting the account, its settings file and its uploads. Each is alpha's handler where
-alpha has one, and otherwise the code the web's own page runs, with that page's rules: a password change and a
-deletion also ask for the current password, which Lemmy's requests carry. No secret is logged; the only one answered
-is the two-factor secret's URL, to the person setting it up, as the web's setup page shows it."""
+email check, two-factor login, deleting the account, its settings file and its uploads. Each is alpha's handler, or
+the code the web's page runs, with that page's rules. The only secret answered is the two-factor secret's URL, to the
+person setting it up.
+"""
 import json
 
 from flask import jsonify, request

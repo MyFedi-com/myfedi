@@ -75,7 +75,7 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
         if not is_open(object) and (community.is_local() or object.author.is_local()):
             return
 
-        # Every check has passed: a Like/Dislike or an Undo is now sent or queued. Record on the vote row
+        # Every check has passed: a Like/Dislike or an Undo is sent or queued. Record on the vote row
         # whether peers now hold a Like from this user, so `liked` (interop C5) counts only Likes a peer was told
         # about. A Dislike or an Undo means they hold none.
         if isinstance(object, Post):

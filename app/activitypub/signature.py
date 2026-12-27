@@ -121,9 +121,8 @@ def _retryable_status(status_code: int) -> bool:
     return status_code == 429 or status_code >= 500
 
 
-# An inbox that answered a delivery with 410 Gone is remembered under this prefix and its URI, for good: only that
-# inbox stops getting deliveries, not its instance (owner decision 2026-12-12). Kept in Redis, so losing it costs one
-# more delivery, whose 410 marks the inbox again.
+# An inbox that answered 410 Gone is remembered under this prefix and its URI: only that inbox stops getting
+# deliveries, not its instance (owner decision 2026-12-12). Losing the Redis key costs one more delivery.
 GONE_INBOX_PREFIX = 'gone-inbox:'
 
 
@@ -145,10 +144,11 @@ def inbox_gone(uri: str) -> bool:
 
 
 def publish_async_posts(signed: list) -> None:
-    """Hand `signed` deliveries, each HttpSignature.signed_request(..., send_via_async=True)'s (url, headers, body)
-    for one activity, to the piefed_notifs service over Redis, which POSTs them without retry. A delivery to one of
-    our own domains is left out after an INFO line, as post_request refuses one (plan C4); nothing is published when
-    none is left. Nor is anything when the activity's actor is not on a domain of ours, as post_request refuses it."""
+    """Hand `signed` deliveries of one activity, each a (url, headers, body) of HttpSignature.signed_request(...,
+    send_via_async=True), to the piefed_notifs service over Redis, which POSTs them without retry. Deliveries to our
+    own domains (plan C4) and to gone inboxes are left out, and nothing is sent when the activity's actor is not on a
+    domain of ours.
+    """
     if signed:
         body = json.loads(signed[0][2])   # one activity, the same body for every inbox
         if isinstance(body, dict) and 'actor' in body and not is_hosted_uri(_actor_id(body['actor'])):
@@ -201,9 +201,8 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
             session.commit()
             return
         if 'actor' in body and not is_hosted_uri(_actor_id(body['actor'])):
-            # A peer checks that an activity's id and its actor share a domain, so one whose actor is not ours (an
-            # account stored under another base address, a malformed actor) is refused by every peer and names a
-            # host we never federate as: it fails here, once, logged, instead of at each inbox
+            # Peers refuse an activity whose id and actor are on different domains, so an actor that is not ours fails
+            # here, once, instead of at each inbox
             session.add(ActivityPubLog(direction='out', result='failure', activity_type=body.get('type', ''),
                                        activity_id=body['id'], activity_json=json.dumps(body),
                                        exception_message=f'actor not on a domain of ours, not sent: {uri}'))
@@ -238,22 +237,17 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                     log.result = 'failure'
                     log.exception_message = f'{result.status_code}: {result.text:.100}' + ' - '
                     if 'DOCTYPE html' in result.text:
-                        # An HTML page instead of a JSON answer (2024: flaky instances): logged without its markup.
-                        # The status decides what happens next, not the body (RFC 9110 section 15.6): a 5xx or 429
-                        # page, which a proxy in front of a briefly down peer almost always serves, is retried like
-                        # any other; only a page answering with another code is ignored.
+                        # A proxy's HTML page instead of JSON is logged without its markup. The status decides, not
+                        # the body: a 5xx or 429 page is retried like any other (RFC 9110 section 15.6), another code
+                        # is ignored.
                         log.exception_message = f'{result.status_code}: HTML instead of JSON response - '
                         if not _retryable_status(result.status_code):
                             log.result = 'ignored'
                     elif 'community_has_no_followers' in result.text:
                         fix_local_community_membership(uri, private_key, session)
                     elif result.status_code == 400 and 'person_is_banned_from_site' in result.text:
-                        # D1379. The trigger is a SUBSTRING of the peer's body, so
-                        # the body need not be JSON at all -- an HTML error page
-                        # carrying that phrase reached `.json()` and raised. The
-                        # raise was caught below, but `result.close()` is after this
-                        # branch, so the response leaked each time a peer chose to
-                        # answer this way.
+                        # D1379: the phrase may come in a body that is not JSON, and raising here would skip
+                        # `result.close()`
                         try:
                             banned_json = result.json()
                         except Exception:
@@ -261,10 +255,9 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
                         if banned_json is not None:
                             process_banned_message(banned_json, furl(uri).host, session)
                     elif result.status_code == 410:
-                        # Gone is the inbox's answer about itself (RFC 9110 section 15.5.11), not the instance's:
-                        # only that inbox gets nothing more, and only what is queued for it is dropped (owner
-                        # decision 2026-12-12). A PieFed instance closed for good answers 410 at its shared inbox,
-                        # so every delivery to it stops this way too.
+                        # Gone is about the inbox, not its instance (RFC 9110 section 15.5.11; owner decision
+                        # 2026-12-12). A PieFed instance closed for good answers 410 at its shared inbox, so that
+                        # stops its deliveries too.
                         mark_inbox_gone(uri)
                         session.query(SendQueue).filter_by(destination=uri).delete()
                     elif result.status_code == 418:    # an instance refusing us for good: never send to it again
@@ -321,18 +314,10 @@ def post_request(uri: str, body: dict | None, private_key: str, key_id: str,
 
 
 def process_banned_message(banned_json, instance_domain: str, session):
-    """Record that a peer has told us one of our users is banned from it.
+    """Record for a day that the instance `instance_domain` has banned one of the users stored here (D1379).
 
-    Reached from post_request when a delivery of ours comes back
-    `400` with `person_is_banned_from_site` in the body. Both the status and the
-    body are the peer's choice, so everything here is untrusted input.
-
-    D1379. `banned_json['message']` was read by hand: absent was `KeyError` and a
-    non-string was `AttributeError: ... has no attribute 'strip'` from inside
-    `find_actor_or_create`. The caller catches both -- into a logged failure --
-    but its `result.close()` sits after this branch, so a raise here leaked the
-    HTTP response, on every delivery to a peer that chose to answer this way.
-    D1372's family at a fifth site.
+    `banned_json` is the body of a peer's `400 person_is_banned_from_site`, so it is untrusted: one that names no
+    known actor is ignored, and nothing is fetched or created for it.
     """
     actor = _as_text(banned_json.get('message') if isinstance(banned_json, dict)
                      else None)
@@ -360,14 +345,12 @@ def process_banned_message(banned_json, instance_domain: str, session):
 
 def signed_get_request(uri: str, private_key: str, key_id: str, content_type: str = "application/activity+json",
                        method: Literal["get", "post"] = "get", timeout: int = 10, ) -> httpx.Response:
-    """A GET of `uri` signed as `key_id`, in the format double_knock picks (the other once on a 401). Each attempt
-    is signed only, then fetched through _capped_get like get_request: at most FETCH_MAX_BYTES of body within
-    FETCH_MAX_SECONDS (else ResponseTooLarge), no redirects, `timeout` per read, no sleep and no retry. It used to
-    read through HttpSignature.signed_request's own uncapped GET, so a hostile origin could pin a worker with a huge
-    or slow body. `content_type` and `method` are IGNORED, kept only so the six callers' signature still holds:
-    a GET has no body for content_type to describe, and the request is always signed and sent as a GET, since every
-    caller asks for one and _capped_get only GETs. Raises ValueError for a URI the signer refuses, httpx.HTTPError
-    on transport failure."""
+    """A GET of `uri` signed as `key_id`, in the format double_knock picks. Each attempt goes through _capped_get: at
+    most FETCH_MAX_BYTES of body within FETCH_MAX_SECONDS (else ResponseTooLarge), no redirects and no retry.
+
+    `content_type` and `method` are ignored, kept for the callers' sake. A URI on a domain of ours is not fetched and
+    answers HOSTED_FETCH_STATUS. Raises ValueError for a URI the signer refuses, httpx.HTTPError on transport failure.
+    """
     if is_hosted_uri(uri):   # one of our own domains (plan C4): never fetched over HTTP; a non-200 like any miss
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
         return httpx.Response(HOSTED_FETCH_STATUS)
@@ -384,15 +367,12 @@ def signed_get_request(uri: str, private_key: str, key_id: str, content_type: st
 
 def signed_get_capped(uri: str, private_key: str, key_id: str, max_bytes: int,
                       max_seconds: float = 15) -> tuple[int, bytes | None]:
-    """A GET of `uri` signed as `key_id`, sent through get_request_capped: its SSRF guards, no redirects, at most
-    max_bytes of body and a wall-clock deadline of max_seconds per attempt. Returns (status, body) as
-    get_request_capped does (body None when over the cap or late; max_bytes=0 reads the status only).
+    """A signed GET of `uri` for callers with a size cap of their own: (status, body), as get_request_capped answers,
+    with body None when over `max_bytes` or late (max_bytes=0 reads the status only).
 
-    signed_get_request is capped too (_capped_get, an httpx.Response or ResponseTooLarge); this is the variant for
-    callers that want (status, body) and a cap of their own, with an over-cap or late body as None rather than an
-    exception. The signature format alternates as in double_knock: the format the instance is known to accept first,
-    the other exactly once on a 401 (remembered on a 2xx) -- at most two signed requests, so at most
-    2 * max_seconds. Raises httpx.HTTPError on transport failure."""
+    The signature format alternates once on a 401, as in double_knock, so it takes at most 2 * max_seconds. A URI on a
+    domain of ours is not fetched and answers HOSTED_FETCH_STATUS. Raises httpx.HTTPError on transport failure.
+    """
     if is_hosted_uri(uri):   # one of our own domains (plan C4): never fetched over HTTP
         current_app.logger.info(f'hosted domain, not fetched: {uri}')
         return HOSTED_FETCH_STATUS, None
@@ -468,10 +448,10 @@ def _rfc9421_required(required: frozenset[str]) -> frozenset[str]:
 
 
 def raw_request_target(request, with_query: bool = True) -> str:
-    """The request's path, and query when it has one and `with_query`, exactly as the client sent them: a signer
-    signs the target as it goes on the wire, percent-encoding and all (draft-cavage section 2.3, RFC 9421 @path),
-    and `request.path` is PATH_INFO, which WSGI has already percent-decoded. The WSGI server's RAW_URI (gunicorn,
-    Werkzeug) or REQUEST_URI carries the raw form; without either the decoded path is all there is."""
+    """The request's path, and its query if `with_query`, as the client sent them: a signature covers the target still
+    percent-encoded (draft-cavage section 2.3, RFC 9421 @path), and WSGI has decoded `request.path`. The raw form is
+    in the server's RAW_URI or REQUEST_URI; without either the decoded path is used.
+    """
     raw = request.environ.get('RAW_URI') or request.environ.get('REQUEST_URI')
     if raw:
         if not raw.startswith('/'):   # absolute-form (RFC 9112 section 3.2.2): only its path and query
@@ -484,14 +464,12 @@ def raw_request_target(request, with_query: bool = True) -> str:
 
 
 def _target_uri(request) -> str:
-    """The URI an RFC 9421 signer must have signed: SERVER_URL's scheme and authority (https in HTTP_PROTOCOL
-    'mixed'), then the path and query. Never the Host header as sent (R-HOSTPIN): a signature made for another
-    instance, replayed here with that instance's Host, must not verify.
+    """The URI an RFC 9421 signer must have signed: the base address of the federating domain the request names (each
+    is an ActivityPub server, plan C3), then the path and query.
 
-    A request addressed to another federating domain of ours (each is an ActivityPub server of its own, plan C3)
-    was signed for that domain, so its target is that domain's own scheme and authority. Only a federating domain
-    can be named this way: any other Host, a local-only domain's (the onion) among them, is answered by SERVER_URL
-    as before, so a signature made for it does not verify."""
+    Any other Host, a local-only domain's (the onion) among them, gets SERVER_URL's: a signature made for another
+    instance and replayed here with that Host must not verify (R-HOSTPIN).
+    """
     path = raw_request_target(request)
     storefront = domain_for_host(request.host)
     if storefront is not None and storefront.federates and not storefront.is_primary:
@@ -510,12 +488,10 @@ def _authority(value: str) -> str:
 
 
 def _check_signed_host(request) -> None:
-    """Refuse a cavage signature whose signed Host is not this instance (R-HOSTPIN): otherwise a request signed
-    for another instance verifies here when replayed with that instance's Host. Every federating domain is an
-    ActivityPub server of ours (plan C3), so a peer that signed for the one it posted to verifies; a local-only
-    domain (the onion) is no server any peer may address, so a signature made for it does not. The primary domain is
-    SERVER_NAME, port included: a stored domain is a bare host, so only SERVER_NAME can say which port a signed Host
-    must carry."""
+    """Raise VerificationError when the Host a cavage signature signs is not a federating domain of ours (plan C3), so
+    a request signed for another instance cannot be replayed here (R-HOSTPIN). The primary domain is SERVER_NAME, port
+    included; the stored domains are bare hosts.
+    """
     host = _authority(request.headers.get('Host', ''))
     ours = {_authority(current_app.config['SERVER_NAME'])} | \
         {row.domain for row in domain_rows() if row.federates and not row.is_primary}
@@ -539,9 +515,9 @@ def http_date_seconds(value) -> int | None:
 
 
 def signed_at(request) -> int | None:
-    """The time, in epoch seconds, that the request's verified HTTP signature covers: the Date header when a cavage
-    signature signs `date`, the verifying label's `created` for RFC 9421. None when no verification passed, or the
-    signature covers no time."""
+    """The time, in epoch seconds, that the request's verified signature covers: the Date header for cavage, `created`
+    for RFC 9421. None when no verification passed or the signature covers no time.
+    """
     return request.environ.get(SIGNED_AT_ENVIRON)
 
 
@@ -589,9 +565,10 @@ def _remember_signature_format(domain: str, signature_format: str) -> None:
 
 
 def double_knock(uri: str, send) -> httpx.Response:
-    """Send in the signature format `uri`'s instance is known to accept; on a 401 try the other format exactly
-    once, remembering it when that succeeds. `send(signature_format)` makes one signed request. The format is read
-    and written in short sessions of their own, so no database connection is held across the HTTP request."""
+    """Send in the signature format `uri`'s instance is known to accept; on a 401 try the other format once, and
+    remember it if that succeeds. `send(signature_format)` makes one signed request. No database connection is held
+    across the HTTP request.
+    """
     domain = host_of(uri)
     signature_format = _instance_signature_format(domain)
     response = send(signature_format)
@@ -606,10 +583,9 @@ def double_knock(uri: str, send) -> httpx.Response:
 
 
 def _fetch_actor_key(actor_url: str) -> str | None:
-    """The PEM `actor_url` publishes now, fetched with a signed GET as the acting domain's instance actor: in an inbox
-    request, the domain it was delivered to (`acting_domain`), so a refetch for a delivery to a sister domain is that
-    domain's, never the primary domain's; None on any failure, no instance key among them. Only the key is taken: the daily
-    profile refresh does the rest."""
+    """The PEM `actor_url` publishes, or None on any failure. Fetched as the instance actor of the domain the request
+    was delivered to (`acting_domain`). Only the key is taken; the daily profile refresh does the rest.
+    """
     try:
         private_key, key_id = instance_actor_signing(acting_domain())
         response = signed_get_request(actor_url, private_key, key_id)
@@ -627,15 +603,14 @@ def _fetch_actor_key(actor_url: str) -> str | None:
 
 def verify_refreshing_key(request, stored_key, required: frozenset[str] = frozenset(), *, owner_url,
                           rate_key: str, fetch_key, store_key, enforce: bool = False) -> None:
-    """Verify `request` against `stored_key`; on failure, refetch the signer's key once and verify again.
+    """Verify `request` against `stored_key`; if a new key could cure the failure (KeyRefetchable), refetch it once
+    and verify again. Raises VerificationError when the request does not verify.
 
-    The refetch happens only when the keyId names a key on `owner_url`'s host (an unauthenticated request must not
-    make this instance fetch from a host of its choosing), `owner_url` is set (None for a local actor), and
-    `rate_key` was not used in the last KEY_REFETCH_SECONDS, and the failure is one a new key could cure (no stored
-    key, an unusable one, or a signature that does not verify under it: KeyRefetchable). `fetch_key()` returns the
-    published PEM or None; `store_key(pem)` persists a new one. `enforce` refuses a signature that leaves a `required`
-    header unsigned whatever SIG_REQUIRED_HEADERS_ENFORCE says (a GET's entitlement, as signed_requester_actor).
-    Raises VerificationError when the request does not verify."""
+    The refetch needs an `owner_url` (None for a local actor) on the same host as the keyId, since an unauthenticated
+    request must not choose which host is fetched, and a `rate_key` not used in the last KEY_REFETCH_SECONDS.
+    `fetch_key()` returns the published PEM or None; `store_key(pem)` persists a new one. `enforce` refuses a
+    signature that leaves a `required` header unsigned whatever SIG_REQUIRED_HEADERS_ENFORCE says.
+    """
     try:
         if not stored_key:
             raise KeyMismatchError('No public key is stored for the signer')
@@ -663,9 +638,9 @@ def verify_refreshing_key(request, stored_key, required: frozenset[str] = frozen
 
 
 def verify_with_key_refresh(request, actor, required: frozenset[str] = frozenset()) -> None:
-    """verify_refreshing_key for a User, Community or Feed: its stored key, a signed refetch of its actor
-    document, and the key stored back on the row. A local actor, and one whose instance is gone for good or not
-    online, is never refetched."""
+    """verify_refreshing_key for a User, Community or Feed, storing a new key on its row. The key is never refetched
+    for a local actor, or one whose instance is gone for good or not online.
+    """
     def store(pem):
         actor.public_key = pem
         db.session.commit()
@@ -679,9 +654,10 @@ def verify_with_key_refresh(request, actor, required: frozenset[str] = frozenset
 
 
 def _host_header(uri_parts) -> str:
-    """The Host header for a request to `uri_parts` (urlparse's): the target URI's authority (RFC 9110 section 7.2),
-    lowercased, an IPv6 literal in brackets, and a port kept unless it is the scheme's default, as httpx would send
-    it. A cavage signature signs this value, so it must be the one sent. ValueError for a port that is no number."""
+    """The Host header for a request to `uri_parts` (urlparse's): lowercase, an IPv6 literal in brackets, the port
+    only when it is not the scheme's default. A cavage signature signs it, so it must equal what httpx sends.
+    ValueError for a bad port.
+    """
     host = uri_parts.hostname or ''
     if ':' in host:
         host = f'[{host}]'
@@ -768,12 +744,9 @@ class HttpSignature:
 
     @classmethod
     def headers_from_request(cls, request: Request, header_names: list[str], with_query: bool = True) -> str:
-        """
-        Creates the to-be-signed header payload from a Flask request. (request-target) is '<method> <path>?<query>'
-        when the request has a query (draft-cavage section 2.3); `with_query=False` builds the legacy path-only form.
-        The target is the raw one the client sent (raw_request_target). A header the signature lists but the request
-        does not carry, or a listed (created)/(expires) with no such signature parameter, is a VerificationFormatError
-        (draft-cavage section 2.3, step 2): it never signs as an empty value.
+        """The text a cavage signature signs, from a Flask request (draft-cavage section 2.3). (request-target) is the
+        raw target the client sent; `with_query=False` builds the legacy path-only form. A listed header or parameter
+        that the request lacks raises VerificationFormatError: it never signs as an empty value.
         """
         headers = {}
         for header_name in header_names:
@@ -792,9 +765,10 @@ class HttpSignature:
 
     @classmethod
     def parse_signature(cls, signature: str) -> "HttpSignatureDetails":
-        """The Signature header's details. `algorithm` is optional, '' when absent (draft-cavage-12 section 2.1.3:
-        the key's own metadata decides); `headers` is optional too, and absent means `(created)` alone (section
-        2.1.6). keyId and signature are required; a `headers` that lists nothing is a format error."""
+        """The Signature header's details. `algorithm` is '' when absent, and an absent `headers` means `(created)`
+        alone (draft-cavage-12 sections 2.1.3, 2.1.6). Raises VerificationError when keyId or signature is missing,
+        VerificationFormatError for bad base64 or a `headers` that lists nothing.
+        """
         bits = parse_signature_header(signature)
         try:
             signature_details: HttpSignatureDetails = {
@@ -831,10 +805,10 @@ class HttpSignature:
             public_key: str,
             algorithm: str = "rsa-sha256",
     ):
-        """Verify `signature` over `cleartext` with `public_key`. rsa-sha256 is RSASSA-PKCS1-v1_5 with SHA-256. hs2019,
-        or no algorithm at all, takes the scheme from the key (draft-cavage-12 section 2.1.3): an RSA key is tried
-        as PKCS#1 v1.5/SHA-256 first, which is what fediverse servers sign under hs2019, then as RSASSA-PSS/SHA-512,
-        the scheme the draft names for it; an Ed25519 key as Ed25519. These are the RFC 9421 verifier's own rules."""
+        """Raise unless `signature` over `cleartext` verifies with `public_key`. rsa-sha256 is PKCS#1 v1.5 with
+        SHA-256. For hs2019 or '' the key decides (draft-cavage-12 section 2.1.3): an RSA key is tried as PKCS#1
+        v1.5/SHA-256, which fediverse servers sign under hs2019, then as PSS/SHA-512; an Ed25519 key as Ed25519.
+        """
         public_key_instance = cls._get_public_key_instance(public_key)
         try:
             data = cleartext.encode("ascii")
@@ -846,11 +820,11 @@ class HttpSignature:
 
     @classmethod
     def precheck(cls, request: Request, *, now: float | None = None):
-        """
-        Checks digest and freshness before signature verification.
-        Digest or Content-Digest is required, and each present must match the body. A cavage request's Date must
-        be within 1 hour; an RFC 9421 request needs no Date, its created time must be in rfc9421's window instead.
-        `now` (epoch seconds) stands in for the clock.
+        """Checks digest and freshness before signature verification; raises when either fails.
+
+        Digest or Content-Digest is required, and each present must match the body. A cavage request's Date must be
+        within 1 hour; an RFC 9421 request's created time must be in rfc9421's window instead. `now` (epoch seconds)
+        stands in for the clock.
         """
         has_digest = "digest" in request.headers
         has_content_digest = "content-digest" in request.headers
@@ -868,9 +842,9 @@ class HttpSignature:
 
     @classmethod
     def check_digest(cls, value: str, body: bytes) -> None:
-        """Raise unless every supported instance-digest in the Digest header `value` matches `body` (RFC 3230): a
-        comma-separated list of `algorithm=base64`, algorithm names in any case (section 4.1.1). SHA-256 and SHA-512
-        (RFC 5843) are checked, others ignored; a header with neither is a format error, like Content-Digest's."""
+        """Raise unless every SHA-256 and SHA-512 entry of the Digest header `value` matches `body` (RFC 3230, RFC
+        5843). Other algorithms are ignored; a header with neither is a format error.
+        """
         checked = False
         for instance_digest in value.split(','):
             algorithm, _, encoded = instance_digest.strip().partition('=')
@@ -889,10 +863,9 @@ class HttpSignature:
 
     @classmethod
     def check_date(cls, request: Request, *, now: float | None = None):
-        """
-        The Date header must be present, a valid HTTP date and within 1 hour of now (`now`, epoch seconds, stands in
-        for the clock). Without this a captured signed request could be replayed forever. Any of RFC 9110 section
-        5.6.7's three forms is read: IMF-fixdate, and the obsolete rfc850 and asctime forms recipients must accept.
+        """Raise VerificationFormatError unless the Date header is an HTTP date, in any of the three forms of RFC 9110
+        section 5.6.7, within 1 hour of now: otherwise a captured request could be replayed forever. `now` (epoch
+        seconds) stands in for the clock.
         """
         if "date" not in request.headers:
             raise VerificationFormatError("No date header present")
@@ -902,8 +875,7 @@ class HttpSignature:
             # a peer's malformed date is the caller's 400, not a traceback
             raise VerificationFormatError("Date is not a valid HTTP date")
         if header_date.tzinfo is None:
-            # asctime, the one HTTP-date form with no zone, is GMT (RFC 9110 section 5.6.7); so is `-0000`. A zoneless
-            # date in another form is none of the three, and is read as GMT too, as harmless leniency.
+            # asctime, the one HTTP-date form with no zone, is GMT (RFC 9110 section 5.6.7); so is `-0000`
             header_date = header_date.replace(tzinfo=timezone.utc)
         current = time.time() if now is None else now
         if abs(current - header_date.timestamp()) > 3600:
@@ -911,12 +883,10 @@ class HttpSignature:
 
     @classmethod
     def check_signature_times(cls, parameters: dict[str, str], *, now: int | None = None) -> None:
-        """Refuse a cavage signature whose `created` is in the future or whose `expires` has passed (draft-cavage-12
-        sections 2.1.4, 2.1.5), checked whenever the parameter is present, signed or not. The windows are the ones
-        this module already applies to signature times: a `created` may run CREATED_MAX_SKEW_SECONDS ahead and be
-        at most CREATED_MAX_AGE_SECONDS old, as an RFC 9421 `created` (the age is the Date window too), and an
-        `expires` may have passed by LD_SIGNATURE_EXPIRY_SKEW, as an LD signature's (both skews are 5 minutes).
-        A value that is not an integer is a format error. `now` (epoch seconds) stands in for the clock."""
+        """Raise for a cavage signature whose `created` is in the future or too old, or whose `expires` has passed,
+        signed or not (draft-cavage-12 sections 2.1.4, 2.1.5), or when either is not an integer. The windows are those
+        of an RFC 9421 `created` and of an LD signature's `expires`. `now` (epoch seconds) stands in for the clock.
+        """
         current = int(time.time()) if now is None else now
         times = {}
         for name in ('created', 'expires'):
@@ -936,13 +906,12 @@ class HttpSignature:
     @classmethod
     def verify_request(cls, request: Request, public_key, required: frozenset[str] = frozenset(), *,
                        enforce: bool = False, now: int | None = None):
-        """
-        Verifies that the request has a valid signature for its body, and that the signature covers every
-        header in `required` (see _check_required; `enforce` refuses a gap whatever SIG_REQUIRED_HEADERS_ENFORCE
-        says). An RFC 9421 request (see is_rfc9421) is verified as one, its created time checked, and only a
-        label naming the keyId request_key_id reads (the one the caller resolved `public_key` from) can verify.
-        A cavage signature's `created` and `expires` are checked against the clock (check_signature_times).
-        `now` (epoch seconds) stands in for the clock.
+        """Verifies that the request has a valid signature for its body that covers every header in `required` (see
+        _check_required; `enforce` refuses a gap whatever SIG_REQUIRED_HEADERS_ENFORCE says). Raises VerificationError
+        when it does not.
+
+        An RFC 9421 request (see is_rfc9421) is verified by the label naming the keyId that request_key_id reads,
+        since the caller resolved `public_key` from it. `now` (epoch seconds) stands in for the clock.
         """
         if is_rfc9421(request):
             key_id = request_key_id(request)
@@ -1072,52 +1041,27 @@ class HttpSignature:
             return uri, headers, body_bytes
         else:
             try:
-                # Through _capped_request: the answer is read under the 1 MiB cap and the fetch deadline. For a
-                # POST the status is kept and an answer over either is dropped rather than raised -- the activity
-                # was delivered, and raising would have post_request send it again. A GET gets ResponseTooLarge
-                # instead, not an empty document to parse. It never follows a redirect, which
-                # is what `follow_redirects=method == "GET"` here always meant: every caller passes "post" (or
-                # "get") lowercase, and no caller sends a GET through this path any more -- signed GETs only sign
-                # (send_via_async) and fetch through _capped_get.
+                # A POST whose answer is over the cap or the deadline keeps its status: it was delivered, and raising
+                # would have post_request send it again. A GET raises ResponseTooLarge.
                 response = _capped_request(
                     method,
                     uri,
                     headers=headers,
-                    # `content=`, not `data=`. httpx takes raw bytes through
-                    # `content=` and has deprecated passing them as `data=`,
-                    # which it keeps only for form encoding -- so every
-                    # outbound federation request raised
-                    # `DeprecationWarning: Use 'content=<...>' to upload raw
-                    # bytes/text content.` and will stop working when httpx
-                    # drops it. Measured identical on the wire: same body,
-                    # same Content-Type, same Content-Length, which is what
-                    # the HTTP signature over the digest requires.
+                    # httpx has deprecated raw bytes in `data=`
                     content=body_bytes,
                     timeout=timeout,
                     keep_status=method.lower() != 'get',
                 )
             except (RequestNotSendable, ResponseTooLarge) as ex:
-                # Kept as their own type, as neither is worth a retry: httpx refused the request itself, which it
-                # will do again (post_request logs it and does not queue it to be sent again), or a GET's answer was
-                # over the cap or the deadline. Neither carries a request, so the url is the one asked for.
+                # Neither is worth a retry, so each keeps its type for post_request. Neither carries a request, so the
+                # url named is the one asked for.
                 raise type(ex)(f"HTTP Exception for {uri} - {ex}") from None
             except httpx.HTTPError as ex:
                 # Convert to a more generic error we handle
                 raise httpx.HTTPError(f"HTTP Exception for {ex.request.url} - {ex}") from None
 
-            # D1322. There was a branch here raising ValueError for a 4xx POST.
-            # It had never run: `method` is `Literal["get", "post"]` and every
-            # caller passes it lowercase, so `method == "POST"` is always False.
-            #
-            # DO NOT "FIX" IT TO `method.lower() == "post"`. `post_request`
-            # above is the caller, and it reads 4xx RESPONSES rather than
-            # catching an exception: `community_has_no_followers` calls
-            # `fix_local_community_membership`, `person_is_banned_from_site`
-            # calls `process_banned_message`, 410 marks the inbox gone and 418
-            # the instance, emptying their SendQueue. A raise here lands in that
-            # function's `except Exception`, which records `http_status_code =
-            # 404` and does none of them -- so waking this branch up would stop
-            # this instance ever noticing that a peer is gone.
+            # A 4xx answer must be returned, not raised: post_request reads its status and body to learn that a peer
+            # or its inbox is gone (D1322)
             return response
 
 
@@ -1130,11 +1074,9 @@ class HttpSignatureDetails(TypedDict):
 
 LD_SIGNATURE_EXPIRY_SKEW = timedelta(minutes=5)   # clock difference allowed past a signature's `expires`
 SEC_EXPIRATION = "https://w3id.org/security#expiration"
-# The deepest nesting of lists and objects LDSignature.verify_signature will expand or normalize, in the document and
-# in its signature section. URDNA2015 over nested blank nodes costs roughly the cube of the depth, and it runs before
-# the signature is checked: a 300-deep signature section took 13 s and a 200-deep "object" chain 4 s. Real
-# activities nest about 5 levels (an Announce of a Create of a Note with a tag list of objects), so 32 leaves room
-# for any genuine one while capping the work an unsigned sender can cause at milliseconds.
+# The deepest nesting LDSignature.verify_signature will expand, in the document or its signature section. URDNA2015's
+# cost grows with about the cube of the depth and is paid before the signature is checked. Real activities nest about
+# 5 levels.
 LD_MAX_NESTING_DEPTH = 32
 
 
@@ -1158,13 +1100,12 @@ class LDSignature:
 
     @classmethod
     def verify_signature(cls, document: dict, public_key: str) -> None:
-        """
-        Verifies a document. Raises VerificationError (VerificationFormatError for a malformed signature section
-        or a document the signature does not cover) unless the signature is genuine and covers every key and
-        value of the JSON pyfedi will read (see check_ld_coverage). On success the document is stripped, in place,
-        of null values and empty lists, which the signature cannot cover. An LD signature authenticates only who
-        sent what kind of activity about which object: the inbox hands an LD-accepted activity to
-        process_inbox_request with ld_signed=True, which takes content from the origin instead.
+        """Verifies a document. Raises VerificationError unless the signature is genuine and covers every key and
+        value pyfedi will read (see check_ld_coverage); VerificationFormatError for a malformed signature section.
+
+        On success the document is stripped, in place, of null values and empty lists, which the signature cannot
+        cover. An LD signature authenticates only who sent what kind of activity about which object: with
+        ld_signed=True process_inbox_request takes the content from the origin instead.
         """
         # Strip out the signature from the incoming document
         signature = document.pop("signature", None)

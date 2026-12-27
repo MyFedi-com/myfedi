@@ -62,15 +62,8 @@ class ProfileForm(FlaskForm):
             raise ValidationError(ADDRESS_REFUSED)
 
     def validate_matrixuserid(self, matrix_user_id):
-        # NAMED FOR THE FIELD, which is `matrixuserid`. WTForms binds an inline
-        # validator by name and says nothing when there is no such field, so
-        # while this was called validate_matrix_user_id it never ran once and
-        # any value was accepted.
-        #
-        # The empty check is the other half of that repair: the field is
-        # Optional(), and `''.strip().startswith('@')` is False, so binding the
-        # method without it would have made a Matrix ID mandatory for every
-        # profile save.
+        # The name must be the field's, `matrixuserid`, or WTForms never calls it. The field is optional, so an empty
+        # value passes.
         if not matrix_user_id.data or not matrix_user_id.data.strip():
             return
         if not matrix_user_id.data.strip().startswith('@'):
@@ -337,13 +330,7 @@ class KeywordFilterEditForm(FlaskForm):
 
 
 class RemoteFollowForm(FlaskForm):
-    # D1064. `instance_url` is interpolated straight into the redirect target
-    # (`https://{instance_url}/@user@host`), and it used to be validated only
-    # for length -- so 'evil.example/x?a=' produced
-    # `https://evil.example/x?a=/@author@test.piefed.local` and the route
-    # redirected there. Measured. The value is also stored in a cookie that
-    # expires in 2099 and pre-fills the form afterwards, so one bad value
-    # persists. A bare hostname is the only thing this field means.
+    # a bare hostname only: it becomes the redirect's host (D1064)
     instance_url = StringField(_l('Your remote instance:'),
                                validators=[DataRequired(), Length(min=3, max=50),
                                            Regexp(r'^[A-Za-z0-9.-]+(:[0-9]+)?$',

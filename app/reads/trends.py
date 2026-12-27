@@ -1,10 +1,9 @@
 """What is trending: the posts, hashtags and links of the past week that the most people took up, computed from the
 posts anyone may read here (owner instruction 2026-11-30: Mastodon's `trends` and its admin `trends`).
 
-Every count starts from one listing: the week's posts as the All listing shows them to the person asking (every
-community they may read, nothing hidden here, their blocks and filters; `app.reads.posts`), so a trend never names a
-post, tag or link that person could not open. Nothing is reviewed: PieFed has no trend review, so every trend is
-shown, and an admin bans a hashtag (Tag.banned) to keep it off the list.
+Every count starts from the week's posts as the All listing shows them to the person asking (`app.reads.posts`), so a
+trend never names something that person could not open. PieFed has no trend review: an admin bans a hashtag
+(Tag.banned) to keep it off the list.
 
 - statuses: the week's posts by score;
 - tags: the hashtags carried by the most distinct authors of the week's posts, then by most uses;

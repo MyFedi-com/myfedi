@@ -1,11 +1,10 @@
-"""Scheduled statuses (Mastodon's `scheduled_at`): PieFed's scheduled posts, which the web's and the alpha API's
-compose make and the scheduler publishes (app.cli publish_scheduled_posts). A status with `scheduled_at` is a post
-made through the shared create with `scheduled_for`, kept as the instant asked for in UTC; its id is the post's own
-row id. Listing, rescheduling and cancelling go through the alpha API's list, edit and the shared delete, so only the
-person's own unpublished posts are reached, anyone else's answered as none.
+"""Scheduled statuses (Mastodon's `scheduled_at`): PieFed's scheduled posts, which the scheduler publishes (app.cli
+publish_scheduled_posts). A scheduled status's id is the post's own row id. Listing, rescheduling and cancelling reach
+only the person's own unpublished posts.
 
-Mastodon schedules a status at least five minutes ahead and refuses one sooner, as here. PieFed schedules posts, not
-comments, nor chat messages: a reply or a direct status with `scheduled_at` is refused."""
+As in Mastodon, one sooner than five minutes ahead is refused. PieFed schedules posts, not comments or chat messages:
+a reply or a direct status with `scheduled_at` is refused.
+"""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 

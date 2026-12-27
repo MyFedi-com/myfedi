@@ -55,9 +55,7 @@ SLOT_HOLD = 2 * 3600            # seconds a slot count lives unused: a worker th
 BUSY_WAIT = timedelta(minutes=1)
 
 
-# --------------------------------------------------------------------------
-# what the post paths call
-# --------------------------------------------------------------------------
+# --- what the post paths call ---
 
 def form_choice(input, web: bool) -> list[int] | None:
     """The accounts the author ticked: a web form's `crosspost_to` (none ticked is none), an API body's
@@ -195,9 +193,9 @@ def disconnect(connection: SocialConnection) -> None:
 
 
 def reconnect_domain(domain_id: int, kind: str, app) -> int:
-    """C11: the domain's members' connections under `kind` made with another app than `app` (or with any, when the
-    domain has none left) connect again. A Bluesky key is a secret: a new one changes no client. How many were
-    newly marked."""
+    """C11: mark the domain's members' connections under `kind` made with another app than `app` (or with any, when the
+    domain has none left) as needing to connect again. A new Bluesky key changes no client, so it marks none. Returns
+    how many were newly marked."""
     if kind == 'bluesky':
         return 0
     marked = 0
@@ -228,9 +226,7 @@ def purge_user(user) -> None:
         disconnect(connection)
 
 
-# --------------------------------------------------------------------------
-# the work
-# --------------------------------------------------------------------------
+# --- the work ---
 
 def run(row_id: int) -> None:
     if current_app.debug:

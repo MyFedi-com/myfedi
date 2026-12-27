@@ -1,8 +1,7 @@
-"""What an owner's C2S read names of pictures, people and media (spec 2026-12-21-c2s-media-design §5): a picture only
-as this server's copy, on the owner's domain, else not at all (M2); an author inline (M3); people and communities with
-only our copies (M4); our own videos and episodes with their files (M5); another server's video with the address of
-this server's copy of it (spec 2026-12-22-c2s-video-copies-design V2). Loading a picture from another server would
-tell that server the reader's address, and a client cannot tell a copy from an original by its address."""
+"""What an owner's C2S read names of pictures, people and media (spec 2026-12-21-c2s-media-design §5, M2-M5;
+2026-12-22-c2s-video-copies-design V2): only this server's copies, on the owner's domain. Loading a picture from
+another server would tell it the reader's address, and a client cannot tell a copy from an original.
+"""
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
@@ -58,10 +57,10 @@ def _ours_on(url, base: str) -> str | None:
 
 def reader_attachments(attachments, files: list, base: str, picture: dict | None = None) -> list:
     """`attachments` as M2 lets a reader have them, failing closed. A `Link` is kept. Every other entry names a file:
-    when they pair up with `files` (the n-th with `files[n]`), each becomes our copy of its file or is dropped; when
-    they do not, one is kept only when it is plainly a file of our own media, else dropped, since it could be
-    another server's; so is an entry that is no object. A kept entry's own `icon`, `image` or `preview` becomes `picture` (our copy of the post's
-    picture) or is removed."""
+    when they pair up with `files` each becomes our copy of its file or is dropped; when they do not, only one that is
+    plainly our own media is kept. A kept entry's `icon`, `image` or `preview` becomes `picture` (our copy of the
+    post's picture) or is removed.
+    """
     attachments = [attachment for attachment in attachments if isinstance(attachment, dict)]   # a bare address: whose?
     named = [attachment for attachment in attachments if _names_a_file(attachment)]
     paired = bool(files) and len(named) == len(files)
@@ -151,9 +150,9 @@ def _attached_files(post) -> list:
 
 
 def comment_pictures(comment, base: str) -> list[dict]:
-    """The pictures in `comment`'s body that are plainly files of our media (`_our_file`, as M2 keeps a post's), in
-    order, each once, as `Image`s named under `base` with their alt text (spec 2026-12-23-c2s-media-upload-design U8).
-    Another server's never."""
+    """The pictures in `comment`'s body that are files of our own media, in order, each once, as `Image`s named under
+    `base` with their alt text (spec 2026-12-23-c2s-media-upload-design U8). Another server's are left out.
+    """
     html = getattr(comment, 'body_html', None) or ''
     if '<img' not in html:
         return []

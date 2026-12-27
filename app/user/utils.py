@@ -32,10 +32,9 @@ import app.profile_privacy as profile_privacy
 
 
 def user_for_actor(actor: str, allow_banned: bool = False) -> User | None:
-    """The user a `/u/<actor>` page acts on, banned ones only with `allow_banned`. A handle is found as
-    find_actor_or_create finds it: a hosted domain's own account, else a stored remote one. A bare name is the
-    storefront's account: on the primary domain by the actor URL SERVER_URL builds, as it always was (which also
-    finds an alternate name); on any other domain by its name there."""
+    """The user a `/u/<actor>` page acts on, banned ones only with `allow_banned`, or None. A handle names a hosted
+    domain's own account, else a stored remote one. A bare name is the storefront's account: on the primary domain
+    by its actor URL or an alternate name, on any other by its name there."""
     actor = actor.strip()
     if '@' in actor:
         return find_actor_or_create(actor, create_if_not_found=False, allow_banned=allow_banned)
@@ -78,10 +77,7 @@ def purge_user_then_delete_task(user_id, flush):
                         unsubscribe_from_community(community, user)
 
                     user.delete_dependencies(purge_cdn=flush)  # D1348
-                    # `flush` is the CDN flag. Passed positionally it landed
-                    # in `soft`, so a deletion with the CDN purge turned OFF
-                    # hard-deleted every post and reply instead of soft-deleting
-                    # them, and purged the CDN anyway.
+                    # `flush` is the CDN flag, not `soft`, so by name
                     user.purge_content(flush=flush)
                     with app_pkg.redis_client.lock(f"lock:user:{user.id}", timeout=10, blocking_timeout=6):
                         user = session.get(User, user_id)
@@ -379,10 +375,9 @@ def _get_user_posts_and_replies(user, page):
             post_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
             reply_select += f" AND (community_id IS NULL OR community_id NOT IN ({private}))"
     else:
-        # Everyone else sees only non-deleted posts/replies, and none in a private community they do not belong
-        # to (D5, as _outside_private_communities). NOT EXISTS keeps a row with no community (D10). Post.private is
-        # only the microblog marker (see tests/test_post_private_is_only_the_microblog_marker.py), so audience is
-        # decided by the visibility predicate appended below.
+        # Everyone else sees only non-deleted posts/replies, and none in a private community they do not belong to
+        # (D5). NOT EXISTS keeps a row with no community (D10). Post.private only marks microblogs; the visibility
+        # predicate appended below decides the audience.
         member_of = ','.join(intlist_to_strlist(community_membership_private(viewer_id))) if viewer_id else ''
         carve_out = f" AND pc.id NOT IN ({member_of})" if member_of else ''
         hidden = "NOT EXISTS (SELECT 1 FROM community pc WHERE pc.id = {table}.community_id AND pc.private" + carve_out + ")"

@@ -1,14 +1,12 @@
 """Posts members write on Bluesky, outside PieFed (ATProto spec 2026-11-23 A7, §7; P5).
 
-A post that one of a member's Bluesky accounts writes in a Bluesky app (or anywhere but PieFed) becomes the
-member's own microblog post here, when the connection brings them in (`import_own`: on for an account hosted here,
-offered for an OAuth one). It is made as the member makes one (app.shared.post.make_post), so Mastodon and the
-rest get it by ActivityPub, and it goes to none of the member's connected accounts. A copy row (`social_crosspost`,
-progress `imported`) ties it to its record: that is what marks it as written on Bluesky, keeps it from ever being
-copied back, and lets a delete on either side delete the other. Replies written there are not brought in.
+Such a post becomes the member's own microblog post here when the connection brings them in (`import_own`). It is made
+by app.shared.post.make_post, so it federates by ActivityPub, but it is not copied to the member's connected accounts.
+A `social_crosspost` row (progress `imported`) ties it to its record, so that a delete on either side deletes the
+other. Replies written there are not brought in.
 
-A record PieFed wrote itself is never brought back: its copy row names it (`remote_id`), or, while the copy is being
-made, names its record key (`progress.rkey`), and an identity's other records have their own rows first.
+A record PieFed wrote itself is never brought back: its copy row names it (`remote_id`, or `progress.rkey` while the
+copy is being made), and an identity's other records have rows of their own.
 """
 from flask import current_app, g
 

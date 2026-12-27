@@ -41,9 +41,9 @@ def _blocked(domain: str | None, digest: str | None) -> bool:
 
 
 def email_refused(address) -> bool:
-    """Whether `address` may not be taken at sign-up or as a new address: one that does not parse or reads differently
-    under IDNA2003 (app.email_address.sign_up_domain), or one an admin blocks by its domain, a domain above it, or the
-    address itself. None or '' is no address, which the forms refuse on their own."""
+    """Whether `address` may not be taken as an account's address: it does not parse or reads differently under
+    IDNA2003 (app.email_address.sign_up_domain), or an admin blocks it, its domain or a domain above that. False
+    for no address, which the forms refuse on their own."""
     if not isinstance(address, str) or not address.strip():
         return False
     domain = email_address.sign_up_domain(address)
@@ -51,9 +51,8 @@ def email_refused(address) -> bool:
 
 
 def user_email_refused(user) -> bool:
-    """Whether `user` (local) may not sign in, or act through a session or a token, because an admin blocks their
-    address, read from its stored normal form (an address that does not parse leniently, never let through); never the
-    first account, as no ban stops it."""
+    """Whether an admin blocks `user`'s stored address, so they may not sign in or act through a session or a
+    token. Always False for a remote account and for the first account."""
     if user.id == 1 or user.ap_id is not None or not user.email:
         return False
     domain = user.email_normal_domain or email_address.stored_domain(user.email)

@@ -59,10 +59,9 @@ def stripe_webhook():
 @limiter.limit('100 per 10 minutes')   # which makes it session first on the onion: checkout is a POST, and can't be sent round
 def donations():
     """Upstream's donation page (plan 2026-11-16 DM2): the donations on offer here and a donor's regular donations, to
-    give or to stop. Membership is not here: tiers, codes and their status are on the membership page ([membership]).
-    Not /donate: that is a CMS page an admin may delete, and a donor must still be able to cancel. The seeded /donate
-    page links here on every site, so with nothing to offer this says so on the page itself: a logged-out visitor has
-    no session cookie, so a flash would not survive a redirect."""
+    give or to stop. Membership is on the membership page ([membership]). Not /donate, a CMS page an admin may delete,
+    while a donor must still be able to cancel. With nothing to offer it says so on the page itself, as a 404: a
+    logged-out visitor has no session cookie to carry a flash."""
     groups = membership_groups()
     offers = [offer for offer in offers_here() if not is_tier(offer, groups)]
     onion = is_onion_request()

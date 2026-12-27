@@ -1,12 +1,10 @@
-"""Signing up, the emailed check and a password reset from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion
-§3.1, owner decision O1). Each is what the web's pages run: the registration form's rules
-(app.auth.util.register_user_from_api) at the form's rate, the resend page (verification_resent), the emailed link's
-check (confirm_email) and the reset request (password_reset_requested). Each is open on a private domain, as those
-pages are (app.login_gate).
+"""Signing up, the emailed check and a password reset from PeerTube's app (spec
+2026-11-30-peertube-pixelfed-completion §3.1, owner decision O1). Each is what the web's pages run, with their rules
+and rate, and is open on a private domain, as those pages are (app.login_gate).
 
-PeerTube's register issues no token, so an account that must confirm its address or wait for an admin signs in once it
-may, as on the web; the answer is only its state. The resend and reset answer 204 whatever the address, so they tell
-nobody which addresses have accounts."""
+PeerTube's register issues no token; the answer is only the account's state. The resend and reset answer 204 whatever
+the address, so they tell nobody which addresses have accounts.
+"""
 import hmac
 
 from flask import g, jsonify, request

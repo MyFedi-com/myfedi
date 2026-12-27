@@ -27,18 +27,8 @@ def archive_post(post_id: int, s3_connection):
             if post is None:
                 return
 
-            # D1335. Archiving moves the post's body and every reply INTO the
-            # archive and removes them from the database, so a second run starts
-            # from a post that has nothing left: it writes `body: null` and
-            # `replies: []` over the archive the first run made, at the same
-            # path, and the text is then gone from both places. Measured:
-            #
-            #   PROBE pi after one archive:    body='wwwwwwwwwwww' replies=1
-            #   PROBE pj after a second archive: path_same=True body=None replies=0
-            #
-            # `archive_old_posts` selects `WHERE p.archived IS NULL`, so nothing
-            # reaches here twice today. That is the caller's care, not this
-            # function's, and the cost of being wrong about it is unrecoverable.
+            # Archiving moves the text out of the database, so a second run would overwrite the archive with an empty
+            # one and lose it for good (D1335).
             if post.archived:
                 return
 
@@ -68,11 +58,7 @@ def archive_post(post_id: int, s3_connection):
                             except (OSError, FileNotFoundError):
                                 pass
                         elif store_files_in_s3() and s3_key_from_url(image_file.thumbnail_path):
-                            # S3 file deletion. `s3_key_from_url` is the one
-                            # reading of what an S3 URL of ours is and which key
-                            # it names; this used to be
-                            # `.split(S3_PUBLIC_URL)[-1].lstrip('/')` behind a
-                            # prefix test with no boundary (D1343).
+                            # S3 file deletion
                             try:
                                 s3_connection.delete_object(
                                     Bucket=current_app.config['S3_BUCKET'],
@@ -90,11 +76,7 @@ def archive_post(post_id: int, s3_connection):
                             except (OSError, FileNotFoundError):
                                 pass
                         elif store_files_in_s3() and s3_key_from_url(image_file.file_path):
-                            # S3 file deletion. `s3_key_from_url` is the one
-                            # reading of what an S3 URL of ours is and which key
-                            # it names; this used to be
-                            # `.split(S3_PUBLIC_URL)[-1].lstrip('/')` behind a
-                            # prefix test with no boundary (D1343).
+                            # S3 file deletion
                             try:
                                 s3_connection.delete_object(
                                     Bucket=current_app.config['S3_BUCKET'],

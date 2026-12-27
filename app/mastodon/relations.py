@@ -1,10 +1,11 @@
-"""A person's relations to others from a Mastodon app (plan W1.3): follow, unfollow, block and unblock an account,
-the Relationship between the viewer and others, and the requests to follow the viewer, accepted or rejected. Each runs
-through the shared function the web and the alpha API use (app.shared.user), as the token's person.
+"""A person's relations to others from a Mastodon app (plan W1.3): follow, unfollow, block and unblock, the
+Relationship between the viewer and others, and the requests to follow the viewer. Each runs through the shared
+function the web and the alpha API use (app.shared.user).
 
-A mute (owner ruling 2026-11-08) takes the account out of the viewer's timelines, and with `notifications` (Mastodon's
-default) out of their notifications, for `duration` seconds (0: until unmuted). A follow of a local account that
-approves its followers, or of a remote one until its server accepts, is `requested`."""
+A mute (owner ruling 2026-11-08) takes the account out of the viewer's timelines, and with `notifications` out of
+their notifications, for `duration` seconds (0: until unmuted). A follow is `requested` until a local account that
+approves its followers, or a remote one's server, accepts it.
+"""
 from flask import g, jsonify, request
 
 from app.extensions import db

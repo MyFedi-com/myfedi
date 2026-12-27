@@ -1,8 +1,7 @@
-"""The small reads Mastodon apps make at startup and from their menus (plan W1.2; inventory in plan W1.0): lists (M2: a
-community the person joined), custom emojis, preferences, followed tags, read markers, and the trends and
-suggestions an Explore screen opens on (Mastodon Android's Posts tab is the trending statuses, and shows an error for a
-404). An app tolerates a
-failure of most of them, but a 404 still costs a logged error or an empty screen, and an answer costs nothing."""
+"""The small reads Mastodon apps make at startup and from their menus (plan W1.2; inventory in plan W1.0): lists (M2:
+a community the person joined), custom emojis, preferences, followed tags, read markers, suggestions, the
+announcement, the instance's rules and the notifications policy. An app shows a 404 as an error or an empty screen.
+"""
 from urllib.parse import urlencode
 
 from flask import g, jsonify, request

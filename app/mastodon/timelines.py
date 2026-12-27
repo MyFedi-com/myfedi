@@ -1,6 +1,6 @@
-"""Mastodon's timelines, a status and its thread (plan W1.2; spec 2026-11-07-mastodon-client-api-design §3.3,
-rulings M2-M5). Every list of posts or comments comes from the shared read layer (app.reads), as the alpha API's do,
-so a viewer is shown here exactly what their blocks, memberships and visibility allow there.
+"""Mastodon's timelines, a status and its thread (plan W1.2; spec 2026-11-07-mastodon-client-api-design §3.3, rulings
+M2-M5). Every list comes from the shared read layer (app.reads), so the viewer's blocks, memberships and visibility
+apply as in the alpha API.
 
 - public: the posts of the communities shown in All; `local` this domain's communities, `remote` the others.
 - home (M2): the posts and comments of the people the viewer follows, and their own, as far as each local author's
@@ -9,7 +9,8 @@ so a viewer is shown here exactly what their blocks, memberships and visibility 
 - tag/:name: posts carrying the hashtag.
 - link?url=: posts linking that URL.
 - accounts/:id/statuses: a person's posts and, unless `exclude_replies`, comments; for a local person, only what their
-  microblog feed setting carries."""
+  microblog feed setting carries.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import and_, not_, select
 from sqlalchemy.orm.exc import NoResultFound

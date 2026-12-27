@@ -1,9 +1,5 @@
-"""The work waiting for the admin who opens the admin home page (usability D21).
-
-The home page showed resource usage, translation and plugins, and no work: an admin found the open reports and the
-sign-ups waiting by opening each queue. Now it starts with one card per queue they may work, counting what waits in
-it within their scope (and the domain the picker has picked), each linking to the queue.
-"""
+"""The work waiting for the admin who opens the admin home page (usability D21): one card per queue they may work,
+counting what waits in it within their scope (and the domain the picker has picked), each linking to the queue."""
 from __future__ import annotations
 
 from typing import NamedTuple

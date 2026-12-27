@@ -2,13 +2,13 @@
 §3.3 and rulings M3, M5).
 
 A titled community post shows as Mastodon shows a Lemmy post (M3): the title in bold, the body, the link, and the
-community as a mention, so a reply stays in that community. A microblog post, or one whose body already starts with its
-title, is its body. A comment is its body, in reply to its parent comment or else its post. Favourites are upvotes
-(M5): `favourites_count` is the upvotes, a downvote has no form. Every field an app decodes is always present, with
-`reblog`, `in_reply_to_id` and the like as null rather than left out (Elk compares them to null; plan W1.0).
+community as a mention, so a reply stays in that community. A microblog post, or one whose body already starts with
+its title, is its body. A comment replies to its parent comment or else its post. `favourites_count` is the upvotes
+(M5). Every field an app decodes is present, null rather than left out, as Elk compares them to null.
 
 A `Page` holds what one response's statuses share: the viewer's votes, bookmarks and boosts and each author's counts,
-each loaded once for the whole page."""
+each loaded once.
+"""
 from functools import cached_property
 
 from flask import has_request_context, request

@@ -1,11 +1,7 @@
 """ATProto: the protocol layer Bluesky's two account kinds share (spec 2026-11-23-atproto-federation-design.md §4).
 
-A member reaches the network through a Session: their own account, connected by OAuth
-(app.connections.bluesky), or an account PieFed hosts for them on its own PDS. Everything built on a session (what a
-post becomes, the identity's records, notifications) works the same whichever kind it is given.
-
-- resolve.py: a handle to its DID, a DID to its document, a document to its PDS.
-- records.py: the records a post becomes (a full post, or a card linking back) and their facets and labels.
+A member reaches the network through a Session: their own account, connected by OAuth (app.connections.bluesky), or
+one PieFed hosts for them on its own PDS. Everything built on a session works the same for both.
 """
 
 

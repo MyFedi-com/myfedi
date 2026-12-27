@@ -62,11 +62,7 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
         email = user_info.get('email')
         username = user_info.get('username', '')
 
-        # D1143. Not every provider hands back an email -- Mastodon's
-        # `accounts/verify_credentials` does not -- and `email.lower()` below
-        # answered `AttributeError: 'NoneType' object has no attribute
-        # 'lower'` when one did not. Measured: `PROBE av7 outcome:
-        # AttributeError: 'NoneType' object has no attribute 'lower'`.
+        # Mastodon's `accounts/verify_credentials` gives no email (D1143).
         if not email:
             flash(_('That account did not give us an email address, so it '
                     'cannot be used to sign up here.'), 'error')
@@ -91,12 +87,7 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
         if g.site.registration_mode == 'RequireApplication' and g.site.application_question:
             task_selector('check_application', application_id=user.registration_application.id)
             return redirect(url_for('auth.please_wait'))
-        # D1138. This used to `return None`, and a Flask view that returns
-        # None is `TypeError: The view function ... did not return a valid
-        # response`. So EVERY first-time Google or Discord sign-up ended on an
-        # error page -- after the account had been created and logged in.
-        # Measured: `PROBE av4 outcome: TypeError: ... | user created: True`.
-        # The local registration path sends a new account to the same place.
+        # Where the local registration path sends a new account too.
         return redirect(url_for('auth.filter_selection'))
     else:
         # Handle existing user
@@ -104,37 +95,17 @@ def handle_user_verification(user, oauth_id_key, token, ip, country, user_info):
 
 
 def email_already_registered(email):
-    """D1141. One address, one account.
+    """Whether an account already holds this address (D1141).
 
-    The providers that supply an email have always been asked this question.
-    Mastodon supplies none, so its arm asks the visitor to type one -- and
-    nothing checked it, so two accounts ended up holding one address.
-    Measured:
-
-        PROBE av6 status: 302 | accounts holding that email: 2 |
-        names: ['Person', 'person']
-
-    Login-by-email, the reset-password request and the resend-verification
-    form all look an account up by address and take `.first()`, so a
-    duplicate decides which of the two those answer for.
+    Login by email, the reset-password request and the resend-verification form all look an account up by address and
+    take the first, so two accounts must never share one.
     """
     return User.query.filter(func.lower(User.email) == func.lower(email.strip())).first() is not None
 
 
 def refuse_banned_visitor(email: str | None = None):
-    """D1142. A response when this visitor may not register, otherwise None.
-
-    `handle_oauth_authorize` sends an EXISTING banned account to
-    `handle_banned_user`, and the Mastodon form arm does the same. A visitor
-    who has no account yet was never asked: `initialize_new_user` wrote
-    `banned=user_ip_banned() or user_cookie_banned()` into the row and then
-    called `finalize_user_setup` and `login_user` on it regardless, so a
-    banned IP got a working session on a fresh account. Measured:
-
-        PROBE av5 outcome: ... | created: True | banned: True
-
-    Both new-account sites call this, rather than each carrying its own copy.
-    """
+    """A response when this visitor may not register (banned by IP address or cookie, or the address is blocked),
+    otherwise None (D1142). Both new-account sites call it."""
     if user_ip_banned() or user_cookie_banned():
         flash(_('You have been banned.'), 'error')
         return redirect(url_for('auth.login'))
@@ -249,10 +220,6 @@ def handle_oauth_authorize(provider, user_info_endpoint, oauth_id_key, form_clas
         flash(_('Login failed due to a problem with the OAuth server.'), 'error')
         return redirect(url_for('auth.login'))
 
-    # D1144. `can_user_register` answers True, a redirect or a rendered page --
-    # never False -- so the `is False` arm this replaces could not be taken,
-    # and it existed to turn a False into the redirect that the function
-    # already returns for itself.
     can_user_authenticate = can_user_register()
     if can_user_authenticate is not True:
         return can_user_authenticate
@@ -295,31 +262,11 @@ def finalize_user_login(user, token, ip, country):
 
 
 def find_new_username(email: str) -> str:
-    """The user name an OAuth signup gets, from the email's local part.
-
-    D1139/D1140. This used to answer that local part VERBATIM, checking only
-    that no user held the same string with the same capitalisation. Every
-    other rule `RegistrationForm.validate_user_name` enforces was missing, so
-    an OAuth sign-in minted names the registration form refuses outright.
-    Measured:
-
-        PROBE av1 admin exists: True
-        PROBE av2 names: ['founder', 'Person', 'we.ird+chars!']
-        PROBE av3 person-ish names: ['Person', 'person']
-
-    `admin` is the name the registration path reserves; `we.ird+chars!` is
-    outside USER_NAME_CHARSET_RE, which exists because a local user name is
-    interpolated into an actor URL, a webfinger response and a feed regex;
-    and `person` beside `Person` is a second account answering to one name,
-    which `find_user` resolves with `.first()`.
-
-    Fact 478 once more -- registration has two ends, and only one of them
-    asked any of these questions.
-    """
+    """The user name an OAuth signup gets: the email's local part, made to meet the rules
+    `RegistrationForm.validate_user_name` enforces (D1139, D1140). A name taken already gets a random number."""
     base = re.sub(r'[^a-z0-9_]', '', email.lower().split('@')[0])
-    # Length(min=3) is the form's rule. A base that cannot satisfy the
-    # charset, the reserved list or the blocked words is replaced outright
-    # rather than decorated, so the loop below only ever answers one question.
+    # Length(min=3) is the form's rule. A base that fails it, the reserved list or the blocked words is replaced
+    # outright.
     if len(base) < 3 or base in RESERVED_USER_NAMES or \
             actor_contains_blocked_words(base):
         base = gibberish(10)

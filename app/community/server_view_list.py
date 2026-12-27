@@ -1,8 +1,6 @@
-"""Server views (/c/microblogs@<host>) as rows of the All Communities list: one UNION ALL of the
-filtered community query and a per-instance aggregate of the microblogs community's posts, ordered
-and paginated as one list.
-
-Spec: docs/superpowers/specs/2026-10-08-server-views-in-community-list-design.md
+"""Server views (/c/microblogs@<host>) as rows of the All Communities list: a UNION ALL of the filtered community
+query and a per-instance aggregate of the microblogs community's posts, paginated as one list (spec
+2026-10-08-server-views-in-community-list-design.md).
 """
 from datetime import timedelta
 
@@ -89,9 +87,8 @@ def community_select(community_query):
 def server_view_select(microblogs_id: int, search: str = '', host: str = '', blocked_instance_ids=(),
                        exclude_keywords=(), joined_instance_ids=None, joined=True):
     """One row per server with a server view, aggregated over the microblogs community's posts.
-    `joined_instance_ids`, when given, keeps only those servers (the views a viewer joined), or with `joined=False`
-    leaves them out.
-    Wildcard bans are not matched here; paginate_union drops those rows."""
+    `joined_instance_ids`, when given, keeps only those servers, or with `joined=False` leaves them out. Wildcard
+    bans are not matched here; paginate_union drops those rows."""
     domain = func.lower(Instance.domain)
     title = func.concat(VIEW_PREFIX, domain)
     week_ago = utcnow() - timedelta(days=7)

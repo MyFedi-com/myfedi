@@ -102,15 +102,13 @@ def back_to(default: str) -> str:
     return safe_redirect_target(request.form.get('next') or request.args.get('next'), default)
 
 
-# --------------------------------------------------------------------------
-# Roles
-# --------------------------------------------------------------------------
+# --- Roles ---
 
 @bp.route('/permissions', methods=['GET'])
 @login_required
 @admin_required
 def admin_permissions():
-    """The old single-table page; roles are edited one at a time now."""
+    """An older address of the roles page: redirects there."""
     return redirect(url_for('admin.admin_roles'))
 
 
@@ -218,9 +216,7 @@ def admin_role_delete(role_id):
                            grants=grant_rows(grants), tiers=[name for name, _offer_id in tiers_by_role().get(role.id, [])])
 
 
-# --------------------------------------------------------------------------
-# Grants
-# --------------------------------------------------------------------------
+# --- Grants ---
 
 def _add_grant(user, role, form, default):
     try:

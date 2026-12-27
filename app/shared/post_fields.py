@@ -37,16 +37,12 @@ def tags_from_string_old(tags: str) -> List[Tag]:
     tag_list = [tag.strip() for tag in tag_list]
     seen = set()
     for tag in tag_list:
-        if tag == '':       # one trailing comma is stripped above; `,news`,
-            continue        # `news,,sport` and `,` are not, and `tag[0]` on
-                            # the empty tag they produce was IndexError
+        if tag == '':       # `,news`, `news,,sport` and `,` leave an empty tag
+            continue
         if tag[0] == '#':
             tag = tag[1:]
-        # Deduplicate by NAME. `tag_to_append not in return_value` compared
-        # objects, and `find_hashtag_or_create` queries without flushing, so
-        # the second `news` in `news,news` was a second pending Tag row --
-        # `Tag.name` carries an index but no unique constraint, so both were
-        # written and the tag existed twice.
+        # By name: `find_hashtag_or_create` queries without flushing and `Tag.name` is not unique, so a repeat would be
+        # stored twice.
         if tag.lower() in seen:
             continue
         seen.add(tag.lower())

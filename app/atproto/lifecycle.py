@@ -2,17 +2,17 @@
 
 For an ATProto account someone here follows:
 
-    identity    its handle (and profile) read again
-    account     inactive (deactivated, suspended, taken down): its posts and replies hidden, until it is active
-                again; deleted: its content purged and the account deleted, as a remote user's Delete does
+    identity    its handle and profile are read again
+    account     inactive: its posts and replies are hidden until it is active again;
+                deleted: its content is purged and the account deleted, as a remote user's Delete does
 
 For a member's own Bluesky account (a connection's DID):
 
-    identity    the handle it now has (renamed in an app); a hosted account whose DID document names another
-                server has moved away (§8): `moved`, and the member is told, and may connect it again by OAuth
+    identity    its handle is updated; a hosted account whose DID document names another server is `moved` (§8),
+                and the member is told
     account     suspended or taken down: a hosted account is `suspended`, an OAuth one waits to be reconnected,
-                and the member is told; active again: back as it was. Deleted: the connection goes (a hosted one
-                PieFed is deleting already is left to that).
+                and the member is told; active again: restored; deleted: the connection goes, unless PieFed is
+                deleting that hosted account already
 """
 from flask_babel import _
 

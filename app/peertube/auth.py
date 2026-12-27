@@ -1,8 +1,8 @@
-"""PeerTube's login (spec 2026-11-09-peertube-login-design §2, §3, rulings P1, P2): the domain's local client, handed to
-any app that asks; a username and password for a token from that client alone, on the existing OAuth server; and the
-logout that revokes a token. Tokens never expire (P2) and are this domain's only, as every OAuth token is.
-
-Errors are PeerTube's problem+json, whose `code` the official app reads to tell bad credentials from the rest."""
+"""PeerTube's login (spec 2026-11-09-peertube-login-design §2, §3, rulings P1, P2): the domain's local client, handed
+to any app that asks; a username and password for a token from that client alone; and the logout that revokes a token.
+Tokens never expire (P2) and are this domain's only. Errors are PeerTube's problem+json, whose `code` the official app
+reads to tell bad credentials from the rest.
+"""
 from functools import wraps
 
 from flask import current_app, g, jsonify

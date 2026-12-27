@@ -1,9 +1,8 @@
-"""Reports from Mastodon apps (POST /api/v1/reports; Pixelfed's own is in app.mastodon.pixelfed). A reported status is a
-report on its post or comment, made by the shared function the web and the alpha API use (app.shared.post.report_post,
-app.shared.reply.report_reply), so its community's moderators are told as they are of any report; an account reported
-with no status is a report on the person (app.shared.user.report_user), for the site's user administrators.
-
-What may be reported is what the reporter may read: a status they cannot see is refused as if it were not there."""
+"""Reports from Mastodon apps (POST /api/v1/reports; Pixelfed's own is in app.mastodon.pixelfed), through the shared
+report functions. A reported status is a report on its post or comment, for its community's moderators; an account
+reported with no status is a report on the person, for the site's user administrators. A status the reporter cannot
+see is refused as if it were not there.
+"""
 from flask import g, jsonify, request
 
 from app.constants import SRC_API

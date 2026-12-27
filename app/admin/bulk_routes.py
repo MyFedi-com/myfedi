@@ -1,12 +1,10 @@
-"""Bulk actions in the admin queues and lists (usability D19).
+"""Bulk actions in the admin queues and lists (usability D19): the registration queue, the report queue, the users list
+(delete, ban, mark verified) and the communities list (delete, with its grace period).
 
-A wave of N spam sign-ups took N clicks, each with its own page load. The registration queue, the report queue, the
-users list (delete, ban, mark verified) and the communities list (delete, with its grace period) now have a checkbox
-per row and an action for the rows ticked. A ban or a community deletion asks for one reason for them all, for the
-modlog; a bulk ban purges nothing and bans no IP address, which stay choices made one account at a time. The first POST shows one confirmation
-naming how many rows and which; the second, with `confirmed`, acts. Each row goes through the same function and the
-same permission test as its own button, so a row `current_user` may not act on, or one no longer waiting, is skipped
-and counted rather than failing the rest.
+The first POST shows one confirmation naming how many rows and which; the second, with `confirmed`, acts. A ban or a
+community deletion asks for one reason for them all, for the modlog; a bulk ban purges nothing and bans no IP address.
+Each row goes through the same function and permission test as its own button, so a row `current_user` may not act on,
+or one no longer waiting, is skipped and counted rather than failing the rest.
 """
 from __future__ import annotations
 

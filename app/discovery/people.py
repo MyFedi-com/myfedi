@@ -1,8 +1,8 @@
-"""Pixelfed seeding (docs/superpowers/specs/2026-10-29-pixelfed-seeding-design.md): the instance actor (/actor)
-follows the top N opted-in Pixelfed people per server from the discovery directory, so their posts land in microblogs
-as relayed Mastodon posts do. Pixelfed has no relay support (pixelfed/pixelfed#4472) and its timelines need a login,
-so following is the only way in. Each account's Atom feed fills in what the Follow cannot: posts made before it, and
-any a delivery lost (Pixelfed's outbox has no items)."""
+"""Pixelfed seeding (spec 2026-10-29-pixelfed-seeding-design.md): the instance actor follows the top N opted-in
+Pixelfed people per server from the discovery directory, so their posts land in microblogs. Pixelfed has no relay
+support (pixelfed/pixelfed#4472) and its timelines need a login. Each account's Atom feed fills in posts made before
+the Follow, or lost in delivery, as Pixelfed's outbox has no items.
+"""
 import xml.etree.ElementTree as ElementTree
 
 import httpx

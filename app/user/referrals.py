@@ -63,8 +63,7 @@ def user_referrals():
 
 def _assigned_link(row: PromoCode) -> str | None:
     """Where a code made for the member is used to join: /register on the domain they are on when the code admits
-    there, else on one it does (`join_domain`, owner 2026-11-20). None when it admits nowhere: a member enters it on
-    their Subscription page instead."""
+    there, else on one it does (`join_domain`, owner 2026-11-20). None when it admits nowhere."""
     domain = join_domain(row)
     return domain_base_url(domain) + url_for('auth.register', code=row.code) if domain is not None else None
 

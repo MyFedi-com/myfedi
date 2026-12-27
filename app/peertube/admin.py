@@ -1,12 +1,12 @@
 """PeerTube's administration, where PieFed's admin pages do the same (owner instruction 2026-11-30; spec
 2026-11-30-peertube-pixelfed-completion §3.5): the users, the registration requests, the reports (abuses) and the
-server blocklist of servers. The rest stays refused in app.peertube.absent.
+blocklist of servers. The rest is refused in app.peertube.absent.
 
-As Mastodon's admin API (app.mastodon.admin), a token reaches it only with the admin scopes, which are granted to a
-person holding the role they map to and reach no further than that role's permissions (app.oauth_server.admin_scopes);
-each route then asks its web page's permission on the row acted on and writes through that page's code
-(app.shared.admin, app.shared.registration, app.shared.report, the profile's ban). PeerTube's own password grant asks
-for no scope, so its local client's tokens never reach here (spec §7 O12)."""
+As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
+(app.oauth_server.admin_scopes); each route then asks its web page's permission on the row acted on and writes through
+that page's code. PeerTube's own password grant asks for no scope, so its local client's tokens never reach here (spec
+§7 O12).
+"""
 from datetime import datetime, timedelta, timezone
 
 from flask import g, jsonify, request

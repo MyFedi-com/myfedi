@@ -3,13 +3,12 @@
 Rows: `row_snapshot()` and `row_changes()` do the same for one row, for an instance's or a CMS page's edit.
 
 Settings: a page takes `settings_snapshot()` before it saves and passes it to `log_settings_changes()` after, which
-writes one entry naming each value that changed, old → new. A snapshot reads the rows settings live in (the site,
-each domain's configuration and row, the stored settings, the defederation subscriptions) as plain values, so it
-holds across the commits `set_setting` makes on the way.
+writes one entry naming each value that changed, old → new. A snapshot is plain values, so it holds across the commits
+`set_setting` makes on the way.
 
-The federation page's lists: a save used to delete every block and allow and insert the textarea's lines again, which
-lost each block's reason, who made it and when. `sync_blocklist()` and `sync_allowlist()` change only what the text
-changed, keep the rest, and log each domain added or removed. A blocklist line may carry its reason after a `#`.
+The federation page's lists: `sync_blocklist()` and `sync_allowlist()` change only what the text changed, so the other
+blocks keep their reason, author and date, and log each domain added or removed. A blocklist line may carry its reason
+after a `#`.
 """
 from __future__ import annotations
 

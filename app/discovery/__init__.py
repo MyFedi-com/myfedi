@@ -1,7 +1,5 @@
-"""Discovery seeding for non-Lemmy platforms, and Castopod podcasts as communities (interop D24).
-
-Fork-only (D16/D17). Constants only: this module imports nothing, so every module,
-upstream or fork, can import it without risking a cycle.
+"""Discovery seeding for non-Lemmy platforms, and Castopod podcasts as communities (interop D24; fork-only, D16/D17).
+Constants only, with no imports, so every module can import it without a cycle.
 """
 KIND_COMMUNITY = 'community'
 KIND_PERSON = 'person'

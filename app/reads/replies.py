@@ -1,15 +1,13 @@
 """Replies: a post's reply tree, and the comment listings, as a viewer may see them.
 
-Two reads, each with the callers it has today:
-- `thread_replies` and `reply_tree`/`reply_branch`: a post's thread as a tree, which `app.post.util.post_replies` and
-  `get_comment_branch` build (the post page, and the alpha API's `get_post_replies`, read it through them);
-- `comment_listing`: the alpha API's `get_reply_list`, a flat listing (by liked, saved, search, author, community, or
-  everything) or a conversation (a post's or a reply's thread, a page at a time).
+- `thread_replies` and `reply_tree`/`reply_branch`: a post's thread as a tree, for the post page and the alpha API's
+  `get_post_replies`, through `app.post.util.post_replies` and `get_comment_branch`;
+- `comment_listing`: a flat listing (by liked, saved, search, author, community, or everything) or a conversation (a
+  post's or a reply's thread, a page at a time).
 
-They disagreed before they were moved here (W0.1 step 3). Each disagreement is named: a `ThreadSpelling` for the tree's
-two reads, a `BlockSpelling` for how each read leaves out what the viewer blocked, and the two sort functions; the plan's
-W0.1 section lists them for the owner to rule on. Views and offset paging stay with the caller; a depth-first
-conversation is cut into pages here, because which rows make a page is decided by the tree, not by an offset.
+The two reads disagree in places, each one named (`ThreadSpelling`, `BlockSpelling` and the two sort functions) and
+listed in the plan's W0.1 section for the owner to rule on. Views and offset paging stay with the caller; a depth-first
+conversation is cut into pages here, because the tree decides which rows make a page.
 """
 from dataclasses import dataclass
 from datetime import timedelta
@@ -94,19 +92,15 @@ def thread_replies(post: Post, viewer: User | None, restrictions: Restrictions, 
 
     A signed-in viewer loses what `restrictions` blocks, bots' replies when they ignore bots or reposters, replies
     under their reply_hide_threshold (unless they moderate the post) and replies in languages they do not read. An
-    anonymous reader loses `silenced_instance_ids`' replies (the caller reads them: post_replies asks
-    `silenced_instances`, get_comment_branch none). A reply hidden here goes, and all its replies with it (spec §3.4),
-    unless `leave_out_hidden_here` is False (an archive reads every reply)."""
+    anonymous reader loses `silenced_instance_ids`' replies. A reply hidden here goes, and all its replies with it
+    (spec §3.4), unless `leave_out_hidden_here` is False (an archive reads every reply)."""
     comments = db.session.query(PostReply).filter_by(post_id=post.id)
     if viewer:
         comments = _without_blocked(comments, restrictions, TREE_BLOCKS)
         if viewer.ignore_bots == 1 or viewer.ignore_reposters == 1:
             comments = comments.filter(PostReply.from_bot == False)
-        # `is_moderator(viewer)`, not `is_moderator()`. With no argument the method falls back to
-        # `current_user.get_id()` -- the WEB session -- which is not who `viewer` is when the API calls this: every
-        # authenticated API reader was treated as a non-moderator and had the hide threshold applied regardless, and
-        # with no request context at all (a direct call, as the tests make) `current_user` is None and the line is an
-        # AttributeError. The web callers pass `current_user` as `viewer`, so naming it changes nothing for them.
+        # `is_moderator(viewer)`: without an argument it asks about the web session's user, who is not `viewer` when
+        # an API calls this.
         if viewer.reply_hide_threshold and not (user_access('moderate all communities', viewer.id, on=post) or
                                                 post.community.is_moderator(viewer)):
             if spelling.hide_threshold_spares_uncollapsible:
@@ -168,11 +162,13 @@ def reply_branch(rows, comment_id: int) -> list[dict]:
 
 @dataclass(frozen=True)
 class CommentListing:
-    """One request for a list of comments. Narrowed by liked, saved, a search `query`, an author or a community, it is
-    a listing, which `post_id` narrows further and `type` (All, Local, Subscribed, Moderating or ModeratorView) scopes.
-    Narrowed by none of those, a `post_id` or `parent_id` asks for a conversation, and nothing at all for every
-    comment. `max_depth` is below it in a listing, at most it (under the parent) in a conversation; `depth_first` asks a
-    conversation for whole branches a page at a time, which `page` and `limit` cut."""
+    """One request for a list of comments.
+
+    Narrowed by liked, saved, a search `query`, an author or a community, it is a listing, which `post_id` narrows
+    further and `type` (All, Local, Subscribed, Moderating or ModeratorView) scopes. Otherwise a `post_id` or
+    `parent_id` asks for a conversation, and neither for every comment. `max_depth` is exclusive in a listing and
+    inclusive (under the parent) in a conversation; `depth_first` asks a conversation for whole branches a page at
+    a time, which `page` and `limit` cut."""
     type: str = 'All'
     sort: str = 'New'
     query: str | None = None
@@ -192,9 +188,9 @@ class CommentListing:
 
 @dataclass(frozen=True)
 class CommentRows:
-    """What `comment_listing` answers. `replies` is filtered and ordered. `conversation` is whether it is a thread rather
-    than a listing. `one_page` is whether the rows are already one depth-first page, `next_page` then naming the next
-    one (None: the last); otherwise the caller pages `replies`."""
+    """What `comment_listing` answers. `replies` is filtered and ordered, `conversation` whether it is a thread
+    rather than a listing. With `one_page` the rows are already one depth-first page, and `next_page` names the
+    next one (None: the last); otherwise the caller pages `replies`."""
     replies: object
     conversation: bool
     one_page: bool
@@ -207,11 +203,11 @@ def comment_listing(user_id: int | None, restrictions: Restrictions, listing: Co
     caller exempts the viewer's own profile listing). `liked_reply_ids` and `saved_reply_ids` are the viewer's upvoted
     and bookmarked replies, for a liked or saved listing.
 
-    Refusals are the alpha API's texts: a liked or saved listing needs a viewer, so do Subscribed, Moderating and
-    ModeratorView; an anonymous reader may not page past the 10,000th of every comment ('unknown', deliberately vague);
-    a parent nobody holds, or hidden here, is 'Comment with parent_id not found.'."""
-    # A private community's comments are its members' (refuse_private_thread): asked for by its community, its post or
-    # a reply in it, the request is refused; a wider listing leaves them out (_without_unjoined_private)
+    Refusals are the alpha API's texts: a liked or saved listing needs a viewer, and so do Subscribed, Moderating
+    and ModeratorView; an anonymous reader may not page past the 10,000th of every comment ('unknown', deliberately
+    vague); a parent nobody holds, or hidden here, is 'Comment with parent_id not found.'."""
+    # A private community's comments, asked for by its community, its post or a reply in it, are refused to a
+    # non-member; a wider listing leaves them out (_without_unjoined_private).
     if listing.community_id is not None:
         reads_post.refuse_private_thread(db.session.get(Community, listing.community_id), user_id)
     if listing.post_id is not None and (post := db.session.get(Post, listing.post_id)) is not None:
@@ -276,9 +272,8 @@ def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListi
     if listing.type == 'Local':
         replies = replies.filter(or_(PostReply.ap_id == None, *[PostReply.ap_id.startswith(domain_base_url(row) + '/')
                                                                  for row in domain_rows()]))
-        # a reply by any hosted domain's account is stored under the primary domain's base URL (object ids on the
-        # author's own domain are not shipped), so it is local when it is on any hosted base; and its author belongs to
-        # one of the local feed domains (this one, or every one when it says so), wherever it was posted
+        # Local is on any hosted domain's base URL, and by an account of a local feed domain (this one, or every one
+        # when it says so), wherever it was posted.
         replies = replies.filter(PostReply.user_id.in_(
             db.session.query(User.id).filter(User.ap_id == None, on_local_feed_domains())))
     elif listing.type == 'Moderating' or listing.type == 'ModeratorView':
@@ -294,9 +289,8 @@ def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListi
         else:
             raise Exception('incorrect login')
 
-    # a listing omits a hidden reply outright (interop D7); only a threaded conversation keeps a stub, to hold the tree
-    # together (D18). The person, saved and liked listings are the profile surfaces: they show what the viewer may see
-    # and omit the rest, with no stub.
+    # A listing omits a hidden reply outright (interop D7); only a threaded conversation keeps a stub, to hold the
+    # tree together (D18). The person, saved and liked listings show what the viewer may see.
     if listing.person_id is not None or listing.person_ids is not None or listing.saved_only or listing.liked_only:
         replies = replies.filter(visible_to_clause(PostReply, user_id))
     else:
@@ -316,9 +310,8 @@ def _listing(replies, user_id, restrictions: Restrictions, listing: CommentListi
 
 
 def _without_unjoined_private(replies, user_id):
-    """Leave out the comments of every private community the viewer is not a member of (all of them for nobody signed
-    in). Membership is the viewer's own: their own profile listing, exempt from their blocks, still shows their comments
-    in the private communities they belong to."""
+    """Leave out the comments of every private community the viewer (`user_id`) is not a member of, all of them for
+    nobody signed in. Membership is the viewer's own, even in a listing exempt from their blocks."""
     member_of = Restrictions(user_id).private_community_ids
     unjoined = db.session.query(Community.id).filter(Community.private == True)
     if member_of:
@@ -344,20 +337,17 @@ def _conversation(restrictions: Restrictions, listing: CommentListing):
         max_depth = listing.max_depth
 
     one_page, next_page = False, None
-    # some apps paginate through all replies to get them all in one session and build the tree client-side;
-    # replies.paginate() serves those (it won't matter if the parent of a reply on page 1 is on page 2). Others render
-    # each page as they get it, so each page needs the complete info (no missing parents), and a page may then exceed
-    # its limit: 'depth_first' (although they're likely better off using the /post/replies route). Note: ordering by
-    # depth, posted_at gives boring results (all depth=0 on page 1)
+    # Some apps page through all replies and build the tree themselves, so a parent may be on a later page. Others
+    # render each page as they get it: 'depth_first' gives them pages with no missing parents, which may exceed the
+    # limit.
     if listing.depth_first:
         one_page = True
-        # Interpolated rather than bound, as they always were: each is an int (the request schema's, or the parent's)
+        # interpolated: each is an int (the request schema's, or the parent's)
         if parent_id is not None:
             where_query = f' WHERE root_id = {parent_id}' if parent_depth == 0 else \
                 f' WHERE path @> ARRAY[{parent_id}]'
         else:
             where_query = f' WHERE post_id = {post_id}'
-        # D1198: this lacked its f-prefix, so the braces themselves reached Postgres
         depth_query = f' AND depth <= {max_depth}' if max_depth is not None else ''
         if listing.sort == 'Hot':
             sort_query = ' ORDER BY ranking DESC, posted_at DESC'
@@ -424,10 +414,9 @@ def _listing_order(replies, sort: str):
     if sort == 'Relevance':
         return replies   # already done as part of the search query
     if sort == 'Controversial':
-        # Pulled from the reddit algorithm:
+        # Reddit's algorithm:
         # https://github.com/reddit-archive/reddit/blob/753b17407e9a9dca09558526805922de24133d53/r2/r2/lib/db/_sorts.pyx#L60
-        # D1200: the divisor is `greatest(up, down, 1)`; `coalesce(greatest(up, down), 1)` guarded NULL and not zero,
-        # and a comment with no votes divided by it
+        # D1200: the divisor is at least 1, for a comment with no votes
         up, down = func.coalesce(PostReply.up_votes, 0), func.coalesce(PostReply.down_votes, 0)
         return replies.order_by(desc(func.coalesce(func.pow(
             up * down, cast(func.least(up, down), Float) / cast(func.greatest(up, down, 1), Float)), 0)))

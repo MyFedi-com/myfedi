@@ -121,9 +121,9 @@ def maintenance_step_name(step) -> str:
 
 
 def rebuild_schema(connection) -> None:
-    """What `flask init-db` does to the schema, on `connection`: every table dropped and created again from the
-    models. Nothing a migration leaves in the database may depend on a table, or the drop is refused (follow-up F6,
-    re-review 4 I-A, tests/test_notification_stamp.py)."""
+    """What `flask init-db` does to the schema, on `connection`: every table dropped and created again from the models.
+    Nothing a migration leaves in the database may depend on a table, or the drop is refused (follow-up F6,
+    tests/test_notification_stamp.py)."""
     db.metadata.drop_all(connection)
     # Drop PostgreSQL functions that are created by migrations but not dropped by drop_all()
     # These functions persist even after tables are dropped and cause errors on db.create_all(), later.
@@ -248,10 +248,9 @@ def register(app):
                      private_key=private_key, language_id=2))
             db.session.add(Instance(domain=app.config['SERVER_NAME'],
                                     software='piefed'))  # Instance 1 is always the local instance
-            # The primary domain row the site_domain migration (f1c3a9d7b2e4) seeds: rebuild_schema dropped it, and
-            # every local row is stamped with its id. Its before_insert hook gives it Instance 1, added above. Built
-            # from the config as the synthesised default is, never from domain_rows' cache of the schema just
-            # dropped; the cache is cleared after the flush so the admin below gets the row's id.
+            # The primary domain row the site_domain migration (f1c3a9d7b2e4) seeds, which every local row is stamped
+            # with. Built from the config, never from domain_rows' cache of the schema just dropped; the cache is
+            # cleared after the flush so the admin below gets the row's id.
             protocol = app.config['HTTP_PROTOCOL']
             db.session.add(SiteDomain(domain=normalise_host(app.config['SERVER_NAME']),
                                       scheme='https' if protocol in ('https', 'mixed') else protocol,
@@ -275,7 +274,7 @@ def register(app):
                                 'yggdrasil.social', 'beefyboys.win', 'brighteon.social', 'cum.salon', 'wizard.casa',
                                 'maga.place', 'lemmychan.org']
             # Each host once per table, across this list and the two below: /domains/banned unbans by row id, so a
-            # twin row would stay banned. 51 of Peertube Isolation's 52 hosts are also on No-QAnon.
+            # second row for the host would keep it banned.
             banned_domain_names = set()
             banned_instance_names = set(banned_instances)
             for bi in banned_instances:
@@ -390,7 +389,6 @@ def register(app):
             user = db.session.get(User, 1)
         new_password = click.prompt(f'New password for {user.user_name}', hide_input=True, confirmation_prompt=True)
         if len(new_password) < 8:
-            # This used to print the warning and then set the short password anyway
             click.echo('Password is too short, it needs to be 8 or more characters. Nothing was changed.', err=True)
             sys.exit(1)
         user.set_password(new_password)
@@ -828,14 +826,8 @@ def register(app):
 
                     depth = len(piefed_ancestors)
 
-                    # app/models.py:3053-3060 is the convention every reader of this
-                    # column assumes: a leading 0 sentinel, then each ancestor, then
-                    # the reply's own id last, so root_id is path[1] and the ancestor
-                    # list is path[:-1]. Storing only the ancestors gave a first-level
-                    # nested comment a one-element path, which makes tuple(path[:-1])
-                    # the empty tuple -- rendered by psycopg2 as `where id in ()` and
-                    # rejected by Postgres -- turning delete_reply and restore_reply
-                    # into a 500 for the comment's own author.
+                    # PostReply.path is a leading 0, then each ancestor, then the reply's own id, so root_id is path[1]
+                    # and the ancestors path[:-1].
                     piefed_path = [0] + piefed_ancestors + [row.id]
                     
                     # Set root_id
@@ -1069,10 +1061,9 @@ def register(app):
         failed = []
 
         def run(step):
-            # Each step is on its own: one that raises (a deadlock with live traffic, a remote server's bad reply) is
-            # logged with its traceback and the rest still run. The command then exits non-zero, so the scheduler still
-            # sees the failure. Each step's start and duration are logged, so the log shows which step a long run is
-            # in while it runs, and where a run's time went.
+            # Each step is on its own: one that raises is logged and the rest still run, then the command exits
+            # non-zero so the scheduler sees the failure. Start and duration are logged to show where a run's time
+            # goes.
             name = maintenance_step_name(step)
             current_app.logger.info(f'daily-maintenance: {name} started')
             started = perf_counter()
@@ -1252,7 +1243,7 @@ def register(app):
 
     def publish_scheduled_post(post):
                 if not post.timezone:
-                    # an author who never chose a timezone schedules in UTC: without one the post was never published
+                    # an author who never chose a timezone schedules in UTC
                     post.timezone = post.author.timezone or 'UTC'
                 if post.scheduled_for and post.timezone:  # pragma: no branch -- the query and the line above set both
                     date_with_tz = post.scheduled_for.replace(tzinfo=ZoneInfo(post.timezone))
@@ -3314,39 +3305,15 @@ def maximal_cliques(adj, min_size):
 
 
 def find_cross_host_actors(session=None):
-    """Report User, Community and Feed rows whose ap_profile_id host disagrees with ap_domain.
+    """Report User, Community and Feed rows whose ap_profile_id host disagrees with ap_domain. Read-only.
 
-    Read-only: this only queries and returns a list; it issues no UPDATE,
-    DELETE or migration. Task 3 closed the gate in actor_json_to_model that
-    let a cooperating peer mint a row whose ap_profile_id host differs from
-    both the host PieFed fetched from and the row's own ap_domain. Closing
-    the gate stops new ones; this is how an existing database is checked for
-    rows that predate it.
+    Such a row can predate the gate in actor_json_to_model, and the host is read with the same host_of, so the two
+    cannot disagree. A row with either column NULL is skipped, as local accounts, which have no ap_domain, are (see
+    find_unhosted_local_actors). ap_domain is compared case-insensitively, since old User rows may hold it unlowered
+    (D25).
 
-    Uses host_of -- the same host-extraction function actor_json_to_model's
-    gate uses -- so a row the gate would now reject is a row this reports.
-    Comparing on the same function is what rules out the audit and the gate
-    disagreeing about what a host is; there is no separate SQL host
-    extraction here for that reason.
-
-    A row is skipped, not reported, when ap_profile_id or ap_domain is NULL:
-    both columns are nullable, and a local row (one never fetched from a
-    remote peer) carries neither -- create_new_user and the local-community
-    path in community/routes.py leave ap_profile_id and ap_domain unset. A
-    NULL cannot disagree with anything; reporting one would be a false
-    positive; a local user reported as a cross-host actor would make the
-    report useless.
-
-    ap_domain is compared case-insensitively. actor_json_to_model always
-    lowercases ap_profile_id, and its User branch used to store ap_domain as
-    the `server` argument it was given, unlowered (D25, since fixed). User
-    rows created before that fix can still have an ap_domain differing from
-    ap_profile_id's host only in case, which is not a cross-host mismatch;
-    folding case in this comparison keeps them from being reported as false
-    positives.
-
-    Returns a list of (model_name, row_id, ap_profile_id, ap_domain) tuples,
-    ordered by table (User, Community, Feed) then primary key.
+    Returns a list of (model_name, row_id, ap_profile_id, ap_domain) tuples, ordered by table (User, Community, Feed)
+    then primary key.
     """
     session = session or db.session
     mismatches = []
@@ -3370,14 +3337,14 @@ LOCAL_ACTOR_URL_COLUMNS = ('ap_profile_id', 'ap_public_url', 'ap_inbox_url')
 
 def find_unhosted_local_actors(session=None):
     """Report local User, Community and Feed rows (no `ap_id`) with an ActivityPub URL that no domain of ours serves.
+    Read-only.
 
-    Read-only. find_cross_host_actors skips local rows, which carry no ap_domain, so it cannot see this: an account
-    made while SERVER_NAME was a test address keeps that address in its URLs after a rename, and every peer refuses
-    what it sends (its activity ids are built on the current domain, its actor is not). A NULL column names nothing
-    and is not reported; a row never set up (no URLs yet) has none.
+    An account made while SERVER_NAME was a test address keeps that address in its URLs after a rename, and every peer
+    refuses what it sends. A NULL column is not reported.
 
     Returns (model_name, row_id, column, value) tuples, ordered by table (User, Community, Feed), primary key and
-    column (LOCAL_ACTOR_URL_COLUMNS)."""
+    column (LOCAL_ACTOR_URL_COLUMNS).
+    """
     session = session or db.session
     found = []
     for model in (User, Community, Feed):
@@ -3421,8 +3388,8 @@ def strip_tracking(url):
     try:
         f = furl(url)
     except ValueError:
-        # A feed's item link furl cannot read ('https://[x') has no query furl can strip. It used to raise out of
-        # the import loop, outside its per-item handling, and stop the whole feed every run; make_post decides it.
+        # A feed's item link furl cannot read ('https://[x') has no query furl can strip: make_post
+        # decides it. Raising here would leave the import loop and stop the whole feed.
         return url
 
     tracking_prefixes = (

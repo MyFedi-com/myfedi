@@ -1,8 +1,8 @@
 """The alpha API's lookups of an id a caller sent: one rule for every endpoint (follow-up F6, ruling 2026-10-26).
 
 A row hidden on this storefront (app.local_only.found_here) is refused with the exception and text a row nobody holds
-gets, so an action's answer never tells the two apart, nor carries the hidden row. Every endpoint that reads an id
-from its body or query string asks one of these, and none keeps its own copy of the rule."""
+gets, so an action's answer never tells the two apart, nor carries the hidden row.
+"""
 from app.local_only import found_here
 from app.models import Community, Feed, Post, PostReply, Report, User
 

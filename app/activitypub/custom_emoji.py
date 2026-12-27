@@ -1,8 +1,8 @@
 """Custom emoji carried by ActivityPub objects (spec 2026-12-10-mastodon-custom-emoji).
 
-Mastodon, Misskey, Akkoma, Pleroma, GoToSocial and PieFed put an `Emoji` entry in the `tag` of each object (Note,
-ChatMessage, EmojiReact, actor) whose text uses a custom emoji. They are learned here under the author's instance, and
-remote content is drawn with its own instance's emoji only."""
+Mastodon, Misskey, Akkoma, Pleroma, GoToSocial and PieFed put an `Emoji` entry in the `tag` of each object that uses
+one. They are stored under the author's instance, and remote content is drawn with its own instance's emoji only.
+"""
 import re
 import time
 
@@ -20,10 +20,9 @@ EMOJI_PER_INSTANCE_MAX = 2000                        # the most emoji learned fr
 _SHORTCODE_RE = re.compile(r':?([A-Za-z0-9_+-]{1,48}):?')   # fits Emoji.token, String(50), with its colons
 _URL_MAX = 1024                                      # Emoji.url
 _URL_BAD_RE = re.compile(r'[\s"\'<>`\\]')
-# A relayed reaction's origin that failed to answer with it is not asked again for a while, per relay and reactor's
-# instance (so one relay's made-up ids never hold back what another relays): the same
-# schedule as outbound delivery retries (app/activitypub/signature.py), 1 min doubling to 15360 s (about 4 h). A
-# success clears it.
+# When a relayed reaction's origin fails to answer it is left alone for a while, per relay and reactor's instance, so
+# one relay's made-up ids never hold back another's. The schedule is that of outbound delivery retries (signature.py);
+# a success clears it.
 RELAYED_FETCH_BACKOFF_FIRST = 60
 RELAYED_FETCH_BACKOFF_MAX = 15360
 
@@ -72,10 +71,10 @@ def _learns_for(instance_id, session) -> bool:
 
 
 def learn_emoji(obj, instance_id, session=None) -> dict:
-    """Store `obj`'s Emoji tags under `instance_id` (not committed: the caller's commit stores them with the content
-    that used them). The ones stored or already known, {lowercased token: url}; empty when that instance's emoji are
-    not learned (ours, banned, not allowlisted) or the admin's filter excludes them. `session`: the caller's, when
-    it is not db.session."""
+    """Store `obj`'s Emoji tags under `instance_id`, for the caller to commit, and return the usable ones as
+    {lowercased token: url}. Empty when that instance's emoji are not learned (ours, banned, not allowlisted); ones
+    the admin's filter excludes are left out. `session` is the caller's, when it is not db.session.
+    """
     session = session or db.session
     tags = emoji_tags(obj)
     if not tags or not _learns_for(instance_id, session):

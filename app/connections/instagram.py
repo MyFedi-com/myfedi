@@ -47,9 +47,7 @@ MEDIA_SECONDS = 3600
 REFRESH_BEFORE = 7 * 24 * 3600       # a direct token is refreshed when it has a week left
 
 
-# --------------------------------------------------------------------------
-# the pictures Instagram fetches
-# --------------------------------------------------------------------------
+# --- the pictures Instagram fetches ---
 
 def _signer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt=MEDIA_SALT)
@@ -90,9 +88,7 @@ def fitted(data: bytes) -> bytes | None:
     return out.getvalue()
 
 
-# --------------------------------------------------------------------------
-# Instagram Login's own Graph host
-# --------------------------------------------------------------------------
+# --- Instagram Login's own Graph host ---
 
 def ig_app():
     """The Instagram Login app this call runs under: the context domain's own, or the instance's."""
@@ -129,9 +125,7 @@ def caption_of(post) -> str:
     return f'{cut(plain_text(post), MAX_CAPTION - len(tail) - 2)}\n\n{tail}'.strip()
 
 
-# --------------------------------------------------------------------------
-# the service
-# --------------------------------------------------------------------------
+# --- the service ---
 
 class InstagramService(Service):
     name = 'instagram'

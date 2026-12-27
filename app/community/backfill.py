@@ -1,14 +1,7 @@
 """Filling a newly found community with its moderators and its latest posts."""
 from flask import current_app
 from sqlalchemy import desc, text
-# D1432. This was `from psycopg2 import IntegrityError`, which is NOT the class
-# SQLAlchemy raises: a duplicate key arrives as `sqlalchemy.exc.IntegrityError`,
-# whose MRO is DatabaseError -> DBAPIError -> StatementError -> SQLAlchemyError,
-# with no psycopg2 ancestor at all. So neither `except IntegrityError` below ever
-# fired, and a second backfill of the same community -- a search and an Announce
-# arriving together -- aborted at the outer `except Exception: rollback; raise`,
-# which is the community-half-filled failure those handlers were written to
-# prevent.
+# not psycopg2's, which SQLAlchemy never raises (D1432)
 from sqlalchemy.exc import IntegrityError
 from time import sleep
 
@@ -50,9 +43,9 @@ def _stored_object_id(announce, by_reference: bool):
 
 
 def _as_its_origin_serves_it(obj, served_by):
-    """`obj` as the server named in its own id serves it, or None. An object read from a collection on the server
-    of its id is that server's word already; one listed by any other server is fetched again from its id, so a
-    community's server cannot put words in another server's objects. A copy that answers with another id is none."""
+    """`obj` as the server named in its own id serves it, or None, so a community's server cannot put words in
+    another server's objects: one listed by any other server is fetched again from its id, and must answer with
+    that id."""
     if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not host_of(obj['id']):
         return None
     if host_of(obj['id']) == host_of(served_by if isinstance(served_by, str) else ''):
@@ -64,9 +57,8 @@ def _as_its_origin_serves_it(obj, served_by):
 
 
 def _a_moderator_from_its_host(found, community):
-    """`found`, the actor a moderator entry resolved to, when it may moderate `community`: a remote user on the
-    community's own server. The entry's own host is checked before it is resolved, but the lookup can still answer
-    with a local user (it finds a local address anywhere in the string) or with a community or feed."""
+    """`found`, the actor a moderator entry resolved to, when it is a remote user on the community's own server,
+    else None: the lookup can also answer with a local user, a community or a feed."""
     if isinstance(found, User) and not found.is_local() and host_of(found.ap_profile_id) == host_of(community.ap_profile_id):
         return found
     return None
@@ -131,15 +123,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                         mods_data = None
                     else:
                         mods_data = remote_object_to_json(community.ap_moderators_url)
-                    # This is whatever the remote instance sent. A collection
-                    # without a `type` was a KeyError that killed the backfill task
-                    # -- the community was created and then never filled in -- and
-                    # an earlier round added a membership test for it.
-                    #
-                    # D1397 took both keys further, because a membership test is
-                    # not a type check: `mods_data` itself may be a string or a
-                    # list, and `orderedItems` being a string iterated its
-                    # CHARACTERS into find_actor_or_create one at a time.
+                    # whatever the remote instance sent, so the types are checked (D1397)
                     if (mods_data and isinstance(mods_data, dict) and mods_data.get('type') == 'OrderedCollection'
                             and isinstance(mods_data.get('orderedItems'), list)):
                         for actor in mods_data['orderedItems']:
@@ -167,16 +151,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     mods = community_json['attributedTo']
                     if isinstance(mods, list):
                         for m in mods:
-                            # D1397. `'type' in m` with no isinstance first, so a
-                            # string element -- which is what `attributedTo` holds
-                            # when a peer lists its moderators by url -- made this a
-                            # substring test, and any url containing 'type'
-                            # ('prototype', 'stereotype', '/type/1') then raised
-                            # `TypeError: string indices must be integers` and ended
-                            # the backfill. A url WITHOUT 'type' in it was silently
-                            # skipped instead, though the two sibling readers of a
-                            # list `attributedTo` (app/activitypub/util.py:4472,
-                            # :4556) both accept one. Same shape as those two now.
+                            # a url, or an object, as app/activitypub/util.py reads a list `attributedTo` (D1397)
                             if isinstance(m, str):
                                 actor = m
                             elif isinstance(m, dict) and m.get('type') == 'Person':
@@ -230,10 +205,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                     if 'type' in outbox_data and (outbox_data['type'] == 'OrderedCollection' or outbox_data['type'] == 'OrderedCollectionPage') and 'orderedItems' in outbox_data:
                         activities_processed = 0
                         for announce in outbox_data['orderedItems']:
-                            # D1397. Every read below treats this entry as an
-                            # object. A string element made `'object' in announce` a
-                            # substring test and the subscript a TypeError, which
-                            # ended the backfill for the whole community.
+                            # an entry may be any type; a bad one must not end the backfill (D1397)
                             announce = _as_dict(announce)
                             if stop_at_known:
                                 known_id = _stored_object_id(announce, is_peertube or is_guppe)
@@ -241,10 +213,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                     break   # outboxes are newest first: everything after this is here already
                             activity = None
                             if is_peertube or is_guppe:
-                                # `.get`, as the branch below tests for: an
-                                # Announce without an `object` was a KeyError
-                                # here, and one malformed entry in a remote
-                                # outbox stopped the whole backfill.
+                                # an Announce may lack an `object`
                                 if 'object' not in announce:
                                     continue
                                 activity = remote_object_to_json(announce['object'])
@@ -294,18 +263,16 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                 print(f"Error creating post: {e}")
                                 continue
                             if not session.is_active:
-                                # create_post can swallow a failed flush (a PeerTube announce id longer than its
-                                # column, say) and return None. Without this rollback the next entry's first query
-                                # raised PendingRollbackError and ended the whole backfill with nothing stored.
+                                # create_post can swallow a failed flush (an id longer than its column) and return
+                                # None; without a rollback the next entry's first query raises PendingRollbackError
                                 session.rollback()
                                 current_app.logger.warning(f'Backfill of {community.ap_profile_id} skipped '
                                                            f'{activity.get("id")}: it could not be stored')
                                 continue
                             if post:
                                 if 'published' in activity:
-                                    # new_post dated and ranked the post by its arrival; date and rank it by when it
-                                    # was published, or a backfilled channel sorts by ingestion order (hot = ranking).
-                                    # An unreadable date keeps the arrival date rather than reaching the column raw.
+                                    # Dated and ranked by when it was published, or a backfilled channel sorts by
+                                    # ingestion order. An unreadable date keeps the arrival date.
                                     published = parse_ap_published(activity['published'])
                                     if published is not None:
                                         post.posted_at = published
@@ -319,10 +286,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                         replies = remote_object_to_json(activity['replies'])
                                         if replies and 'type' in replies and replies['type'] == 'OrderedCollection' and 'orderedItems' in replies:
                                             for reply_data in replies['orderedItems']:
-                                                # Everything below comes off the
-                                                # wire: an entry with no id, and
-                                                # one with no author, were each a
-                                                # KeyError that killed the task.
+                                                # an entry may have no id or no author
                                                 if not isinstance(reply_data, dict) or 'id' not in reply_data:
                                                     continue
                                                 # Skip if reply already exists
@@ -332,10 +296,8 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                 if reply_data is None or not _attributed_to_its_host(reply_data):
                                                     continue
 
-                                                # Refuse non-public replies, same policy as create_post_reply.
-                                                # reply_data IS the object here (see the synthesised
-                                                # reply_data['object'] below), so classify it directly rather
-                                                # than a nested 'object' key that does not exist yet.
+                                                # Refuse non-public replies, as create_post_reply does. reply_data is
+                                                # the object itself here.
                                                 if activitypub_visibility(reply_data) != 'public':
                                                     continue
 
@@ -381,12 +343,7 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                 if ap_language is not None:
                                                     language = find_language_or_create(*ap_language,
                                                                                        session=session)
-                                                    # A language this instance
-                                                    # has not seen before is
-                                                    # added and not flushed, so
-                                                    # `language.id` was None and
-                                                    # the reply kept no language
-                                                    # at all.
+                                                    # a language added just now has no id until flushed
                                                     session.flush()
                                                     language_id = language.id
                                                 
@@ -395,12 +352,8 @@ def retrieve_mods_and_backfill(community_id: int, server, name, community_json=N
                                                 answer = reply_data.get('answer', False)
 
                                                 # Create the reply
-                                                # D1406, as create_post_reply: this id
-                                                # becomes PostReply.ap_id, which a
-                                                # template renders as an href. This
-                                                # tree came from a fetch, not an
-                                                # inbox, so the check is repeated
-                                                # here rather than inherited.
+                                                # this id becomes PostReply.ap_id, an href in a template, and a
+                                                # fetched tree has not had the inbox's check (D1406)
                                                 if _as_url(reply_data.get('id')) is None:
                                                     continue
                                                 try:

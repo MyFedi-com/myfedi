@@ -1,10 +1,9 @@
 """A settings page's fields for one domain (spec 2026-11-20-multitenant-domain-config-design.md, MT3 and MT4).
 
 Each `Setting` names a form field and the `domain_config` column it edits. The default domain's page shows its row's
-values as the form declares its fields. A sister domain's page shows the same form with each field able to say "the
-default domain's": a yes/no box becomes a choice of the default domain's, yes or no; a choice gains the default domain's; a
-number may be left blank; text left blank is the default domain's already (MT3). Saving a sister's "the default domain's"
-stores NULL, so the default domain's value applies, and goes on applying when the default domain's changes.
+values as the form declares its fields. On a sister domain's page each field can also say "the default domain's": a
+yes/no box becomes a three-way choice, a choice gains the option, and a number or text may be left blank. That stores
+NULL, so the default domain's value applies, and goes on applying when it changes.
 """
 from __future__ import annotations
 

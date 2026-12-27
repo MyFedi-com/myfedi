@@ -137,12 +137,6 @@ def translation_service_languages(endpoint, api_key):
 @bp.route('/', methods=['GET', 'POST'])
 @login_required
 def admin_home():
-    # Every other route on this blueprint carries @permission_required(...);
-    # this one carried nothing but @login_required, so any registered account
-    # could read the host's load averages, core count, disk usage, plugin list
-    # and overdue cron tasks. The dashboard is for anyone who holds a role
-    # (RBAC: 'see admin dashboard' is holding any grant), which is what the
-    # navigation asks before showing this page's link (app/templates/base.html).
     if not holds_any_grant(current_user.get_id()):   # 'see admin dashboard' is holding any grant at all
         abort(403)
 
@@ -296,8 +290,8 @@ def admin_site():
         found = offsite_by_field(domain.domain, values['additional_css'], html['sidebar'], html['about'], kept_logos,
                                  values['description'], kept_dark)
         # A field that ends inside markup is finished by whatever the page writes after it, which nothing here can
-        # check: the onion's pages would drop it (app/branding.py), so the onion refuses it; elsewhere it is advised.
-        # The CSS is read as HTML on the onion only, as its pages read it.
+        # check: the onion refuses it, other domains are advised. The CSS is read as HTML on the onion only, as its
+        # pages read it.
         texts = {'description': values['description'], 'sidebar': html['sidebar'], 'about': html['about']}
         if domain.is_onion:
             texts['additional_css'] = values['additional_css']
@@ -397,8 +391,8 @@ def admin_domains():
 @permission_required('manage domains')
 def admin_domains_default(domain_id):
     """Make a domain the default domain, whose settings every other domain's blank ones are (spec
-    2026-12-05-default-domain-design.md, DD4): the page says what that changes, and its button does it. It changes
-    every domain's inherited settings, so it takes `change instance settings` as well as `manage domains`."""
+    2026-12-05-default-domain-design.md, DD4): the page says what that changes, and its button does it. Needs `change
+    instance settings` as well as `manage domains`, since it changes what every domain inherits."""
     if not user_access('change instance settings', current_user.get_id()):
         return redirect(url_for('auth.permission_denied'))
     row = db.session.get(SiteDomain, domain_id) or abort(404)
@@ -434,8 +428,8 @@ def setting_labels() -> dict[str, str]:
 
 def _drop_empty_microblogs(site_domain_id: int) -> bool:
     """Delete the domain's own microblogs community while nothing was posted in it (spec
-    2026-12-09-per-domain-microblogs-design.md): the site made it, so it does not keep the domain. True when a row
-    still refers to it (a member, a block), and it is kept."""
+    2026-12-09-per-domain-microblogs-design.md), so it does not keep the domain. True when a row still refers to it (a
+    member, a block), and it is kept."""
     try:
         with db.session.begin_nested():
             for community in empty_microblogs(site_domain_id):
@@ -631,8 +625,7 @@ def admin_misc():
         # keyed by SECRET_KEY, as v1.9.3 does: two instances sharing one Redis do not close each other
         app_pkg.redis_client.set('pause_federation', '666', ex=86400 * 365 * 10)
         site.registration_mode = 'Closed'
-        # No `if close_form.announcement.data:` guard -- announcement carries
-        # DataRequired(), so validate() above has already refused an empty one.
+        # never empty: announcement carries DataRequired(), which validate() above has checked
         set_setting('announcement', close_form.announcement.data)
         set_setting('announcement_html', markdown_to_html(close_form.announcement.data, anchors_new_tab=False, a_target=""))
         db.session.commit()
@@ -834,17 +827,8 @@ def admin_federation_preload():
                 continue
 
             # sort out any instances we have already banned.
-            #
-            # instance_banned(), not a membership test against the raw
-            # banned_instances rows: that second implementation missed every
-            # WILDCARD ban -- a Mastodon-style 'ev*l.com' is a pattern, not a
-            # domain, so `'evil.com' in banned_urls` is False -- and did no
-            # normalisation, so it also missed anything whose case or trailing
-            # dot differed from the stored row. The result was that "preload
-            # communities" could subscribe this instance to communities on an
-            # instance it had defederated. It is memoized for 150 seconds per
-            # domain, so the cost is one query per distinct instance rather
-            # than one per community.
+            # instance_banned() (memoized), not a membership test against the raw rows: it matches wildcard bans and
+            # normalises.
             elif instance_banned(community['baseurl']):
                 banned_count += 1
                 continue
@@ -966,13 +950,7 @@ def admin_federation_remote_scan():
         parsed_url = urlparse(remote_url)
         # Extract the server domain name
         server_domain = parsed_url.netloc
-        # instance_banned(), not a membership test against the raw
-        # banned_instances rows: that second implementation missed every
-        # WILDCARD ban -- a Mastodon-style 'ev*l.com' is a pattern, not a
-        # domain -- and did no normalisation, so it also missed a differing
-        # case or a trailing dot. Scanning a defederated instance and
-        # subscribing to its communities is the thing this check exists to
-        # stop.
+        # instance_banned(), not a membership test against the raw rows: it matches wildcard bans and normalises.
         if instance_banned(server_domain):
             flash(_('%(url)s is a banned instance.', url=remote_url))
             return redirect(url_for('admin.admin_federation_remote_scan'))
@@ -1007,11 +985,7 @@ def admin_federation_remote_scan():
             if e['rel'] == schema2p0 or e['rel'] == schema2p1:
                 remote_instanceinfo_url = e["href"]
 
-        # The REMOTE server chooses what its nodeinfo document contains, and a
-        # document with no 2.0 or 2.1 link left this name unbound -- so the next
-        # line raised UnboundLocalError and the admin got a 500 for asking about
-        # a server that answered something unexpected. An empty `links` list is
-        # enough to do it.
+        # The remote server chooses what its nodeinfo document contains.
         if remote_instanceinfo_url is None:
             flash(_('%(url)s did not advertise a nodeinfo 2.0 or 2.1 document.',
                     url=remote_url))
@@ -1042,12 +1016,8 @@ def admin_federation_remote_scan():
                     url=remote_url))
             return redirect(url_for('admin.admin_federation'))
 
-        # A page cap for the three paginated scans below. Each loops until a
-        # page comes back short, and the REMOTE server decides how long every
-        # page is -- so a server that always returns a full page kept the
-        # request going forever, holding a worker and growing the holding list
-        # without bound. 200 pages is 10,000 communities, past any real
-        # instance and still a finite answer for a hostile one.
+        # A page cap for the three paginated scans below: the remote server decides how long every page is, so one that
+        # always returns a full page would never end the loop.
         max_pages = 200
 
         if is_lemmy:
@@ -1118,11 +1088,8 @@ def admin_federation_remote_scan():
                             Candidate Communities based on filters: {len(candidate_communities)}, \
                             Communities to join request: {communities_requested}, \
                             Communities to join based on current filters: {len(community_urls_to_join)}."
-                # Not _(message): the f-string above is interpolated BEFORE
-                # gettext sees it, so the catalogue is asked for a string
-                # containing this scan's own numbers and can never match --
-                # D815's shape. This is a diagnostic summary, so it is flashed
-                # untranslated rather than pretending otherwise.
+                # Not _(message): the f-string is interpolated before gettext sees it, so it could never match the
+                # catalogue (D815).
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1194,11 +1161,7 @@ def admin_federation_remote_scan():
                             Candidate Communities based on filters: {len(candidate_communities)}, \
                             Communities to join request: {communities_requested}, \
                             Communities to join based on current filters: {len(community_urls_to_join)}."
-                # Not _(message): the f-string above is interpolated BEFORE
-                # gettext sees it, so the catalogue is asked for a string
-                # containing this scan's own numbers and can never match --
-                # D815's shape. This is a diagnostic summary, so it is flashed
-                # untranslated rather than pretending otherwise.
+                # Not _(message), as above (D815).
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1271,11 +1234,7 @@ def admin_federation_remote_scan():
                             Candidate Magazines based on filters: {len(candidate_communities)}, \
                             Magazines to join request: {communities_requested}, \
                             Magazines to join based on current filters: {len(community_urls_to_join)}."
-                # Not _(message): the f-string above is interpolated BEFORE
-                # gettext sees it, so the catalogue is asked for a string
-                # containing this scan's own numbers and can never match --
-                # D815's shape. This is a diagnostic summary, so it is flashed
-                # untranslated rather than pretending otherwise.
+                # Not _(message), as above (D815).
                 flash(message)
                 return redirect(url_for('admin.admin_federation_remote_scan'))
 
@@ -1320,10 +1279,8 @@ def admin_federation_remote_scan():
 def admin_federation_mastodon_scan():
     """Bulk-follow accounts from a Mastodon instance's public profile directory.
 
-    The two community scans on this page call Lemmy-family community APIs, which
-    Mastodon does not have. This is the people-shaped equivalent: read the opt-in
-    directory, filter it, and hand the handles to the existing bulk_follow, which
-    resolves each one through search_for_user and follows it.
+    Reads the opt-in directory, filters it, and hands the handles to bulk_follow, which resolves each one through
+    search_for_user and follows it.
     """
     mastodon_scan_form = MastodonDirectoryScanForm()
 
@@ -1346,11 +1303,8 @@ def admin_federation_mastodon_scan():
 
         domain = urlparse(remote_url).netloc
 
-        # The two community scans on this page refuse a banned instance, and so
-        # must this one: bulk_follow resolves each handle through
-        # search_for_user, which fetches the actor and creates local rows for
-        # it, so following accounts on a defederated instance is federating
-        # with it. The check was simply absent here.
+        # bulk_follow fetches each actor and creates local rows for it, so following accounts on a banned instance is
+        # federating with it.
         if instance_banned(domain):
             flash(_('%(url)s is a banned instance.', url=remote_url))
             return redirect(url_for('admin.admin_federation_mastodon_scan'))
@@ -1501,22 +1455,12 @@ def import_bans_task(contents):
                 if contents_json is None:
                     return
 
-                # .get(key, []) throughout, not contents_json[key]. Each
-                # section below commits on its own, so a file missing one key
-                # used to leave the database partly updated AND raise -- the
-                # worst of both. A section with nothing to import is now a
-                # no-op, which is what a partial file means.
+                # .get(key, []) throughout: each section commits on its own, so a missing key must be a no-op, not an
+                # error that leaves the database partly updated.
 
                 # import allowed_instances
                 if get_setting('use_allowlist'):
                     # check for allowed_instances existing and being more than 0 entries
-                    # `instances_allowed`, not `instance_allowed`. The latter is
-                    # the FUNCTION imported from app.utils, so isinstance(...,
-                    # list) was False for every file and the whole allowlist
-                    # import silently did nothing -- an instance in allowlist
-                    # mode could import a ban list and get no allowed instances
-                    # from it, with no error. The `and` short-circuited, so
-                    # len() on a function never ran and nothing raised.
                     instances_allowed = contents_json.get('allowed_instances', [])
                     if isinstance(instances_allowed, list) and len(instances_allowed) > 0:
                         # get the existing allows and their domains
@@ -1683,24 +1627,8 @@ def activity_json(activity_id):
         # Escaped: a valid document still carries a peer's strings, and v1.8.10 wrote them in as markup
         json_html = Markup('<pre><code>\n{}\n</code></pre>').format(pretty_json)
     else:
-        # D1383. This arm is reached precisely when the body did NOT parse, so
-        # `pretty_json` is the peer's bytes verbatim, and it was wrapped in a
-        # SINGLE backtick -- the weakest delimiter markdown has. Measured, one
-        # backtick in the body closed the span and the rest was rendered as
-        # markdown:
-        #
-        #     <code>{"a": "</code> <img loading="lazy" src="x"/>
-        #     <strong>bold</strong> <code>"}</code>
-        #
-        # `markdown_to_html` ends in `allowlist_html`, so this is markup
-        # injection rather than script: an attacker-chosen image (which fetches
-        # from their server when an admin opens the page) and attacker-chosen
-        # links, on the page an admin uses to inspect suspicious federation --
-        # and the body they most want to read comes out garbled.
-        #
-        # Escaped into a `<pre><code>` directly instead of going through markdown
-        # at all, which is the arm app/post/routes.py's source view already uses
-        # for a body it cannot safely fence.
+        # The body did not parse as JSON, so it is the peer's bytes verbatim: escaped directly, not fenced in markdown,
+        # which a backtick in it could close to inject images and links (D1383).
         json_html = Markup('<pre><code>{}</code></pre>').format(pretty_json)
 
     return render_template('admin/activity_json.html', title=_('Activity JSON'), json_html=json_html,
@@ -1842,16 +1770,8 @@ def admin_community_edit(community_id):
     form.languages.choices = select_choices(languages_for_form(all_languages=True))
     hold_community_text(form, community, current_user)
     if form.validate_on_submit():
-        # D1370. `community.name` is half of a local community's ActivityPub identity:
-        # `admin_community_move`, which the template links to from this very page,
-        # rewrites six URLs and `ap_domain` when it changes the name. This route wrote
-        # the name alone, so renaming a local community here left `ap_profile_id` and
-        # the rest pointing at `/c/<oldname>` -- a URL that no longer resolves, while
-        # every outbound activity went on citing it.
-        #
-        # Only a LOCAL community's URLs are ours to rewrite: a remote one's belong to
-        # the server that publishes it, and the template already warns that its
-        # settings are overwritten from there.
+        # A local community's name is part of its ActivityPub URLs, so they change together, as in
+        # `admin_community_move` (D1370). A remote community's URLs belong to its own server.
         if community.is_local() and form.url.data != community.name:
             home = community.home_domain()   # renamed on its own domain (plan C3)
             base = f"{domain_base_url(home)}/c/{form.url.data}"
@@ -1891,9 +1811,8 @@ def admin_community_edit(community_id):
         community.can_be_archived = form.can_be_archived.data
         community.downvote_accept_mode = form.downvote_accept_mode.data
 
-        # Both new images are stored before anything old is touched, and a banner save_banner_file refuses (its
-        # 400) deletes the icon just stored for it, so a refused upload leaves the community's images as they
-        # were. The old files are deleted only once the edit is committed, below.
+        # Both new images are stored before anything old is touched, and a banner save_banner_file refuses (its 400)
+        # deletes the icon just stored for it. The old files are deleted only once the edit is committed, below.
         new_icon = new_banner = None
         icon_file = request.files.get('icon_file')
         if icon_file and icon_file.filename != '':
@@ -1985,9 +1904,8 @@ def admin_community_delete(community_id):
         if form.confirm_name.data.strip().lower() != community.name.lower():
             form.confirm_name.errors.append(_('That is not the name of this community.'))
         else:
-            # Hidden now and deleted for good after the grace period, unless an admin restores it (usability D8).
-            # Logged now, by the admin who asked (Community.delete_dependencies later clears the entry's community, so
-            # the name is kept in its text).
+            # Hidden, then deleted for good after the grace period, unless an admin restores it (usability D8). The
+            # entry's text keeps the name, because Community.delete_dependencies later clears the entry's community.
             pending = schedule_deletion(community, current_user, form.reason.data)
             flash(_('%(name)s is hidden now, and will be deleted on %(date)s. Until then it can be restored from '
                     'this list.', name=community.display_name(), date=pending.due_at.strftime('%Y-%m-%d')))
@@ -2202,22 +2120,14 @@ def admin_topic_delete(topic_id):
     topic = db.session.get(Topic, topic_id) or abort(404)
     topic.num_communities = topic.communities.count()
     if topic.num_communities == 0:
-        # D1310. `Topic.parent_id` is a plain Integer with no foreign key, so
-        # deleting a parent left its children naming a row that is gone --
-        # `topic_tree` roots on `parent_id is None` and files everything else
-        # under its parent, so those children silently disappeared from the
-        # topics screen and the menu. They move up to where their parent was.
+        # `Topic.parent_id` has no foreign key, so the children move up to where their parent was rather than name a
+        # missing row, which `topic_tree` would never show (D1310).
         for child in Topic.query.filter(Topic.parent_id == topic.id).all():
             child.parent_id = topic.parent_id
         db.session.delete(topic)
         flash(_('Topic deleted'))
     else:
-        # D1309. The category was inside `_()` rather than beside it, and
-        # `flask_babel.gettext` takes no second positional argument: refusing
-        # this delete was `TypeError: Domain.gettext() takes 2 positional
-        # arguments but 3 were given`, a 500. The refusal matters -- `Topic.
-        # communities` cascades "all, delete-orphan", so deleting a topic that
-        # still has communities would take the communities with it.
+        # `Topic.communities` cascades "all, delete-orphan": deleting the topic would delete its communities (D1309).
         flash(_('Cannot delete topic with communities assigned to it.'), 'error')
     db.session.commit()
 
@@ -2295,9 +2205,6 @@ def admin_users():
     users = users.order_by(safe_order_by(sort_by, User, {'user_name', 'banned', 'reports', 'attitude', 'reputation', 'created', 'last_seen'}))
     users = users.paginate(page=page, per_page=page_length, error_out=False)
 
-    # `verified` is carried through like every other filter. Leaving it out
-    # meant paging past the first page silently dropped it and showed the
-    # unfiltered list under a heading that still said otherwise.
     next_url = url_for('admin.admin_users', page=users.next_num, search=search, local_remote=local_remote,
                        sort_by=sort_by, last_seen=last_seen, verified=verified,
                        subscription=subscription) if users.has_next else None
@@ -2331,18 +2238,7 @@ def admin_content():
         show = request.args.get('show', 'trash')
     days = request.args.get('days', 3, type=int)
 
-    # D1382. `title` was assigned only inside the three `show` branches and then
-    # passed to the template, so any other value was
-    # `UnboundLocalError: cannot access local variable 'title'` -- a 500. The
-    # chain is case-sensitive, so `?show=TRASH` was enough; measured, along with
-    # `?show=bogus` and `?show=`. `show` is also reflected into the four
-    # pagination `url_for` calls below, so an unrecognised value propagated into
-    # every link on the page.
-    #
-    # Normalised to the default this line already names rather than guarded at
-    # the template, and the last branch is an `else` so the chain is total: a
-    # value added to this tuple without a branch of its own shows the deleted
-    # view instead of crashing.
+    # An unknown `show` is the default, and the last branch below is an `else`, so `title` is always set (D1382).
     if show not in ('trash', 'spammy', 'deleted', 'approval'):
         show = 'trash'
 
@@ -2531,13 +2427,7 @@ def admin_user_edit(user_id):
         flash(_('Saved'))
         return redirect(url_for('admin.admin_users', local_remote='local' if user.is_local() else 'remote'))
     elif request.method == 'GET':
-        # `elif request.method == 'GET'`, not `else`. As an `else` this arm also
-        # ran for a POST the form REFUSED, overwriting the submission from the
-        # database -- so an admin whose role selection was rejected got their
-        # typed admin_note and their Banned tick silently replaced by the
-        # stored values, on a page that looked as though they had entered
-        # nothing. Measured: errors {'role': ['Not a valid choice.']} with
-        # admin_note redisplayed as 'the stored note'.
+        # GET only: a POST the form refused must show the submission again, not the stored values.
         if not user.is_local():
             flash(_('This is a remote user - most settings here will be regularly overwritten with data from the original server.'), 'warning')
         form.bot.data = user.bot
@@ -2608,11 +2498,8 @@ def admin_user_resend_email(user_id):
         send_email_verification(user)   # renders under the user's home domain
         message = _("Verification email sent!")
     except Exception:
-        # The exception text is LOGGED, not returned. str(e) on a mail failure
-        # names the relay, the credentials in use or the recipient's provider,
-        # and this response goes straight into the page. Concatenating onto a
-        # translated string was also D815's shape -- the catalogue was asked
-        # for a string ending in a stack of server detail.
+        # Logged, not shown: a mail failure's text can name the relay, the credentials in use or the recipient's
+        # provider.
         current_app.logger.exception('resend of verification email to user %s failed',
                                      user.id)
         message = _("Problem sending email - see the server log for details.")
@@ -2637,10 +2524,6 @@ def admin_users_add():
         if grants and not current_user.is_admin():
             abort(403)   # RB5: only an admin grants roles
         shared_admin.fill_new_account(user, form)
-        # No "remove the old avatar/cover" blocks here, unlike admin_user_edit:
-        # `user` is the User() built at the top of this function, so avatar_id
-        # and cover_id are always None and the ten lines that used to stand
-        # here could never run.
         profile_file = request.files.get('profile_file')
         if profile_file and profile_file.filename != '':
             file = save_icon_file(profile_file, 'users')
@@ -2711,12 +2594,8 @@ def admin_user_delete_task(user_id, current_user_id):
                 user: User = session.get(User, user_id)
                 current_usr = session.get(User, current_user_id)
                 if user:
-                    # The modlog entry is written for EVERY branch, and it is
-                    # written before the row is destroyed so display_name() and
-                    # link() still have something to read. It used to be in the
-                    # remote branch alone, so deleting one of this instance's
-                    # own accounts -- the case an audit trail exists for --
-                    # left no trace anywhere.
+                    # Logged for every deletion, local accounts included, and before the row goes, while display_name()
+                    # and link() still have something to read.
                     add_to_modlog('delete_user', actor=current_usr, target_user=user,
                                   link_text=user.display_name(), link=user.link())
 
@@ -2786,17 +2665,8 @@ def admin_reports():
             .filter(Report.deleted_at.isnot(None), scope.report_clause())
     else:
         reports = Report.query.filter(Report.status.in_(REPORT_STATUS_FILTERS[status]), scope.report_clause())
-    # D1384. `search` was read from the query string and passed to the template --
-    # which renders `<input type="search" name="search" value="{{ search }}">` --
-    # and never used in the query. An admin typed a term, the page reloaded with
-    # the box still filled, and nothing was filtered. Six sibling listings in this
-    # file implement the same parameter with `ilike` (communities four times,
-    # users, instances); this one only looked as though it did.
-    #
-    # `reasons` and `description` are the report's own text, which is what the box
-    # sits above. The suspect's name is not searched here: it lives on five
-    # different relationships depending on `Report.type`, and joining all of them
-    # is a different feature rather than this control's missing half.
+    # The report's own text only (D1384); the suspect's name is not searched, as it is on a different relationship for
+    # each `Report.type`.
     if search:
         reports = reports.filter(or_(Report.reasons.ilike(f"%{search}%"),
                                      Report.description.ilike(f"%{search}%")))
@@ -2849,9 +2719,8 @@ def _open_report_in_scope(report_id: int, scope) -> Report:
     return report
 
 
-# The admin queue only listed reports: closing one meant finding its community's moderation page, and a report
-# about an account or a chat has no community at all. These two act from the queue itself, with the same effects as
-# the community queue's (app/shared/report.py). POST only: login_required checks CSRF on a POST.
+# These two act from the queue itself, with the same effects as the community queue's (app/shared/report.py): a report
+# about an account or a chat has no community. POST only: login_required checks CSRF on a POST.
 @bp.route('/report/<int:report_id>/resolve', methods=['POST'])
 @login_required
 @permission_held_anywhere('administer all users')
@@ -3126,10 +2995,8 @@ def admin_instance_create_offline():
             db.session.commit()
             flash(_("Saved"))
         except Exception:
-            # D1320. Without the rollback the session stays in the failed state
-            # -- `PendingRollbackError` for anything that touches the database
-            # after this point in the request -- and the commonest way in is the
-            # domain already being here.
+            # Otherwise the session stays failed for the rest of the request; the commonest cause is the domain already
+            # being here (D1320).
             db.session.rollback()
             flash(_("Problem adding instance to database"))
             
@@ -3177,15 +3044,8 @@ def admin_community_move(community_id, new_owner):
         if form.new_owner.data:
             community.user_id = new_owner_user.id
         db.session.commit()
-        # D1318. This read `is_owner=new_owner_user.id` -- a user id into a
-        # Boolean column -- which SQLAlchemy refuses with `StatementError:
-        # (builtins.ValueError) Value 6 is not None, True, or False`. The bare
-        # `except` then swallowed it, so EVERY move left the new owner without a
-        # `community_member` row: `Community.moderators()` and
-        # `moderating_communities` both read that table, so the person the
-        # community was moved to could not moderate it. An owner elsewhere in
-        # the codebase is always `is_moderator=True, is_owner=True`, and a
-        # caller who is already a member is promoted rather than inserted twice.
+        # An owner is always `is_moderator=True, is_owner=True`; one who is already a member is promoted, not inserted
+        # twice (D1318).
         if form.new_owner.data:
             membership = CommunityMember.query.filter_by(
                 user_id=new_owner_user.id, community_id=community.id).first()

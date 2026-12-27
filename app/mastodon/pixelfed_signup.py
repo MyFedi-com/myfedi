@@ -1,19 +1,18 @@
 """Pixelfed's in-app sign-up, its API half (ruling R5; Pixelfed v0.15.2's AppRegisterController::verifyCode and
-onboarding): the app checks the code mailed by the web step (app.main.app_signup), then sends it again with a username,
-a name and a password, and gets an account and a token.
+onboarding): the app checks the code mailed by the web step (app.main.app_signup), then sends it again with a
+username, a name and a password.
 
 - POST /api/auth/app-code-verify (`email`, `verify_code`): `{"status": "success"}` or `{"status": "error"}`; 429 once
   the code's tries are used up (app.shared.signup_code).
 - POST /api/auth/onboarding (`email`, `verify_code`, `username`, `name`, `password`; `client_id`, `client_secret`,
   `scope` from an app that registered itself): the account is made by `register_user_from_api` under the web form's
-  rules (the address counts as checked: the code came back from it), and a token is issued only for an account that
-  may sign in now (`tokens.usable_user`): verified, no application waiting, not banned. Otherwise the account is made
-  and the answer is Pixelfed's `account_created_token_failed`, telling the person to sign in later. Without a client,
-  as Pixelfed's older path, a client of the person's own is registered and its id and secret are answered with the
-  token, which its app keeps for refreshing.
+  rules, its address counted as checked. A token is issued only for an account that may sign in at once
+  (`tokens.usable_user`), otherwise the answer is Pixelfed's `account_created_token_failed`. Without a client, one of
+  the person's own is registered and answered with the token.
 
-Not offered (404, as a Pixelfed with it off) where the web's form takes no sign-ups (`signup_code.offered`), nor to
-someone signed in. The display name is set after the account is made, as the profile page sets it."""
+404, as a Pixelfed with it off, where the web's form takes no sign-ups (`signup_code.offered`), and to someone signed
+in.
+"""
 import time
 
 from flask import g, jsonify, request

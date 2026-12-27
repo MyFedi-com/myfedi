@@ -1,8 +1,8 @@
 """One post as a viewer may read it, and the gate before a community's list of posts.
 
-The refusals are plain `Exception`s with the alpha API's texts: its error handler answers a bare `Exception` with a 400
-carrying `str(e)` and anything else (a subclass too) with a 500, and clients match on those texts. A later API maps
-each text to its own status.
+The refusals are plain `Exception`s with the alpha API's texts, which clients match on: its error handler answers a
+bare `Exception` with a 400 carrying `str(e)`, and a subclass with a 500. A later API maps each text to its own
+status.
 """
 from app.extensions import db
 from app.activitypub.objects import normalise_actor_string
@@ -17,10 +17,8 @@ from app.visibility import can_view
 
 def unpublished_refused(post: Post, viewer_id: int | None) -> bool:
     """Whether a post not yet published (scheduled, a draft, or held for review) is refused the viewer, as its web
-    page refuses it (app.post.util.post_refusal, app.post.routes.refuse_unpublished_post): it is its author's, its
-    community's moderators' and staff's who moderate every community, and nobody else's until it is published. Every
-    API's read and action of one post asks it (the Mastodon API's `readable`, alpha's and Lemmy's through
-    `refuse_unreadable_post` and `a_visible_post`)."""
+    page refuses it (app.post.routes.refuse_unpublished_post): only its author, its community's moderators and
+    staff who moderate every community may see it. Every API's read and action of one post asks this."""
     if post.status >= POST_STATUS_PUBLISHED:
         return False
     if viewer_id is None:
@@ -35,11 +33,10 @@ def unpublished_refused(post: Post, viewer_id: int | None) -> bool:
 def refuse_unreadable_post(post: Post, user_id: int | None, restrictions: Restrictions) -> None:
     """Refuse the post `post` to the viewer `user_id` (None: nobody signed in) when they may not read it on its own.
 
-    The caller found the post first (`app.local_only.found_here`: an id nobody holds and a post hidden on this
-    storefront are one answer, `post not found`). A post the viewer may not see (followers-only, unpublished, local-only
-    to an anonymous reader: `can_view`) is `post not found` too, so the answer does not confirm it exists (interop D7);
-    a post of a private community the viewer does not belong to is refused by name, signed in or not. A deleted or
-    removed post is not refused (its view blanks it), and neither is one by a person or instance the viewer blocked."""
+    A post they may not see (followers-only, unpublished, or local-only to an anonymous reader) is `post not
+    found`, the answer for an id nobody holds, so it does not confirm that the post exists (interop D7). A post of
+    a private community they do not belong to is refused by name. A deleted post is not refused (its view blanks
+    it), nor one by a person or instance the viewer blocked."""
     if not can_view(post, user_id) or unpublished_refused(post, user_id):
         raise Exception('post not found')
     if post.community.private and post.community_id not in restrictions.private_community_ids:
@@ -48,9 +45,8 @@ def refuse_unreadable_post(post: Post, user_id: int | None, restrictions: Restri
 
 def refuse_private_thread(community: Community | None, user_id: int | None) -> None:
     """Refuse a private community's comments (a thread, a branch of one, or a list of the community's comments) to
-    the viewer `user_id` (None: nobody signed in) unless they are a member, as its posts are refused: an anonymous
-    reader is asked to sign in, a signed-in non-member is told membership is required. Membership is the viewer's own,
-    whatever blocks a caller exempts them from. An open community, and none at all, refuse nothing."""
+    the viewer `user_id` (None: nobody signed in) unless they are a member. Membership is the viewer's own,
+    whatever blocks a caller exempts them from. `community` may be None, which refuses nothing."""
     if community is None or not community.private:
         return
     if not user_id:
@@ -60,8 +56,8 @@ def refuse_private_thread(community: Community | None, user_id: int | None) -> N
 
 
 def refuse_private_community(community_id, community_name, user_id, user):
-    """Refuse a post list of the private community `community_id` or `community_name` names to a caller who is not a
-    member. A community nobody holds, and one hidden here (`hidden_here`), list nothing and are not refused, so the
+    """Refuse a post list of the private community `community_id` or `community_name` names to a caller who is not
+    a member. A community nobody holds and one hidden here (`hidden_here`) are not refused and list nothing, so the
     answer tells neither from the other (follow-up F6, m2)."""
     if community_id:
         community = db.session.get(Community, community_id)

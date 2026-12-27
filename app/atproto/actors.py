@@ -1,14 +1,12 @@
 """ATProto actors as remote Users (ATProto spec 2026-11-23 §4, §7; A6).
 
-Every ATProto account is a remote `User` on one Instance row, `bsky.app`, with software `atproto`: blocking that
-instance blocks the whole network with the existing tools. An actor's `ap_profile_id` and `ap_public_url` are its
-bsky.app profile address (`https://bsky.app/profile/<did>`), which is where its profile links, and which carries
-the DID; its `ap_id` and `user_name` are its handle, so it shows and links as `@handle`. It has no inbox: nothing
-is sent to it over ActivityPub. Its posts' `ap_id`s are their bsky.app addresses too (`post_url`), since PieFed
-keeps only http(s) ids; `at_uri_of` turns one back.
+Every ATProto account is a remote `User` on one Instance row, `bsky.app`, so blocking that instance blocks the whole
+network. Its `ap_profile_id` and `ap_public_url` are its bsky.app profile address, which carries the DID; its `ap_id`
+and `user_name` are its handle. It has no inbox: nothing is sent to it over ActivityPub. Its posts' `ap_id`s are
+bsky.app addresses too (`post_url`), as PieFed keeps only http(s) ids; `at_uri_of` turns one back.
 
-Following one (A6) is recorded here at once, accepted, and sends nothing: the consumer (app.atproto.jetstream)
-reads the DIDs anyone here follows, and the actor's latest posts are read from its PDS (`followed`).
+Following one (A6) is recorded here, accepted at once, and sends nothing: the consumer (app.atproto.jetstream) reads
+the followed DIDs, and the actor's latest posts come from its PDS (`followed`).
 """
 import re
 from collections import Counter

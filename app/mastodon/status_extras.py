@@ -1,20 +1,19 @@
-"""A status's other reads and actions from a Mastodon app: several statuses at once, who favourited and who boosted one,
-its edit history, the statuses quoting it, and its translation; and what PieFed has no form of, answered as Mastodon
-answers a refusal.
+"""A status's other reads and actions from a Mastodon app: several statuses at once, who favourited and who boosted
+one, its edit history, the statuses quoting it, and its translation; and what PieFed has no form of, answered as a
+refusal.
 
-- favourited_by: favourites are upvotes (M5), and who voted is shown on the web to the community's moderators and to
-  staff who moderate every community (its voting activity page), so it is listed to them and refused to anyone else,
-  as that page refuses them.
-- reblogged_by: a boost is public (an Announce to the booster's followers), so its boosters are listed to anyone who
-  may read the post. A comment is never boosted.
-- history: PieFed keeps no earlier version of an edited post or comment, so the history is the version there is.
+- favourited_by: favourites are upvotes (M5), so they are listed only to whom the web's voting activity page shows
+  them, the community's moderators and staff who moderate every community.
+- reblogged_by: a boost is public, so it is listed to anyone who may read the post. A comment is never boosted.
+- history: PieFed keeps no earlier versions, so it is the one there is.
 - quotes: the posts and comments quoting it that the viewer may read.
-- translate: through the translator the web's translate buttons use (TRANSLATE_ENDPOINT); 503 when none is set up or
-  it fails, and 403 for a followers-only or direct status, which Mastodon never translates.
-- pin: a person pins their own open posts to their profile, up to five (modern UI P4, MU19); a community's moderators'
-  pin still shows as `pinned`, and only they undo it.
-- mute and unmute: the status's thread (its post's) muted for the viewer's notifications (ruling R4). Revoking a quote
-  and setting a quote policy have no form here."""
+- translate: through TRANSLATE_ENDPOINT; 503 when none is set up or it fails, and 403 for a followers-only or direct
+  status, which Mastodon never translates.
+- pin: a person pins up to five of their own open posts to their profile (modern UI P4, MU19); a community's
+  moderators' pin still shows as `pinned`, and only they undo it.
+- mute and unmute: the status's thread muted for the viewer's notifications (ruling R4). Revoking a quote and setting
+  a quote policy have no form here.
+"""
 from flask import current_app, g, jsonify, request
 from markupsafe import escape
 

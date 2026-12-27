@@ -13,12 +13,11 @@ from app.utils import ApiAuthError
 
 
 class ApiArgumentsParser(FlaskParser):
-    """webargs' parser, except that a JSON body nested too deeply to decode is refused like any other invalid JSON,
-    and a query string that is not UTF-8 is refused too.
+    """webargs' parser, except that a JSON body nested too deeply to decode, and a query string that is not UTF-8, are
+    each refused with a 400 like any other invalid input.
 
-    json.loads raises RecursionError for one, and webargs turns only JSONDecodeError and UnicodeDecodeError into its
-    400 "Invalid JSON body.", so the RecursionError reached shared_error_handler and was answered as an internal error,
-    a 500 -- for a body anyone can send before any login check, since arguments are parsed before the view runs.
+    json.loads raises RecursionError for such a body, which webargs does not handle: anyone could cause a 500, since
+    arguments are parsed before the view checks the login.
     """
 
     def _raw_load_json(self, req):
@@ -29,7 +28,7 @@ class ApiArgumentsParser(FlaskParser):
 
     def load_querystring(self, req, schema):
         # Werkzeug decodes the raw query string as strict UTF-8 when request.args is first read, which for a GET
-        # listing is here: a raw byte such as 0xD1 in the URL raised UnicodeDecodeError, answered as a 500.
+        # listing is here: a raw byte such as 0xD1 in the URL raises UnicodeDecodeError, the caller's mistake.
         try:
             return super().load_querystring(req, schema)
         except UnicodeDecodeError as error:
@@ -162,24 +161,13 @@ def shared_error_handler(e):
         return jsonify(response), 400
     elif isinstance(e, HTTPException) and isinstance(getattr(e, 'data', None), dict) \
             and 'message' in e.data:
-        # flask_smorest's abort() stashes the reason it was given in `e.data`,
-        # and `str(e)` is Werkzeug's generic description instead. Without this
-        # branch, every deliberate refusal in app/api/alpha/routes.py -- all
-        # 117 of them, including "alpha api is not enabled" -- reached the
-        # caller as "400 Bad Request: The browser (or proxy) sent a request
-        # that this server could not understand", for a request the server
-        # understood perfectly and refused on purpose.
+        # flask_smorest's abort() puts its reason in `e.data`; `str(e)` is only Werkzeug's generic description.
         response = {"code": e.code, "message": e.data['message'], "status": e.name}
         return jsonify(response), e.code
     else:
-        # D1390, D895. `str(e)` is the API's error contract only for the
-        # deliberate refusals: the bare `Exception('incorrect_login')`,
-        # `Exception('access_denied')` and the like throughout app/shared and
-        # app/api/alpha/utils, new_reply's PostReplyValidationError, and
-        # validation and HTTP errors. Anything else is an internal error whose
-        # `str()` may name a table, a column, the full SQL statement and its
-        # bound parameters, or a path -- a SQLAlchemyError measurably did. It is
-        # logged and sent to Sentry; the caller gets a generic 500.
+        # `str(e)` is the API's error contract only for deliberate refusals: a bare `Exception('incorrect_login')` and
+        # the like, new_reply's PostReplyValidationError, and validation and HTTP errors. Any other error's text may
+        # hold SQL, its parameters or a path, so it is logged and the caller gets a generic 500 (D1390, D895).
         if type(e) is Exception or isinstance(e, (PostReplyValidationError, ValidationError, HTTPException)):
             # D537: a refusal is routine and caller-driven, so info, not a stack trace and a Sentry event
             if str(e) not in AUTH_ERROR_MESSAGES:

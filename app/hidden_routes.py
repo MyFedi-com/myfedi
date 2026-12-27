@@ -1,25 +1,22 @@
-"""One gate, in front of every view, for the routes that name an account, community, feed, post or reply (follow-up
-F6; feeds from per-domain feeds Task 7).
+"""One gate, in front of every view, for the routes that name an account, community, feed, post or reply (follow-up F6;
+feeds from per-domain feeds Task 7).
 
-Off its own domain a local-only domain's rows are hidden from every reader (`hidden_here`). A route whose arguments
-name one must answer exactly as a route naming a row nobody holds, or the difference tells a clearnet reader what
-exists on the onion. So the answer for both is decided here, before any view runs, and is the same `abort(404)`:
+Off its own domain a local-only domain's rows are hidden from every reader (`hidden_here`). A route naming one must
+answer exactly as a route naming a row nobody holds, or the difference tells a clearnet reader what exists on the onion.
+So both are decided here, before any view runs, with the same `abort(404)`:
 
-- an id argument (`ID_ARGUMENTS`) that names a hidden row, or no row at all, is 404. This is intended: a view that
-  answered an id nobody holds with a flash, a redirect or an htmx fragment answers 404 while anything is hidden on its
-  storefront, since a different answer for the two would be the oracle (re-review N-m9);
-- a name argument that is a handle on a hidden domain (`bob@<onion>`), or a host argument that is a hidden domain,
-  is 404 whether or not the name is held there, so a lookup tells nothing either;
-- a bare `/u/<name>` on the primary domain also finds an account by its alternate name, on any domain, so that one
-  is looked up, and 404 when it is hidden here.
+- an id argument (`ID_ARGUMENTS`) that names a hidden row, or no row at all, is 404 while anything is hidden on this
+  storefront, whatever the view would have answered (re-review N-m9);
+- a name argument that is a handle on a hidden domain (`bob@<onion>`), or a host argument that is a hidden domain, is
+  404 whether or not the name is held there;
+- a bare `/u/<name>` on the primary domain also finds an account by its alternate name, on any domain, so that one is
+  looked up, and 404 when it is hidden here;
+- a feed name is judged by its host alone: the view's resolver (`actor_to_feed`) answers a hidden one as one
+  nobody holds.
 
 It asks only the storefront's part of the rule (`signed_in=True`): what a logged-out reader is refused (plan C2) is each
-view's own answer. When nothing is hidden on this storefront it asks nothing at all, so a site with no local-only
-domain, and the onion itself, keep every answer they had. Any string argument holding a NUL is 404 everywhere, on
-every route: it names no row, and Postgres refuses it in a string; so is a host argument that names no host.
-
-A feed name is judged by its host alone, as an account's or a community's is: whether a bare name is held is the
-view's to answer, through the one resolver (`actor_to_feed`), which answers a hidden feed as one nobody holds.
+view's own answer. When nothing is hidden on this storefront only a post hidden from the whole site is refused. A string
+argument holding a NUL, which Postgres refuses, or a host argument that names no host, is 404 everywhere.
 
 Every argument of every route is either in the table or on `NON_OBJECT_ARGUMENTS`, the arguments that name nothing a
 reader could be hidden from; tests/test_hidden_routes_table.py walks the URL map and fails on any other."""
@@ -79,8 +76,8 @@ def _blocklist_hidden(blocklist) -> bool:
 
 
 def _blocklist_name_hidden(name: str) -> bool:
-    """`_handle_hidden`, and for one of ours, whether the blocklist the `/b/<actor>` and `/blocklist/<actor>/...` views
-    find by it (`actor_to_blocklist`) is hidden here, so a hidden account's list answers as a name nobody holds."""
+    """`_handle_hidden`, and for one of ours, whether the blocklist the views find by it (`actor_to_blocklist`) is
+    hidden here."""
     if _handle_hidden(name):
         return True
 
@@ -131,13 +128,12 @@ NON_OBJECT_ARGUMENTS = {
     # rows that are not an account, community, feed, post or reply
     'offer_id': None, 'subscription_id': None,
     # a payment provider's webhook; which of Mastodon's admin lists PieFed keeps none of (app.mastodon.admin); or a
-    # token set's owner kind (modern UI P6), whose API answers an owner the token's person may not edit, hidden or
-    # not, with the same 404 (app.tokens.api._owner)
+    # token set's owner kind (modern UI P6), whose API gives one 404 for every refusal (app.tokens.api._owner)
     'kind': ('/payments/webhook/', '/api/v1/admin/', '/admin/sign_up_blocks/', '/api/v1/trends/', '/api/tokens/v1/sets/'),
     'owner_id': ('/api/tokens/v1/sets/',),
-    # modern UI P4-P8: the signed-in person's own pins and featured items, and which way one moves; a caption of a
-    # post its post_id names (gated); a Tube kiosk by name; a token set's upload, file type and preview signature,
-    # each route deciding itself who may see the owner, with one 404 for every refusal (app.tokens.routes)
+    # modern UI P4-P8: the signed-in person's own pins and featured items, and which way one moves; a caption of a post
+    # its post_id names (gated); a Tube kiosk; a token set's upload, file type and preview signature, with one 404 for
+    # every refusal (app.tokens.routes)
     'pin_id': ('/user/pins/',), 'feature_id': ('/user/features/',), 'direction': ('/user/pins/', '/user/features/'),
     'caption_id': ('/post/',), 'kiosk': ('/tube/',),
     'asset_id': ('/tokens/assets/', '/tokens/preview/', '/api/tokens/v1/sets/'), 'extension': ('/tokens/',),
@@ -153,8 +149,8 @@ NON_OBJECT_ARGUMENTS = {
     'activity_id': None, 'page_id': None, 'revision_id': None, 'slug': None,
     'domain_id': None,   # a link domain (/d/) or, for an admin, a hosted domain's settings
     'role_id': ('/admin/',), 'grant_id': ('/admin/',),   # a role and a grant (RBAC), Admin's pages alone
-    # a gift or referral code (paid membership G6), monetization's page; or one made for the signed-in member to hand
-    # out, whose QR code is answered to that member alone (owner 2026-11-16)
+    # a gift or referral code (paid membership G6), monetization's page; or the signed-in member's own to hand out
+    # (owner 2026-11-16)
     'code_id': ('/admin/payments/codes/', '/user/settings/referrals/codes/'),
     'app_id': ('/user/settings/apps/',),   # an OAuth app; revoking touches the signed-in person's own tokens alone
     # connected accounts: a service by name, and the signed-in person's own connection or post copy (404 for anyone
@@ -162,18 +158,17 @@ NON_OBJECT_ARGUMENTS = {
     'service_name': ('/user/settings/connections/',),
     'connection_id': ('/user/settings/connections/',), 'crosspost_id': ('/user/settings/crossposts/',),
     # Mastodon's API (plan W1.2): a status id is a snowflake naming a post or comment, a list id a joined community;
-    # their routes answer a hidden one as one nobody holds themselves (app.mastodon.readable, _joined)
+    # their routes answer a hidden one as one nobody holds (app.mastodon.readable, _joined)
     'status_id': ('/api/v1/statuses/', '/api/admin/moderate/post/', '/api/v1.1/archive/', '/api/pixelfed/v1/archive/'),
     'list_id': ('/api/v1/timelines/list/', '/api/v1/lists/', '/api/v1/watched-words/server/lists/'),
     'media_id': ('/api/v1/media/',),   # the viewer's own upload: anyone else's is answered as one nobody holds
-    # a poll is its post's (answered as nobody's when the viewer may not read it: app.mastodon.polls); a filter's
-    # keywords are the viewer's own (anyone else's as nobody's: app.mastodon.filters); the site's announcement and a
-    # hashtag name nobody's row
+    # a poll is its post's (app.mastodon.polls); a filter's keywords are the viewer's own (app.mastodon.filters); the
+    # site's announcement and a hashtag name nobody's row
     'poll_id': ('/api/v1/polls/',),
     'keyword_id': ('/api/v2/filters/keywords/', '/api/v1/filters/'), 'announcement_id': ('/api/v1/announcements/',),
-    # the rest of Mastodon's API (its completion): a status quoting another, a notification group (one notification,
-    # the viewer's own), a scheduled status (the viewer's own post, anyone else's answered as none), a date of the
-    # terms; and what PieFed keeps none of, every id answered alike (app.mastodon.absent, grouped, discover)
+    # the rest of Mastodon's API: a status quoting another, a notification group and a scheduled status (the viewer's
+    # own), a date of the terms; and what PieFed keeps none of, every id answered alike (app.mastodon.absent, grouped,
+    # discover)
     'quoting_status_id': ('/api/v1/statuses/',), 'group_key': ('/api/v2/notifications/',),
     'scheduled_id': ('/api/v1/scheduled_statuses/',), 'date': ('/api/v1/instance/terms_of_service/',),
     'request_id': ('/api/v1/notifications/requests/',), 'featured_id': ('/api/v1/featured_tags/',),
@@ -198,10 +193,9 @@ NON_OBJECT_ARGUMENTS = {
     # the person's own (anyone else's answered as none), an instance ban
     '_rest': ('/api/v0/groups/', '/api/admin/'),
     'place_id': ('/api/v1.1/places/', '/api/pixelfed/v1/places/'), 'token_id': ('/api/v1.1/accounts/',),
-    # Mastodon's admin API (app.mastodon.admin): a block or allow on the federation page's lists, which name no row of
-    # a domain of ours; a report's id is the admin queue's, answered as none when hidden here (app.shared.admin)
-    # a post hidden from the whole site, which every gate above answers as one nobody holds: its own list shows it
-    # again, to who may (app.shared.site_hidden.hidden_post: any other id is one 404)
+    # Mastodon's admin API (app.mastodon.admin): a block or allow on the federation page's lists; a report's id is the
+    # admin queue's, answered as none when hidden here (app.shared.admin)
+    # a post hidden from the whole site: its own list shows it again, to who may (app.shared.site_hidden.hidden_post)
     'hidden_post_id': ('/admin/hidden_posts/',),
     'words_list_id': ('/admin/watched_words/',),   # a list of the server's watched words: no row of a domain
     'block_id': ('/api/v1/admin/', '/admin/sign_up_blocks/'),   # a domain, IP or e-mail block: no account's row
@@ -237,10 +231,9 @@ NON_OBJECT_ARGUMENTS = {
     'change': ('/admin/domains/', '/api/v1/admin/', '/admin/report/'),   # what to do: a theme's, or an admin API's undo of a state
 }
 
-# Routes that answer every id alike, so they tell nothing, and that an onion account must still reach wherever the link
-# was built: the unsubscribe links of an email, which a task builds on the primary domain for every account. And a
-# modern UI token stylesheet, named by its owner's kind and id: it decides itself who may see that owner, hidden-here
-# included, and answers every refusal with the same 404 (app.tokens.access)
+# Routes that answer every id alike, so they tell nothing: an email's unsubscribe links, which a task builds on the
+# primary domain for every account, onion ones included; and a modern UI token stylesheet, which gives one 404 for every
+# refusal, hidden here included (app.tokens.access)
 EXEMPT_ENDPOINTS = frozenset({'user.user_newsletter_unsubscribe', 'user.user_email_notifs_unsubscribe', 'tokens.stylesheet'})
 
 
@@ -305,9 +298,8 @@ def off_this_host(url: str | None) -> bool:
 
 
 class _Plan:
-    """What one link or notification names, gathered without a query, so a page's worth resolve in one query per
-    model: `hidden` when that is already known (a hidden host or handle, a hidden instance row), else the rows and the
-    bare `/u/` names that decide it."""
+    """What one link or notification names, gathered without a query, so a page's worth resolve in one query per model:
+    `hidden` when that is already known, else the rows and the names that decide it."""
     __slots__ = ('hidden', 'rows', 'names', 'stored')
 
     def __init__(self):
@@ -372,8 +364,8 @@ def _plan_notification(notification) -> _Plan:
 
 
 def _hidden_ids(model, ids: set) -> set:
-    """The ids of `ids` whose `model` rows are hidden here, in one query. The rows themselves are read in one more, so
-    the page's own lookups of them (target_link) find them in the session."""
+    """The ids of `ids` whose `model` rows are hidden here, in one query. The rows are read in one more, so that the
+    page's own lookups of them (target_link) find them in the session."""
     ids = {id_ for id_ in ids if 0 < id_ <= _PG_INT_MAX}
     if not ids:
         return set()
@@ -390,8 +382,8 @@ def _hidden_ids(model, ids: set) -> set:
 
 
 def _stored_hidden(model, names: set) -> set:
-    """Which bare names a notification stored before follow-up F1 name a row hidden here: the primary domain's
-    (stored_name_id), so only when the primary domain itself is hidden here. A handle's host decides it already."""
+    """Which names a notification stored before follow-up F1 name a row hidden here. A bare one is the primary domain's
+    (stored_name_id), so only when that domain is hidden here; a handle's host decides it."""
     bare = {name.lower() for name in names if '@' not in name}
     if not bare or not hidden_primary_domain():
         return {name for name in names if '@' in name and _handle_hidden(name)}
@@ -423,9 +415,8 @@ def _resolve(plans: list) -> list:
 
 
 def path_hidden_here(url: str | None) -> bool:
-    """Whether `url`, one of our own pages (a notification's link), names a row hidden here, so it is never followed
-    or linked: the redirect would spell the onion's name (follow-up F6). See `_plan_path`. A row that is gone names
-    nothing hidden."""
+    """Whether `url`, one of our own pages (a notification's link), names a row hidden here, so it is never followed or
+    linked: the redirect would spell the onion's name (follow-up F6). A row that is gone is not hidden."""
     if not url or not hides_anything_here():
         return False
     plan = _Plan()
@@ -434,10 +425,9 @@ def path_hidden_here(url: str | None) -> bool:
 
 
 def hidden_notifications(notifications) -> list:
-    """Whether each of `notifications` is about something hidden here (follow-up F6): its link, as stored or as
-    following it resolves it, names a hidden row, or its author, or its targets name a hidden post, reply, community
-    or account. Its page then shows only the note (`hidden_note`). A page of them costs one query per model, whatever
-    their number (N-m4), and none at all where nothing is hidden."""
+    """Whether each of `notifications` is about something hidden here (follow-up F6), by its link, its author or its
+    targets; its page then shows only the note (`hidden_note`). One query per model for all of them (N-m4), and none
+    where nothing is hidden."""
     notifications = list(notifications)
     if not notifications or not hides_anything_here():
         return [False] * len(notifications)
@@ -450,10 +440,9 @@ def notification_hidden(notification) -> bool:
 
 
 def _stamped_notifications(user_id: int, unread_only: bool):
-    """The columns `hidden_notifications` reads of the stamped notifications of the account `user_id`, only the unread
-    ones when `unread_only` says so. The predicate is the partial index's own, the bare `local_only`: Postgres uses a
-    partial index only when the query's WHERE implies the index's, and it does not read `local_only IS TRUE` as
-    implying it (re-review 4, M1)."""
+    """The columns `hidden_notifications` reads of the account's stamped notifications, only the unread ones with
+    `unread_only`. The predicate is the bare `local_only`, as in the partial index: Postgres does not use that index for
+    `local_only IS TRUE` (re-review 4, M1)."""
     query = select(Notification.url, Notification.targets, Notification.author_id, Notification.read,
                    Notification.notif_type, Notification.subtype).where(Notification.user_id == user_id,
                                                                         Notification.local_only)
@@ -463,11 +452,9 @@ def _stamped_notifications(user_id: int, unread_only: bool):
 
 
 def _hidden_counts(user_id: int, unread_only: bool) -> Counter:
-    """The notifications of the account `user_id` hidden here (`hidden_notifications`), only the unread ones when
-    `unread_only` says so, counted by `(read, notif_type, subtype)`. Nothing, and no query, where nothing is hidden.
-    Elsewhere one query, on the partial index of the stamped ones, reads the columns the batch looks at, of only the
-    notifications stamped as naming a local-only row; the batch costs one query per model. So the rows read are the
-    onion-related ones, whatever the number of others (re-review 3, I1)."""
+    """The notifications of the account `user_id` hidden here, only the unread ones with `unread_only`, counted by
+    `(read, notif_type, subtype)`. Reads only the rows stamped as naming a local-only row (re-review 3, I1), and none
+    where nothing is hidden."""
     if not hides_anything_here():
         return Counter()
     rows = db.session.execute(_stamped_notifications(user_id, unread_only)).all()
@@ -482,8 +469,8 @@ def hidden_unread(user_id: int) -> Counter:
 
 
 def hidden_by_read_state(user_id: int) -> Counter:
-    """All the notifications of the account `user_id` hidden here, counted by whether they are read, so a total
-    counts none of them, read or not (round 4 security scan)."""
+    """All the notifications of the account `user_id` hidden here, counted by whether they are read (round 4 security
+    scan)."""
     counts = Counter()
     for (read, _, _), count in _hidden_counts(user_id, False).items():
         counts[read] += count
@@ -492,7 +479,7 @@ def hidden_by_read_state(user_id: int) -> Counter:
 
 def unread_shown(user) -> int:
     """`user.unread_notifications` less the unread ones hidden here: the count a page or a client shows, so it never
-    promises notifications the list leaves out (re-review 2, m1). Computed once per request and count."""
+    promises notifications the list leaves out (re-review 2, m1). Computed once per request."""
     unread = max(user.unread_notifications or 0, 0)
     if not unread or not hides_anything_here():
         return unread

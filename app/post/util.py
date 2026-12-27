@@ -69,9 +69,9 @@ def convert_archived_replies_to_tree(archived_replies: list, post: Post) -> List
                 if child]
 
     def archived_local_only(reply_data, parent) -> bool:
-        """Whether the archived reply is local-only. An archive written before local-only content existed has no
-        such key: it is worked out as new_reply would, and where that cannot be done (no author row, or a parent
-        that only a stub was kept of) the reply is taken to be local-only, so it is not shown to anonymous readers."""
+        """Whether the archived reply is local-only. An older archive has no such key: it is worked out as
+        new_reply would, and where that cannot be done the reply is taken to be local-only, so it is not shown to
+        anonymous readers."""
         if 'local_only' in reply_data:
             return bool(reply_data['local_only'])
         author = db.session.get(User, reply_data['author_id']) if reply_data.get('author_id') else None
@@ -232,9 +232,8 @@ def tags_to_string(post: Post, exclude=()) -> str:
 
 
 def form_tags_string(post: Post) -> str:
-    """The tags field of a form filled from `post`. A local microblogs post leaves out its body hashtags: saving
-    stores them again from the body (spec 2026-10-14 §10 A12), and filling them in would make them explicit tags
-    that taking the #word out of the body could no longer drop."""
+    """The tags field of a form filled from `post`. A local microblogs post leaves out its body hashtags (spec
+    2026-10-14 §10 A12): saving stores them from the body again, and as explicit tags they would outlive the #word."""
     body_names = body_hashtags(post.body_html or '') if is_local_microblogs(post.community) else ()
     return tags_to_string(post, exclude=body_names)
 
@@ -262,35 +261,10 @@ def url_needs_archive(url) -> bool:
             if hostname.startswith('www.'):
                 hostname = hostname[4:]
         except ValueError:
-            # urlparse refuses some netlocs outright: an unbalanced IPv6 bracket
-            # ('https://[::1/x'), an address with two '::' runs, or a host that
-            # fails its NFKC confusability check. A URL with no determinable
-            # host is not one of the paywalled sites below.
-            #
-            # This clause is explicit rather than folded into the AttributeError
-            # one below, because the two describe different failures: this one
-            # is "urlparse would not read the string at all", that one is "it
-            # read it and found no host". Covered by
-            # tests/test_urlparse_valueerror_guards.py.
+            # urlparse refuses some netlocs outright, such as an unbalanced IPv6 bracket ('https://[::1/x')
             return False
         except AttributeError:
-            # `parsed_url.hostname` is None for a string with no authority --
-            # 'not-a-url' parses to path='not-a-url', netloc='' -- and
-            # None.lower() is AttributeError. That is the only exception the
-            # two lines above can raise once urlparse has returned: hostname is
-            # otherwise a str, on which .startswith() and the slice cannot
-            # fail.
-            #
-            # This used to be a bare `except:`, carrying a comment calling it "a
-            # separately reported defect". IT WAS NEVER REPORTED -- the two
-            # reported bare clauses were fixup_url's, both narrowed in 1d1f25be
-            # -- so the comment asserted a report that did not exist. Narrowed
-            # here rather than re-labelled, for the reason 1d1f25be documented
-            # at length: a bare `except:` swallows KeyboardInterrupt and
-            # SystemExit, and it swallows the test harness's own errors, which
-            # makes the region it wraps resistant to mutation testing.
-            # tests/test_url_needs_archive.py::TestHostlessUrlReachesTheGuards
-            # covers both arms.
+            # hostname is None for a string with no authority, such as 'not-a-url'
             return False
         if hostname == 'nytimes.com' and 'unlocked_article_code' in url:
             return False
@@ -359,9 +333,9 @@ NEEDS_LOGIN = 'login'   # post_refusal's answer for an anonymous reader of NSFW/
 
 
 def deleted_post_state(post: Post, viewer: User | None = None) -> str:
-    """How the post page treats a post of a banned community or a deleted post: 'live' (neither), 'author' (deleted by
-    its author: shown, with a notice), 'staff' (shown to a moderator, staff or the author, with a notice) or 'gone'
-    (404 for everyone else). `viewer` is the reader, the session's by default."""
+    """How the post page treats a post for `viewer` (by default the session's user): 'live' (neither deleted nor in
+    a banned community), 'author' (deleted by its author: shown, with a notice), 'staff' (shown to a moderator,
+    staff or the author, with a notice) or 'gone' (404 for everyone else)."""
     if not (post.community.banned or post.deleted):
         return 'live'
     if post.deleted_by == post.user_id:
@@ -375,12 +349,13 @@ def deleted_post_state(post: Post, viewer: User | None = None) -> str:
 
 
 def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool = True) -> int | str | None:
-    """The one place the post page's refusals are decided, in the order `show_post` applies them: 404 for a deleted
-    post or one the reader may not see (followers-only, unpublished, local-only), `NEEDS_LOGIN` for an anonymous
-    reader of NSFW/NSFL content, 403 for a private community or a restricted country, else None. `show_post` calls
-    this, and a link to a post asks it too, so a post nobody could open is never hinted at. `viewer` is the reader
-    (an API caller, say); by default the session's. `check_visibility=False` leaves out the post's own visibility
-    (followers-only), for a reply that is shown with only the post's title withheld: the other gates still apply."""
+    """The one place the post page's refusals are decided, in order: 404 for a deleted post or one the reader may not
+    see (followers-only, unpublished, local-only), `NEEDS_LOGIN` for an anonymous reader of NSFW/NSFL content, 403 for
+    a private community or a restricted country, else None. A link to a post asks it too, so a post nobody could open
+    is never hinted at.
+
+    `viewer` is the reader, by default the session's. `check_visibility=False` leaves out the post's own
+    visibility, for a reply shown with only the post's title withheld."""
     community = post.community
     who = current_user if viewer is None else viewer
     if deleted_post_state(post, viewer) == 'gone':
@@ -410,9 +385,8 @@ def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool 
 
 
 def hosted_post_for_viewer(uri: str, viewer: User | None = None) -> Post | None:
-    """The local post a URL on one of our own domains names, when the logged-in viewer may open it, else None.
-    Read from the database and never fetched: one server answers for every hosted domain. The caller sends the
-    viewer to the post's page on the domain they are browsing, so the peer gate (`post_served_to_any_peer`) is not
-    this lookup's business; what the page enforces is."""
+    """The local post a URL on one of our own domains names, when the logged-in viewer may open it, else None. Read
+    from the database, never fetched. The peer gate (`post_served_to_any_peer`) does not apply: the caller sends
+    the viewer to the post's page."""
     found = local_object_for_url(uri)
     return found if isinstance(found, Post) and post_refusal(found, viewer) is None else None

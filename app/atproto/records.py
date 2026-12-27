@@ -1,15 +1,11 @@
 """What a post becomes on ATProto (spec §6), through a Session (app.atproto).
 
-A microblog post becomes a full post: its text, cut to 300 characters with the link back when longer, with link and
-hashtag facets in UTF-8 byte offsets; up to four pictures with their alt text, or one MP4 video, or a link post's
-card; `sexual` or `graphic-media` self-labels for NSFW or NSFL. A post behind a content warning sends the warning
-and the link only.
+A microblog post becomes a full post: its text, cut to 300 characters with a link back when longer, with link and
+hashtag facets in UTF-8 byte offsets; its pictures, video or link card; and self-labels for NSFW or NSFL. Behind a
+content warning only the warning and the link are sent. One that links to a Bluesky post quotes it
+(app.bsky.embed.record).
 
-A microblog post that links to a Bluesky post quotes it (app.bsky.embed.record, with its pictures or video as
-recordWithMedia): PieFed has no quote button, and a link is how Bluesky's own apps start a quote.
-
-A post in any other community becomes a card: its title, and an external embed linking back to it with its
-description and its first picture as the thumbnail.
+A post in any other community becomes a card: its title, and an external embed linking back to it.
 """
 import os
 import re
@@ -247,11 +243,12 @@ def goes_whole(post) -> bool:
 
 
 def send_copy(post, session: Session, progress, before_write=None) -> str:
-    """Make the post's copy (a full post or a card) and answer its at:// URI. Under a record key chosen before the
-    first attempt and kept in `progress` (CA spec 19.2): an attempt after one that got no answer first asks the PDS
-    whether that one made the record, so a copy is never made twice. A video is uploaded once, whatever comes after.
-    A backfilled copy (`progress` says `backfill`) keeps the post's own time. `before_write` is called just before the
-    record is made (the hosted variant takes its budget there)."""
+    """Make the post's copy (a full post or a card) and return its at:// URI.
+
+    The record key is chosen before the first attempt and kept in `progress` (CA spec 19.2), so a retry first asks the
+    PDS whether the record was made. A video is uploaded once. A backfilled copy keeps the post's own time.
+    `before_write` is called just before the record is made (a hosted account takes its budget there).
+    """
     rkey = progress.data.get('rkey')
     uri = existing_record(session, rkey) if rkey else None
     if uri is not None:

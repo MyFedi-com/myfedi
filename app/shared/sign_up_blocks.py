@@ -122,9 +122,9 @@ def add_ip_block(actor: User, raw_ip, comment: str = '', own_ip: str | None = No
 
 
 def _may_change(actor: User, block: IpBan) -> None:
-    """A block the blocklists made is theirs to change; an IP ban a user ban made, or one whose address a banned account
-    was seen at, needs the ban permission, everywhere, as the web's unban does (every row before the column was a
-    ban's)."""
+    """Refuse (BlockRefused) an actor who may not change `block`. One the blocklists made is theirs to change; an IP
+    ban a user ban made, or one whose address a banned account was seen at, needs the ban permission, everywhere, as
+    the web's unban does."""
     bans = block.source != IP_BAN_FROM_SIGN_UP_BLOCK or \
         any(person.banned for person in _accounts_from(block.ip or normalised_ip(block.ip_address) or ''))
     if bans and not user_access(BAN_PERMISSION, actor.id):

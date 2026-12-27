@@ -1,10 +1,9 @@
 """A local person's actor document (modern UI plan P4 task 2; spec §6, MU19), built in one place for the actor route
-and for the `Update` a profile change sends, so the two can never disagree.
+and for the `Update` a profile change sends.
 
 Fields go out as Mastodon writes them: a link as an <a> with rel="me", text escaped. Pinned posts are the `featured`
-collection; featured hashtags and accounts (ruling R7) are `featuredTags` and `endorsements`, as Mastodon names them
-(app.activitypub.featured_collections). A person banned from posting shows no bio and no fields, as on their HTML
-profile."""
+collection. A person banned from posting shows no bio and no fields, as on their HTML profile.
+"""
 from __future__ import annotations
 
 from urllib.parse import quote
@@ -26,13 +25,10 @@ TUBE_TERMS = {'tubeTrending': 'trending', 'tubeRecent': 'recent', 'tubeSubscript
 
 
 def c2s_terms(user) -> dict:
-    """The JSON-LD terms of the owner's C2S reads: `notifications`, the actor's link to that collection, and `unread`,
-    on an item not yet read (spec 2026-12-19-c2s-notifications-read-design N1, N4); `communities`,
-    `communityDirectory`, `posts` and `joined` (spec 2026-12-20-c2s-communities-read-design K1, K2); `comments` (spec
-    2026-12-20-c2s-comments-read-design C1); `notification`, an item's read position (spec
-    2026-12-20-c2s-notifications-read-state-design R1). ActivityStreams
-    has none of them and no extension is settled (FEP-34ec is disputed and unimplemented), so they live in a
-    namespace under the account's own domain, which needs no registry; a client reads the compacted names."""
+    """The JSON-LD terms of the owner's C2S reads; each is explained beside its definition. ActivityStreams has none
+    of them and no extension is settled (FEP-34ec is disputed), so they live in a namespace under the account's own
+    domain. (Specs 2026-12-19-c2s-notifications-read-design N1, N4 for `notifications` and `unread`.)
+    """
     base = domain_base_url(owner_domain(user))
     return {'c2s': f'{base}/ns#', 'notifications': {'@id': 'c2s:notifications', '@type': '@id'},
             'unread': {'@id': 'c2s:unread', '@type': 'xsd:boolean'},

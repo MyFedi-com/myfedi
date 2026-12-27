@@ -1,10 +1,10 @@
 """Mastodon's Web Push subscription (owner ruling 2026-11-09: push notifications, clearnet only; app/webpush.py).
 
-An app with the `push` scope subscribes its token: POST /api/v1/push/subscription with the push service's endpoint
-and the keys to encrypt for, and which notifications it wants (`data[alerts][...]`, Mastodon's names) from whom
-(`data[policy]`); GET reads it, PUT changes the alerts and policy, DELETE ends it. One subscription per token, a new
-one replacing it. Never on an onion storefront: a notification sent there would leave through a third party's
-service. The endpoint must be https on a public address and not ours (webpush.acceptable_endpoint)."""
+An app with the `push` scope subscribes its token: POST /api/v1/push/subscription with the push service's endpoint and
+keys, which notifications it wants (`data[alerts][...]`) and from whom (`data[policy]`); GET, PUT and DELETE read,
+change and end it. One subscription per token. Never on an onion storefront, as a notification would leave through a
+third party's service. The endpoint must be https on a public address and not ours (webpush.acceptable_endpoint).
+"""
 from flask import g, jsonify, request
 
 from app import webpush

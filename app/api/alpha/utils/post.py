@@ -94,10 +94,7 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
     # user_id: the logged in user
     # person_id: the author of the posts being requested
 
-    # Asked without an account, these three used to fall through to the `else`
-    # arm below and answer with the All listing instead -- a different question,
-    # answered without saying so. app/api/alpha/utils/reply.py and
-    # app/api/alpha/utils/community.py refuse the same three by name.
+    # Refused as reply.py and community.py do, not answered with the All listing.
     if user_id is None and type in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -132,11 +129,8 @@ def get_post_list(auth, data, user_id=None, search_type='Posts') -> dict:
     use_faster_query = built.fast is not None
     if use_faster_query:
         post_ids = reads_posts.fast_post_ids(built)
-        # `page * limit`, not `page + 1 * limit`. `*` binds tighter than `+`, so
-        # the test read `len > page + limit` and stayed true long after the rows
-        # ran out: page 6 of a nine-row listing at two per page came back empty
-        # AND said next_page was 7, which an infinite-scroll client follows
-        # forever.
+        # `page * limit` is every row up to this page; precedence makes `page + 1 * limit` wrong, and a client would
+        # page forever.
         has_next_page = len(post_ids) > page * limit
         post_ids = paginate_post_ids(post_ids, page - 1, page_length=limit)
         instance_stickies_first = any(column is Post.instance_sticky for column in built.sticky_columns)
@@ -377,9 +371,7 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
 
     query = data['q'] if 'q' in data else ''
 
-    # The same clamp get_post_list applies. Without it a caller naming
-    # `limit=100000` had every one of those rows built into Post objects and
-    # rendered into the response.
+    # The same clamp get_post_list applies.
     if limit > current_app.config["PAGE_LENGTH"]:
         limit = current_app.config["PAGE_LENGTH"]
 
@@ -395,10 +387,7 @@ def get_post_list2(auth, data, user_id=None, search_type='Posts') -> dict:
     # user_id: the logged in user
     # person_id: the author of the posts being requested
 
-    # Asked without an account, these three used to fall through to the `else`
-    # arm below and answer with the All listing instead -- a different question,
-    # answered without saying so. app/api/alpha/utils/reply.py and
-    # app/api/alpha/utils/community.py refuse the same three by name.
+    # Refused, not answered with the All listing.
     if user_id is None and type in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -553,11 +542,6 @@ def get_post_replies(auth, data):
         reads_post.refuse_private_thread(post.community, user_id)   # a private community's comments are its members'
         replies = get_comment_branch(post, parent.id, sort.lower(), user)
     else:
-        # Naming neither leaves post_id None, and `db.session.get(Post, None)`
-        # answers None after warning that a fully NULL primary key identity
-        # cannot load any object -- so a request with no post_id at all was
-        # `'NoneType' object has no attribute 'archived'` from inside
-        # post_replies, and so was one naming a post nobody holds.
         if post_id is None:
             raise Exception('post_id or parent_id required')
         post = a_visible_post(post_id, auth)
@@ -570,13 +554,7 @@ def get_post_replies(auth, data):
 
     # Apply max_depth filter to the nested reply tree
     def filter_max_depth(reply_tree, current_depth=0, parent_depth=0):
-        """Filter nested reply tree by max_depth.
-
-        The caller below guards `max_depth is not None`, so the guard that
-        used to stand here for the same thing cannot run. It was the right
-        test in the wrong place: the caller's own guard read `if max_depth:`,
-        which never called this function at all for a max_depth of 0.
-        """
+        """Filter nested reply tree by max_depth, which must not be None."""
         filtered_tree = []
         for item in reply_tree:
             comment = item['comment']
@@ -593,10 +571,7 @@ def get_post_replies(auth, data):
         return filtered_tree
 
     # Apply max_depth filter
-    # `is not None`, not truthiness: max_depth=0 means "the top level and
-    # nothing under it", and 0 is falsy, so the one depth a caller is most
-    # likely to ask for was the one silently ignored. filter_max_depth's own
-    # guard already tests `is None`.
+    # `is not None`, not truthiness: max_depth=0 means the top level alone.
     if max_depth is not None:
         replies = filter_max_depth(replies)
 
@@ -741,9 +716,6 @@ def get_post_replies(auth, data):
 
 
 def post_post_like(auth, data):
-    # No `if not user` guard: authorise_api_user either returns a User or
-    # raises -- there is no falsy return for return_type='model' -- so the
-    # guard that used to stand here could not run.
     user = authorise_api_user(auth, return_type="model")
 
     post_id = a_visible_post(data['post_id'], auth).id
@@ -799,9 +771,7 @@ def post_post(auth, data):
     alt_text = data['alt_text'] if 'alt_text' in data else title
     language_id = data['language_id'] if 'language_id' in data else site_language_id()
     og_image_url = data.get('og_image_url', '')
-    # `is None or`: site_language_id() answers None on an instance whose
-    # languages are not seeded, and `None < 2` is a TypeError. Fact 478 --
-    # app/api/alpha/utils/reply.py asks the same question the same way.
+    # site_language_id() is None on an instance whose languages are not seeded.
     if language_id is None or language_id < 2:
         language_id = site_language_id()
 
@@ -888,12 +858,7 @@ def put_post(auth, data):
         raise Exception('visibility cannot be changed')     # Amendment B: fixed at creation
 
     title = data['title'] if 'title' in data else post.title
-    # `or ''`: Post.body is nullable and a link or image post routinely has no
-    # body at all, while edit_post hands whatever it gets to
-    # piefed_markdown_to_lemmy_markdown, which is a regex substitution --
-    # `TypeError: expected string or bytes-like object, got 'NoneType'`. So no
-    # bodyless post could be edited through the API, not even to fix its title.
-    # post_post one function above already defaults its body to ''.
+    # `or ''`: Post.body is nullable, and edit_post needs a string.
     body = data['body'] if 'body' in data else (post.body or '')
     url = data['url'] if 'url' in data else post.url
     nsfw = data['nsfw'] if 'nsfw' in data else post.nsfw
@@ -994,9 +959,6 @@ def post_post_report(auth, data):
 
 
 def get_post_report_list(auth, data):
-    # No `if not user` guard: authorise_api_user either returns a User or
-    # raises -- there is no falsy return for return_type='model' -- so the
-    # guard that used to stand here could not run.
     user = authorise_api_user(auth, return_type="model")
 
     post_id = data['post_id'] if 'post_id' in data else None
@@ -1060,19 +1022,11 @@ def put_post_report_resolve(auth, data):
     report_id = data['report_id']
     resolved = data['resolved']
 
-    # No `if not user` guard: authorise_api_user either returns a User or
-    # raises -- there is no falsy return for return_type='model' -- so the
-    # guard that used to stand here could not run.
     user = authorise_api_user(auth, return_type="model")
 
     report = a_report(report_id)
 
-    # `if not report.suspect_post_id`, on its own. Tested with
-    # `and report.suspect_post_reply_id`, this refused a report against a
-    # COMMENT and let every other kind through -- a report against a person, a
-    # community or a conversation names no post and no reply, so it reached
-    # `db.session.get(Community, report.in_community_id)` with None and died
-    # on `community.moderators()`. This endpoint resolves post reports.
+    # This endpoint resolves post reports: a report about a comment, person, community or conversation names no post.
     if not report.suspect_post_id:
         raise Exception("invalid target of resolution")
     
@@ -1119,8 +1073,6 @@ def post_post_feature(auth, data):
     featured = data['featured']
     feature_type = data['feature_type'] if 'feature_type' in data else 'Community'
 
-    # Neither arm bound `post` or `user_id` for a feature_type that is neither,
-    # so the response built below was an UnboundLocalError.
     if feature_type not in ("Community", "Local"):
         raise Exception('feature_type must be Community or Local')
 
@@ -1171,10 +1123,8 @@ def post_post_mark_as_read(auth, data):
     if 'post_id' in data:
         post_ids = [a_visible_post(data['post_id'], auth).id]
     else:
-        # `else`, not `elif 'post_ids' in data`: the guard at the top of
-        # this function already refused a request carrying neither. A batch
-        # skips ids nobody holds or the caller may not see, so one of them
-        # neither fails the rest nor tells the two cases apart.
+        # A batch skips ids nobody holds or the caller may not see, so one of them neither fails the rest nor tells the
+        # two cases apart.
         posts = without_hidden_here(Post.query.filter(Post.id.in_(data['post_ids']), visible_to_clause(Post, user_id)),
                                     Post, True)   # none hidden here (follow-up F6)
         post_ids = [post.id for post in posts]

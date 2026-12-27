@@ -101,12 +101,6 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                                 })
 
                                     # content type headers often are just 'image/jpeg' but sometimes 'image/jpeg;charset=utf8'
-                                    # `str.split('/')` always returns a
-                                    # non-empty list, so the `if
-                                    # content_type_parts:` that used to wrap
-                                    # this -- with an `else` deriving the
-                                    # extension from the url instead -- could
-                                    # never take its second arm.
 
                                     # Remove ;charset=whatever
                                     main_part = content_type.split(';')[0]
@@ -175,16 +169,8 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
 
                                     # Resize the image to medium
                                     if medium_width:
-                                        # `medium_image` is assigned here and
-                                        # read unconditionally below. An image
-                                        # already narrower than `medium_width`,
-                                        # on an instance that has configured no
-                                        # medium format, took neither arm and
-                                        # the save was
-                                        # `UnboundLocalError: cannot access
-                                        # local variable 'medium_image'` -- so
-                                        # no medium copy, no thumbnail and no
-                                        # dimensions for any small image.
+                                        # Always set, as it is read below: an image narrower than `medium_width` takes
+                                        # neither arm.
                                         medium_image = image.copy()
                                         if img_width > medium_width or medium_image_format:
                                             if (medium_image_format == 'JPEG' or final_ext in ['.jpg', '.jpeg']):
@@ -276,12 +262,7 @@ def _make_image_sizes(file_id, thumbnail_width, medium_width, directory, toxic_c
                                                                     '/' + new_filename + '_thumbnail' + thumbnail_ext
                                         file.thumbnail_path = final_place_thumbnail
                                         file.thumbnail_written_by_us = True   # our thumbnailer wrote it (follow-up F3)
-                                        # `thumbnail_image`, not `image`. These
-                                        # recorded the SOURCE image's size, so
-                                        # every thumbnail this instance made was
-                                        # described with the dimensions of the
-                                        # full-size original -- the medium
-                                        # branch above reads its own copy.
+                                        # The thumbnail's own size, not the source image's.
                                         file.thumbnail_width = thumbnail_image.width
                                         file.thumbnail_height = thumbnail_image.height
 

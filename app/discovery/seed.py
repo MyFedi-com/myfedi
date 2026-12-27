@@ -1,8 +1,7 @@
-"""Local validation data for discovery and Castopod (interop D24). Reads app/discovery/fixtures only and
-fetches nothing: the directory rows go through the same normalisers and cleaning as a real refresh, and
-the podcast through the same actor and post ingest as federation. Credits are stored in the shape the
-live fetch leaves: one credit is verified (a seeded remote account whose profile links the podcast), the
-rest are names only."""
+"""Local validation data for discovery and Castopod (interop D24), read from app/discovery/fixtures with no fetch. The
+directory rows and the podcast go through the same code as a real refresh and federation. One credit is verified, a
+seeded remote account whose profile links the podcast; the rest are names only.
+"""
 import json
 from pathlib import Path
 

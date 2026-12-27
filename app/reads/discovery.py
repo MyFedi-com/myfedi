@@ -1,15 +1,13 @@
 """Finding hashtags and servers to follow in Microblog mode (spec 2026-12-12-tag-and-server-discovery-design.md).
 
-- servers: the servers with a server view (/c/microblogs@<host>) worth suggesting to the viewer, TD2's order: the
-  servers of people the viewer follows first, by how many of them live there, then the servers most active in the
-  past week, by distinct authors of the microblog posts the viewer may list. None local, banned, blocked by the viewer
-  or already joined, and none whose microblogs@<host> is a real community.
-- trending_tags: the week's trending hashtags (app.reads.trends), microblog posts counted, less the ones the viewer
-  follows.
+- servers: the servers with a server view (/c/microblogs@<host>) worth suggesting to the viewer, in TD2's order: those
+  of the most people the viewer follows, then those with the most authors in the past week. None local, banned,
+  blocked by the viewer or already joined, and none whose microblogs@<host> is a real community.
+- trending_tags: the week's trending hashtags (app.reads.trends) less the ones the viewer follows.
 - followed_tags: the hashtags the viewer follows, most recently followed first.
 
 The side column's reads are memoized for SIDE_CACHE seconds per viewer as plain ids; what the viewer joins or follows
-in the meantime is left out when the ids are read back, so a button never offers what is done."""
+in the meantime is left out when the ids are read back."""
 from __future__ import annotations
 
 from datetime import timedelta

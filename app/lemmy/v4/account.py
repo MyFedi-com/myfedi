@@ -1,8 +1,7 @@
-"""A person's account in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §6): logging in and out, signing up,
-the password, the emailed check, two-factor login, the account itself, its settings, its blocks, its uploads, avatar
-and banner, and the unread counts. Each is v3's function (app.lemmy.account, app.lemmy.site, app.lemmy.settings) or
-alpha's handler, with their checks and buckets; what v4 adds (the resend of the emailed check, the avatar's and
-banner's removal) is the web's page's code or alpha's."""
+"""A person's account in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §6): logging in and out, signing up, the
+password, the emailed check, two-factor login, settings, blocks, uploads, avatar and banner, and the unread counts.
+Each is v3's function, alpha's handler or the web page's code, with its checks and buckets.
+"""
 from flask import request
 
 from app.extensions import limiter

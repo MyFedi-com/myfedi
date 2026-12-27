@@ -25,9 +25,8 @@ def _split_outside_quotes(text: str, separator: str) -> list:
 
 
 def _parameter_value(value: str) -> str:
-    """A parameter value as RFC 9110 section 5.6.6 reads it: a quoted-string loses its quotes and each quoted-pair
-    its backslash (section 5.6.4, `\\"` is `"`); a token, or a value whose quotes do not close it, only has its
-    quotes stripped, as before."""
+    """A parameter value as RFC 9110 section 5.6.6 reads it: a quoted-string loses its quotes and each quoted-pair its
+    backslash (section 5.6.4, `\\"` is `"`). Any other value only has '"' stripped from its ends."""
     inner = value[1:-1]
     escaped_close = (len(inner) - len(inner.rstrip('\\'))) % 2 == 1   # an odd run of backslashes escapes the last "
     if len(value) >= 2 and value[0] == '"' and value[-1] == '"' and not escaped_close:
@@ -36,9 +35,9 @@ def _parameter_value(value: str) -> str:
 
 
 def accepted_media_ranges(accept_header: str) -> list:
-    """(media type, parameters, q) for each media range of an Accept header, in order. The media type and the
-    parameter names are lowercased and a quoted value is unquoted (_parameter_value); an absent or unreadable q is 1, and q is
-    clamped to 0..1 (RFC 9110 section 12.4.2)."""
+    """(media type, parameters, q) for each media range of an Accept header, in order. The media type and the parameter
+    names are lowercased and a quoted value is unquoted; an absent or unreadable q is 1, and q is clamped to 0..1 (RFC
+    9110 section 12.4.2)."""
     ranges = []
     for part in _split_outside_quotes(accept_header, ','):
         pieces = [piece.strip() for piece in _split_outside_quotes(part, ';')]

@@ -1,8 +1,9 @@
-"""Uploading an image as Lemmy does (spec 2026-11-10-lemmy-v3-design §2): Lemmy serves pict-rs at /pictrs/image, and
-Jerboa posts `images[]` there with its token as the `jwt` cookie, then names each upload by the URL its library makes,
-/pictrs/image/<file>. Each image is stored by alpha's upload (its checks and its 15/hour), and its `file` is the stored
-URL signed with the site's key: GET /pictrs/image/<file> redirects to the stored image, and only to an image this
-server signed, so it is no open redirect. A post whose link is one of these is stored with the image's own URL."""
+"""Uploading an image as Lemmy does (spec 2026-11-10-lemmy-v3-design §2): Jerboa posts `images[]` to /pictrs/image
+with its token as the `jwt` cookie, then names each upload /pictrs/image/<file>.
+
+Each image is stored by alpha's upload, with its checks and rate. `file` is the stored URL signed with the site's key,
+so GET /pictrs/image/<file> redirects only to an image this server signed and is no open redirect.
+"""
 from flask import current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeSerializer
 

@@ -1,6 +1,6 @@
-"""Subscription levels' pages (calm reading spec §4): Settings → Your communities, and "Show less" from a post's More
-menu. Every change is a plain POST answered with a redirect back, so neither needs JavaScript; the menu's form is
-also an htmx form, answered with the fragment that replaces it (`app.ui_actions`)."""
+"""Subscription levels' pages (calm reading spec §4): Settings → Your communities, and "Show less" in a post's More
+menu. Every change is a plain POST answered with a redirect back, or with a fragment for the menu's htmx form
+(`app.ui_actions`)."""
 from flask import abort, flash, redirect, request, url_for
 from flask_babel import _
 from flask_login import current_user

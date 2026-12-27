@@ -8,9 +8,8 @@ from app.branding import ends_inside_markup, offsite_references
 def offsite_by_field(own_host: str, css: str = '', sidebar_html: str = '', about_html: str = '',
                      logos: list[str] = (), description: str = '', dark_logos: list[str] = ()) -> dict[str, list[str]]:
     """Each branding form field with an off-site reference (spec §3.4), and its references. The sidebar and About are
-    checked as the HTML made from their Markdown: a Markdown image is not HTML, the HTML it becomes loads. The tagline
-    is checked as HTML: pages write it as it is stored. CSS is checked as HTML too, for markup that would load were its
-    style element ever closed (app/branding.py)."""
+    checked as the HTML their Markdown becomes; the tagline as the HTML it is stored as; the CSS as HTML too, for
+    markup that would load were its style element ever closed (app/branding.py)."""
     found = {'description': offsite_references(html=description, own_host=own_host),
              'additional_css': offsite_references(css=css, html=css, own_host=own_host),
              'sidebar': offsite_references(html=sidebar_html, own_host=own_host),

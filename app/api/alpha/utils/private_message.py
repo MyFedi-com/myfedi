@@ -75,21 +75,12 @@ def get_private_message_conversation(auth, data):
     conversation = None
     conversation_ids = []
 
-    # D1168. `person_id = int(data['person_id'])` stood at the top, ten lines
-    # above the `if 'person_id' in data` that was meant to guard it, so EVERY
-    # call that did not pass one -- including the `conversation_id` form this
-    # endpoint documents -- was `KeyError: 'person_id'`. Measured:
-    #
-    #     PROBE ba3 outcome: KeyError: 'person_id'   (conversation_id given)
-    #     PROBE ba6 outcome: KeyError: 'person_id'   (neither given)
     if 'person_id' in data:
         conversation_ids = db.session.execute(text(
             "SELECT conversation_id FROM conversation_member WHERE user_id = :person_id"),
             {"person_id": int(data['person_id'])}).scalars()
 
-    # `.scalars()` answers a ScalarResult, which is a ONE-SHOT iterator: the
-    # membership test below consumes it, and the query after that filters on
-    # it again. A list is read as many times as it is asked for.
+    # A list, not the one-shot ScalarResult: it is read twice below.
     joined_conversations = db.session.execute(text(
         "SELECT conversation_id FROM conversation_member WHERE user_id = :user_id AND joined = :state"),
         {"user_id": user_id, "state": True}).scalars().all()
@@ -145,9 +136,6 @@ def post_leave_conversation(auth, data):
     conversation_id = data["conversation_id"]
     conversation = found_here(Conversation, conversation_id)   # hidden here or nobody's: one answer (follow-up F6)
 
-    # D1170. A second `if conversation.is_member(user):` wrapped the body,
-    # immediately below the guard that has already refused everyone it would
-    # have excluded: an arm that could not be false.
     if not conversation or not conversation.is_member(user):
         raise Exception("You are not a part of this conversation")
 
@@ -282,11 +270,6 @@ def post_private_message_report(auth, data):
     targets_data['report_id'] = report.id
     report.targets = targets_data
 
-    # D1171. An `already_notified = set()` stood here with `if admin.id not in
-    # already_notified:` around the body -- and nothing ever added to the set,
-    # so the test was always true. A de-duplication that de-duplicates nothing
-    # reads like the question has been dealt with; `Site.admins()` answers
-    # distinct rows, so there is nothing here to de-duplicate.
     for admin in recipients_for('administer all users'):   # a conversation has no domain
         notify = Notification(title='Reported conversation with user', url='/admin/reports',
                               user_id=admin.id,
@@ -306,24 +289,7 @@ def post_private_message_conversation_report(auth, data):
     reason = data["reason"]
     conversation = found_here(Conversation, conversation_id)   # hidden here or nobody's: one answer (follow-up F6)
 
-    # D1167. This was
-    #
-    #     if not (conversation or conversation.is_member(user) or
-    #             user_access("administer all users", user.id)):
-    #
-    # -- `or` where each arm was meant to be required. A conversation that
-    # exists makes the whole disjunction true, so `not` is false and NOTHING
-    # was refused: any account could report any conversation by id, and the
-    # admin report list hands back that conversation's message history.
-    # Measured:
-    #
-    #     PROBE ba1 outcome: accepted | reports filed: 1
-    #     PROBE ba2 1 reports, bodies: ['SECRETBODY']
-    #
-    # So a stranger could put any two people's private messages in front of
-    # the administrators, one conversation id at a time. The other half of the
-    # same expression: with no such conversation, `conversation.is_member`
-    # was an AttributeError on None.
+    # Members and administrators only: a report shows the conversation's messages to the administrators (D1167).
     if not conversation:
         raise Exception("You are not a part of this conversation")
 
@@ -451,9 +417,6 @@ def put_private_message_report_resolve(auth, data):
     if not user_access("administer all users", user.id):
         raise Exception("incorrect login")
     
-    # D1169. `db.session.get` answers None for an id that does not resolve,
-    # and the line below it read `.targets` off that None: `AttributeError:
-    # 'NoneType' object has no attribute 'targets'`, measured as PROBE ba7.
     report = found_here(Report, report_id)   # hidden here or nobody's: one answer (follow-up F6)
 
     if report is None or "suspect_message_id" not in report.targets:

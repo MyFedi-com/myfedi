@@ -1,14 +1,13 @@
 """Finding people and things from a Mastodon app: the profile directory, follow suggestions, hashtags followed and
 featured, and oEmbed for a post's link.
 
-- directory: the web's people page's list (app.reads.users.directory_people): people who chose to be found, all
-  servers' or with `local` this one's, `order=new` newest first, else the most active first, as the page orders them.
-- suggestions: PieFed suggests nobody (v2's are empty too, app.mastodon.extras); dismissing one leaves nothing
-  suggested, which is so already.
+- directory: the web's people page's list (app.reads.users.directory_people), `order=new` newest first, else the most
+  active first; with `local`, this server's people only.
+- suggestions: PieFed suggests nobody, so dismissing one changes nothing.
 - hashtags (R7, app.shared.featured): followed (their posts join the home timeline) and featured on the profile, each
-  answered as the Tag; a featured tag is also made and removed by its own endpoints. Only a hashtag PieFed knows.
-- oembed: a post's oEmbed as the web's oembed link answers it (app.post.routes.oembed_document), for a URL naming a
-  post on this domain, with the web's checks and rate."""
+  answered as the Tag. Only a hashtag PieFed knows.
+- oembed: app.post.routes.oembed_document, for a URL naming a post on this domain, with the web's checks and rate.
+"""
 from urllib.parse import urlsplit
 
 from flask import current_app, g, jsonify, request

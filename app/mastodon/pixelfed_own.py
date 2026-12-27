@@ -1,18 +1,16 @@
 """Pixelfed's archive and its app and web settings, mapped onto what PieFed has (spec
 2026-11-30-peertube-pixelfed-completion §14.10, §14.13).
 
-- **The archive** (ApiV1Dot1Controller::archive, unarchive, archivedPosts) hides one's own post and keeps it to bring
-  back. PieFed's own delete does the same: an author's deleted post stays, restorable by its author
-  (`app.shared.post.delete_post`, `restore_post`, the web's Delete and Restore), and is federated as a Delete and its
-  undoing, so other servers stop showing it too. Archiving is that delete, the archive the person's posts they deleted
-  themselves, unarchiving that restore. A comment is not archived (Pixelfed archives top-level posts alone); a post its
-  moderators removed is neither listed nor restored (D421), and a post hidden from the whole site is none (§14.1).
-- **The app's settings** (UserAppSettingsController): Pixelfed's defaults, but `media.always_show_cw`, which is the NSFW
-  filter's Show (`user.hide_nsfw` 0); turned off, a shown filter becomes Blur, the filter's own "behind a warning". The
-  rest are the app's own screens, which PieFed keeps none of: each stays at Pixelfed's default, a change taken and
-  ignored (§14.13), since the app sends every setting on each save and the NSFW filter's change must still hold.
-- **The web's settings** (getWebSettings, setWebSettings): `enable_reblogs` is false, as the home timeline shows no
-  boosts; a change to it or to `hide_reblog_banner` is taken and ignored (§14.13)."""
+- The archive (ApiV1Dot1Controller::archive, unarchive, archivedPosts) is PieFed's own delete and restore
+  (`app.shared.post.delete_post`, `restore_post`), federated as a Delete and its undoing: it lists the posts the
+  person deleted themselves. A comment is not archived, as Pixelfed archives top-level posts alone; a post its
+  moderators removed is neither listed nor restored (D421), nor is one hidden from the whole site (§14.1).
+- The app's settings (UserAppSettingsController) are Pixelfed's defaults, but for `media.always_show_cw`, which is the
+  NSFW filter's Show (`user.hide_nsfw` 0); turned off, a shown filter becomes Blur. A change to any other is taken and
+  ignored (§14.13), as the app sends every setting on each save.
+- The web's settings (getWebSettings, setWebSettings): `enable_reblogs` is false, as the home timeline shows no
+  boosts; a change to it or to `hide_reblog_banner` is taken and ignored (§14.13).
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

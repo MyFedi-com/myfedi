@@ -1,8 +1,8 @@
-"""Mastodon's search (v2; plan W1.2): accounts, statuses and hashtags matching `q`, each narrowed by `type`, sized by
-`limit` and paged by `offset`. Accounts come from the people listing (app.reads.users: no account hidden here, none
-that opted out of the directory), statuses from the post and comment listings' full-text search (indexable ones only,
-with the viewer's blocks and memberships), hashtags by prefix. `resolve` is not acted on: nothing is fetched from
-another server here."""
+"""Mastodon's search (v2; plan W1.2): accounts, statuses and hashtags matching `q`, narrowed by `type`, sized by
+`limit` and paged by `offset`. Accounts come from the people listing (app.reads.users), statuses from the post and
+comment listings' full-text search (indexable ones only, with the viewer's blocks and memberships), hashtags by
+prefix. `resolve` is not acted on: nothing is fetched from another server.
+"""
 from flask import g, jsonify, request
 
 from app.mastodon import bp

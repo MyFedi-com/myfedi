@@ -192,8 +192,8 @@ def context_allowed(kind: str, owner_id: int) -> bool:
 
 def token_stylesheets(context=None) -> list[str]:
     """The URLs of the token stylesheets this page links after the defaults, in precedence order. `context` is the
-    page's (kind, owner id): a community's or a profile's, or None. Whether the owner may be seen at all is the
-    `app.tokens.access`'s to decide, so a link here never shows what the stylesheet would refuse."""
+    page's (kind, owner id): a community's or a profile's, or None. `app.tokens.access` decides whether the owner may
+    be seen, so a link here never shows what the stylesheet would refuse."""
     domain = storefront.current_storefront()
     row = find('domain', domain.instance_id)
     if _shown(row):

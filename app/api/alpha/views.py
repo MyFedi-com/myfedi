@@ -155,9 +155,9 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             }
 
         if post.type in (POST_TYPE_GALLERY, POST_TYPE_LINK) and post.gallery_count:
-            # Fork extension (spec D17): a gallery's pictures (every one, spec 2026-11-01 G-5), or the images beside
-            # a link, kept out of the bare Lemmy fields
-            # A listing passes `galleries` (galleries_for_posts), so the page costs one query
+            # Fork extension (spec D17): a gallery's pictures (every one, spec 2026-11-01 G-5), or the images beside a
+            # link, kept out of the bare Lemmy fields. A listing passes `galleries` (galleries_for_posts), so the page
+            # costs one query
             images = galleries.get(post.id, []) if galleries is not None else post.gallery
             gallery = [{'url': storefront_link(image.view_url()), 'alt_text': image.alt_text, 'width': image.width, 'height': image.height}
                        for image in images]
@@ -463,11 +463,7 @@ def user_view(user: User | int, variant, stub=False, user_id=None, flair_communi
     if isinstance(user, int):
         user = db.session.get(User, user)
         if user is None:
-            # D1367. `db.session.get` answers None, and every line below reads an
-            # attribute off it, so an id nobody holds was `AttributeError: 'NoneType'
-            # object has no attribute '__table__'` -- a 500. `NoResultFound` is what
-            # `post_view` raises here and what `shared_error_handler` turns into the
-            # 400 'Not found' this is supposed to be.
+            # `shared_error_handler` turns this into the 400 'Not found', as for `post_view`.
             raise NoResultFound
     if variant == 3 and hidden_here(user, user_id is not None):
         raise NoResultFound   # a logged-out caller is never shown a local-only account (owner ruling 2026-10-21), nor
@@ -1123,13 +1119,14 @@ def reply_removal_ack_view(reply) -> dict:
 
 
 def reply_stub_view(reply, neutral_by_post: Optional[dict] = None) -> dict:
-    """D18: what the API shows of a reply the viewer may not see. A CommentView with the same nesting
-    (clients read comment.id and comment.path) but nothing of the reply. `reply` needs id, post_id and path
-    only: a RestrictedReply, or a PostReply in the flat lists. Creator, counts, community and post are neutral
-    objects, never null (R2), as in the removal acknowledgements.
+    """D18: what the API shows of a reply the viewer may not see: a CommentView with the same nesting (clients read
+    comment.id and comment.path) but nothing of the reply. `reply` needs id, post_id and path only: a RestrictedReply,
+    or a PostReply in the flat lists. Creator, counts, community and post are neutral objects, never null (R2), as in
+    the removal acknowledgements.
 
-    `neutral_by_post` is a dict the caller keeps for one listing: it holds each post's neutral community and post,
-    so a thread of hidden replies builds them once rather than once per stub."""
+    `neutral_by_post` is a dict the caller keeps for one listing: it holds each post's neutral community and post, so a
+    thread of hidden replies builds them once.
+    """
     path = '.'.join(str(id) for id in reply.path) if reply.path else f'0.{reply.id}'
     neutral = neutral_by_post.get(reply.post_id) if neutral_by_post is not None else None
     if neutral is None:
@@ -1288,11 +1285,7 @@ def feed_view(feed: Feed | int, variant: int, user_id, subscribed, include_commu
                 if not user_access('manage instance feeds', user_id):
                     raise Exception("insufficient permissions")
 
-        # This used to be `public_url() + "/" + feed.name.rsplit("/", 1)[1]`
-        # for a private feed. `feed.name` is the url slug the feed was created
-        # with (app/shared/feed.py:214, `name=url`) and holds no '/', so that
-        # was IndexError for every feed this instance hosts: the branch had
-        # never once returned. `public_url()` is already the feed's address.
+        # `public_url()` is a private feed's address too.
         v1["actor_id"] = feed.public_url()
 
         if feed.icon_id:
@@ -1644,10 +1637,7 @@ def site_instance_chooser_view():
     storefront = described_domain()
     # A sister domain's own branding where it set it (per-domain branding, spec §3.3), else the site's, as before
     logo = own_value(storefront, 'logo') or (g.site.logo if g.site.logo else '/static/images/piefed_logo_icon_t_75.png')
-    # Site.language_id is nullable and an instance that has never chosen one
-    # leaves it so, which made `language.id` below an AttributeError: the
-    # instance chooser -- the page a NEW instance is most likely to be asked
-    # for -- was a 500 on exactly the instances least likely to have set it.
+    # Site.language_id is None on an instance that has never chosen one, such as a new one.
     language = db.session.get(Language, g.site.language_id) if g.site.language_id else None
     defed_list = BannedInstances.query.filter(or_(BannedInstances.domain == 'hexbear.net',
                                                   BannedInstances.domain == 'lemmygrad.ml',
@@ -1673,11 +1663,7 @@ def site_instance_chooser_view():
         maturity = 'Embryonic'
 
     result = {
-        # None, not a dict of Nones: an instance that has never chosen a site
-        # language has no language to report, and the schema says so with
-        # allow_none. The lookup above is skipped rather than handed the None
-        # id, because db.session.get(Model, None) warns that a fully NULL
-        # primary key identity cannot load any object.
+        # None, not a dict of Nones: the schema says allow_none.
         'language': {
             "id": language.id,
             "code": language.code,
@@ -1761,8 +1747,7 @@ def cached_modlist_for_community(community_id):
 def shown_modlist(modlist: list, user_id) -> list:
     """`modlist` (a cached_modlist_for_* answer) as `user_id` may see it: without the entries naming a moderator or
     community hidden here (`hidden_here`: from a logged-out caller by the owner ruling of 2026-10-21, and off its own
-    domain from everyone by follow-up F6). The cached list is shared by every caller, so it is narrowed here rather
-    than when it is built."""
+    domain from everyone by follow-up F6). Narrowed here because every caller shares the cached list."""
     hidden_user, hidden_community = (hidden_here_clause(User, user_id is not None),
                                      hidden_here_clause(Community, user_id is not None))
     if not modlist or (hides_nothing(hidden_user) and hides_nothing(hidden_community)):
@@ -1776,17 +1761,15 @@ def shown_modlist(modlist: list, user_id) -> list:
 
 def shown_community_modlist(community_id: int, user_id) -> list:
     """The moderators of `community_id` as `user_id` may see them: none when they are private to this viewer
-    (`reads_users.moderators_hidden`), else the cached list narrowed by `shown_modlist`. Asked after the cache, which
-    every caller shares."""
+    (`reads_users.moderators_hidden`), else the cached list, which every caller shares, narrowed by `shown_modlist`."""
     if reads_users.moderators_hidden(community_id, user_id):
         return []
     return shown_modlist(cached_modlist_for_community(community_id), user_id)
 
 
 def shown_person_modlist(person: User, user_id) -> list:
-    """The communities `person` moderates as `user_id` may see them: the cached list narrowed by `shown_modlist`, without
-    those `reads_users.moderates_hidden_from` hides from this viewer. Asked after the cache, which every caller
-    shares."""
+    """The communities `person` moderates as `user_id` may see them: the cached list, which every caller shares,
+    narrowed by `shown_modlist`, without those `reads_users.moderates_hidden_from` hides from this viewer."""
     modlist = shown_modlist(cached_modlist_for_user(person), user_id)
     hidden = reads_users.moderates_hidden_from(person, user_id, [m['community']['id'] for m in modlist])
     return [m for m in modlist if m['community']['id'] not in hidden]
@@ -1873,11 +1856,7 @@ def registration_view(registration) -> dict:
     v1["user_id"] = registration.user.id
     v1["user_name"] = registration.user.display_name()
     
-    # Always present, null when there is none. The schema declares
-    # `ip_address` required AND allow_none, so omitting the key -- which is
-    # what this used to do for any account with no recorded address -- failed
-    # validation for the WHOLE listing: one such applicant and the admin could
-    # not see the registration queue at all, only a 400 naming a field.
+    # Always present, null when there is none: the schema requires it, and one missing key fails the whole listing.
     v1["ip_address"] = registration.user.ip_address if registration.user.ip_address else None
 
     if registration.user.ip_address_country:

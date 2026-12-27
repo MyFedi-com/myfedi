@@ -69,9 +69,7 @@ class HandleRefused(ServiceError):
         self.suggestion = suggestion
 
 
-# --------------------------------------------------------------------------
-# the PDS
-# --------------------------------------------------------------------------
+# --- the PDS ---
 
 def pds_url() -> str:
     return current_app.config.get('ATPROTO_PDS_URL') or ''
@@ -196,9 +194,7 @@ def spend(kind: str) -> None:
                         utcnow() + timedelta(seconds=wait))
 
 
-# --------------------------------------------------------------------------
-# who may create one, and which handle
-# --------------------------------------------------------------------------
+# --- who may create one, and which handle ---
 
 def home_domain(user):
     return storefront.domain_by_id(user.site_domain_id)
@@ -289,9 +285,7 @@ def handle_of(user, label: str) -> str:
     return f'{label}.{home_domain(user).domain}'
 
 
-# --------------------------------------------------------------------------
-# slots
-# --------------------------------------------------------------------------
+# --- slots ---
 
 def hosted_rows():
     return SocialConnection.query.filter_by(service='bluesky', variant=HOSTED)
@@ -340,9 +334,7 @@ def hosted_of(user) -> SocialConnection | None:
     return hosted_rows().filter_by(user_id=user.id).first()
 
 
-# --------------------------------------------------------------------------
-# an account's life
-# --------------------------------------------------------------------------
+# --- an account's life ---
 
 def _space_creations() -> None:
     """Account creations at most one a second, across workers."""
@@ -481,9 +473,9 @@ def reactivate(connection: SocialConnection) -> None:
 
 
 def delete_account(connection: SocialConnection) -> bool:
-    """The account goes from the PDS for good (the member deleted it, or their PieFed account went), and then its
-    row. Until the PDS confirms it, the row stays, DELETING (it takes no copies and holds no place), with the
-    password that reaches the account, and the daily task asks again. Whether it is gone."""
+    """Delete the account from the PDS for good (the member deleted it, or their PieFed account went), then its row.
+    Returns whether it is gone: until the PDS confirms it, the row stays, DELETING (it takes no copies and holds no
+    place), with the password that reaches the account, and the daily task asks again."""
     if has_account(connection):
         try:
             if not configured():
@@ -529,9 +521,9 @@ OLDEST_BIRTH = date(1900, 1, 1)
 
 
 def set_birthdate(connection: SocialConnection, birth: date) -> None:
-    """The account's birthdate, which Bluesky apps ask for before they show anything and take only from a session
-    of the account's own password, never an app password's. Bluesky keeps it among the account's preferences,
-    written all at once: the others are read first and kept as they are. Sent there, never stored here."""
+    """Set the account's birthdate, which Bluesky apps ask for before they show anything and take only from a session
+    of the account's own password. Bluesky keeps it among the account's preferences, written all at once: the others
+    are read first and kept. Never stored here. Raises ValueError for a date before OLDEST_BIRTH or in the future."""
     if not OLDEST_BIRTH <= birth <= utcnow().date():
         raise ValueError(birth)
     session = HostedSession(usable_tokens(connection.id, SERVICES['bluesky']))
@@ -541,9 +533,7 @@ def set_birthdate(connection: SocialConnection, birth: date) -> None:
     session.xrpc('POST', 'app.bsky.actor.putPreferences', json={'preferences': kept})
 
 
-# --------------------------------------------------------------------------
-# the profile
-# --------------------------------------------------------------------------
+# --- the profile ---
 
 def profile_record(user, session: Session) -> dict:
     """app.bsky.actor.profile for the member: their name, their bio with a link to their profile here, their
@@ -608,9 +598,7 @@ def put_profile_later(user_id: int) -> None:
         profile_task.delay(user_id)
 
 
-# --------------------------------------------------------------------------
-# backfill and the daily task
-# --------------------------------------------------------------------------
+# --- backfill and the daily task ---
 
 def backfill(connection: SocialConnection) -> int:
     """Queue the member's latest microblog posts for their new account, with their own times, last in the budget

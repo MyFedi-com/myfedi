@@ -1,13 +1,12 @@
 # This file is part of PieFed, which is licensed under the GNU Affero General Public License (AGPL) version 3.0.
 # You should have received a copy of the GPL along with this program. If not, see <http://www.gnu.org/licenses/>.
-"""The objects the whole app shares: the database, the caches, Celery, the limiter, the redis clients.
+"""The objects the whole app shares: the database, the caches, Celery, the limiter, the redis clients. They are made
+here and set up in `app.create_app`.
 
-They are made here and set up in `app.create_app`. Modules import them from here, not from `app`: `app/__init__.py`
-imports every blueprint, so a module that names `app` is in an import cycle with all of them. This module may import only
-modules that import nothing of app/ but other such leaves (tests/test_import_cycles.py).
-
-`app` still offers all of these names (`from app import db`). The ones that are rebound while the app runs, or by a
-test, are read and written through to here (`app._AppPackage`), so there is one value whichever name is used.
+Modules import them from here, not from `app`: `app/__init__.py` imports every blueprint, so a module that names `app`
+is in an import cycle with all of them. This module may import only modules that import nothing of app/ but other such
+leaves (tests/test_import_cycles.py). `app` still offers these names (`from app import db`); the ones rebound while the
+app runs are read and written through to here (`app._AppPackage`).
 """
 from celery import Celery
 from flask import current_app, request, session
@@ -39,13 +38,7 @@ def get_locale():
             return session['ui_language']
         else:
             try:
-                # `or 'en'`: best_match returns None -- it does not raise --
-                # when the request sends no Accept-Language header at all, or
-                # one that matches nothing in LANGUAGES. The bare except below
-                # only catches exceptions, so that None was returned to callers
-                # as if it were a locale. dateparser.parse(languages=[None])
-                # raises, which app/post/forms.py's bare `except Exception`
-                # then reported to the user as "Invalid." for every reminder.
+                # best_match returns None, without raising, when no Accept-Language matches.
                 return request.accept_languages.best_match(current_app.config['LANGUAGES']) or 'en'
             except:
                 return 'en'
@@ -54,34 +47,19 @@ def get_locale():
 
 
 def get_ip_address() -> str:
-    """The client IP address, from the source this deployment is configured to trust.
+    """The client IP address, from the source this deployment is configured to trust; '' outside a request.
 
-    This is Flask-Limiter's key function (see `limiter` below) and, re-exported as
-    `app.utils.ip_address`, the value IP bans, the honeypot ban, geolocation and the
-    `user.ip_address` audit column are derived from. Everything here therefore has to
-    come from a source the client cannot write: a client that can choose this value
-    chooses its own rate-limit bucket and steps around an IP ban.
+    Flask-Limiter's key, IP bans, geolocation and `user.ip_address` are derived from it, so it must never come from
+    something the client can write.
 
-    By default it is `request.remote_addr`, which `ProxyFix(x_for=1)` (installed in
-    `create_app`) has already resolved from the last entry of `X-Forwarded-For` - the
-    entry appended by the one trusted reverse proxy PieFed sits behind. Caddy and
-    nginx operators need to configure nothing.
+    By default it is `request.remote_addr`, which `ProxyFix(x_for=1)` (installed in `create_app`) resolves from the
+    entry of `X-Forwarded-For` our one reverse proxy appended. `TRUSTED_CLIENT_IP_HEADER` names a header to read
+    instead, for a CDN (Cloudflare: `CF-Connecting-IP`); only set it when infrastructure you control writes that header.
+    Of a comma-separated list the last entry is used: every hop appends the address it saw, so only that one cannot be
+    forged.
 
-    `TRUSTED_CLIENT_IP_HEADER` names a header to read instead. That is for the CDN
-    case, where a single-IP header is authoritative and `X-Forwarded-For`'s last hop
-    is the CDN rather than the client (Cloudflare: `CF-Connecting-IP`). Only set it
-    when the named header is written by infrastructure you control.
-
-    If the configured header holds a comma-separated list, the LAST entry is used.
-    That is counter-intuitive and deliberate: every hop APPENDS the address it saw,
-    so the last entry is the one written by the proxy nearest PieFed - the only entry
-    a client cannot forge. The first entry is simply whatever the client sent, which
-    is what this function used to return.
-
-    An onion request (`app.onion.is_onion_request`, checked before any header) gets
-    `''`: its address is the tor container's, shared by every onion visitor, so it
-    identifies nobody and must not be banned, geolocated or stored.
-    """
+    An onion request (`app.onion.is_onion_request`) gets '': its address is the tor container's, shared by every onion
+    visitor, so it must not be banned, geolocated or stored."""
     if is_onion_request():
         return ''
     try:
@@ -98,10 +76,8 @@ def get_ip_address() -> str:
 
 
 def rate_limit_key() -> str:
-    """Flask-Limiter's key function. An onion request has no address of its own (see `get_ip_address`), so it is
-    limited per session once its sid has come back in the session cookie, per account on the alpha API, and in one
-    shared `onion-anon` bucket otherwise (`app.onion.onion_rate_key`). Everything else is limited per client IP, as
-    before."""
+    """Flask-Limiter's key function: per client IP, or for an onion request, which has none (see `get_ip_address`), per
+    session, account or shared bucket (`app.onion.onion_rate_key`)."""
     if is_onion_request():
         return onion_rate_key()
     return get_ip_address()
@@ -130,7 +106,7 @@ compress = Compress()
 # Storage from RATELIMIT_STORAGE_URI and RATELIMIT_STORAGE_OPTIONS (config.py): onion buckets in the RAM-only onion
 # store, the rest in the main Redis (app.onion_store.OnionRoutedStorage)
 limiter = Limiter(rate_limit_key)
-# Every task acts as the domain that queued it (app.celery_acting, plan C3); named, not imported, as that module imports
+# Every task acts as the domain that queued it (app.celery_acting, plan C3). Named, not imported: that module imports
 # app.storefront, which imports this module
 celery = Celery('app', broker=Config.CELERY_BROKER_URL, task_cls='app.celery_acting:ActingTask')
 

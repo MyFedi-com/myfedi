@@ -4,8 +4,8 @@ Each federating domain is a separate ActivityPub server. What a row federates is
 the storefront the request came in on: a Celery task has no request, and a primary-domain user's post read on a sister
 domain is still the primary domain's. Nothing a sister domain federates names the primary domain (owner ruling).
 
-For the primary domain every helper returns exactly the string PieFed has always built from SERVER_URL, and its
-instance actor signs with Site row 1's key, so the primary domain's federation does not change by a byte.
+For the primary domain every helper returns the string built from SERVER_URL, and its instance actor signs with Site
+row 1's key.
 """
 from __future__ import annotations
 
@@ -43,12 +43,13 @@ def admins_shown_on(domain: DomainInfo) -> list:
 
 def owner_domain(obj) -> DomainInfo | None:
     """The hosted domain `obj` is federated from, or None when it is not ours to federate (a remote account or
-    community, or a row a remote account made). A local account, community or feed is its home domain's; a post,
-    reply or private message its author's (the sender's); a vote its voter's, not the voted-on author's. A DomainInfo
-    is its own owner. TypeError for anything else, a row with no author among them.
+    community, or a row a remote account made).
 
-    The domain may be a local-only one (an onion-homed account's): a caller deciding federation checks `.federates`
-    (or relies on `local_only.refused_outbound`) before it sends anything named by it."""
+    A local account, community or feed is its home domain's; a post, reply or private message its author's; a vote its
+    voter's. A DomainInfo is its own owner. TypeError for anything else, a row with no author among them. The domain
+    may be a local-only one (an onion-homed account's): a caller deciding federation checks `.federates` (or relies on
+    `local_only.refused_outbound`) before it sends anything named by it.
+    """
     if isinstance(obj, DomainInfo):
         return obj
     if isinstance(obj, (models.User, models.Community, models.Feed)):
@@ -80,9 +81,8 @@ def community_collection_id(community, collection: str) -> str:
 
 def community_target(community, collection: str) -> str | None:
     """The `target` of an Add or Remove to `community`'s `featured` or `moderators` collection: for a local community
-    the id its actor document publishes (no creation path stores `ap_featured_url`, and the API's stores no
-    `ap_moderators_url`, so the stored column was None and peers refused the activity), for a remote one the URL
-    its document named, as stored."""
+    the id its actor document publishes (the stored columns may be None), for a remote one the URL its document named,
+    as stored."""
     if community.is_local():
         return community_collection_id(community, collection)
     return community.ap_featured_url if collection == 'featured' else community.ap_moderators_url
@@ -100,8 +100,7 @@ def naming_domain(obj) -> DomainInfo | None:
 
 def object_base(obj) -> str:
     """The origin our URLs of a post or comment are named on: its `naming_domain`'s, else the primary domain's
-    (SERVER_URL), as before C3. For a post or comment it is the models' own `federation_base`, so the two cannot
-    disagree. Unlike `owner_base`, never raises."""
+    (SERVER_URL). For a post or comment it is the models' own `federation_base`. Unlike `owner_base`, never raises."""
     if isinstance(obj, (models.Post, models.PostReply)):
         return models.federation_base(obj)
     domain = naming_domain(obj)
@@ -166,10 +165,10 @@ class MissingInstanceKey(LookupError):
 
 
 def instance_actor_signing(domain: DomainInfo) -> tuple[str, str]:
-    """The private key `domain`'s instance actor signs with and its keyId. The primary domain's is Site row 1's,
-    every other domain's its site_domain row's. Read from the database on each call, not from the cached DomainInfo,
-    so a key never sits in the cache and a changed key is used at once. MissingInstanceKey when there is none (the
-    row is gone, or its key was never made): nothing is sent unsigned or signed by another domain's key."""
+    """The private key `domain`'s instance actor signs with and its keyId. The primary domain's is Site row 1's, every
+    other domain's its site_domain row's. Read from the database on each call, so a key never sits in the cache and a
+    changed key is used at once. MissingInstanceKey when there is none: nothing is sent unsigned or signed by another
+    domain's key."""
     if domain.is_primary:
         query = select(models.Site.private_key).where(models.Site.id == 1)
     else:
@@ -237,16 +236,16 @@ def _named_row(model, name: str, domain: DomainInfo | None):
 
 
 def local_object_for_url(url: str):
-    """The post, comment, account, community or feed a URL on one of our own domains names, read from the database,
-    so it is never fetched over HTTP (plan C4): one server answers for every hosted domain. None for a URL on no
-    domain of ours (the caller fetches it as before), and for one of ours that names nothing; a caller then stops,
-    with no fetch.
+    """The post, comment, account, community or feed a URL on one of our own domains names, read from the database, so
+    it is never fetched over HTTP (plan C4). None for a URL on no domain of ours (the caller fetches it), and for one
+    of ours that names nothing (the caller stops).
 
-    First the row that stores `url` as its `ap_id` / `ap_profile_id` (host in any case, trailing slash dropped).
-    Then the path: `/post/<id>[/<slug>]` (not a sub-resource such as `/post/<id>/replies`), `/c/<name>/p/<id>[/<slug>]`
-    and `/comment/<id>` by primary key, whichever of our domains the URL is on, as the database is shared (only
-    serving a document is per domain); `/u/<name>`, `/c/<name>` and `/f/<name>` on the URL's own domain, where local
-    names are unique (C1). A feed this storefront hides (`hidden_here`: an onion feed, off the onion) names nothing."""
+    First the row that stores `url` as its `ap_id` / `ap_profile_id` (host in any case, trailing slash dropped). Then
+    the path: `/post/<id>[/<slug>]` (not a sub-resource such as `/post/<id>/replies`), `/c/<name>/p/<id>[/<slug>]` and
+    `/comment/<id>` by primary key, whichever of our domains the URL is on; `/u/<name>`, `/c/<name>` and `/f/<name>` on
+    the URL's own domain, where local names are unique (C1). A feed this storefront hides (`hidden_here`: an onion
+    feed, off the onion) names nothing.
+    """
     if not is_hosted_uri(url):
         return None
     try:

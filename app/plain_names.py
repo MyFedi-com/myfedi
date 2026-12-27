@@ -2,11 +2,9 @@
 
 Spec: docs/superpowers/specs/2026-11-19-plain-community-names-design.md
 
-A user who has not enabled "Enable FediVerse instance details" (User.show_instance_details, off by default, and off
-for signed-out visitors) sees every community by its name alone. A bare name resolves local first, then a community
-the reader joined, then any other community of that name. Only the HTML a browser is served changes: the API,
-ActivityPub, stored text (notifications, emails) and every action URL (join, submit, moderate) keep the exact
-community.
+A user who has not enabled "Enable FediVerse instance details" (User.show_instance_details, off by default, and off for
+signed-out visitors) sees every community by its name alone. Only the HTML a browser is served changes: the API,
+ActivityPub, stored text and every action URL (join, submit, moderate) keep the exact community.
 """
 import re
 
@@ -28,16 +26,16 @@ from app.storefront import current_storefront, on_domain
 _NOT_WEB_VIEW_TEMPLATES = ('email/',)
 # How many same-named remote communities `resolve_community_name` looks through for one the reader may see.
 _ANY_CANDIDATES = 20
-# How many names and handles mentions in one request may look up beyond those already looked up: a comment full of
-# distinct `!names` must not cost a query each. Past it a handle links to the lookup page and a bare name stays text.
+# How many names and handles mentions in one request may look up beyond those already looked up. Past it a handle links
+# to the lookup page and a bare name stays text.
 MENTION_LOOKUPS = 100
 # How many same-named communities one merged community page shows together (spec 2026-11-19, "The merged view").
 MERGED_MEMBERS = 20
 
 
 def instance_details_shown() -> bool:
-    """Whether the reader of this request sees instance details. Outside a request (a task, the CLI) they are shown,
-    so nothing stored or sent is changed by a reader's preference."""
+    """Whether the reader of this request sees instance details. Outside a request (a task, the CLI) they are shown, so
+    nothing stored or sent depends on a reader's preference."""
     if not has_request_context():
         return True
     return bool(current_user.is_authenticated and current_user.show_instance_details)
@@ -90,9 +88,8 @@ def install(app) -> None:
 
 
 def resolve_community_name(name: str):
-    """The community a bare `name` means to this request's reader: the local one, else one they joined (the most
-    subscribed here first), else the community of that name they may see with the most subscribers here, the oldest
-    on a tie. None when there is none. Memoized for the request."""
+    """The community a bare `name` means to this request's reader, or None: the local one, else one they joined, else
+    any other of that name they may see; the most subscribers here first, then the oldest. Memoized for the request."""
     if not name or '@' in name:
         return None
     key = name.strip().lower()
@@ -106,11 +103,10 @@ def resolve_community_name(name: str):
 
 def merged_view_members(name: str) -> list:
     """The communities the page at a bare `/c/<name>` shows together, for a reader without instance details: every
-    community whose name reads as `name` does (`name_key`), the one `resolve_community_name` picks first and the rest
-    in `_rank`'s order, at most `MERGED_MEMBERS`. Left out, as `_resolve` leaves them out: banned communities, those
-    hidden here, those on instances the reader banned or blocked, and private ones the reader is not a member of; a
-    local community counts only on its own storefront. [] with instance details, for a handle, for the microblogs
-    community (whose server views already split it by server) or when nothing resolves. Memoized for the request."""
+    community whose name reads as `name` does (`name_key`), the one `resolve_community_name` picks first and the rest in
+    `_rank`'s order, at most `MERGED_MEMBERS`, without those the reader may not see (`_mergeable`). [] with instance
+    details, for a handle, for the microblogs community (its server views already split it) or when nothing resolves.
+    Memoized for the request."""
     if not name or '@' in name or instance_details_shown():
         return []
     key = name_key(name)
@@ -141,8 +137,8 @@ def _merged_members(name: str, key: str) -> list:
 
 def _mergeable(community) -> bool:
     """Whether a merged view may add `community`'s posts to its first member's page: the reader could open it on its
-    own (the community page's gates, `visible_community_or_abort` and the signed-out NSFW/NSFL gate), has not
-    blocked it, and has not asked to hide what it is marked as. A local community counts only on its own storefront."""
+    own, has not blocked it, and has not asked to hide what it is marked as. A local community counts only on its own
+    storefront."""
     if community.ap_id is None and not here(community):
         return False
     if not _may_see(community):
@@ -192,16 +188,15 @@ def _may_see(community) -> bool:
 def community_href(community) -> str:
     """The path segment after /c/ that a navigational link to `community` uses: its bare name for a reader without
     instance details (resolved by name when followed), else its exact link(). Never use it for an action URL."""
-    # A server view is not named by a name; a local community is already bare on its own domain, and needs its
-    # domain on another of ours, where the bare name is that domain's own community.
+    # A local community needs its domain on another of ours, where the bare name is that domain's own community.
     if instance_details_shown() or not isinstance(community, Community) or community.ap_id is None:
         return community.link()
     return community.name
 
 
 def community_label(community) -> str:
-    """A community's title with its domain (`title@domain`, as pages have always named it), or the title alone for a
-    reader without instance details."""
+    """A community's title with its domain (`title@domain`), or the title alone for a reader without instance
+    details."""
     if instance_details_shown() or not isinstance(community, Community):
         return f'{community.title}@{community.ap_domain}'
     return community.title
@@ -216,8 +211,8 @@ def theme_community(community):
 
 
 def subscribers(community) -> int:
-    """The subscriber count a same-named community is ranked by: its subscribers here, which this instance counted
-    itself. Never the total a remote server reports, which a squatter could inflate to take over a bare name."""
+    """The subscriber count a same-named community is ranked by: its subscribers here. Never the total a remote server
+    reports, which a squatter could inflate to take over a bare name."""
     return community.subscriptions_count or 0
 
 
@@ -248,9 +243,8 @@ def _member_ids() -> set:
 
 
 def name_key(text: str) -> str:
-    """A community name or title as a reader tells them apart: any case, with `_`, `-` and runs of white space all
-    one space. "World News", "world_news" and "WORLD  news" are one name. `lower()`, not `casefold()`: `_key_sql`
-    reads it in the database, whose lower() is the one both must agree with."""
+    """A community name or title as a reader tells them apart: any case, with `_`, `-` and runs of white space all one
+    space. `lower()`, not `casefold()`, to agree with the database's lower() in `_key_sql`."""
     return ' '.join(_SEPARATORS_RE.sub(' ', text or '').lower().split())
 
 
@@ -258,9 +252,8 @@ _SEPARATORS_RE = re.compile(r'[_\-\s]+')
 
 
 def _duplicate_groups(entries) -> dict:
-    """{id: group id} for `entries` of (id, name, title): two are one group when their titles read the same
-    (`name_key`), which shows a reader the same text, or their names do, which leads them to the same /c/<name>.
-    Transitively, so an entry matching two others joins them."""
+    """{id: group id} for `entries` of (id, name, title): two are one group when their titles or their names read the
+    same (`name_key`). Transitively, so an entry matching two others joins them."""
     parent = {}
 
     def root(node):
@@ -278,9 +271,9 @@ def _duplicate_groups(entries) -> dict:
 
 def plain_communities(*sections) -> list:
     """The lists of communities in `sections` with each name once across all of them, for a reader without instance
-    details; unchanged otherwise. Communities are one name when their titles or their names read the same
-    (`_duplicate_groups`); the one `_resolve`'s order ranks first stands for them all, at the first position any of
-    them held. One list in, one list out; several in, a list of lists out."""
+    details; unchanged otherwise. Of a group (`_duplicate_groups`) the one `_rank` puts first stands for them all, at
+    the first position any of them held; its `is_duplicate` is set to False. One list in, one list out; several in, a
+    list of lists out."""
     sections = [list(section or []) for section in sections]
     if not instance_details_shown():
         everyone = {community.id: community for section in sections for community in section}
@@ -302,14 +295,13 @@ def plain_communities(*sections) -> list:
 
 
 def plain_choices(which_community: dict, facts: dict, others: str = 'Others') -> dict:
-    """possible_communities()'s `{section: [(id, label)]}` with each name once across all sections, for a reader
-    without instance details, labelled by title alone; unchanged otherwise. `facts` maps each id to (name, title,
-    is_local, subscriber_count).
+    """possible_communities()'s `{section: [(id, label)]}` with each name once across all sections, for a reader without
+    instance details, labelled by title alone; unchanged otherwise. `facts` maps each id to (name, title, is_local,
+    subscriber_count).
 
-    The reader's own sections (every one but `others`) group as in plain_communities, among themselves only. The
-    `others` section holds every other community, whose names and titles anyone can choose: they are grouped among
-    themselves, and one that reads as a name or title the reader's own sections hold is left out, as their own
-    community stands for it. So a stranger's community never replaces, hides or joins together the reader's own."""
+    The reader's own sections (every one but `others`) group among themselves. Anyone can choose the names in `others`,
+    so those group among themselves too, and one that reads as a name or title in the reader's own sections is left out:
+    a stranger's community never replaces, hides or joins together the reader's own."""
     if instance_details_shown():
         return which_community
     members = _member_ids()
@@ -336,12 +328,10 @@ def plain_choices(which_community: dict, facts: dict, others: str = 'Others') ->
 
 
 def plain_list_clause(community_query):
-    """For a reader without instance details, a clause that keeps, of the communities `community_query` selects, the
-    one `_rank`'s order puts first for each title and for each name (`name_key`, as `_key_sql` reads it); None with
-    details. A community kept is first for its title and for its name, so no two kept read the same or lead to the
-    same /c/<name>. Computed by the database with window functions, so a list of any length costs one query and is
-    still paginated there: nothing is loaded to be grouped here. It differs from `_duplicate_groups` only where titles
-    and names chain (A shares a title with B, which shares a name with C), and never shows a name twice."""
+    """For a reader without instance details, a clause that keeps, of the communities `community_query` selects, those
+    `_rank`'s order puts first both for their title and for their name (`name_key`); None with details. Done with window
+    functions, so a list of any length costs one query and is paginated by the database. It differs from
+    `_duplicate_groups` only where titles and names chain (A shares a title with B, which shares a name with C)."""
     if instance_details_shown():
         return None
     members = sorted(_member_ids())
@@ -360,8 +350,8 @@ def _key_sql(column):
 
 
 def _winners(facts: dict, members: set) -> dict:
-    """{id: the id standing for its group} for `facts` of {id: (name, title, is_local, subscriber_count)}: grouped by
-    `_duplicate_groups`, the one `_rank` puts first (`members` are the reader's communities) stands for each group."""
+    """{id: the id standing for its group} for `facts` of {id: (name, title, is_local, subscriber_count)}: of each of
+    `_duplicate_groups`' groups, the one `_rank` puts first (`members` are the ids of the reader's communities)."""
     groups = _duplicate_groups([(community_id, name, title) for community_id, (name, title, _local, _subs)
                                 in facts.items()])
     best = {}
@@ -386,10 +376,9 @@ _TEXT_MENTION_RE = re.compile(r'(?<![\w/<!@&])!([a-zA-Z0-9_]+(?:[.-][a-zA-Z0-9_]
 
 
 def plain_community_mentions(html: str) -> str:
-    """Community mentions in rendered `html` for a reader without instance details. A handle, `!name@domain` as text
-    or a peer's link, is shown as `!name` but still links to the community it names, never to another of that name:
-    /c/<handle> for a community we know, else the lookup (text) or the peer's own href (link). A bare `!name` that
-    resolves links to /c/name, as the name is resolved there. Code is left alone."""
+    """Community mentions in rendered `html` for a reader without instance details. A handle, `!name@domain` as text or
+    a peer's link, is shown as `!name` but links to the community it names: /c/<handle> for one we know, else the lookup
+    (text) or the peer's own href (link). A bare `!name` that resolves links to /c/name. Code is left alone."""
     if not html:
         return html
     code_placeholder = '\x00' + utils.gibberish(10)
@@ -428,9 +417,8 @@ def _link_mention(match) -> str:
 
 
 def _known_handle(name: str, host: str) -> str | None:
-    """The /c/ path of the community `name@host` names exactly (a hosted domain's own, or the remote one), else
-    None. Never resolved by name alone: a handle means that community. Memoized for the request, and None without a
-    query once the request's mention lookups are spent."""
+    """The /c/ path of the community `name@host` names exactly (a hosted domain's own, or the remote one), else None.
+    Memoized for the request, and None without a query once the request's mention lookups are spent."""
     handle = f'{name}@{host}'.lower()
     memo = g.setdefault('_plain_handles', {})
     if handle not in memo:
@@ -443,7 +431,7 @@ def _known_handle(name: str, host: str) -> str | None:
 
 def _mention_lookup_allowed(key: str) -> bool:
     """Whether a mention may look up `key` (a bare name or a handle): always if it was looked up already this request,
-    else while MENTION_LOOKUPS lasts."""
+    else while MENTION_LOOKUPS lasts, and this one is counted."""
     if key in g.get('_plain_resolved', {}) or key in g.get('_plain_handles', {}):
         return True
     spent = g.get('_plain_mention_lookups', 0)
@@ -454,8 +442,8 @@ def _mention_lookup_allowed(key: str) -> bool:
 
 
 def community_links(html: str, server_name_override: str | None = None) -> str:
-    """The `community_links` template filter: today's lookup links for a reader with instance details, plain
-    mentions otherwise."""
+    """The `community_links` template filter: lookup links for a reader with instance details, plain mentions
+    otherwise."""
     if instance_details_shown():
         return utils.community_link_to_href(html, server_name_override)
     return plain_community_mentions(html)

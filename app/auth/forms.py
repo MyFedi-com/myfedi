@@ -24,10 +24,10 @@ ADDRESS_REFUSED = _l('This email address cannot be registered at this time.')
 
 
 def tells_taken_address() -> bool:
-    """Whether signing up here refuses an address that already has an account (ADDRESS_REFUSED). Not where the address is checked by email:
-    there the sign-up looks like any other, and the address's holder is told by email (app.auth.util.create_new_user),
-    so nobody learns which addresses have accounts. Without that check a new account is usable at once, and on a paid
-    domain it is paid for first, so there the form has to refuse it."""
+    """Whether signing up here refuses an address that already has an account (ADDRESS_REFUSED). Not where the address
+    is checked by email: there the sign-up looks like any other and the address's holder is told by email
+    (app.auth.util.create_new_user), so nobody learns which addresses have accounts. Without that check, or on a paid
+    domain, the form has to refuse it."""
     return not get_setting('email_verification', True) or paid_registration(current_storefront())
 
 
@@ -99,8 +99,6 @@ class RegistrationForm(FlaskForm):
             raise ValidationError(_l('User names cannot contain @.'))
 
         # Allow alphanumeric characters and underscores (a-z, A-Z, 0-9, _).
-        # One rule, shared with the admin user-creation path -- see
-        # app/utils.py's validate_user_name_charset.
         validate_user_name_charset(user_name)
 
         # a name is unique on the domain the account will belong to, the one being registered on
@@ -131,10 +129,6 @@ class RegistrationForm(FlaskForm):
         if password.data == 'password' or password.data == '12345678' or password.data == '1234567890':
             raise ValidationError(_l('This password is too common.'))
 
-        # `>`, not `==`. The `==` this replaces rejected a password of exactly
-        # 128 characters -- the maximum the field's own title advertises -- and
-        # admitted 129 and 130, so the guard was wrong in both directions at
-        # once.
         if len(password.data) > 128:
             raise ValidationError(_l('Maximum password length is 128 characters.'))
 
@@ -211,6 +205,5 @@ class ChooseTopicsForm(FlaskForm):
 class RegisterByMastodonForm(FlaskForm):
     email = EmailField(_l('Email'), validators=[DataRequired(), Email()], render_kw={'autofocus': True})
     submit = SubmitField(_l("Set email"))
-    # The address is checked in the route rather than here (D1141): this same
-    # form is submitted by somebody whose account ALREADY exists, and their
-    # own address is not a duplicate.
+    # The route checks the address, not this form (D1141): somebody whose account already exists submits it too, and
+    # their own address is not a duplicate.

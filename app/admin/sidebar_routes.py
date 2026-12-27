@@ -1,10 +1,10 @@
 """/admin/sidebar: the order of the picked domain's sidebar boxes and which are hidden (app/sidebar.py; spec
 2026-11-20-multitenant-domain-config MT4). /admin/domains/<id>/sidebar opens it with that domain picked.
 
-The default domain's order is its configuration row's, under `change instance settings`. A sister domain's is its own
-row's, under `edit domain branding` on that domain; until it sets one it shows the default domain's, and its first change
-starts from the default domain's. Each button is its own POST: it moves one box up or down, hides or shows one, or (on a domain) goes back to
-the site's order, and the page comes back showing the result. Nothing needs JavaScript.
+The default domain's order needs `change instance settings`; a sister domain's needs `edit domain branding` on it.
+Until a sister sets one it shows the default domain's, and its first change starts from that. Each button is its own
+POST: it moves one box up or down, hides or shows one, or (on a sister) goes back to the default domain's order.
+Nothing needs JavaScript.
 """
 from flask import abort, redirect, request, url_for
 from flask_babel import _

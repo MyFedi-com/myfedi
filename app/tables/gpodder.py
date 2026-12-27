@@ -30,9 +30,9 @@ class GpodderSubscription(db.Model):
 
 
 class GpodderEpisodeAction(db.Model):
-    """The newest of an action (download, delete, play, new) a person's podcast app took on an episode, for gpodder
-    sync (plan W4c; spec 2026-11-12-gpodder-sync-design §5, ruling G3). One row per person, episode and action, so the
-    table stays bounded; the episode's URL is matched by its digest, as a URL is too long to index whole."""
+    """The newest of an action (download, delete, play, new) a person's podcast app took on an episode (plan W4c;
+    spec 2026-11-12-gpodder-sync-design §5, ruling G3). One row per person, episode and action; the episode's URL
+    is matched by its digest, as a URL is too long to index whole."""
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
     podcast = db.Column(db.String(2000), nullable=False)

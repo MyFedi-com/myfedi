@@ -19,9 +19,8 @@ def post_upload_image(auth, image_file=None):
     else:
         raise ApiAuthError('incorrect_login')
 
-    # The storage quota, as the website's media library and the C2S and Mastodon APIs hold it (the Owner,
-    # 2026-12-23, in place of D881/D1061's none): this is also where the website's editor, Lemmy's pictrs and
-    # PeerTube's channel images upload
+    # The storage quota, as in the website's media library and the C2S and Mastodon APIs (the Owner, 2026-12-23): this
+    # is also where the website's editor, Lemmy's pictrs and PeerTube's channel images upload.
     if over_storage_quota(user.id):
         raise Exception(QUOTA_REFUSED)
     url = process_upload(image_file, user=user)

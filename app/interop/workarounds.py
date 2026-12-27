@@ -1,8 +1,7 @@
 """Named, versioned workarounds for peer software (interop spec D12).
 
-D12: kind matchers dispatch on object shape, never on `software` or host. `Instance.software`/`version` may be read
-only here, in one registry where each entry records the software and versions it covers, why it exists and when it
-was observed, so it can be retired once the upstream behaviour changes.
+Matchers dispatch on object shape, never on `software` or host. Only this registry may read `Instance.software` and
+`version`; each entry records what it covers, why it exists and when it was observed, so it can be retired.
 """
 from __future__ import annotations
 

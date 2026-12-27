@@ -1,23 +1,19 @@
 """ATProto records into PieFed (ATProto spec 2026-11-23 §7): what the consumer (app.atproto.jetstream) and a follow's
 backfill hand over.
 
-A post becomes what a Mastodon Note becomes, through the same code (create_post, create_post_reply): its text and
-facets as HTML, its pictures or video as attachments read from the author's PDS, its language, published at its own
-time. A post with no reply goes to the local microblogs community; a reply goes under its parent, which is fetched
-from its author's PDS when PieFed does not have it, toward the root, at most MAX_HOPS. A repost is a boost. A delete
-deletes. A post that quotes another names it as its Note's `quote`, shown as a card when PieFed has it.
+A post goes through the same code as a Mastodon Note (create_post, create_post_reply). A top-level post goes to the
+local microblogs community; a reply goes under its parent, fetched from its author's PDS when missing, at most
+MAX_HOPS toward the root. A repost is a boost, a delete deletes, and a quoted post becomes the Note's `quote`.
 
-What answers our own records comes back to them (§7): a reply to a member's post's Bluesky copy, or to a reply
-their identity sent, lands under it; a like of one is the actor's upvote, a repost of a copy its boost; and a
-follow of a member's identity makes the actor their follower. Other likes are dropped. A member's own Bluesky
-accounts are never actors here (what they write outside PieFed is P5's import).
+What answers our own records comes back to them: a reply to a member's copied post or sent reply lands under it, a
+like is the actor's upvote, a repost a boost, and a follow of a member's identity makes the actor their follower.
+Other likes are dropped. A member's own Bluesky accounts are never actors here (app.atproto.imports handles them).
 
-Self-labels make a post NSFW (`porn`, `sexual`, `nudity`) or NSFL (`graphic-media`), and `!no-unauthenticated`, on
-the post or its author, keeps it from readers who are not signed in.
+Self-labels make a post NSFW (`porn`, `sexual`, `nudity`) or NSFL (`graphic-media`); `!no-unauthenticated`, on the
+post or its author, hides it from readers who are not signed in.
 
-Every record that comes in is kept in `atproto_record` by its at:// URI, so one delivered twice (Jetstream delivers
-at least once) is made once, and its delete finds what it made. A record under a URI PieFed made itself (a copy, or
-an identity's own write) is its echo and is skipped.
+Every record is kept in `atproto_record` by its at:// URI, so one delivered twice is made once and its delete finds
+what it made. A record under a URI PieFed made itself is its echo and is skipped.
 """
 import html
 from datetime import datetime, timezone

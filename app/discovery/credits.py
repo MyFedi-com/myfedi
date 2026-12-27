@@ -1,9 +1,8 @@
 """Episode credits from a Castopod podcast's RSS feed (interop D24, decisions 5 and 6).
 
-Hosts are the channel's <podcast:person> tags (role host or co-host; no role means host), guests the
-matching item's role="guest" tags. The feed is untrusted: refused above MAX_FEED_BYTES or when it
-declares a DOCTYPE or ENTITY, and parsed by the stdlib (expat) parser, which resolves no external entities.
-The DOCTYPE refusal is made by expat itself, so no encoding (UTF-16, UTF-32, BOM) can hide a declaration.
+Hosts are the channel's <podcast:person> tags with the role host, co-host or none; guests are the matching item's
+role="guest" tags. The feed is untrusted: one above MAX_FEED_BYTES or declaring a DOCTYPE or ENTITY is refused, by
+expat itself, so no encoding can hide a declaration.
 """
 import json
 import re
@@ -346,12 +345,12 @@ def _link_actor(document: dict) -> int | None:
 
 
 def verified_credit_user(href, podcast, wanted: set | None = None) -> int | None:
-    """R4: the PieFed User a credit's href names, only when that profile vouches back for the podcast; verified
-    before anything is created. A known account's stored fields are read first (no fetch); otherwise the href's
-    actor document is fetched, capped (and its `id` fetched too when the href is not that id), and the canonical
-    document must be a creditable actor that links the podcast. Only then is the account found or created. A
-    credit that does not vouch creates nothing. `wanted` is the podcast URLs a profile may link (default: its actor
-    URL)."""
+    """R4: the id of the PieFed User a credit's href names, or None unless that profile links back to the podcast.
+
+    A known account's stored fields are read first, without a fetch; otherwise the actor document is fetched (capped)
+    and checked before any account is created. `wanted` is the podcast URLs a profile may link (default: its actor
+    URL).
+    """
     href = clean_https_url(href)
     wanted = _podcast_urls(podcast) if wanted is None else wanted
     if href is None or not wanted:

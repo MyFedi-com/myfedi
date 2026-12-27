@@ -41,8 +41,8 @@ class Picker(NamedTuple):
 @bp.before_request
 def keep_the_pick():
     """`?domain=<id>` on any admin page shown picks that domain for every page (0: all of them). A save never changes
-    the pick: it writes the domain its own form names (app.admin.tenant.tenant_for). What kind of page this is, its
-    route says afresh (tenant_for, scope_for), never a page drawn before it in the same application context."""
+    the pick: it writes the domain its own form names (app.admin.tenant.tenant_for). The kind of page is cleared here,
+    for the route to set (tenant_for, scope_for)."""
     g.pop('admin_tenant', None)
     g.pop('admin_scope', None)
     if request.method == 'GET' and 'domain' in request.args:
@@ -51,9 +51,8 @@ def keep_the_pick():
 
 @bp.app_template_global('admin_picker')
 def admin_picker() -> Picker | None:
-    """The picker for the page being drawn (admin/_domain_picker.html draws it when it has a choice to offer), or None
-    on an instance-wide page the user may not change instance settings on: scoped holders work on lists and settings
-    pages, which say which of their domains they are for."""
+    """The picker for the page being drawn (admin/_domain_picker.html), or None on an instance-wide page for a user who
+    may not change instance settings."""
     default_id = default_domain().id or 0
     tenant = g.get('admin_tenant')
     if tenant is not None:

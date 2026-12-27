@@ -126,10 +126,9 @@ def _paid(kind: str, event: Paid, touched: set) -> bool:
 
 def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
     """Mark the payment refunded. Adapters send this for a whole refund only, so a subscription's payment also ends the
-    subscription at once (refund policy 2026-12-18: a full refund ends the plan; it ended at its month's end under B6
-    before), and the provider is to stop charging, even where it was already set to stop at a period end, which the
-    member could turn back on: what it must cancel, as (kind, reference). Organizer reward periods following it end
-    now, and who to tell goes in `told` (code review 2026-12-17)."""
+    subscription at once (refund policy 2026-12-18). Returns what the provider must cancel, as (kind, reference), even
+    where it was already set to stop at a period end, which the member could turn back on. Organizer reward periods
+    following it end too, and who to tell goes in `told` (code review 2026-12-17)."""
     payment = Payment.query.filter_by(provider_kind=kind, provider_reference=event.reference).first()
     if payment is None:
         return []
@@ -153,8 +152,8 @@ def _refunded(kind: str, event: Refunded, touched: set, told: list) -> list:
 
 def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
     """A renewal the organizer reward stopped, turned back on by the member at the provider. While a reward period
-    follows it, it is to be stopped again, as (kind, reference); with none, the member means to pay, and it renews
-    again. One the reward did not stop is left as it is: our cancelled end (a cancellation's, B6) stands (code review
+    follows it, it is returned to be stopped again, as (kind, reference); with none, the member means to pay, and it
+    renews again. One the reward did not stop is left as it is: a cancellation's end (B6) stands (code review
     2026-12-17)."""
     row = MemberSubscription.query.filter_by(provider_kind=kind, provider_reference=event.reference, status='active').first()
     if row is None or row.reward_stopped_at is None:
@@ -167,10 +166,10 @@ def _resumed(kind: str, event: RenewalResumed, touched: set) -> list:
 
 
 def _started(kind: str, event: SubscriptionStarted, mismatched: bool, touched: set, joined: list) -> list:
-    """Record a subscription and end the others in its group (M7). What the provider must now cancel, as (kind, ref).
-    One whose first payment did not match its offer is kept for the admin to see, and neither grants nor replaces. One
-    for an account that is gone would go on charging nobody's card for nothing (plan S17); its payment stays on the
-    ledger, for the admin to refund. A subscription is what a pending account was waiting for (M10)."""
+    """Record a subscription and end the others in its group (M7). Returns what the provider must now cancel, as (kind,
+    ref). One whose first payment did not match its offer is kept for the admin to see, and neither grants nor
+    replaces. One for an account that is gone is cancelled (plan S17); its payment stays on the ledger, for the admin
+    to refund. A subscription activates a pending account (M10)."""
     user, offer = _row(User, event.user_id), _row(Offer, event.offer_id)
     if user is None:
         return [(kind, event.reference)]
@@ -217,12 +216,11 @@ def prepaid_start(user: User, offer: Offer) -> datetime:
 
 
 def remind_expiring_prepaid() -> int:
-    """What the daily task does first. Nothing renews by itself, so a member is told once a day from REMINDER_DAYS
-    before it runs out (spec 2026-11-24-admin-messaging MS5, D19), and never twice on one UTC day, however often the
-    task runs. Not for a period another already held in its group follows: a reward period, a gift or one paid for
-    early (organizer reward D4). Also for one whose renewal the organizer reward stopped (reward_stopped_at), to its
-    cancelled end: it does not renew by itself now either (code review 2026-12-17). A mail that fails is tried again on
-    the next run."""
+    """Tell members whose prepaid time runs out, which does not renew by itself: once a UTC day from REMINDER_DAYS
+    before (spec 2026-11-24-admin-messaging MS5, D19), however often the daily task runs. Not for a period another
+    already held in its group follows: a reward period, a gift or one paid for early (organizer reward D4). Also for
+    one whose renewal the organizer reward stopped (reward_stopped_at), to its cancelled end (code review 2026-12-17).
+    A mail that fails is tried again on the next run."""
     now, sent = utcnow(), 0
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     due = MemberSubscription.query.filter(MemberSubscription.status == 'active',
@@ -320,9 +318,9 @@ def _welcome(user: User) -> None:
 
 def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
     """The member cancelling. The provider first, which stops charging at once: if it refuses, nothing here has changed
-    and they are still paying. What they have paid for runs to the end of its month, or sooner if it runs out (B6,
-    replacing S22's period end); the daily sweep ends it then. A yearly plan's unused months are owed back pro rata
-    (refund policy 2026-12-18): whoever handles payments is told the amount, which is returned for the member."""
+    and they are still paying. What they have paid for runs to the end of its month, or sooner if it runs out (B6); the
+    daily sweep ends it then. A yearly plan's unused months are owed back pro rata (refund policy 2026-12-18): whoever
+    handles payments is told the amount, which is returned for the member."""
     user = db.session.get(User, subscription.user_id)
     adapter_for(subscription.provider_kind).cancel(subscription.provider_reference)
     end_at_month_end(subscription)
@@ -339,9 +337,9 @@ def cancel_subscription(subscription: MemberSubscription) -> RefundDue | None:
 
 def end_refunded(subscription: MemberSubscription) -> None:
     """An admin ending a paid plan they refunded in full where its provider does not tell us (a bitcoin refund, made
-    outside its invoice; refund policy 2026-12-18), as a whole refund the provider reports would: its settled payment
-    is marked refunded, the organizer reward periods following it end and the member is told, it ends now, and a
-    provider that renews it is told to stop charging. The caller holds the row's lock."""
+    outside its invoice; refund policy 2026-12-18). As for a refund the provider reports: its settled payment is marked
+    refunded, the organizer reward periods following it end and the member is told, it ends now, and a provider that
+    renews it is told to stop charging. The caller holds the row's lock."""
     user = db.session.get(User, subscription.user_id)
     payment = settled_payment(subscription)
     if payment is not None:

@@ -1,11 +1,12 @@
 """A person's own account through an app: a new password, the account deleted, two-factor login turned on and off
-(owner instruction 2026-11-30, O5; ruling R1 of 2026-11-30, which replaced O13's local-client-only rule). Every API asks
-the same of every app, its own or another's: a token alone is never enough. The request carries the current password
-(counted in one bucket per address whichever API asks) and, on an account with two-factor login, a current code from
-its secret (in the login's shared bucket of codes, app.shared.auth.TOTP_SCOPE): `reauthenticate`. Turning two-factor on
-asks the password when the secret is made and a code from it to switch it on. The first account is never deleted; a
-new password ends every token (O15). The web's settings pages are the model, made stricter where an app holds only a
-token (the web asks no current password for a new one, an app does)."""
+(owner instruction 2026-11-30, O5; ruling R1 of 2026-11-30).
+
+Every API asks the same of every app: a token alone is never enough. The request carries the current password (counted
+in one bucket per address whichever API asks) and, on an account with two-factor login, a current code from its secret
+(in the login's shared bucket of codes, app.shared.auth.TOTP_SCOPE): `reauthenticate`. Turning two-factor on asks the
+password when the secret is made and a code from it to switch it on. The first account is never deleted; a new password
+ends every token (O15). Stricter than the web's settings page, which asks no current password for a new one.
+"""
 import pyotp
 
 from app.extensions import db, limiter
@@ -119,8 +120,7 @@ def _totp_removed(user: User) -> None:
 
 def totp_secret_removed(user: User, secret: UserTotpSecret, password, code) -> None:
     """One of the person's own two-factor secrets removed, after the current password and a current code
-    (reauthenticate): the web's Security page (R2, which fixed O14: it asked neither). Raises what reauthenticate
-    raises."""
+    (reauthenticate): the web's Security page (R2). Raises what reauthenticate raises."""
     reauthenticate(user, password, code)
     db.session.delete(secret)
     db.session.commit()
@@ -128,8 +128,8 @@ def totp_secret_removed(user: User, secret: UserTotpSecret, password, code) -> N
 
 def totp_disable(user: User, password, code) -> None:
     """Two-factor login off, by the current password and a code from the person's own secret (reauthenticate), so a
-    stolen password alone does not take the second factor away (security review 2026-11-30); the web's page asks the
-    same since R2. Raises Exception('missing_totp_secret') when it is not on, or what reauthenticate raises."""
+    stolen password alone does not take the second factor away (security review 2026-11-30; R2 for the web's page).
+    Raises Exception('missing_totp_secret') when it is not on, or what reauthenticate raises."""
     if not user.totp_secrets.count():
         raise Exception('missing_totp_secret')
     reauthenticate(user, password, code)

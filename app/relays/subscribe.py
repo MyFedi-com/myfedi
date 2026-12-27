@@ -109,11 +109,10 @@ def _collection_items(collection) -> list:
 
 @acting_as_primary()
 def _lists_us_as_follower(relay) -> bool:
-    """True when the relay's followers collection names the instance actor.
-
-    barkshark ActivityRelay lists every instance it accepted there, and its Accept does not always arrive.
-    Only the collection itself and its first page are read, and only on the relay actor's own host. Called only
-    from retry_relay (the admin relay page, the relay CLI), so no fetch sleeps or retries (D775)."""
+    """True when the relay's followers collection names the instance actor: barkshark ActivityRelay lists every
+    instance it accepted there, and its Accept does not always arrive. Only the collection and its first page are
+    read, on the relay actor's own host. No fetch sleeps or retries (D775).
+    """
     if not relay.actor_id:
         return False
     actor = remote_object_to_json(relay.actor_id, retry_delay=0)
@@ -149,10 +148,11 @@ def retry_relay(relay) -> None:
 def refresh_relays() -> list:
     """Send each accepted relay a Follow under a new id; returns (relay, error) for each that could not be sent.
 
-    Run after this instance restarts: AodeRelay stops all requests to a host for a day after ten failed
-    deliveries, and closes that breaker only on a signed request from the host. The state stays accepted, as
-    a pending row would let the relay's Announces through the ordinary follow gate (inbound.relay_actor_gate).
-    The id is new because a relay that remembers activity ids would drop a repeated one unanswered."""
+    Run after this instance restarts: AodeRelay stops all requests to a host for a day after ten failed deliveries,
+    unless it gets a signed request from it. The state stays accepted, as a pending row would let the relay's
+    Announces through the ordinary follow gate (inbound.relay_actor_gate). A relay that remembers activity ids would
+    drop a repeated one.
+    """
     failed = []
     for relay in db.session.query(Relay).filter_by(state=RELAY_ACCEPTED).order_by(Relay.id).all():
         relay.follow_activity_id = _new_follow_id()

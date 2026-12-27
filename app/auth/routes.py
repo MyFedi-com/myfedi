@@ -63,9 +63,8 @@ def provider_configured(name: str) -> bool:
 
 
 def oauth_provider(name: str):
-    """A route of the social login provider `name`: a 404 where it is not configured. A provider is registered only
-    when its client id is set (app/__init__.py), and reaching an unregistered one raised AttributeError, a 500 to
-    anyone who asked (fuzz-routes finding, 2026-11-13)."""
+    """A route of the social login provider `name`: a 404 where it is not configured or not on this domain. An
+    unregistered provider would raise AttributeError."""
     def decorator(view):
         @wraps(view)
         def guarded(*args, **kwargs):
@@ -243,12 +242,6 @@ def reset_password(token):
 
 @bp.route('/verify_email/<token>')
 def verify_email(token):
-    # D1165. `if token != '':` wrapped this whole body, and nothing else --
-    # no else arm, so had it ever been false the view would have returned
-    # None: `TypeError: The view function ... did not return a valid
-    # response`. It never was: Flask's default converter does not match an
-    # empty path segment, so `/verify_email/` is a 404 and `token` is never
-    # the empty string here.
     # An account that hasn't paid has been sent no link, and nothing a link does should happen to it (plan S13)
     user = User.query.filter_by(verification_token=token, registration_pending_since=None).first()
     if user is not None:
@@ -363,13 +356,7 @@ def google_connect_callback():
         flash(_('Your Google account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # D1136. This used to put `str(e)` in front of the person. The
-        # exception comes from the OAuth client, and its text carries
-        # whatever the library chose to put there -- a token, a URL with a
-        # code in it, an internal address. Measured: a flash reading
-        # `Failed to connect Google account: token secret=abc123 leaked`.
-        # The detail belongs in the log, where the operator can see it and
-        # the visitor cannot.
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
         current_app.logger.warning('Google OAuth connect failed: %s', e)
         flash(_('Failed to connect Google account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))
@@ -440,11 +427,8 @@ def mastodon_authorize():
                     return redirect(url_for("auth.please_wait"))
                 return redirect_next_page() if user.finished_onboarding else redirect(url_for('auth.filter_selection'))
         elif request.method == "POST":
-            # D1141's other half. A POST that does not validate used to fall
-            # through to `handle_oauth_authorize`, which asks the provider for
-            # a token it has already spent -- so a visitor whose email was
-            # refused was told "Login failed due to a problem with the OAuth
-            # server" instead of being shown what was wrong with the form.
+            # Show what was wrong with the form: handle_oauth_authorize would ask for a token the provider has already
+            # spent (D1141).
             return render_template('auth/mastodon_authorize.html', form=form,
                                    user_info=session["user_info"])
 
@@ -461,13 +445,6 @@ def mastodon_authorize():
 @clearnet_only('user.connect_oauth')
 @login_required
 def mastodon_connect():
-    # D1135. `google_connect`, `discord_connect` and both of their callbacks
-    # carry `@login_required`; these two did not. Connecting an account to
-    # `current_user` is meaningless without one, and the anonymous caller got
-    # as far as being redirected to the remote instance -- a real
-    # authorization burned on a flow that can only fail. Measured:
-    # `PROBE au1 anonymous /auth/mastodon_connect: 200`, against 302 to the
-    # login page for all four siblings. Fact 478 again.
     return oauth.mastodon.authorize_redirect(redirect_uri=url_for('auth.mastodon_connect_callback', _external=True))
 
 
@@ -498,13 +475,7 @@ def mastodon_connect_callback():
         flash(_('Your Mastodon account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # D1136. This used to put `str(e)` in front of the person. The
-        # exception comes from the OAuth client, and its text carries
-        # whatever the library chose to put there -- a token, a URL with a
-        # code in it, an internal address. Measured: a flash reading
-        # `Failed to connect Mastodon account: token secret=abc123 leaked`.
-        # The detail belongs in the log, where the operator can see it and
-        # the visitor cannot.
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
         current_app.logger.warning('Mastodon OAuth connect failed: %s', e)
         flash(_('Failed to connect Mastodon account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))
@@ -562,13 +533,7 @@ def discord_connect_callback():
         flash(_('Your Discord account has been connected successfully.'), 'success')
         return redirect(url_for('user.connect_oauth'))
     except Exception as e:
-        # D1136. This used to put `str(e)` in front of the person. The
-        # exception comes from the OAuth client, and its text carries
-        # whatever the library chose to put there -- a token, a URL with a
-        # code in it, an internal address. Measured: a flash reading
-        # `Failed to connect Discord account: token secret=abc123 leaked`.
-        # The detail belongs in the log, where the operator can see it and
-        # the visitor cannot.
+        # Logged, not shown: the OAuth client's error may hold a token, a code or an internal address (D1136).
         current_app.logger.warning('Discord OAuth connect failed: %s', e)
         flash(_('Failed to connect Discord account. Please try again.'), 'error')
         return redirect(url_for('user.connect_oauth'))

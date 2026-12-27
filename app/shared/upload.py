@@ -19,14 +19,12 @@ from app.utils import gibberish, ensure_directory_exists, is_video_url, store_fi
 
 def open_uploaded_image(path, allowed_extensions):
     """Image.open(path), decoded, or Exception('filetype not allowed') -- with the upload removed -- for an image
-    Pillow reads as a format allowed_extensions does not name, or cannot decode. Pillow reports a .heic file as
-    'HEIF' (D579).
+    Pillow reads as a format allowed_extensions does not name, or cannot decode. Pillow reports a .heic file as 'HEIF'
+    (D579).
 
-    The upload is already on disk under the media root, so a refusal that left it there left the uploader's bytes
-    served from this origin with nothing referring to them. And the decode happens here, inside the try, because
-    what Pillow raises for a broken file is of no one type -- UnidentifiedImageError at open, OSError for data cut
-    short, SyntaxError for a broken PNG chunk, RuntimeError from the AVIF plugin (tests/fuzz/targets/images.py) --
-    and each used to escape as itself, its message naming the file's path on this server."""
+    The upload is already on disk under the media root, so a refusal must remove it. Decoded inside the try, because
+    Pillow raises many types for a broken file, some naming its path on this server.
+    """
     img = None
     try:
         img = Image.open(path)
@@ -51,17 +49,17 @@ UPLOAD_IMAGE_EXTENSIONS = ('.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.
 
 
 def is_refused_upload(exc: Exception) -> bool:
-    """Whether exc is process_upload's refusal of a file it will not store: an extension the list does not name,
-    bytes Pillow cannot decode, reads as another format or finds over IMAGE_PIXEL_CAP, or an SVG sanitize_svg will
-    not clean (SVG_REFUSED, its own message for the API). The upload is already gone, so a web form flashes it
-    rather than letting it become a 500."""
+    """Whether exc is process_upload's refusal of a file it will not store: an extension the list does not name, bytes
+    Pillow cannot decode, reads as another format or finds over IMAGE_PIXEL_CAP, or an SVG sanitize_svg will not clean
+    (SVG_REFUSED). The upload is already gone, so a web form flashes it."""
     return str(exc) in (UPLOAD_REFUSED, SVG_REFUSED)
 
 
 def process_upload(image_file, destination='posts', user: User | None = None, owner=None):
-    """Store an uploaded image and return its URL, on the domain of `owner` (an account, a community or a domain,
-    as `owner_base` takes) or else of the uploading `user`, or else of the domain acting (plan C3). A `user` given is
-    the one the upload is counted against, in their media library and their storage quota."""
+    """Store an uploaded image and return its URL, on the domain of `owner` (an account, a community or a domain, as
+    `owner_base` takes) or else of the uploading `user`, or else of the domain acting (plan C3). A `user` given is the
+    one the upload is counted against, in their media library and their storage quota. Raises an Exception for a
+    refusal (is_refused_upload)."""
     # should have errored earlier if no upload, but just to be paranoid
     if not image_file or image_file.filename == '':
         raise Exception('file not uploaded')
@@ -87,10 +85,8 @@ def process_upload(image_file, destination='posts', user: User | None = None, ow
 
     final_ext = file_ext.lower()  # track file extension for conversion
 
-    # Sanitize SVG files to remove potentially dangerous elements. An SVG that
-    # cannot be sanitized is rejected: the '.svg' branch below skips the Pillow
-    # re-encode, so nothing downstream would repair or re-check the file.
-    # sanitize_svg has already destroyed it by the time it returns False.
+    # Sanitize SVG files to remove potentially dangerous elements. The '.svg' branch below skips the Pillow re-encode,
+    # so one that cannot be sanitized is refused (sanitize_svg has already deleted it).
     if final_ext == '.svg':
         if not sanitize_svg(final_place):
             raise Exception(SVG_REFUSED)

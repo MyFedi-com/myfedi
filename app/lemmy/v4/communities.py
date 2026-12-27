@@ -1,8 +1,7 @@
-"""Communities in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): reading, listing, making, editing, deleting,
-following and running a community, its notifications, tags (PieFed's flair, §9 V3), icon and banner, and its reports,
-each over v3's code (app.lemmy.communities), alpha's handlers or the community report page's shared function, with
-their permission checks. Lemmy's visibility and vote settings are taken where PieFed has the same thing, and refused
-where it has not."""
+"""Communities in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3): reading, listing, editing, following and
+running them, their tags (PieFed's flair, §9 V3) and reports, over v3's code or alpha's handlers with their permission
+checks. Lemmy's visibility and vote settings are taken where PieFed has the same thing, and refused where it has not.
+"""
 import random
 
 from flask import current_app, request

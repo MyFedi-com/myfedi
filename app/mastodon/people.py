@@ -1,12 +1,11 @@
-"""People, as a Mastodon app asks for them beyond one account (the app behavior matrix's unserved calls): accounts by
-id, account search, an account's followers and following, familiar followers, featured tags and featured accounts
-(endorsements, R7); and what PieFed keeps none of (identity proofs), answered empty rather than 404, which apps show as
-an error.
+"""People, as a Mastodon app asks for them beyond one account: accounts by id, account search, followers and
+following, familiar followers, featured tags and accounts (endorsements, R7); and identity proofs, which PieFed keeps
+none of, answered empty as apps show a 404 as an error.
 
-Followers are shown as the person's own profile setting says (app.profile_privacy: a list, a count or nothing; only a
-list names anyone), and familiar followers, who are some of them, the same. A list names the accounts the person's
-follower count counts (user_followers_count): none banned, deleted, hidden on this domain or blocked by the person. Whom a person follows has no setting, and
-PieFed's own ActivityPub collection answers only its count, so it is listed to the person (and their staff) alone."""
+Followers are shown as the person's profile setting says (app.profile_privacy: a list, a count or nothing), familiar
+followers too, and are those user_followers_count counts. Whom a person follows has no setting, and PieFed's
+ActivityPub collection answers only its count, so it is listed to the person and their staff alone.
+"""
 from urllib.parse import urlencode
 
 from flask import g, jsonify, request

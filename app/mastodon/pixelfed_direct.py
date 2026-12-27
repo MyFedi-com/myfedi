@@ -1,8 +1,8 @@
 """Pixelfed's older chat API (`/api/v1.1/direct/thread*`, and the same under `/api/pixelfed/v1`; spec
-2026-11-30-peertube-pixelfed-completion §4.1), which the official app's public source calls: a thread is the
-conversation with one person, named by their account id. Each operation is the conversations API's
-(app.mastodon.direct), so a message is sent through the web chat's own send with its checks, notified and federated,
-and a member's mute and read marks are the same ones; only the shapes are Pixelfed's DirectMessageController's."""
+2026-11-30-peertube-pixelfed-completion §4.1), which the official app calls: a thread is the conversation with one
+person, named by their account id. Each operation is app.mastodon.direct's; only the shapes are Pixelfed's
+DirectMessageController's.
+"""
 from flask import g, jsonify, request
 
 from app.extensions import db

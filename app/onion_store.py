@@ -1,19 +1,15 @@
 """Onion state lives in a RAM-only Redis (onion unlinkability spec 2026-10-26, goal 7 and section 5, "The main Redis
 rule" and "The RAM-only store").
 
-The main Redis (`CACHE_REDIS_URL`) holds the Celery broker and keeps its persistence, so queued federation survives a
-restart. Nothing an onion request does may write a key there, or change one's value or TTL: a `dump.rdb` would keep
-it across a reboot. The onion's state goes to `app.onion_redis_client` (`ONION_REDIS_URL`) instead, a Redis run with
-`save ""`, `appendonly no` and no volume, so a reboot forgets it.
+The main Redis (`CACHE_REDIS_URL`) persists to disk, so nothing an onion request does may write a key there, or change
+one's value or TTL. Its state goes to `app.onion_redis_client` (`ONION_REDIS_URL`) instead, a Redis run with no
+persistence and no volume, so a reboot forgets it.
 
 - `request_redis()` is the store for state a request writes on behalf of its visitor (vote quota, AI-detection tally,
-  feed cache, captcha, settings import): the onion store for an onion request, the main Redis otherwise.
-  `read_other_store` reads the other one, so an account's vote quota and AI-detection tally add up across both.
-- `OnionRoutedStorage` is the rate limiter's storage. It sends an onion request's buckets to the onion store and every
-  other request's to the main Redis, unchanged. When the onion store is down, onion buckets are kept in this process's
-  memory meanwhile, so the onion still renders and is still limited; clearnet is not affected either way.
-- When the onion store is down, an onion action that needs it answers `onion_store_unavailable()`, a 503 asking the
-  visitor to try again shortly (`onion_store_needed`). Browsing does not need it (`onion_store_optional`).
+  feed cache, captcha, settings import). `read_other_store` reads the other one.
+- `OnionRoutedStorage` is the rate limiter's storage, which routes buckets the same way.
+- When the onion store is down, an onion action that needs it answers a 503 (`onion_store_needed`); browsing does not
+  need it (`onion_store_optional`), and onion rate limits are counted in this process's memory.
 """
 from __future__ import annotations
 
@@ -60,11 +56,10 @@ def redis_server(url: str) -> tuple:
 
 
 def check_onion_store(app) -> bool:
-    """At startup, for a site with an onion: whether `ONION_REDIS_URL` names a Redis of its own. One that shares a
-    server with `CACHE_REDIS_URL`, `STATE_REDIS_URL` or `CELERY_BROKER_URL` is a database of the persisted main Redis, so the onion's keys
-    would reach its dump.rdb: that is logged as an ERROR and the caller treats the onion store as down (False). Never a
-    reason to fail startup. A Redis Flask cache on the main Redis (the broker's server) is warned about: every cache
-    write an onion request makes would go there. A cache Redis of its own may be RAM-only, so it is not."""
+    """At startup, for a site with an onion: whether `ONION_REDIS_URL` names a Redis of its own. One on the server of
+    `CACHE_REDIS_URL`, `STATE_REDIS_URL` or `CELERY_BROKER_URL` would put the onion's keys in a dump.rdb: that is logged
+    as an ERROR, and on False the caller treats the onion store as down. A Redis Flask cache on the broker's server is
+    only warned about."""
     config = app.config
     if not onion_configured(config):
         return True
@@ -84,7 +79,7 @@ def check_onion_store(app) -> bool:
 
 class RefusedOnionStore:
     """The onion client when `check_onion_store` refused ONION_REDIS_URL: every command raises, as a Redis that is down
-    does, so the onion's guard answers 503 and nothing reaches the main Redis."""
+    does, so nothing reaches the main Redis."""
 
     def __getattr__(self, name):
         def refused(*args, **kwargs):
@@ -93,13 +88,11 @@ class RefusedOnionStore:
 
 
 def read_other_store(read, default):
-    """`read(store)` on the store this request does NOT keep its state in, so that a per-account tally kept per store
-    (vote quota, AI-detection streak) adds up across clearnet and the onion and neither path is a way round the other.
-    Only ever a read: an onion request still writes nothing to the main Redis.
+    """`read(store)` on the store this request does not keep its state in, so that a per-account tally kept per store
+    (vote quota, AI-detection streak) adds up across clearnet and the onion.
 
-    - On the onion it reads the main Redis; its errors go to the caller's guard as any onion-store error would.
-    - On clearnet it reads the onion store, and an onion store that is down, or no onion at all, gives `default`:
-      clearnet never depends on it."""
+    - On the onion it reads the main Redis, and never writes to it; an error is raised.
+    - On clearnet it reads the onion store, and gives `default` when that is down or there is no onion."""
     if is_onion_request():
         return read(app_pkg.redis_client)
     if not onion_configured():
@@ -128,9 +121,9 @@ def onion_store_unavailable():
 
 @contextmanager
 def onion_store_needed():
-    """Around an onion action that cannot go ahead without the onion store (login, registration, the proof-of-work
-    and wait step, a vote's quota): a RedisError on an onion request is answered with `onion_store_unavailable()`.
-    On clearnet the error goes on as before."""
+    """Around an onion action that cannot go ahead without the onion store (login, registration, the proof-of-work and
+    wait step, a vote's quota): a RedisError on an onion request is answered with `onion_store_unavailable()`. On
+    clearnet the error is raised."""
     try:
         yield
     except RedisError:
@@ -142,8 +135,8 @@ def onion_store_needed():
 
 @contextmanager
 def onion_store_optional():
-    """Around onion state a page can do without (a cache, a tally): a RedisError on an onion request is logged and
-    the rest of the block skipped, so the page still renders. On clearnet the error goes on as before."""
+    """Around onion state a page can do without (a cache, a tally): a RedisError on an onion request is logged and the
+    rest of the block skipped. On clearnet the error is raised."""
     try:
         yield
     except RedisError:
@@ -153,12 +146,12 @@ def onion_store_optional():
 
 
 class OnionRoutedStorage(Storage):
-    """Flask-Limiter's storage: an onion request's buckets in the onion store, everything else in the main one.
+    """Flask-Limiter's storage: an onion request's buckets in the onion store, everything else in the main one. Routed
+    by the request, not the bucket's key, so a limit with its own key function is routed too.
 
-    Routed by the request rather than by the bucket's key, so a limit with its own key function (the Live views key by
-    user id) is routed too. Config: `RATELIMIT_STORAGE_URI = 'onion-routed://'` and `RATELIMIT_STORAGE_OPTIONS` naming
-    the `main` and `onion` storage URIs, and `onion_options` for the onion's (its timeouts). If the onion storage raises, onion buckets are counted in this process's
-    memory until it answers again; the main storage's errors reach Flask-Limiter as they always did."""
+    Config: `RATELIMIT_STORAGE_URI = 'onion-routed://'` and `RATELIMIT_STORAGE_OPTIONS` naming the `main` and `onion`
+    storage URIs, and `onion_options` for the onion's. If the onion storage raises, onion buckets are counted in this
+    process's memory until it answers again; the main storage's errors reach Flask-Limiter."""
 
     STORAGE_SCHEME = [ONION_ROUTED_SCHEME]
 

@@ -34,17 +34,8 @@ from app.utils import post_labels, record_label_change, communities_banned_from,
 
 from app.permissions import user_access
 def a_ban_expiry(expires_at):
-    """`expires_at` read as a naive UTC datetime.
-
-    The one spelling this used to accept, `'%Y-%m-%dT%H:%M:%S.%fZ'`, is the one
-    this module emits -- but it is not the only way an ISO 8601 timestamp can be
-    written. Whole seconds (`2030-01-01T00:00:00Z`) and a numeric offset
-    (`2030-01-01T00:00:00+00:00`) are both ordinary, and both used to reach the
-    caller as `time data '...' does not match format '%Y-%m-%dT%H:%M:%S.%fZ'`.
-
-    A timestamp that carries an offset is converted to UTC and stripped of its
-    tzinfo, because `CommunityBan.ban_until` is a naive column holding UTC.
-    """
+    """`expires_at`, any ISO 8601 timestamp, read as a naive UTC datetime, which is what `CommunityBan.ban_until`
+    holds. Raises an Exception for anything else."""
     text_value = expires_at.strip()
     if text_value.endswith(('Z', 'z')):
         text_value = text_value[:-1] + '+00:00'
@@ -63,14 +54,9 @@ def get_community_list(auth, data):
     page = int(data['page']) if 'page' in data else 1
     limit = int(data['limit']) if 'limit' in data else 10
     show_nsfw = data['show_nsfw'] if 'show_nsfw' in data else False
-    # NOT `show_nsfl = show_nsfw`. `hide_nsfl` is a separate account setting
-    # from `hide_nsfw`, and tying the two here meant an account that had hidden
-    # NSFL content was shown it again the moment it asked for NSFW.
+    # Not `= show_nsfw`: `hide_nsfl` is a separate account setting.
     show_nsfl = data['show_nsfl'] if 'show_nsfl' in data else False
-    # Defaulting this to True made `not show_genai` false for every caller, so
-    # `hide_gen_ai` was honoured for nobody -- and no request schema carries
-    # show_genai, so no caller could turn it off. It defaults the way show_nsfw
-    # and show_nsfl do: the account's own setting decides.
+    # False, so that the account's own `hide_gen_ai` decides; no request schema carries show_genai.
     show_genai = data['show_genai'] if 'show_genai' in data else False
 
     user = authorise_api_user(auth, return_type='model') if auth else None
@@ -84,10 +70,7 @@ def get_community_list(auth, data):
         search_for_community(query)
         query = query[1:]
 
-    # Asked without an account, 'Subscribed' and the moderating listings used to
-    # fall through to the `else` below and answer with EVERY community on the
-    # instance -- an answer to a question nobody asked. app/api/alpha/utils/
-    # reply.py refuses the same two by name.
+    # Refused as reply.py does, not answered with every community.
     if user_id is None and type_ in ('Subscribed', 'Moderating', 'ModeratorView'):
         raise Exception('incorrect login')
 
@@ -130,13 +113,8 @@ def get_community_list(auth, data):
         blocked_community_ids = blocked_communities(user_id)
         if blocked_community_ids:
             communities = communities.filter(Community.id.not_in(blocked_community_ids))
-        # `== 1`, not truthiness. These columns are not flags: 0 is Show, 1 is
-        # Hide completely, 2 is Blur and 3 is Semi-transparent (app/auth/
-        # forms.py, hide_type_choices). Blur and Semi-transparent are ways of
-        # SHOWING something, so reading any non-zero value as "hide" took every
-        # NSFW community out of the listing of an account that had asked only
-        # for a blurred thumbnail. app/api/alpha/views.py and
-        # app/api/alpha/utils/post.py both test `== 1`.
+        # `== 1`, not truthiness: 0 is Show, 1 Hide completely, 2 Blur and 3 Semi-transparent (app/auth/forms.py,
+        # hide_type_choices), and the last two still show the community.
         if user.hide_nsfw == 1 and not show_nsfw:
             communities = communities.filter(Community.nsfw == False)
         if user.hide_nsfl == 1 and not show_nsfl:
@@ -194,9 +172,6 @@ def get_community(auth, data):
             # "invalid literal for int() with base 10: 'abc'".
             raise Exception('id must be a number')
     else:
-        # `else`, not `elif 'name' in data`: the guard above already refused a
-        # request carrying neither, so the elif had a false arm nothing could
-        # reach.
         community = data['name']
         if community.lower() == MICROBLOGS_COMMUNITY_NAME:
             # The caller's domain's microblogs community, made on first use; the onion's is the primary's (spec
@@ -227,9 +202,7 @@ def post_community_follow(auth, data):
 
     community = a_community(community_id)
     if not follow:
-        # `leave_community` reads the membership with `.one()`, so leaving a
-        # community never joined answered "No row was found when one was
-        # required".
+        # Checked first, because `leave_community` reads the membership with `.one()`.
         user = authorise_api_user(auth, return_type='model')
         if not CommunityMember.query.filter_by(user_id=user.id,
                                                community_id=community.id).first():
@@ -245,9 +218,6 @@ def post_community_leave_all(auth):
     if not user:
         raise Exception('incorrect login')
 
-    # Bound before the loops below, which are the only other places it is
-    # assigned: an account that has joined no community and no feed used to
-    # reach the return at the end of this function with the name never bound.
     user_id = user.id
 
     all_communities = Community.query.filter_by(banned=False)
@@ -486,10 +456,7 @@ def put_community_moderate_unban(auth, data):
     db.session.commit()
 
     # federate the unban
-    # `expiry` is handed to ap_datetime() by the task, which calls .isoformat()
-    # on it: passing the already-formatted res['expired_at'] string made every
-    # unban raise AttributeError inside the task, so no Undo Block was ever
-    # federated and remote instances kept the ban forever.
+    # `expiry` is the datetime, not the formatted res['expired_at']: the task calls .isoformat() on it.
     task_selector('unban_from_community', user_id=user_id, mod_id=user.id, community_id=community.id,
                   expiry=expired_at, reason=res['reason'])
 
@@ -689,10 +656,7 @@ def post_community_flair_create(auth, data):
         data['blur_images'] = False
     
     try:
-        # Matched on the community and the title alone. The colours used to be
-        # part of the match, so the same title in a different colour was not a
-        # duplicate -- and the title was matched unstripped while it is stored
-        # stripped below, so ' news ' was not a duplicate of 'news' either.
+        # Matched on the community and the title alone: the same title in another colour is still a duplicate.
         CommunityFlair.query.filter_by(community_id=community.id, flair=data['flair_title']).one()
         raise Exception("Flair already exists")
     except NoResultFound:

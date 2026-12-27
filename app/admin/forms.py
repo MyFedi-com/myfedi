@@ -64,10 +64,10 @@ TAGLINES_MAX_LENGTH = 4000
 
 
 class SiteProfileForm(FlaskForm):
-    """One domain's profile and look (spec 2026-11-20-multitenant-domain-config MT4): the picked domain's, the default
-    domain's included. On a sister domain a blank field is the default domain's value. The logos have no FileAllowed: an
-    upload the route will not take is a 400 (`save_logo_upload`), not a form error. The contact address is required of
-    the default domain only, which the route checks."""
+    """One domain's profile and look (spec 2026-11-20-multitenant-domain-config MT4). On a sister domain a blank field
+    is the default domain's value. The logos have no FileAllowed: an upload the route will not take is a 400
+    (`save_logo_upload`), not a form error. The contact address is required of the default domain only, which the route
+    checks."""
     name = StringField(_l('Site Name'), validators=[Length(max=256), no_nul])
     description = StringField(_l('Tagline'), validators=[Length(max=256), no_nul])
     taglines = TextAreaField(_l('Header taglines'), validators=[Length(max=TAGLINES_MAX_LENGTH), no_nul],
@@ -177,7 +177,7 @@ class SiteMiscForm(FlaskForm):
              (REFERRAL_MODE, _l('Referral code'))]
     registration_mode = SelectField(_l('Registration mode'), choices=select_choices(types), default=1, coerce=str, render_kw={'class': 'form-select'})
     application_question = TextAreaField(_l('Question to ask people applying for an account'))
-    # 'staff' is stored as it was; it means the holders of a permission now, which the seeded Staff role holds
+    # 'staff' means the holders of the 'generate referral codes' permission, which the seeded Staff role has
     referral_generator_options = [('admins', _l('Admins only')),
                                   ('staff', _l('Admins and holders of "generate referral codes"')),
                                   ('all', _l('All local users'))]
@@ -198,10 +198,8 @@ class SiteMiscForm(FlaskForm):
     ban_check_servers = TextAreaField(_l('Warn if new account banned from these instances'))
     language_id = SelectField(_l('Primary language'), validators=[DataRequired()], coerce=int, render_kw={'class': 'form-select'})
     additional_js = TextAreaField(_l('Additional JS'))
-    # InputRequired + NumberRange, not bare IntegerField: admin_misc() does
-    # int(form.read_posts_cutoff.data) unguarded, so a submission that omits
-    # this key entirely leaves data None and the route raises TypeError. Not
-    # DataRequired(), which would reject a legitimate 0.
+    # InputRequired, because admin_misc() calls int() on this field unguarded; not DataRequired(), which would reject a
+    # legitimate 0.
     read_posts_cutoff = IntegerField(_l('Trim read posts table after this many days'),
                                      validators=[InputRequired(), NumberRange(min=0)])
     max_album_images = IntegerField(_l('Most images in one post'),
@@ -300,13 +298,8 @@ class FederationForm(FlaskForm):
 
 class CloseInstanceForm(FlaskForm):
     announcement = TextAreaField(_l('Closing down announcement for home page'), validators=[DataRequired()])
-    # Not 'submit': this form is rendered on the same page as SiteMiscForm, which
-    # also has a 'submit' field, and admin_misc() binds both forms to the same
-    # request body. A field named 'submit' here makes close_form.submit.data true
-    # for an ordinary misc-settings save, so a save that happens to carry an
-    # 'announcement' value closes the instance and pauses federation for ten
-    # years -- skipping the whole Danger Zone confirmation. PreLoadCommunitiesForm
-    # already uses this distinct-name convention for the same reason.
+    # Not 'submit': admin_misc() binds this form and SiteMiscForm, which has a 'submit', to the same request body, so
+    # an ordinary save carrying an 'announcement' would close the instance.
     close_submit = SubmitField(_l('Yes, close my instance'))
 
 
@@ -327,8 +320,8 @@ class RemoteInstanceScanForm(FlaskForm):
 class MastodonDirectoryScanForm(FlaskForm):
     """Bulk-follow accounts from a Mastodon instance's public profile directory.
 
-    The user-shaped analogue of RemoteInstanceScanForm: Mastodon has no
-    communities, so the two community importers on this page cannot reach it.
+    The user-shaped analogue of RemoteInstanceScanForm: Mastodon has no communities for the community importers to
+    read.
     """
     mastodon_url = StringField(_l('Mastodon Server'), validators=[DataRequired()])
     accounts_requested = IntegerField(_l('Number of accounts to follow'), default=25)
@@ -400,9 +393,6 @@ class EditCommunityForm(FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        # `if self.url.data.strip() == '':` used to stand here. The field
-        # carries DataRequired(), which fails on whitespace-only input inside
-        # super().validate() above, so that arm could never run.
         # The check below is commented out as PeerTube and NodeBB can both use
         # dashes in their URLs
         #else:
@@ -446,11 +436,8 @@ class CreateOfflineInstanceForm(FlaskForm):
     submit = SubmitField(_l('Save'))
 
     def validate_domain(self, domain):
-        # D1321. The field had no validators at all, so an empty box inserted an
-        # Instance with `domain = ''` and `inbox = 'https:///inbox'` -- a row the
-        # federation code then treats as a peer. The value is interpolated
-        # straight into that URL, so a path or a space in it builds an inbox
-        # pointing somewhere else entirely.
+        # The value is interpolated into the instance's inbox URL, so an empty box, a path or a space would build a
+        # peer whose inbox points elsewhere (D1321).
         value = domain.data.strip().lower()
         if '/' in value or ' ' in value or '.' not in value:
             raise ValidationError(_l('Enter a domain name, with no https:// and no path'))
@@ -535,17 +522,13 @@ class AddUserForm(FlaskForm):
             raise ValidationError(_l('An account with this email address already exists.'))
 
     def validate_user_name(self, user_name):
-        # D1402. Stripped FIRST, as `RegistrationForm.validate_user_name` does: the
-        # route stores `form.user_name.data` verbatim (app/admin/routes.py:2125), so
-        # surrounding whitespace reached the column and every actor url built from it.
-        # The two paths create the same kind of row and now normalise the same way.
+        # Stripped first, as `RegistrationForm.validate_user_name` does: the route stores `form.user_name.data`
+        # verbatim (D1402).
         user_name.data = user_name.data.strip()
         if '@' in user_name.data:
             raise ValidationError(_l('User names cannot contain @.'))
-        # The same charset self-registration enforces, not a more permissive
-        # admin variant: an admin-created user is an ordinary local User row
-        # downstream, and app/utils.py's apply_feed_url_rules interpolates
-        # user_name into a regex. See validate_user_name_charset.
+        # The charset self-registration enforces: the name is an ordinary local User's, and apply_feed_url_rules puts
+        # it in a regex.
         validate_user_name_charset(user_name)
         # the account is created on the domain the picker names; an empty picker is the primary domain
         domain = domain_by_id(self.site_domain.data or None)
@@ -560,10 +543,6 @@ class AddUserForm(FlaskForm):
             raise ValidationError(_l('A community with this name exists so it cannot be used for a user.'))
 
     def validate_password(self, password):
-        # `if not password.data: return` used to stand here. The field carries
-        # DataRequired(), which fails before any of this runs, so there is no
-        # empty password for it to let through -- an admin creating an account
-        # must set one.
         password.data = password.data.strip()
         if password.data == 'password' or password.data == '12345678' or password.data == '1234567890':
             raise ValidationError(_l('This password is too common.'))
@@ -577,10 +556,6 @@ class AddUserForm(FlaskForm):
                 all_the_same = False
         if all_the_same:
             raise ValidationError(_l('This password is not secure.'))
-
-        # The 'too common' check that used to be repeated here is gone: the
-        # identical one at the top of this method has already raised for every
-        # value it could match.
 
 
 class EditUserForm(FlaskForm):
@@ -667,11 +642,7 @@ class MoveCommunityForm(FlaskForm):
     submit = SubmitField(_l('Submit'))
 
     def validate_new_url(self, new_url):
-        # D1319. This compared the RAW value while the route slugifies it before
-        # writing, so 'My Community' passed the check and then collided with the
-        # local `my_community` at the database -- `UniqueViolation` on
-        # `ix_community_ap_profile_id`, a 500. The check has to run the same
-        # transform the route does.
+        # The same transform the route applies before writing, so the check sees the name that would collide (D1319).
         name = slugify(new_url.data, separator='_').lower()
         existing_community = Community.query.filter(local_named(Community, name, primary_domain())).first()
         if existing_community:
@@ -1014,9 +985,8 @@ class PaypalOfferForm(FlaskForm):
 
 
 class DeleteCommunityForm(FlaskForm):
-    """Deleting a community from the admin list ends in its deletion for good once the grace period is over, so the
-    admin types its name and gives a reason, which goes to the modlog. It was one generic "Are you sure?" with no
-    record of who did it or why."""
+    """Deleting a community from the admin list, for good once the grace period is over: the admin types its name and
+    gives a reason, which goes to the modlog."""
     confirm_name = StringField(_l('Type the community name to confirm'), validators=[DataRequired()],
                                render_kw={'autocomplete': 'off', 'spellcheck': 'false'})
     reason = StringField(_l('Reason'), validators=[DataRequired(), Length(max=400)],

@@ -16,11 +16,8 @@ CONTENT_WARNING_MAX_LENGTH = 500
 
 
 def content_warning_from(obj: dict):
-    """The content warning in a peer's object: its `summary`, as plain text, or None.
-
-    Mastodon and Pixelfed put the warning there on a Note. On a Page `summary` is
-    a description (PieFed and Lemmy do not send one), so it counts there only
-    alongside `sensitive: true`, which is how a warning is flagged outbound.
+    """The content warning in a peer's object: its `summary` as plain text, or None. Mastodon and Pixelfed put the
+    warning there on a Note; on any other type `summary` is a description unless `sensitive` is true.
     """
     summary = obj.get('summary')
     if not isinstance(summary, str):
@@ -57,9 +54,9 @@ def _language_map(obj: dict, key: str) -> dict:
 def language_variants_from(obj: dict, quote_ap_id: str | None = None, titles: bool = True) -> tuple[str | None, dict | None]:
     """C3. The default language code of `obj` and its other languages as {code: {title, body_html, cw}}.
 
-    The default is the `contentMap` key whose text is `content`, else the `language` property's code, else the
-    first usable key; (None, None) without a usable `contentMap`. Variant HTML is sanitised and loses the C2 quote
-    fallback exactly as `content` does."""
+    The default is the `contentMap` key whose text is `content`, else the `language` property's code, else the first
+    usable key; (None, None) without a usable `contentMap`. Variant HTML is sanitised as `content` is.
+    """
     contents = _language_map(obj, 'contentMap')
     if not contents:
         return None, None
@@ -96,10 +93,10 @@ MAX_IMAGE_SOURCE_URL_LENGTH = 1024  # File.source_url
 
 
 def media_url_from(obj: dict, kind: str | None) -> str | None:
-    """C4. The media URL of an Image/Audio/Document object: from `url` (a string, a Link dict's `href`, a dict's
-    `url`, or a list of those), the first entry whose `mediaType` is `kind/*`; else the first entry without a
-    `mediaType` (any entry when `kind` is None). Only http(s) URLs that url_is_storable accepts, and that fit
-    their column, count."""
+    """C4. The media URL of an Image/Audio/Document object, whose `url` may be a string, a Link, an object or a list:
+    the first entry whose `mediaType` is `kind/*`, else the first without one (any entry when `kind` is None). Only
+    http(s) URLs that url_is_storable accepts and that fit their column count.
+    """
     value = obj.get('url')
     entries = value[:MAX_MEDIA_URL_ENTRIES] if isinstance(value, list) else [value]
     fallback = None

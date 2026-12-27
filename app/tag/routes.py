@@ -71,8 +71,8 @@ def sort_tag_posts(posts, sort: str):
 
 
 def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None, notes: bool = False):
-    """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes`: microblog
-    notes too (Post.private, their marker), as the modern tag page lists them (owner 2026-12-12; spec
+    """The posts a tag page lists for the current viewer, unordered: (query, content_filters). `notes` adds
+    microblog notes (marked by Post.private), as the modern tag page does (owner 2026-12-12; spec
     2026-12-12-tag-and-server-discovery-design.md TD4); the classic page and the RSS feed leave them out."""
     posts = Post.query.join(Community, Community.id == Post.community_id). \
         join(post_tag, post_tag.c.post_id == Post.id).filter(post_tag.c.tag_id == tag.id). \
@@ -126,10 +126,7 @@ def tag_post_query(tag: Tag, category: str = '', category_id: int | None = None,
 
     elif category and category == 'feed' and category_id:
         feed = db.session.get(Feed, category_id) or abort(404)
-        # D1394. The id comes from the query string and this route takes no
-        # login, so a private feed answered here with the posts of the
-        # communities inside it -- a readout of its membership, which
-        # `/f/<its name>` refuses. Unreadable gets the same 404 as absent.
+        # the feed's posts would disclose its communities; unreadable gets the same 404 as absent (D1394)
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids
@@ -169,9 +166,7 @@ def show_tag(tag):
         # pagination
         posts = posts.paginate(page=page, per_page=50, error_out=False)
         live_cursor = max((post.id for post in posts.items), default=0) if live else 0
-        # tag.name, not tag: `tag` is the Tag row from the lookup above, and the
-        # URL builder has nothing but str() for a model -- which wrote
-        # /tag/%3CTag%201%3E into both links and made page 2 unreachable.
+        # tag.name: `tag` is the Tag row here
         next_url = url_for('tag.show_tag', tag=tag.name, page=posts.next_num, sort='new' if live else sort,
                            category=category, category_id=category_id) if posts.has_next else None
         prev_url = url_for('tag.show_tag', tag=tag.name, page=posts.prev_num, sort=sort,
@@ -206,9 +201,9 @@ def show_tag(tag):
 @login_required
 @limiter.limit('12/minute', key_func=lambda: f'live:{current_user.id}:tag:{request.view_args["tag"].lower()}')
 def tag_live_posts(tag):
-    """New teasers for a tag page's Live view, filtered for the viewer exactly as the page is. `after` is the newest
-    Post.id the page already has; 204 when nothing is new. The client advances its cursor from X-Live-Cursor, not
-    from the teasers, because a keyword filter can hide every one of them."""
+    """New teasers for a tag page's Live view, filtered for the viewer exactly as the page is; 204 when nothing is
+    new. `after` is the newest Post.id the page already has. The client advances its cursor from X-Live-Cursor, not
+    from the teasers, as a keyword filter can hide every one of them."""
     tag = Tag.query.filter(Tag.name == tag.lower()).first() or abort(404)
     after = request.args.get('after', type=int)
     if after is None:
@@ -311,9 +306,6 @@ def tags_blocked_list():
     tags = tags.order_by(Tag.name)
     tags = tags.paginate(page=page, per_page=100, error_out=False)
 
-    # tag.tags_blocked_list, not tag.tags: these were copied from tags() and
-    # never re-pointed, so page 2 of the banned list was page 2 of the unbanned
-    # one -- a different list, with no way for the reader to tell.
     next_url = url_for('tag.tags_blocked_list', page=tags.next_num) if tags.has_next else None
     prev_url = url_for('tag.tags_blocked_list', page=tags.prev_num) if tags.has_prev and page != 1 else None
 
@@ -324,9 +316,8 @@ def tags_blocked_list():
 @bp.route('/tag/<tag>/<any(follow, unfollow, feature, unfeature):action>', methods=['POST'])
 @login_required
 def tag_follow_or_feature(tag, action):
-    """R7 on the web: follow a hashtag (its posts join the home feed of a person who asked for them) or feature it on
-    one's profile, and undo either (app.shared.featured, as Mastodon's tag endpoints). Only a hashtag PieFed knows
-    and has not banned."""
+    """R7 on the web: follow a hashtag or feature it on one's profile, or undo either (app.shared.featured, as
+    Mastodon's tag endpoints). 404 for a hashtag PieFed does not know or has banned."""
     tag = Tag.query.filter(Tag.name == tag.lower(), Tag.banned.is_(False)).first() or abort(404)
     act = {'follow': featured.follow_tag, 'unfollow': featured.unfollow_tag, 'feature': featured.feature_tag,
            'unfeature': featured.unfeature_tag}[action]
@@ -355,10 +346,7 @@ def tag_ban(tag):
         tag.banned = True
         db.session.commit()
         # tag.purge_content()
-        # The message says only what the ban does. purge_content() above is
-        # commented out, so the posts carrying the tag survive; the flash used
-        # to claim they had been deleted, and a moderator who believed it did
-        # not go and delete them.
+        # the posts carrying the tag stay
         flash(_('%(name)s banned for all users.', name=tag.name))
         return redirect(url_for('tag.tags'))
     else:
@@ -391,8 +379,6 @@ def tag_cloud(type=None, category_id=None):
     community_ids = []
     global_scope = type is None
     view = request.args.get('view', 'cloud')
-    # type=int, as the rest of this module reads it: int() bare was a 500 on a
-    # crafted page.
     page = request.args.get('page', 1, type=int)
 
     if type == 'community':
@@ -405,19 +391,13 @@ def tag_cloud(type=None, category_id=None):
             topic_ids = topic_routes.get_all_child_topic_ids(topic)
         else:
             topic_ids = [topic.id]
-        # list(), not the ScalarResult itself: it is a one-shot cursor, and this
-        # function reads community_ids TWICE -- once for the counting query and
-        # again for the co-occurrence subquery. The second read saw an exhausted
-        # iterator and rendered an empty IN, so a topic's cloud never drew a
-        # single relationship. The community and feed branches build real lists,
-        # which is why only the topic branch was affected.
+        # list(): community_ids is read twice below, and a ScalarResult only once
         community_ids = list(db.session.execute(
             text('SELECT id FROM community WHERE banned is false AND topic_id IN :topic_ids'),
             {'topic_ids': tuple(topic_ids)}).scalars())
     elif type == 'feed':
         feed = db.session.get(Feed, category_id) or abort(404)
-        # D1394, as show_tag:78. The id is in the path here rather than the
-        # query string, which changes nothing about who may send it.
+        # as in show_tag (D1394)
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids
@@ -432,9 +412,7 @@ def tag_cloud(type=None, category_id=None):
             for item in FeedItem.query.filter_by(feed_id=fid).all():
                 community_ids.append(item.community_id)
     elif not global_scope:
-        # A category this route does not understand used to fall through the
-        # chain and render an empty cloud with a 200, which looks like a real
-        # one. The three types it does understand each 404 on a bad id above.
+        # a type this route does not know
         abort(404)
 
     # A private community is invite-only, so its tags belong to its members.
@@ -448,11 +426,8 @@ def tag_cloud(type=None, category_id=None):
     in_scope = Post.posted_at >= utcnow() - timedelta(days=30) if global_scope else Post.community_id.in_(community_ids)
 
     # Get tags with post counts
-    # The cloud is a navigation surface, so it must count exactly the posts
-    # show_tag will show: a tag whose only posts are hidden leads to an empty
-    # page, and a count inflated by them draws the word at the wrong size.
-    # Joining Community here rather than filtering in the branches above
-    # applies the access control to every scope at once.
+    # Counts exactly the posts show_tag will show, or a word would lead to an empty page or be drawn at the wrong
+    # size.
     tags_query = db.session.query(Tag, db.func.count(Post.id).label('num_posts')). \
         filter(Tag.banned == False). \
         join(post_tag, post_tag.c.tag_id == Tag.id). \
@@ -561,28 +536,15 @@ def tag_posts(tag_id):
         if current_user.read_language_ids:
             posts = posts.filter(Post.language_id.in_(tuple(current_user.read_language_ids)))
 
-        # A private community is invite-only, so its posts belong to its members
-        # -- the same filter show_tag applies. Without it this route served them
-        # to anyone who knew the tag's id.
+        # a private community's posts belong to its members, as in show_tag
         posts = posts.filter(or_(Community.private == False,
                                  Community.id.in_(community_membership_private(current_user.id))))
     else:
         posts = posts.filter(Community.private == False)
 
-    # type=int, as show_tag reads the same idea: a crafted community_id used to
-    # reach int() bare and was a 500.
     if community_id := request.args.get('community_id', type=int):
         posts = posts.filter(Post.community_id == community_id)
 
-    # D1395. `type=int`, as `community_id` eleven lines above already reads it,
-    # and for the same reason -- which P4 of sub-project 68 named but only half
-    # repaired. That round added the `or abort(404)` beside this, which answers
-    # the id that names no topic; the id that is not one never got that far.
-    # Measured: `?topic_id=abc` reached `db.session.get(Topic, 'abc')` and
-    # Postgres answered `InvalidTextRepresentation: invalid input syntax for type
-    # integer: "abc"`, a 500 on a page anybody can open. `1.5` and `null` were
-    # the same. An id that does not parse names no topic either, so it gets the
-    # answer an absent parameter gets.
     if topic_id := request.args.get('topic_id', type=int):
         topic = db.session.get(Topic, topic_id) or abort(404)
         # get posts from communities in that topic
@@ -594,10 +556,9 @@ def tag_posts(tag_id):
                                            {'topic_ids': tuple(topic_ids)}).scalars()
         posts = posts.filter(Post.community_id.in_(community_ids))
 
-    # D1395, as topic_id above.
     if feed_id := request.args.get('feed_id', type=int):
         feed = db.session.get(Feed, feed_id) or abort(404)
-        # D1394, as show_tag:78.
+        # as in show_tag (D1394)
         if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
             abort(404)
         # get the feed_ids

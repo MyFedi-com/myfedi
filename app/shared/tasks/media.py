@@ -110,9 +110,10 @@ def validate_probe(probe: dict, kind: str) -> dict:
     return {'duration_s': math.ceil(duration), 'codec': audio['codec_name']}
 
 
-# One UPDATE moves the media status, only from `from_status` (and, given a token, only for the run that claimed with it)
-# and only for an undeleted post still POST_STATUS_PROCESSING (so no move touches a ready, failed or published upload), and merges `fields` and the `counter` (attempts, or requeues) into the media record. Postgres re-reads the WHERE of a row another UPDATE changed meanwhile, so of
-# two runs racing for one upload exactly one moves it: the compare-and-set is the statement, no read-check-write.
+# One UPDATE moves the media status, only from `from_status` (and, given a token, only for the run that claimed with
+# it) and only for an undeleted post still POST_STATUS_PROCESSING, and merges `fields` and the `counter` (attempts, or
+# requeues) into the media record. Postgres re-reads the WHERE of a row another UPDATE changed meanwhile, so of two
+# runs racing for one upload exactly one moves it.
 _MOVE_MEDIA_STATUS = text(
     "UPDATE post SET extensions = jsonb_set(extensions::jsonb, '{media}', (extensions::jsonb -> 'media')"
     " || CAST(:fields AS jsonb)"
@@ -176,8 +177,8 @@ def _probe(post_id, token: str) -> None:
     """The claimed upload of an undeleted local post: ready and published, or failed with a reason, by the run that
     still holds the claim; a run that lost it removes its own files and writes nothing.
 
-    Nothing of the post is written before the claim is checked: an UPDATE would lock its row through the S3 upload,
-    and every other write to the post (an edit, a removal, a ban's bulk update) would wait on that upload."""
+    Nothing of the post is written before the claim is checked: an UPDATE would lock its row through the S3 upload.
+    """
     post = db.session.get(Post, post_id)
     media = media_of(post)
     written = []        # every image file this run has started to write, so a failure can remove it
@@ -369,11 +370,10 @@ def _remove_media_file(post) -> None:
 
 
 def publish_refusal(post) -> str | None:
-    """Why `post` may not be published now, or None. The upload was allowed when it was made, but probing takes
-    time: the author, the community or the post can change before it is ready. The scheduled publisher re-checks
-    can_create_post at publish time for the same reason (app/cli.py, F7). The rows are read again, so a change another
-    transaction committed while probing is seen, and moderator status is read from its row, not from the cached
-    Community.moderators list. The post itself the caller has just read again, under lock (_holds_claim)."""
+    """Why `post` may not be published now, or None. The upload was allowed when it was made, but the author, the
+    community or the post can change while it is probed, so can_create_post is asked again, as the scheduled publisher
+    does (app/cli.py, F7). The author's and community's rows are read again, and moderator status from its row, not the
+    cached Community.moderators list. The caller has just read the post again, under lock (_holds_claim)."""
     db.session.flush()
     for row in (post.author, post.community):
         db.session.refresh(row)
@@ -436,16 +436,15 @@ def _stamp(value) -> datetime | None:
 
 
 def requeue_stuck_media() -> None:
-    """A13.9: the per-minute sweep for uploads a lost run left behind. Celery acks early, so a worker killed mid-probe
-    (OOM, SIGKILL, a deploy restart) loses its task and the post would wait forever.
+    """A13.9: the per-minute sweep for uploads a lost run left behind: Celery acks early, so a worker killed mid-probe
+    loses its task.
 
-    A probe claimed more than STUCK_AFTER ago, and an upload not claimed within UNCLAIMED_AFTER of its upload or of its
-    last requeue, is put back to processing and queued again. An unclaimed upload gets longer: it may only be waiting
-    its turn behind a backlog on the background queue. Claims count `attempts` and requeues count `requeues`, so a
-    task lost before it ever claims is capped too: at MAX_ATTEMPTS of either, the upload fails and its author is told.
-    Each move is the compare-and-set probe_media claims with, so a probe that is in fact alive keeps its upload. One
-    post the sweep cannot handle is logged and skipped: the sweep runs inside send-queue's minute, whose other work
-    must still run."""
+    A probe claimed more than STUCK_AFTER ago, and an upload not claimed within UNCLAIMED_AFTER (longer, as it may only
+    be waiting its turn) of its upload or of its last requeue, is put back to processing and queued again. At
+    MAX_ATTEMPTS of either claims (`attempts`) or requeues (`requeues`), the upload fails and its author is told. Each
+    move is the compare-and-set probe_media claims with, so a probe that is in fact alive keeps its upload. One post
+    the sweep cannot handle is logged and skipped, so the rest of send-queue's minute still runs.
+    """
     now = utcnow()
     waiting = Post.extensions['media']['status'].as_string().in_(('processing', 'probing'))   # never a failed post
     for post in Post.query.filter(Post.status == POST_STATUS_PROCESSING, Post.deleted == False,
@@ -613,9 +612,9 @@ def _discard_renditions(post_id, made, in_s3: bool) -> None:
 
 
 # HLS (owner rulings H4, HL1-HL3): while the admin offers it, a ready video upload, once its renditions are made, is
-# also offered as HLS: each MP4 it has (the upload itself when its codecs play in HLS, then each rendition)
-# repackaged, never encoded again, into `<name>_hls/` beside it, with a master playlist naming them; into the bucket
-# with S3. New uploads only: the admin's backfill makes them for the rest, and the admin's delete removes them all.
+# also offered as HLS: each MP4 it has (the upload itself when its codecs play in HLS, then each rendition) repackaged,
+# never encoded again, into `<name>_hls/` beside it (or in the bucket), with a master playlist naming them. The admin's
+# backfill makes them for older uploads, and the admin's delete removes them all.
 
 HLS_VIDEO_CODECS = {'h264'}
 HLS_AUDIO_CODECS = {'aac', 'mp3'}
@@ -834,16 +833,14 @@ def _delete_all_hls() -> None:
     current_app.logger.info(f'delete_all_hls: removed the HLS copies of {removed} videos')
 
 
-# ------------------------------------------------------------------ a picture of its own for every video post
+# --- a picture of its own for every video post ---
 # (spec 2026-12-12-video-post-thumbnails-design.md). video_thumbnail_kind (app/shared/media.py) says what a post needs:
-# NEW, a post with no picture: a YouTube link's thumbnail is at a fixed address on img.youtube.com, which YouTube serves
-#   to servers its watch pages turn away, and a link straight to a video file (a Mastodon attachment) gets a frame.
-# COPY, a peer's picture (PeerTube's, Loops' preview, the one Lemmy sends) that is not copied here yet.
-# FRAME, a picture that is the video file itself (a loops.video link, played from it): a frame becomes its thumbnail.
-# A frame is taken from the head of the file, at most MEDIA_MAX_BYTES (the cap on a peer's other media), probed and
-# validated as an upload is, by ffmpeg in the sandbox. Every picture is copied here, so readers load it from this server,
-# never from YouTube or the peer. Never on the inbox path (C4 ruling R2): queue_video_thumbnail queues it once the post
-# is committed.
+# NEW, no picture: a YouTube link's thumbnail from its fixed address on img.youtube.com, or a frame of a video file.
+# COPY, a peer's picture that is not copied here yet.
+# FRAME, a picture that is the video file itself (a loops.video link): a frame becomes its thumbnail.
+# A frame is taken from the head of the file, at most MEDIA_MAX_BYTES, probed and validated as an upload is, by ffmpeg
+# in the sandbox. Every picture is copied here, so readers load it from this server, never from YouTube or the peer.
+# Never on the inbox path (C4 ruling R2): queue_video_thumbnail queues it once the post is committed.
 
 VIDEO_THUMBNAIL_SIZES = (512, 1200)   # an uploaded video's thumbnail's (_probe)
 # Only this post's own picture: a run that finds one already there (an Update brought one) writes nothing

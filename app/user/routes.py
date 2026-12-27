@@ -97,22 +97,17 @@ import app.extensions as app_pkg
 from app.form_choices import select_choices
 
 from app.permissions import ban_refusal, holds_any_grant, may_act_on_user, may_ban, unban_refusal
-# D1042. A settings export is a few kilobytes; this is two orders of magnitude
-# above the largest real one, and the application sets no MAX_CONTENT_LENGTH of
-# its own, so without a limit here the upload size is whatever the client sends.
+# The app sets no MAX_CONTENT_LENGTH of its own (D1042).
 SETTINGS_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
-# D1062. The URL box holds 10,000 characters, which is roughly a thousand
-# lines, and each line became a File row exempt from the storage quota.
+# Each line becomes a File row exempt from the storage quota (D1062).
 FILE_URLS_PER_UPLOAD = 25
 
 
 def settings_import_contents(contents):
-    """The stored settings upload as a dict, or {} -- nothing to import -- when it is not a JSON object.
-
-    The upload is checked for a .json extension and nothing else, so its bytes are an input like its entries: not
-    JSON, not UTF-8, nested past the decoder's stack, or a list or string at the top all used to raise out of the
-    task. None is a Redis key that expired before the worker ran.
+    """The stored settings upload as a dict, or {} (nothing to import) when it is not a JSON object. The upload is
+    only checked for a .json extension, so its bytes may be anything. None is a Redis key that expired before the
+    worker ran.
     """
     if contents is None:
         return {}
@@ -124,16 +119,8 @@ def settings_import_contents(contents):
 
 
 def import_entries(contents_json, key):
-    """The entries under `key`, refused unless they are a list and capped, keeping only entries of the shape the task
-    uses them as.
-
-    A string passed where a list belongs iterates its CHARACTERS: measured as
-    `PROBE v4 find_actor_or_create calls: 25 first arg: h` for a single URL
-    given as a bare string. The file is user-supplied, so its shape is an
-    input to validate rather than an assumption -- and so is each entry's: a
-    number given to find_actor_or_create raised AttributeError, a user note
-    that was not an object with a string target and body raised TypeError or
-    KeyError, and any of them failed the whole task.
+    """The entries under `key`, at most IMPORT_MAX_ENTRIES of them, leaving out any not of the shape the task uses.
+    Empty unless they are a list: the file is user-supplied, and a string would iterate its characters.
     """
     entries = contents_json.get(key)
     if not isinstance(entries, list):
@@ -150,9 +137,8 @@ def _is_import_entry(key, entry):
 
 
 def import_note_text(entry: dict):
-    """A user note entry's text: under 'note', which is what export_user_settings writes, else under 'body', which
-    is what this import used to read -- so an export imports again and a file written for the old import still
-    does. 'note' wins whenever it is present, string or not, as text_color wins over textColor on a flair."""
+    """A user note entry's text: under 'note', which export_user_settings writes, else under 'body', from older
+    files."""
     return entry['note'] if 'note' in entry else entry.get('body')
 
 
@@ -358,11 +344,6 @@ def user_upvotes(actor):
     actor = actor.strip()
     user = user_for_actor(actor)
 
-    # D1074. `_get_user_upvoted_posts` reads `user.id`, and it was called
-    # BEFORE the `if user is not None` check three lines below -- so an actor
-    # this instance cannot resolve was `AttributeError: 'NoneType' object has
-    # no attribute 'id'` rather than the 404 the function goes on to produce.
-    # D992's shape; the guard exists, it was just in the wrong place.
     if user is None or hidden_here(user):
         abort(404)   # as the profile: a logged-out visitor never sees a local-only account
 
@@ -378,9 +359,8 @@ def user_upvotes(actor):
 
 
 def admin_viewed_user(actor) -> User:
-    """The account an admin's view of one names: found as its profile finds it, a banned one too (an admin looks
-    at those), and 404 for a name nobody holds or an account hidden here -- no clearnet viewer, admins included, sees
-    an onion account (follow-up F6)."""
+    """The account an admin's view of one names, a banned one too. 404 for a name nobody holds or an account hidden
+    here: no clearnet viewer, admins included, sees an onion account (follow-up F6)."""
     user = user_for_actor(actor, allow_banned=True)
     if user is None or hidden_here(user):
         abort(404)
@@ -510,11 +490,6 @@ def edit_profile(actor):
             flash(_('We have sent an email to %(address)s. Your address changes when you open the link in it and confirm, within 24 hours.',
                     address=new_address), 'warning')
 
-        # D1047. `request.files['...']` raises `BadRequestKeyError` -- a 400 --
-        # for a submission that does not carry the field. The browser form
-        # always does, so this was a 400 for every other client, and the same
-        # shape as D1003's `.data.strip()` on an unsubmitted field. `.get()`
-        # answers None, which the `if` below already handles.
         profile_file = request.files.get('profile_file')
         if profile_file and profile_file.filename != '':
             replace_avatar(current_user, profile_file)   # the old one goes once the new one is in
@@ -565,10 +540,7 @@ def edit_profile(actor):
                            markdown_editor=current_user.markdown_editor, delete_form=delete_form, unsub_form=unsub_form)
 
 
-# D1041. POST-only, two of D988's eleven. A forged GET deleted the viewer's
-# own avatar -- small harm, but the same shape as D955 and free to close now
-# that this blueprint has a slice. The nested `if current_user.avatar_id:`
-# could not be false and is gone with it, as in `remove_icon` (D983).
+# POST only: login_required validates CSRF only for POST (D1041).
 @bp.route('/user/remove_avatar', methods=['POST'])
 @fragment_or_back('/user/settings')   # modern UI P1: a plain form POST goes back to the page
 @login_required
@@ -577,7 +549,7 @@ def remove_avatar():
     return _('Avatar removed!')
 
 
-# D1041's second site.
+# POST only, as remove_avatar (D1041)
 @bp.route('/user/remove_cover', methods=['POST'])
 @fragment_or_back('/user/settings')   # modern UI P1: a plain form POST goes back to the page
 @login_required
@@ -701,12 +673,8 @@ def export_user_settings(user):
     for user_note in UserNote.query.filter(UserNote.user_id == user.id):
         target = db.session.get(User, user_note.target_id)
         if target:  # pragma: no cover
-            # Unreachable while `user_note_target_id_fkey` holds: the row
-            # cannot name a user that does not exist, and a deleted account
-            # keeps its row. Kept as defence against that key being relaxed,
-            # and marked rather than covered -- the only way to reach the false
-            # arm from a test is to patch `db.session.get`, which also breaks
-            # the login the request needs.
+            # Unreachable while `user_note_target_id_fkey` holds; the only way to reach the false arm in a test is to
+            # patch `db.session.get`, which breaks the login.
             notes.append({'target': target.profile_id(), 'body': user_note.body})
     user_dict['user_notes'] = notes
 
@@ -860,14 +828,8 @@ def user_settings():
             restriction_cookie = request.cookies.get('max_hours_restriction_date')
             current_date = datetime.now()
 
-            # D1051/D1052. Both of these read a COOKIE and parsed it without a
-            # guard: `int('abc')` and
-            # `datetime.fromisoformat('not-a-date')` are each a ValueError, so a
-            # corrupt or crafted cookie was a 500 on the settings page --
-            # measured both ways. The cookies are set to expire in 2099, so a
-            # single bad value locked the account out of its own settings for
-            # good. An unreadable restriction is treated as no restriction,
-            # which is the state the cookie describes before it is first set.
+            # A bad cookie must not lock the account out of its settings: an unreadable restriction is no restriction
+            # (D1051, D1052).
             restriction_date = None
             current_hours_limit = 0
             try:
@@ -1251,12 +1213,7 @@ def unblock_profile(actor):
 @bp.route('/u/<actor>/report', methods=['GET', 'POST'])
 @login_required
 def report_profile(actor):
-    # D1033. A banned account may not generate moderator workload. Every report
-    # writes a Report row AND a Notification for every admin, so without this a
-    # banned user could flood the admin queue from an account that is already
-    # barred from posting. Measured: `PROBE u1 reports created: 1 / admin
-    # notifications: 1`. The same check, for the same reason, as
-    # `community_report` (app/community/routes.py).
+    # Every report notifies every admin, so a banned account may not make them (D1033), as in `community_report`.
     if current_user.banned:
         return show_ban_message()
 
@@ -1264,11 +1221,7 @@ def report_profile(actor):
     if user is None:
         abort(404)
 
-    # D1034. Reporting yourself created a real report, notified every admin and
-    # incremented `user.reports` -- which is the counter the "already assessed"
-    # message and the admin queue's ordering both read. Measured:
-    # `PROBE u2 reports created: 1`. The sibling actions on this profile
-    # (block, unblock, ban, delete) all refuse self-targeting; this one did not.
+    # it would notify every admin and raise `user.reports` (D1034)
     if user.id == current_user.id:
         flash(_('You cannot report yourself.'), 'error')
         return redirect(safe_redirect_target(request.args.get('redirect'), f'/u/{actor}'))
@@ -1287,12 +1240,7 @@ def report_profile(actor):
                 goto = safe_redirect_target(request.args.get('redirect'), f'/u/{actor}')
                 return redirect(goto)
 
-            # D1037. `User.instance_id` is nullable, and `source_instance.domain`
-            # below was read unguarded -- `AttributeError: 'NoneType' object has
-            # no attribute 'domain'`, measured, a 500 on an ordinary report. The
-            # guard that fixes that is on the `.domain` read; this `if
-            # user.instance_id` only avoids `db.session.get(Instance, None)`,
-            # which answers None but emits a SQLAlchemy warning on the way.
+            # `User.instance_id` is nullable (D1037)
             source_instance = db.session.get(Instance, user.instance_id) if user.instance_id else None
             targets_data = {'gen': '0',
                             'suspect_user_id': user.id,
@@ -1301,18 +1249,7 @@ def report_profile(actor):
                             'source_instance_domain': source_instance.domain if source_instance else None,
                             'reporter_id': current_user.id,
                             'reporter_user_name': current_user.stored_link(),
-                            # D1392. The federated twin of this report
-                            # (app/activitypub/util.py:3904) puts `reasons` and
-                            # `description` in the same dict, and
-                            # app/templates/user/notifs/20.html's `user_reported`
-                            # block renders them in a "More details" panel guarded
-                            # by `{% if notification.targets.reasons or
-                            # notification.targets.description %}`. Without them
-                            # here the panel stayed closed, so an admin could see
-                            # WHY a user was reported from a peer and not why one
-                            # of their own members reported somebody -- the
-                            # report's own columns, set two lines below from this
-                            # very form.
+                            # app/templates/user/notifs/20.html shows these two under "More details" (D1392)
                             'reasons': form.reasons_to_string(form.reasons.data),
                             'description': form.description.data,
                             }
@@ -1369,13 +1306,7 @@ def delete_profile(actor):
             if user.id == 1:
                 flash('This user cannot be deleted.')
                 return redirect(safe_redirect_target(request.args.get('redirect'), f'/u/{actor}'))
-            # D1038. These two flags are read BEFORE `delete_dependencies()`,
-            # which executes `DELETE FROM "role_grant" WHERE user_id = ...`.
-            # Read afterwards, as they were, `is_admin()` and `is_staff()` --
-            # which both walk `self.roles` -- could only ever answer False, so
-            # the warning below was dead code for every account it was written
-            # for. (`is_admin()` also returns True for user id 1, and user 1
-            # cannot be deleted, so that arm was unreachable too.)
+            # read before `delete_dependencies()`, which deletes the account's role grants (D1038)
             was_privileged = holds_any_grant(user.id)
             was_instance_admin = user.is_instance_admin()
 
@@ -1456,13 +1387,7 @@ def user_flair_unblock(flair_id):
 def delete_account():
     form = DeleteAccountForm()
 
-    # D1036. This guard was on the GET branch ONLY, so the refusal it states
-    # was advice rather than a rule: user 1 could delete their own account by
-    # POSTing the form directly. Measured: `PROBE u4 founder banned? True
-    # email: deleted_1@deleted.com`. User 1 is the instance's first
-    # administrator and is the account every other route special-cases
-    # (`delete_profile` refuses it too), so an instance that lost it would have
-    # no way back.
+    # Checked for a POST too: every route special-cases user 1, the instance's first administrator (D1036).
     if current_user.id == 1:
         flash(_('This user cannot be deleted.'))
         return redirect(url_for('main.index'))
@@ -1566,11 +1491,7 @@ def notifications():
         if type_ == 'Unread':
             notification_list = notification_list.filter(Notification.read == False)
         else:
-            # D1068. D1043's shape at its SECOND site: `?type=abc` was
-            # `ValueError: invalid literal for int() with base 10: 'abc'` here
-            # too, and fixing `notifications_all_read` did not touch this one --
-            # fact 478's lesson, one slice later. An unusable filter shows
-            # everything, which is what an absent filter already does.
+            # an unreadable filter shows everything, as an absent one does (D1068)
             try:
                 type_ = tuple(int(x.strip()) for x in type_.strip('{}').split(','))  # convert '{41, 10}' to a tuple containing 41 and 10
                 notification_list = notification_list.filter(Notification.notif_type.in_(type_))
@@ -1664,11 +1585,7 @@ def notification_unread(notification_id):
         abort(403)
 
 
-# D1044. POST-only, the D955 shape again and the last of D988's eleven to be
-# fixed: `login_required` validates CSRF only for POST, so while this accepted
-# GET an <img src="/notifications/all_read"> marked every one of the viewer's
-# notifications read. Measured: `PROBE v3 status: 302 unread rows: 0` for a
-# bare GET.
+# POST only: login_required validates CSRF only for POST (D1044).
 @bp.route('/notifications/all_read', methods=['POST'])
 @login_required
 def notifications_all_read():
@@ -1678,11 +1595,7 @@ def notifications_all_read():
         db.session.execute(text('UPDATE notification SET read=true WHERE user_id = :user_id'),
                            {'user_id': current_user.id})
     else:
-        # D1043. `int(x)` on a query parameter: `?type=abc` was
-        # `ValueError: invalid literal for int() with base 10: 'abc'`,
-        # measured -- a 500 from a URL anyone could construct. An unusable
-        # filter means "all of them", which is what the empty filter above
-        # already means.
+        # an unreadable filter means all of them, as an empty one does (D1043)
         try:
             notif_type = tuple(int(x.strip()) for x in
                                notif_type.strip('{}').split(','))  # convert '{41, 10}' to a tuple containing 41 and 10
@@ -1709,9 +1622,9 @@ def import_settings(redis_key, user_id=None):
 
 
 def queue_settings_import(user: User, imported_data: bytes) -> None:
-    """Import a settings file (Lemmy's export format, which PieFed's export also writes) for `user` in the background:
-    it waits in Redis for the task, over the onion in the RAM-only onion store (app/onion_store.py). The settings page's
-    and Lemmy's import_settings; the caller has checked its size."""
+    """Import a settings file (Lemmy's export format, which PieFed's export also writes) for `user` in the
+    background. It waits for the task in Redis, or, over the onion, in the RAM-only onion store
+    (app/onion_store.py). The caller has checked its size."""
     redis_key = f"import:{user.id}:{gibberish(15)}"
     with onion_store_needed():
         request_redis().set(redis_key, imported_data, ex=3600)
@@ -1719,17 +1632,17 @@ def queue_settings_import(user: User, imported_data: bytes) -> None:
 
 
 def settings_import_store(redis_key: str):
-    """The Redis an uploaded settings file waits in: the main one, or the onion store for a file uploaded over the
-    onion. The task is not told which (a task records nothing of the onion), and the key is random, so it looks."""
+    """The Redis an uploaded settings file waits in: the main one, or the onion store. The task is not told which,
+    as a task records nothing of the onion."""
     return app_pkg.redis_client if app_pkg.redis_client.exists(redis_key) else app_pkg.onion_redis_client
 
 
 def import_follow(user: User, target) -> bool:
-    """`user` follows `target`, an imported followed_users entry as find_actor_or_create resolved it, unless it is
-    not a person, is `user`, is hidden from `user` (a local-only domain's account, seen from another domain), or a
-    block stands between them: the rules move_account_followers applies to a moved follow, since an import is the
-    same move made by hand, and the visibility rule follow_user applies through found_here. Returns whether it was
-    followed (or already was)."""
+    """Follow `target`, an imported followed_users entry as find_actor_or_create resolved it, for `user`, and return
+    whether it is followed.
+
+    Not when it is not a person, is `user`, is hidden from `user` (a local-only domain's account, seen from another
+    domain), or a block stands between them, as for a moved follow (move_account_followers)."""
     if not isinstance(target, User) or target.id == user.id or target.banned or target.deleted:
         return False
     if actor_hidden_from(user, target):   # the task has no request, so found_here would judge as the primary domain
@@ -1750,11 +1663,7 @@ def import_settings_task(user_id, redis_key):
         try:
             with patch_db_session(session):
                 user = session.get(User, user_id)
-                # D1048. The task is queued and runs later, so the account can
-                # be gone by the time it does -- and every arm below
-                # dereferences `user`. Measured, with an empty import file:
-                # `AttributeError: 'NoneType' object has no attribute 'id'`.
-                # D992's shape, in a background task rather than a route.
+                # the account can be gone by the time the task runs (D1048)
                 if user is None:
                     return
                 upload = settings_import_store(redis_key)
@@ -1890,9 +1799,8 @@ ACCOUNT_ALIASES_MAX = 10
 
 
 def alias_refusal(handle: str) -> str | None:
-    """Why this server would refuse to look up `handle` (a name@host handle or an actor URL), or None. The rules and
-    their order are validate_remote_actor's (app/activitypub/actor.py), which refuses silently: without this the page
-    could only say "no account was found" for an account that exists on a server blocked here."""
+    """Why this server would refuse to look up `handle` (a name@host handle or an actor URL), or None. The same
+    rules in the same order as validate_remote_actor (app/activitypub/actor.py), which refuses silently."""
     host = (urlsplit(handle).hostname or '') if '://' in handle else handle.rpartition('@')[2]
     host = host.lower()
     if not host or is_hosted_server(host):
@@ -1911,8 +1819,7 @@ def alias_refusal(handle: str) -> str | None:
 @login_required
 def user_settings_aliases():
     """Account migration: the old accounts this one is also known as (ActivityPub `alsoKnownAs`). Mastodon moves an
-    account only to one that names it there, so a user moving here names the old account first, then starts the move
-    on the old server."""
+    account only to one that names it there, so the old account is named here first."""
     user = User.query.filter_by(id=current_user.id, deleted=False, banned=False, ap_id=None).first()
     if user is None:
         abort(404)
@@ -2342,8 +2249,7 @@ def user_bookmarks_comments():
                            next_url=next_url, prev_url=prev_url)
 
 
-# The kinds of alert, each with its partial user/alerts/_<kind>.html (fuzz-routes finding, 2026-11-13: any other name
-# raised TemplateNotFound, a 500)
+# The kinds of alert, each with its partial user/alerts/_<kind>.html
 ALERT_KINDS = ('posts', 'comments', 'communities', 'topics', 'feeds', 'users')
 
 
@@ -2480,13 +2386,7 @@ def fediverse_redirect(actor):
     actor = actor.strip()
     user = User.query.filter(local_clause(User, actor), User.deleted.is_(False)).first()
 
-    # D1065. Neither `user is None` nor a remote account returned anything, so
-    # both answered `TypeError: The view function for
-    # 'user.fediverse_redirect' did not return a valid response` -- a 500
-    # where a 404 was meant. D1012's shape, fourth instance in this campaign
-    # and the second in this module after D1019. The page exists to send a
-    # visitor to the instance that hosts the account, so a remote one has
-    # nowhere to send them.
+    # this page sends a visitor to the instance that hosts the account, so only a local one has it (D1065)
     if user is None or not user.is_local() or hidden_here(user):
         abort(404)   # nor, to a logged-out visitor, a local-only account (as its profile)
 
@@ -2554,15 +2454,7 @@ def user_read_posts(sort=None):
     elif sort == 'new':
         posts = posts.order_by(desc(Post.posted_at))
     elif sort == 'oldest' or sort == 'old':
-        # D1076. This arm was `'oldest'` only, and the page's own nav links
-        # `/read-posts/oldest` -- but `sort` DEFAULTS to
-        # `current_user.default_sort`, and that setting's choices call the same
-        # order `'old'` (`SettingsForm.sorts`, and every other listing in the
-        # application). So an account whose default sort is "Old" opened
-        # /read-posts and matched no arm at all: the list came back in whatever
-        # order the database chose, with no `order_by`. Both spellings are
-        # accepted rather than one renamed, because the nav's links are the
-        # ones already in people's history.
+        # the page's own links say 'oldest', the default_sort setting 'old' (D1076)
         posts = posts.order_by(asc(Post.posted_at))
     elif sort == 'active':
         posts = posts.order_by(desc(Post.sticky)).order_by(desc(Post.last_active))
@@ -2590,12 +2482,7 @@ def user_read_posts_delete():
 @login_required
 def edit_user_note(actor):
     actor = actor.strip()
-    # D1066. `safe_redirect_target` REPLACES an unsafe candidate with the
-    # default rather than returning it, so the `if return_to.startswith('http'):
-    # abort(401)` that used to sit here could never fire -- the only values it
-    # can see are '' or a relative path this instance produced. Removed rather
-    # than left: a dead check reads as the protection, and the replacement IS
-    # the protection. The D983 precedent.
+    # an unsafe value is replaced with '' (D1066)
     return_to = safe_redirect_target(request.args.get('return_to', '').strip(), '')
     user: User = User.query.filter(named_by_actor(User, actor), User.deleted.is_(False)).first()
     if user is None:
@@ -2638,28 +2525,12 @@ def user_preview(user_id):
 
 
 def return_to_or_401(actor: str) -> str:
-    r"""`?return_to=` for the follow / unfollow / bot-challenge routes.
+    r"""`?return_to=` for the follow / unfollow / bot-challenge routes. Two rules, in this order:
 
-    Two rules, in THIS ORDER, and the order is the whole point.
-
-    1. An ABSOLUTE url -- anything starting `http` -- is REFUSED with 401 rather
-       than redirected to. Pre-existing rule, and it must see the RAW value.
-       Running the origin check first replaces an off-origin absolute with the
-       fallback, so the 401 never fires for the case it was written for, and
-       fires only for legitimate same-origin absolutes -- the guard inverted.
-       This branch did exactly that and no test noticed, because they all
-       asserted "does not go off-site", which a silent fallback satisfies.
-       tests/test_redirect_targets.py::TestReturnToAbsoluteUrlsAre401 asserts
-       the status code now.
-    2. Everything else goes through the origin check, because
-       `startswith('http')` says nothing about `///evil.example`,
-       `/\evil.example` or `\\evil.example` -- all of which a browser reads as
-       an authority and navigates off-origin.
-
-    Note the asymmetry that rule 1 creates and rule 2 does not: an absolute url
-    is refused EVEN WHEN IT IS OUR OWN HOST. That is the pre-existing behaviour
-    and it is preserved deliberately rather than tidied into an origin test,
-    which would be a behaviour change wearing a cleanup's clothes.
+    1. An absolute url (anything starting `http`) is refused with a 401, even one on our own host. This must see the
+    raw value: the origin check would replace an off-origin one with the fallback (tests/test_redirect_targets.py).
+    2. Everything else goes through the origin check, as a browser also navigates off-origin for `///evil.example`,
+    `/\evil.example` and `\\evil.example`.
     """
     candidate = request.args.get('return_to', f'/u/{actor}').strip()
     if candidate.startswith('http'):
@@ -2816,9 +2687,7 @@ def show_profile_rss(actor):
     actor = actor.strip()
     user = user_for_actor(actor)
 
-    # D1056. The lookup filters `banned` but NOT `deleted`, so a deleted
-    # account's posts were still syndicated here while `show_profile`
-    # refuses the profile page itself. Measured: the post was listed.
+    # the lookup does not leave out deleted accounts (D1056)
     if user is None or user.deleted:
         abort(404)
 
@@ -2831,13 +2700,7 @@ def show_profile_rss(actor):
 
     limit = request.args.get('limit', 20, int)
     limit = max(min(limit, 100), 0)
-    # D1057. `user.posts` is every post the account has made, whatever
-    # community it is in -- so a post in a PRIVATE community appeared in
-    # the author's public RSS feed. `show_community_rss` refuses a private
-    # community outright (D1013); this route never looked at the community
-    # at all. Measured: `PROBE x2 private post listed: True`. Posts in a
-    # banned community go with them, for the same reason that route
-    # answers 404 for one.
+    # no post of a private or banned community, as `show_community_rss` refuses those (D1057)
     posts = user.posts.join(Community, Post.community_id == Community.id). \
         filter(Community.private == False, Community.banned == False). \
         filter(Post.from_bot == False, Post.deleted == False, Post.visibility.in_(OPEN_VISIBILITIES),
@@ -2897,13 +2760,7 @@ def user_files():
 def user_file_delete(file_id):
     file = db.session.get(File, file_id) or abort(404)
 
-    # D1071. The confirmation page renders `<img src="{{ file.source_url }}">`
-    # for whatever id is in the URL, and nothing tied the file to the caller --
-    # so walking the ids disclosed the URL of EVERY uploaded file on the
-    # instance, including ones an account uploaded and never posted. Measured
-    # from an unrelated account: `PROBE aa1 status: 200 url leaked: True`.
-    # `process_file_delete` scopes its DELETE by user (app/shared/upload.py:128),
-    # so the deletion was never the hole; the page was.
+    # The confirmation page shows the file's URL, so it must be the caller's own upload (D1071).
     owns_it = db.session.execute(
         text('SELECT 1 FROM "user_file" WHERE file_id = :file_id AND user_id = :user_id'),
         {'file_id': file.id, 'user_id': current_user.id}).first()
@@ -2925,12 +2782,7 @@ def user_file_delete(file_id):
 def user_file_upload():
     form = UploadFileForm()
 
-    # D1060. The quota was checked ONLY on the render path, below, after the
-    # POST had already stored everything and returned a redirect -- so the
-    # message it flashes was a notification that the limit had been passed,
-    # not a refusal. Measured: an account already over quota uploaded two more
-    # files and got a 302. `process_upload` has no quota check of its own
-    # (app/shared/upload.py), so this is the only place one can live.
+    # checked before storing anything: `process_upload` has no quota check of its own (D1060)
     over_quota = over_storage_quota(current_user.id)
 
     if form.validate_on_submit():
@@ -2941,10 +2793,8 @@ def user_file_upload():
         urls_text = (form.urls.data or '').strip()   # None when a post leaves the field out
         if urls_text != '':
             urls = urls_text.split('\n')
-            # D1062. One submission could add a File row per line, and the box
-            # holds 10,000 characters -- roughly a thousand rows, recorded with size 0
-            # and never fetched to be measured (D1061, owner ruling: no quota is
-            # enforced). D993's family again: a list from a form with no cap on its length.
+            # one File row per line of a 10,000-character box, with size 0, as no quota is enforced on them (D1061,
+            # D1062; owner ruling)
             urls = urls[:FILE_URLS_PER_UPLOAD]
             for url in urls:
                 if url and url.strip() != '':
@@ -2962,7 +2812,7 @@ def user_file_upload():
                 try:
                     process_upload(field.data, user=current_user)
                 except Exception as e:
-                    # A file process_upload will not store was a 500 here; the rest of the form still counts.
+                    # a file process_upload will not store does not lose the rest of the form
                     if not is_refused_upload(e):
                         raise
                     flash(_('%(name)s was not uploaded: it is not an image of a type this site accepts.',
@@ -2971,10 +2821,6 @@ def user_file_upload():
         return redirect(safe_redirect_target(form.referrer.data, url_for('user.user_files')))
 
     if over_quota:
-        # The same condition the POST arm now refuses on. The `_()` call here
-        # used to read `_('...', 'error')`, which passes the category as a
-        # gettext ARGUMENT rather than to flash, so the message was never
-        # styled as an error.
         flash(_('You have exceeded your storage quota.'), 'error')
         return redirect(referrer())
 
@@ -3038,7 +2884,7 @@ def user_follower_remove(user_id):
 
 def _add_months(when, months):
     """`when` moved on by `months` calendar months, the day clamped to the target month's length: 31 October plus
-    one month is 30 November. Only the month number used to change, which asked for 31 November and raised."""
+    one month is 30 November."""
     month_index = when.month - 1 + months
     year, month = when.year + month_index // 12, month_index % 12 + 1
     return when.replace(year=year, month=month, day=min(when.day, calendar.monthrange(year, month)[1]))

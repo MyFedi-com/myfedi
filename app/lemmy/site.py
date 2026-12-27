@@ -1,14 +1,13 @@
 """The site and logging in (spec 2026-11-10-lemmy-v3-design §2).
 
-GET /api/v3/site is the Lemmy site document other servers and crawlers have long read (app.activitypub.util
-.lemmy_site_data), cached per domain, and none on a local-only one. Jerboa reads it too, before and right after logging in. Sent a token, the
-document also carries `my_user`, which Jerboa reads without a null check, and is never cached.
+GET /api/v3/site is app.activitypub.util.lemmy_site_data, cached per domain, and none on a local-only one. Sent a
+token, the document also carries `my_user`, which Jerboa reads without a null check, and is never cached.
 
-POST /api/v3/user/login is alpha's password login under Lemmy's names, with the second factor the web asks for an
-account that has one. The token is alpha's own JWT, good in both APIs.
+POST /api/v3/user/login is alpha's password login under Lemmy's names, with the web's second factor. The token is
+alpha's own JWT, good in both APIs.
 
-Creating the site answers site_already_exists (a PieFed site always exists); editing it is the admin's site page,
-whose profile is each domain's and is checked for what an onion page may load, so it is not done here (W3b)."""
+Creating the site answers site_already_exists; editing it is left to the admin's site page (W3b).
+"""
 from flask import jsonify, request
 from marshmallow import EXCLUDE
 

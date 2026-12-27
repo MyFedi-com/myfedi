@@ -1,7 +1,8 @@
-"""Storing a post or a comment: what `Post.new` and `PostReply.new` in app/models.py were, and upstream's still are.
+"""Storing a post or a comment: `new_post` and `new_reply`, which `Post.new` and `PostReply.new` in app/models.py are
+upstream.
 
-They take about seventy helpers from app.utils and app.activitypub.util, which import the models; here nothing goes round.
-When merging upstream, its changes to either method belong here.
+They need about seventy helpers that import the models, so they live outside app/models.py, where there is no import
+cycle. When merging upstream, its changes to either method belong here.
 """
 import html
 from time import time
@@ -186,21 +187,14 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
 
     alt_text = None
     gallery_images = None  # set when the album is hashed below
-    # D1397 on the last operand. The loop below already refuses an element
-    # that is not a dict; this pre-check, which decides whether the loop runs
-    # at all, was a membership test over whatever element 0 happens to be --
-    # `TypeError: argument of type 'int' is not iterable` for a number, and
-    # true for any string containing 'type'. It now scans every element, so a
-    # junk first entry cannot hide the attachments behind it (R202).
+    # Every element is asked, so a first entry that is no typed object cannot hide the attachments behind it (D1397,
+    # R202).
     if ('attachment' in request_json['object'] and
             isinstance(request_json['object']['attachment'], list) and
             len(request_json['object']['attachment']) > 0 and
             any('type' in _as_dict(attachment) for attachment in request_json['object']['attachment'])):
         for attachment in request_json['object']['attachment']:
             alt_text = None
-            # Every entry is read here, whatever its shape, so one that is not
-            # a typed object is skipped -- it was a KeyError, and the post
-            # never arrived.
             if not isinstance(attachment, dict) or 'type' not in attachment:
                 continue
             if is_more_info_link(attachment):  # R223: an event's 'More info' link is not the post's url
@@ -243,24 +237,18 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                     alt_text = attachment.get("name")
                     # never its `file_path`: a peer naming a path on our disk had it unlinked with the File
                     break  # the first image is the post's own; set_post_gallery keeps the rest in order
-        # An album -- several Image or Document attachments -- is a gallery post (spec 2026-11-01 G-1):
-        # the first picture is its url and stays its image, the thumbnail, and set_post_gallery makes every
-        # picture its gallery, in order (Pixelfed interop R5). One picture is an image post.
+        # An album of several Image or Document attachments is a gallery post (spec 2026-11-01 G-1): the first picture
+        # is its url and thumbnail, and set_post_gallery makes every picture its gallery, in order (Pixelfed interop
+        # R5).
 
     if 'attachment' in request_json['object'] and isinstance(request_json['object']['attachment'], dict):  # a.gup.pe (Mastodon)
         alt_text = None
         if 'url' in request_json['object']['attachment']:
             post.url = request_json['object']['attachment']['url']
 
-    # Every write above this line takes a url straight from a REMOTE peer.
-    # One site for all of them, the Create twin of the guard in
-    # update_post_from_activity (app/activitypub/util.py): refuse to store a
-    # url urlparse cannot read OR one naming a scheme an href may not carry
-    # (D1404 -- six attachment shapes all stored javascript:), rather than
-    # rejecting the peer's whole post,
-    # which would hand peers a way to make us drop content. None, not '',
-    # because None is what Post.url holds for every post with no url and
-    # what post_to_page tests for before federating an attachment out again.
+    # The one check of every url taken from the peer above, as in update_post_from_activity: a url urlparse cannot
+    # read, or with a scheme an href may not carry, is dropped, not the peer's whole post (D1404). None, not '', is
+    # what Post.url holds for a post with no url.
     if object_type in MEDIA_URL_KIND:  # C4: an Image/Audio/Document object carries its media in `url`
         media_url = media_url_from(request_json['object'], MEDIA_URL_KIND[object_type])
         if media_url is None:
@@ -309,13 +297,8 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             post.type = constants.POST_TYPE_IMAGE
             opengraph = opengraph_parse(thumbnail_url)
             if opengraph and (opengraph.get('og:image', '') != '' or opengraph.get('og:image:url', '') != ''):
-                # D1405. `og:image` is a string from a page this instance
-                # fetched, and it becomes `File.source_url`, which twelve
-                # templates render as a bare `href` through `view_url()`. The
-                # old guard, `not filename.startswith('/')`, skipped a relative
-                # path and admitted every scheme; `_as_url` covers the relative
-                # path too, since it has no http scheme, and applies the
-                # column's 1024 width.
+                # og:image comes from a page we fetched and is rendered as a bare href, so only http(s) is taken
+                # (D1405).
                 filename = _as_url(opengraph.get('og:image') or opengraph.get('og:image:url'), 1024)
                 if filename:
                     file = File(source_url=filename, alt_text=shorten_string(opengraph.get('og:title'), 295))
@@ -325,13 +308,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             post.type = constants.POST_TYPE_VIDEO
             opengraph = opengraph_parse(thumbnail_url)
             if opengraph and (opengraph.get('og:image', '') != '' or opengraph.get('og:image:url', '') != ''):
-                # D1405. `og:image` is a string from a page this instance
-                # fetched, and it becomes `File.source_url`, which twelve
-                # templates render as a bare `href` through `view_url()`. The
-                # old guard, `not filename.startswith('/')`, skipped a relative
-                # path and admitted every scheme; `_as_url` covers the relative
-                # path too, since it has no http scheme, and applies the
-                # column's 1024 width.
+                # Only http(s), as above (D1405).
                 filename = _as_url(opengraph.get('og:image') or opengraph.get('og:image:url'), 1024)
                 if filename:
                     filename = filename.replace('.jpg', '.720p.mp4')
@@ -354,33 +331,12 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             if domain and domain_refused(domain):
                 raise Exception(domain.name + ' is blocked by admin')
             domain = domain_from_url(event_link)
-        # `if domain:` because domain_from_url returns None for a url whose host
-        # it cannot determine -- unparseable, or parseable but hostless
-        # ('https:///x' parses, .hostname is None). post.url is peer-supplied, so
-        # without this the first dereference below is AttributeError: 'NoneType'
-        # object has no attribute 'notify_mods', and create_post's
-        # `except Exception` silently drops the peer's whole post. Same shape the
-        # three sites in app/shared/post.py (:192, :443, :566) already use.
+        # None for a url whose host cannot be determined (unparseable, or hostless such as 'https:///x').
         if domain:
             # notify about links to banned websites.
             already_notified = set()  # often admins and mods are the same people - avoid notifying them twice
-            # D1391. Three things this dict has to get right, because
-            # app/templates/user/notifs/20.html's
-            # `post_from_suspicious_domain` block reads `orig_post_title`
-            # (:92), `orig_post_body` (:106) and `suspect_user_user_name`
-            # (:110), and a key no producer writes renders as empty rather
-            # than raising.
-            #
-            # `domain.name`, not `post.domain`: `post.domain` is assigned
-            # BELOW (:2737), so it was None here for every new post -- and in
-            # `update_post_from_activity`, which builds the same dict, it is
-            # the OLD Domain object, which a db.JSON column cannot take.
-            # Measured there: `StatementError (builtins.TypeError) Object of
-            # type Domain is not JSON serializable`.
-            #
-            # `suspect_user_user_name` was written by none of the three
-            # producers, so the Author line rendered `/u/` with no text on
-            # every path. The name is the one the report templates use.
+            # The keys the `post_from_suspicious_domain` block of app/templates/user/notifs/20.html reads; a missing
+            # one renders as empty. `domain.name`, not `post.domain`, which is assigned below (D1391).
             targets_data = {'gen': '0',
                             'post_id': post.id,
                             'orig_post_title': post.title,
@@ -390,14 +346,8 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                             'suspect_user_user_name': user.stored_link(),
                             }
             if domain.notify_mods:
-                # D1423. `post.community`, not `community`. The Post is built a few
-                # lines above and has not been added to the session yet, so the
-                # RELATIONSHIP is None however good `community_id` is -- and
-                # `None.moderators()` is an AttributeError that `create_post` catches,
-                # logs as a failure and turns into a dropped post. So flagging a domain
-                # `notify_mods` did not notify the moderators of anything: it silently
-                # discarded every incoming post linking to that domain. The community
-                # is already an argument to this function; it is the same object.
+                # `community`, not `post.community`: the post is not in the session yet, so its relationship is None
+                # (D1423).
                 for community_member in community.moderators():
                     # local moderators only, as edit_post and update_post_from_activity do (D288)
                     if community_member.user.is_local():
@@ -409,13 +359,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                         db.session.add(notify)
                         already_notified.add(community_member.user_id)
             if domain.notify_admins:
-                # D1391. This reassigned `targets_data` to two keys, so an
-                # admin's notification lost the title, the body and the
-                # author that a moderator's for the SAME post carried -- and
-                # this is the federated path, where the post came from a peer
-                # and the context matters most. The other two producers
-                # (app/shared/post.py, app/activitypub/util.py) both give
-                # admins the same dict as moderators.
+                # Admins get the same `targets_data` as moderators (D1391).
                 told = recipient_ids('moderate all communities', on=post)   # admins, and holders on its domain
                 for admin in User.query.filter(User.id.in_(told)).order_by(User.id):
                     if admin.id not in already_notified:
@@ -431,12 +375,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                 domain.post_count += 1
                 post.domain = domain
 
-        # D1352. `request_json['object']['image']['url']` with no guard at all.
-        # A bare-string `image` -- valid ActivityPub, and the commonest
-        # spelling outside Lemmy -- was `TypeError: string indices must be
-        # integers`, `image: {}` was a KeyError, and a list or a number was a
-        # TypeError apiece. `create_post`'s `except Exception` then dropped the
-        # peer's whole post. `image_url_from` is the one reading of this key.
+        # `image` may be a bare string, an object or a list (D1352).
         image_url = image_url_from(request_json['object'].get('image'))
         if image_url and post.image is None:
             image = File(source_url=image_url)
@@ -454,13 +393,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             # Let's see if we can do better than the source instance did!
             opengraph = opengraph_parse(thumbnail_url)
             if opengraph and (opengraph.get('og:image', '') != '' or opengraph.get('og:image:url', '') != ''):
-                # D1405. `og:image` is a string from a page this instance
-                # fetched, and it becomes `File.source_url`, which twelve
-                # templates render as a bare `href` through `view_url()`. The
-                # old guard, `not filename.startswith('/')`, skipped a relative
-                # path and admitted every scheme; `_as_url` covers the relative
-                # path too, since it has no http scheme, and applies the
-                # column's 1024 width.
+                # Only http(s), as above (D1405).
                 filename = _as_url(opengraph.get('og:image') or opengraph.get('og:image:url'), 1024)
                 if filename:
                     file = File(source_url=filename, alt_text=shorten_string(opengraph.get('og:title'), 295))
@@ -471,9 +404,6 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
         if request_json['object']['type'] == 'Video':
             post.type = constants.POST_TYPE_VIDEO
             post.url = request_json['object']['id']
-            # D1341. `['icon'][-1]['url']` behind a bare `isinstance(...,
-            # list)`: `icon: []` was an IndexError and `icon: [5]` a TypeError,
-            # and a peer's Video post was lost to either.
             icon_url = image_url_from(request_json['object'].get('icon'),
                                       prefer_last=True)
             if icon_url:
@@ -482,10 +412,6 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                 post.image = icon
 
         # Language. Lemmy uses 'language' while Mastodon has 'contentMap'
-        # D1355. The membership tests below were right about the keys and said
-        # nothing about their TYPES: `identifier: 5` reached a String(5) column
-        # as `ProgrammingError: operator does not exist: character varying =
-        # integer`, and a 50-character one was a DataError.
         map_code, post.language_variants = language_variants_from(request_json['object'], post.quote_ap_id)  # C3
         language = object_language(request_json['object'], map_code)
         if language is not None:
@@ -497,17 +423,12 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
             licence = find_licence_or_create(request_json['object']['licence']['name'])
             post.licence = licence
         if 'tag' in request_json['object'] and isinstance(request_json['object']['tag'], list):
-            # A Celery task's session autoflushes (app.utils.get_task_session), and `post` is not in the session
-            # until it is added below: each tag lookup flushed an existing Tag whose `posts` backref already held
-            # the unsaved post (SAWarning "not in session, add operation along 'Tag.posts'").
-            # Without a flush, a lookup cannot see a Tag an earlier one just made, so a second spelling of a new
-            # tag (`#Sport`, `#sport`) is skipped by name here rather than made a second time.
+            # No autoflush, because `post` is not in the session until it is added below. A lookup then cannot see a
+            # Tag an earlier one just made, so a second spelling of a new tag (`#Sport`, `#sport`) is skipped by name
+            # here.
             tag_names = set()
             with db.session.no_autoflush:
                 for json_tag in request_json['object']['tag']:
-                    # A tag that is not an object was `TypeError: string
-                    # indices must be integers`, and one with no `type` a
-                    # KeyError -- either killed the whole post.
                     if not isinstance(json_tag, dict) or 'type' not in json_tag:
                         continue
                     if json_tag['type'] == 'Hashtag' and 'name' in json_tag:
@@ -544,9 +465,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
         # Mentions also need a post_id
         if 'tag' in request_json['object'] and isinstance(request_json['object']['tag'], list):
             for json_tag in request_json['object']['tag']:
-                # D1397. A string element makes `'type' in json_tag` a
-                # substring test and `json_tag['type']` a TypeError, and this
-                # one runs while the Post is already in the session.
+                # A tag that is no object must not raise while the Post is already in the session (D1397).
                 json_tag = _as_dict(json_tag)
                 if 'type' in json_tag and json_tag['type'] == 'Mention':
                     profile_id = json_tag['href'] if 'href' in json_tag else None
@@ -559,12 +478,6 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                             blocked_senders = blocked_users(recipient.id)
                             if post.user_id not in blocked_senders and \
                                     post.instance_id not in blocked_or_banned_instances(recipient.id):
-                                # D1329. `db.session.get` answers a model
-                                # or None and has no `.first()`, so this was
-                                # `AttributeError: 'User' object has no
-                                # attribute 'first'` for EVERY federated post
-                                # that mentions a local user who has not
-                                # blocked the sender -- the ordinary case.
                                 author = db.session.get(User, post.user_id)
                                 if author is None:
                                     continue
@@ -588,18 +501,8 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
 
         # Polls need to be processed quite late because they need a post_id to refer to
         if request_json['object']['type'] == 'Question':
-            # D1330. Four reads out of the peer's document, none of them
-            # asked first: `endTime` was a KeyError when absent and a
-            # DataError when not a date, `oneOf` a KeyError for a Question
-            # carrying neither collection, and `choice_ap['name']` a KeyError
-            # for a choice without one and a TypeError for a choice that is a
-            # string. Any of them lost the whole post, not just the poll.
-            #
-            # A poll is built only when the peer gave both an end time and at
-            # least one usable choice; otherwise the post stays an ordinary
-            # post rather than becoming a poll with nothing in it. An end time
-            # is required because `ap_datetime(poll.end_poll)` serialises this
-            # poll back out again and a None there would break that.
+            # A poll only when the peer gave both an end time, which `ap_datetime(poll.end_poll)` needs, and at least
+            # one usable choice; otherwise the post stays an ordinary one (D1330).
             mode = 'multiple' if 'anyOf' in request_json['object'] else 'single'
             choices = request_json['object'].get('anyOf' if mode == 'multiple' else 'oneOf')
             end_poll = parse_ap_timestamp(request_json['object'].get('endTime'))
@@ -622,20 +525,8 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                 db.session.commit()
 
         if request_json['object']['type'] == 'Event':
-            # D1339. Fourteen keys read out of the peer's document with `[...]`,
-            # so an Event missing ANY of them was a KeyError that lost the whole
-            # post -- and `maximumAttendeeCapacity`, `onlineLink`, `joinMode`,
-            # `externalParticipationUrl`, `anonymousParticipation`,
-            # `buyTicketsLink`, `feeCurrency`, `feeAmount` and `location` are
-            # all optional in the vocabulary, so this was not an edge case: it
-            # was most federated events.
-            #
-            # Only `startTime` is required to call it an event at all; without
-            # one the post stays an ordinary post, exactly as a Question with
-            # no usable choices does (D1330). The two timestamps go through
-            # `parse_ap_timestamp` because a string straight into a DateTime
-            # column is a DataError for anything that is not a date, which
-            # poisons the transaction and takes the post with it.
+            # Only `startTime` is required; without one the post stays an ordinary post (D1339). The timestamps go
+            # through `parse_ap_timestamp`, because a string that is no date would fail the whole transaction.
             event_json = request_json['object']
             start = parse_ap_timestamp(event_json.get('startTime'))
             if start is not None:
@@ -659,18 +550,8 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                               more_info_url=more_info_url_from(event_json.get('attachment')))
                 db.session.add(event)
             # Mobilizon puts the AP ID in request_json['object']['url'] and any attached website links in a request_json['object']['attachment'] list.
-            # None, not '': Post.url is nullable with no default, so None is
-            # what the column holds for a post that has no url, and it is
-            # what app/shared/post.py:613 already stores for a locally
-            # created event with a banner image. It matters beyond tidiness
-            # because post_to_page (app/activitypub/util.py:170) gates the
-            # outbound attachment on `post.url is not None` -- with '' every
-            # ingested Mobilizon event federated `{"href": ""}` to its
-            # peers, an attachment claiming a link that is not there.
-            # Rows written before this change still hold '';
-            # update_post_from_activity's Links section compares an event's
-            # url with itself rather than with a literal, so it tolerates
-            # both and no migration is needed.
+            # None, not '', when there is no link: post_to_page federates an attachment for any url that is not None.
+            # Old rows may still hold ''.
             post.url = event_link   # chosen and checked above, where a banned domain still refuses the post
             image_url = image_url_from(request_json['object'].get('image'))  # D1352
             if image_url and post.image is None:
@@ -716,20 +597,13 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
         db.session.commit()
 
         # check new accounts to see if their comments are AI generated
-        # D1332. `len(post.body)` was `TypeError: object of type 'NoneType'
-        # has no len()` for a post with no body at all -- a link post, an
-        # image post with no text -- so on an instance with AI detection
-        # configured, a new account's first link post was lost. Only such an
-        # instance reaches this line, which is why it survived.
         if current_app.config['DETECT_AI_ENDPOINT'] and user.created_very_recently() \
                 and len(post.body or '') > 250:
             try:
                 is_ai = get_request(f"{current_app.config['DETECT_AI_ENDPOINT']}?url={post.ap_id}")
             except Exception:
                 is_ai = None
-            # D1331. Both keys were read outright, here and in
-            # `new_reply`; `ai_verdict` answers None for anything the
-            # endpoint says that cannot be read, and neither is worth a post.
+            # None for an answer that cannot be read (D1331).
             verdict = ai_verdict(is_ai) if is_ai and is_ai.status_code == 200 else None
             if verdict:
                 detection_result, confidence = verdict
@@ -826,15 +700,7 @@ def new_reply(user: User, post: Post, in_reply_to, body, body_html, notify_autho
                       ap_announce_id=announce_id,
                       posted_at=(parse_ap_published(request_json['object'].get('published')) if request_json else None) or utcnow(),
                       local_only=local_only.content_local_only(user, post.community, in_reply_to, post))
-    # 'type' in request_json, not just request_json -- new_post's equivalent
-    # read one class up has always been guarded this way, and this one was
-    # not. The resolvers in app/activitypub/util.py synthesise their
-    # activity as {'id': ..., 'object': post_data} with no 'type' key, so
-    # this raised KeyError('type') for every remote reply; create_post_reply
-    # swallowed it in its `except Exception` and the caller saw None. Three
-    # call paths silently created no reply at all: an Announce naming a
-    # reply URI, the microblog boost path, and the alpha API's resolve.
-    # Registered as D35.
+    # The resolvers in app/activitypub/util.py pass an activity with no 'type' (D35).
     if request_json and 'type' in request_json and request_json['type'] == 'Update':
         reply.edited_at = utcnow()
     reply_texts = [reply.body] if reply.body else []
@@ -962,7 +828,7 @@ def new_reply(user: User, post: Post, in_reply_to, body, body_html, notify_autho
             is_ai = get_request(f"{current_app.config['DETECT_AI_ENDPOINT']}?url={reply.ap_id}")
         except Exception:
             is_ai = None
-        # D1331's other half, which had no guard of any kind.
+        # ai_verdict guards against an answer of another shape (D1331)
         verdict = ai_verdict(is_ai) if is_ai and is_ai.status_code == 200 else None
         if verdict:
             detection_result, confidence = verdict

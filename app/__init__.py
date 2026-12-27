@@ -22,7 +22,7 @@ import sqlalchemy
 from config import Config
 from app import extensions
 from app.constants import IMAGE_PIXEL_CAP
-# The shared objects, under the names they have always had here (app/extensions.py says why they moved)
+# The shared objects, offered under these names too (see app/extensions.py)
 from app.extensions import app_bcrypt, babel, bootstrap, cache, celery, compress, db, get_locale, limiter, login, mail, \
     migrate, oauth, rate_limit_key, shaped_memo_name  # noqa: F401 -- some are only imported from here
 from app.cookies import StorefrontSessionInterface, secure_set_cookies
@@ -44,7 +44,7 @@ class _AppPackage(types.ModuleType):
     """This package, with the shared names that get rebound read from and written to app/extensions.py.
 
     create_app sets the redis clients and tests replace them; a copy here would keep the old one. A class, because a
-    module's own `__getattr__` could forward the reads but not the writes, and `app.redis_client = x` would be lost."""
+    module's own `__getattr__` could forward the reads but not the writes."""
     redis_client = _written_through('redis_client')
     state_redis_client = _written_through('state_redis_client')
     onion_redis_client = _written_through('onion_redis_client')
@@ -55,31 +55,23 @@ class _AppPackage(types.ModuleType):
 sys.modules[__name__].__class__ = _AppPackage
 
 
-# IMAGE_PIXEL_CAP, for every image this process decodes. Pillow checks an image's declared size against its
-# ceiling wherever it learns one -- at Image.open, from the header, and again for GIF frames, ICO and ICNS entries
-# and TIFF tiles -- and raises DecompressionBombError (an Exception) above TWICE the ceiling, before decoding a
-# pixel. Setting the ceiling here, once, covers every decode path including any added later, and each path already
-# turns an exception out of Pillow into its own refusal. A helper checking img.size after each Image.open would
-# miss the sizes Pillow learns after the header. Between the ceiling and twice it Pillow only warns, which here
-# means an image within the cap, so the warning is noise.
+# IMAGE_PIXEL_CAP, for every image this process decodes. Pillow checks each size it learns, at Image.open and again for
+# GIF frames, ICO entries and TIFF tiles, and raises DecompressionBombError above twice this ceiling, before decoding a
+# pixel. Between the ceiling and twice it Pillow only warns, which here means an image within the cap.
 Image.MAX_IMAGE_PIXELS = IMAGE_PIXEL_CAP // 2
 warnings.filterwarnings('ignore', category=Image.DecompressionBombWarning)
 
-# The shape of what memos pickle (DomainInfo, Branding, a domain's configuration dict, and Post, PostReply, User,
-# Community and CommunityMember rows). Every memo whose value holds one passes `make_name=shaped_memo_name`, so new code
-# never reads an entry the old code left in redis, and a rollback never reads one the new code wrote. The name carries
-# a digest of those classes' fields (`memo_shape`), so a field added or dropped moves every such memo to a new name by
-# itself: a hand-bumped version was once forgotten when the domain configuration gained `taglines`, and the old
-# entries, lacking it, raised KeyError until they expired. Bump MEMO_SHAPE by hand only for a change the fields do not
-# show (a value's meaning). v2: per-domain identity. v3: DomainInfo.instance_id. v4: Branding.sidebar. v5: DomainInfo's
-# login, offer and grace. v6: DomainInfo's paid_membership. v7: the digest.
+# The shape of what memos pickle (DomainInfo, Branding, a domain's configuration, and Post, PostReply, User, Community
+# and CommunityMember rows). Every memo whose value holds one passes `make_name=shaped_memo_name`, whose name carries a
+# digest of those classes' fields (`memo_shape`), so new code never reads an entry old code left in redis, or a rollback
+# the reverse. Bump MEMO_SHAPE by hand only for a change the fields do not show (a value's meaning).
 MEMO_SHAPE = 'v7'
 
 
 @functools.cache
 def memo_shape() -> str:
-    """MEMO_SHAPE and a digest of the fields of everything shaped memos pickle. Worked out on first use: the classes'
-    modules need this package loaded, so they are imported at its foot."""
+    """MEMO_SHAPE and a digest of the fields of everything shaped memos pickle. Worked out on first use, as the classes'
+    modules are imported at this package's foot."""
     shapes = [('DomainInfo', storefront.DomainInfo._fields), ('Branding', branding.Branding._fields),
               ('domain config', tuple(models.TENANT_COLUMNS))]
     shapes += [(model.__name__, tuple(column.key for column in sqlalchemy.inspect(model).column_attrs))
@@ -92,17 +84,16 @@ extensions.memo_shape = memo_shape
 
 @worker_init.connect
 def _close_the_connections_before_the_pool_forks(**kwargs):
-    # Building the app in the worker's main process (celery_worker_docker.py) leaves a connection in the pool. The
-    # prefork children inherit it and share its socket, and the first task to use it fails with "lost
-    # synchronization with server". With none open, each child connects for itself.
+    # Building the app in the worker's main process (celery_worker_docker.py) leaves a connection in the pool, whose
+    # socket the prefork children would share ("lost synchronization with server"). Each child connects for itself.
     db.session.remove()
     db.engine.dispose()
 
 
 @worker_process_init.connect
 def _forget_the_connections_the_child_inherited(**kwargs):
-    # A child re-forked later (--max-tasks-per-child) comes from a main process that may have reconnected since the
-    # handler above. close=False leaves the parent's sockets alone: they are the parent's to close.
+    # A child re-forked later (--max-tasks-per-child) comes from a main process that may have reconnected since.
+    # close=False leaves the parent's sockets alone: they are the parent's to close.
     db.engine.dispose(close=False)
 
 
@@ -111,10 +102,8 @@ _engines_to_forget_in_a_child = weakref.WeakSet()
 
 
 def _forget_inherited_connections():
-    # Any forked child (gunicorn's workers under --preload, which it forks again as each retires after max_requests;
-    # Celery's prefork pool) gets a copy of its parent's pool, and two processes using one pooled connection share its
-    # socket and read each other's answers ("lost synchronization with server", rows of the wrong shape). close=False
-    # leaves the parent's sockets alone: they are the parent's to close.
+    # Any forked child (gunicorn's workers under --preload, Celery's prefork pool) gets a copy of its parent's pool, and
+    # two processes using one connection read each other's answers. close=False leaves the parent's sockets alone.
     for engine in list(_engines_to_forget_in_a_child):
         engine.dispose(close=False)
 
@@ -124,10 +113,8 @@ os.register_at_fork(after_in_child=_forget_inherited_connections)
 
 @task_prerun.connect
 def _forget_the_previous_tasks_site(**kwargs):
-    # A worker pushes one app context for its whole life (celery_worker_docker.py), so g outlives each task. A Site a
-    # task set in g came from that task's own session, now committed and closed: expired and detached, so the next
-    # task's first read of it raised DetachedInstanceError. Each task loads its own. An eager task (tests, apply())
-    # runs inside its caller's context, whose g.site is live and still needed afterwards, so it is left alone.
+    # A worker pushes one app context for its whole life (celery_worker_docker.py), so g outlives each task, and a Site
+    # left in it is detached from its closed session. An eager task runs in its caller's context, whose g.site is live.
     task = kwargs.get('task')
     if task is not None and task.request.is_eager:
         return
@@ -150,10 +137,9 @@ rest_api = StorefrontApi()
 
 
 class QueryStringNotUtf8(UnicodeDecodeError, BadRequest):
-    """A raw query string that is not UTF-8: a 400, and still the UnicodeDecodeError Werkzeug raised.
-
-    A BadRequest, so wherever it escapes Flask answers it as a 400; a UnicodeDecodeError, so the API's
-    ApiArgumentsParser.load_querystring, which catches that, refuses it in the API's own shape as before."""
+    """A raw query string that is not UTF-8: a BadRequest, so Flask answers it as a 400, and still the
+    UnicodeDecodeError Werkzeug raised, which the API's ApiArgumentsParser.load_querystring catches to answer in its own
+    shape."""
 
     def __init__(self, error: UnicodeDecodeError):
         UnicodeDecodeError.__init__(self, error.encoding, error.object, error.start, error.end, error.reason)
@@ -161,12 +147,8 @@ class QueryStringNotUtf8(UnicodeDecodeError, BadRequest):
 
 
 class PieFedRequest(Request):
-    """Flask's Request, except that request.args refuses a query string that is not UTF-8 with a 400.
-
-    Werkzeug decodes the raw query string as strict UTF-8 the first time request.args (or request.values) is read,
-    so a raw byte such as 0xD1 in any URL raised UnicodeDecodeError out of whatever read it first -- a view, a hook,
-    a template -- and was answered as a 500. Refusing it here, where the decode happens, rather than in an
-    errorhandler(UnicodeDecodeError), leaves a UnicodeDecodeError raised by application code the 500 it was."""
+    """Flask's Request, except that request.args refuses a query string that is not UTF-8 with a 400. Done where the
+    decode happens, not in an errorhandler, so a UnicodeDecodeError raised by application code is still a 500."""
 
     @cached_property
     def args(self):
@@ -473,16 +455,16 @@ def create_app(config_class=Config):
         mail_handler.addFilter(onion_scrub)
         app.logger.addHandler(mail_handler)
 
-    # No log file: the journal (stderr) is the only log. A record of an onion request is scrubbed on the record, so
-    # every handler sees the same one; the handlers carry the filter too because loggers below `app` skip app.logger's.
+    # No log file: stderr is the only log. An onion request's record is scrubbed by a filter, which the handlers carry
+    # too because loggers below `app` skip app.logger's.
     app.logger.addFilter(onion_scrub)
     for handler in app.logger.handlers:
         handler.addFilter(onion_scrub)
     log_onion_safe_exception(app)
     app.logger.setLevel(logging.INFO)
 
-    # Counts per day of what was logged at WARNING and above. The Celery worker builds its app here too, so one handler
-    # counts web and worker alike (the unit is PIEFED_UNIT). One handler only: create_app can run more than once.
+    # Counts per day of what was logged at WARNING and above, in web and Celery worker alike (the unit is PIEFED_UNIT).
+    # One handler only: create_app can run more than once.
     for old in [h for h in app.logger.handlers if isinstance(h, ErrorCountHandler)]:
         app.logger.removeHandler(old)
         old.close()
@@ -496,13 +478,9 @@ def create_app(config_class=Config):
     load_plugins()
 
     from app.request_hooks import register_request_hooks  # cycle: app.request_hooks imports app.models, which imports db from this package
-    # Must be registered after compress.init_app(app) above. Flask runs after_request
-    # callbacks in reverse registration order, so registering here (last) makes our
-    # after_request in app/request_hooks.py run FIRST and Flask-Compress run after it,
-    # appending Accept-Encoding to the Vary header our hook just merged (see the comment
-    # on response.vary.update(...) in app/request_hooks.py). Moving this call earlier
-    # -- e.g. up next to the other init_app() calls -- would silently flip that order.
-    # test_request_hooks.py's test_after_request_runs_before_flask_compress pins it.
+    # After compress.init_app(app): Flask runs after_request callbacks in reverse registration order, so ours runs first
+    # and Flask-Compress then appends Accept-Encoding to the Vary header ours merged. Pinned by test_request_hooks.py's
+    # test_after_request_runs_before_flask_compress.
     register_request_hooks(app)
 
     return app

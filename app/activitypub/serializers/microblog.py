@@ -16,9 +16,8 @@ from app.visibility import followers_only_addressing, is_open
 
 PUBLIC = 'https://www.w3.org/ns/activitystreams#Public'
 
-# `#` at the start of the text or after anything that is not a letter or digit, then a Unicode word that does not
-# start with an underscore and holds a letter (Mastodon does not treat `#1` as a hashtag). `a#b` and a URL fragment
-# inside text are therefore not hashtags.
+# `#` not preceded by a letter or digit (so not `a#b`), then a Unicode word that holds a letter and does not start
+# with an underscore. Mastodon does not treat `#1` as a hashtag either.
 HASHTAG_RE = re.compile(r'(?<![^\W_])#(?=\w*[^\W\d_])([^\W_]\w*)')
 NOT_HASHTAG_PARENTS = ('a', 'code', 'pre')
 
@@ -43,9 +42,10 @@ def starts_with_title(text: str, title: str) -> bool:
 
 
 def link_hashtags(body_html: str, base: str) -> tuple:
-    """(html, names): the body with each `#word` in its text nodes linked the way Mastodon marks up a hashtag, to
-    the tag page on `base` (the post's domain, plan C3), and the lowercased names in order of first use. Text inside
-    <a>, <code> and <pre> and attribute values are never touched. Markup with no hashtag comes back byte for byte."""
+    """(html, names): the body with each `#word` in its text linked the way Mastodon marks up a hashtag, to the tag
+    page on `base` (the post's domain, plan C3), and the lowercased names in order of first use. Text inside <a>,
+    <code> and <pre> is left alone.
+    """
     html, spellings = _link_hashtags(body_html, base)
     return html, list(spellings)
 
@@ -80,12 +80,10 @@ def _link_hashtags(body_html: str, base: str) -> tuple:
 
 
 def link_mentions(body_html: str, mentions: list) -> str:
-    """The body with each `@name@host` of a user in `mentions` linked the way Mastodon marks up a Mention, to the same
-    href as its Mention tag (public_url). PieFed links a handle only when showing it on its own pages (person_links),
-    so without this a peer shows the handle as plain text. The handle keeps the spelling typed. Only users in
-    `mentions` are linked: a local-only account (federated_mentions) or a handle nobody resolved stays text. Text
-    inside <a>, <code> and <pre> and attribute values are never touched. Markup with no such handle comes back byte
-    for byte."""
+    """The body with each `@name@host` of a user in `mentions` linked the way Mastodon marks up a Mention; without it
+    a peer shows the handle as plain text. Any other handle stays text (a local-only account's: federated_mentions).
+    Text inside <a>, <code> and <pre> is left alone.
+    """
     by_handle = {mention.mention_tag().lower(): mention for mention in mentions}
     if not body_html or not by_handle:
         return body_html

@@ -3,12 +3,11 @@ HTTP Basic signs in any call; AntennaPod sends it to login.json alone and carrie
 token's id, signed, for a day. Every call re-reads the token, so revoking its app ends a session at once. The path's
 user name must be the person signed in. The login gate leaves these routes to this check, as require_oauth's.
 
-Failed sign-ins are counted per address (as Flask-Limiter keys one, onion requests included) and account named in the
-path, and refused with a 429 past MAX_FAILURES in FAILURE_WINDOW, checked before a password is tried, so none can be
-guessed rapidly. By account too, since onion clients without a session share one address key, as people behind one
-NAT share an address: guessing at one account locks out that account alone, not everyone beside it. Good calls
-are never counted: Kasts and gPodder send Basic on every one. A counter of its own, not a @limiter.limit, as a limit
-on this wrapper would sit on no routed view (tests/test_onion_guard_limits.py)."""
+Failed sign-ins are counted per address and account named in the path, and refused with a 429 past MAX_FAILURES in
+FAILURE_WINDOW, checked before a password is tried. By account too, since onion clients share one address key, as
+people behind one NAT do. Good calls are never counted: Kasts and gPodder send Basic on every one. A counter of its
+own, not a @limiter.limit, which on this wrapper would sit on no routed view (tests/test_onion_guard_limits.py).
+"""
 from functools import wraps
 
 from flask import current_app, g, jsonify, make_response, request

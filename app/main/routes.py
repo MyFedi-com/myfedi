@@ -179,9 +179,9 @@ def home_live_posts(view_filter):
 @login_required
 @limiter.limit('12/minute', key_func=lambda: f'live:{current_user.id}:sidebar')
 def sidebar_live_posts():
-    """New posts for the sidebar's live feed box: the home page's All tab with every microblog added, or its
-    Subscribed tab when the viewer chose followed people and communities, filtered as that tab is, as a list of titles (spec
-    2026-11-22-sidebar-live-feed). 204 when nothing is new; the client advances its cursor from X-Live-Cursor."""
+    """New posts for the sidebar's live feed box, as a list of titles (spec 2026-11-22-sidebar-live-feed): the home
+    page's All tab with every microblog added, or its Subscribed tab when the viewer chose that. 204 when nothing
+    is new; the client advances its cursor from X-Live-Cursor."""
     after = request.args.get('after', type=int)
     if after is None:
         abort(400)
@@ -228,9 +228,8 @@ def home_feed_source(view_filter: str):
                                            {'user_id': current_user.id,
                                             'level': FRONT_PAGE if view_filter == 'subscribed' else QUIET}).scalars()
     elif view_filter == 'local':
-        # Local is the local feed domains' own communities (this domain's, or every domain's when it says so): the
-        # local test (their instance rows) and the domain test both hold, because a legacy community on the primary row
-        # may be stamped with another domain's site_domain_id
+        # The local feed domains' own communities. Both the local test (their instance rows) and the domain test must
+        # hold, as a legacy community on the primary row may be stamped with another domain's site_domain_id.
         on_these_domains = f'{local_feed_instances_sql()} AND {local_feed_sql()}'
         # every domain's microblogs community, not only the primary's (spec 2026-12-09-per-domain-microblogs-design.md)
         not_microblogs = f"c.kind != '{COMMUNITY_KIND_MICROBLOGS}'"
@@ -261,17 +260,16 @@ def home_feed_source(view_filter: str):
 
 
 def home_canonical(page: int, tag: str) -> str:
-    """The home page's URL for its canonical link, on the default domain (site_page_base): `/home` is `/`, and of the
-    query string only what changes the listing (`page`, `tag`) is kept, so stray parameters are not seen as more
-    pages."""
+    """The home page's canonical URL, on the default domain (site_page_base): `/home` is `/`, and only the
+    parameters that change the listing (`page`, `tag`) are kept."""
     path = '/' if request.path in ('/', '/home') else request.path
     query = urlencode([(name, value) for name, value in (('page', page), ('tag', tag)) if value])
     return site_page_base() + path + (f'?{query}' if query else '')
 
 
 def site_json_ld(branding) -> dict:
-    """schema.org data naming this domain's site and its operator, for the home and About pages: what a search engine
-    otherwise guesses from the page's prose. Only what the domain's branding states; each domain names itself."""
+    """schema.org data naming this domain's site and its operator, for the home and About pages, from the domain's
+    branding alone."""
     base = storefront_url()
     organization = {'@type': 'Organization', '@id': f'{base}/#organization', 'name': branding.name, 'url': f'{base}/'}
     if branding.logo:
@@ -453,12 +451,11 @@ def list_topics():
 @login_required
 def add_post():
     """The "Create post" button outside a community: the user picks where to post from the main menu's list of
-    communities (favorites, moderating, joined), finds another, or creates one.
+    communities, finds another, or creates one.
 
-    A compose form's post types come from its community (Poll and Event are dead for a Lemmy one, Audio shows only
-    for a podcast), so the form must open on the community the user chose, not one picked for them. No community is
-    preselected (owner ruling 2026-10-17). `?community=<id>` goes on to that community's form, keeping `&type=` --
-    the compose form's community select comes back through here when it changes.
+    No community is preselected (owner ruling 2026-10-17), as a compose form's post types depend on its community.
+    `?community=<id>` goes on to that community's form, keeping `&type=`; the compose form's community select comes
+    back through here when it changes.
     """
     poss_communities = possible_communities(plain=False)   # every one: the picker's list is grouped differently
     chosen = request.args.get('community', '')
@@ -499,9 +496,8 @@ def choose_community_page(quick_form):
 @validation_required
 @approval_required
 def add_quick_post():
-    """The chooser's quick post box: a short post in the local microblogs community, no title or options, so it is a
-    microblog post as a Mastodon one is (shared.post.edit_post gives it its title). The full compose form
-    (`/c/microblogs/submit`) has the rest."""
+    """The chooser's quick post box: a microblog post in the local microblogs community, with no title or options
+    (shared.post.edit_post titles it)."""
     if current_user.banned or user_ip_banned():
         return show_ban_message()
     microblogs = quick_post_community()
@@ -550,10 +546,6 @@ def list_communities():
     search_param = request.args.get('search', '').strip()
     home_select = request.args.get('home_select', 'any')
     subscribe_select = request.args.get('subscribe_select', 'any')
-    # D1311. `int(request.args.get('topic_id', 0))` is a 500 for anything that
-    # is not a number, and one of those is the empty string a select sends when
-    # nothing is chosen -- so `/communities?topic_id=` crashed a page anybody
-    # can reach. `type=int` answers the default instead of raising.
     topic_id = request.args.get('topic_id', 0, type=int)
     feed_id = request.args.get('feed_id', 0, type=int)
     language_id = request.args.get('language_id', 0, type=int)
@@ -583,10 +575,7 @@ def list_communities():
     # filter private communities: show only to members
     if current_user.is_authenticated:
         # for authenticated users, show non-private communities OR private communities where they are members
-        # `.subquery()` inside `in_()` is an SAWarning ("Coercing Subquery
-        # object into a select()") on every request that reaches this line;
-        # `.scalar_subquery()` is what SQLAlchemy 2 wants for a one-column
-        # subquery and emits the same SQL.
+        # .scalar_subquery(): SQLAlchemy warns about .subquery() inside in_()
         member_check = db.session.query(CommunityMember.community_id).filter(
             CommunityMember.user_id == current_user.id,
             CommunityMember.is_banned == False
@@ -655,17 +644,8 @@ def list_communities():
     # get all the ids of the communities
     # then filter the communites to ones whose ids match the feed
     if feed_id != 0:
-        # D1394. Nothing here asked whether the caller may see this feed. The
-        # dropdown the parameter comes from offers public feeds only, but the
-        # parameter is a query string: `/communities?feed_id=<a private feed>`
-        # answered 200 with exactly the communities inside it, to anybody,
-        # while `/f/<that feed's name>` redirected the same visitor away with
-        # 'Could not find that feed or it is not public'.
-        #
-        # A feed the caller may not read is treated as one that names nothing,
-        # which is the answer this route already gives for an id that names
-        # nothing -- an empty list rather than a 404, so an unreadable feed and
-        # an absent one cannot be told apart.
+        # a feed the caller may not read lists nothing, like an id that names no feed, so the two cannot be told apart
+        # (D1394)
         feed_community_ids = []
         if feed_readable_by(db.session.get(Feed, feed_id), current_user.id if current_user.is_authenticated else None):
             for item in FeedItem.query.filter_by(feed_id=feed_id).all():
@@ -678,13 +658,6 @@ def list_communities():
     if platform:
         communities = communities.filter(platform_community_clause(platform))
 
-    # D1418. `hide_nsfw = False` stood here, throwing away the decision made at the top of
-    # this function: an instance with `enable_nsfw` off sets it True, and this line put it
-    # straight back to False. The template shows the NSFW All/Yes/No selector when
-    # `hide_nsfw` is falsy, so a site that has disabled NSFW still offered the control.
-    # Picking `Yes` on it did nothing -- `nsfw` is already forced to 'no' above -- so the
-    # visible effect was an inert filter, not communities that should have been hidden.
-    # Both branches above assign the name, so nothing here is left unbound.
 
     if current_user.is_authenticated:
         if current_user.hide_low_quality:
@@ -816,11 +789,7 @@ def modlog_shown_name(name: str) -> str:
 
 @bp.route('/modlog', methods=['GET'])
 @limiter.limit("20 per 1 minutes", methods=['GET', 'POST'])
-# A private instance shows nothing to a caller without an account, and this
-# page was the exception: it answered 200 with its public entries -- community
-# names, actions and reasons -- where /communities and / redirect to the login.
-# The `public == True` filter below still governs what a signed-in
-# non-moderator sees on a public instance.
+# The `public == True` filter below still governs what a signed-in non-moderator sees on a public instance.
 @login_required_if_private_instance
 @check_anoobis
 def modlog():
@@ -828,11 +797,6 @@ def modlog():
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
     mod_action = request.args.get('mod_action', '')
     suspect_user_name = request.args.get('suspect_user_name', '')
-    # D1395, and D1389's shape verbatim: `int()` behind a `!= ''` test, which
-    # only rules out the empty string. `?communities=abc` was
-    # `ValueError: invalid literal for int() with base 10: 'abc'` and a 500 on a
-    # page anybody can open -- the modlog is public. `type=int` answers the
-    # default instead of raising, as :313 records for this same file.
     community_id = request.args.get('communities', 0, type=int)
     user_name = request.args.get('user_name', '')
     can_see_names = False
@@ -866,13 +830,7 @@ def modlog():
                 # a domain they may see the whole log of
                 modlog_entries = modlog_entries.filter(or_(modlog_open_clause(), modlog_domain_clause(view_domains)))
     if user_name:
-        # `user_name`, not `suspect_user_name`: this block filters by the
-        # MODERATOR who acted, and it was searching for the suspect's name
-        # instead -- a copy of the block above with one word left behind. With
-        # no suspect named, `''.lower()` matched nobody, `user` stayed None,
-        # and the fallback lookup by ap_id matches only remote accounts -- so
-        # filtering the modlog by a local moderator's name silently returned
-        # the whole unfiltered log.
+        # the moderator who acted, not the suspect
         user = modlog_user(user_name)
         user_name = modlog_shown_name(user_name)
         if user:
@@ -924,12 +882,7 @@ def modlog():
 
 
 @bp.route("/modlog/search_suggestions", methods=['POST'])
-# D1375. The page this serves is `@login_required_if_private_instance` -- the comment
-# above `modlog()` records why: the modlog was the one page that answered 200 to an
-# anonymous visitor where `/communities` and `/` redirect to the login. Its typeahead
-# endpoint had no gate at all, so on a private instance `/modlog` answered 302 while
-# this answered 200 and named users, five accounts per substring, to anybody. One
-# control, a page and the endpoint it feeds, applied to the page.
+# gated as the modlog page it feeds, since it names users (D1375)
 @login_required_if_private_instance
 def modlog_search_suggestions():
     q = request.form.get("suspect_user_name", "").lower()
@@ -938,14 +891,7 @@ def modlog_search_suggestions():
     results = without_local_only_actors(User.query.filter(or_(User.ap_id.ilike(f"%{q}%"),
                                                               User.user_name.ilike(f"%{q}%"),
                                                               User.ap_profile_id.ilike(f"%{q}%"))), User).limit(5).all()
-    # D1375. `f"<option value='{m.ap_id or m.user_name}'>"`. A user name is not a safe
-    # HTML attribute value: nothing restricts the characters in a REMOTE actor's name
-    # -- `actor_name_from_ap` strips it and cuts it to the column and does not filter
-    # it -- so a peer publishing `preferredUsername: "x'><img src=x onerror=alert(1)>"`
-    # had that stored verbatim, and this endpoint echoed it into a response
-    # modlog.html swaps into the DOM with htmx. Measured: the body came back as
-    # `<option value='x'><img src=x onerror=alert(1)>'>`, the tag having left the
-    # attribute. Jinja autoescapes; this string never went through Jinja.
+    # A remote actor's name is not filtered, and this string never goes through Jinja, so it is escaped here (D1375).
     return "".join(f"<option value='{escape(m.ap_id or m.user_name)}'>"
                    for m in results)
 
@@ -967,9 +913,8 @@ def about_page():
     community_amount = local_communities(instance_id=current_instance_id())
     instance = db.session.get(Instance, current_instance_id())
 
-    # A search result and a link preview show the title and description: the page's own words where a CMS page gives
-    # them, else the domain's About text, else its tagline and sidebar, as the home page does. Of a page or the About
-    # text, only the first paragraph.
+    # For search results and link previews: the CMS page's first paragraph, else the domain's About text's, else its
+    # tagline and sidebar, as the home page does.
     branding = current_branding()
     summary = first_paragraph_text(cms_page.body_html) if cms_page else ''
     facts = _('%(site_name)s is a PieFed instance with %(users)d users and %(communities)d communities.',
@@ -1006,9 +951,8 @@ def robots():
     return resp
 
 
-# security.txt (RFC 9116) names this domain's own contact, its Site page `contact_email`, never a fixed address: the
-# template used to give upstream's, so every instance sent security reports to someone else. Expires is required; the
-# file is made on each request from the live contact, so it runs a fixed period ahead, under the RFC's one-year limit.
+# security.txt (RFC 9116) names this domain's own contact, its Site page `contact_email`. Expires is required, and the
+# file is made on each request, so it runs a fixed period ahead, under the RFC's one-year limit.
 SECURITY_TXT_VALID_DAYS = 180
 
 
@@ -1052,8 +996,7 @@ def sitemap_cache_key() -> str:
 def sitemap():
     if login_required_here():
         # Only what a logged-out reader may open (owner, 2026-12-14): the profiles members list in search
-        # (app.profile_search) and the About page, unless an admin made it members-only. Its posts, communities and
-        # home page ask for a login, so a crawler is not sent to them.
+        # (app.profile_search) and the About page, unless an admin made it members-only.
         about = CmsPage.query.filter(CmsPage.url == '/about').first()
         pages = [] if about is not None and about.members_only or not serves_site_pages() else [('/about', None)]
         resp = make_response(render_template('sitemap.xml', posts=[], communities=[], pages=pages,
@@ -1075,10 +1018,9 @@ def sitemap():
     communities = without_local_only_actors(communities, Community, visible=False)
     communities = communities.order_by(Community.name).limit(500)
 
-    # The pages every visitor starts from, before any post exists to list (an empty sitemap tells a crawler nothing), and
-    # the site's own help pages, each with when its text last changed where that is known. Only on the default domain:
-    # every other domain serves the same pages with their canonical link on it (site_page_base), and a sitemap lists
-    # only canonical URLs.
+    # The pages every visitor starts from and the site's own help pages, each with when its text last changed where
+    # known. Only on the default domain: a sitemap lists canonical URLs, and every other domain's are there
+    # (site_page_base).
     pages = [('/', None), ('/about', None), ('/communities', None), *public_help_pages()] \
         if serves_site_pages() else []
 
@@ -1343,10 +1285,7 @@ def feeds_menu():
 
 @bp.route('/share', methods=['GET', 'POST'])
 def share():
-    # `/share` is a public GET that anything can follow, and a request with no
-    # `url` at all used to be `AttributeError: 'NoneType' object has no
-    # attribute 'strip'` -- a 500, a logged traceback and a Sentry event, for a
-    # request that is merely incomplete. A PWA share target sends a link as `text` when the sharing app has no url.
+    # a PWA share target sends a link as `text` when the sharing app has no url
     url = request.args.get('url') or request.args.get('text')
     if not url:
         abort(400)
@@ -1364,32 +1303,14 @@ def share():
         response.delete_cookie('post_community')
         return response
 
-    # D1386. `int(request.cookies.get(...))` -- the third reader of this cookie,
-    # and the last unguarded one. `/share` is a PUBLIC route that anything can
-    # follow, so a non-numeric cookie was `ValueError: invalid literal for int()
-    # with base 10: 'abc'` and a 500, measured. The other two readers already
-    # guard it: app/post/routes.py:2680 catches `(TypeError, ValueError)` and
-    # checks the row resolves -- its comment names both failures -- and
-    # `main.add_post` above was fixed as D1385. This is the same shape at the one
-    # site neither round reached.
-    #
-    # Pre-selecting the last community is a convenience, so an unusable cookie
-    # leaves the field empty rather than breaking the page.
+    # The last community is a convenience, so an unusable cookie leaves the field empty (D1386).
     remembered = request.cookies.get('cross_post_community_id')
     if remembered and remembered.strip().isdigit():
         last_community = db.session.get(Community, int(remembered))
         if last_community is not None:
             form.which_community.data = last_community.id
 
-    # D1387. These two queries feed `share.html`, which does
-    # `posts_keyed_by_community[community.id]` -- so every community the first one
-    # lists must have a post in the second one's dict. They did not agree: the
-    # post query excludes `Post.microblog == False` and this one only excluded the
-    # community NAMED 'microblogs'. A microblog post -- what a Mastodon Note with
-    # no title becomes, in any community -- put its community in the list with no
-    # entry in the dict, and the template raised
-    # `UndefinedError: dict object has no element 1`. Measured: a 500 on a PUBLIC
-    # route, for anyone sharing a link some microblog post already carries.
+    # The same filters as the post query below: share.html looks up every community listed here in its result (D1387).
     communities = Community.query.filter_by(banned=False).join(Post).filter(Post.url == url, Post.deleted == False,
                                                                             Post.status > POST_STATUS_REVIEWING,
                                                                             Post.microblog == False,
@@ -1436,9 +1357,7 @@ def protocol_handler():
         if 'person' in resp:
             return redirect(url_for('activitypub.user_profile', actor=resp['person']['person']['id']))
 
-        # Anything else the resolver answers -- a feed, say, or nothing at all
-        # -- used to fall off the end of the view, and a view that returns None
-        # is a 500 rather than "could not find that".
+        # anything else the resolver answers, such as a feed, or nothing
         flash(_('Failed to look up %(url)s', url=q))
         return redirect(url_for('main.index'))
     else:
@@ -1597,13 +1516,8 @@ def _activitypub_application(domain):
         'type': 'Application',
         'id': f"{base}/",
         'name': 'PieFed',
-        # Both halves are nullable, and `Site()` with no arguments -- which is
-        # what app/models.py and app/admin/routes.py fall back to when row 1 is
-        # missing -- leaves them so. `None + ' - '` is a TypeError, and this is
-        # the document every fediverse peer fetches when it first hears of this
-        # instance, so a site whose tagline was never filled in answered its
-        # introductions with a 500.
-        # A sister domain's own tagline and logo where it set them (per-domain branding, spec §3.3), else today's
+        # A sister domain's own tagline and logo where it set them (per-domain branding, spec §3.3), else the site's.
+        # Name and tagline are both nullable.
         'summary': ' - '.join(part for part in (site_name, own_value(domain, 'description') or g.site.description)
                               if part),
         'updated': ap_datetime(g.site.updated) if g.site.updated else None,
@@ -1629,9 +1543,8 @@ def _activitypub_application(domain):
 
 
 def _site_published() -> dict:
-    """The instance actors' `published`: when the site was created. Lemmy 0.19 cannot read an instance actor without
-    one (its `Instance` type requires it, tests/test_ap_contract_lemmy_served.py). Left out, rather than a 500, when a
-    `Site()` that was never saved has no date."""
+    """The instance actors' `published`: when the site was created. Lemmy 0.19 cannot read an instance actor
+    without one (tests/test_ap_contract_lemmy_served.py). Empty when a `Site()` that was never saved has no date."""
     return {'published': ap_datetime(g.site.created_at)} if g.site.created_at else {}
 
 
@@ -1736,9 +1649,8 @@ def static_manifest():
     manifest['name'] = branding.name if branding.name else 'PieFed'
     manifest['description'] = branding.description
 
-    # Update icons to use custom logos with fallbacks. A sister domain with a logo of its own has its own icons, which
-    # its logo upload made (app/admin/routes.py). An SVG upload makes none, as the site's does, and so has PieFed's,
-    # never the SVG under a PNG type, nor the default domain's icons beside the domain's own logo.
+    # A sister domain with a logo of its own has its own icons, made when the logo was uploaded (app/admin/routes.py).
+    # An SVG upload makes none, and then has PieFed's: never the SVG under a PNG type, nor the default domain's icons.
     domain = current_storefront()
     if own_value(domain, 'logo'):
         logo_512, logo_192 = own_value(domain, 'logo_512'), own_value(domain, 'logo_192')
@@ -1820,14 +1732,9 @@ def index_rss(feed_type=None):
     if feed_type not in (None, 'local', 'popular', 'all', 'subscribed'):
         abort(404)   # not a feed this site has; it also keeps the segment out of the ETag header
 
-    # Refuse first, then answer conditionally. The 304 used to be computed
-    # ABOVE this check, so a caller holding an ETag from before the instance
-    # was made private -- or one guessed, since it is `home_{feed_type}_{host}_{site_last_active()}`
-    # -- got `304 Not Modified` where a fresh request got 404. That is an
-    # access check a conditional request walks past, and it is the same defect
-    # this campaign fixed in app/community/routes.py's community feed.
-    # R219: on a private instance a member's RSS token opens the feed; anyone else still gets 404. as_rss_reader has
-    # made the token's account (rss_token_user) the current user, or the anonymous one: never the session's
+    # Before the 304 below: a conditional request must not walk past an access check.
+    # R219: on a private instance a member's RSS token opens the feed; anyone else gets 404. as_rss_reader has made
+    # the token's account the current user, or the anonymous one: never the session's.
     user = current_user if current_user.is_authenticated else None
     if login_required_here() and user is None:
         abort(404)
@@ -1839,9 +1746,8 @@ def index_rss(feed_type=None):
     if request_etag_matches(current_etag):
         return return_304(current_etag, 'application/rss+xml')
 
-    # D1356: `rss_token_user` refuses a banned or deleted account's token -- three of the four
-    # conditions `authorise_api_user` applies to a JWT; `verified` is deliberately not one,
-    # since an instance with email verification off has legitimate unverified accounts.
+    # `rss_token_user` refuses a banned or deleted account's token (D1356), but not an unverified one's, as an
+    # instance with email verification off has legitimate unverified accounts.
     current_user_is_authenticated = user is not None
 
     community_ids = [-1]
@@ -1850,16 +1756,8 @@ def index_rss(feed_type=None):
     if feed_type is None:
         feed_type = 'local'
 
-    # D1419. The chain used to open `if feed_type == 'subscribed' and ...` followed by
-    # `elif feed_type == 'local' or not current_user_is_authenticated:`, so the second arm
-    # swallowed EVERY feed type a reader without a token asked for. `/index/feed/popular`
-    # and `/index/feed/all` both answered with the local feed while still titling
-    # themselves 'Popular' and 'All', and the anonymous branch of the popular query below
-    # was unreachable code that had never run.
-    #
-    # Ordering by `feed_type` first, and letting the authentication test decide only which
-    # SQL each type uses, gives a reader the feed they named. `subscribed` is the one type
-    # that genuinely requires a token, so it still falls through to `local` without one.
+    # `subscribed` needs a token and falls through to `local` without one; every other type is the feed the reader
+    # named (D1419).
     if feed_type == 'subscribed' and current_user_is_authenticated:
         community_ids = db.session.execute(text(
             'SELECT id FROM community as c INNER JOIN community_member as cm ON cm.community_id = c.id WHERE cm.is_banned is false AND cm.user_id = :user_id'),
@@ -2033,25 +1931,8 @@ def anoobis():
     next = request.args.get('next')
     if next is None:
         return ''
-    # D1359. This was a second implementation of the origin check, and a weaker
-    # one: `f.host is None` accepts everything furl reads as having no authority,
-    # and a browser does not agree with furl about what that means. The template
-    # puts this value in `location.href`, so each of these was an open redirect on
-    # a page whose whole job is to bounce an anonymous visitor onward -- measured
-    # against furl:
-    #
-    #   \\evil.test/x      host=None          browsers fold \ to /, so this is
-    #                                          //evil.test/x -- protocol-relative
-    #   /\evil.test        host=None          the same, as /\ -> //
-    #   https:/\evil.test  host=None, https   -> https://evil.test
-    #   http:evil.test     host=None, http    scheme-relative; Chrome resolves it
-    #                                          as http://evil.test/
-    #
-    # `is_safe_redirect_target` is THE origin check -- `back()` and all three of
-    # `referrer()`'s sources already go through it, and its own docstring names the
-    # back()/referrer() divergence that having two implementations produced. It
-    # rejects all four, accepts a relative path and this server's own host, and
-    # honours the admin's `redirect_policy` as every other redirect does.
+    # The template puts this in `location.href`, so it goes through the one origin check. furl reads no host in
+    # \\evil.test/x or https:/\evil.test, but a browser does (D1359).
     if next and is_safe_redirect_target(next):
         if current_user.is_anonymous:
             anoobis_challenge.note_challenged()
@@ -2059,10 +1940,6 @@ def anoobis():
         return render_template('anoobis.html', next=next, challenge=anoobis_challenge.issue_challenge(),
                                trap=anoobis_challenge.trap_token() if trap else None)
     else:
-        # abort(403), which is what the line below the raise always meant. The
-        # raise turned a refused open-redirect attempt -- the guard working --
-        # into a 500 and a Sentry event, with the attacker's own host echoed
-        # into the message, and left the abort unreachable behind it.
         abort(403)
 
 
@@ -2070,8 +1947,7 @@ def anoobis():
 @limiter.limit('20 per 1 minutes')
 def anoobis_pass():
     """The challenge page's answer (app/anoobis.py): a solved challenge sets the signed pass cookie and goes on to
-    `next`. A wrong, stale or forged one gets a fresh challenge for the same `next`; an unsafe `next` is refused, as
-    on the challenge page."""
+    `next`. A wrong, stale or forged one gets a fresh challenge; an unsafe `next` is a 403."""
     next = request.args.get('next') or '/'
     if not is_safe_redirect_target(next):
         abort(403)
@@ -2088,10 +1964,9 @@ def anoobis_pass():
 
 @bp.route('/anoobis/more')
 def anoobis_more():
-    """The challenge page's hidden link (app/anoobis.py), disallowed in robots.txt: only a crawler that reads links a
-    person never sees and ignores robots.txt comes here. It goes to the tarpit and the classifier lists it. Without a
-    classifier and a tarpit there is no link, and this is a 404; so is a link whose token was not issued to this
-    client in the last CHALLENGE_MAX_AGE (a copy posted elsewhere)."""
+    """The challenge page's hidden link (app/anoobis.py), disallowed in robots.txt, so only a crawler that ignores
+    it comes here: it is recorded as malicious and sent to the tarpit. A 404 without a classifier and a tarpit, and
+    for a token not issued to this client in the last CHALLENGE_MAX_AGE (a copy posted elsewhere)."""
     if not (anoobis_challenge.classifier_configured() and anoobis_challenge.tarpit_url()):
         abort(404)
     if current_user.is_authenticated or anoobis_challenge.passed():
@@ -2164,7 +2039,6 @@ def health2():
     # This is all busy-work to give an indication to the caller of the instance performance so there is a lot of # noqa comments to silence ruff.
 
     search_param = request.args.get('search', '')
-    # D1312, the same three reads as :289 -- and this endpoint takes no login.
     topic_id = request.args.get('topic_id', 0, type=int)
     feed_id = request.args.get('feed_id', 0, type=int)
     language_id = request.args.get('language_id', 0, type=int)
@@ -2203,10 +2077,7 @@ def health2():
     # get all the ids of the communities
     # then filter the communites to ones whose ids match the feed
     if feed_id != 0:
-        # D1394, as list_communities:411. This endpoint discards its rows, so
-        # there is nothing to read out of it -- but it takes the same parameter
-        # from the same untrusted place, and the two bodies are meant to be the
-        # same work.
+        # as in list_communities (D1394)
         feed_community_ids = []
         if feed_readable_by(db.session.get(Feed, feed_id), current_user.id if current_user.is_authenticated else None):
             for item in FeedItem.query.filter_by(feed_id=feed_id).all():

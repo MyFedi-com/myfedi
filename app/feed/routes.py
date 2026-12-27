@@ -74,12 +74,8 @@ def feed_new():
         if not form.public.data:
             form.url.data = slugify(form.url.data.strip(), separator='_').lower() + '/' + current_user.user_name.lower()
 
-        # The disabled widgets at :46-49 are a browser-side hint and constrain
-        # nothing, so the site's own switches are enforced here, where g.site is
-        # already being read. make_feed writes both flags unconditionally --
-        # unlike edit_feed, which guards them -- and it is floored and closed, so
-        # the check lives in the route. The API create path has the same hole and
-        # is registered rather than repaired here (R1).
+        # A disabled widget constrains nothing, and make_feed writes both flags as given, so the site's switches are
+        # enforced here.
         if g.site.enable_nsfw is False:
             form.nsfw.data = False
         if g.site.enable_nsfl is False:
@@ -88,7 +84,7 @@ def feed_new():
         try:
             shared_feed.make_feed(form, SRC_WEB, None, form.icon_file.data, form.banner_file.data)
         except Exception as e:
-            # An icon or banner process_upload will not store was a 500; it is the form again, as filled in.
+            # an icon or banner process_upload will not store: the form again, as filled in
             if not is_refused_upload(e):
                 raise
             flash(_('The icon or banner is not an image of a type this site accepts.'), 'error')
@@ -99,13 +95,7 @@ def feed_new():
     refuse_bad_parent(form)
 
     # Create Feed from a topic
-    # D1395. `type=int`, and read ONCE rather than twice. A 404 rather than an
-    # AttributeError: the id comes from a query string, and the link carrying it
-    # may have been opened before the topic was deleted. The rest of this file
-    # uses get_or_404 for the same reason. Without the conversion
-    # `?topic_id=abc` was `InvalidTextRepresentation` out of `db.session.get`
-    # -- a 500 for the id that is not one, where the id that names nothing
-    # already had its 404.
+    # a 404 when the topic was deleted after the link was made (D1395)
     if topic_id := request.args.get('topic_id', type=int):
         topic = db.session.get(Topic, topic_id) or abort(404)
         community_apids = []
@@ -190,8 +180,8 @@ def feed_edit(feed_id: int):
         edit_feed_form.url.render_kw = {'disabled': True}
 
     if edit_feed_form.validate_on_submit():
-        # D711: the slug is edit_feed's alone. Renaming here first hid the rename
-        # from it, so a renamed feed's ActivityPub urls were never moved.
+        # The slug is edit_feed's alone: renaming here would hide the rename from it, and the feed's ActivityPub urls
+        # would not move (D711).
         old_url = feed_to_edit.name
         try:
             shared_feed.edit_feed(edit_feed_form, feed_to_edit, SRC_WEB, None, edit_feed_form.icon_file.data, edit_feed_form.banner_file.data, from_scratch=False)
@@ -228,9 +218,6 @@ def feed_edit(feed_id: int):
     if g.site.enable_nsfl is False:
         edit_feed_form.nsfl.render_kw = {'disabled': True}
     else:
-        # nsfl, from the nsfl column. This read the nsfw column into nsfw.data,
-        # so the NSFL box rendered unchecked whatever the feed said -- and since
-        # the form round-trips, saving any edit to an NSFL feed cleared the flag.
         edit_feed_form.nsfl.data = feed_to_edit.nsfl
     edit_feed_form.public.data = feed_to_edit.public
     edit_feed_form.is_instance_feed.data = feed_to_edit.is_instance_feed
@@ -263,11 +250,7 @@ def feed_copy(feed_id: int):
         return show_ban_message()
     # load the feed
     feed_to_copy = db.session.get(Feed, feed_id) or abort(404)
-    # D1394. Copying is a read: the new feed is built from this one's title,
-    # description and every FeedItem in it. Only the id was needed, so any
-    # logged-in account could take a copy of a private feed it cannot open and
-    # then read the copy, which is its own.
-    # nor is a feed this storefront hides (an onion feed, off the onion) one to copy: the answer for a missing feed
+    # Copying is a read, so a feed the caller may not read answers as a missing one (D1394).
     if not feed_readable_by(feed_to_copy, current_user.id if current_user.is_authenticated else None):
         abort(404)
     copy_feed_form = AddCopyFeedForm()
@@ -277,20 +260,13 @@ def feed_copy(feed_id: int):
         copy_feed_form.is_instance_feed.render_kw = {'disabled': True}
 
     if copy_feed_form.validate_on_submit():
-        # split('/')[0] first, as feed_new:57 does. apply_feed_url_rules has
-        # already rewritten a private feed's url to '<slug>/<owner>' during form
-        # validation, so slugifying the whole string turned the '/' into '_' and
-        # the append below added the owner a second time:
-        # 'privatecopy' -> 'privatecopy_feedowner/feedowner'.
+        # form validation has already rewritten a private feed's url to '<slug>/<owner>' (apply_feed_url_rules)
         copy_feed_form.url.data = slugify(copy_feed_form.url.data.strip().split('/')[0],
                                           separator='_').lower()
         if not copy_feed_form.public.data:
             copy_feed_form.url.data = copy_feed_form.url.data + '/' + current_user.user_name.lower()
-        # feed_copy builds its Feed inline, so it reaches neither make_feed's
-        # admin check (D675) nor feed_new's site-switch check (D702). Both are
-        # enforced here, on the same terms: only an admin may publish an
-        # instance feed, and the site's own NSFW/NSFL switches win over whatever
-        # the form carries, since the disabled widgets are a browser-side hint.
+        # The rules feed_new and make_feed enforce (D675, D702), as this builds its Feed itself: only an admin may
+        # publish an instance feed, and the site's NSFW/NSFL switches win over the form.
         if not user_access('manage instance feeds', current_user.get_id()):
             copy_feed_form.is_instance_feed.data = False
         if g.site.enable_nsfw is False:
@@ -391,8 +367,6 @@ def feed_copy(feed_id: int):
     if g.site.enable_nsfl is False:
         copy_feed_form.nsfl.render_kw = {'disabled': True}
     else:
-        # nsfl, from the nsfl column -- D701's twin, which read the nsfw column
-        # into nsfw.data and left the NSFL box unchecked whatever the feed said.
         copy_feed_form.nsfl.data = feed_to_copy.nsfl
     copy_feed_form.public.data = feed_to_copy.public
     copy_feed_form.is_instance_feed.data = feed_to_copy.is_instance_feed
@@ -433,21 +407,13 @@ def feed_add_community():
     # it will get those and then add a community to
     # a feed using the FeedItem model
     user_id = current_user.id
-    # D1313. These read `int(request.args.get('new_feed_id'))`, so a request
-    # that leaves the parameter out was `TypeError: int() argument must be a
-    # string, a bytes-like object or a real number, not 'NoneType'` and one
-    # carrying a word was a ValueError -- a 500 either way, where the checks
-    # below already say what the answer should be.
+    # missing or unreadable ids become 0, which the checks below refuse (D1313)
     feed_id = request.form.get('new_feed_id', 0, type=int)
     current_feed_id = request.form.get('current_feed_id', 0, type=int)
     community_id = request.form.get('community_id', 0, type=int)
 
-    # make sure the signed-in user owns the feed being added to, and -- when a
-    # community is being moved out of another feed -- the feed it is moving from
-    #
-    # D1314. `db.session.get(...).user_id` on an id nobody has is
-    # `AttributeError: 'NoneType' object has no attribute 'user_id'`, a 500
-    # where the very next line says 404.
+    # the signed-in user must own the feed being added to and, when a community is being moved, the feed it comes from
+    # (D1314)
     feed = db.session.get(Feed, feed_id)
     if feed is None or feed.user_id != user_id:
         abort(404)
@@ -455,10 +421,6 @@ def feed_add_community():
         current_feed = db.session.get(Feed, current_feed_id)
         if current_feed is None or current_feed.user_id != user_id:
             abort(404)
-    # D1315. Without this the FeedItem below named a community that does not
-    # exist, and the insert was a ForeignKeyViolation -- the post-level twin of
-    # D1125, and a 500 rather than the 404 this route gives for everything else
-    # it cannot resolve.
     if found_here(Community, community_id) is None:   # hidden here or nobody's: one answer (follow-up F6)
         abort(404)
 
@@ -474,13 +436,8 @@ def feed_list():
     # this takes a user id, community id, and current_feed id,
     # and returns a set of html entries of the users feeds
 
-    # The acting user comes from the SESSION, not the query string. This used to
-    # filter on `int(request.args.get('user_id'))`, so any logged-in account
-    # could read any other account's feed titles -- including feeds that account
-    # had made private, since the query has no `public` filter.
+    # The acting user comes from the session, never the query string: private feeds' titles are listed too.
     user_id = current_user.id
-    # Defaults, as show_feed:459 reads its own arguments: three unguarded int()
-    # calls made a request without them a 500 rather than an empty dropdown.
     community_id = request.args.get('community_id', 0, type=int)
     current_feed_id = request.args.get('current_feed_id', 0, type=int)
     # get the user's feeds
@@ -515,15 +472,8 @@ def show_feed(feed):
     block_honey_pot()
     # if the feed is private abort, unless the logged in user is the owner of the feed
     #
-    # D1394. This was the one gate of its kind; `feed_readable_by` is now the rule
-    # that all eleven readers of a caller-supplied feed id share, so no reader of
-    # one can be more permissive than this page again. The two empty arms it
-    # replaces tested `feed.subscribed(...)` for truth rather than for
-    # membership, and that call answers -1 for an unapproved join request and -2
-    # for a member the owner banned: asking to join a private feed was enough to
-    # read it, and being thrown out of one did not stop you.
-    # A feed this reader may not read answers as one nobody holds, not with a redirect a missing one does not get
-    # (task 7: the oracle parked in task 4's review).
+    # `feed_readable_by` is the one rule for every reader of a feed id (D1394). A feed this reader may not read
+    # answers as one nobody holds.
     if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
         abort(404)
     
@@ -661,9 +611,6 @@ def feed_create_post(feed_name):
     feed = actor_to_feed(feed_name)
     if not feed:
         abort(404)
-    # D1394. `show_feed` refuses a private feed to anybody but its owner and its
-    # members; this page, reached by name in the same way, listed the feed's
-    # communities in its community dropdown to any logged-in account.
     if not feed_readable_by(feed, current_user.id if current_user.is_authenticated else None):
         abort(404)
 
@@ -681,17 +628,7 @@ def feed_create_post(feed_name):
 
     sub_communities = shown_feed_communities(Community.query.filter_by(banned=False).filter(
         Community.id.in_(sub_feed_community_ids))).order_by(Community.title).all()
-    # D1389. `int(request.form.get('community_id'))` behind a `!= ''` test, which
-    # only rules out absent and empty -- a form field is whatever the caller sends.
-    # Measured: `'abc'`, `'1.5'` and `'null'` were
-    # `ValueError: invalid literal for int() with base 10` and a 500, while
-    # `'999999'` and `'0'` already answered 404 through the `or abort(404)` beside
-    # it. An id that does not parse names no community either, so it gets the same
-    # 404 rather than a traceback.
-    #
-    # The two sibling sites both carry this guard already, each with a comment
-    # naming the same failure: app/post/routes.py:750 (D1093's shape on a poll
-    # vote) and :1062 (D1093 itself, on a reply's language). This was the third.
+    # an id that does not parse names no community (D1389)
     posted_community_id = request.form.get('community_id', '')
     if posted_community_id != '':
         if not posted_community_id.strip().isdigit():
@@ -767,13 +704,7 @@ def feed_unsubscribe(actor):
                             membership = CommunityMember.query.filter_by(user_id=current_user.id,
                                                                          community_id=feed_item.community_id).first()
                             if membership and membership.joined_via_feed:
-                                # Through leave_community, not a hand-rolled
-                                # delete: the shared function dispatches the
-                                # Undo Follow and does the counter work, and
-                                # deleting the row here left the remote
-                                # community believing the user still followed it
-                                # with its subscriber count one too high. Same
-                                # guard as leave_feed's, per D673.
+                                # leave_community also sends the Undo Follow and updates the counters (D673)
                                 shared_community.leave_community(community_id=feed_item.community_id, src=SRC_WEB,
                                                 bulk_leave=True)
                             db.session.query(CommunityJoinRequest).filter_by(user_id=current_user.id,
@@ -856,8 +787,7 @@ def show_feed_rss(feed_path):
                  if (found := actor_to_feed(candidate, local_only_visible_rss()))   # the token's reader (review M7)
                  and feed_readable_by(found, reader_id)), None)
 
-    # D1394. The RSS twin of `show_feed`, which refuses a private feed: only a feed the reader may read is chosen
-    # above, or the title, description and posts of a private feed were readable here.
+    # only a feed the reader may read is chosen above, as in `show_feed` (D1394)
 
     if feed:
         # Get the feed_ids

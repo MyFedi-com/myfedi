@@ -1,16 +1,15 @@
 """Which UI a page renders in: the classic UI or the modern one (modern UI spec §3.1, §11; plan P0 task 2).
 
-Asked once per request, only by `app.utils.render_template`, so federation, the APIs, feeds and every other response
-that is not an HTML page never change. In order:
+Worked out once per request (`current_ui`), for HTML pages only: federation, the APIs and feeds never change. In order:
 
-1. The browser's override, the `ui` cookie `POST /ui/switch` sets ("Switch to classic", "Try the modern interface"). A
-   cookie of its own, not the session: visitors never get a session cookie here. It lasts the browser session.
+1. The browser's override, the `ui` cookie `POST /ui/switch` sets. A cookie of its own, not the session: visitors never
+   get a session cookie here. It lasts the browser session.
 2. A signed-in member's own choice, `User.ui` ('' is "the domain's default").
 3. The domain's `default_ui`.
 4. Classic.
 
-`modern` is honoured at steps 1 and 2 only while the domain offers it (`modern_offered`). Anything else in the
-cookie or on the user, a value that is not one of the two names, is passed over, never trusted.
+`modern` is honoured at steps 1 and 2 only while the domain offers it (`modern_offered`); any unknown value is passed
+over.
 """
 from __future__ import annotations
 
@@ -85,9 +84,8 @@ def is_modern() -> bool:
 
 
 def modern_page() -> bool:
-    """Whether a modern-only route (one with no classic template) may answer this request with its page or fragment:
-    the viewer is in the modern UI and the request is a modern page's (`page_is_modern`). Anything else would render
-    a classic template that does not exist, so such a route sends it where a classic viewer goes."""
+    """Whether a modern-only route (one with no classic template) may answer this request with its page or fragment: the
+    viewer is in the modern UI and the request is a modern page's (`page_is_modern`)."""
     return is_modern() and page_is_modern()
 
 
@@ -113,7 +111,7 @@ def forget_choice(response) -> None:
         response.delete_cookie(COOKIE)
 
 
-# --- Rendering (§3.2, MU11, MU20)
+# Rendering (§3.2, MU11, MU20)
 
 MODERN_DIR = 'ui/modern/'
 SHELL = MODERN_DIR + 'compat_base.html'
@@ -129,9 +127,8 @@ def has_modern(template_name: str) -> bool:
 
 def render_modern(template_name: str, context: dict) -> str:
     """Page `template_name` in the modern UI: `ui/modern/<name>` where it has been ported, otherwise the classic
-    template, whose base `compat_shell_for` swaps for the shell. Classic theme overrides and theme code never apply
-    (MU11). Only pages rendered through here get the shell: a classic template rendered any other way (an email, an
-    error page before the request was set up) keeps its own base."""
+    template, whose base `modern_name` swaps for the shell. Classic theme overrides and theme code never apply
+    (MU11)."""
     environ = flask.request.environ
     environ[_RENDERING] = environ.get(_RENDERING, 0) + 1
     try:
@@ -145,14 +142,12 @@ def render_modern(template_name: str, context: dict) -> str:
 def page_is_modern() -> bool:
     """Whether the page this response is for is a modern one (plan P1 task 1), so `ui/modern/<name>` may answer it.
 
-    - A request that says so with `PAGE_HEADER` is: modern templates send it on every htmx request, and modern scripts
-      on their own fetches.
-    - Any other request a script made is not: htmx (`HX-Request`), or a fetch the browser marks with a `Sec-Fetch-Dest`
-      other than a document. That is a classic page in the compatibility shell asking, and it gets the classic fragment
-      it can show, never modern markup.
+    - A request with `PAGE_HEADER` is: modern templates and scripts send it.
+    - Any other request a script made is not (`HX-Request`, or a `Sec-Fetch-Dest` other than a document or iframe): it
+      comes from a classic page in the compatibility shell, which can show only the classic fragment.
     - Anything else is a page being loaded, which is modern.
 
-    The header picks a template and nothing else: whoever sends it may see only what the route already lets them see."""
+    The header picks a template and nothing else: it must never decide what the sender may see."""
     headers = flask.request.headers
     if headers.get(PAGE_HEADER) == MODERN:
         return True
@@ -165,10 +160,9 @@ PAGE_HEADERS = (PAGE_HEADER, 'HX-Request', 'Sec-Fetch-Dest')   # what page_is_mo
 
 
 def vary_on_page(response):
-    """An after_request hook: an HTML answer rendered under the modern UI depends on every header `page_is_modern`
-    reads, so caches must key on all of them, or a script's classic fragment could be served as the page (security
-    review). It reads only what this request already worked out (the memo `current_ui` leaves) and never asks the
-    database: it runs on error answers too, some of them with a session that must not be touched (the 429's)."""
+    """An after_request hook: an HTML answer rendered under the modern UI varies on every header `page_is_modern` reads,
+    or a cache could serve a script's classic fragment as the page (security review). It reads only the memo
+    `current_ui` leaves: it runs on error answers too, some with a session that must not be touched (the 429's)."""
     if response.mimetype == 'text/html' and has_request_context() and flask.request.environ.get(_MEMO) == MODERN:
         response.vary.update(PAGE_HEADERS)
     return response
@@ -187,7 +181,7 @@ def modern_name(template: str, parent) -> str:
     return SHELL if _CLASSIC_BASE.fullmatch(template) else template
 
 
-# --- Scores (MU23)
+# Scores (MU23)
 
 SCORE_SETTINGS = ('always', 'after_vote')
 
@@ -200,8 +194,8 @@ def scores_setting(domain=None) -> str:
 
 def score_visible(item, voted: bool) -> bool:
     """Whether a modern page may show `item`'s (a post's or a comment's) score to this viewer: always, or under
-    'after_vote' once they have voted on it, and to its author and its community's moderators. A hidden score must
-    leave no trace in the page, so templates test this before writing the number anywhere, labels included."""
+    'after_vote' once they have voted on it, and to its author and its community's moderators. A hidden score must leave
+    no trace in the page, labels included."""
     if voted or scores_setting() == 'always':
         return True
     if not current_user.is_authenticated:
@@ -209,16 +203,14 @@ def score_visible(item, voted: bool) -> bool:
     return item.user_id == current_user.id or item.community_id in utils.moderating_communities_ids(current_user.id)
 
 
-# --- What the chrome shows
-
 MODES = ('community', 'microblog', 'tube')
 MODE_COOKIE = 'mode'   # the viewer's last mode, for pages that belong to no mode (a profile, search, settings)
 _MODE = 'pf.mode'      # the request environ key: (mode, where it came from)
 
 
 def claim_mode(mode: str) -> str:
-    """A page whose subject has a home mode says so (spec §4.3, Q5): a microblog post's page is in Microblog mode
-    whatever mode the viewer came from. Called from the template before the chrome renders; answers ''."""
+    """Put this page in `mode` whatever mode the viewer came from (spec §4.3, Q5). Called from the template before the
+    chrome renders; an unknown mode is ignored. Answers ''."""
     if mode in MODES and has_request_context():
         flask.request.environ[_MODE] = (mode, 'page')
     return ''
@@ -238,8 +230,8 @@ def _surface_mode(path: str) -> str | None:
 
 
 def current_mode() -> str:
-    """The mode the page is in, for the mode pill (MU24) and the rail: what the page claimed, else the surface its
-    path is, else the viewer's last mode (a cookie, read through an allow-list), else Community."""
+    """The mode the page is in, for the mode pill (MU24) and the rail: what the page claimed, else the surface its path
+    is, else a member's last mode (a cookie), else Community."""
     if not has_request_context():
         return 'community'
     claimed = flask.request.environ.get(_MODE)
@@ -249,18 +241,18 @@ def current_mode() -> str:
     if surface:
         flask.request.environ[_MODE] = (surface, 'page')
         return surface
-    # A visitor's pages may be cached for everyone (Cache-Control public, and no Vary: Cookie for them, see
-    # StripCookieVaryForAnonymous), so their layout never depends on a cookie: the last mode is a member's alone
+    # A visitor's pages may be cached for everyone (see StripCookieVaryForAnonymous), so their layout never depends on a
+    # cookie
     remembered = flask.request.cookies.get(MODE_COOKIE) if current_user.is_authenticated else None
     return remembered if remembered in MODES else 'community'
 
 
 def remember_mode(response):
-    """An after_request hook: a modern HTML page that is a mode's surface remembers that mode for the pages that belong
-    to none. Session-length, like the `ui` cookie; set only when it changes."""
+    """An after_request hook: a member's modern HTML page that is a mode's surface remembers that mode, in a session
+    cookie, for the pages that belong to none."""
     claimed = flask.request.environ.get(_MODE) if has_request_context() else None
-    # status first: an error answer (a 429's) never reaches current_user and its session; a public answer, one a
-    # shared cache may keep, never carries a Set-Cookie for the next visitor (security review)
+    # status first: an error answer (a 429's) never reaches current_user and its session; an answer a shared cache may
+    # keep never carries a Set-Cookie (security review)
     if (claimed and response.mimetype == 'text/html' and response.status_code == 200
             and 'public' not in (response.headers.get('Cache-Control') or '')
             and current_user.is_authenticated and flask.request.cookies.get(MODE_COOKIE) != claimed[0]):
@@ -271,8 +263,8 @@ def remember_mode(response):
 
 def viewer_font_scale() -> float | None:
     """The text size the viewer picked with the classic font size control (its `fontSize` cookie, a multiple of the
-    default), as a percentage; None when unset or not a sensible number. The cookie is the browser's to send, so
-    anything in it is untrusted: it reaches the page only as a number this function made."""
+    default), as a percentage; None when unset or not a sensible number. The cookie is untrusted, so only a number goes
+    out."""
     if not has_request_context():
         return None
     raw = request.cookies.get('fontSize')
@@ -286,8 +278,7 @@ def viewer_font_scale() -> float | None:
 
 
 def page_language() -> str:
-    """Every page's <html lang>: the member's interface language, else the request's locale, else English. A member who
-    never chose one used to get lang="None", which screen readers take as a language code."""
+    """Every page's <html lang>: the member's interface language, else the request's locale, else English."""
     chosen = current_user.interface_language if has_request_context() and current_user.is_authenticated else None
     return chosen or (getattr(flask.g, 'locale', None) if has_request_context() else None) or 'en'
 
@@ -311,9 +302,9 @@ def sees_deleted(item) -> bool:
 
 
 def shows_bio(person) -> bool:
-    """Whether the viewer is shown a person's bio and fields: the profile page's rule, for every place that shows them
-    (a local person banned from posting shows none but to themselves and admins; an untrusted new account's only to
-    members, so link spam does not reach visitors and search engines)."""
+    """Whether the viewer is shown a person's bio and fields. A local person banned from posting shows none but to
+    themselves and admins; an untrusted new account's are shown only to members, so link spam does not reach search
+    engines."""
     viewer_id = current_user.get_id()
     own_or_admin = person.id == viewer_id or utils.user_access('administer all users', viewer_id, on=person)
     gated = own_or_admin or not (person.is_local() and person.ban_posts)
@@ -343,9 +334,9 @@ _PIECES = re.compile(r'(<[^>]*>)')
 
 
 def link_timestamps(body_html) -> markupsafe.Markup:
-    """Times like 2:14 or 1:02:03 in a video's or an episode's text, made links that start the player there (?t=, and
-    player.js seeks without leaving the page). Only text between tags changes, never a tag or an attribute, and
-    never text already inside a link: the HTML was sanitised before, and stays as it was."""
+    """Times like 2:14 or 1:02:03 in a video's or an episode's text, made links that start the player there (?t=). Only
+    text between tags changes, never text already inside a link. `body_html` must be sanitised already: it is returned
+    as Markup."""
     pieces, out, in_link = _PIECES.split(str(body_html or '')), [], 0
     for piece in pieces:
         if piece.startswith('<'):
@@ -373,10 +364,9 @@ def start_time() -> int | None:
 
 
 def translatable(item, shown, post) -> bool:
-    """Whether a card offers Translate for `item` (a post or a comment, `shown` its variant, `post` its post): the
-    More menu's rule (post_options.html), on the card itself. A translator is configured, the viewer is signed in with
-    a language, the item has one and is not deleted, and it is in another language, or its community always offers
-    translation."""
+    """Whether a card offers Translate for `item` (a post or a comment, `shown` its variant, `post` its post), by the
+    More menu's rule (post_options.html): a translator is configured, the viewer is signed in with a language, the item
+    has one and is not deleted, and it is in another language or its community always offers translation."""
     if not flask.current_app.config.get('TRANSLATE_ENDPOINT') or getattr(item, 'deleted', False):
         return False
     if not current_user.is_authenticated or not current_user.language_id or not item.language_id:
@@ -398,9 +388,8 @@ _IMPORT = re.compile(r'@import url\("([^"]+)"\)')
 
 def versioned_imports(filename: str) -> markupsafe.Markup:
     """The static stylesheet `filename` (under app/static), for an inline <style>, with each @import of a file in
-    app/static versioned by that file's modification time. Static files are served immutable for a year, and an
-    imported sheet's URL does not change when the importing sheet's does: unversioned, a browser keeps an imported
-    sheet's old copy after an upgrade. Imports from elsewhere (Bootstrap's) are left as they are."""
+    app/static versioned by that file's modification time: static files are served immutable for a year. Imports from
+    elsewhere are left as they are."""
     static = flask.current_app.static_folder
     folder = os.path.dirname(filename)
     with open(os.path.join(static, filename), encoding='utf-8') as sheet:
@@ -424,7 +413,7 @@ def versioned_imports(filename: str) -> markupsafe.Markup:
 
 
 def register_template_globals(app) -> None:
-    """The names the modern templates read, set once by register_request_hooks; those that read the app's higher
+    """Set the names the modern templates read and this module's after_request hooks. Those that read the app's higher
     layers are app.modern_globals', registered by app.ui_routes once the app's modules are loaded."""
     app.jinja_env.globals.update(ui=current_ui, ui_mode=current_mode, viewer_font_scale=viewer_font_scale,
                                  microblogs_name=MICROBLOGS_COMMUNITY_NAME, modern_offered=modern_offered,
@@ -439,8 +428,8 @@ def register_template_globals(app) -> None:
     app.after_request(remember_mode)
 
 
-# Modules that call Flask's render_template themselves, not app.utils.render_template, and so always render classic.
-# A test fails when this list and the code disagree, so a new direct caller is a decision, not an accident.
+# Modules that call Flask's render_template themselves, not app.utils.render_template, and so always render classic. A
+# test fails when this list and the code disagree.
 DIRECT_RENDERERS = {
     'app/admin/util.py': 'emails',
     'app/anoobis.py': 'robots.txt, plain text with no UI (served by main.robots, read for the bot challenge)',

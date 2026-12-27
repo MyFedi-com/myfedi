@@ -1,10 +1,8 @@
-"""Reports from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2): POST /abuses reports a video, a
-comment or an account through PieFed's report (app.shared.post.report_post, app.shared.reply.report_reply,
-app.shared.user.report_user), with their checks, as the Mastodon API's reports do; the person's own reports are listed
-back to them. What may be reported is what the reporter may read: anything else is refused as not there.
-
-PeerTube's moderators handle reports through the rest of /abuses, which PieFed's moderators do on the web
-(app.peertube.absent)."""
+"""Reports from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2): POST /abuses reports a
+video, a comment or an account through PieFed's shared report functions, and the person's own reports are listed back
+to them. What the reporter may not read is refused as not there. The rest of /abuses is moderators'
+(app.peertube.admin, app.peertube.absent).
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

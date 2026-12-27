@@ -16,10 +16,9 @@ from app.storefront import is_hosted_uri
 from app.utils import get_request_capped, get_setting, instance_allowed, instance_banned
 
 
-# A handle's name part as a peer may publish it in preferredUsername: letters and digits of any script, '_', '.'
-# and '-' (PeerTube and Friendica use the last two, Lemmy allows non-Latin letters). Nothing that is URL or handle
-# syntax -- '@', '/', '?', '#', '%', ':' -- and no whitespace or control character, because the name goes into the
-# reverse WebFinger lookup's URL, a log line and the stored handle (C1 item 9).
+# A handle's name part in preferredUsername: letters and digits of any script (Lemmy allows non-Latin ones), '_', '.'
+# and '-' (PeerTube, Friendica). No URL or handle syntax, whitespace or control characters, as the name goes into a
+# lookup URL, a log line and the stored handle (C1 item 9).
 WEBFINGER_NAME_RE = re.compile(r'[\w.\-]+')
 
 # The width of ap_id on User, Community and Feed, which stores name@host.
@@ -27,10 +26,9 @@ HANDLE_MAX = 255
 
 
 def webfinger_self_href(address: str, server: str) -> str | None:
-    """The href of the first `self` link `acct:address@server` resolves to, or None (C1 item 9).
-
-    ONE GET through get_request_capped: at most FETCH_MAX_BYTES, a wall-clock deadline, no redirects -- and, unlike
-    get_request, no sleep-and-retry on a transport error. It runs on request and inbox paths (D738/D775)."""
+    """The href of the first ActivityPub `self` link `acct:address@server` resolves to, or None (C1 item 9). One
+    capped GET with a deadline, no redirects and no retry, as it runs on request and inbox paths (D738/D775).
+    """
     resource = urllib.parse.quote(f'acct:{address}@{server}', safe=':@')
     try:
         status, body = get_request_capped(f'https://{server}/.well-known/webfinger?resource={resource}',
@@ -53,8 +51,8 @@ def webfinger_self_href(address: str, server: str) -> str | None:
 
 def is_activitypub_link_type(value) -> bool:
     """Whether a JRD link's `type` names an ActivityPub document: `application/activity+json`, or
-    `application/ld+json` with the ActivityStreams profile, as Mastodon requires of the `self` link it follows. A
-    `self` link of another type (an HTML or Atom one) or none is not the actor."""
+    `application/ld+json` with the ActivityStreams profile, as Mastodon requires of a `self` link.
+    """
     if not isinstance(value, str):
         return False
     media_type, _, parameters = value.partition(';')
@@ -74,11 +72,10 @@ def _federates_with(host: str) -> bool:
 def webfinger_self_link_allowed(href, address: str, server: str) -> bool:
     """Whether a resolver may fetch the self link `address@server`'s WebFinger answered with (C1 residual R1 item 2).
 
-    The caller gated `server`, the LOOKED-UP host, and nothing else; the self link may point anywhere. A link on
-    `server`'s own host is fetched as before. A link elsewhere is fetched only when its host passes the same
-    instance gate (_federates_with) -- the ban list, or the allowlist -- so an alias cannot make this instance ask
-    a banned one for anything, even the actor canonical_handle would then refuse. No host, no fetch. A link on one of
-    our own domains is never fetched (plan C4), whatever Accept the link's type would send."""
+    The caller gated only `server`. A link on another host is fetched only when that host passes the same instance
+    gate (_federates_with), so an alias cannot make this instance ask a banned one for anything. A link without a
+    host, or on one of our own domains (plan C4), is never fetched. A refusal is logged.
+    """
     if is_hosted_uri(href):
         current_app.logger.info(f'WebFinger self link {href!r} of {address}@{server} refused: hosted domain')
         return False
@@ -97,38 +94,21 @@ def _same_actor_id(one: str, other: str) -> bool:
 
 
 def canonical_handle(actor_json, address: str, server: str, prefix: str = '') -> tuple[str, str, dict] | None:
-    """The (address, server, actor document) to store a WebFinger-resolved actor as, or None to refuse it (C1 item 9).
+    """The (address, server, actor document) to store a WebFinger-resolved actor as, or None to refuse it (C1 item 9,
+    spec Amendment A). Callers must store the document this returns, never their own.
 
-    The one check every WebFinger resolver makes (spec Amendment A): create_actor_from_remote, search_for_user,
-    search_for_community and search_for_feed. The document names its own handle: preferredUsername @ the host of
-    its id. When that is the handle we looked up (case-insensitively), nothing changes. Otherwise one
-    webfinger_self_href lookup of the canonical handle must resolve to the same actor id, and the actor is stored
-    under the canonical handle -- never under an alias some other server chose to answer for. A mismatch is
-    refused and logged. `prefix` goes on the name in the reverse lookup only: '~' for a feed, whose WebFinger
-    resource is acct:~name@host.
+    The document names its own handle: preferredUsername @ the host of its id. When that is the handle looked up,
+    nothing changes. Otherwise a WebFinger lookup of that canonical handle, on the id's own server, must resolve to
+    the same actor id, and the actor is stored under the canonical handle, port included. A mismatch is refused and
+    logged. `prefix` goes on the name in the reverse lookup only: '~' for a feed.
 
-    Whether the canonical host is the looked-up one is a host comparison, port ignored, as actor_json_to_model's
-    D32 gate compares. But the reverse lookup asks the id's authority (authority_of: host and port, userinfo
-    dropped), and an actor that came through an alias is stored under that authority, so `https://host:8443/...`
-    is confirmed by, and stored as, `name@host:8443`, as a ported server's handle is everywhere else.
+    The caller gated only the looked-up host, so a different canonical host passes the instance gate before it is
+    asked anything. The reverse lookup proves the handle names the id, not that the looked-up server's document is
+    genuine (it may carry its own publicKey), so in that case the actor is refetched from its id and only that
+    document is returned.
 
-    Both preferredUsername and the id are the peer's choice. The name must be a plain name (WEBFINGER_NAME_RE) and
-    the handle must fit ap_id before either goes into a URL or is stored. The reverse lookup only ever asks the
-    id's own host, which must exist; and because the caller gated the LOOKED-UP host, a different canonical host
-    passes the same instance gate before it is asked anything, so an alias cannot carry in a banned instance's
-    actor.
-
-    The reverse check proves the canonical handle names the id. It proves nothing about the document the looked-up
-    server served: evil.example may serve `id: https://mastodon.social/users/victim` with its own publicKey, and
-    mastodon.social's WebFinger will truthfully confirm victim. So when the canonical host is not the looked-up
-    host, the actor is refetched from its id (fetch_object_capped: capped, signed on a 401, no retry), and only that
-    document is handed back -- nothing from the copy the alias served, the handle included. A failed refetch, or one
-    answering another id (_same_actor_id, the comparison the reverse lookup's href gets too), another type or another
-    preferredUsername, is refused. A same-host alias keeps the
-    document it was given, as before. Callers store the document this returns, never their own.
-
-    A document without a string preferredUsername and id is passed through untouched: actor_json_to_model already
-    refuses it (D1372), and there is nothing to compare."""
+    A document without a string preferredUsername and id is passed through: actor_json_to_model refuses it (D1372).
+    """
     actor_id = actor_json.get('id') if isinstance(actor_json, dict) else None
     name = actor_json.get('preferredUsername') if isinstance(actor_json, dict) else None
     if not (isinstance(name, str) and name and isinstance(actor_id, str) and actor_id):

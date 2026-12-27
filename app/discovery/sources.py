@@ -28,11 +28,10 @@ def polite_pause() -> None:
 
 def fetch_json(url: str, params: dict | None = None, headers: dict | None = None,
                max_bytes: int = MAX_DIRECTORY_BYTES, max_seconds: float = 15):
-    """The decoded JSON body of a 200 answer, or None for a transport error, any other status, a body over
-    max_bytes (MAX_DIRECTORY_BYTES unless a source needs more), or a body that is not JSON; each of those is logged
-    at info. Goes through get_request_capped, so the SSRF guards apply, redirects are not followed and the body is
-    never buffered past the cap. `max_seconds` caps the whole read (15 unless a caller needs less). Logs the url only,
-    without its params or headers: request headers may carry credentials."""
+    """The decoded JSON body of a 200 answer, or None for a transport error, any other status, a body over `max_bytes`
+    or one that is not JSON, each logged at info. Goes through get_request_capped: SSRF guards, no redirects,
+    `max_seconds` for the whole read. Only the url is logged: headers may carry credentials.
+    """
     try:
         target = str(httpx.URL(url, params=params)) if params else url
         status, body = get_request_capped(target, max_bytes, headers=dict(headers or {}), max_seconds=max_seconds)

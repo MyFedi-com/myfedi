@@ -1,13 +1,13 @@
 """Who may be told of an event, and what (spec §9.4, §9.5): the REST reads' own code, run per viewer in a request
-context for the viewer's domain, as a request to the REST route would run it. Synchronous: the streaming server runs
-each call in its thread pool, and each call pushes its own app context, so it holds its own database session.
+context for the viewer's domain. Synchronous: the streaming server runs each call in its thread pool, and each call
+pushes its own app context, so it holds its own database session.
 
 - A new or edited status goes to a stream when that stream's REST timeline lists it: the timeline's own query
   (app.mastodon.timelines' *_sources) narrowed to the one row, then `readable`, then the same `Page` serialiser.
-- A notification when `app.mastodon.notifications.shown` tells its person of it, as the list and Web Push do.
-- A chat message, to each member of its conversation who may read it (`readable_chat`) and whose conversations list
-  lists it.
-- Each time, the token is checked again (unrevoked, `usable_token`); one no longer usable closes the connection."""
+- A notification when `app.mastodon.notifications.shown` tells its person of it.
+- A chat message, to each member who may read it (`readable_chat`) and whose conversations list lists it.
+- Each time the token is checked again (`usable_token`); one no longer usable closes the connection.
+"""
 from contextlib import contextmanager
 from dataclasses import dataclass
 

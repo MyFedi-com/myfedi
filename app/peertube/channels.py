@@ -1,11 +1,10 @@
-"""A person's channels from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2, O2). A channel is a
-community (V2): made as a video community through the shared create (app.shared.community.make_community, by way of
-the alpha API's create, with its rules: who may make one, a day-old account, the daily limit), edited through alpha's
-edit (the community's moderators, as the web's edit page), deleted through the shared delete (its owner, as on the
-web), and its icon and banner are an uploaded image named in alpha's edit, as Lemmy 1.0's are.
+"""A person's channels from PeerTube's app (spec 2026-11-30-peertube-pixelfed-completion §3.1, §3.2, O2). A channel is
+a community (V2), made as a video community and edited through the alpha API's code with its rules (its moderators
+edit it), and deleted through the shared delete (its owner).
 
-The channel's collaborators are its moderators other than its owner, read-only: moderators are appointed on the web.
-Its followers are its members, listed to its moderators alone, as the web's subscribers page shows them."""
+Its collaborators are its moderators other than its owner, read-only: moderators are appointed on the web. Its
+followers are its members, listed to its moderators alone.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import desc
 

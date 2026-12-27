@@ -188,22 +188,6 @@ def get_reply_list(auth, data, user_details=None):
     return list_json
 
 
-# D1194. Ten endpoints in this module read attributes straight off a
-# `db.session.get(...)`, which answers None for an id nobody holds -- so a
-# caller naming a comment, post or report that does not exist got an
-# AttributeError rather than an answer. Measured, one per endpoint:
-#
-#     PROBE bm get_reply: AttributeError: 'NoneType' object has no attribute 'community_id'
-#     PROBE bm put_reply: ... 'language_id'
-#     PROBE bm post_reply_report: ... 'user_id'
-#     PROBE bm post_reply_mark_as_read: ... 'id'
-#     PROBE bm post_reply_mark_as_answer: ... 'user_id'
-#     PROBE bm post_reply_distinguish: ... 'author'
-#     PROBE bm get_reply_like_list: ... 'community'
-#     PROBE bm put_reply_report_resolve: ... 'suspect_post_reply_id'
-#     PROBE bm get_reply_report_list: ... 'community'
-#
-# One helper, so the ten cannot drift apart again.
 def a_visible_reply(reply_id, auth):
     """a_reply for an action: a comment the caller may not see is `comment not found`, as if nobody held the id.
     Checked before the action runs. Moderators get no exemption (D19)."""
@@ -236,10 +220,6 @@ def get_reply(auth, data):
 
 def post_reply_like(auth, data):
     user = authorise_api_user(auth, return_type="model")
-    # D1197. An `if not user: raise Exception("incorrect login")` stood here,
-    # and `authorise_api_user` raises for every way authorisation can fail --
-    # it never answers a falsy user. Three of these, plus a fourth spelled
-    # `if not user_id`.
 
     a_visible_reply(data['comment_id'], auth)
     score = data['score']
@@ -281,13 +261,7 @@ def post_reply(auth, data):
     body = data['body']
     post_id = data['post_id']
     parent_id = data['parent_id'] if 'parent_id' in data else None
-    # D1195. `if language_id < 2` on a value that can be None: the default is
-    # `site_language_id()`, which answers None when the Site carries no
-    # language and the Language table has no 'en' row -- a fresh instance
-    # before its languages are seeded. `None < 2` is `TypeError: '<' not
-    # supported between instances of 'NoneType' and 'int'`, measured as PROBE
-    # bm post_reply. `put_reply`, the sibling below, already writes
-    # `if language_id is None or language_id < 2` (fact 478).
+    # site_language_id() is None on an instance whose languages are not seeded.
     language_id = data['language_id'] if 'language_id' in data else site_language_id()
     if language_id is None or language_id < 2:
         language_id = site_language_id()
@@ -355,10 +329,6 @@ def post_reply_report(auth, data):
 
 def get_reply_report_list(auth, data):
     user = authorise_api_user(auth, return_type="model")
-    # D1197. An `if not user: raise Exception("incorrect login")` stood here,
-    # and `authorise_api_user` raises for every way authorisation can fail --
-    # it never answers a falsy user. Three of these, plus a fourth spelled
-    # `if not user_id`.
 
     comment_id = data['comment_id'] if 'comment_id' in data else None
     community_id = data['community_id'] if 'community_id' in data else None
@@ -419,18 +389,10 @@ def put_reply_report_resolve(auth, data):
     resolved = data['resolved']
 
     user = authorise_api_user(auth, return_type="model")
-    # D1197. An `if not user: raise Exception("incorrect login")` stood here,
-    # and `authorise_api_user` raises for every way authorisation can fail --
-    # it never answers a falsy user. Three of these, plus a fourth spelled
-    # `if not user_id`.
     
     report = found_here(Report, report_id)   # hidden here or nobody's: one answer (follow-up F6)
 
-    # The community is tested BEFORE the lookup: `db.session.get(Community,
-    # None)` warns `SAWarning: fully NULL primary key identity cannot load
-    # any object`, and a report that names no community is exactly what a
-    # report about a conversation looks like. `report_in_community_id_fkey`
-    # means the id cannot dangle, so a set id always resolves.
+    # A report about a conversation names no community.
     if report is None or not report.suspect_post_reply_id \
             or not report.in_community_id:
         raise Exception("invalid target of resolution")

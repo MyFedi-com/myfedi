@@ -19,9 +19,9 @@ class VerificationFormatError(VerificationError):
 
 
 class KeyRefetchable:
-    """Marks a verification failure that a different key could cure -- the signature does not verify under the key
-    tried, or that key is unusable -- so verify_refreshing_key refetches the signer's key for it, and for nothing
-    else: a new key cannot fix a request for another host, an unsigned required header or a malformed signature."""
+    """Marks a verification failure that a different key could cure: the signature does not verify under the key
+    tried, or that key is unusable. Only for these does verify_refreshing_key refetch the signer's key.
+    """
 
 
 class KeyMismatchError(KeyRefetchable, VerificationError):

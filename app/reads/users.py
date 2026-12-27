@@ -1,13 +1,12 @@
 """People: one person as a viewer may read them, and the query behind a list of people.
 
-The alpha API's `get_user` (one person, by id or by name) and `get_user_list` (the person list and search) read
-through here (W0.1 step 4), so a later client API finds people by the same rules. Model rows and queries only: views
-and paging stay with the caller. A person the viewer may not read is `NoResultFound`, for an id or name nobody holds
-and for a person hidden here alike (follow-up F6): the alpha API's error handler answers it `Not found`.
+Every client API finds people here by the same rules (W0.1 step 4). Model rows and queries only: views and paging stay
+with the caller. A person the viewer may not read is `NoResultFound`, the same as an id or name nobody holds
+(follow-up F6).
 
-The two lookups disagreed before they were moved here: a lookup by name refuses a deleted person and one by id finds
-them. Each is a `Lookup` (`BY_ID`, `BY_NAME`); the plan's W0.1 section lists the disagreements for the owner to rule
-on. The person reads apply none of the viewer's blocks (`Restrictions`): a blocked person is found and listed.
+A lookup by name refuses a deleted person and one by id finds them (`Lookup`: `BY_ID`, `BY_NAME`; the plan's W0.1
+section lists this for the owner to rule on). The viewer's blocks are not applied: a blocked person is found and
+listed.
 """
 from dataclasses import dataclass
 
@@ -42,9 +41,9 @@ BY_NAME = Lookup(finds_deleted=False)
 
 
 def refuse_hidden_person(person: User, signed_in: bool) -> None:
-    """NoResultFound when this storefront hides `person` from a viewer who is signed in, or not (`hidden_here`: a
-    local-only account from a logged-out viewer, owner ruling 2026-10-21, and any account off its own domain from
-    everyone, follow-up F6)."""
+    """Raise NoResultFound when this storefront hides `person` from a viewer who is signed in, or not
+    (`hidden_here`): a local-only account from a logged-out viewer (owner ruling 2026-10-21), and off its own
+    domain from everyone (follow-up F6)."""
     if hidden_here(person, signed_in):
         raise NoResultFound
 
@@ -60,14 +59,14 @@ def person_by_id(person_id: int, signed_in: bool, lookup: Lookup = BY_ID) -> Use
 
 
 def person_named(name: str, ap_domain: str | None, remote_named=None, lookup: Lookup = BY_NAME) -> User:
-    """The one person `name` names: this storefront's account when `ap_domain` is None (a bare name), the account of
-    the hosted domain `ap_domain` is, or else the remote account the caller's condition `remote_named` finds (both
-    lowercased, as `normalise_actor_string` answers them). NoResultFound for nobody, more than one, a person hidden on
-    this storefront, and (by `lookup`) a deleted person.
+    """The one person `name` names: this storefront's account when `ap_domain` is None, the account of the hosted
+    domain `ap_domain` is, or else the remote account the condition `remote_named` finds (names are lowercase, as
+    `normalise_actor_string` answers them). NoResultFound for nobody, more than one, a person hidden on this
+    storefront, and (by `lookup`) a deleted person.
 
-    Only the storefront's part of `hidden_here` is asked, as the lookup can come before the caller knows whether the
-    viewer is signed in; the caller asks `refuse_hidden_person` once it does. The remote arm is the caller's because
-    tests/test_local_name_lookups.py allows that lookup by name in alpha's `get_user` and nowhere else."""
+    Only the storefront's part of `hidden_here` is asked; the caller asks `refuse_hidden_person` once it knows
+    whether the viewer is signed in. It also builds the remote condition, as tests/test_local_name_lookups.py
+    allows that lookup in alpha's `get_user` only."""
     if ap_domain is None:
         found = User.query.filter(local_clause(User, name))
     else:
@@ -89,10 +88,9 @@ class People:
 
 
 def person_listing(viewer_id: int | None, people: People):
-    """The query listing `people` for the viewer `viewer_id` (None: nobody signed in), ordered: without the accounts
-    hidden here (spec §3.4), nor, but to an admin ('administer all users'), the accounts that opted out of the profile
-    list (`searchable`), as the web people directory has it (app/instance/routes.py:159-165; no exception for the
-    viewer's own account there either). The viewer's blocks are not applied."""
+    """The query listing `people` for the viewer `viewer_id` (None: nobody signed in), ordered. Leaves out the
+    accounts hidden here (spec §3.4) and, except to an admin ('administer all users'), those that opted out of the
+    profile list (`searchable`), the viewer's own included. The viewer's blocks are not applied."""
     signed_in = viewer_id is not None
     if people.scope == 'Local':
         users = User.query.filter(User.instance_id == current_instance_id(), User.verified.is_(True),
@@ -126,11 +124,9 @@ def sees_all_of(person: User, viewer_id: int | None) -> bool:
 
 
 def moderates_hidden_from(person: User, viewer_id: int | None, community_ids) -> set[int]:
-    """Of `community_ids`, the communities `person` moderates, those the viewer may not be told they moderate: a
-    community whose moderators are private (`private_mods`), as the web profile leaves it out
-    (app/user/utils.py:417-419), and a private community the viewer is not a member of (membership as the post and
-    reply listings ask it: `Restrictions.private_community_ids`, member and not banned), unless the viewer is the
-    person or administers them."""
+    """Of `community_ids`, the communities `person` moderates, those the viewer may not be told they moderate: one
+    whose moderators are private (`private_mods`), and a private one the viewer is not a member of. Empty when the
+    viewer is the person or administers them."""
     if not community_ids or sees_all_of(person, viewer_id):
         return set()
     unjoined_private = Community.private == True
@@ -142,9 +138,8 @@ def moderates_hidden_from(person: User, viewer_id: int | None, community_ids) ->
 
 def moderators_hidden(community_id: int, viewer_id: int | None) -> bool:
     """Whether the moderators of the community `community_id` are hidden from the viewer `viewer_id` (None: nobody
-    signed in): when they are private (`private_mods`) the web community page names none to anyone
-    (app/community/routes.py:522-523) and only its moderator page names them, to the community's owner and moderators
-    and an admin of communities (app/community/routes.py:1838, community_mod_list)."""
+    signed in): when they are private (`private_mods`), only the community's owner and moderators and an admin of
+    communities may see them, as on its web pages."""
     community = db.session.get(Community, community_id)
     if community is None or not community.private_mods:
         return False
@@ -158,16 +153,13 @@ def moderators_hidden(community_id: int, viewer_id: int | None) -> bool:
 
 
 def listable_counts(people, viewer_id: int | None) -> dict[int, tuple]:
-    """Each of `people`'s (post_count, comment_count) as the viewer `viewer_id` (None: nobody signed in) is told
-    them, by person id. The person and an admin over them (`sees_all_of`) get the stored counts; anyone else counts
-    only what they could list, with the post and reply listings' own privacy predicates: published (a post neither
-    deleted nor awaiting review, a comment not deleted, as the stored count has it), not in a private community they
-    are not a member of (app/reads/posts.py `_visible`, app/reads/replies.py `_without_unjoined_private`), visible to
-    them (`visible_to_clause`: followers-only to followers) and not hidden here (`hidden_here_clause`: local-only from
-    a logged-out viewer). The viewer's own preferences (blocks, languages, NSFW) are not counted out: a count is not a
-    listing. A local person's profile settings (app.profile_privacy) count out what their profile does not show the
-    viewer: community posts and comments unless they show them. One statement for all of `people`, whatever their
-    number (a person list's page among them)."""
+    """Each of `people`'s (post_count, comment_count) as the viewer `viewer_id` (None: nobody signed in) is told them,
+    by person id, in one query for them all.
+
+    The person and an admin over them (`sees_all_of`) get the stored counts. Anyone else counts only what they
+    could list, by the listings' own privacy predicates: published, not in a private community they are not a
+    member of, visible to them, not hidden here, and for a local person what their profile settings show
+    (app.profile_privacy). The viewer's preferences (blocks, languages, NSFW) are not counted out."""
     counts = {person.id: (person.post_count, person.post_reply_count)
               for person in people if sees_all_of(person, viewer_id)}
     others = [person.id for person in people if person.id not in counts]
@@ -202,11 +194,10 @@ def listable_counts(people, viewer_id: int | None) -> dict[int, tuple]:
 
 
 def directory_people(viewer_id: int | None, instance_id: int | None = None, signed_in: bool | None = None):
-    """The people a directory lists to the viewer, of one instance's or of all (the web's people page,
-    app.instance.routes.instance_people, and Mastodon's directory): not deleted, banned or a bot, none of a silenced
-    instance, none local-only off its domain, and only those who chose to be found unless the viewer administers
-    users. `signed_in` is whether the reader is signed in when the caller knows it (a C2S read's token owner, spec
-    2026-12-24-c2s-sort-search-design R3), else the web session decides."""
+    """The people a directory lists to the viewer, of one instance's or of all: not deleted, banned or a bot, none
+    of a silenced instance, none local-only off its domain, and only those who chose to be found unless the viewer
+    administers users. `signed_in` is whether the reader is signed in when the caller knows it (a C2S read's token
+    owner, spec 2026-12-24-c2s-sort-search-design R3), else the web session decides."""
     people = User.query.filter_by(deleted=False, banned=False, bot=False, bot_override=False)
     if not user_access('administer all users', viewer_id):
         people = people.filter_by(searchable=True)

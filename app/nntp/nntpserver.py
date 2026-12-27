@@ -164,9 +164,8 @@ def article_number(token: str) -> typing.Optional[int]:
 def numbers_in_group(first: int, last: int, low: int, high: int) -> range:
     """The article numbers first..last that a group with water marks low..high can hold.
 
-    The range commands loop over this rather than over first..last, so their work is bounded by the group and
-    not by the numbers a client names: `OVER 1-1000000000000000` looked up a quadrillion articles. Article numbers
-    start at 1 (RFC 3977 §6), so 0 is never one, even in an empty group whose low water mark is 0.
+    The range commands loop over this, so their work is bounded by the group and not by the numbers a client names.
+    Article numbers start at 1 (RFC 3977 §6), so 0 is never one, even in an empty group whose low water mark is 0.
     """
     return range(max(first, low, 1), min(last, high) + 1)
 
@@ -286,9 +285,7 @@ class NNTPServer(abc.ABC, socketserver.ThreadingMixIn, socketserver.TCPServer):
                 raise ValueError(
                     "You set use_ssl to True but the ssl module could not be imported."
                 )
-            # One context for every connection, its certificate loaded now so a bad path fails at start-up rather than
-            # at the first client. ssl.wrap_socket and PROTOCOL_TLS, which this used, are gone (Python 3.12) and
-            # deprecated respectively: every TLS connection raised AttributeError.
+            # One context for every connection, its certificate loaded here so a bad path fails at start-up.
             self.ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             self.ssl_context.load_cert_chain(certfile, keyfile)
         super().__init__(*args, **kwargs)
@@ -742,17 +739,15 @@ class NNTPConnectionHandler(socketserver.BaseRequestHandler):
         for line in lines:
             if self.server.debugging:
                 print("sending", line)
-            # A CR or LF inside a line -- a remote post's title, say -- would end it early, and the client
-            # would read what follows, "." included, as lines of their own. Only CR and LF go: an article body
-            # keeps its indentation and the trailing spaces of a markdown hard break. No caller depends on
-            # more: a status, header, overview or HDR line starts with its code, name or number.
+            # A CR or LF inside a line (a remote post's title, say) would end it early, and the client would read what
+            # follows as lines of their own. Only CR and LF go: an article body keeps its indentation and trailing
+            # spaces.
             line = line.rstrip("\r\n").replace("\r", " ").replace("\n", " ")
             self.request.sendall(bytes(line, "utf-8") + _CRLF)
 
     def _getline(self, strip_crlf: bool = True) -> str:
-        # Read only while no complete line is buffered, and refuse a line once it passes _MAXLINE: the buffer
-        # never holds more than one line limit and one read. A bare LF ends a line as CRLF does (RFC 3977 3.1:
-        # be liberal), so an LF-only blank line is a blank line, not one to skip.
+        # Refuse a line once it passes _MAXLINE, so the buffer never holds more than one line limit and one read. A
+        # bare LF ends a line as CRLF does (RFC 3977 3.1).
         while b"\n" not in self._buffer:
             if len(self._buffer) > _MAXLINE:
                 raise NNTPDataError("Too big a line.")

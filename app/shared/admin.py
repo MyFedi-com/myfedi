@@ -1,10 +1,10 @@
-"""What an admin does, for the web's admin pages and every API that maps an admin endpoint onto them (owner
-instruction 2026-11-30: one write, one permission check, whichever way it is asked).
+"""What an admin does, for the web's admin pages and every API that maps an admin endpoint onto them (owner instruction
+2026-11-30: one write, one permission check, whichever way it is asked).
 
-Each function takes the acting person (`actor`) instead of reading the session, so a token's person acts as the
-signed-in admin does. Each list is what the web's admin page lists the person: the RBAC permission the page asks
-(app/permissions.py), narrowed to the domains they hold it on, with nothing hidden on this storefront
-(app/local_only.py)."""
+Each function takes the acting person (`actor`) instead of reading the session. Each list is what the web's admin page
+lists the person: the RBAC permission the page asks (app/permissions.py), narrowed to the domains they hold it on, with
+nothing hidden on this storefront (app/local_only.py).
+"""
 from urllib.parse import urlsplit
 
 from sqlalchemy import desc, or_, select
@@ -71,10 +71,9 @@ def may_administer(actor: User, person: User) -> bool:
 
 
 def shows_email(actor: User, person: User, held: set[str]) -> bool:
-    """Whether an admin view shows `actor` the e-mail address of `person` and the answer of their application, as
-    the web's admin pages do: to whoever administers the account ('administer all users' on the person's home domain:
-    the users page and its edit page), among `held`, the permissions the asking token may use. A report's reporter
-    may be homed where the actor administers nobody, so it is asked of each person shown."""
+    """Whether an admin view shows `actor` the e-mail address of `person` and the answer of their application: only to
+    whoever holds 'administer all users' on the person's home domain, among `held`, the permissions the asking token
+    may use. Asked of each person shown: a report's reporter may be homed where the actor administers nobody."""
     return person.is_local() and 'administer all users' in held and \
         user_access('administer all users', actor.id, on=person)
 

@@ -1,5 +1,5 @@
-"""`flask tokens`: the modern UI's token sets from the command line (plan P0 task 6). P0 has no editor: a domain's set
-is installed from a file, and the default set's stylesheet is regenerated from its JSON.
+"""`flask tokens`: the modern UI's token sets from the command line (plan P0 task 6): a domain's set is installed from
+a file, and the default set's stylesheet is regenerated from its JSON.
 
 - `flask tokens build-default`: writes app/static/css/modern/tokens.default.css from app/tokens/default.tokens.json.
 - `flask tokens set-domain <domain>`: the token set on standard input becomes that domain's, once it validates.

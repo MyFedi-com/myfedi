@@ -1,7 +1,5 @@
-"""The Live view of the microblogs community: new posts arrive without a reload, the way
-Mastodon's Live Feeds does.
-
-Spec: docs/superpowers/specs/2026-10-07-microblog-live-feed-design.md
+"""The Live view of the microblogs community: new posts arrive without a reload, as in Mastodon's Live Feeds (spec
+2026-10-07-microblog-live-feed-design.md).
 """
 from datetime import timedelta
 
@@ -34,9 +32,9 @@ def _software(community) -> str:
 
 
 def live_feed_key(community, from_instance=None) -> str:
-    """The Live feed a community page listens on: its server view's, every local microblogs community's for one of
-    them (each domain's page lists them all: spec 2026-12-09-per-domain-microblogs-design.md PM5, and live_feed_keys
-    gives each of their posts `microblog`), else its own."""
+    """The Live feed a community page listens on: its server view's; 'microblog' for every local microblogs
+    community, as each domain's page lists them all (spec 2026-12-09-per-domain-microblogs-design.md PM5); else its
+    own."""
     if from_instance is not None:
         return f'instance:{from_instance.id}'
     if utils.is_local_microblogs(community):
@@ -88,9 +86,8 @@ def join_server_view(user_id: int, instance) -> None:
 
 
 def leave_server_view(user_id: int, actor: str) -> bool:
-    """Forget a user's join of `microblogs@<host>`. The host is looked up by domain alone, not
-    through microblog_server_view, so a host banned since the join can still be left. False when
-    `actor` names no known instance."""
+    """Forget a user's join of `microblogs@<host>`. False when `actor` names no known instance. A host banned since
+    the join can still be left."""
     name, at, host = actor.strip().lower().rpartition('@')
     if not at or name != LIVE_COMMUNITY:
         return False
@@ -244,9 +241,9 @@ def _forget_replies(session, previous_transaction):
 
 
 def announce_live_replies(community_ids) -> None:
-    """Wake Following's Live views when a public reply was made in a microblogs community. The payload is empty, as
-    announce_live_post's: each viewer fetches their own filtered entries. The community kinds are read on a
-    connection of their own: the session has just committed."""
+    """Wake Following's Live views when a public reply was made in a microblogs community. The payload is empty:
+    each viewer fetches their own filtered entries. It reads on its own connection, as the session has just
+    committed."""
     try:
         with db.engine.connect() as connection:
             microblog = connection.execute(

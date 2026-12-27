@@ -1,20 +1,19 @@
-"""A member's Bluesky identity at work (ATProto spec 2026-11-23 §6, A8): what they do here to ATProto content
-becomes a record in their own repo, through whichever kind of account their identity is (hosted or OAuth).
+"""A member's Bluesky identity at work (ATProto spec 2026-11-23 §6, A8): what they do here to ATProto content becomes
+a record in their own repo, whether their account is hosted or OAuth.
 
-    upvote of an ATProto post or reply   app.bsky.feed.like       (un-voting, or a downvote, deletes it)
+    upvote of an ATProto post or reply   app.bsky.feed.like
     boost of an ATProto post             app.bsky.feed.repost
-    reply in a thread on Bluesky         app.bsky.feed.post with `reply {root, parent}` (deleted with the reply)
+    reply in a thread on Bluesky         app.bsky.feed.post with `reply {root, parent}`
     follow of an ATProto account         app.bsky.graph.follow
     block of an ATProto account          app.bsky.graph.block
 
-Each is reconciled rather than replayed: `sync` compares what PieFed holds now (the vote, the boost, the reply, the
-follow, the block) with the record the identity wrote (an `atproto_record` row, direction out), and makes or deletes
-the record to match. So a like and its undo arriving in either order, a retry, or a lost task all end in the same
-place. The row is written, with its record key, before the record is made: a write whose answer was lost is found
-on the PDS the next time rather than made twice, and the record's echo from Jetstream is known as ours meanwhile.
+Each is reconciled rather than replayed: `sync` makes or deletes the record to match what PieFed holds now, so
+out-of-order events, retries and lost tasks all end in the same place. The `atproto_record` row (direction out) is
+written, with its record key, before the record is made: a write whose answer was lost is then found on the PDS, and
+its echo from Jetstream is known as ours.
 
-A member with no identity acts here as before; nothing is sent. When an identity appears (`caught_up`), what they
-did recently, and every follow and block, is reconciled, so the action they took before setting it up completes.
+Nothing is sent for a member with no identity. When one appears (`caught_up`), their recent actions and all their
+follows and blocks are reconciled.
 """
 from datetime import timedelta
 
@@ -341,11 +340,11 @@ def involved(user_id: int) -> bool:
 
 
 def may_tell(user_id: int, item) -> bool:
-    """Whether the member's action on a post or reply may be told outside this site: as send_vote decides for an
-    ActivityPub vote, the member's domain federates, the community federates and is not private, the member is not
-    banned from it, and the post or reply is open to anyone. (Its own `local_only` is not asked: the posts and replies
-    a like or repost answers are Bluesky's, on which it means only that their author asked to be hidden from readers
-    who are not signed in, which a like on Bluesky itself respects.)"""
+    """Whether the member's action on a post or reply may be told outside this site, decided as send_vote does: the
+    member and the community federate, the community is not private, the member is not banned from it, and the item is
+    open. The item's own `local_only` is not asked: on a Bluesky post it only hides it from readers who are not signed
+    in.
+    """
     community = item.community
     member = db.session.get(User, user_id)
     return member is not None and not user_local_only(member) and community is not None and \

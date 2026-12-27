@@ -120,9 +120,9 @@ def _membership_form(row: SiteDomain | None) -> MembershipForm:
 
 
 def _offers_on_picked() -> tuple[list[Offer], dict[int, str], int | None]:
-    """The offers the page lists: those on the domain the admin picker picked, or every one for "All" (an offer with
-    no domains is on all of them, M2); what domains each is on, as the page says it (none listed: all of them); and the
-    domain picked. A domain the picker may not name here (a local-only one, F6) is counted, never named."""
+    """The offers the page lists: those on the domain the admin picker picked, or every one for "All" (an offer with no
+    domains is on all of them, M2); the domains each is on, as the page says it; and the domain picked. A domain the
+    picker may not name here (a local-only one, F6) is counted, never named."""
     scope = scope_for('manage monetization')   # the picker in the admin navigation, as a list's
     query = Offer.query.filter(Offer.provider_kind != COMPLIMENTARY)
     if scope.picked is not None:
@@ -372,8 +372,8 @@ def _tier_choices(none: bool = False) -> list[tuple[int, str]]:
 
 def _organizer_choices() -> list[tuple[int, str]]:
     """The tiers the organizer reward may be for (spec 2026-12-17 OR1): the subscriptions on offer, not the hidden
-    complimentary one, and those already chosen that are no longer sold, which still qualify their members and so
-    must survive a save of the rest."""
+    complimentary one, and those already chosen but no longer sold, which still qualify their members and must survive
+    a save."""
     choices = [(offer.id, offer.title) for offer in _gift_tiers() if offer.provider_kind != COMPLIMENTARY]
     offered = {offer_id for offer_id, _title in choices}
     kept = [offer_id for offer_id in reward_offers() if offer_id not in offered]
@@ -423,9 +423,10 @@ MONTHS = {'month': 1, 'year': 12}   # D6: compared a month at a time
 
 
 def _price_warnings() -> list[str]:
-    """The organizer reward's price warning (spec 2026-12-17 D6): a member could refer accounts they pay for themselves,
-    so T referred members at the cheapest price a referral could be paying should cost more than a qualifying tier is
-    worth. One line for each qualifying tier where they do not, compared a month at a time and in one currency."""
+    """The organizer reward's price warning (spec 2026-12-17 D6): a member could refer accounts they pay for
+    themselves, so the threshold's number of referred members at the cheapest price should cost more than a qualifying
+    tier is worth. One line for each qualifying tier where they do not, compared a month at a time and in one
+    currency."""
     chosen = reward_offers()
     if not chosen:
         return []
@@ -486,9 +487,9 @@ def _benefit_reach(choice: str | None) -> list[Offer]:
 
 
 def _providers_admins_alone() -> str | None:
-    """Why the signed-in manager may not change the payment providers, or None (T8, owner 2026-11-17): with a provider's
-    credentials or webhook secret they could forge payments, and so the role a tier carries. While any subscription (or
-    complimentary membership) carries one they could not attach, that is an admin's."""
+    """Why the signed-in manager may not change the payment providers, or None (T8, owner 2026-11-17): a provider's
+    credentials or webhook secret could forge payments, and so the role a tier carries. While any subscription (or
+    complimentary membership) carries a role they could not attach, only an admin may."""
     locked = sorted({offer.title for offer in Offer.query.filter_by(kind='subscription')
                      if not may_manage_offer(current_user, offer)})
     if not locked:
@@ -550,9 +551,9 @@ def admin_payments_complimentary(user_id):
 @login_required
 @permission_required('manage monetization')
 def admin_payments_end_refunded(subscription_id):
-    """End a local account's paid plan whose payment an admin refunded in full where its provider does not tell us, as
-    a bitcoin refund made outside its invoice (refund policy 2026-12-18). Locked, so a second request at once finds it
-    ended."""
+    """End a local account's paid plan whose payment an admin refunded in full where its provider does not tell us,
+    such as a bitcoin refund made outside its invoice (refund policy 2026-12-18). The row is locked, so a second
+    request at once finds it ended."""
     subscription = MemberSubscription.query.filter_by(id=subscription_id, status='active') \
         .with_for_update(of=MemberSubscription).first()
     user = db.session.get(User, subscription.user_id) if subscription is not None else None

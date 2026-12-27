@@ -1,17 +1,9 @@
-"""Bundled copies of the JSON-LD contexts LD signatures normalize against.
+"""Bundled copies of the JSON-LD contexts LD signatures normalize against, and the check that a signature covers a
+document's JSON.
 
-`LDSignature.normalized_hash` runs `jsonld.normalize`, which resolves every
-`@context` URL through pyld's document loader. pyld's default loader fetches
-each one over the network on every call, with no cache and no timeout, so an
-inbox LD-signature check failed whenever w3id.org or w3.org was slow or down.
-It was also SSRF: the sender chooses @context, so any actor could make this
-server GET an arbitrary URL before its signature was even checked. These
-documents are effectively frozen, so they are served from memory, and any
-other context is refused rather than fetched.
-
-The two documents were fetched once from their real URLs and pasted in
-as-received, not hand-written, so URDNA2015 normalization sees exactly what
-the network would serve.
+pyld's default loader fetches every `@context` URL, which the sender chooses, before the signature is checked (SSRF).
+So the known contexts are served from memory and any other is refused. The two documents are pasted in as their
+servers sent them, so URDNA2015 normalization sees exactly those bytes.
 """
 import json
 import re
@@ -19,9 +11,8 @@ import warnings
 
 from pyld import jsonld
 
-# pyld warns as it ignores a term defined as a reserved '@'-shaped value, and only the first time it processes that
-# context in a process (its context cache). check_ld_coverage refuses such a document with a reason of its own
-# ("... is ignored by JSON-LD"), so the warning adds nothing; ignored, as app/utils.py ignores bs4's.
+# pyld warns once per context of a term defined as a reserved '@'-shaped value; check_ld_coverage refuses such a
+# document with a reason of its own.
 warnings.filterwarnings('ignore', message='values beginning with "@" are reserved', category=SyntaxWarning,
                         module='pyld.jsonld')
 
@@ -53,13 +44,9 @@ def ld_document_loader(url, options=None):
     return bundled_document(url)
 
 
-# ---------------------------------------------------------------------------
-# What an LD signature covers, and the gate that refuses a document whose JSON
-# says more than its signed graph does.
-# ---------------------------------------------------------------------------
+# What an LD signature covers, and the gate that refuses a document whose JSON says more than its signed graph
 
-# The extension terms pyfedi itself declares in its outgoing @context (the same
-# map Lemmy declares). `default_context` sends exactly this.
+# The extension terms pyfedi declares in its outgoing @context, sent by `default_context`; Lemmy declares the same map
 PYFEDI_CONTEXT_TERMS = {
     "lemmy": "https://join-lemmy.org/ns#",
     "litepub": "http://litepub.social/ns#",
@@ -82,9 +69,8 @@ PYFEDI_CONTEXT_TERMS = {
     "identifier": "sc:identifier"
 }
 
-# Mastodon's inline term map, copied from CONTEXT_EXTENSION_MAP in its
-# app/helpers/context_helper.rb (main, 2026-10). A Mastodon document carries the
-# subset of it that its object uses.
+# Mastodon's inline term map: CONTEXT_EXTENSION_MAP in its app/helpers/context_helper.rb (main, 2026-10). A Mastodon
+# document carries the subset its object uses.
 MASTODON_CONTEXT_TERMS = {
     "toot": "http://joinmastodon.org/ns#",
     "schema": "http://schema.org#",
@@ -169,8 +155,8 @@ def _shape(definition: dict) -> tuple:
 
 def _canonical_definitions() -> dict[str, set[tuple]]:
     """term -> the definitions it may have: the bundled contexts', plus pyfedi's and Mastodon's extension terms.
-    Extension prefixes (toot, schema, ...) are left out: what matters is the IRI a term resolves to, not the
-    prefix it was spelled with."""
+    Extension prefixes (toot, schema, ...) are left out: what matters is the IRI a term resolves to.
+    """
     allowed: dict[str, set[tuple]] = {}
     bundled = _process_context(_process_context(None, None), list(BUNDLED_LD_CONTEXTS))
     for term, definition in bundled['mappings'].items():
@@ -295,49 +281,31 @@ def _check_node(node, active_ctx) -> None:
 
 
 def check_ld_coverage(document: dict) -> None:
-    """Refuses (LDCoverageError) a document whose JSON an LD signature does not actually cover.
+    """Raise LDCoverageError for a document whose JSON an LD signature does not actually cover.
 
-    An RsaSignature2017 signs the URDNA2015 normalization of the document's RDF graph, but pyfedi reads the JSON
-    keys. Anything that changes the JSON without changing the graph keeps the signature valid, so a signed
-    document is accepted only when every key and value pyfedi could read is pinned to the graph:
+    An RsaSignature2017 signs the document's RDF graph, but pyfedi reads the JSON keys, so every key and value it
+    could read must be pinned to the graph:
 
-    1. Every @context, at the top level and in any nested object (lists included), is a bundled context URL
-       (BUNDLED_LD_CONTEXTS) or an inline term map. Inline maps exist because Mastodon sends one with every
-       LD-signed activity; one is accepted only if each of its terms is a plain term (no '@' keywords, no
-       compact-IRI terms) whose definition is a string, or an object of '@id', '@type' (not '@vocab'/'@json'/
-       '@none') and '@container' ('@list', '@set' or '@language' only), and:
-       - a term the bundled contexts, pyfedi or Mastodon already define (CANONICAL_LD_TERMS) keeps one of
-         those definitions. Redefining 'content' as a blank node and adding 'realcontent' for as:content, or
-         'id' as an alias elsewhere, is the remap that moved forged text into the key pyfedi reads;
-       - any other term maps into a known namespace (KNOWN_LD_NAMESPACES), never to a keyword ('realid':
-         '@id'), a blank node, or an IRI a canonical term already uses (an alias that would let a signed
-         value be moved out of, or into, a key pyfedi reads).
-    2. Every key, recursively except inside language maps, is a term the active context defines. With the
-       activitystreams context's '@vocab': '_:' an undefined key becomes a blank-node property, which
-       normalization drops, so its value was never signed ('sensitive', 'stickied' without a context).
-       Other '@' keywords and absolute-IRI keys are refused for the same reason.
-    3. Every 'id', and every string under an '@id'-typed term ('actor', 'inReplyTo', 'to', ...), is an
-       absolute IRI, and every 'type' a defined term or absolute IRI: a relative IRI is dropped from the
-       graph, and a blank-node label can be swapped for another without changing the normalized hash.
-       Compact IRIs ('as:Public', 'as:Note') are refused there, and so is a 'type' spelled as the absolute
-       IRI of a defined term: the graph cannot tell the spellings apart, pyfedi's string comparisons can.
+    1. Every @context, nested ones included, is a bundled URL (BUNDLED_LD_CONTEXTS) or an inline term map, which
+       Mastodon sends with every LD-signed activity. A term of an inline map that is already defined
+       (CANONICAL_LD_TERMS) keeps its definition. Any other maps into a known namespace (KNOWN_LD_NAMESPACES), never
+       to a keyword, a blank node or a canonical term's IRI: a remap would let forged text into a key pyfedi reads.
+    2. Every key, except inside language maps, is a term the active context defines. Normalization drops an undefined
+       key, so its value was never signed.
+    3. Every 'id' and every string under an '@id'-typed term is an absolute IRI, and every 'type' a defined term or an
+       absolute IRI: a relative IRI is dropped from the graph. Compact IRIs ('as:Public') and a 'type' spelled as a
+       defined term's IRI are refused, as the graph cannot tell the spellings apart and pyfedi's string comparisons
+       can.
 
-    This is defence in depth, not a proof that the JSON equals the graph (ruling R-LDDOWNGRADE). Accepted
-    residuals: node merging (properties moved between JSON occurrences of one @id), ordering, multiplicity
-    and shape (list order, duplicates, scalar versus list, a string versus {"id": ...}), and renames between
-    non-canonical terms that map to one IRI. They can still change what pyfedi reads from the activity
-    itself (its type-specific fields, e.g. a Like's or Follow's), but not post content or addressing: an
-    LD-accepted Create or Update has its object, and its to/cc/audience/target, replaced by the origin's
-    copy; an LD-accepted Delete needs the origin to have stopped serving the object
-    (app.activitypub.util.verify_ld_accepted_activity); an LD-accepted Announce's inner Create, Update or
-    Delete gets the same treatment (verify_announced_inner, ld_signed); rows logged for such a delivery are
-    never replayed (LD_SIGNED_LOG_PREFIX); and null values and empty lists are stripped after verification
-    (strip_empty_values).
+    This is defence in depth, not proof that the JSON equals the graph (ruling R-LDDOWNGRADE). Node merging, ordering,
+    multiplicity, shape and renames between non-canonical terms remain possible. They can change an activity's
+    type-specific fields but not post content or addressing, which verify_ld_accepted_activity and
+    verify_announced_inner take from the origin.
     """
     try:
         _check_node(document, _process_context(None, None))
     except RecursionError:
-        # The gate recurses once per level of nesting, and JSON can nest past the interpreter's recursion limit
+        # JSON can nest past the interpreter's recursion limit
         raise LDCoverageError('the document is nested too deeply to check') from None
 
 
@@ -346,13 +314,10 @@ def _is_empty(value) -> bool:
 
 
 def strip_empty_values(node) -> None:
-    """In place, bottom-up: drops null values, empty lists and empty objects.
-
-    Run on an LD-verified document so that pyfedi never reads a value the signature did not cover: a null
-    produces no triple, so an injected 'commentsEnabled': null or 'sensitive': null keeps the normalized hash
-    but would otherwise lock a post or clear a flag. It only ever removes: an empty list or object can itself
-    be signed (rdf:nil for an empty @list, a blank node for {}), and stripping it loses that signed value,
-    which pyfedi then reads as absent. A peer's 'summary': null or 'inReplyTo': null simply becomes absent."""
+    """In place, bottom-up: drops null values, empty lists and empty objects. Run on an LD-verified document, since a
+    null produces no triple: an injected 'commentsEnabled': null keeps the hash but would lock a post. An empty list
+    or object that was signed is lost too, and reads as absent.
+    """
     if isinstance(node, dict):
         for key in list(node):
             strip_empty_values(node[key])

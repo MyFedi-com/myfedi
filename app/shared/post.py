@@ -67,10 +67,8 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
         elif vote_direction == 'downvote' and not can_downvote(user, post.community):
             return user.id
         elif vote_direction == 'reversal':
-            # The twin of app/shared/reply.py's gate, and it moves with it. 'reversal'
-            # names no permission of its own, so the gate is the permission that would
-            # have cast the vote being undone. app/api/alpha/utils/post.py maps any
-            # score that is not +/-1 to 'reversal' exactly as the reply API does.
+            # 'reversal' names no permission of its own, so the gate is the permission that would have cast the vote
+            # being undone, as in app/shared/reply.py.
             existing_vote = db.session.query(PostVote).filter_by(
                 user_id=user.id, post_id=post_id).first()
             if existing_vote:
@@ -128,12 +126,7 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
 def bookmark_post(post_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # D1125. `mark_post_read` INSERTs into `read_posts`, whose `read_post_id`
-    # is a foreign key, so an id that does not resolve was
-    # `psycopg2.errors.ForeignKeyViolation: insert or update on table
-    # "read_posts" violates foreign key constraint` -- a 500, although the web
-    # route already catches `NoResultFound` to answer 404 and the API arm
-    # expects the same. The write ran BEFORE anything checked the row exists.
+    # `read_posts.read_post_id` is a foreign key; the callers answer NoResultFound as not found (D1125).
     if db.session.get(Post, post_id) is None:
         raise NoResultFound
 
@@ -190,10 +183,7 @@ def unboost_post(post_id: int, src, auth=None):
 def remove_bookmark_post(post_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # D1125's other half: the web route catches `NoResultFound` to answer 404,
-    # and nothing here ever raised it, so an id that does not resolve got 200
-    # and the message "This post was not bookmarked." -- which is true of every
-    # post that does not exist, and says nothing about the one asked for.
+    # The web route answers NoResultFound with a 404 (D1125).
     if db.session.get(Post, post_id) is None:
         raise NoResultFound
 
@@ -295,7 +285,8 @@ def requested_local_only(input, src, user, community) -> bool:
     A local-only author or community always decides it. In the local microblogs community the author chooses per post
     (the web form's `private_microblog`, the API's `local_only`), and saying nothing there means their
     `microblogs_private` setting. Elsewhere only an API caller asking for it counts (PeerTube's Internal, W2.3 ruling
-    U1): a post can only be made more private."""
+    U1).
+    """
     if content_local_only(user, community):
         return True
     if src == SRC_API:
@@ -356,18 +347,8 @@ def make_post(input, community, type, src, auth=None, uploaded_file=None, album=
         title = input['title']
         url = input['url']
         language_id = input['language_id']
-        # D1407. The web forms require `^https?://` of this field
-        # (`CreateLinkForm.link_url`, `CreateVideoForm.video_url`); the API schema only
-        # DOCUMENTS it -- `fields.String(metadata={"format": "url"})`, and marshmallow
-        # does not validate `metadata`. The banned-domain check below is no help either:
-        # `domain_from_url('javascript:alert(1)')` is None, so the whole block is skipped.
-        # Ten templates render `post.url` as a bare href (D1404), so any authenticated
-        # API client could post a clickable `javascript:` link. Measured:
-        #
-        #     PROBE api post.url = 'javascript:alert(document.domain)'
-        #
-        # Refused rather than dropped, as the API's avatar and cover are (D1405): the
-        # caller is waiting for an answer and can fix the value.
+        # Only http(s), as the web forms require: marshmallow does not validate the schema's "format": "url", and
+        # post.url is rendered as a bare href (D1407). Refused, not dropped: the caller can fix the value.
         if url and _as_url(url) is None:
             raise Exception('url must be an http:// or https:// url')
 
@@ -471,8 +452,8 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
     """Store `uploaded_file`, an image uploaded with `post`: refuse a type not allowed, re-encode it as configured
     (MEDIA_IMAGE_FORMAT, MAX_DIMENSION, QUALITY) without metadata, refuse a blocked image, move it to S3 when that is
     on. Marks the post AI-generated when the image says it is (C2PA). Returns its url, on the post's domain or in the
-    bucket, the name of the file written (File.wrote_its_source) and its hash, if hashing is on. The post image and
-    each album picture (Pixelfed interop R5) are stored by it."""
+    bucket, the name of the file written (File.wrote_its_source) and its hash, if hashing is on. Raises an Exception
+    for a refusal."""
     hash = None
     # check if this is an allowed type of file
     allowed_extensions = ['.gif', '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.mpo', '.avif', '.svg']
@@ -504,10 +485,8 @@ def store_post_image(post: Post, uploaded_file) -> tuple[str, str, str | None]:
     if final_ext in ('.heic', '.heif'):
         register_heif_opener()
     if final_ext == '.svg':
-        # An SVG that cannot be sanitized is rejected: the '.svg' branch
-        # below skips the Pillow re-encode, so nothing downstream would
-        # repair or re-check the file. sanitize_svg has already destroyed it
-        # by the time it returns False.
+        # The '.svg' branch below skips the Pillow re-encode, so an SVG that cannot be sanitized is refused
+        # (sanitize_svg has already deleted it).
         if not sanitize_svg(final_place):
             raise Exception('SVG file could not be sanitized')
 
@@ -590,10 +569,9 @@ def _thumbnail_source(file: File) -> str:
 
 def set_local_album(post: Post, images: list) -> None:
     """Make `post.gallery` a gallery post's pictures (spec 2026-11-01 G-2), replacing what it held: each `{url,
-    alt_text}` and, for one of our uploads, the `file_name` and `hash` it was stored with, at weight 0.. in order. The
-    layout of an inbound gallery (set_post_gallery), so rendering, the API and the serializers read it as they read
-    one. A picture already in the album keeps its File, sized and with our upload's file left on disk; one
-    that leaves the album is deleted with its file; a new one is sized. The caller commits."""
+    alt_text}` and, for one of our uploads, the `file_name` and `hash` it was stored with, at weight 0.. in order, the
+    layout of an inbound gallery (set_post_gallery). A picture already in the album keeps its File; one that leaves the
+    album is deleted with its file; a new one is sized. The caller commits."""
     rows = db.session.execute(post_file.select().where(post_file.c.post_id == post.id)).all()
     old = {file.source_url: file for file in File.query.filter(File.id.in_([row.file_id for row in rows])).all()}
     db.session.execute(post_file.delete().where(post_file.c.post_id == post.id))
@@ -627,18 +605,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         title = input['title'].strip()
         body = input['body']
         url = input['url']
-        # D1407. The web forms require `^https?://` of this field
-        # (`CreateLinkForm.link_url`, `CreateVideoForm.video_url`); the API schema only
-        # DOCUMENTS it -- `fields.String(metadata={"format": "url"})`, and marshmallow
-        # does not validate `metadata`. The banned-domain check below is no help either:
-        # `domain_from_url('javascript:alert(1)')` is None, so the whole block is skipped.
-        # Ten templates render `post.url` as a bare href (D1404), so any authenticated
-        # API client could post a clickable `javascript:` link. Measured:
-        #
-        #     PROBE api post.url = 'javascript:alert(document.domain)'
-        #
-        # Refused rather than dropped, as the API's avatar and cover are (D1405): the
-        # caller is waiting for an answer and can fix the value.
+        # Only http(s), as in make_post (D1407).
         if url and _as_url(url) is None:
             raise Exception('url must be an http:// or https:// url')
         if type == POST_TYPE_GALLERY:   # its own page, as the web form gives it (spec 2026-11-01 G-3)
@@ -691,9 +658,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         # Parse event data from API
         event_data = input.get('event', None)
         if event_data:
-            # Parse datetime strings to datetime objects. Events are wall-clock times: the digits are kept
-            # naive, read in the event's own timezone, and any offset is dropped. Polls, below, are UTC
-            # instants instead. Intended, not an inconsistency (D297).
+            # Parse datetime strings to datetime objects. Events are wall-clock times in the event's own timezone, so
+            # any offset is dropped; polls, below, are UTC instants (D297).
             if 'start' in event_data:
                 if isinstance(event_data['start'], str):
                     event_data['start'] = datetime.fromisoformat(event_data['start'].replace('Z', '+00:00')).replace(tzinfo=None)
@@ -748,9 +714,9 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         timezone = input.timezone.data
         image_alt_text = input.image_alt_text.data if hasattr(input, 'image_alt_text') and input.image_alt_text else ''
         if getattr(input, 'episode_number', None) is not None and episode_form_wanted(post.community):
-            # A17.4: the web form of a podcast episode; the API never has them. make_post comes through here too.
-            # Not a guard on its own: any post in a local podcast community passes it, so a form that still has the
-            # fields writes them. The routes prune the fields from forms of posts that are not episodes.
+            # A17.4: the web form of a podcast episode; the API never has them. Not a guard on its own: any post in a
+            # local podcast community passes it, so the routes prune the fields from forms of posts that are not
+            # episodes.
             with_episode(post, input.episode_number.data, input.season.data, input.explicit.data)
 
         # Extract poll data from form
@@ -850,7 +816,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
             post.type = POST_TYPE_IMAGE
 
     if scheduled_for and post.status != POST_STATUS_PROCESSING:   # A13.7: processing media is published by probe_media
-        # an author who never chose a timezone schedules in UTC (v1.8.10's ZoneInfo(None) was a TypeError)
+        # an author who never chose a timezone schedules in UTC
         date_with_tz = post.scheduled_for.replace(tzinfo=ZoneInfo(post.timezone or 'UTC'))
         if date_with_tz.astimezone(ZoneInfo('UTC')) > utcnow(naive=False):
             post.status = POST_STATUS_SCHEDULED
@@ -936,10 +902,7 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         if final_ext in ('.heic', '.heif'):
             register_heif_opener()
         if final_ext == '.svg':
-            # An SVG that cannot be sanitized is rejected: the '.svg' branch
-            # below skips the Pillow re-encode, so nothing downstream would
-            # repair or re-check the file. sanitize_svg has already destroyed it
-            # by the time it returns False.
+            # As in store_post_image: an SVG that cannot be sanitized is refused.
             if not sanitize_svg(final_place):
                 raise Exception('SVG file could not be sanitized')
 
@@ -1016,18 +979,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
                                 'orig_post_title': post.title,
                                 'orig_post_body': post.body,
                                 'orig_post_domain': post.domain.name,
-                                # D1391. Renamed from `author_user_name`, which no
-                                # consumer of THIS subtype read:
-                                # app/templates/user/notifs/20.html:110 reads
-                                # `suspect_user_user_name`, the same name the report
-                                # templates use. `author_user_name` remains the right
-                                # key in the dicts for other subtypes, whose own blocks
-                                # do read it -- it was simply the wrong one here.
-                                #
-                                # Renamed rather than added, so all four writers of
-                                # this dict now have the SAME shape, which is reason (2)
-                                # of the arbitration recorded in
-                                # tests/test_ap_update_post_tails.py's banner.
+                                # The key app/templates/user/notifs/20.html reads for this subtype; others read
+                                # `author_user_name` (D1391).
                                 'suspect_user_id': user.id,
                                 'suspect_user_user_name': user.stored_link(),
                                 }
@@ -1124,9 +1077,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         # unless something upstream happened to emit SQL, and the caller's alt text was dropped for some urls.
         post.image.alt_text = image_alt_text
 
-    # A gallery's pictures (spec 2026-11-01 G-5, G-6): the API's `gallery`, or the web form's (gallery_form_pictures). None
-    # keeps them; a post that is not a gallery has none. Done whether or not the url changed: a gallery's url is its
-    # own page, which an edit does not change.
+    # A gallery's pictures (spec 2026-11-01 G-5, G-6): the API's `gallery`, or the web form's (gallery_form_pictures).
+    # None keeps them; a post that is not a gallery has none. Done whether or not the url changed.
     if type == POST_TYPE_GALLERY:
         if album is not None:
             if not 2 <= len(album) <= max_album_images():
@@ -1194,21 +1146,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
         event.participant_count = event_data.get('participant_count', 0)
         event.full = event_data.get('full', False)
         event.online = event_data.get('online', False)
-        # D1407. The same rule the federated path applies in `new_post` and
-        # `update_post_from_activity` (D1403), at the LOCAL producer of the same three
-        # columns. This block serves both the web form and the API: the form validates
-        # `online_link` with `Regexp(r'^https?://')` and does not offer the other two at
-        # all, while the API accepts all three as `fields.String` with a documented
-        # format and no validation. Measured, through `make_post(..., src=SRC_API)`:
-        #
-        #     PROBE api online_link                = 'javascript:alert(document.domain)'
-        #     PROBE api external_participation_url = 'javascript:alert(2)'
-        #     PROBE api buy_tickets_link           = 'javascript:alert(3)'
-        #
-        # `post/_post_full.html:219` renders `online_link` as a bare href. Dropped rather
-        # than refused, matching `_as_url`'s use on the federated side: None is what these
-        # columns hold for an event that named no link, and the rest of the event is still
-        # what the author asked for.
+        # Only http(s), as the federated path has it (D1403, D1407): the API does not validate these, and they are
+        # rendered as bare hrefs. Dropped, not refused: None is what the columns hold for an event that named no link.
         event.online_link = _as_url(event_data.get('online_link'), 1024)
         event.more_info_url = _as_url(event_data.get('more_info_url'), 1024)  # R223
         event.join_mode = event_data.get('join_mode', 'free')
@@ -1533,18 +1472,8 @@ def move_post(post_id: int, target_id: int, src, auth=None):
         old_community_id = post.community_id
         target_community = db.session.get(Community, target_id)
 
-        # D1102. Only the SOURCE community was ever consulted. A moderator of
-        # any community could therefore move a post into any other one --
-        # including a PRIVATE community they do not belong to, which is
-        # content injected past its membership. Measured: `PROBE am1 mod moves
-        # into a private community: 302 | post now in theirs (private=True)`.
-        #
-        # The test is the destination's MEMBERSHIP, not `can_create_post`:
-        # moving is a moderation action, and `can_create_post` would also
-        # bring in the poster-side conditions -- verification, keys,
-        # `ban_posts` -- which are about authoring a new post and not about
-        # where an existing one may be filed. Placed in this helper so the web
-        # route and the API are covered by one check (fact 478).
+        # A moderator may move a post only where they may read: never into a private community they do not belong to
+        # (D1102). Not `can_create_post`, whose conditions are about authoring a new post.
         if target_community is None or target_community.banned or target_community.is_gone() or \
                 (target_community.private and
                  target_community.id not in community_membership_private(user.id)) or \
@@ -1611,9 +1540,8 @@ def _set_featured(post, user, featured: bool) -> None:
 
 
 def feature_published_post(post) -> None:
-    """Feature a post its author marked sticky when making it, once it is published. add_post leaves an unpublished
-    post's sticky to here: an Add to the featured collection, and a modlog row, for a post no one can see yet would
-    name an object peers cannot fetch."""
+    """Feature a post its author marked sticky when making it, once it is published: before that, an Add to the
+    featured collection and a modlog row would name an object peers cannot fetch."""
     if post.sticky and can_mod_post(post, post.author):
         _set_featured(post, post.author, True)
 
@@ -1822,9 +1750,8 @@ def vote_for_poll(post_id, votes, src, auth=None):
         msg = 'Choice does not belong to this poll.'
         if src == SRC_API:
             raise Exception(msg)
-        # D415: a single-mode vote has exactly one choice, so a foreign or
-        # non-integer one leaves nothing to record -- refuse it, and tell the
-        # route not to report the vote as cast.
+        # D415: a single-mode vote has exactly one choice, so a foreign or non-integer one is refused, and False tells
+        # the route not to report the vote as cast.
         if poll.mode == 'single':
             flash(_(msg), 'error')
             return False

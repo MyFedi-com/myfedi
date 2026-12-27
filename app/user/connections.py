@@ -1,8 +1,8 @@
 """A member's connected accounts (spec docs/superpowers/specs/2026-11-13-connected-accounts-design.md §3).
 
-Connecting runs on the member's home domain, under that domain's app or the instance's (spec 18, C9, C10): each
-service knows the redirect addresses registered with it. What the sign-in hands back before the member has chosen (a code verifier, several Pages' tokens) travels in the session sealed under
-CONNECTIONS_SECRETS_KEY, since Flask's session cookie is signed but readable.
+Connecting runs on the member's home domain, under that domain's app or the instance's (spec 18, C9, C10), as each
+service knows the redirect addresses registered with it. What the sign-in hands back before the member has chosen
+travels in the session sealed under CONNECTIONS_SECRETS_KEY, as Flask's session cookie is signed but readable.
 """
 import secrets
 from datetime import date
@@ -294,9 +294,7 @@ def user_crosspost_retry(crosspost_id):
     return redirect(f'/post/{row.post_id}')
 
 
-# --------------------------------------------------------------------------
 # a Bluesky account made here (ATProto spec §8, §9)
-# --------------------------------------------------------------------------
 
 def _own_hosted_or_404(connection_id: int) -> SocialConnection:
     connection = _own_connection_or_404(connection_id)

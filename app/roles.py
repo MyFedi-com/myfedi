@@ -60,9 +60,7 @@ class RoleError(Exception):
         self.grants = grants or []
 
 
-# --------------------------------------------------------------------------
-# Reading
-# --------------------------------------------------------------------------
+# --- Reading ---
 
 def holder_ids(role: Role) -> list[int]:
     return list(db.session.scalars(db.select(RoleGrant.user_id).where(RoleGrant.role_id == role.id).distinct()))
@@ -82,9 +80,7 @@ def describe_scopes(scopes: dict[str, set[int] | None]) -> str:
                      for permission, domains in sorted(scopes.items()))
 
 
-# --------------------------------------------------------------------------
-# Checks
-# --------------------------------------------------------------------------
+# --- Checks ---
 
 def _must_be_admin(actor: User) -> None:
     if actor is None or not actor.is_admin():
@@ -164,9 +160,7 @@ def _log(action: str, actor: User, *, role_name: str, role: Role | None = None, 
     add_to_modlog(action, actor=actor, target_user=target, reason=reason, link=link, link_text=link_text)
 
 
-# --------------------------------------------------------------------------
-# Roles
-# --------------------------------------------------------------------------
+# --- Roles ---
 
 def create_role(actor: User, name: str, description: str, listed_publicly: bool, permissions, *,
                 listed_on_about: bool = False) -> Role:
@@ -227,9 +221,7 @@ def delete_role(actor: User, role: Role, revoke: bool) -> None:
     _log('delete_role', actor, role_name=name)
 
 
-# --------------------------------------------------------------------------
-# Grants
-# --------------------------------------------------------------------------
+# --- Grants ---
 
 def grant_role(actor: User, user: User, role: Role, expires_at: datetime | None = None) -> RoleGrant:
     _must_be_admin(actor)
@@ -318,9 +310,7 @@ def remove_expired_grants() -> int:
     return len(expired)
 
 
-# --------------------------------------------------------------------------
-# Roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md)
-# --------------------------------------------------------------------------
+# --- Roles carried by subscription tiers (plan docs/superpowers/plans/2026-11-16-tier-roles.md) ---
 
 @role_names_changed.connect
 def _tier_roles_changed(_user) -> None:
@@ -394,8 +384,8 @@ def set_offer_roles(actor: User, offer: Offer, roles) -> int:
 
 def _codes_off(offer: Offer) -> int:
     """Turn off the codes that hand `offer` out (a gift of it, or a discount for it or for any offer) whose maker may
-    not manage it now that it carries more (security review 2026-11-16): made before, they would hand out its new role
-    for a manager who couldn't. A member's referral code is not one of these."""
+    not manage it now that it carries more (security review 2026-11-16): they would hand out its new role for a manager
+    who couldn't. A member's referral code is not one of these. Returns how many."""
     codes = PromoCode.query.filter(PromoCode.active.is_(True), PromoCode.owner_id.is_(None),
                                    or_(PromoCode.offer_id == offer.id,
                                        and_(PromoCode.offer_id.is_(None), PromoCode.kind.in_(DISCOUNT_KINDS)))).all()

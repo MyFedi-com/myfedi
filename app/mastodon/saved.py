@@ -1,10 +1,10 @@
-"""What a person keeps, listed for a Mastodon app: their bookmarks (PieFed's bookmarks of posts and comments), their
-favourites (M5: their upvotes), the accounts they block and the domains they block. Mastodon's domain block is a
-block of a whole server, which is PieFed's instance block (a link domain's block, DomainBlock, is another thing), made
-and lifted through the shared functions the web's and the alpha API's use (app.shared.site).
+"""What a person keeps, listed for a Mastodon app: their bookmarks, their favourites (M5: their upvotes), and the
+accounts and domains they block. Mastodon's domain block is PieFed's instance block (a link domain's block,
+DomainBlock, is another thing), made and lifted through app.shared.site.
 
-Each list is paged by when the thing was kept (app.mastodon.keyed). A bookmark or favourite of a status the person may
-no longer read, and a block of an account or server hidden on this domain, is left out, as the web's lists leave them."""
+Each list is paged by when the thing was kept (app.mastodon.keyed). A status the person may no longer read, or an
+account or server hidden on this domain, is left out.
+"""
 from flask import g, jsonify, request
 
 from app.extensions import db

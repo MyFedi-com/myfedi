@@ -12,10 +12,8 @@ ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024   # 512 MiB until 2026-10-30: too tight
 # ...) could follow `file:` references to other local files. Only the demuxers of accepted media may run.
 _INPUT_LIMITS = ['-protocol_whitelist', 'file',
                  '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,ogg']
-# One thread for the decoder (before -i) and one for the JPEG encoder (after it): ffmpeg's default is one per core
-# for each, and on a many-core host their buffers can outgrow ADDRESS_SPACE_BYTES (under 512 MiB, on 32 cores, a
-# portrait 1080p frame failed with get_buffer() in the decoder, then 'Error while opening encoder' about 4 times in
-# 10). One frame needs no more.
+# One thread for the decoder (before -i) and one for the JPEG encoder (after it): ffmpeg's default is one per core for
+# each, whose buffers can outgrow ADDRESS_SPACE_BYTES on a many-core host. One frame needs no more.
 _DECODE_LIMITS = ['-threads', '1']
 _ENCODE_LIMITS = ['-threads', '1']
 # A rendition (W2.1b): two encoder threads at 480p or less stay well inside ADDRESS_SPACE_BYTES. One may take

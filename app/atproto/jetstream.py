@@ -1,13 +1,11 @@
 """The Jetstream consumer (ATProto spec 2026-11-23 §4, §7): `flask atproto-jetstream`, one long-lived process per
 deployment, run as a service of its own.
 
-It subscribes to ATPROTO_JETSTREAM_URL (Jetstream v2) for the DIDs PieFed wants: every ATProto actor someone here
-follows, and every member's Bluesky identity. At most SHARD DIDs travel on one socket (the filter is in the URL, and
-Jetstream refuses more than 10,000 query parameters: §16), so more DIDs mean more sockets. A v2 filter cannot change
-on a live socket, so when the wanted DIDs change (looked at each RECHECK seconds) every socket closes and opens again
-with the new filter from the cursor, which loses nothing: a cursor replays from its event on (at least once), and
-`atproto_record` makes each record once. Each event is handed to a Celery worker (app.atproto.ingest.take); the
-consumer itself never waits on the database beyond reading the DIDs and keeping the cursor.
+It subscribes to ATPROTO_JETSTREAM_URL (Jetstream v2) for every ATProto actor someone here follows and every member's
+Bluesky identity, at most SHARD DIDs on one socket (Jetstream refuses more than 10,000 query parameters: §16). A
+filter cannot change on a live socket, so when the wanted DIDs change (looked at each RECHECK seconds) every socket
+reopens from the cursor, which replays at least once; `atproto_record` makes each record once. Events are handed to a
+Celery worker (app.atproto.ingest.take).
 """
 import asyncio
 import json

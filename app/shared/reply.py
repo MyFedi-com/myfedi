@@ -36,12 +36,8 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
         elif vote_direction == 'downvote' and not can_downvote(user, reply.community):
             return user.id
         elif vote_direction == 'reversal':
-            # 'reversal' names no permission of its own -- it undoes whichever vote
-            # already exists -- so the gate is the permission that would have cast
-            # that vote. Without this arm both tests above are false for a reversal
-            # and the call reaches reply.vote() with no permission check at all, which
-            # let a user the community had banned from voting withdraw an existing
-            # vote (and, with an emoji, rewrite it) through the API.
+            # 'reversal' names no permission of its own, so the gate is the permission that would have cast the vote
+            # being undone; a voter the community banned may not withdraw or rewrite it.
             existing_vote = db.session.query(PostReplyVote).filter_by(
                 user_id=user.id, post_reply_id=reply_id).first()
             if existing_vote:
@@ -56,17 +52,8 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
     if user.banned or user_ip_banned():
         abort(403)
 
-    # D1306. `vote_for_post` gates its web path with these two and this function
-    # gated only its API path, so every permission they carry was enforced on
-    # posts and unenforced on comments for anybody using the site in a browser:
-    # a community that accepts no downvotes took them, a voter the community had
-    # banned kept voting, and so did a user whose reputation or attitude had put
-    # voting out of reach.
-    #
-    # It sits BELOW the ban refusal, where `vote_for_post` has it above: a
-    # banned user is refused with 403 rather than handed the buttons back
-    # unchanged, which says what happened, and `can_upvote` is false for them
-    # too so the order is what decides which answer they get.
+    # The gate `vote_for_post` has on its web path (D1306), but below the ban refusal: a banned user gets a 403 rather
+    # than the buttons back unchanged.
     if src == SRC_WEB:
         refused = (vote_direction == 'upvote' and not can_upvote(user, reply.community)) or (
                 vote_direction == 'downvote' and not can_downvote(user, reply.community))
@@ -110,10 +97,7 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
 def bookmark_reply(reply_id: int, src, auth=None):
     user_id = authorise_api_user(auth) if src == SRC_API else current_user.id
 
-    # D1125. Its post-level twin wrote to `read_posts` before checking, and
-    # answered a foreign-key violation for an id that does not resolve; this
-    # one simply inserted a bookmark pointing at nothing. Both ends now raise
-    # what the web routes already catch.
+    # The web routes answer NoResultFound with a 404 (D1125).
     if db.session.get(PostReply, reply_id) is None:
         raise NoResultFound
 

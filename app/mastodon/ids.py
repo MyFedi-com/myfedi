@@ -1,10 +1,11 @@
-"""Status ids (plan W1.2). A post and a comment are both statuses, but come from two tables with their own id
-sequences, so a status id is a snowflake, as Mastodon's own are: the second since 2000 at which it was posted
-(`posted_at`, the original server's time, as Mastodon keys a remote status), above one bit for the table and the whole
-row id (31 bits, all an Integer column holds). Ids grow with time whichever table they come from (Tusky orders its home
-timeline by id), fit in 63 bits until 2068, and name exactly one row: the time a remote server claims for its posts
-moves where they sort, never which row an id finds. Their time is at least a second, so every one is at least 2**32: the
-ids below are chat messages' (app.mastodon.chats), which read as direct statuses."""
+"""Status ids (plan W1.2). Posts and comments are both statuses but have their own id sequences, so a status id is a
+snowflake: the second since 2000 at which it was posted (`posted_at`), above one bit for the table and the whole row
+id (31 bits).
+
+Ids grow with time whichever table they come from, as Tusky orders its home timeline by id, and fit in 63 bits until
+2068. A remote server's claimed time moves where a post sorts, never which row an id finds. Every one is at least
+2**32: the ids below are chat messages' (app.mastodon.chats).
+"""
 from datetime import datetime, timedelta
 
 from app.extensions import db

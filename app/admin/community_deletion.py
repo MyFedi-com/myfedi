@@ -1,11 +1,9 @@
 """An admin's deletion of a community, with a grace period (usability D8).
 
-Deleting a community from the admin list was immediate and could not be undone. Now the admin's confirmation hides
-the community (banned, as before) and schedules its deletion for GRACE_DAYS later, logged with the admin's reason.
-Until then any admin who may administer it can restore it from the Communities list, which puts `banned` back as it
-was and logs that too. The daily job (delete_due_communities, in app/admin/routes.py beside the deletion task)
-deletes what is due: members on other servers are unsubscribed first and the row goes, as the immediate deletion
-did.
+The admin's confirmation hides the community (banned) and schedules its deletion for GRACE_DAYS later, logged with the
+admin's reason. Until then any admin who may administer it can restore it from the Communities list, which puts
+`banned` back as it was and logs that too. The daily job (delete_due_communities, in app/admin/routes.py beside the
+deletion task) unsubscribes members on other servers and deletes the row.
 """
 from __future__ import annotations
 
@@ -45,9 +43,8 @@ def restore(community: Community, actor) -> bool:
 
 
 def deletion_pending(community_id: int) -> CommunityDeletion | None:
-    """The deletion `community_id` waits for, if any. While one waits the community stays hidden: only restore()
-    unhides it, so no other path may clear `banned` (the admin edit form records the choice in `was_banned`, for
-    the restore; the owner's restore is refused)."""
+    """The deletion `community_id` waits for, if any. While one waits only restore() may clear `banned`: the admin edit
+    form records its choice in `was_banned`, and the owner's restore is refused."""
     return db.session.get(CommunityDeletion, community_id)
 
 

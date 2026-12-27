@@ -317,10 +317,11 @@ def verify(method: str, url: str, headers: Mapping[str, str], body: bytes, publi
     """Verify the request's RFC 9421 signature against `public_key_pem`; return the components it covers, with the
     verifying label's created time as the result's `created` (CoveredComponents).
 
-    With several labels the first that verifies wins; if none does, the last label's error is raised. Every
-    component in `required` must be covered (after normalise_covered). Content-Digest, when present, must match
-    `body` whether or not it is covered. With `key_id` (the keyId the caller resolved `public_key_pem` from) only
-    a label whose keyid parameter is exactly that can verify, so a label naming another key is never accepted."""
+    Of several labels the first that verifies wins; if none does, the last label's error is raised. Every component in
+    `required` must be covered (after normalise_covered). A Content-Digest must match `body` even when it is not
+    covered. With `key_id`, the keyId `public_key_pem` was resolved from, only a label naming exactly that key can
+    verify.
+    """
     inputs = parse_dictionary(_header(headers, 'signature-input') or '')
     if not inputs:
         raise VerificationFormatError('No Signature-Input header present')

@@ -1,17 +1,12 @@
 """A person's featured hashtags and featured accounts (ruling R7) over ActivityPub, both ways.
 
-Outbound, a local person's actor names two collections, Mastodon's `featuredTags` (Hashtag objects) and
-`endorsements` (the actor ids of the accounts they feature), served whole: there are at most 10 and 100 of them
-(app.shared.featured). Neither names anything a logged-out visitor could not see: a banned hashtag is left out, and
-so is an account that is banned, deleted, local-only or otherwise hidden from another server.
+Outbound, a local person's actor names two collections, Mastodon's `featuredTags` (Hashtag objects) and `endorsements`
+(actor ids), served whole. A banned hashtag, or an account another server may not see, is left out.
 
-Inbound, a remote actor's two collections are read when its profile is refreshed, and kept in the same tables a local
-person's are. The fetches are bounded: each collection URL, and the one `first` page a collection may point to, must
-be on the actor's own origin (scheme, host and port), so a remote actor can never make this server fetch another
-one; each fetch is fetch_object_capped's (at most OBJECT_MAX_BYTES, a deadline, no redirects); and no more items are
-read than this server keeps (MAX_FEATURED_TAGS, MAX_ENDORSEMENTS). Nothing named in them is fetched or created: a
-hashtag is kept only if PieFed already knows it and has not banned it, an account only if PieFed already holds it.
-A collection the actor no longer names clears what was kept; one that cannot be read leaves it as it was."""
+Inbound, a remote actor's two collections are read when its profile is refreshed. Each URL must be on the actor's own
+origin, fetches are capped (fetch_object_capped), and no more items are read than this server keeps. Nothing named in
+them is fetched or created: only hashtags and accounts already stored here are kept.
+"""
 from urllib.parse import urlsplit
 
 from flask import current_app
@@ -147,9 +142,10 @@ def keep_endorsements(user: User, items: list) -> None:
 
 
 def read_remote_collections(user: User, actor_json: dict) -> None:
-    """Keep what remote `user`'s actor document says they feature. A collection not named clears what was kept, one
-    that cannot be read (or is on another origin) leaves it. A failure is logged, never raised: it must not cost the
-    rest of the profile's refresh."""
+    """Keep what remote `user`'s actor document says they feature. A collection not named clears what was kept; one
+    that cannot be read, or is on another origin, leaves it. A failure is logged, never raised, so the profile's
+    refresh goes on.
+    """
     if user.is_local():
         return
     origin = origin_of(user.ap_profile_id)

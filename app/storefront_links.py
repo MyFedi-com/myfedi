@@ -19,8 +19,8 @@ from app.storefront import DomainInfo, _bare_host, _link_host, _origin, canonica
 
 
 # Stored and rendered links (spec §3.5). Attributes only, never text.
-# Characters a browser strips from a URL before parsing it (tab, LF, CR). We strip them too, so this module and the
-# browser cannot disagree about the host (`is_safe_redirect_target` uses the same table).
+# Characters a browser strips from a URL before parsing it (tab, LF, CR), so that we and the browser agree on the host.
+# `is_safe_redirect_target` uses the same table.
 URL_STRIPPED_BY_BROWSERS = str.maketrans('', '', '\t\n\r')
 _STORED_LINK_ATTRS = frozenset({'href', 'src', 'srcset'})
 _RENDER_LINK_ATTRS = _STORED_LINK_ATTRS | {'action'}
@@ -31,8 +31,8 @@ _REDIRECT_HEADERS = ('Location', 'HX-Redirect')
 
 
 class _SourceOrderFormatter(HTMLFormatter):
-    """bs4's 'minimal' formatter (only &, < and > escaped; script and style text verbatim) without its alphabetical
-    sort of attributes: a rewritten page keeps its attributes in the order the template wrote them."""
+    """bs4's 'minimal' formatter (only &, < and > escaped; script and style text verbatim), keeping attributes in the
+    order the template wrote them."""
 
     def attributes(self, tag):
         return list(tag.attrs.items())
@@ -52,11 +52,10 @@ _PROFILE_PATH = re.compile(r'^/(u|c)/([^/@?#]+)(?=[?#]|$)')
 
 
 def _rebase(url, base: str, hosts: frozenset[str], qualify: bool = True):
-    """`url` on origin `base` when it is an http(s) or scheme-relative URL whose host is in `hosts`. Everything after
-    the authority (path, query, fragment, a bare '?') is kept byte for byte, except that, with `qualify` (a page being
-    rendered, a redirect), the exact path `/u/<name>` or `/c/<name>` of a host other than `base`'s names that host
-    (`/u/<name>@<host>`): the account is not on `base`'s domain. Content being stored is never qualified (owner
-    ruling 2026-10-20): it would write the onion host into what federates. Any other value comes back unchanged."""
+    """`url` on origin `base` when it is an http(s) or scheme-relative URL whose host is in `hosts`, else unchanged.
+    Everything after the authority is kept byte for byte, except that with `qualify` (a page being rendered, a redirect)
+    the path `/u/<name>` or `/c/<name>` of a host other than `base`'s becomes `/u/<name>@<host>`, as the account is not
+    on `base`'s domain. Stored content is never qualified (owner ruling 2026-10-20): the onion host would federate."""
     if _link_host(url) not in hosts:
         return url
     parts = urlsplit(url)
@@ -77,8 +76,7 @@ _NON_SPACE_RUN = re.compile(r'[^\t\n\f\r ]+')
 
 def _srcset_urls(srcset: str) -> list[tuple[int, int]]:
     """The (start, end) of each candidate URL in a `srcset`: the first run free of ASCII white space at the start and
-    after each comma, less the commas that end it (`a.jpg, b.jpg 2x`, `a,b.jpg,`). A scan, not a pattern: linear in `srcset`
-    whatever runs of commas, spaces or letters it holds."""
+    after each comma, less the commas that end it (`a.jpg, b.jpg 2x`, `a,b.jpg,`). A scan, linear in `srcset`."""
     spans, i, size = [], 0, len(srcset)
     while True:
         i = _SPACE_RUN.match(srcset, i).end()
@@ -120,15 +118,15 @@ def _names_the_canonical(tag) -> bool:
 
 def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, embedded: frozenset[str] = frozenset(),
                   s3_host: str = '', proxy: bool = False, keep_canonical: bool = False) -> str:
-    """`html` with its link attributes on `base` where their host is in `hosts`. The parse is skipped when no host
-    appears in the text at all (case-insensitively), and `html` itself comes back when no attribute moved, so markup
-    is re-serialised only when a link really changes. With `embedded`, a stored link also has any URL of those hosts
-    inside it moved (`?u=http://abc.onion/x`), as `canonicalise_text` moves them in text. With `s3_host`, the one
-    parse also hides what loads from that host (`_hide_s3`), and is never skipped: no raw-text check can see a host
-    spelled with an entity or a percent-escape. With `proxy` (an onion storefront), the same parse then points remote
-    media at the onion's media proxy (`_proxy_remote`), and is never skipped either: any host may be remote. With
-    `keep_canonical`, the page's canonical URL (`_names_the_canonical`) stays where the page put it: the domain whose
-    copy search engines should index, which is not always the one serving it."""
+    """`html` with its link attributes on `base` where their host is in `hosts`; `html` itself when none moved, and
+    unparsed when no host appears in the text at all.
+    - `render`: also the attributes a rendered page's scripts and metadata follow (`_is_link_attr`).
+    - `embedded`: also move a URL of these hosts inside another (`?u=http://abc.onion/x`), as `canonicalise_text` does.
+    - `s3_host`: also hide what loads from that host (`_hide_s3`).
+    - `proxy` (an onion storefront): also point remote media at the media proxy (`_proxy_remote`).
+    - `keep_canonical`: leave the page's canonical URL (`_names_the_canonical`) where the page put it.
+
+    With `s3_host` or `proxy` the page is always parsed: a host may be spelled with an entity or a percent-escape."""
     lowered = html.lower()
     if not s3_host and not proxy and not any(host in lowered for host in hosts):
         return html
@@ -160,7 +158,7 @@ def _rebase_links(html: str, base: str, hosts: frozenset[str], render: bool, emb
 
 def _local_only_hosts() -> frozenset[str]:
     """The bare hosts of ours that do not federate (the onion): the only ones stored text is rewritten from. A
-    federating domain's host (SERVER_NAME's included) names that domain's object and stays as typed (plan C3)."""
+    federating domain's host names that domain's object and stays as typed (plan C3)."""
     federating = {_bare_host(current_app.config.get('SERVER_NAME') or '')} | \
         {normalise_host(r.domain) for r in domain_rows() if r.federates or r.is_primary}
     return _local_hosts() - federating
@@ -168,27 +166,24 @@ def _local_only_hosts() -> frozenset[str]:
 
 def canonicalise_links(html: str, base: str | None = None) -> str:
     """`html` with every `href`/`src`/`srcset` naming a local-only host of this site (`_local_only_hosts`) moved onto
-    `base`, the federating owner's base (the canonical origin when no owner is known), for content about to be stored
-    or federated. A sister federating domain's link keeps its host (plan C3); one on the canonical host is spelt on the
-    canonical origin. The end of `allowlist_html`. A link of ours is also moved where it sits
-    inside another URL (`https://ex.com/?u=http://abc.onion/x`, `https://web.archive.org/web/1/http://abc.onion/p`)
-    when it appears literally, as `canonicalise_text` moves it in text: leaving it would store the onion host, and
-    the privacy invariant outranks fidelity to what the author typed. Only the host moves, never the path: an
-    onion-typed `/u/<name>` is stored as the canonical `/u/<name>`, as Markdown stores it, and is qualified only when
-    a page renders it. A percent-encoded copy stays as written. With
-    no app context (a fuzz campaign) there is no registry of hosts, so `html` comes back as it is."""
+    `base`, the federating owner's base (the canonical origin when None), for content about to be stored or federated. A
+    sister federating domain's link keeps its host (plan C3); one on the canonical host is spelt on the canonical
+    origin.
+
+    A local-only URL inside another URL (`https://ex.com/?u=http://abc.onion/x`) moves too: never storing the onion host
+    outranks fidelity to what the author typed. A percent-encoded copy stays as written. Only the host moves, never the
+    path. With no app context (a fuzz campaign) there is no registry of hosts, so `html` comes back as it is."""
     if not has_app_context():
         return html
     hosts = _local_only_hosts()
     html = _rebase_links(html, base or canonical_url(), hosts, render=False, embedded=hosts)
-    # the canonical host's own links on the canonical origin, as before: `http://` and port spellings made SERVER_URL
+    # the canonical host's own links on the canonical origin: `http://` and port spellings made SERVER_URL
     return _rebase_links(html, canonical_url(), frozenset({_bare_host(current_app.config.get('SERVER_NAME') or '')}),
                          render=False)
 
 
-# An http(s) or scheme-relative URL's start and authority in plain text (Markdown): not inside a word, another
-# scheme or a path. Only `[userinfo@]host[:port]` is matched, so whatever follows a bare host (`]`, `~`, `_`, `,`, a
-# path) stays text: `_rebase` keeps everything after the authority, so where the URL itself ends does not matter.
+# An http(s) or scheme-relative URL's start and authority in plain text (Markdown): not inside a word, another scheme or
+# a path. Only `[userinfo@]host[:port]`: `_rebase` keeps what follows, so where the URL ends does not matter.
 _TEXT_URL_AUTHORITY = re.compile(r'(?:(?<![^\W_])(?<![+.-])https?:|(?<![^\W_])(?<![+.:/-]))//'
                                  r'(?:[^\s/?#@<>()\[\]"\'`\\{}|^*]*@)?'   # userinfo
                                  r'(?:\[[0-9A-Fa-f:.]*\]|(?:[^\W_]|[.-])+)'   # an IPv6 literal, or a name
@@ -212,24 +207,20 @@ def _rebase_text(text: str, base: str, hosts: frozenset[str]) -> str:
 
 def canonicalise_text(text: str | None, base: str | None = None) -> str | None:
     """`text` (Markdown, a plain-text body) with every absolute http(s) or scheme-relative URL on a local-only host of
-    this site (`_local_only_hosts`) moved onto `base`, the federating owner's base (the canonical origin when no owner
-    is known), for text about to be stored or federated (a federating domain's URL keeps its host, plan C3):
-    `source.content` is rendered in preference to the HTML. Hosts match as `is_local_link` matches them (case, a port, a trailing dot
-    ignored); everything after the authority is kept byte for byte. Foreign hosts, a federating host of ours and
-    text that is not a URL are left alone, and `text` itself comes back when nothing moved. Sentence punctuation
-    straight after a bare host stays in the text. A URL of ours is moved wherever it appears literally in the text, inside
-    inline code, a fenced block or a foreign URL (`https://ex.com/?u=http://abc.onion/x`): leaving it would store the
-    onion host, and the privacy invariant outranks fidelity to what the author typed. A percent-encoded copy stays
-    as written. With no app context (a fuzz
-    campaign) there is no registry of hosts, so nothing moves."""
+    this site (`_local_only_hosts`) moved onto `base`, the federating owner's base (the canonical origin when None), for
+    text about to be stored or federated: `source.content` is rendered in preference to the HTML.
+
+    Such a URL moves wherever it appears literally, inside code or a foreign URL too (see `canonicalise_links`);
+    everything after the authority is kept, and sentence punctuation straight after a bare host stays text. With no app
+    context (a fuzz campaign) nothing moves."""
     if not text or not has_app_context():
         return text
     return _rebase_text(text, base or canonical_url(), _local_only_hosts())
 
 
 def _on_primary_storefront(storefront) -> bool:
-    """`is_primary` first: the primary storefront's every response passes here, and it then reads no domain rows
-    (an error handler's response may come from a request whose session can no longer query)."""
+    """`is_primary` first: that reads no domain rows, and an error handler's response may come from a request whose
+    session can no longer query."""
     return storefront.is_primary or storefront.domain == primary_domain().domain
 
 
@@ -240,8 +231,7 @@ _MEDIA_PARTS = frozenset({'source', 'track'})   # part of the <video>, <audio> o
 _MEDIA_CONTAINERS = frozenset({'video', 'audio', 'picture'})
 _REMOVED_TAGS = frozenset({'link', 'meta', 'script'})   # a preload, a preview image, a script: nothing to show
 
-# The attributes a browser reads as a URL to load or follow. Never alt, title or a form field's value: they are
-# text, and a post's edit form holds its URL in one.
+# The attributes a browser reads as a URL to load or follow. Never alt, title or a form field's value: they are text.
 _URL_ATTRS = frozenset({'src', 'srcset', 'href', 'xlink:href', 'poster', 'data', 'action', 'formaction', 'background',
                         'ping', 'manifest', 'cite', 'longdesc'})
 _PRECONNECT_RELS = frozenset({'preconnect', 'dns-prefetch'})
@@ -293,13 +283,12 @@ def _ends_in_a_number(host: str) -> bool:
 
 def browser_host(url) -> str:
     """The bare host a browser loads absolute or scheme-relative `url` from, '' when it names none or the browser
-    refuses it. It follows the WHATWG URL host parser: C0 controls and spaces stripped from both ends, tab and line
-    breaks removed (the table `is_safe_redirect_target` uses), `\\` as `/`, any number of slashes after a special
-    scheme or in front of a scheme-relative authority (`https:host`, `https:///host`, `///host`), userinfo and
-    port ignored, the host percent-decoded and mapped by UTS-46 (`idna.uts46_remap`: case, fullwidth and ideographic
-    stops, the characters it deletes), a trailing dot dropped. A host ending in a number is the IPv4 address it
-    names, an IPv6 literal its compressed address. A host UTS-46 cannot map comes back as UNMAPPABLE, which callers
-    that hide things must treat as a match: whether a browser loads it is not worth betting on."""
+    refuses it.
+
+    It follows the WHATWG URL host parser: C0 controls and spaces stripped from both ends, tabs and line breaks removed,
+    `\\` as `/`, any number of slashes after a special scheme or before a scheme-relative authority, userinfo and port
+    ignored, the host percent-decoded and mapped by UTS-46, a trailing dot dropped, and an address in one spelling. A
+    host UTS-46 cannot map comes back as UNMAPPABLE, which callers that hide things must treat as a match."""
     if not isinstance(url, str):
         return ''
     candidate = url.strip(_C0_OR_SPACE).translate(URL_STRIPPED_BY_BROWSERS).replace('\\', '/')
@@ -349,10 +338,8 @@ def _s3_host() -> str:
     return '' if host == UNMAPPABLE else host
 
 
-# CSS Syntax 3 section 4, on the raw value. A name is a whole run of ident code points and escapes (an ident, a
-# function's name, a number's unit, a hash or an at-keyword: none of them opens or closes anything, so they need not be
-# told apart), and it is url( only when, escapes undone, it is "url" in any case. A string ends at its quote or an
-# unescaped newline; escapes are undone per token only.
+# CSS Syntax 3 section 4, on the raw value. A name is a whole run of ident code points and escapes, and it is url( only
+# when, escapes undone, it is "url" in any case. A string ends at its quote or an unescaped newline.
 _CSS_NAME_ESCAPE = r'\\(?:[0-9a-fA-F]{1,6}[ \t\n]?|[^\n0-9a-fA-F])'
 _CSS_TOKEN = re.compile(r'([@#]?(?:[\w\x00\x80-\U0010ffff-]|' + _CSS_NAME_ESCAPE + r')+)(\()?|["\']|/\*',
                         re.ASCII | re.DOTALL)
@@ -405,12 +392,9 @@ def _css_url_spans(style: str) -> tuple[str, list[tuple[int, int, str]]]:
 
 
 def _css_urls(style: str) -> list[str]:
-    """The `url(...)` tokens and quoted strings (`image-set('x' 1x)`, `src("x")`) of a `style` value, in one
-    left-to-right scan of the raw value as CSS Syntax tokenises it (newlines normalised first): a `url(` inside a
-    string, a comment or a longer name (`xurl(`, `1url(`) is not a token, `u\\72l(` and `\\75 rl(` are, a quote
-    inside an unquoted `url(...)` is not a string, and an escaped quote, `*/` or newline opens or closes nothing.
-    Escapes are undone on each token found, not before. A string ends at its quote or an unescaped line break, an
-    unclosed `url(` and comment at the end. Every character is passed once, so the scan is linear."""
+    """The `url(...)` tokens and quoted strings (`image-set('x' 1x)`, `src("x")`) of a `style` value, escapes undone, in
+    one linear scan of the raw value as CSS Syntax tokenises it: a `url(` inside a string, a comment or a longer name is
+    not a token, `u\\72l(` is, and an escaped quote, `*/` or newline opens or closes nothing."""
     return [url for _start, _end, url in _css_url_spans(style)[1]]
 
 
@@ -420,9 +404,8 @@ _IPV6_LITERAL = re.compile(r'\[[0-9a-f:.]*\]')
 
 
 class _Uts46Table(dict):
-    """A `str.translate` table: each code point mapped by UTS-46 as a browser maps a host (case, fullwidth forms,
-    ideographic stops, the code points it ignores dropped), itself when UTS-46 refuses it. Filled as characters are
-    met, up to a bound, so a page of distinct characters cannot grow it without end."""
+    """A `str.translate` table: each code point mapped by UTS-46 as a browser maps a host, itself when UTS-46 refuses
+    it. Filled as characters are met, up to a bound, so a page of distinct characters cannot grow it without end."""
 
     def __missing__(self, code: int) -> str:
         try:
@@ -438,10 +421,9 @@ _UTS46 = _Uts46Table()
 
 
 def _read_as_a_host(text: str) -> str:
-    """All of `text` read the way a browser reads a host: line breaks normalised and CSS escapes undone as CSS does,
-    tab and line breaks removed and percent-decoded until stable, then UTS-46-mapped one character at a time (which
-    lower-cases) and NFC-composed. Applied to the whole value, not only to what looks like a host, so no spelling of
-    a host in it survives as a different text."""
+    """All of `text` read the way a browser reads a host: CSS escapes undone, tab and line breaks removed and
+    percent-decoded until stable, then UTS-46-mapped one character at a time and NFC-composed. Applied to the whole
+    value, so no spelling of a host in it survives as a different text."""
     text = _css_unescape(_CSS_NEWLINE.sub('\n', text))
     for _pass in range(_PERCENT_PASSES):
         decoded = unquote(text, errors='replace').translate(URL_STRIPPED_BY_BROWSERS)
@@ -460,11 +442,9 @@ def _is_address(host: str) -> bool:
 
 
 def _names_host(text: str, host: str) -> bool:
-    """Whether `text` names `host` in any spelling a browser reads as that host: `text` is read as a host
-    (`_read_as_a_host`) and searched for the host in punycode and in Unicode. An address host is also found in any
-    numeric spelling (`3405803781`, `0xcb.0.113.5`, `[::ffff:cb00:7105]`): every run that could be an address is
-    read by `browser_host`. A backstop for what the scan of a `style` value does not read as a URL; it hides too much
-    (a host in a comment or a font name) rather than too little."""
+    """Whether `text` names `host` in any spelling a browser reads as that host: punycode or Unicode, or for an address
+    any numeric form (`3405803781`, `0xcb.0.113.5`, `[::ffff:cb00:7105]`). A backstop for what the scan of a `style`
+    value does not read as a URL; it hides too much (a host in a comment) rather than too little."""
     value = _read_as_a_host(text)
     spellings = {host}
     try:
@@ -493,12 +473,10 @@ def _points_at(tag, name: str, value, host: str) -> bool:
 
 
 def _hide_s3(soup, tag, host: str) -> bool:
-    """Replace what loads from the S3 public host `host` on `tag`; whether anything changed. An `img`, `video`,
-    `audio`, `picture`, `iframe`, `embed` or `object` with a URL attribute (`src`, `srcset`, `poster`, `data-*`,
-    `style` url(...) and image-set(...)) on that host becomes a placeholder, a `source` or `track` taking its `video`,
-    `audio` or `picture` with it. A `link`, `meta` or `script` is removed, a link (`a`) loses its anchor and keeps its
-    text, and any other tag loses the attribute. Hosts are compared (`browser_host`); a `style` value is also hidden
-    when it names the host in any spelling (`_names_host`). The text of a `<style>` block or a script is not read."""
+    """Replace what loads from the S3 public host `host` on `tag`; whether anything changed. A media tag with a URL
+    attribute or `style` on that host becomes a placeholder, a `source` or `track` taking its container with it. A
+    `link`, `meta` or `script` is removed, an `a` is unwrapped, and any other tag loses the attribute. The text of a
+    `<style>` block or a script is not read."""
     hits = [name for name, value in tag.attrs.items() if _points_at(tag, name, value, host)]
     if not hits:
         return False
@@ -522,8 +500,8 @@ def _placeholder(soup):
 
 
 def _hide_s3_or_the_tag(soup, tag, host: str) -> bool:
-    """`_hide_s3`, failing closed: should it raise, the error is logged and `tag` is replaced by the placeholder
-    whole, so the page is still served and still makes no request to the S3 host."""
+    """`_hide_s3`, failing closed: should it raise, the error is logged and `tag` is replaced whole by the
+    placeholder."""
     try:
         return _hide_s3(soup, tag, host)
     except Exception:
@@ -621,13 +599,11 @@ def _proxied_value(name: str, value):
 
 
 def _proxy_remote(soup, tag) -> bool:
-    """Point what `tag` loads from a remote host at the media proxy; whether anything changed. On an `img`, `video`,
-    `audio`, `source`, `track` or `picture`: `src`, `poster`, `data-*`, each `srcset` candidate and `style` url(...).
-    On any other element: `style` url(...) (a community, feed or profile banner), and on an `a` also `href`, only
-    when it names a media file (an extension of MEDIA_SUFFIXES, or a `/pictrs/image/` path). A remote `iframe`, `embed`
-    or `object` becomes the placeholder and a plain link to it, which loads nothing until the visitor follows it.
-    What cannot be proxied as written is hidden: a media element becomes the placeholder, an `a` keeps its text, and
-    any other element loses the `style`."""
+    """Point what `tag` loads from a remote host at the media proxy; whether anything changed. On a media element:
+    `src`, `poster`, `data-*`, each `srcset` candidate and `style` url(...). On any other: `style`, and an `a`'s `href`
+    when it names a media file. A remote `iframe`, `embed` or `object` becomes the placeholder and a plain link to it.
+    What cannot be proxied as written is hidden: a media element becomes the placeholder, an `a` is unwrapped, and any
+    other element loses the `style`."""
     if tag.name in _EMBED_TAGS:
         if not any(_proxied_value(name, value) != value or (name in _URL_ATTRS and _is_remote(value))
                    for name, value in tag.attrs.items()):   # `data` on an `object`: the embed itself
@@ -661,8 +637,7 @@ def _proxy_remote(soup, tag) -> bool:
 
 
 def _proxy_remote_or_the_tag(soup, tag) -> bool:
-    """`_proxy_remote`, failing closed as `_hide_s3_or_the_tag` does: should it raise, the error is logged and `tag` is
-    replaced by the placeholder whole, so the page is still served and asks no remote host for the element."""
+    """`_proxy_remote`, failing closed as `_hide_s3_or_the_tag` does."""
     try:
         return _proxy_remote(soup, tag)
     except Exception:
@@ -672,8 +647,8 @@ def _proxy_remote_or_the_tag(soup, tag) -> bool:
 
 
 def _s3_host_to_hide(storefront) -> str:
-    """The S3 host to hide on `storefront`: '' off the onion, with S3 unset, or when that host is one of ours (the
-    link rewrite moves it onto the onion). A clearnet or S3-less install reads nothing more than that."""
+    """The S3 host to hide on `storefront`: '' off the onion, with S3 unset, or when that host is one of ours (the link
+    rewrite moves it onto the onion)."""
     if not storefront.is_onion:
         return ''
     host = _s3_host()
@@ -681,13 +656,11 @@ def _s3_host_to_hide(storefront) -> str:
 
 
 def rewrite_links(body: str, storefront: DomainInfo) -> str:
-    """`body` with the links of this site's other hosts (`href`, `src`, `srcset`, `action`, `<meta content>`,
-    `data-*`) moved onto `storefront`, and on an onion storefront whatever loads from the S3 public host hidden
-    (`_hide_s3`) and remote media pointed at the media proxy (`_proxy_remote`), in one parse. Off the onion, `body`
-    itself, unparsed, when no such host appears in it and there is no S3 host to hide; an onion page is always
-    parsed. Links already on `storefront` are left alone, so a clearnet page that names only its own storefront is
-    never parsed. Off the onion the page's canonical URL is kept as it is (site_page_base, and a post's or community's
-    own URL on the domain that owns it); an onion page names only onion URLs, its canonical too."""
+    """`body` with the links of this site's other hosts moved onto `storefront`; on an onion storefront also whatever
+    loads from the S3 public host hidden (`_hide_s3`) and remote media pointed at the media proxy (`_proxy_remote`).
+
+    Off the onion, `body` itself, unparsed, when it names no other host of ours, and the page's canonical URL is kept
+    (site_page_base, or the owning domain's). An onion page names only onion URLs, its canonical too."""
     return _rebase_links(body, _origin(storefront), _local_hosts() - {normalise_host(storefront.domain)}, render=True,
                          s3_host=_s3_host_to_hide(storefront), proxy=storefront.is_onion,
                          keep_canonical=not storefront.is_onion)
@@ -703,12 +676,9 @@ def storefront_html(html: str | None) -> str | None:
 
 
 def rewrite_response_for_storefront(response: Response) -> Response:
-    """`after_request`: a response on a storefront other than the primary has its registered-host links moved onto
-    that storefront (spec §3.5), once per response instead of at each `|safe` in the templates, and on an onion
-    storefront its remote media pointed at the media proxy (`rewrite_links`). A redirect header
-    naming another host of ours moves too; a relative one is already on the storefront. Streamed, passthrough
-    (SSE, files) and encoded (Content-Encoding) bodies are never read. set_data recomputes Content-Length; status
-    and other headers are kept."""
+    """`after_request`: a response on a storefront other than the primary is rewritten for it (spec §3.5,
+    `rewrite_links`), once per response instead of at each `|safe` in the templates. A redirect header naming another
+    host of ours moves too. Streamed, passthrough (SSE, files) and encoded (Content-Encoding) bodies are never read."""
     storefront = current_storefront()
     if _on_primary_storefront(storefront):
         return response

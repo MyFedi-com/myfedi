@@ -51,10 +51,8 @@ def parse_datetime_string(text):
 
 
 def validate_color_code(text):
-    # Ensures that hex color code strings have the correct format. It has to RAISE on a bad one: marshmallow 4 ignores
-    # a validator's return value, so returning False -- as this did -- let any string through as a colour, to be stored
-    # on the flair, written into its style attribute and federated. fullmatch rather than a `$` anchor, which also
-    # matches just before a final newline.
+    # Ensures that hex color code strings have the correct format. It has to raise on a bad one: marshmallow 4 ignores
+    # a validator's return value.
     if is_hex_color(text):
         return True
     raise ValidationError(f"Bad hex color code string: {text}")
@@ -269,10 +267,7 @@ class GetSiteVersionResponse(DefaultSchema):
 
 
 class GetSiteInstanceChooserResponse(DefaultSchema):
-    # allow_none: an instance that has never chosen a site language has none
-    # to report, and saying so is the honest answer. Without this the endpoint
-    # answered 400 -- "Field may not be null" -- for the very instances the
-    # chooser exists to introduce.
+    # allow_none: an instance that has never chosen a site language has none to report.
     language = fields.Nested(LanguageView, required=True, allow_none=True)
     nsfw = fields.Boolean(required=True)
     newbie_friendly = fields.Boolean(required=True)

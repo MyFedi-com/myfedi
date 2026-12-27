@@ -1,10 +1,8 @@
 """Castopod's Podcast actor as a community (interop D24, spec D4 and decision 5).
 
-A podcast actor is a person-like author (G1: it gets a User row, the technical owner, so Post.user_id and
-the per-author machinery keep working) and the thing a reader subscribes to (a Community row). Both rows
-carry the same ap_profile_id; that column is unique per table, not across tables. Imports only models and
-app.discovery.filters (models and app.utils), so app/activitypub/* can import this at module top without
-a cycle.
+A podcast actor is both an author (G1: a User row, so Post.user_id works) and what a reader subscribes to (a Community
+row). Both rows carry the same ap_profile_id, which is unique per table. Imports nothing from
+app.activitypub, so app/activitypub/* can import this at module top without a cycle.
 """
 from urllib.parse import urlsplit
 
@@ -62,11 +60,11 @@ def podcast_person_follow_target(community, requestor) -> User | None:
 
 
 def podcast_twin_named_by_other(community, author) -> bool:
-    """R2: True when `community` is a podcast twin found in an activity's addressing and the activity's VERIFIED
-    author -- the signed sender the inbox resolved (a User), or the actor id of an object fetched from its own
-    host -- is not the podcast itself: a third party mentioning the podcast as a person keeps the microblogs
-    routing. The activity's own actor/attributedTo fields are never consulted: anyone can write the podcast's id
-    there. No verified author counts as someone else."""
+    """R2: True when `community` is a podcast twin and the activity's verified `author` (the User the inbox resolved,
+    or the actor id of an object fetched from its own host) is not the podcast itself, or is None: a third party
+    mentioning the podcast as a person keeps the microblogs routing. An activity's own actor fields prove nothing, as
+    anyone can write the podcast's id there.
+    """
     twin = podcast_twin_user(community)
     if twin is None:
         return False
@@ -209,11 +207,8 @@ def sync_podcast_twin_ban(user, banned=None, deleted=None) -> None:
         twin.banned = bool(banned or deleted)
 
 
-# Attribute events rather than a call at each site: a remote User is banned or deleted from ~10 ORM sites (admin
-# ban/delete, actor Delete, refresh finding the actor gone, purge, Block from a site admin, unban), and these
-# catch all of them, plus any added later, with no seam in upstream files. active_history loads the old value so
-# an assignment that changes nothing (an unban of an unbanned user) leaves the twin alone. Raw-SQL writes bypass
-# the ORM: admin delete bans through the ORM first, and the ban-expiry task calls
+# Attribute events, as a remote User is banned or deleted from many ORM sites. active_history loads the old value, so
+# an assignment that changes nothing leaves the twin alone. Raw-SQL writes bypass the ORM: the ban-expiry task calls
 # unban_podcast_twins_of_expired_bans below.
 @event.listens_for(User.banned, 'set', active_history=True)
 def _user_banned_set(target, value, oldvalue, initiator):

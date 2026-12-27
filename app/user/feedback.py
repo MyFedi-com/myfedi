@@ -1,6 +1,5 @@
-"""The feedback form in a member's settings: a bug report, a feature request or a suggestion, sent as a one-way direct
-message to the site's admin. The member is thanked and told that an admin will message them if more is needed: no
-reply is expected, though the message stays in the member's own chats as a record, where an admin can answer it."""
+"""The feedback form in a member's settings: a bug report, a feature request or a suggestion, sent as a direct
+message to the site's admin. No reply is expected, though the message stays in the member's chats."""
 from flask import current_app, flash, redirect, url_for
 from flask_babel import _
 from flask_login import current_user
@@ -54,9 +53,9 @@ def _conversation_with(sender: User, admin: User) -> Conversation:
 
 
 def send_feedback(sender: User, kind: str, message: str) -> bool:
-    """Send `sender`'s feedback to the first admin who has not blocked them. False when the site has no admin to
-    send it to but the sender. Feedback every admin has blocked the sender from is dropped (and logged), and is
-    still True, so the form never tells a member that they are blocked."""
+    """Send `sender`'s feedback to the first admin who has not blocked them. False when no admin but the sender
+    exists. Feedback from someone every admin has blocked is dropped and logged, and still answers True, so the
+    form never tells a member that they are blocked."""
     admins = feedback_recipients(sender)
     if not admins:
         return False

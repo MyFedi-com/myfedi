@@ -10,47 +10,13 @@ from app.model_helpers import mastodon_extra_field_link
 
 
 def image_url_from(value, prefer_last: bool = False):
-    """The url out of an actor's or object's `icon`/`image`, whatever shape a peer
-    sent.
+    """The url out of an actor's or object's `icon`/`image`, or None (D1325, D1341).
 
-    D1325 gave the three profile-refresh tasks and `actor_json_to_model` one
-    reading of these two keys. D1341 is the copy this file kept: `new_post`'s Video
-    branch read `request_json['object']['icon'][-1]['url']` behind an
-    `isinstance(..., list)` test that says nothing about the list being non-empty
-    or its entries being objects, so a peer's Video with `icon: []` was an
-    IndexError and `icon: [5]` a TypeError -- and the post was lost either way.
+    `value` may be a string, an object with a `url`, or a list of either. Of a list only one entry is read: the last
+    with `prefer_last` (icons, where the largest is conventionally last), otherwise the first.
 
-    Round 143's property test looked for the shape in `app/activitypub/util.py`
-    only, which is why this one survived it (fact 687, one file over). It now scans
-    every file under app/.
-
-    Which end of a list is used is kept as it was: the LAST entry for an icon, where
-    the largest is conventionally offered, and the FIRST for an image. An entry that
-    is unusable gives None rather than a look at the other end.
-
-    D1405. Every shape is read through `_as_url`, so the scheme is checked here and
-    nowhere else. What this function returns becomes `File.source_url`, and
-    `File.view_url()`, `User.avatar_image()`, `User.cover_image()` and the Community
-    and Feed equivalents all return that string unchanged when there is no local copy
-    (`served_path` rewrites only our own `app/` paths). Twelve templates put
-    `view_url()` in a bare `href` and eight put `avatar_image()`/`cover_image()` there,
-    including `user/show_profile.html:40` -- so an actor with
-    `icon: {"url": "javascript:alert(document.domain)"}` was a clickable javascript:
-    link on its own profile page for every visitor. Measured:
-
-        PROBE actor icon      source_url='javascript:alert(document.domain)'
-              avatar_image()  'javascript:alert(document.domain)'
-              cover_image()   'javascript:alert(2)'
-
-    An ALLOWLIST of http(s) rather than the href blocklist `Post.url` gets
-    (`url_is_storable`), and the reason is what the value is FOR: this instance fetches
-    it, with `httpx`, in `make_image_sizes`. A scheme httpx cannot fetch is not a
-    picture this instance could ever display, so there is no legitimate `magnet:` or
-    `matrix:` image to protect and nothing to audit -- the argument recorded at
-    UNSAFE_URL_SCHEMES for keeping link schemes open does not apply to an image.
-
-    1024 is `File.source_url`'s own width, so a peer cannot make a DataError at commit
-    out of a very long url either.
+    Only http(s) is accepted (D1405): the result becomes `File.source_url`, which templates put in a bare `href` and
+    this instance fetches. It is trimmed to that column's 1024 characters.
     """
     if isinstance(value, str):
         return _as_url(value, 1024)
@@ -68,9 +34,10 @@ def image_url_from(value, prefer_last: bool = False):
 def video_preview(obj: dict):
     """The thumbnail a video Note names in `preview`, as (url, alt text, width, height), or None (I1, I2).
 
-    Loops sends `{type: Image, name, width, height, url: {href, mediaType}}`; `url` may also be a string or a list
-    of such links, and `preview` a list of objects. A link whose mediaType is not an image is passed over: that
-    would be the video file itself, which is never fetched on the inbox path (C4 ruling R2)."""
+    Loops sends `{type: Image, name, width, height, url: {href, mediaType}}`; `url` may also be a string or a list of
+    such links, and `preview` a list of objects. A link whose mediaType is not an image is the video file itself,
+    which is never fetched on the inbox path (C4 ruling R2).
+    """
     preview = obj.get('preview')
     if isinstance(preview, list):
         preview = next((p for p in preview if isinstance(p, dict) and p.get('type') == 'Image'), None)
@@ -90,11 +57,8 @@ def video_preview(obj: dict):
 
 
 def _as_int(value, default):
-    """An integer out of a peer's document, or `default`.
-
-    D1339's companions. These columns are Integer, Float and String, so a peer
-    sending a list where a number belongs is a DataError at commit -- which
-    poisons the transaction and loses the post, not just the field.
+    """An integer out of a peer's document, or `default` for anything that is not a finite number (D1339). A wrong
+    type in an Integer column is a DataError at commit, which loses the whole post.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or \
             (isinstance(value, float) and not math.isfinite(value)):
@@ -112,11 +76,8 @@ def _as_float(value, default):
 
 
 def _as_text(value, limit=None):
-    """A string out of a peer's document, or None, trimmed to what fits.
-
-    `limit` is the column's own width. A peer choosing a 200-character timezone
-    for a `String(30)` is a DataError at commit, which loses the post and not just
-    the field -- the same arithmetic as every other value here.
+    """A non-empty string out of a peer's document, or None. `limit` is the column's width: a longer value would be a
+    DataError at commit, which loses the whole post.
     """
     if not isinstance(value, str) or not value:
         return None
@@ -124,30 +85,8 @@ def _as_text(value, limit=None):
 
 
 def _as_url(value, limit=None):
-    """An http(s) URL out of a peer's document, or None.
-
-    D1403. Three of an Event's fields are URLs a peer supplies, and all three were read
-    with `_as_text` -- which checks that the value is a string and trims it to the
-    column's width, and says nothing about its scheme. `post/_post_full.html:219`
-    renders one of them as a link:
-
-        <a href="{{ event.online_link }}" target="_blank" rel="nofollow ugc">
-
-    so a peer sending `onlineLink: "javascript:alert(document.domain)"` got a clickable
-    `javascript:` href on the post page. Measured, straight out of `new_post`:
-
-        stored online_link:                'javascript:alert(document.domain)'
-        stored external_participation_url: 'javascript:alert(2)'
-        stored buy_tickets_link:           'javascript:alert(3)'
-
-    `rel="nofollow ugc"` does not stop a scheme from executing, and the other two are
-    stored unrendered today -- a template linking them later would inherit the hole.
-
-    `http://` and `https://` are exactly what the local form requires of the same
-    fields (`CreateEventForm.online_link`, `Regexp(r'^https?://')`), so the two
-    producers of an Event now agree on what a link is. A value that is not one is
-    dropped rather than refused: the rest of the event is still worth ingesting, and
-    None is what these columns hold for an event that named no link at all.
+    """An http(s) URL out of a peer's document, or None (D1403). Templates render these as links, so a `javascript:`
+    URL must not be stored.
     """
     text = _as_text(value, limit)
     if text is None:
@@ -156,25 +95,8 @@ def _as_url(value, limit=None):
 
 
 def _as_dict(value):
-    """A mapping out of a peer's document, or an empty one.
-
-    D1397. `'type' in x and x['type'] == 'Mention'` is how this codebase reads an
-    element of a peer's array, and over a STRING element `in` is a substring test
-    while the subscript is `TypeError: string indices must be integers`. Every
-    actor URL that happens to contain the key reaches it -- `prototype`,
-    `typewriter`, `stereotype`, `.../type/1` -- and the exception leaves the inbox
-    request through the handler, so one crafted `tag` entry stops the activity
-    being processed at all. The arrays themselves are `isinstance(..., list)`
-    checked at every site; their ELEMENTS were not.
-
-    An empty dict rather than None, so the reads that follow need no second guard:
-    `'type' in {}` is False and `{}.get('type')` is None, which is what a peer
-    sending something that is not an object should amount to.
-
-    Where a bare string IS meaningful -- an `attributedTo` entry naming an actor by
-    url -- the caller keeps its own `isinstance(..., str)` arm, as
-    app/activitypub/util.py:4472 and :4556 already do. This helper is for the
-    elements that only ever make sense as objects.
+    """`value` if it is a mapping, or an empty dict (D1397). For the elements of a peer's array that only make sense
+    as objects: `'type' in x` over a string element is a substring test, and the subscript after it raises.
     """
     return value if isinstance(value, dict) else {}
 
@@ -202,22 +124,8 @@ def more_info_url_from(attachments):
 
 
 def actor_name_from_ap(activity_json, key='preferredUsername', limit=255):
-    """The name a peer publishes for an actor under `key`, or None if it published
-    nothing a name column can hold.
-
-    D1372. Four places read `preferredUsername` by hand as
-    `activity_json['preferredUsername'].strip()`, and one untrusted value failed
-    three different ways: the key absent was `KeyError`, a number or a list was
-    `AttributeError: 'int' object has no attribute 'strip'`, and a value wider than
-    the column was a `DataError` at commit. In `refresh_user_profile_task` any of
-    those aborts the task, so an actor whose document carries
-    `preferredUsername: null` can never be refreshed again -- and the guard that
-    was there, `except KeyError`, catches exactly one of the three.
-
-    Stripped before the width test, because the width that matters is the width of
-    what is stored. The mapping test is `public_key_pem`'s: what reaches these
-    readers is whatever a peer's `.json()` returned, which may be a list or a bare
-    string.
+    """The name a peer publishes for an actor under `key`, stripped and trimmed to `limit`, or None if there is no
+    usable one (D1372). `activity_json` may be anything a peer's JSON decodes to.
     """
     if not isinstance(activity_json, dict):
         return None
@@ -229,37 +137,10 @@ def actor_name_from_ap(activity_json, key='preferredUsername', limit=255):
 
 
 def parse_ap_timestamp(value):
-    """A timestamp out of a peer's document, or None if it does not read as one.
+    """A timestamp out of a peer's document as naive UTC, or None if it does not read as one (D1330).
 
-    Named for polls when it was written (`parse_poll_end_time`) and renamed when
-    the Event branches turned out to need exactly the same thing: a string from a
-    peer going into a `db.DateTime` column.
-
-    D1330. `new_post` assigned `request_json['object']['endTime']` straight into
-    `Poll.end_poll`, a DateTime column, so a peer sending `endTime: "not a
-    date"` was
-
-        DataError: (psycopg2.errors.InvalidDatetimeFormat) invalid input syntax
-        for type timestamp: "not a date"
-
-    -- which also poisons the transaction, so the post is lost as well as the
-    poll. The UPDATE path in `app/activitypub/util.py` already refused a missing
-    endTime and assigned the string the same way; both go through this now.
-
-    `parse_ban_expiry` beside it is the same two-step parse and is NOT reused: it
-    answers None for a date in the past, which is right for a ban and wrong for a
-    poll, since a poll that has already closed still has an end time.
-
-    An offset is converted to UTC and dropped, because `Poll.end_poll` is
-    `timestamp without time zone` and everything else in this file stores naive
-    UTC (`utcnow`). Storing an AWARE datetime there would leave the conversion to
-    the database session's own TimeZone, so the same document would mean different
-    instants on differently configured servers. What the peer's string used to do
-    was worse still: assigned as a string, PostgreSQL discarded the offset
-    entirely, so `12:00+05:00` stored as 12:00 rather than 07:00 and the poll
-    closed five hours late (recorded by round 129's
-    `test_the_end_time_string_is_cast_by_postgres_to_a_naive_datetime`, which now
-    asserts the conversion instead).
+    An offset is converted to UTC and dropped, since the columns are `timestamp without time zone`. Unlike
+    `parse_ban_expiry`, a date in the past is accepted.
     """
     if not isinstance(value, str) or not value:
         return None
@@ -283,40 +164,11 @@ def parse_ap_published(value):
 
 
 def property_value_fields(attachment, limit=1024):
-    """The (label, text) pairs out of an actor's `attachment`, ready to store.
+    """The (label, text) pairs out of an actor's `attachment`, stripped and trimmed to `limit`, the width of
+    `UserExtraField.label` and `text` (D1354).
 
-    D1354. Two copies of this loop read `field_data['type']`, `['value']` and
-    `['name']` outright and then called `.strip()` on both, so every one of these
-    raised out of `refresh_user_profile_task` -- and a task that raises leaves the
-    actor UNREFRESHABLE, which is the consequence D1325 was about. Measured, each
-    as the only entry of `attachment`:
-
-        {'type': 'PropertyValue'}                    KeyError: 'value'
-        {'type': 'PropertyValue', 'value': 'x'}      KeyError: 'name'
-        {'type': 'PropertyValue', 'name': 'n'}       KeyError: 'value'
-        {'type': ..., 'name': 'n', 'value': 5}       TypeError: argument of type
-                                                     'int' is not iterable
-        {'type': ..., 'name': 5, 'value': 'x'}       AttributeError: 'int' object
-                                                     has no attribute 'strip'
-        {'type': ..., 'name': 'n', 'value': None}    TypeError: argument of type
-                                                     'NoneType' is not iterable
-        {'value': 'x', 'name': 'n'}                  KeyError: 'type'
-        'a string'                                   TypeError: string indices
-                                                     must be integers
-        5                                            TypeError: 'int' object is
-                                                     not subscriptable
-        None                                         TypeError: 'NoneType' object
-                                                     is not subscriptable
-        name and value of 3000 characters            DataError: value too long
-                                                     for type character varying
-
-    An entry this instance cannot read is SKIPPED rather than losing the refresh:
-    the rest of the profile is still worth applying. `limit` is
-    `UserExtraField.label`/`text`'s own String(1024), because a column width is not
-    a validation rule the peer knows about.
-
-    The Mastodon anchor conversion stays here so both callers share it -- the
-    substring test `'<a ' in value` is only safe once `value` is known to be a str.
+    An entry that cannot be read is skipped, so one bad field does not stop the profile refresh. Mastodon's anchors
+    are converted to plain links.
     """
     if not isinstance(attachment, list):
         return []
@@ -335,14 +187,7 @@ def property_value_fields(attachment, limit=1024):
 
 
 def public_key_pem(document):
-    """The PEM a peer's actor document offers, or None.
-
-    D1354. `activity_json['publicKey']['publicKeyPem']` in
-    `refresh_user_profile_task` was a KeyError for a document with no `publicKey`,
-    a TypeError for one where it is a string or a number, and -- worse than either
-    -- `{'publicKeyPem': None}` stored the STRING 'None' as the key, which no
-    signature can ever verify against.
-    """
+    """The PEM a peer's actor document offers, or None (D1354)."""
     if not isinstance(document, dict):
         return None
     key = document.get('publicKey')
@@ -353,28 +198,10 @@ def public_key_pem(document):
 
 
 def language_from_ap(value):
-    """The (code, name) of a Language out of a peer's `language` entry, or None.
+    """The (code, name) of a Language out of a peer's `language` entry, or None (D1355).
 
-    D1355. Seven sites read `['identifier']` and `['name']` off whatever the peer
-    sent. Measured through `refresh_community_profile_task`, each as the only entry
-    of a community's `language` list:
-
-        'en'                                 TypeError: string indices must be
-                                             integers -- and a list of plain
-                                             language codes is a shape peers send
-        {'identifier': 'en'}                 KeyError: 'name'
-        {'name': 'English'}                  KeyError: 'identifier'
-        {'identifier': 5, 'name': '...'}     ProgrammingError: operator does not
-                                             exist: character varying = integer
-        None / 5                             TypeError: not subscriptable
-        a 50-character identifier            DataError: value too long for type
-                                             character varying
-
-    `Language.code` is String(5) and `Language.name` is String(50), so both are
-    capped: a column width is not a validation rule the peer knows about. A missing
-    name falls back to the code, because a language this instance can identify is
-    worth keeping even unnamed -- but without an identifier there is nothing to
-    key on, so that gives None and the caller skips the entry.
+    Both are trimmed to their columns' widths. A missing name falls back to the code; without an `identifier` the
+    answer is None.
     """
     if not isinstance(value, dict):
         return None

@@ -1,12 +1,12 @@
-"""Mastodon's features PieFed has no form of, answered as a Mastodon server answers for a feature it has nothing in:
-an empty list where there is nothing to list, 404 for a thing asked for by id (there are none), and 422 for a write
-that would make one. Never a success for a write that did not happen.
+"""Mastodon's features PieFed has no form of, answered as a server with nothing in them does: an empty list, 404 for a
+thing asked for by id, and 422 for a write that would make one. Never a success for a write that did not happen.
 
-- lists: a list is a community the person joined (ruling M2, app.mastodon.extras), so lists are made, renamed and
-  removed by joining and leaving communities, not here; a community's list holds no accounts.
+- lists: a list is a community the person joined (ruling M2, app.mastodon.extras), so none is made or renamed here,
+  and it holds no accounts.
 - collections (Mastodon 4.6), annual reports (Wrapstodon) and async refreshes: none are kept.
 - an announcement's reactions: the site's one announcement is its admin's banner, which takes none.
-- filters' statuses (v2): PieFed's filters are keywords (app.mastodon.filters); a filter holds no statuses."""
+- filters' statuses (v2): PieFed's filters are keywords (app.mastodon.filters).
+"""
 from flask import jsonify
 
 from app.local_only import hidden_here

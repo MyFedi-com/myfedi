@@ -1,10 +1,11 @@
 """The web step of Pixelfed's in-app sign-up (ruling R5; Pixelfed v0.15.2's AppRegisterController::index, store,
-resendVerification, resendVerificationStore): the app opens /i/app-email-verify (or /i/app-email-resend) in a browser,
-the person gives their address (and, where the site asks it, the application's answer; and the captcha the web form
-asks), and a code is mailed to it (app.shared.signup_code). Pixelfed then redirects to its app's `pixelfed://` scheme;
-this site redirects only to its own pages, so the page that follows shows a link back to the app, which the person
-follows (`pixelfed://verifyEmail`, Pixelfed's own: no address to go back to is taken from the request). Not offered
-(404, as a Pixelfed with it off) where the web's sign-up form takes no sign-ups, nor to someone signed in."""
+resendVerification, resendVerificationStore).
+
+The app opens /i/app-email-verify (or /i/app-email-resend) in a browser, the person gives their address, with the
+captcha and application answer the web form asks for, and a code is mailed to it (app.shared.signup_code). Pixelfed
+then redirects to its app's `pixelfed://` scheme; this site redirects only to its own pages, so the next page shows
+a fixed `pixelfed://verifyEmail` link instead. A 404 where the web's sign-up form takes no sign-ups, and for
+someone signed in."""
 from urllib.parse import urlencode
 
 from flask import abort, g, request

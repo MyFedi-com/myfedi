@@ -1,19 +1,17 @@
-"""Direct messages from a Mastodon app, bridged to PieFed's chat (the owner's choice, 2026-11-29). Mastodon's apps write
-a private message as a status of `direct` visibility naming its recipient, and read one back as a status; PieFed's
-private messages are its chat (Conversation, ChatMessage), one-to-one. So:
+"""Direct messages from a Mastodon app, bridged to PieFed's chat (the owner's choice, 2026-11-29). Mastodon's apps
+write and read a private message as a status of `direct` visibility; PieFed's are one-to-one chats (Conversation,
+ChatMessage). So:
 
-- a `direct` status naming one person (other than its author) is a chat message to them, in the conversation the two
-  have, or one started (as a request of theirs unless they follow the sender), sent through the web chat's own send
-  (app.chat.util.send_message): notified, federated and shown on the web as one sent there. Its leading mentions are
-  how the app addresses it, not its text, and are left out. A `direct` reply to a chat message goes into that chat.
-  Who may message whom is Pixelfed's direct messages' rule (app.mastodon.direct.may_message).
-- a chat message reads as a `direct` status, to the conversation's members alone: its id is the message's own, below
-  2**32, where no post's or comment's is (app.mastodon.ids); it replies to the message before it, and its thread is its
-  conversation. One's own is deleted as the web deletes it.
-- /api/v1/conversations lists the person's chats (as the web lists them: joined, holding a message, not hidden), and
-  reads and hides one; a message to them is a `mention` notification (app.mastodon.kinds).
+- a `direct` status naming one other person is a chat message to them, sent through the web chat's own send
+  (app.chat.util.send_message). Its leading mentions are how the app addresses it and are left out. A `direct` reply
+  to a chat message goes into that chat. Who may message whom is app.mastodon.direct.may_message's rule.
+- a chat message reads as a `direct` status, to the conversation's members alone. Its id is the message's own, below
+  2**32, where no post's or comment's is (app.mastodon.ids); it replies to the message before it.
+- /api/v1/conversations lists, reads and hides the person's chats; a message to them is a `mention` notification
+  (app.mastodon.kinds).
 
-A group (two recipients or more) is refused, as PieFed's chat is one-to-one."""
+A group (two recipients or more) is refused.
+"""
 import re
 
 from flask import g, jsonify, request

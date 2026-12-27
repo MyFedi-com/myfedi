@@ -1,11 +1,12 @@
 """What the streaming server is told (spec §9.2): each event by id alone, once the transaction that made it commits,
-on the Redis channel CHANNEL, and only while streaming is on (STREAMING_URL). Nothing here reads who may see it: the
-streaming server asks the REST reads that, per viewer, when it sends the event.
+on the Redis channel CHANNEL, and only while streaming is on (STREAMING_URL). Who may see it is asked by the streaming
+server, per viewer.
 
-- A post is told when it is published: `app.connections.dispatch.post_published` calls `post_published` (every local
-  publication) and `post_stored_hooks` calls `_post_stored` (an incoming post, final; a backfill is not new).
+- A post is told when it is published (`post_published`, called by app.connections.dispatch) or comes in
+  (`_post_stored`, through `post_stored_hooks`; a backfill is not new).
 - A comment, an edit, a deletion, a notification an app is shown and a chat message are seen by the session itself
-  (`after_flush`), whatever path made them, and told after the commit; a rollback forgets them."""
+  (`after_flush`), whatever path made them, and told after the commit; a rollback forgets them.
+"""
 import json
 
 from flask import current_app, has_app_context

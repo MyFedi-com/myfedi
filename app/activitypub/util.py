@@ -107,9 +107,9 @@ def community_members(community_id):
 def user_followers_count(user_id: int) -> int:
     """How many accepted followers local user `user_id` has, local and remote (interop C1 item 6).
 
-    A remote follower's row is inward (local_user_id is this user); a local follower's row is the follower's own
-    outward follow (remote_user_id is this user). A pending or refused follow, a banned or deleted follower and a
-    follower this user has blocked (D182) and a local-only follower do not count."""
+    A remote follower's row is inward (local_user_id is this user); a local follower's is their own outward follow
+    (remote_user_id is this user). Banned, deleted, blocked (D182) and local-only followers do not count.
+    """
     sql = ('SELECT COUNT(*) FROM user_follower uf '
            'JOIN "user" u ON u.id = CASE WHEN uf.is_inward THEN uf.remote_user_id ELSE uf.local_user_id END '
            f'WHERE uf.is_accepted IS TRUE AND u.banned IS FALSE AND u.deleted IS FALSE AND {federating_sql("u")} '
@@ -120,10 +120,10 @@ def user_followers_count(user_id: int) -> int:
 
 
 def user_following_count(user_id: int) -> int:
-    """How many accounts local user `user_id` follows (interop C1 item 6): accepted follows of users, plus
-    communities joined -- a join is a Follow of a Group actor, so peers count it too. A followed account that is
-    banned or deleted, a membership the user is banned from, a banned community and one deleted on its home server
-    (ap_deleted_at, interop C1 item 10) do not count, nor a local-only account or community."""
+    """How many accounts local user `user_id` follows (interop C1 item 6): accepted follows of users, plus communities
+    joined, since a join is a Follow of a Group actor. Banned, deleted (ap_deleted_at, interop C1 item 10) and
+    local-only ones do not count.
+    """
     sql = ('SELECT (SELECT COUNT(*) FROM user_follower uf JOIN "user" u ON u.id = uf.remote_user_id '
            'WHERE uf.local_user_id = :user_id AND uf.is_inward IS FALSE AND uf.is_accepted IS TRUE '
            f'AND u.banned IS FALSE AND u.deleted IS FALSE AND {federating_sql("u")}) + '
@@ -134,11 +134,10 @@ def user_following_count(user_id: int) -> int:
 
 
 def user_liked_count(user: User) -> int:
-    """How many Likes local `user` has federated (interop C5, count-only): upvotes whose last federated
-    activity send_vote recorded as a Like (`federated_like`), on posts and comments that are not deleted, are open,
-    are not local-only and sit outside local-only and private communities. 0 for a user who votes privately (owner
-    ruling). send_vote sets federated_like before the outbound guard refuses a vote on local-only content, so the
-    local_only stamp is what leaves those out."""
+    """How many Likes local `user` has federated (interop C5): upvotes last sent as a Like (`federated_like`) on open,
+    undeleted, federating posts and comments. 0 for a user who votes privately (owner ruling). send_vote sets
+    `federated_like` before the outbound guard refuses, so local-only content is filtered out here.
+    """
     if user.vote_privately:
         return 0
     posts = (db.session.query(func.count(PostVote.id))
@@ -202,11 +201,10 @@ def stable_create_token(object_id: str) -> str:
 
 
 def create_activity_of(obj: Post | PostReply, as_object: dict | None = None) -> dict:
-    """The Create a post or comment is wrapped in where an outbox lists it: inside the community outbox's Announce
-    (post_to_activity) and in its author's outbox (interop C1 item 7). A local object has no stored Create id, so
-    one is derived from the object's id, in the shape the community outbox always used: a random one made the same
-    item a new activity on every poll, and on the root and ?page=1 (Task 10 review M4). `as_object`: the object as
-    the caller already rendered it (a non-public one addressed for its readers), else rendered here."""
+    """The Create a post or comment is wrapped in where the community's and its author's outboxes list it (interop C1
+    item 7). Without a stored Create id one is derived from the object's id, so that it is the same on every poll.
+    `as_object` is the object if the caller already rendered it.
+    """
     community = obj.community
     if as_object is None:
         as_object = post_to_page(obj) if isinstance(obj, Post) else comment_model_to_json(obj)
@@ -273,9 +271,10 @@ def comment_count_collections(reply: PostReply) -> dict:
 
 
 def mentions_linked(obj) -> str:
-    """A post's or comment's body as it is fetched, with the handles of the users it Mentions linked, as a push links
-    them (link_mentions). Resolved among stored actors only, as answering a fetch never fetches; a local-only account
-    stays plain text (federated_mentions)."""
+    """A post's or comment's body with the handles of the users it Mentions linked, as a push links them
+    (link_mentions). Only stored actors are looked up, as answering a fetch never fetches; a local-only account stays
+    plain text.
+    """
     return microblog_serializer.link_mentions(obj.body_html, federated_mentions(stored_mentioned_users(obj)))
 
 
@@ -369,17 +368,7 @@ def post_to_page(post: Post):
                 activity_data['votersCount'] = db.session.query(PollChoiceVote.user_id).filter(
                     PollChoiceVote.post_id == post.id).distinct().count()
     elif post.type == POST_TYPE_EVENT:
-        # D1338, the same shape as D1337 one branch up and reachable the same two
-        # ways: a post typed EVENT with no `event` row was `AttributeError:
-        # 'NoneType' object has no attribute 'start'`, and `Event.start`/`Event.end`
-        # are nullable -- `app/shared/post.py` sets `end` only `if 'end' in
-        # event_data and event_data['end']` -- so `ap_datetime(None)` was
-        # `AttributeError: 'NoneType' object has no attribute 'isoformat'`.
-        #
-        # An event with no start is not an event this instance can describe, so it
-        # goes out as the Page it can. An end time is optional in the document:
-        # `new_post` reads it with `.get` (D1339), so a peer running PieFed takes
-        # the event without one.
+        # An event with no `event` row or no start goes out as the Page it can be; the end time is optional (D1338)
         event = Event.query.filter_by(post_id=post.id).first()
         if event is not None and event.start is not None:
             activity_data['type'] = 'Event'
@@ -633,9 +622,8 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
             existing_flair = session.query(CommunityFlair).filter(CommunityFlair.flair == lookup_name,
                                                                   CommunityFlair.community_id == community_id).first()
             if existing_flair is None:
-                # Under autoflush=False a row an earlier call created in this session
-                # is still pending and invisible to the query above, so one peer list
-                # naming a flair twice created it twice (D27). Search the pending rows too.
+                # Under autoflush=False a flair created earlier in this session is pending and invisible to the query
+                # above (D27)
                 existing_flair = next((pending for pending in session.new
                                        if isinstance(pending, CommunityFlair)
                                        and pending.community_id == community_id
@@ -666,12 +654,7 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
             if 'id' in flair and flair['id']:
                 existing_flair.ap_id = flair['id']
             elif existing_flair.id is not None:  # a pending row has no id to derive from yet
-                # The peer named no ap_id for this entry: either the key is absent
-                # (legacy 'lemmy:tagsForPosts' entries never carry one) or it is empty.
-                # Skip the peer's id the way every other optional key here is skipped,
-                # and derive a local one instead. Reading flair['id'] unconditionally
-                # used to raise KeyError out of refresh_community_profile_task AFTER
-                # that task had committed the community's refreshed profile.
+                # The peer gave no usable id (legacy 'lemmy:tagsForPosts' entries carry none), so derive a local one
                 current_app.logger.info(
                     f"find_flair_or_create: skipping the ap_id backfill for flair "
                     f"{existing_flair.flair!r} on community {community_id} -- the peer's "
@@ -710,13 +693,9 @@ def find_flair_or_create(flair: dict, community_id: int, session=None) -> Commun
 
 
 def remote_flair_color(flair, snake_key: str, camel_key: str) -> str | None:
-    """The colour a peer's flair entry gives under snake_key, else under camel_key, when it is a #hex colour
-    (app.utils.is_hex_color, the rule the API holds a local flair colour to); None when it gives none or gives
-    anything else, which the caller treats alike.
-
-    The colour is written into the style attribute of every page showing the flair. Jinja escapes it for HTML but
-    not for CSS, so a peer's 'red; background-image: url(...)' used to become CSS of its choosing on this
-    instance's pages."""
+    """The colour a peer's flair entry gives under snake_key, else camel_key, when it is a #hex colour; else None. It
+    is written into a style attribute, which Jinja does not escape for CSS.
+    """
     if not isinstance(flair, dict):
         return None
     value = flair[snake_key] if snake_key in flair else flair.get(camel_key)
@@ -780,13 +759,12 @@ def remove_outdated_community_flair(community: Community, keep_ap_ids: set, keep
 
 
 def served_by_us(url: str, file) -> bool:
-    """Whether `url` is an image this instance serves itself: any URL on our own host, or one of the URLs `file`
-    (the image a community holds now, or None) renders as.
+    """Whether `url` is an image this instance serves itself: any URL on our own domains, or one of the URLs `file`
+    (the image a community holds, or None) renders as.
 
-    Final review I2. Lemmy echoes a community's whole Group document in every Update{Group}, our own icon and
-    banner URLs included. Compared only with `source_url` -- None for an upload -- they read as new images, and a
-    remote moderator's edit of a LOCAL community deleted its uploads and fetched the URL of the file just deleted.
-    For a local community such a URL is no change."""
+    Lemmy echoes a community's whole Group document in every Update{Group}, our own icon and banner URLs included. For
+    a local community such a URL is no change, and must not replace the upload it names.
+    """
     if is_federating_url(url):   # any federating domain of ours serves its own communities' images (plan C3)
         return True
     return file is not None and url in (file.source_url, file.view_url(canonical=True), file.medium_url(canonical=True),
@@ -875,10 +853,9 @@ def community_actor_data(community: Community) -> dict:
 
 
 def on_owner_host(entry, owner_url: str) -> bool:
-    """Whether a collection entry (a URL, or an object carrying one as 'id') is on the collection owner's host.
-
-    Refresh tasks create unseen actors only for entries that pass this, so a peer's collection cannot make us fetch
-    actors from other hosts. An owner whose host does not parse matches nothing, rather than '' matching ''."""
+    """Whether a collection entry (a URL, or an object with an 'id') is on the collection owner's host. Refresh tasks
+    create unseen actors only for entries that pass, so a peer's collection cannot make us fetch from other hosts.
+    """
     entry_id = entry.get('id') if isinstance(entry, dict) else entry
     owner_host = host_of(owner_url)
     return bool(owner_host) and isinstance(entry_id, str) and host_of(entry_id) == owner_host
@@ -889,10 +866,10 @@ REFRESH_COLLECTION_LIMIT = 50
 
 
 def refresh_person_pins(user, featured_url: str, session) -> None:
-    """A remote person's pinned posts, from their actor's `featured` collection (modern UI P4, MU19): at most PINS_MAX
-    of the posts this site already holds that are theirs, in their order. Nothing is fetched for a post we lack. The
-    collection must be on the person's own host; an answer of any other shape changes nothing, and a failure never
-    stops the refresh."""
+    """A remote person's pinned posts, from their actor's `featured` collection, which must be on their own host
+    (modern UI P4, MU19): the first PINS_MAX of their posts stored here, in their order. No post is fetched. An answer
+    of another shape, or a failure, changes nothing and never stops the refresh.
+    """
     try:
         if urlparse(featured_url).hostname != urlparse(user.ap_profile_id or '').hostname:
             return
@@ -926,9 +903,9 @@ def refresh_person_pins(user, featured_url: str, session) -> None:
 
 
 def _signed_after_401(url: str, response):
-    """`response` to a plain fetch of `url`, or, when it is a 401 (the peer serves actors only to a signed fetch:
-    authorized-fetch mode, and Mastodon 5's default), the same fetch signed by our instance actor. None when the
-    signed fetch fails: the refresh is best-effort and runs again on its next schedule."""
+    """`response` to a plain fetch of `url`, or, when it is a 401 (Mastodon's authorized-fetch mode), the same fetch
+    signed by our instance actor. None when the signed fetch fails: a refresh is best-effort and runs again.
+    """
     if response.status_code != 401:
         return response
     response.close()
@@ -996,14 +973,7 @@ def refresh_user_profile_task(user_id, activity_json=None):
                         server, address = extract_domain_and_actor(user.ap_profile_id)
                         user.ap_id = f"{address.lower()}@{server.lower()}"
 
-                    # D1372. `activity_json['preferredUsername'].strip()`. Absent
-                    # was KeyError and a non-string was AttributeError, and this
-                    # task re-raises, so an actor whose document carried
-                    # `preferredUsername: null` could never be refreshed again --
-                    # their avatar, bio, indexable flag and rotated key all stopped
-                    # being picked up. A peer that stops publishing a usable name
-                    # has not renamed itself to nothing, so the name this instance
-                    # already holds stays (public_key_pem's reasoning, D1354).
+                    # A document with no usable name leaves the one this instance holds (D1372)
                     refreshed_name = actor_name_from_ap(activity_json)
                     if refreshed_name:
                         user.user_name = refreshed_name
@@ -1013,10 +983,6 @@ def refresh_user_profile_task(user_id, activity_json=None):
                     # the emoji of the name and bio (custom_emoji): learned whether or not there is a bio
                     emoji = remote_emoji(activity_json, user.instance_id)
                     if 'summary' in activity_json:
-                        # D1355. `summary` is whatever the peer sent: a number, a
-                        # list or an object was `AttributeError: ... has no
-                        # attribute 'startswith'` out of this task, and the actor
-                        # was then unrefreshable.
                         about_html = _as_text(activity_json['summary'])
                         if about_html is not None and not about_html.startswith('<'):  # PeerTube
                             about_html = '<p>' + about_html + '</p>'
@@ -1030,9 +996,6 @@ def refresh_user_profile_task(user_id, activity_json=None):
                     else:
                         user.about = html_to_text(user.about_html)
                     if 'attachment' in activity_json:
-                        # D1354. One reading of these entries, which skips an entry
-                        # it cannot use rather than raising out of this task and
-                        # leaving the actor unrefreshable.
                         # in the order sent (P4); an unchanged field keeps its check, a new link is checked (P8)
                         if received_fields(user, property_value_fields(activity_json['attachment'])):
                             queue_link_check(user)
@@ -1043,11 +1006,7 @@ def refresh_user_profile_task(user_id, activity_json=None):
                     if 'reposter' in activity_json:
                         user.reposter = activity_json['reposter']
                     user.ap_fetched_at = utcnow()
-                    # D1354. A document with no readable `publicKey` leaves the
-                    # key this instance already holds: an actor that stops
-                    # publishing one has not rotated to nothing, and storing the
-                    # string 'None' -- which is what `{'publicKeyPem': None}` used
-                    # to do -- breaks every signature check against them.
+                    # A document with no readable `publicKey` leaves the key this instance holds (D1354)
                     refreshed_pem = public_key_pem(activity_json)
                     if refreshed_pem:
                         user.public_key = refreshed_pem
@@ -1104,28 +1063,8 @@ def refresh_user_profile_task(user_id, activity_json=None):
 
 
 def posting_warning_from_ap(activity_json):
-    """The posting warning a peer publishes, sanitised, or None.
-
-    D1377. `activity_json['postingWarning']` went into `Community.posting_warning`
-    verbatim at both the refresh and the creation site, and
-    `app/templates/post/post.html:91` renders it
-
-        {{ post.community.posting_warning|safe }}
-
-    on every post page in that community. `|safe` is deliberate -- a local
-    moderator may format the warning -- but it means a REMOTE community's warning
-    was peer-supplied HTML rendered unescaped. Measured: a Group document
-    publishing `<img src=x onerror=alert(1)><script>alert(2)</script>` had exactly
-    that stored, from both the refresh and the creation path.
-
-    `allowlist_html` is what every other peer-sourced HTML field in this module
-    goes through, so the affordance survives and the script does not. The value is
-    also typed and bounded: `{}` was `ProgrammingError: can't adapt type 'dict'`
-    and a 700-character warning was `DataError` on a String(512), either of which
-    aborts the refresh task and leaves the community unrefreshable for ever
-    (D1372's family). Sanitised before the final cut, and cut again after, because
-    escaping can lengthen the string; a tag the cut splits is dropped by the
-    browser, and nothing that survives the allowlist can execute.
+    """The posting warning a peer publishes, sanitised and trimmed to its column, or None. post.html renders it with
+    `|safe`, as a local moderator may format it, so a peer's HTML must be sanitised here (D1377).
     """
     warning = _as_text(activity_json.get('postingWarning'), 512)
     if warning is None:
@@ -1175,10 +1114,9 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         actor_data.close()
 
                 if activity_json:
-                    # A LOCAL community's document is pushed by one of its moderators (a remote moderator's Group
-                    # Update) or fetched from ourselves. Either way it may change only how the community is presented:
-                    # title, description, icon, banner, nsfw, nsfl, languages and posting restriction. Its key, inbox,
-                    # ids and collection URLs are this instance's; a pushed key would let the sender sign as the community
+                    # A local community's document is pushed by a remote moderator's Group Update, or fetched from
+                    # ourselves. Either may change only how the community is presented. Its key, inbox, ids and
+                    # collection URLs are this instance's: a pushed key would let the sender sign as the community.
                     remote = not community.is_local()
                     if 'attributedTo' in activity_json and isinstance(activity_json['attributedTo'], str):  # lemmy and mbin
                         mods_url = activity_json['attributedTo']
@@ -1194,15 +1132,7 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         own = effective(domain_by_id(community.site_domain_id))
                         community.nsfw = bool(community.nsfw) and own['enable_nsfw'] is not False
                         community.nsfl = bool(community.nsfl) and own['enable_nsfl'] is not False
-                    # D1374. `activity_json['name'].strip()`. Absent was KeyError,
-                    # a non-string was AttributeError and a value wider than
-                    # String(256) was DataError -- and this task re-raises after
-                    # rolling back, so any of them left the community stale for
-                    # ever: its name, icon, description, moderator list AND key all
-                    # stopped being picked up. D1372's finding at the two refresh
-                    # sites it did not reach. A peer that stops publishing a usable
-                    # display name has not renamed itself to nothing, so the title
-                    # this instance holds stays.
+                    # A document with no usable name leaves the title this instance holds (D1374)
                     refreshed_title = actor_name_from_ap(activity_json, 'name', limit=256)
                     if refreshed_title:
                         community.title = refreshed_title
@@ -1212,17 +1142,7 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         community.new_mods_wanted = activity_json['newModsWanted'] if 'newModsWanted' in activity_json else False
                         community.private_mods = activity_json['privateMods'] if 'privateMods' in activity_json else False
                         community.question_answer = activity_json['questionAnswer'] if 'questionAnswer' in activity_json else False
-                        # D1374. The guard read `'default_post_type'` and the value
-                        # read `'defaultPostType'`: two different keys, so the guard
-                        # could never be true for the key being fetched. This instance
-                        # PUBLISHES `defaultPostType` (app/activitypub/routes.py:546),
-                        # so between two PieFed instances the guard was always false and
-                        # every refresh silently reset a remote community's setting to
-                        # 'link' -- while a peer sending only the snake_case spelling
-                        # was `KeyError: 'defaultPostType'` and aborted the task.
-                        # `_as_text` carries the String(15) width with it; the
-                        # else-'link' arm is unchanged, and matches the five settings
-                        # around it that also take their default on a refresh.
+                        # Like the settings around it, this takes its default when the peer names none (D1374)
                         community.default_post_type = _as_text(
                             activity_json.get('defaultPostType'), 15) or 'link'
                         community.default_hashtag = activity_json['defaultHashtag'] if 'defaultHashtag' in activity_json else ''
@@ -1231,9 +1151,8 @@ def refresh_community_profile_task(community_id, activity_json=None):
                             community.ap_followers_url = activity_json['followers']
                         if 'featured' in activity_json:
                             community.ap_featured_url = activity_json['featured']
-                        # Upstream's contentRetention (days a peer keeps a community's posts, -1 for ever). Only a whole
-                        # number of days in [1, 36500] or -1 is stored: anything else is a DataError at commit, or an
-                        # OverflowError where the retention task subtracts it from today.
+                        # Upstream's contentRetention: the days a peer keeps a community's posts, -1 for ever. Any
+                        # other value would be a DataError at commit, or an OverflowError in the retention task.
                         retention = _as_int(activity_json.get('contentRetention'), None)
                         if retention is not None and (retention == -1 or 1 <= retention <= 36500):
                             community.content_retention = retention
@@ -1252,12 +1171,8 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         if 'postUrlType' in activity_json and activity_json['postUrlType']:
                             community.post_url_type = activity_json['postUrlType']
 
-                    # D1355. Either key is whatever the peer sent, and a value that
-                    # is not a string was `AttributeError: ... has no attribute
-                    # 'startswith'` below -- out of this task, leaving the profile
-                    # stale for ever. The first READABLE of the two is used, so an
-                    # unusable `summary` falls back to `content` rather than
-                    # shadowing it.
+                    # The first of the two that is a string, so an unusable `summary` does not shadow `content`
+                    # (D1355)
                     description_html = _as_text(activity_json.get('summary')) or \
                         _as_text(activity_json.get('content')) or ''
 
@@ -1308,8 +1223,7 @@ def refresh_community_profile_task(community_id, activity_json=None):
                                     cover_changed = True
                     if 'language' in activity_json and isinstance(activity_json['language'], list) and not community.ignore_remote_language:
                         for ap_language in activity_json['language']:
-                            # D1355. An entry this instance cannot read is skipped
-                            # rather than losing the whole refresh.
+                            # an entry that cannot be read is skipped (D1355)
                             language = language_from_ap(ap_language)
                             if language is None:
                                 continue
@@ -1327,17 +1241,8 @@ def refresh_community_profile_task(community_id, activity_json=None):
                         if len(community.flair) == 0:  # for now, all we do is populate community flair if there is not yet any. simpler.
                             for flair in activity_json['lemmy:tagsForPosts']:
                                 if not isinstance(flair, dict) or 'display_name' not in flair:
-                                    # An entry that is not an object, or an object with no
-                                    # 'display_name', has nothing to name the flair by: reading
-                                    # flair['display_name'] used to raise TypeError and KeyError
-                                    # respectively, AFTER the session.commit() above had written
-                                    # the community's refreshed profile. This function's
-                                    # `except Exception: session.rollback(); raise` cannot undo a
-                                    # commit, so that left a refreshed community, no flair, an
-                                    # exception at the caller and -- because the raise skips
-                                    # log_incoming_ap -- nothing recording the half-ingest. Skip
-                                    # the entry the way the three optional keys below it are
-                                    # skipped, and say so, rather than dropping it silently.
+                                    # Nothing names this flair. The profile is already committed, so skip the entry
+                                    # rather than raise.
                                     current_app.logger.warning(
                                         f"refresh_community_profile_task: skipping the "
                                         f"'lemmy:tagsForPosts' entry {flair!r} of "
@@ -1517,12 +1422,7 @@ def refresh_feed_profile_task(feed_id, activity_json=None):
                             learn_shared_inbox(feed.instance_id, refreshed_inbox)
 
                     description_html = ''
-                    # D1355. Either key is whatever the peer sent, and a value that
-                    # is not a string was `AttributeError: ... has no attribute
-                    # 'startswith'` below -- out of this task, leaving the profile
-                    # stale for ever. The first READABLE of the two is used, so an
-                    # unusable `summary` falls back to `content` rather than
-                    # shadowing it.
+                    # As in refresh_community_profile_task (D1355)
                     description_html = _as_text(activity_json.get('summary')) or \
                         _as_text(activity_json.get('content')) or ''
 
@@ -1670,33 +1570,9 @@ def is_bot_actor(activity_json) -> bool:
 def actor_json_to_model(activity_json, address, server):
     if 'type' not in activity_json:  # some Akkoma instances return an empty actor?! e.g. https://donotsta.re/users/april
         return None
-    # `server` is a locally derived authority string that may carry a port, so
-    # both sides go through host_of: comparing a host against an authority is
-    # the same class of mistake as the substring test this replaces. The '//'
-    # prefix is what makes urlparse read `server` as an authority -- without it
-    # the whole string parses as a path and the host comes back ''.
-    #
-    # `not id_host` refuses an id with no host rather than comparing it.
-    # host_of degrades a string urlparse rejects to '', and '' == '' is True,
-    # so before 2026-08-29 an id urlparse refused compared EQUAL to a server
-    # urlparse also refused and the gate accepted. 'Neither of these is a host'
-    # is not a reason to treat them as the same host.
-    #
-    # One operand, not two: `not server_host` was in the first version of this
-    # fix and was removed because it does no work. If exactly one side is
-    # empty, the inequality already refuses; both empty is the only case
-    # needing a guard, and either guard alone catches it. Measured, not
-    # reasoned -- with `not id_host` dropped the D32 test fails, and the
-    # two-operand form left both single-operand mutants surviving.
-    # Registered as D32, which filed the reachability as
-    # unproven because it needed httpx to fetch a URL urlparse rejects; such a
-    # URL exists -- a '[' or an NFKC-confusable in the USERINFO, which urlparse
-    # rejects as part of the netloc while httpx strips userinfo and keeps the
-    # real host, so httpx fetches 'banned.example' from
-    # 'https://[@banned.example/u/alice' while every urlparse-derived value
-    # here is ''. create_actor_from_remote is the caller that can deliver an
-    # empty `server`: it takes it from extract_domain_and_actor, which returns
-    # ('', '') on that ValueError, then fetches with a different variable.
+    # `server` may carry a port, so both sides go through host_of; the '//' makes urlparse read it as an authority.
+    # host_of gives '' for what urlparse refuses, so `not id_host` keeps two unparseable values from comparing equal:
+    # httpx strips the userinfo of 'https://[@banned.example/u/alice' and would fetch it (D32).
     id_host = host_of(activity_json['id'])
     server_host = host_of(f'//{server}')
     if not id_host or id_host != server_host:
@@ -1709,22 +1585,13 @@ def actor_json_to_model(activity_json, address, server):
             if is_castopod_podcast(activity_json, user.instance):
                 ensure_podcast_community(user, activity_json)  # D24: a podcast is also a community
             return user
-        # D1372. `except KeyError` below catches this value being absent and
-        # nothing else, while the same untrusted value being a number or a list
-        # raised AttributeError straight out of this function, and one wider than
-        # the column was a DataError at the caller's commit. Refusing here gives
-        # all three the outcome the guard already intended for one of them.
+        # An actor without a usable name is refused (D1372)
         actor_name = actor_name_from_ap(activity_json)
         if not actor_name:
             current_app.logger.error(
                 f'No usable preferredUsername for {address}@{server} in ' + str(activity_json))
             return None
-        # D1372. `activity_json['publicKey']['publicKeyPem']` by hand, guarded by
-        # the same `except KeyError`: a `publicKey` that is a string or a number
-        # raised TypeError past it, and `{'publicKeyPem': None}` stored the STRING
-        # 'None' as the actor's key, which no signature can ever verify against --
-        # D1354's finding, fixed then for the refresh tasks and not for creation.
-        # An actor with no verifiable key is not an actor this instance can accept.
+        # Nothing an actor without a usable key sends could ever be verified (D1372)
         actor_pem = public_key_pem(activity_json)
         if not actor_pem:
             current_app.logger.error(
@@ -1742,11 +1609,6 @@ def actor_json_to_model(activity_json, address, server):
                     matrix_user_id=activity_json['matrixUserId'] if 'matrixUserId' in activity_json else '',
                     indexable=activity_json['indexable'] if 'indexable' in activity_json else True,
                     searchable=activity_json['discoverable'] if 'discoverable' in activity_json else True,
-                    # D1347. A peer's string straight into a DateTime column:
-                    # `published: "whenever"` was a DataError at commit, so a
-                    # remote actor whose actor document carries an unreadable
-                    # `published` could never be created here -- and nothing
-                    # they ever posted could land either.
                     created=parse_ap_timestamp(activity_json.get('published')) or utcnow(),
                     ap_id=f"{address.lower()}@{server.lower()}",
                     ap_public_url=activity_json['id'],
@@ -1795,9 +1657,7 @@ def actor_json_to_model(activity_json, address, server):
             user.cover = cover
             db.session.add(cover)
         if 'attachment' in activity_json:
-            # D1354, the second copy. `shorten_string` stays: this site shortens the
-            # LABEL for display, which the refresh task does not, and that
-            # difference is deliberate rather than a second reading of the key.
+            # This site shortens the label for display, which the refresh task does not (D1354)
             check_links = received_fields(user, [(shorten_string(label), text)
                                                  for label, text in property_value_fields(activity_json['attachment'])])
         else:
@@ -1838,31 +1698,16 @@ def actor_json_to_model(activity_json, address, server):
         if 'nsfl' in activity_json and activity_json['nsfl'] and not any_domain('enable_nsfl'):
             return None
 
-        # Read before the try, for two reasons. It is the only argument below
-        # that can raise and is NOT peer data, so catching it in a handler that
-        # logs 'while parsing <the peer's JSON>' names the wrong party and
-        # sends the reader to inspect a document that is fine. And config.py
-        # always sets this key (with an `or -1` fallback), so a deployment
-        # missing it is broken in a way its operator needs to see rather than
-        # have swallowed into a None the caller reads as 'malformed peer'.
-        # Registered as D33.
+        # Read before the try: a missing setting is this server's fault and must not be logged as a malformed peer
+        # (D33)
         content_retention = current_app.config['DEFAULT_CONTENT_RETENTION']
 
-        # D1372, as for the Person branch above. `title` was read with no guard at
-        # all, so a Group document carrying no `name` -- which the Person branch
-        # treats as ordinary -- could not be created here either; it falls back to
-        # the actor's own name rather than refusing the community.
+        # The name is required here as for a Person; a missing `title` falls back to it (D1372)
         actor_name = actor_name_from_ap(activity_json)
         if not actor_name:
             current_app.logger.error(
                 f'No usable preferredUsername for {address}@{server} in ' + str(activity_json))
             return None
-        # D1372. `activity_json['publicKey']['publicKeyPem']` by hand, guarded by
-        # the same `except KeyError`: a `publicKey` that is a string or a number
-        # raised TypeError past it, and `{'publicKeyPem': None}` stored the STRING
-        # 'None' as the actor's key, which no signature can ever verify against --
-        # D1354's finding, fixed then for the refresh tasks and not for creation.
-        # An actor with no verifiable key is not an actor this instance can accept.
         actor_pem = public_key_pem(activity_json)
         if not actor_pem:
             current_app.logger.error(
@@ -1883,8 +1728,6 @@ def actor_json_to_model(activity_json, address, server):
                                   new_mods_wanted=activity_json['newModsWanted'] if 'newModsWanted' in activity_json else False,
                                   private_mods=activity_json['privateMods'] if 'privateMods' in activity_json else False,
                                   question_answer=activity_json['questionAnswer'] if 'questionAnswer' in activity_json else False,
-                                  # D1374. The key is right here; the type and the
-                                  # width were not. String(15).
                                   default_post_type=_as_text(
                                       activity_json.get('defaultPostType'), 15) or 'link',
                                   # D1347, on a community rather than an actor.
@@ -1912,18 +1755,8 @@ def actor_json_to_model(activity_json, address, server):
             current_app.logger.error(f'KeyError for {address}@{server} while parsing ' + str(activity_json))
             return None
 
-        # Assigned after the construction rather than inside it. find_instance_id
-        # COMMITS a sparse Instance row and spawns a new_instance_profile fetch
-        # when the peer is new, and keyword arguments evaluate in source order,
-        # so while it sat mid-list any later argument that raised into the
-        # handler above left that row and that fetch behind for a peer no
-        # Community was ever created for. Moving it here makes the side effect
-        # unreachable until there IS a Community to attach it to, and keeps it
-        # that way no matter what is added to the argument list later -- which
-        # ordering alone would not. The Person and Feed branches carry the same
-        # call in the same position and are unaffected today only because every
-        # argument after theirs is a guarded read or a literal. Registered as
-        # D33.
+        # Assigned only once there is a Community: find_instance_id commits a sparse Instance row and spawns a fetch,
+        # which a refused document must not cause (D33)
         community.instance_id = find_instance_id(server, shared_inbox=shared_inbox_of(activity_json))
         if get_setting('meme_comms_low_quality', False):
             community.low_quality = 'memes' in actor_name or 'shitpost' in actor_name
@@ -1974,12 +1807,7 @@ def actor_json_to_model(activity_json, address, server):
             community.flair = []
             for flair in activity_json["tag"]:
                 if not isinstance(flair, dict) or "type" not in flair:
-                    # An entry that is not an object, or an object with no
-                    # 'type', has nothing for the test below to read: it used
-                    # to raise TypeError and KeyError respectively, out of
-                    # actor_json_to_model and after the Community above had
-                    # already been committed. Skip it the way the sibling
-                    # legacy loop skips an entry with no 'display_name'.
+                    # Nothing to dispatch on. The Community is already committed, so skip the entry rather than raise.
                     current_app.logger.warning(
                         f"actor_json_to_model: skipping a 'tag' entry of "
                         f"{activity_json['id']} -- it is not an object carrying "
@@ -1996,16 +1824,8 @@ def actor_json_to_model(activity_json, address, server):
             community.flair = []
             for flair in activity_json['lemmy:tagsForPosts']:
                 if not isinstance(flair, dict) or 'display_name' not in flair:
-                    # An entry that is not an object, or an object with no
-                    # 'display_name', has nothing to name the flair by: reading
-                    # flair['display_name'] used to raise TypeError and KeyError
-                    # respectively, out of actor_json_to_model and after the Community
-                    # above had already been committed. Testing membership first is not
-                    # enough, because `'display_name' not in flair` is itself a
-                    # TypeError for a non-container and a plain substring test for a
-                    # string, so the isinstance test has to come first and has to be
-                    # here. Skip the entry the way the four optional keys below it are
-                    # skipped, and say so, rather than dropping it silently.
+                    # Nothing names this flair. The Community is already committed, so skip the entry rather than
+                    # raise.
                     current_app.logger.warning(
                         f"actor_json_to_model: skipping the 'lemmy:tagsForPosts' entry "
                         f"{flair!r} of {activity_json['id']} -- it is not an object "
@@ -2054,17 +1874,7 @@ def actor_json_to_model(activity_json, address, server):
         # get the owners list
         # these users will be added to feedmember db entries at the bottom of this function
         if owners_url is None:
-            # The third arm of the owners_url choice above, taken also by a
-            # 'moderators' key that is neither a string nor an embedded object
-            # with a string id (D233, audit F4), leaves owners_url
-            # as None. Passing
-            # that to get_request used to be the only way this branch reported
-            # the problem, and it reported it inconsistently: with DEBUG off
-            # is_invalid_get_request_uri refused the uri and get_request raised
-            # httpx.HTTPError, while with DEBUG on that check short-circuits to
-            # False and the `in uri` membership test a line later raised
-            # TypeError instead. Refusing here makes the outcome the same in
-            # both modes, and the same shape as the branch's other refusals.
+            # Neither a string `attributedTo` nor a usable `moderators` (D233, audit F4)
             current_app.logger.error(
                 f"actor_json_to_model: {activity_json['id']} names no owners "
                 f"collection -- it has neither a string attributedTo nor a "
@@ -2077,11 +1887,6 @@ def actor_json_to_model(activity_json, address, server):
             for owner in owners_json['orderedItems']:
                 owner_user = find_actor_or_create(owner)
                 if owner_user is None:
-                    # The resolver refused this entry, so there is no user to
-                    # own the feed or to build a FeedMember from. Skip it here
-                    # rather than letting the None reach `owner_users[0].id`
-                    # below, or `ou.id` in the FeedMember loop that runs after
-                    # the Feed has been committed.
                     current_app.logger.warning(
                         f"actor_json_to_model: skipping {owner} in the owners "
                         f"collection of {activity_json['id']} -- it does not "
@@ -2089,12 +1894,7 @@ def actor_json_to_model(activity_json, address, server):
                     continue
                 owner_users.append(owner_user)
         if not owner_users:
-            # `user_id=owner_users[0].id` in the Feed() call below indexes this
-            # list unconditionally. It is empty whenever the status guard above
-            # took its false arm, whenever orderedItems was empty, and whenever
-            # every entry in it was skipped. A feed with no owner cannot be
-            # built, so refuse before anything is written -- nothing has been
-            # committed at this point, so no partial row is left behind.
+            # Nothing is committed yet, so refusing here leaves no partial feed behind
             current_app.logger.error(
                 f"actor_json_to_model: the owners collection at {owners_url} "
                 f"yielded no resolvable user for {activity_json['id']}")
@@ -2112,10 +1912,7 @@ def actor_json_to_model(activity_json, address, server):
             for c_ap_id in following_json['items']:
                 community = find_actor_or_create(c_ap_id, community_only=True)
                 if community is None:
-                    # The resolver refused this entry, so there is no community to
-                    # build a FeedItem from. Skip it here rather than letting the
-                    # None reach `c.id` in the FeedItem loop, which runs after the
-                    # Feed above has already been committed.
+                    # Skipped here, as the FeedItem loop that reads `c.id` runs after the Feed is committed
                     current_app.logger.warning(
                         f"actor_json_to_model: skipping {c_ap_id} in the /following "
                         f"collection of {activity_json['id']} -- it does not resolve "
@@ -2123,25 +1920,12 @@ def actor_json_to_model(activity_json, address, server):
                     continue
                 feed_following.append(community)
 
-        # D1372, as for the Person and Group branches. `machine_name` was the raw
-        # value while `name` was stripped, and `/f/<name>` looks a feed up by
-        # `machine_name` -- so a peer publishing ` news ` gave this instance a feed
-        # it could not serve at its own address (fact 781).
-        # `Feed.machine_name` is String(50) where `Feed.name` is String(256), and
-        # both are written from this one value, so 50 is the width that fits. A peer
-        # publishing a 60-character preferredUsername was a DataError at the commit
-        # below -- no remote feed of that name could be created at all.
+        # Trimmed to 50, the width of `Feed.machine_name`, by which `/f/<name>` finds the feed (D1372)
         actor_name = actor_name_from_ap(activity_json, limit=50)
         if not actor_name:
             current_app.logger.error(
                 f'No usable preferredUsername for {address}@{server} in ' + str(activity_json))
             return None
-        # D1372. `activity_json['publicKey']['publicKeyPem']` by hand, guarded by
-        # the same `except KeyError`: a `publicKey` that is a string or a number
-        # raised TypeError past it, and `{'publicKeyPem': None}` stored the STRING
-        # 'None' as the actor's key, which no signature can ever verify against --
-        # D1354's finding, fixed then for the refresh tasks and not for creation.
-        # An actor with no verifiable key is not an actor this instance can accept.
         actor_pem = public_key_pem(activity_json)
         if not actor_pem:
             current_app.logger.error(
@@ -2159,13 +1943,7 @@ def actor_json_to_model(activity_json, address, server):
                                                  limit=256) or actor_name,
                         nsfw=activity_json['sensitive'] if 'sensitive' in activity_json else False,
                         machine_name=actor_name,
-                        # The real value is derived below, from `summary` or
-                        # `content`, and put through allowlist_html. Assigning the
-                        # peer's `summary` here as well read as the value being
-                        # kept: for a non-string it WAS kept, because the branch
-                        # below skips a value _as_text refuses, so a peer sending
-                        # `summary: {}` left a dict in a Text column and the commit
-                        # raised where no `except KeyError` could see it.
+                        # The real value is derived and sanitised below
                         description_html='',
                         description=piefed_markdown_to_lemmy_markdown(
                             markdown_source(activity_json, require_media_type=False) or ''),  # D1346
@@ -2250,23 +2028,8 @@ def actor_json_to_model(activity_json, address, server):
                 for child_feed in activity_json['childFeeds']:
                     populate_child_feed(feed.id, child_feed)
             else:
-                # Only a list can be iterated as the collection of child feed
-                # urls this loop means, and the three ways of getting that
-                # wrong failed three different ways, all of them after the
-                # Feed, its FeedMembers and its FeedItems had been committed.
-                # null and any other scalar raised TypeError out of
-                # actor_json_to_model. A string did not raise at all: it
-                # iterated its own characters, and each single character
-                # reached populate_child_feed, which resolves '~<char>@' and
-                # reparents whatever feed answers to it -- in production N
-                # failing celery tasks nobody reads, inline and visible only
-                # under DEBUG. A mapping did not raise either: it iterated its
-                # keys, so a peer could link child feeds through an object
-                # this code never meant to accept. The isinstance test matches
-                # the Group branch's `'tag' in activity_json and
-                # isinstance(activity_json['tag'], list)`, and the warning is
-                # here because the two silent cases would otherwise stay
-                # silent.
+                # A string would be iterated by character and a mapping by key, each linking feeds the peer never
+                # listed. The Feed is already committed, so this is logged rather than raised.
                 current_app.logger.warning(
                     f"actor_json_to_model: ignoring the 'childFeeds' of "
                     f"{activity_json['id']} -- it is a "
@@ -2357,10 +2120,11 @@ def replace_local_upload(community_id: int, column: str, file_id: int) -> None:
 @celery.task
 def replace_local_upload_task(community_id: int, column: str, file_id: int) -> None:
     """Replace a LOCAL community's uploaded `column` ('icon' or 'image') with File `file_id`, the remote image a
-    moderator's pushed document named (residual R3 item 1), as replacing it through the web edit path does.
+    moderator's pushed document named (residual R3 item 1).
 
-    R3 fix 1: the upload is replaced only once the new image has been fetched, and deleted from disk only after the
-    swap is committed. A failed fetch leaves the upload on disk and referenced, and the new row is dropped."""
+    The new image is fetched first, and the upload deleted from disk only after the swap is committed. A failed fetch
+    leaves the upload in place and drops the new row.
+    """
     try:
         make_image_sizes_async(file_id, *LOCAL_UPLOAD_SIZES[column], 'communities', False)
     except Exception as error:   # an unreadable image is a failed fetch, not a task failure
@@ -2456,10 +2220,7 @@ def find_liked_object(ap_id) -> Union[Post, PostReply, None]:
     This function caches the object ID in Redis and then fetches the fresh
     model from the database using primary key lookup for better performance.
     """
-    # `'/comment/' in ap_id` below is `TypeError: argument of type 'NoneType'
-    # is not iterable` for anything that is not a string, and the id comes
-    # from `core_activity['object']['object']` on an Undo -- whatever the peer
-    # put there, including nothing and including an object.
+    # An Undo's inner object id is whatever the peer sent
     if not isinstance(ap_id, str):
         return None
     # Try to get cached ID and type
@@ -2499,10 +2260,12 @@ def find_reported_object(named) -> Union[User, Post, PostReply, None]:
 
 
 def find_instance_id(server, shared_inbox=None):
-    """The id of `server`'s instance row, made sparse (and its details fetched in the background) when there is none
-    yet. `shared_inbox` is the sharedInbox of the actor that brought `server` up, if it named one: deliveries to the
-    instance go there rather than to the /inbox guess (P1). Every follower fan-out posts to `instance.inbox`, and a
-    peer's shared inbox need not be /inbox: Pixelfed's is /f/inbox, behind an HTML homepage."""
+    """The id of `server`'s instance row, or None without a `server`. A sparse row is made, and its details fetched in
+    the background, when there is none yet.
+
+    `shared_inbox` is the sharedInbox of the actor that brought `server` up: deliveries go there rather than to the
+    /inbox guess (P1). Pixelfed's is /f/inbox, behind an HTML homepage.
+    """
     if not server:
         return None
     server = server.strip().lower()
@@ -2521,11 +2284,7 @@ def find_instance_id(server, shared_inbox=None):
             db.session.add(new_instance)
             db.session.commit()
         except IntegrityError:
-            # D1425. This returned the Instance OBJECT while every other path in this function
-            # returns an id -- so the one arm that fires when two inbox workers meet the same
-            # new peer at once handed its caller something no caller expects. Every one of them
-            # assigns the result to an `instance_id` and uses it as a foreign key or compares
-            # it to `InstanceBan.instance_id`, which is a different value and a different type.
+            # Another worker met the same new peer at once (D1425)
             db.session.rollback()
             return db.session.query(Instance).filter_by(domain=server).one().id
 
@@ -2576,18 +2335,12 @@ def new_instance_profile_task(instance_id: int):
                     instance_json = {}
                 if 'type' in instance_json and instance_json['type'] == 'Application':
                     instance.inbox = instance_json['inbox'] if 'inbox' in instance_json else f"{protocol}://{instance.domain}/inbox"
-                    # An inbox on another host, or one that is not a string, is not the instance's to name (owner
-                    # ruling, 2026-10-11, interop C1): its announces are delivered here. Its /inbox is assumed
-                    # instead, as for a document naming none.
+                    # An inbox that is no string, or on another host, is not the instance's to name (owner ruling,
+                    # 2026-10-11, interop C1), so its /inbox is assumed
                     if not isinstance(instance.inbox, str) or host_of(instance.inbox) != host_of(f'//{instance.domain}'):
                         current_app.logger.warning(f'Instance {instance.domain} named an inbox on another host: '
                                                    f'{instance.inbox!r}')
                         instance.inbox = f"{protocol}://{instance.domain}/inbox"
-                    # `'outbox' in instance_json`, as the line above already
-                    # does for the inbox: this is another instance's actor
-                    # document, and one without an outbox was a KeyError that
-                    # killed the task -- so nothing about that instance was
-                    # ever learned, not even its software.
                     if 'outbox' in instance_json:
                         instance.outbox = instance_json['outbox']
                 else:  # it's pretty much always /inbox so just assume that it is for whatever this instance is running
@@ -2614,9 +2367,7 @@ def new_instance_profile_task(instance_id: int):
                         if 'admins' in instance_data:
                             admin_profile_ids = []
                             for admin in instance_data['admins']:
-                                # Whatever /api/v3/site answered. An entry
-                                # without a person, or a person without an
-                                # actor_id, was a KeyError.
+                                # Whatever /api/v3/site answered
                                 if not isinstance(admin, dict) or not isinstance(admin.get('person'), dict) \
                                         or not admin['person'].get('actor_id'):
                                     continue
@@ -2720,12 +2471,7 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
                         if to_delete.post.reply_count_cross_posted:
                             to_delete.post.reply_count_cross_posted -= 1
                         db.session.commit()
-            # D1361. `community.post_reply_count` used to be decremented out here,
-            # outside the `if not ... .bot` gate -- but `new_reply` only
-            # INCREMENTS it for a non-bot (app/models.py, `if not user.bot:`), and
-            # `app/shared/reply.py`'s local delete keeps it inside the gate. So
-            # every bot reply deleted through federation took one off a count it had
-            # never been added to. Measured: a community at 0 went to -1.
+            # Inside the gate because `new_reply` counts only a non-bot's reply (D1361)
             if not to_delete.author.bot:
                 with app_pkg.redis_client.lock(f"lock:community:{community.id}", timeout=10, blocking_timeout=6):
                     community.post_reply_count -= 1
@@ -2882,17 +2628,10 @@ def community_ban_remove_data(blocker_id, community_id, blocked):
 
 
 def parse_ban_expiry(core_activity):
-    """Turn a peer-supplied ban expiry into a timezone-aware datetime.
+    """A peer-supplied ban expiry (`expires` or `endTime`) as a timezone-aware datetime, or None when there is none,
+    it cannot be parsed or it has passed. A NULL expiry means a permanent ban (User.banned_until).
 
-    Returns None when the activity carries no expiry, when the value cannot
-    be parsed, or when it has already passed. None is the right answer in
-    all three cases: a NULL expiry means a permanent ban everywhere in this
-    codebase (see User.banned_until's own comment in app/models.py).
-
-    Malformed input is treated as "no expiry" rather than allowed to raise.
-    process_inbox_request wraps every arm in `except Exception: rollback;
-    raise` (app/activitypub/routes.py), so letting a bad date propagate
-    would discard the entire ban, not just its expiry.
+    Never raises: process_inbox_request would then discard the entire ban, not just its expiry.
     """
     raw = core_activity.get('expires') or core_activity.get('endTime')
     if not raw:
@@ -2900,9 +2639,7 @@ def parse_ban_expiry(core_activity):
     try:
         expires = datetime.fromisoformat(raw)
     except (TypeError, ValueError):
-        # pendulum accepts shapes fromisoformat rejects, e.g. the ISO
-        # ordinal date '2099-001'. It raises ParserError (a ValueError) on
-        # garbage, and TypeError on a non-string.
+        # pendulum accepts shapes fromisoformat rejects, e.g. the ISO ordinal date '2099-001'
         try:
             expires = pendulum.parse(raw)
         except Exception:
@@ -3094,12 +2831,8 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
         log_incoming_ap(id, APLOG_CREATE, APLOG_IGNORED, saved_json,
                         f'Non-public reply refused: {visibility}')
         return None
-    # D1406, as create_post below: the object's id becomes `PostReply.ap_id`, which
-    # app/templates/post/post_reply_options.html:194 renders as an `href`, and the
-    # announced path checked nothing. Measured:
-    #
-    #     PROBE announced replies: [(1, 'javascript:alert(document.domain)')]
-    #     PROBE announced log:     [('success', None)]
+    # The id becomes `PostReply.ap_id`, which a template renders as an `href`, and nothing else checks an announced
+    # one (D1406)
     if _as_url(request_json.get('object', {}).get('id')
                if isinstance(request_json.get('object'), dict) else None) is None:
         log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json,
@@ -3175,9 +2908,6 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
             elif isinstance(request_json['object']['attachment'], list):
                 attachment_list = request_json['object']['attachment']
             for attachment in attachment_list:
-                # D1397. A peer's `attachment` array may hold a bare url string,
-                # and `'href' in <string>` is a substring test whose subscript is
-                # a TypeError.
                 attachment = _as_dict(attachment)
                 url = alt_text = ''
                 if 'href' in attachment:
@@ -3196,9 +2926,6 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
         local_users_to_notify = []
         if 'tag' in request_json['object'] and isinstance(request_json['object']['tag'], list):
             for json_tag in request_json['object']['tag']:
-                # D1397. `'type' in json_tag` over a STRING element is a substring
-                # test, and `json_tag['type']` then raises -- one `tag` entry of
-                # `"#prototype"` stopped the whole activity.
                 json_tag = _as_dict(json_tag)
                 if 'type' in json_tag and json_tag['type'] == 'Mention':
                     profile_id = json_tag['href'] if 'href' in json_tag else None
@@ -3298,8 +3025,8 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
             return None
         except Exception as ex:
-            # D263. Anything else is a real failure, not a refusal: roll back first so the log row is not written
-            # into a transaction the error has aborted, then re-raise rather than return a None that looks like one.
+            # D263: a real failure, not a refusal. Roll back first, as the error aborted the transaction, then
+            # re-raise.
             db.session.rollback()
             log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json, str(ex))
             raise
@@ -3320,23 +3047,9 @@ def create_post(store_ap_json, community: Community, request_json: dict, user: U
         log_incoming_ap(id, APLOG_CREATE, APLOG_IGNORED, saved_json,
                         f'Non-public post refused: {visibility}')
         return None
-    # D1406. `request_json['object']['id']` becomes `Post.ap_id`, which is a LOOKUP
-    # KEY (`Post.get_by_ap_id`), a FETCH TARGET (`resolve_remote_post`) and an
-    # `href`: app/templates/post/post_options.html:234 renders it as "view on
-    # remote instance". Nothing on the ANNOUNCED path checked it --
-    # `ensure_domains_match` sits inside `if not announced and not community:`
-    # (app/activitypub/routes.py:1246), which an Announce skips, and an Announce is
-    # the ordinary way a Lemmy community relays a post. Measured, through the
-    # dispatcher:
-    #
-    #     PROBE announced posts: [(1, 'javascript:alert(document.domain)', 'A post')]
-    #     PROBE announced log:   [('success', None)]
-    #
-    # An ActivityPub id is an https URL by specification, and this instance signs
-    # requests to it, so http(s) is an allowlist with nothing to audit -- the same
-    # argument as an image url (D1405) rather than a link a person clicks (D1404).
-    # Refused rather than dropped, because ap_id is not an optional field: a post
-    # with no id cannot be deduplicated, updated or deleted by its author later.
+    # The id becomes `Post.ap_id`: a lookup key, a fetch target and an `href`. Nothing else checks it on the announced
+    # path, the ordinary way a Lemmy community relays a post. Refused rather than dropped, as a post with no id can
+    # never be updated or deleted by its author (D1406).
     if _as_url(request_json.get('object', {}).get('id')
                if isinstance(request_json.get('object'), dict) else None) is None:
         log_incoming_ap(id, APLOG_CREATE, APLOG_FAILURE, saved_json,
@@ -3367,10 +3080,8 @@ def fetch_castopod_episode_audio(post: Post, episode_url: str, background: bool 
 
 @celery.task
 def fetch_castopod_episode_audio_task(post_id, episode_url):
-    """Fetch the PodcastEpisode object and give the post its audio and episode image.
-
-    remote_object_to_json goes through get_request (the SSRF guard) and falls back to a signed GET on a 401.
-    Any failure leaves the post as the Note made it.
+    """Fetch the PodcastEpisode object at `episode_url` and give the post its audio and episode image. Any failure
+    leaves the post as the Note made it.
     """
     with current_app.app_context():
         episode = remote_object_to_json(episode_url)
@@ -3448,9 +3159,8 @@ def update_post_reply_from_activity(reply: PostReply, request_json: dict):
         old_language_id = reply.language_id
         map_code, reply.language_variants = language_variants_from(request_json['object'], reply.quote_ap_id, titles=False)  # C3
         new_language = object_language(request_json['object'], map_code)
-        # find_language_or_create() can return a row it has only add()ed, whose id is
-        # still None (the app factory sets autoflush=False). Assign the relationship
-        # and let SQLAlchemy resolve the id at flush, as the tag and flair arms do.
+        # find_language_or_create() can return a pending row whose id is still None (autoflush=False), so assign the
+        # relationship and let the flush resolve the id
         if new_language and (new_language.id is None or new_language.id != old_language_id):
             reply.language = new_language
 
@@ -3470,9 +3180,6 @@ def update_post_reply_from_activity(reply: PostReply, request_json: dict):
             elif isinstance(request_json['object']['attachment'], list):
                 attachment_list = request_json['object']['attachment']
             for attachment in attachment_list:
-                # D1397. A peer's `attachment` array may hold a bare url string,
-                # and `'href' in <string>` is a substring test whose subscript is
-                # a TypeError.
                 attachment = _as_dict(attachment)
                 url = alt_text = ''
                 if 'href' in attachment:
@@ -3505,9 +3212,6 @@ def update_post_reply_from_activity(reply: PostReply, request_json: dict):
             # notifications, so a repeated Mention tag notified twice (D242)
             notified_ids = set()
             for json_tag in request_json['object']['tag']:
-                # D1397. `'type' in json_tag` over a STRING element is a substring
-                # test, and `json_tag['type']` then raises -- one `tag` entry of
-                # `"#prototype"` stopped the whole activity.
                 json_tag = _as_dict(json_tag)
                 if 'type' in json_tag and json_tag['type'] == 'Mention':
                     profile_id = json_tag['href'] if 'href' in json_tag else None
@@ -3586,9 +3290,9 @@ def _is_vote_count(value) -> bool:
 
 
 def drop_stale_audio_marker(post: Post, attachment: dict, url: str):
-    """An Update whose attachment sets the post's url and is no longer audio ends the post's life as an episode: the
-    A17.3 marker a Create or an earlier Update set goes. An attachment with no mediaType is audio only by its url's
-    extension. (A Create never clears anything: it has no marker yet.)"""
+    """Clear a post's A17.3 audio marker when an Update's attachment, which sets its url, is no longer audio. An
+    attachment with no mediaType is audio only by its url's extension.
+    """
     if (post.extensions or {}).get('media_type') != 'audio':
         return
     media_type = attachment.get('mediaType')
@@ -3660,28 +3364,16 @@ def update_post_from_activity(post: Post, request_json: dict):
                     new_title = object_type  # C4: a bare media object is titled by its type
                 if object_type not in MEDIA_URL_KIND and link != '' and link != post.quote_ap_id:  # C4: a media object's url is its media url, never a body link
                     # C2: the quoted post is shown as a card, not as the url
-                    # `link` is the href of an anchor in a REMOTE peer's content.
-                    # It has already been through allowlist_html, which blanks an
-                    # unsafe scheme, so the scheme half of url_is_storable is
-                    # defence in depth here rather than the live hole it closes at
-                    # the attachment sites (D1404). One predicate at all four.
-                    # Store nothing rather than an unparseable string: the render
-                    # path re-parses post.url, and refusing the whole Update over
-                    # it would hand peers a way to make us drop their content.
-                    # None, not '', because None is what Post.url holds for every
-                    # post that has no url, and post_to_page (this file, ~line 170)
-                    # is the one consumer that can tell None from '': it gates the
-                    # outbound attachment on `post.url is not None`, so '' would
-                    # federate {"href": ""} back out.
-                    # A refused domain's link is not taken: a Video or an Event reaches no other check of it.
+                    # An unstorable link is dropped rather than refusing the whole Update. None, not '': post_to_page
+                    # would federate '' as {"href": ""}. A refused domain's link is not taken: a Video or an Event
+                    # reaches no other check of it.
                     if not url_is_storable(link):
                         post.url = None
                     elif not link_refused(link):
                         post.url = link
                 elif post.type == POST_TYPE_EVENT and post.url is not None and post.url == post.quote_ap_id:
-                    # C2: a row ingested before quotes were read took the quote's fallback link as its url. The link arm
-                    # below clears that url on other posts, turning them into discussions; an event keeps the url it
-                    # holds there, so it is cleared here, before that arm reads it, and the event keeps its banner.
+                    # C2: a row stored before quotes were read may hold the quote's fallback link as its url. An event
+                    # would keep it through the link arm below, so it is cleared here.
                     post.url = stored_url = None
                 post.microblog = True
                 if warning := content_warning_from(request_json['object']):
@@ -3718,10 +3410,8 @@ def update_post_from_activity(post: Post, request_json: dict):
             old_language_id = post.language_id
             map_code, post.language_variants = language_variants_from(request_json['object'], post.quote_ap_id)  # C3
             new_language = object_language(request_json['object'], map_code)
-            # find_language_or_create() can return a row it has only add()ed, whose id is still
-            # None (the app factory sets autoflush=False), so `id is None` means "brand new" and
-            # not "same as a post that has no language". Assign the relationship and let
-            # SQLAlchemy resolve the id at flush, as the tag and flair arms do.
+            # A new row may be pending with no id yet (autoflush=False), so assign the relationship and let the flush
+            # resolve the id
             if new_language and (new_language.id is None or new_language.id != old_language_id):
                 post.language = new_language
 
@@ -3796,11 +3486,6 @@ def update_post_from_activity(post: Post, request_json: dict):
                 post.ap_updated = utcnow()
             post.edited_at = utcnow()
 
-            # D1397. `request_json['object']['type']` -- a peer key read with no
-            # membership test, and the inbox's own `object_has_missing_fields` checks
-            # the ACTIVITY's keys, not the object's. An Update whose object carries no
-            # `type` was a KeyError here, after the function had already written the
-            # title, the tags and the flair.
             if request_json['object'].get('type') == 'Video':
                 # fetching individual user details to attach to votes is probably too convoluted, so take the instance's word for it
                 upvotes = 1  # from OP
@@ -3848,9 +3533,6 @@ def update_post_from_activity(post: Post, request_json: dict):
 
                 total_vote_count = 0
                 for vote in votes:
-                    # D1397. `vote` and `vote['replies']` are both peer values and
-                    # neither was checked: a string element made `'name' in vote` a
-                    # substring test, and `vote['replies']` a TypeError.
                     vote = _as_dict(vote)
                     if not 'name' in vote:
                         continue
@@ -3858,9 +3540,8 @@ def update_post_from_activity(post: Post, request_json: dict):
                         continue
                     if not 'totalItems' in _as_dict(vote['replies']):
                         continue
-                    # D291. A count is a non-negative int, and anything else is treated as no count, like a missing
-                    # totalItems: a negative could cancel another to the 0 that routes into the destructive Edit path
-                    # below, and a non-number raised TypeError here.
+                    # D291: anything but a non-negative int is no count. A negative could cancel another to the 0 that
+                    # routes into the destructive Edit path below.
                     if not _is_vote_count(vote['replies']['totalItems']):
                         continue
 
@@ -3869,10 +3550,6 @@ def update_post_from_activity(post: Post, request_json: dict):
                 if total_vote_count == 0:  # Edit, not a totals update
                     poll = Poll.query.filter_by(post_id=post.id).first()
                     if poll:
-                        # D1330's other half. The membership test was here already;
-                        # the string still went straight into a DateTime column, so a
-                        # peer sending `endTime: "not a date"` was a DataError that
-                        # took the whole edit with it.
                         end_poll = parse_ap_timestamp(request_json['object'].get('endTime'))
                         if end_poll is None:
                             return
@@ -3897,9 +3574,6 @@ def update_post_from_activity(post: Post, request_json: dict):
 
                 # totals Update
                 for vote in votes:
-                    # D1397. `vote` and `vote['replies']` are both peer values and
-                    # neither was checked: a string element made `'name' in vote` a
-                    # substring test, and `vote['replies']` a TypeError.
                     vote = _as_dict(vote)
                     if not 'name' in vote:
                         continue
@@ -3921,20 +3595,8 @@ def update_post_from_activity(post: Post, request_json: dict):
             if request_json['object'].get('type') == 'Event':  # D1397, as :3495
                 event = Event.query.filter_by(post_id=post.id).first()
                 if event:
-                    # D1353, which is D1339 on the UPDATE side. Round 150 repaired the
-                    # same thirteen reads in `new_post`'s Event branch and left this
-                    # copy alone: every one of them was `request_json['object'][...]`,
-                    # so an Event edit missing ANY key was a KeyError, and nine of
-                    # these are optional in the vocabulary. The two timestamps went
-                    # into `datetime.fromisoformat` directly, which is `ValueError:
-                    # Invalid isoformat string` for anything else -- and both raise out
-                    # of the inbox, so the edit was simply lost.
-                    #
-                    # Every field keeps its previous value when the peer does not send
-                    # a usable one, because an Update carries the whole object: a key
-                    # this instance cannot read is not the same as the peer clearing
-                    # the field, and guessing wrong in that direction silently erases
-                    # an event's details.
+                    # An Update carries the whole object, but a key this instance cannot read is not the peer clearing
+                    # the field, so each field keeps its value unless a usable one is sent (D1353)
                     event_json = request_json['object']
                     start = parse_ap_timestamp(event_json.get('startTime'))
                     if start is not None:
@@ -3975,12 +3637,6 @@ def update_post_from_activity(post: Post, request_json: dict):
                     if post.image:
                         post.image.delete_from_disk()
                         old_db_entry_to_delete = post.image_id
-                    # D1352. `'url' in request_json['object']['image']` is a guard that
-                    # subscripts what it guards: on a bare-string `image` it is a
-                    # SUBSTRING test, so `image: "https://peer.test/url.png"` passed it
-                    # and the subscript below was then `TypeError: string indices must
-                    # be integers`; `image: 5` failed the guard itself with `argument
-                    # of type 'int' is not iterable`.
                     image_url = image_url_from(request_json['object'].get('image'))
                     if image_url:
                         image = File(source_url=image_url)
@@ -3995,28 +3651,11 @@ def update_post_from_activity(post: Post, request_json: dict):
 
             # Links
             old_url = post.url
-            # An Event with no Link attachment must compare EQUAL to what it already
-            # holds, so the "this url has changed" arm below does not run: that arm's
-            # `else` sets POST_TYPE_ARTICLE and clears image_id, silently turning an
-            # event into a discussion and deleting its banner on an Update that
-            # touched neither. This used to be the literal '' -- new_post()'s Event
-            # branch's own "no url" value -- which only matched events created that
-            # way. app/shared/post.py:613 stores None for a locally created event
-            # with a banner image, and new_post() now does too (None is the column's
-            # value for "no url", and post_to_page gates the outbound attachment on
-            # `post.url is not None`, so '' federated `{"href": ""}` to peers).
-            # Comparing old_url with itself matches whichever sentinel is stored,
-            # including the '' in rows written before that change -- which is what
-            # makes it safe without a migration. An attachment in this Update still
-            # overwrites new_url below, so a real url change is still detected.
+            # An Event with no Link attachment must compare equal to what it holds (None, or '' in old rows): the "url
+            # has changed" arm below would turn it into a discussion and delete its banner. An attachment in this
+            # Update still overwrites new_url.
             new_url = old_url if post.type == POST_TYPE_EVENT or episode_audio_url else None
-            # D1397. The `'type' in ...[0]` guard checked ONE element -- as a
-            # membership test over whatever that element is, so a string element
-            # containing 'type' passed it -- and then every element was subscripted
-            # unguarded: `attachment['type']` is a KeyError for a dict without it and a
-            # TypeError for a string. `_as_dict(...).get('type')` answers None for both,
-            # which matches none of the arms. Every element is scanned, not only the
-            # first, so a junk first entry cannot hide the attachments behind it (R202).
+            # Every element is scanned, so a junk first entry cannot hide the attachments behind it (R202, D1397)
             chosen_attachment = None   # the attachment whose url the Update sets, if one does
             if ('attachment' in request_json['object'] and
                     isinstance(request_json['object']['attachment'], list) and
@@ -4059,8 +3698,7 @@ def update_post_from_activity(post: Post, request_json: dict):
 
             if 'attachment' in request_json['object'] and isinstance(request_json['object']['attachment'],
                                                                      dict):  # Mastodon / a.gup.pe
-                # D1397. A dict `attachment` without `url` was a KeyError here, and
-                # the Update went with it; None falls through to the parse guard below.
+                # Without a `url` this is None, which falls through to the parse guard below (D1397)
                 new_url = request_json['object']['attachment'].get('url')
                 chosen_attachment = request_json['object']['attachment'] if new_url else None
             if chosen_attachment is not None and object_type not in MEDIA_URL_KIND:
@@ -4070,24 +3708,12 @@ def update_post_from_activity(post: Post, request_json: dict):
                 if object_type == 'Audio':
                     post.extensions = {**(post.extensions or {}), 'media_type': 'audio'}
             if new_url and not url_is_storable(new_url):
-                # A peer-supplied attachment url urlparse refuses, or one naming a
-                # scheme an href may not carry -- D1404, where an Update replaced an
-                # already-stored https url with javascript:. Keep the url the post
-                # already has (R213): clearing it would let a peer wipe a link by
-                # naming a scheme we will not store, and rejecting the Update would
-                # hand peers a way to make us drop their content. Also the only thing
-                # standing between here and an AttributeError two lines down: since
-                # the urlparse guard landed, domain_from_url returns None for these
-                # rather than raising, and `new_domain.banned` would then be
-                # 'NoneType' object has no attribute 'banned'.
+                # Keep the url the post has (R213): clearing it would let a peer wipe a link by naming a scheme that
+                # is not stored, and rejecting the Update would drop its other edits (D1404)
                 new_url = old_url
             new_domain = None
             if new_url:
-                # `if new_domain and` for the same reason app/models.py's new_post and
-                # the three sites in app/shared/post.py use it: domain_from_url returns
-                # None for a url whose host it cannot determine, and the parse guard
-                # above does not cover the hostless-but-parseable case ('https:///x'
-                # parses, .hostname is None). new_url is peer-supplied.
+                # domain_from_url returns None for a url that parses but has no host ('https:///x')
                 new_domain = domain_from_url(new_url)
                 if new_domain and domain_refused(new_domain):
                     post.url = stored_url
@@ -4153,17 +3779,8 @@ def update_post_from_activity(post: Post, request_json: dict):
                     if new_domain and old_domain != new_domain:
                         # notify about links to banned websites.
                         already_notified = set()  # often admins and mods are the same people - avoid notifying them twice
-                        # D1391. `post.domain` here is the OLD Domain object -- the
-                        # new one is assigned below -- and `Notification.targets` is a
-                        # db.JSON column, so this could not be stored at all.
-                        # Measured: `StatementError (builtins.TypeError) Object of
-                        # type Domain is not JSON serializable`, which a peer reaches
-                        # by editing a post's link to a domain whose `notify_mods` or
-                        # `notify_admins` an admin has set.
-                        #
-                        # `suspect_user_user_name` is what
-                        # app/templates/user/notifs/20.html:110 reads for this
-                        # subtype; no producer wrote it.
+                        # `targets` is a JSON column, so it holds the domain's name; user/notifs/20.html reads
+                        # `suspect_user_user_name` (D1391)
                         targets_data = {'gen': '0',
                                         'post_id': post.id,
                                         'orig_post_title': post.title,
@@ -4187,10 +3804,6 @@ def update_post_from_activity(post: Post, request_json: dict):
                         if new_domain.notify_admins:
                             for admin in recipients_for('moderate all communities', on=post):
                                 if admin.id not in already_notified:
-                                    # D1391. Rebuilt per admin with `post.domain`, the
-                                    # same unserialisable object as above; the dict
-                                    # built once before the loop already holds
-                                    # everything this needs.
                                     notify = Notification(title='Suspicious content',
                                                           url=post.ap_id, user_id=admin.id,
                                                           author_id=1, notif_type=NOTIF_REPORT,
@@ -4206,18 +3819,8 @@ def update_post_from_activity(post: Post, request_json: dict):
 
                 else:
                     post.type = POST_TYPE_ARTICLE
-                    # None, not '': Post.url is nullable with no default, so None is
-                    # what the column holds for a post that has no url, and it is what
-                    # the other peer-supplied write in this function (the microblog
-                    # branch, ~line 2902) already stores. Every consumer in app/ and in
-                    # the templates either reads post.url for truth ('if post.url:',
-                    # '{% if post.url %}'), which cannot tell '' from None, or is gated
-                    # on a post type this branch cannot produce -- it sets
-                    # POST_TYPE_ARTICLE on the line above. '' additionally made this
-                    # branch non-idempotent: new_url is initialised to None for every
-                    # non-Event type (~line 3111), so a stored '' made `old_url !=
-                    # new_url` true again on the NEXT Update and re-ran this whole arm
-                    # -- clearing image_id and recalculating cross posts -- every time.
+                    # None, not '': new_url is None for a post without a url, so a stored '' would run this arm again
+                    # on every Update
                     post.url = None
                     post.image_id = None
                     if post.cross_posts is not None:  # unlikely, but not impossible
@@ -4243,10 +3846,9 @@ def _users_vote(voted_on, user):
 
 
 def _take_back_vote(voted_on, existing_vote):
-    """Delete `existing_vote` from `voted_on`, moving the counters and the author's reputation back.
-
-    A deleted vote that carried an emoji was counted in the target's `emoji_reactions` cache, so the cache is
-    rebuilt (interop C1 item 3). It used to be left stale, which showed an undone reaction forever."""
+    """Delete `existing_vote` from `voted_on`, moving the counters and the author's reputation back. A vote with an
+    emoji is counted in the target's `emoji_reactions` cache, which is then rebuilt (interop C1 item 3).
+    """
     had_emoji = existing_vote.emoji is not None
     with db.session.begin_nested():
         db.session.execute(text('UPDATE "user" SET reputation = reputation - :effect WHERE id = :user_id'),
@@ -4282,8 +3884,10 @@ def held_vote_direction(target_ap_id, user) -> int | None:
 def undo_vote(comment, post, target_ap_id, user):
     """Take back `user`'s vote on the post or comment at `target_ap_id`, and return that post or comment.
 
-    Returns None when `target_ap_id` names neither. A target with no vote from this user still returns the
-    target: a repeated Undo is a successful no-op. `comment` and `post` are unused and kept for the callers."""
+    Returns None when `target_ap_id` names neither, or when the user may not cast a vote of that kind there. A target
+    without a vote from this user is still returned: a repeated Undo is a successful no-op. `comment` and `post` are
+    unused and kept for the callers.
+    """
     voted_on = find_liked_object(target_ap_id)
     if not isinstance(voted_on, (Post, PostReply)):
         return None
@@ -4305,10 +3909,10 @@ def undo_reaction(target_ap_id, user, emoji) -> tuple[Post | PostReply | None, b
     """Take back `user`'s EmojiReact on the post or comment at `target_ap_id`: (that post or comment, whether a
     reaction was taken back). The target is None when `target_ap_id` names neither.
 
-    An EmojiReact is stored as the user's one vote row with the emoji in its `emoji` column (process_upvote), so
-    only a vote carrying an emoji is a reaction; a plain vote is never taken back. When the Undo names an emoji
-    (`emoji` set), the vote must still carry that one: a user who has switched to another reaction since keeps
-    the new one. With no emoji named, any reaction of the user on the target is the one undone (interop C1 item 3)."""
+    An EmojiReact is the user's one vote row with an emoji in it (process_upvote), so a plain vote is never taken
+    back. When the Undo names an `emoji` the vote must still carry it, as the user may have switched since; otherwise
+    any reaction counts (interop C1 item 3).
+    """
     voted_on = find_liked_object(target_ap_id)
     if not isinstance(voted_on, (Post, PostReply)):
         return None, False
@@ -4321,15 +3925,8 @@ def undo_reaction(target_ap_id, user, emoji) -> tuple[Post | PostReply | None, b
 
 
 def undo_boost(target_ap_id: str, user: User) -> Union[Post, None]:
-    """Remove `user`'s boost of the post at `target_ap_id`.
-
-    Returns the post so the caller can log a result, mirroring undo_vote().
-    A post with no boost from this user still returns the post: a repeated Undo
-    is a successful no-op, not a failure.
-
-    This function does not log; the routes.py call site is the sole logger.
-    This mirrors undo_vote() and is intentionally opposite to
-    process_announce_of_uri(), which self-logs on all paths.
+    """Remove `user`'s boost of the post at `target_ap_id` and return the post, or None when there is no such post. A
+    repeated Undo is a successful no-op and still returns the post. The caller logs, as for undo_vote().
     """
     if not target_ap_id:
         return None
@@ -4341,46 +3938,21 @@ def undo_boost(target_ap_id: str, user: User) -> Union[Post, None]:
 
 
 def process_report(user, reported, request_json, session) -> bool:
-    """Record a peer's Flag, and say whether it was recorded.
+    """Record a peer's Flag, and say whether it was recorded, so the caller does not log a dropped report as a success
+    (D1401).
 
-    D1401. The return value is new. `find_reported_object` resolves the flagged id
-    through `find_actor_or_create`, whose own signature is
-    `Union[User, Community, Feed, None]` -- so a peer flagging one of our COMMUNITIES
-    reaches the `elif isinstance(reported, Community): ...` arm below, which is a bare
-    ellipsis, and a peer flagging a Feed matches no arm at all. Either way this
-    function did nothing and said nothing, and the caller went on to log
-    `APLOG_REPORT, APLOG_SUCCESS` and fan the Flag out to the moderators' instances.
-
-    Measured:
-
-        find_reported_object(<a community actor url>)  ->  Community
-        process_report(reporter, community, ...)       ->  0 Report rows
-                                                           0 Notifications
-
-    So a report about a community was accepted, announced to other instances, logged
-    as a success, and recorded nowhere: no row in `/admin/reports`, no notification,
-    nothing a local admin could ever see. The log said the opposite of what happened,
-    which is worse than the missing feature -- an operator reading it has no reason to
-    look.
-
-    The Community and Conversation arms are still unimplemented. Implementing them is
-    a feature, not a repair: a community report needs the `targets` dict D1393 defined
-    for `community_report.html` (`suspect_community_name`, `reporter_user_name`) and a
-    notification subtype, and a conversation report needs the same for
-    `conversation_report.html`. What this change fixes is the claim, so the caller can
-    log a report it dropped as dropped.
+    A flagged Community, Conversation or Feed is not recorded, nor is a user exempt from reports (`reports` is -1).
     """
-    # Report.ap_id lets an Undo of this Flag find the report (interop C1 item 3). An id too long for the
-    # column is not truncated: a truncated id matches no Undo, and the reporter-and-target fallback still does.
-    # The id is the sender's choice, so it is kept only when it is on the host of the actor who signed the Flag.
+    # Report.ap_id lets an Undo of this Flag find the report (interop C1 item 3), so it is kept only when on the
+    # signing actor's host. One too long for the column is not kept: truncated it would match no Undo.
     flag_id = request_json.get('id')
     ap_id = None
     if isinstance(flag_id, str) and len(flag_id) <= 255 and host_of(flag_id) and \
             host_of(flag_id) == host_of(user.ap_profile_id or ''):
         ap_id = flag_id
 
-    # The reason is the summary (Lemmy), else the content (PeerTube has no summary); Mbin sends both null when the
-    # reporter gave none, which was a TypeError below (contracts §6). Only text is a reason.
+    # Lemmy gives the reason in `summary`, PeerTube in `content`; Mbin sends both null when there is none (contracts
+    # §6)
     reasons = next((value for value in (request_json.get('summary'), request_json.get('content'))
                     if isinstance(value, str)), '')
     description = ''
@@ -4470,15 +4042,6 @@ def process_report(user, reported, request_json, session) -> bool:
             already_notified = set()
             for admin in recipients_for('moderate all communities', on=reported):
                 if admin.id not in already_notified:
-                    # D1392. This is the POST branch, and the moderators above
-                    # are told `post_reported` for the same report -- the admin
-                    # was told `user_reported`, so
-                    # app/templates/user/notifs/20.html rendered them the block
-                    # for a reported USER: the wrong heading, and no post title
-                    # or body, though `targets_data` carries both. That block
-                    # reads `targets.reasons` and `targets.description`, which a
-                    # post report's dict does not have, so its detail panel
-                    # could not render either.
                     notify = Notification(title=_('A post has been reported'), url='/admin/reports', user_id=admin.id,
                                           author_id=user.id, notif_type=NOTIF_REPORT,
                                           subtype='post_reported',
@@ -4504,11 +4067,6 @@ def process_report(user, reported, request_json, session) -> bool:
                         'suspect_user_id': reported.author.id,
                         'suspect_user_user_name': suspect_author.stored_link(),
                         'reporter_id': user.id,
-                        # `user_name`, not `name`: `User` has no `name`, so a
-                        # reporter with no ap_id -- which is what a LOCAL actor
-                        # is -- was an AttributeError here and the report was
-                        # never filed. The two branches above spell it
-                        # correctly.
                         'reporter_user_name': user.stored_link(),
                         'source_instance_id': user.instance_id,
                         'source_instance_domain': source_instance.domain if source_instance else '',
@@ -4544,9 +4102,6 @@ def process_report(user, reported, request_json, session) -> bool:
             already_notified = set()
             for admin in recipients_for('moderate all communities', on=reported):
                 if admin.id not in already_notified:
-                    # D1392, the same mislabelling in the PostReply branch: the
-                    # moderators above get `comment_reported`, the admin got
-                    # `user_reported`.
                     notify = Notification(title=_('A comment has been reported'), url='/admin/reports', user_id=admin.id,
                                           author_id=user.id, notif_type=NOTIF_REPORT,
                                           subtype='comment_reported',
@@ -4559,8 +4114,7 @@ def process_report(user, reported, request_json, session) -> bool:
         session.commit()
         return True
     elif isinstance(reported, Community):
-        # D1401. Unimplemented, and now honest about it -- see this function's
-        # docstring for why implementing it is a feature rather than a repair.
+        # Not implemented (D1401)
         return False
     elif isinstance(reported, Conversation):
         return False
@@ -4577,16 +4131,13 @@ REPORT_SUSPECT = {Post: ('suspect_post_id', REPORT_TYPE_POST),
 
 
 def withdraw_report(report: Report, session) -> None:
-    """Delete an open report and correct what it raised.
+    """Delete an open report and correct what it raised: the suspect's `reports` counter loses one (never below 0; -1
+    means exempt), its unread NOTIF_REPORT notifications are deleted, and each recipient's `unread_notifications` is
+    recounted.
 
-    process_report added one to the suspect's `reports` counter and sent NOTIF_REPORT notifications, authored
-    by the reporter and carrying the suspect's id in `targets`. Withdrawing takes the one back (never below 0:
-    a moderator resolving another report on the same suspect resets the counter to 0, and -1 means exempt),
-    deletes those notifications while unread, and recounts each recipient's `unread_notifications`.
-
-    The moderators' Ignore (community_moderate_report_ignore) is not reused: it keeps the report as discarded
-    and sets the counter to -1, which exempts the suspect from all future reports. A withdrawn report is one
-    that should never have been filed, not one a moderator judged."""
+    The moderators' Ignore (community_moderate_report_ignore) is not reused, as it exempts the suspect from all future
+    reports.
+    """
     if report.suspect_post_reply_id:
         suspect = session.get(PostReply, report.suspect_post_reply_id)
         subtype, target_key, column = 'comment_reported', 'suspect_comment_id', 'suspect_post_reply_id'
@@ -4622,19 +4173,13 @@ def withdraw_report(report: Report, session) -> None:
 def withdraw_flag(user: User, flag: dict, session) -> tuple:
     """An Undo of a Flag by `user`, the signed actor. Returns (aplog_result, message) for the caller to log.
 
-    Owner ruling (interop C1, 2026-10-11): withdraw the report if it is still open; if moderators already
-    acted on it (escalated, appealed, resolved or discarded) keep it and log the Undo. Only the reporter may
-    undo: an Undo naming another reporter's Flag id changes nothing and logs a failure.
+    An open report is withdrawn; one moderators already acted on is kept (owner ruling, interop C1, 2026-10-11). Only
+    the reporter may undo: the report is looked for by the Flag's id (Report.ap_id) among `user`'s own reports, as the
+    id is the sender's choice and not unique. Failing that, it is the newest report by `user` about the same target
+    that has no ap_id. The target is looked up, never fetched.
 
-    The report is found by the Flag's id (Report.ap_id) among `user`'s own reports: the id is the sender's
-    choice and not unique, so another reporter's Flag under the same id must neither be withdrawn nor stand
-    in the way. Failing that -- a report filed before the column existed, or a Flag without an id -- the
-    newest report by `user` about the same target that has no ap_id; a report with an id is withdrawn only
-    by an Undo naming it. The target is resolved without fetching (find_reported_object never creates an
-    actor).
-
-    The report row is locked (FOR UPDATE) from the status check to the delete, so a moderator acting on it
-    at the same moment is not lost."""
+    The report row is locked until it is deleted, so a moderator's simultaneous action is not lost.
+    """
     report = None
     flag_id = flag.get('id')
     if isinstance(flag_id, str):
@@ -4694,17 +4239,11 @@ def process_quote_boost(core_activity: dict, post_ap: str, their_post_ap: str):
 
 
 def announcer_is_followed(user_id: int) -> bool:
-    """True if at least one local user follows the remote user with this id.
+    """True if at least one local user follows the remote user with this id. Checked before any outbound fetch, so
+    that an unfollowed remote party cannot make this instance request a URL of their choosing.
 
-    Called before any outbound fetch, so that an unfollowed remote party cannot
-    make this instance request a URL of their choosing.
-
-    A follow the remote side has explicitly rejected (is_accepted is False) does
-    not open the gate. A pending (is_accepted is None) or accepted (True) follow
-    does: Mastodon follows can sit pending indefinitely and those users still
-    expect their timeline to work. `isnot(False)` (rather than `!= False`) is
-    required so NULL (pending) rows are not excluded by SQL's NULL comparison
-    semantics.
+    A pending follow (is_accepted is NULL) counts, since Mastodon follows can stay pending indefinitely; a rejected
+    one does not. `isnot(False)` keeps the NULL rows.
     """
     return db.session.query(UserFollower.id).filter(
         UserFollower.remote_user_id == user_id,
@@ -4713,11 +4252,8 @@ def announcer_is_followed(user_id: int) -> bool:
 
 
 def announcer_follows_author(user_id: int, post: Union[Post, None]) -> bool:
-    """True when `user_id` is an accepted follower of the local author of `post`.
-
-    A boost of a local post by someone who follows its author is what a Mastodon follower's boost looks like: the
-    announcer follows us, and no local user follows the announcer, so announcer_is_followed does not apply.
-    Only an accepted follow counts, and it can only exist for a local author (UserFollower.is_inward).
+    """True when `user_id` is an accepted follower of the local author of `post`. That is what a Mastodon follower's
+    boost looks like: no local user need follow the announcer, so announcer_is_followed does not cover it.
     """
     return post is not None and db.session.query(UserFollower.id).filter(
         UserFollower.local_user_id == post.user_id,
@@ -4779,15 +4315,10 @@ def process_microblog_announce(request_json, id, store_ap_json) -> Union[Post, N
         return None
 
     if post:
-        # Local ap_ids are guessable (https://<server>/post/<id>), so any remote
-        # actor a single local user follows could otherwise Announce an arbitrary
-        # local post URI into a post_boost row -- including one in a private
-        # (invite-only) or local_only community the announcer was never a member
-        # of. Refuse before recording rather than trusting the community's own
-        # federation gate, which this path never goes through.
-        # Only a post our post route serves to any peer is boosted: not withheld, not deleted, and public or unlisted
-        # (spec 2026-10-14 §10 A12). can_view is no test here: it admits the author and the users the post Mentions,
-        # and a boost of a followers-only post would widen its audience. The helper decides; the log names why.
+        # Local ap_ids are guessable, so a followed remote actor could otherwise boost any local post, one in a
+        # private or local_only community included
+        # Only a post our post route serves to any peer is boosted (spec 2026-10-14 §10 A12). can_view is no test
+        # here: it admits the author and the mentioned, and a boost of a followers-only post would widen its audience.
         if not post_served_to_any_peer(post):
             log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_IGNORED, saved_json, _unserved_boost_reason(post))
             return None
@@ -4831,21 +4362,11 @@ def process_microblog_announce(request_json, id, store_ap_json) -> Union[Post, N
 
 
 def process_announce_of_uri(request_json, community, id, store_ap_json) -> Union[Post, None]:
-    """Route an Announce whose object is a bare URI.
+    """Route an Announce whose object is a bare URI: a microblog boost without a `community`
+    (process_microblog_announce, which also records boosts of local posts), otherwise a post to fetch into that
+    community. Returns the post or None.
 
-    With no community, this is a microblog boost. Its object may be local content,
-    in which case process_microblog_announce records the boost without fetching or
-    creating anything -- which is why the local-content short-circuit below applies
-    only to the community path.
-
-    This function logs its own outcome on every path -- the caller must not log
-    anything of its own on top of it. On the microblog path that means deferring
-    entirely to process_microblog_announce, which already logs a distinct reason
-    on every exit path itself, a boost of a post already held here included. On the community path, this function logs
-    success/failure itself, using the same log type, result, and message strings
-    routes.py used to log at its call site before this function existed.
-    (Note: Undo handlers like undo_boost() follow the opposite contract --
-    they do not log, delegating to the caller instead.)
+    Every path logs its own outcome, so the caller must not log. (undo_boost() is the opposite: its caller logs.)
     """
     if community is None:
         return process_microblog_announce(request_json, id, store_ap_json)
@@ -4888,10 +4409,10 @@ def custom_emoji_view(emoji, base, published: str) -> dict:
 
 
 def lemmy_site_data(domain: DomainInfo):
-    """The Lemmy site document `domain` answers /api/v3/site with: its URLs, its name (`domain_site_name`), its
-    instance actor's key, its own counts and the admins and staff whose accounts are on it. The description, sidebar
-    and icon are a sister domain's own where it set them (per-domain branding, spec §3.3), else the site's; the
-    settings are the site's, shared by every domain."""
+    """The Lemmy site document `domain` answers /api/v3/site with: its URLs, name, instance actor's key, counts, and
+    the admins and staff whose accounts are on it. The description, sidebar and icon are a sister domain's own where
+    it set them (per-domain branding, spec §3.3); the settings are the site's.
+    """
     site = g.site
     base = domain_base_url(domain)
     logo = own_value(domain, 'logo') or (site.logo if site.logo else '/static/images/piefed_logo_icon_t_75.png')
@@ -5077,9 +4598,8 @@ def ensure_domains_match(activity: dict) -> bool:
 # called from incoming activitypub, when the object in an Announce is just a URL
 # despite the name, it works for both posts and replies
 def resolve_remote_post(uri: str, community, announce_id, store_ap_json, nodebb=False) -> Union[Post, PostReply, None]:
-    # Hosts, not authorities (D21): a community host with a capital or an
-    # explicit port is the same host. host_of turns a URI urlparse rejects into
-    # '', which is refused here rather than compared -- '' == '' is True.
+    # Hosts, not authorities (D21): a capital or an explicit port does not make another host. host_of gives '' for
+    # what urlparse refuses, and '' == '' is True, so that is refused here.
     uri_domain = host_of(uri)
     if not uri_domain:
         return None
@@ -5095,10 +4615,9 @@ def resolve_remote_post(uri: str, community, announce_id, store_ap_json, nodebb=
 
 
 def create_resolved_object(uri, post_data, uri_domain, community, announce_id, store_ap_json):
-    # find the author. Make sure their domain matches the site hosting it to mitigate impersonation attempts
-    # Hosts, not authorities (D22). uri_domain is an authority from the caller -- the alpha API's may carry a
-    # port -- so it is normalised too, and '//' makes urlparse read it as one. An empty host is refused below
-    # rather than compared, because host_of degrades what urlparse rejects to '' and '' == '' is True.
+    # find the author. Make sure their domain matches the site hosting it to mitigate impersonation attempts Hosts,
+    # not authorities (D22): uri_domain may carry a port, and '//' makes urlparse read it as an authority. An empty
+    # host is refused below rather than compared.
     uri_domain = host_of(f'//{uri_domain}') if uri_domain else ''
     actor_domain = None
     actor = None
@@ -5147,11 +4666,6 @@ def create_resolved_object(uri, post_data, uri_domain, community, announce_id, s
             if activity == 'create':
                 post_reply = create_post_reply(store_ap_json, community, request_json['object']['inReplyTo'], request_json, user)
                 if post_reply:
-                    # D1340's third and fourth sites. Same shape as the tail of
-                    # `resolve_remote_post`: a peer's string into a DateTime
-                    # column, which is a DatatypeMismatch or a DataError at
-                    # commit -- `UPDATE post SET posted_at=5` measured -- and the
-                    # comment that had just been created goes with it.
                     published = parse_ap_published(post_data.get('published'))
                     if published is not None:
                         post_reply.posted_at = published
@@ -5188,20 +4702,8 @@ def create_resolved_object(uri, post_data, uri_domain, community, announce_id, s
 
 @celery.task
 def get_nodebb_replies_in_background(replies_uri_list, community_id):
-    """Fetch the first few replies of a NodeBB topic.
-
-    D1340. `replies_uri_list` comes from a peer's `orderedItems`, sliced, and was
-    iterated without being looked at. Measured:
-
-      * a string -- `orderedItems: "https://..."` -- iterates its CHARACTERS, so
-        this asked the peer for ten single-letter "uris";
-      * None or a number is `TypeError: 'NoneType' object is not iterable`, which
-        the `except` below re-raises;
-      * a dict iterates its keys.
-
-    And one reply that failed abandoned the rest, because the raise left the loop:
-    nine good replies were dropped for one bad one. A reply that cannot be
-    resolved is skipped now, and the exception is logged rather than lost.
+    """Fetch the first few replies of a NodeBB topic. `replies_uri_list` is a peer's `orderedItems`: anything but a
+    list is ignored, and a reply that cannot be resolved is logged and skipped (D1340).
     """
     try:
         max = 10 if not current_app.debug else 2  # magic number alert
@@ -5293,18 +4795,11 @@ def resolve_remote_post_from_search(uri: str) -> Union[Post, None]:
         if not post_data:
             return None
         topic_post_data = post_data
-    # `isinstance(..., int)` rather than `'totalItems' in post_data`: the membership
-    # test let a STRING through to `> 0`, which is `TypeError: '>' not supported
-    # between instances of 'str' and 'int'` -- the same reason the sibling read
-    # further down needed guarding (D1340).
     if ('type' in post_data and post_data['type'] == 'OrderedCollection' and
             isinstance(post_data.get('totalItems'), int) and post_data['totalItems'] > 0 and
             isinstance(post_data.get('orderedItems'), list) and post_data['orderedItems']):
         nodebb = True
-        # Read both here, where the gate above has just established that one is a
-        # list and the other an int. The tail of this function needed its own copy
-        # of those two isinstance() tests as long as it re-read the keys itself,
-        # and a guard that can never fail is a guard nothing can test (D1340).
+        # Both are kept here, where the gate above has just checked their types, for the tail of this function (D1340)
         ordered_items = post_data['orderedItems']
         total_items = post_data['totalItems']
         uri = ordered_items[0]
@@ -5365,31 +4860,16 @@ def resolve_remote_post_from_search(uri: str) -> Union[Post, None]:
             object = create_post(False, community, request_json, user)
         if object:
             if 'published' in post_data:
-                # D1340. The peer's string went straight into `posted_at`, a
-                # DateTime column -- and `last_active`, which round 141 made NOT
-                # NULL -- so `published: "whenever"` was a DataError at commit that
-                # poisoned the transaction and lost the post it had just created.
                 published = parse_ap_published(post_data['published'])
                 if published is not None:
                     object.posted_at = published
                     if not in_reply_to:
                         object.last_active = published
                     else:
-                        # D1342. This used to set nothing at all for a reply, so
-                        # the parent kept the local now that `new_reply` gave
-                        # it -- and `last_active` is what orders a community's
-                        # listings, so resolving a two-year-old reply from search
-                        # promoted its whole thread to the top of the community.
-                        # `create_resolved_object`, which handles the very same
-                        # document when it arrives in an inbox instead, has always
-                        # used the reply's `published` here.
+                        # `last_active` orders a community's listings, so resolving an old reply must not promote its
+                        # thread (D1342)
                         object.post.last_active = published
                     db.session.commit()
-            # These two keys used to be re-read here, unguarded, seventy lines
-            # after the careful read above: a topic without `totalItems` was a
-            # KeyError, and a `totalItems` that is a string was `TypeError: '>'
-            # not supported between instances of 'str' and 'int'`. They are now
-            # carried down from the gate that vetted them (D1340).
             if nodebb and total_items > 1:
                 if current_app.debug:
                     get_nodebb_replies_in_background(ordered_items[1:], community.id)
@@ -5402,27 +4882,11 @@ def resolve_remote_post_from_search(uri: str) -> Union[Post, None]:
 
 # called from activitypub/routes if something is posted to us without any kind of signature (typically from PeerTube)
 def verify_object_from_source(request_json) -> Tuple[Union[dict, None], Union[str, None]]:
-    """Decide whether the object URI an unsigned activity names really belongs
-    to the peer that announced it, and on success replace request_json's
-    'object' with the fetched document.
+    """Decide whether the object URI an unsigned activity names really belongs to the peer that announced it. Returns
+    (request_json, None), with 'object' replaced by the fetched document, or (None, reason) for the caller to log.
 
-    Returns `(request_json, None)` on success and `(None, reason)` on every
-    refusal, where the reason names which check refused. The caller writes it
-    into the incoming-activity log: without it every one of these paths logged
-    the same sentence, and an operator holding that log could not tell a
-    malformed URI from an impersonation attempt from a peer that was simply
-    unreachable.
-
-    HOSTS, NOT AUTHORITIES. Both comparisons go through host_of, so a peer
-    that is inconsistent about the port between 'actor', 'object' and the
-    fetched 'attributedTo' is no longer falsely refused -- the port and any
-    userinfo are not part of who the peer is. host_of degrades an unparseable
-    URL to '', and '' == '' is true, so an empty host must never be allowed to
-    satisfy either comparison. Nothing here compares two possibly-empty hosts:
-    the `not uri_domain` guard below returns before either comparison runs, so
-    uri_domain is non-empty at both of them and an empty create_domain or
-    actor_domain can only ever compare unequal. Any later edit that weakens or
-    reorders that first guard has to restore the emptiness check explicitly.
+    Hosts are compared, not authorities: a port does not make another peer. host_of gives '' for an unparseable URL,
+    so the `not uri_domain` guard must stay before both comparisons.
     """
     uri = request_json['object']
     uri_domain = host_of(uri)
@@ -5465,15 +4929,13 @@ def verify_object_from_source(request_json) -> Tuple[Union[dict, None], Union[st
 
 
 def _verify_announced_content(inner: dict, inner_host: str) -> Tuple[Union[dict, None], Union[str, None]]:
-    """A cross-origin Announced Create or Update: its object must be on the activity's host, and is then replaced
-    by the copy its origin serves, which must carry the id asked for and be attributed to the activity's actor.
+    """A cross-origin Announced Create or Update: its object must be on the activity's host, and is replaced by the
+    copy its origin serves, which must carry the same id and be attributed to the activity's actor. The rest of the
+    activity is kept.
 
-    Any inner LD signature is ignored (ruling R-NOLDSHORTCUT): RsaSignature2017 signs the normalized graph, not the
-    JSON this instance reads, so unmapped terms and inline @context remaps change stored content without
-    invalidating it.
-
-    Only 'object' is replaced: the activity keeps its own 'actor', which the dispatcher reads next, even when the
-    origin's document names its author only by 'attributedTo'."""
+    Any inner LD signature is ignored (ruling R-NOLDSHORTCUT): it signs the normalized graph, not the JSON this
+    instance reads.
+    """
     object_id = _id_of(inner.get('object'))
     if not object_id:
         return None, 'Announced object has no id'
@@ -5501,9 +4963,8 @@ ANNOUNCED_DELETE_DEFERRED = 'Announced Delete by a moderator: deferred'
 
 def cross_origin_delete_delay() -> int:
     """Seconds a moderator's Announced cross-origin Delete waits for the home server's own Delete (spec Amendment A).
-
-    An admin setting (admin federation form). Anything that is not a whole number from 0 to 3600 falls back to the
-    default, with a warning, so a bad stored value can never schedule a negative or day-long countdown."""
+    An admin setting; anything but a whole number from 0 to 3600 falls back to the default, with a warning.
+    """
     value = get_setting('cross_origin_delete_delay', CROSS_ORIGIN_DELETE_DELAY_DEFAULT)
     try:
         delay = int(value)
@@ -5516,10 +4977,9 @@ def cross_origin_delete_delay() -> int:
 
 
 def _may_remove_from(actor_id: str, community) -> bool:
-    """True when `actor_id` is a stored moderator or owner of `community`, or an admin of the instance hosting it.
-
-    Lookup only: an actor not stored here is never fetched. Local admins are not considered: the inbox gate drops
-    every Announce whose inner actor is local before it is dispatched (R:746)."""
+    """True when `actor_id` is a stored moderator or owner of `community`, or an admin of the instance hosting it. An
+    actor not stored here is never fetched.
+    """
     if community is None:
         return False
     user = find_actor_or_create_cached(actor_id, create_if_not_found=False)
@@ -5529,10 +4989,10 @@ def _may_remove_from(actor_id: str, community) -> bool:
 
 
 def _stored_elsewhere(object_id: str, community) -> bool:
-    """True when the post or reply `object_id` is stored here in a community other than `community`.
-
-    Lookup only. A Group's moderators have authority over its own content (ruling R-SAMECOMMUNITY): a Group host
-    controls its moderator list, so naming someone a moderator there must not reach a post in another community."""
+    """True when the post or reply `object_id` is stored here in a community other than `community`. A Group's
+    moderators have authority over its own content only (ruling R-SAMECOMMUNITY), as its host controls the moderator
+    list.
+    """
     stored = (db.session.query(Post.community_id).filter_by(ap_id=object_id).first() or
               db.session.query(PostReply.community_id).filter_by(ap_id=object_id).first())
     return stored is not None and stored.community_id != community.id
@@ -5542,11 +5002,12 @@ ANNOUNCED_GROUP_DELETE_REFUSED = 'Announced Delete of a Group not announced by t
 
 
 def _announced_group_delete(inner: dict, object_id: str, community) -> Union[Tuple[Union[dict, None], Union[str, None]], None]:
-    """None when `object_id` names no stored Group; else the verdict on an Announced Delete of one (interop C1 item
-    10). Only the Group itself vouches for a Delete of itself (Lemmy's shape: the Group Announces its moderator's
-    Delete). It is passed on with no deferral (apply_delayed_delete knows only posts and comments) and no plain
-    404/410 check: the dispatcher asks may_delete_group, then the origin (410/Tombstone). Any other announcer is
-    refused before anything is fetched, since nothing vouches for the inner actor it names."""
+    """None when `object_id` names no stored Group; else the verdict on an Announced Delete of one, before anything is
+    fetched (interop C1 item 10).
+
+    Only the Group itself vouches for its own Delete: Lemmy's Group Announces its moderator's Delete. It is passed on
+    without a deferral; the dispatcher asks may_delete_group, then the origin. Any other announcer is refused.
+    """
     if db.session.query(Community.id).filter_by(ap_profile_id=object_id.lower()).first() is None:
         return None
     if community is not None and object_id.lower() == community.profile_id():
@@ -5557,11 +5018,10 @@ def _announced_group_delete(inner: dict, object_id: str, community) -> Union[Tup
 def _verify_announced_delete(inner: dict, community) -> Tuple[Union[dict, None], Union[str, None]]:
     """A cross-origin Announced Delete (spec S4 item 4, Amendment A).
 
-    From the announcing community's moderator or owner, or an admin of its host, the Delete is deferred: the
-    dispatcher schedules apply_delayed_delete so the home server's own Delete can win. That applies only to an
-    object not stored here in another community (R-SAMECOMMUNITY). From anyone else, or for such an object, it is
-    processed only once the object's origin no longer serves it (404 or 410; for a stored private object, 410 or
-    a Tombstone): an unreachable origin, or any other answer, drops the Delete (_origin_refusal_of_delete)."""
+    From the announcing community's moderator or owner, or an admin of its host, it is deferred so that the home
+    server's own Delete can win, unless the object is stored in another community (R-SAMECOMMUNITY). From anyone else
+    it is processed only once the object's origin no longer serves it (_origin_refusal_of_delete).
+    """
     object_id = _id_of(inner.get('object'))
     if not object_id:
         return None, 'Announced Delete names no object'
@@ -5586,24 +5046,17 @@ def _stored_private(object_id: str) -> bool:
 
 
 def _origin_refusal_of_delete(object_id: str, label: str, tombstone_required: bool = False) -> Union[str, None]:
-    """None when the object's origin no longer serves it (404 or 410), else why the Delete is dropped.
+    """None when the object's origin no longer serves it (404 or 410), else why the Delete is dropped. One capped
+    fetch, with no sleep or retry (D775).
 
-    One unsigned fetch and no sleep or transport retry (D775). get_request_capped, not get_request: get_request
-    sleeps and retries on every transport error, and only the status matters here, so no body is read.
+    A stored object that is not open, or any with `tombstone_required` (a remote Group's Delete of itself, interop C1
+    item 10), needs a 410 or a 200 serving a Tombstone: origins answer 404 to a fetch they may not show (owner
+    ruling).
 
-    A stored object that is not open (followers-only or direct) is the exception (owner ruling): origins answer 404
-    to a fetch they may not show, so a 404 does not prove it deleted. For it only a 410, or a 200 serving a
-    Tombstone (read up to TOMBSTONE_MAX_BYTES), counts.
-
-    R-DELSIGNED: GoToSocial and authorized-fetch Mastodon/Akkoma answer 401/403 to every unsigned GET, even for an
-    object they deleted, so a 401/403 is asked again exactly once, signed as the instance actor (as
-    verify_object_from_source does; signed_get_capped's double knock is the one sanctioned extra attempt), status
-    only: signed_get_capped reads no body, follows no redirect and has a deadline. With no Site key to sign with,
-    the unsigned answer stands.
-
-    `tombstone_required` holds the object to that private rule whatever is stored here: a remote Group's Delete of
-    itself (interop C1 item 10, owner ruling) counts only on a 410 or a Tombstone, since a 404 does not prove a
-    Group deleted either."""
+    GoToSocial and authorized-fetch Mastodon/Akkoma answer 401/403 to every unsigned GET, even for a deleted object,
+    so that is asked again once, signed as the instance actor (R-DELSIGNED). With no key to sign with, the unsigned
+    answer stands.
+    """
     private = tombstone_required or _stored_private(object_id)
     max_bytes = TOMBSTONE_MAX_BYTES if private else 0
     try:
@@ -5636,10 +5089,10 @@ GROUP_DELETED_MESSAGE = 'Community was deleted on its home server'
 
 
 def may_delete_group(actor_id, community: Community) -> bool:
-    """Who may delete a remote Group (interop C1 item 10, spec Amendment A): the Group itself, one of its stored
-    moderators or owners, or an admin of the instance hosting it -- the security track's Group-host rule,
-    _may_remove_from. Lemmy sends a community's deletion with a moderator as the actor. Lookup only: an actor not
-    stored here is never fetched. Authority alone never deletes: delete_remote_group still asks the origin."""
+    """Whether `actor_id` may delete a remote Group (interop C1 item 10, spec Amendment A): the Group itself, or an
+    actor _may_remove_from accepts, as Lemmy sends the deletion with a moderator as the actor. Never fetches.
+    delete_remote_group still asks the origin.
+    """
     if not isinstance(actor_id, str) or not actor_id.strip():
         return False
     if actor_id.strip().lower() == community.profile_id():
@@ -5650,9 +5103,9 @@ def may_delete_group(actor_id, community: Community) -> bool:
 def mark_community_gone(community: Community) -> None:
     """Record that a remote Group's home server deleted it (interop C1 item 10); the caller verified it there.
 
-    Its posts and comments stay. Local members are unsubscribed WITHOUT an Undo Follow -- there is no Group left to
-    tell -- and their pending join requests go with them. Rows of remote users (moderators read from the Group's
-    moderators collection) are the Group's own record, not local subscriptions, and are kept."""
+    Its posts and comments stay. Local members are unsubscribed without an Undo Follow, as there is no Group left to
+    tell, and their join requests go with them. Remote users' rows are the Group's own record and are kept.
+    """
     community.ap_deleted_at = utcnow()
     local_members = db.session.query(User).join(CommunityMember, CommunityMember.user_id == User.id).filter(
         CommunityMember.community_id == community.id, User.ap_id.is_(None)).all()
@@ -5662,8 +5115,7 @@ def mark_community_gone(community: Community) -> None:
     db.session.query(CommunityJoinRequest).filter(CommunityJoinRequest.community_id == community.id,
                                                   CommunityJoinRequest.user_id.in_(local_ids)).delete(
         synchronize_session=False)
-    # Task 8 review: recounted as app/shared/tasks/maintenance.py counts it (no bots, no banned members), not
-    # decremented by every local member removed, which subtracted bots and banned members it never counted
+    # Recounted as app/shared/tasks/maintenance.py counts it: no bots, no banned members
     community.subscriptions_count = db.session.query(func.count(CommunityMember.user_id)).join(
         User, User.id == CommunityMember.user_id).filter(CommunityMember.community_id == community.id,
                                                          CommunityMember.is_banned == False,
@@ -5681,10 +5133,9 @@ def mark_community_gone(community: Community) -> None:
 
 
 def delete_remote_group(community: Community, activity_id: str, saved_json) -> None:
-    """A Delete of a remote Group (interop C1 item 10) by an actor may_delete_group accepts. Applied only once the
-    Group's origin no longer serves it: one capped fetch, and only a 410 or a Tombstone counts
-    (_origin_refusal_of_delete, tombstone_required). A 404, a Group still served or an unreachable origin is logged
-    and changes nothing. No retry (D775)."""
+    """Apply a Delete of a remote Group by an actor may_delete_group accepts (interop C1 item 10), once its origin
+    answers 410 or a Tombstone (_origin_refusal_of_delete). Any other answer is logged and changes nothing.
+    """
     if community.is_local():
         log_incoming_ap(activity_id, APLOG_DELETE, APLOG_FAILURE, saved_json, 'Delete of a local community is not accepted')
         return
@@ -5717,21 +5168,18 @@ LD_ACTOR_UPDATE_REFUSED = 'an actor Update is taken only HTTP-signed by the acto
 
 def verify_ld_accepted_activity(activity: dict) -> Tuple[Union[dict, None], Union[str, None]]:
     """An activity the inbox accepted on an LD signature (ruling R-LDDOWNGRADE): returns `(activity, None)` to
-    process -- its object possibly replaced -- or `(None, reason)` to drop.
+    process, its object possibly replaced, or `(None, reason)` to drop.
 
-    RsaSignature2017 signs the normalized graph, not the JSON this instance reads, and some graph-preserving
-    edits survive LDSignature.verify_signature's checks (node merging, ordering, aliases between unknown terms).
-    So the signature is trusted only for who sent what kind of activity about which object id:
-    - Create or Update with an embedded object: the object is replaced by the copy its origin serves, which must
-      be on the actor's host, carry the same id and be attributed to the activity's actor (as for announced
-      content, Task 16), and the activity's addressing (to, cc, audience, target) is taken from that copy;
-    - Delete: processed only once the object's origin no longer serves it (404 or 410; for a stored private
-      object, 410 or a Tombstone), as for a cross-origin Announced Delete (Task 17);
-    - an Announce keeps the verified document here; the dispatcher's verify_announced_inner, told ld_signed,
-      refetches every inner Create, Update or Delete (ruling R-LDANNOUNCE);
-    - an Update of an actor (ACTOR_UPDATE_TYPES) is refused without a fetch: the origin's actor document is
-      attributed to nobody, so it could never pass the Create/Update check (final review M8);
-    - anything else keeps the verified, stripped document."""
+    RsaSignature2017 signs the normalized graph, not the JSON this instance reads, so it is trusted only for who sent
+    what kind of activity about which object id:
+    - Create or Update with an embedded object: object and addressing are taken from the copy its origin serves
+      (_verify_announced_content);
+    - Delete: processed only once the object's origin no longer serves it (_origin_refusal_of_delete);
+    - Update of an actor (ACTOR_UPDATE_TYPES): refused, as an actor document is attributed to nobody and could never
+      pass the check above (final review M8);
+    - anything else keeps the verified document. An Announce's inner activity is checked by verify_announced_inner,
+      told ld_signed (ruling R-LDANNOUNCE).
+    """
     activity_type = activity.get('type')
     if not isinstance(activity_type, str):   # an array type would skip the checks below; callers normalise first
         return None, 'LD-signed activity type is not a string'
@@ -5751,10 +5199,10 @@ def verify_ld_accepted_activity(activity: dict) -> Tuple[Union[dict, None], Unio
 
 
 def _announced_group_update(inner: dict, group_id: str) -> Tuple[Union[dict, None], Union[str, None]]:
-    """An Update of the Group that Announces it, from another host: a moderator on another server edited the Group
-    (federation contracts §6; Lemmy sends it so). The Group vouches only for its own document, so the object is
-    replaced by the copy the Group's server serves, whatever the moderator's server sent; the dispatcher still
-    applies it only to that Group."""
+    """An Update of the Group that Announces it, from another host: Lemmy sends it so when a moderator on another
+    server edited the Group (federation contracts §6). The Group vouches only for its own document, so the object is
+    replaced by the copy the Group's server serves.
+    """
     group, reason = fetch_object_capped(group_id)
     if group is None:
         return None, reason
@@ -5768,26 +5216,19 @@ def _announced_group_update(inner: dict, group_id: str) -> Tuple[Union[dict, Non
 
 def verify_announced_inner(announce: dict, community=None,
                            ld_signed: bool = False) -> Tuple[Union[dict, None], Union[str, None]]:
-    """Decide whether the activity a Group's Announce wraps may be processed (security track, phase S4).
+    """Decide whether the activity a Group's Announce wraps may be processed (security track, phase S4). Returns
+    `(inner, None)` to process, where `inner` may be replaced by what its origin serves; `(None,
+    ANNOUNCED_DELETE_DEFERRED)` to schedule apply_delayed_delete; or `(None, reason)` to drop.
 
-    `community` is the announcing Community, or None for a feed or a podcast twin; it is consulted only for a
-    cross-origin Delete, whose moderators' Deletes are deferred rather than fetched (Amendment A). Returns
-    `(inner, None)` to process, `(None, ANNOUNCED_DELETE_DEFERRED)` to schedule apply_delayed_delete, or
-    `(None, reason)` to drop.
+    `community` is the announcing Community, or None for a feed or a podcast twin; only a cross-origin Delete consults
+    it (Amendment A).
 
-    The Group's HTTP signature proves only that the Group sent the Announce. An inner activity published on the
-    Group's own host by an actor on that host (or naming no actor) is the Group's to vouch for; any inner activity
-    that names an actor must name one on the inner id's own host. Returns `(inner, None)` to process -- `inner` may be replaced by what its origin serves -- or
-    `(None, reason)` to drop, the reason going into the incoming-activity log.
+    The Group's HTTP signature proves only that the Group sent the Announce. It vouches for an inner activity on its
+    own host by an actor there, or naming no actor. Any inner actor must be on the inner id's own host. An inner
+    activity without a usable id is refused (ruling R-INNERID).
 
-    An inner activity without a usable id is refused here, before its actor is looked up (ruling R-INNERID): the
-    dispatcher's own D127 check tests only that the key is present, after the lookup. A missing id keeps D127's
-    log text.
-
-    `ld_signed` (ruling R-LDANNOUNCE): the Announce was accepted on an LD signature, which does not bind the JSON
-    this instance reads, so every inner Create, Update or Delete is treated as cross-origin even on the Group's own
-    host: content is refetched from its origin, and a Delete needs the origin to answer 404 or 410 -- never a
-    moderator's deferral.
+    `ld_signed` (ruling R-LDANNOUNCE): the Announce was accepted on an LD signature, which does not bind the JSON read
+    here, so an inner Create, Update or Delete is treated as cross-origin even on the Group's own host.
     """
     inner = announce['object']
     if 'id' not in inner:
@@ -5800,8 +5241,7 @@ def verify_announced_inner(announce: dict, community=None,
         return None, 'Announced activity id has no host'
     content_activity = inner.get('type') in ('Create', 'Update', 'Delete')
     if inner_host == host_of(_id_of(announce['actor'])):
-        # the Group's host vouches only for its own actors' activities (audit F1): no peer gives an activity an id on
-        # the Group's host and an actor elsewhere, so that shape is a Group speaking for an account it does not host
+        # the Group's host vouches only for its own actors' activities (audit F1)
         if 'actor' in inner and host_of(_id_of(inner['actor'])) != inner_host:
             return None, 'Announced activity host does not match its actor'
         if not (ld_signed and content_activity):
@@ -5839,8 +5279,8 @@ def verify_announced_inner(announce: dict, community=None,
 LD_SIGNED_LOG_PREFIX = 'LD-signed'
 current_ld_signed: ContextVar = ContextVar('current_ld_signed', default=False)
 # Interop C1 item 8: (dispatched copy, document as sent) while process_inbox_request handles a delivery whose type was
-# an array. Handlers log the copy they were handed; log_incoming_ap stores what was sent in its place. Logging only.
-# Matched by identity: it works only when a handler logs the exact object it was handed, not a copy or a part of it.
+# an array, so that log_incoming_ap stores what was sent. Matched by identity: a handler must log the exact object it
+# was handed.
 current_as_sent: ContextVar = ContextVar('current_as_sent', default=None)
 
 
@@ -5895,28 +5335,8 @@ def find_community(request_json, author=None):
                             if potential_community and not podcast_twin_named_by_other(potential_community, author):  # D24 R2
                                 return potential_community
 
-    # D1397. `request_json['object'] if 'object' in request_json` -- unguarded,
-    # although the `rjs` list eleven lines above takes the same value only
-    # `isinstance(..., dict)`. So a peer whose `object` is a string put a string in
-    # `rj`, and `rj.get('type')` below is
-    # `AttributeError: 'str' object has no attribute 'get'`. Measured:
-    #
-    #     find_community({'type': 'Create', 'object': 'https://peer.test/p/1'})
-    #         AttributeError: 'str' object has no attribute 'get'
-    #     ... 'object': 'https://peer.test/inReplyTo/1'
-    #         TypeError: string indices must be integers   (substring test above)
-    #     ... 'object': 42  /  None
-    #         TypeError: argument of type 'int' is not iterable
-    #     ... 'object': ['a']
-    #         AttributeError: 'list' object has no attribute 'get'
-    #
-    # A string `object` is not an edge case: Lemmy's `Add` and `Remove` name their
-    # object by url, and `app/activitypub/routes.py:1428` and `:1501` call this
-    # with the whole activity whenever one arrives unannounced.
-    #
-    # Falling back to the outer activity is what the `else` arm already did for an
-    # activity with no `object` at all, and the two checks below -- `inReplyTo` and
-    # `type == 'Video'` -- are as meaningful there.
+    # Lemmy's Add and Remove name their object by url, so `object` may be a string; the outer activity is read then
+    # (D1397)
     rj = request_json['object'] if isinstance(request_json.get('object'), dict) else request_json
 
     # Create/Update Note from platform that didn't include the Community in 'audience', 'cc', or 'to' (e.g. Mastodon reply to Lemmy post)
@@ -5937,9 +5357,6 @@ def find_community(request_json, author=None):
                     potential_community = Community.query.filter_by(ap_profile_id=a.lower()).first()
                     if potential_community:
                         return potential_community
-                # D1397. `a['type']` after the `isinstance(a, str)` arm above, so
-                # `a` is not a string -- but a dict without `type`, or a number, or
-                # a nested list, was a KeyError or a TypeError out of the inbox.
                 elif activity_is_type(_as_dict(a), 'Group') and isinstance(_as_dict(a).get('id'), str):
                     potential_community = db.session.query(Community).filter_by(ap_profile_id=a['id'].lower()).first()
                     if potential_community:
@@ -5963,8 +5380,9 @@ def _local_microblogs(home: DomainInfo):
 
 def find_microblogging_community(domain: DomainInfo | None = None):
     """The local community microblogs without a community of their own are filed in: `domain`'s (PM1), or the primary
-    domain's for None and for a domain that does not federate (PM2). Made on first use. A sister domain that already
-    has a local community of another kind named `microblogs` gets the primary's, with a warning (PM7)."""
+    domain's for None and for a domain that does not federate (PM2). Made on first use. A sister domain with a local
+    community of another kind named `microblogs` gets the primary's, with a warning (PM7).
+    """
     home = microblogs_home(domain)
     community = _local_microblogs(home)
     if community is not None:
@@ -6093,14 +5511,14 @@ def _activitypub_response(data, max_age=10):
 
 
 def learn_relayed_reaction_emoji(reaction, user, emoji, relay, session=None) -> dict:
-    """A custom-emoji reaction relayed in an Announce (a community passing its members' votes on): the relay's copy
-    teaches nothing (custom_emoji), so when the reactor's instance has no image for `emoji` yet, the reaction is fetched from the
-    reactor's own server and its tags are learned from that copy (learn_emoji). Fetched only when its id is on the
-    reactor's origin (https, the same host and port as their actor id), and learned only when the fetched object is that reaction: the same id, a Like or EmojiReact by
-    `user` with `emoji` as its content. What learn_emoji returns, or {} when nothing was fetched or it did not match.
-    An emoji the instance already has is never fetched again; after a failed fetch, what the same relay (`relay`,
-    the Announce's actor) relays from that instance is not fetched until the backoff ends (relayed_fetch_waiting).
-    An Announce that names no actor gets no fetch."""
+    """Learn the image of a custom-emoji reaction relayed in an Announce, and return what learn_emoji does, or {} when
+    nothing was learned.
+
+    The relay's copy teaches nothing. When the reactor's instance has no image for `emoji` yet, the reaction is
+    fetched from the reactor's own origin (https, the same host and port) and learned only if it is that reaction: the
+    same id, a Like or EmojiReact by `user` with `emoji` as its content. After a failed fetch nothing the same `relay`
+    sends from that instance is fetched until the backoff ends (relayed_fetch_waiting).
+    """
     session = session or db.session
     if not isinstance(emoji, str) or not _SHORTCODE_RE.fullmatch(emoji) or not emoji.startswith(':') \
             or not _learns_for(user.instance_id, session):
@@ -6123,9 +5541,8 @@ def learn_relayed_reaction_emoji(reaction, user, emoji, relay, session=None) -> 
         _relayed_fetch_failed(relay_host, user.instance_id)
         return {}
     app_pkg.redis_client.delete(_relayed_fetch_key(relay_host, user.instance_id))
-    # stored in a session of its own and committed there: the vote may already be recorded (an earlier relay of it,
-    # whose fetch failed), and then the caller returns without a commit and the image the origin confirmed would be
-    # lost; committing the caller's session instead would also commit whatever it had pending
+    # Stored and committed in a session of its own: the vote may already be recorded, and then the caller returns
+    # without a commit
     own = get_task_session()
     try:
         learned = learn_emoji(fetched, user.instance_id, own)

@@ -102,9 +102,9 @@ FAILURE_THROTTLE = 60             # at most one failure write a minute per theme
 
 
 def active_code_theme():
-    """(theme id, version, override names) of the code theme in effect for this request, or None: outside a
-    request, when the theme in effect is not a custom theme of this domain, when it overrides nothing, or while a
-    page renders again without theme code. Kept on the request, which a test's shared `g` would not be."""
+    """(theme id, version, override names) of the code theme in effect for this request, or None: outside a request,
+    when the theme in effect is not a custom theme of this domain, when it overrides nothing, or while a page renders
+    again without theme code. Kept in the request's environ, not in `g`, which tests share."""
     if not has_request_context() or request.environ.get(_OFF) or g.get('site') is None:
         return None   # outside a page's request (no site loaded): no theme is in effect
     if _ACTIVE not in request.environ:

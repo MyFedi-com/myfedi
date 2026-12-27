@@ -1,40 +1,25 @@
-"""The bot challenge for signed-out visitors (`ANOOBIS`): before any page (app/anoobis_gate.py, which also lists
-what is not a page for a browser: federation, APIs, feeds, signing in), a signed-out browser proves some work once,
-and gets a signed cookie that lets it through for PASS_MAX_AGE. Views that carry `check_anoobis` are guarded
-whatever the gate says.
+"""The bot challenge for signed-out visitors (`ANOOBIS`): before any page (app/anoobis_gate.py, which also lists what is
+not a page for a browser), a signed-out browser proves some work once, and gets a signed cookie that lets it through for
+PASS_MAX_AGE. Views that carry `check_anoobis` are guarded whatever the gate says.
 
-Crawlers that rotate through proxy addresses ask for each page from a new address with no cookies, so per-address
-rate limits never see them, and they run no script. Each of their requests gets the challenge page instead of the
-page they asked for, which costs the server a small template.
+It sorts out crawlers that rotate through proxy addresses, which per-address rate limits never see: they run no script
+and keep no cookies. A solved challenge can be presented again while fresh, and a pass cookie copied.
 
-The work is the onion forms' proof-of-work (`app.onion_guard.verify_pow`, solved by app/static/js/onion_pow.js's
-`solve`): find a nonce for which `sha256(f"{salt}:{nonce}")` starts with `bits` zero bits. Here:
+The work is the onion forms' proof-of-work (`app.onion_guard.verify_pow`, app/static/js/onion_pow.js's `solve`): a nonce
+for which `sha256(f"{salt}:{nonce}")` starts with `bits` zero bits.
 
-- `/anoobis` serves a challenge `{salt, bits}`, signed with the app's SECRET_KEY under CHALLENGE_SALT and good for
-  CHALLENGE_MAX_AGE seconds. `bits` is ANOOBIS_DIFFICULTY_MOBILE for a phone's user agent, else
-  ANOOBIS_DIFFICULTY_DESKTOP; the server chooses, so a client cannot ask for the easy one by saying it is a phone
-  (it can by sending a phone's user agent, which is the price of not making phones work for minutes).
-- `/anoobis/pass` checks the solution and sets COOKIE to a token signed under PASS_SALT, which `passed` checks on
-  every guarded page. Until this module, the page set `anoobis3=ok` itself and the guard only asked whether the
-  cookie existed, so the work proved nothing and any client could skip it.
+- `/anoobis` serves a challenge `{salt, bits}`, signed under CHALLENGE_SALT and good for CHALLENGE_MAX_AGE seconds. The
+  server chooses `bits` by the user agent (`difficulty`).
+- `/anoobis/pass` checks the solution and sets COOKIE to a token signed under PASS_SALT, which `passed` checks.
 
-A solved challenge can be presented more than once while it is fresh, and a pass cookie can be copied to other
-clients: the challenge sorts out clients that run no script and keep no cookies, which is what these crawlers are.
+Not challenged: signed-in members, onion visitors (Tor Browser's safer modes turn scripts off), and the user agents in
+ALLOWED_AGENTS, which are easy to fake: those that do get the page, as without the challenge.
 
-Not challenged: signed-in members, onion visitors (Tor Browser's safer modes turn scripts off, and every onion
-visitor shares one address anyway), and the user agents in ALLOWED_AGENTS: fediverse servers fetching a link
-preview, search engines and chat apps' previews. A user agent is easy to fake; those that fake one of these get the
-page, as without the challenge.
-
-**An optional classifier** (`ANOOBIS_CLASSIFIER_URL`, docs/anoobis-classifier.md) replaces ALLOWED_AGENTS with a
-verdict per request: `likely-legitimate-bot` gets the page (a search engine from its published address ranges, say),
-`likely-human` the challenge, and `likely-malicious` is redirected to `ANOOBIS_TARPIT_URL` when one is set (an
-endless maze served by other software), else challenged. The classifier is told when the challenge is served, when
-it is solved, when the challenge page's hidden link (`/anoobis/more`, disallowed in robots.txt) is followed, and when
-robots.txt is served to a signed-out client, so it can keep a list of clients that never solve it or that read
-robots.txt and then ask for what it disallows (each verdict says whether robots.txt disallows the requested path for
-the client's user agent, `robots_disallowed`). When it cannot be reached in CLASSIFIER_TIMEOUT, ALLOWED_AGENTS
-decides, as without it.
+**An optional classifier** (`ANOOBIS_CLASSIFIER_URL`, docs/anoobis-classifier.md) replaces ALLOWED_AGENTS with a verdict
+per request: `likely-legitimate-bot` gets the page, `likely-human` the challenge, and `likely-malicious` is redirected
+to `ANOOBIS_TARPIT_URL` when one is set, else challenged. It is told when the challenge is served, when it is solved,
+when the challenge page's hidden link (`/anoobis/more`, disallowed in robots.txt) is followed, and when robots.txt is
+served to a signed-out client. When it cannot be reached in CLASSIFIER_TIMEOUT, ALLOWED_AGENTS decides.
 """
 from __future__ import annotations
 
@@ -181,14 +166,13 @@ SIGN_IN = frozenset({'auth.login', 'auth.register'})
 
 
 def ancient_elsewhere() -> bool:
-    """Whether this request, which `decision` is not asked about (a page the challenge leaves open, such as signing in,
-    the about page, the APIs and federation, or any request but a GET or HEAD), comes from an ancient browser: one the
-    classifier's `/v1/ancient` says no person still runs, which goes to the tarpit there too. Asked only with a
-    classifier and a tarpit, of a signed-out client with no pass and no token whose user agent names a browser
-    (`Mozilla/`), so other servers and apps, which name themselves, cost no call. On the sign-in and sign-up pages
-    (`SIGN_IN`) it is asked of every user agent, and any signal it answers with sends the client to the tarpit, not
-    only an ancient browser's. Any failure lets the request through, as a classifier's absence does. A request sent
-    to the tarpit is counted as a verdict with those signals."""
+    """Whether this request, which `decision` is not asked about (signing in, the about page, the APIs, federation ...),
+    goes to the tarpit: the classifier's `/v1/ancient` says its browser is one no person still runs. If so it is counted
+    as a malicious verdict.
+
+    Asked only with a classifier and a tarpit, of a signed-out client with no pass and no token whose user agent names a
+    browser (`Mozilla/`). On the sign-in and sign-up pages (`SIGN_IN`) it is asked of every user agent, and any signal
+    in the answer counts. Any failure lets the request through."""
     if not (classifier_configured() and tarpit_url()):
         return False
     if is_onion_request() or passed() or request.headers.get('Authorization'):
@@ -251,8 +235,7 @@ def _http() -> httpx.Client:
         return _client
 
 
-# The request headers sent to the classifier (docs/anoobis-classifier.md): field -> header. The last six are for its
-# header consistency checks, which only count for now.
+# The request headers sent to the classifier (docs/anoobis-classifier.md): field -> header.
 CLASSIFIER_HEADERS = {'sec_fetch_mode': 'Sec-Fetch-Mode', 'sec_ch_ua': 'Sec-CH-UA', 'accept_language': 'Accept-Language',
                       'sec_fetch_site': 'Sec-Fetch-Site', 'sec_fetch_dest': 'Sec-Fetch-Dest',
                       'sec_ch_ua_platform': 'Sec-CH-UA-Platform', 'sec_ch_ua_mobile': 'Sec-CH-UA-Mobile',
@@ -272,9 +255,9 @@ def _payload() -> dict:
 
 
 def ask_classifier(action: str) -> dict | None:
-    """POST this request's details to the classifier's /v1/<action>; its JSON object, or None when it is not
-    configured, not reachable within CLASSIFIER_TIMEOUT, or answers anything but a 200 with an object. A failure is
-    logged at most every LOG_EVERY_SECONDS, so an outage does not flood the log."""
+    """POST this request's details to the classifier's /v1/<action>; its JSON object, or None when it is not configured,
+    not reachable within CLASSIFIER_TIMEOUT, or answers anything but a 200 with an object. A failure is logged at most
+    every LOG_EVERY_SECONDS."""
     global _last_logged
     base = current_app.config.get('ANOOBIS_CLASSIFIER_URL')
     if not base:
@@ -331,8 +314,8 @@ def _client_tag() -> str:
 
 
 def trap_token() -> str:
-    """The hidden link's token: signed, for this client, good for CHALLENGE_MAX_AGE. A copy of the link shared
-    elsewhere (posted to the fediverse, say) does nothing for anyone else: fetching it is a 404, not a listing."""
+    """The hidden link's token: signed, for this client, good for CHALLENGE_MAX_AGE. A copy of the link shared elsewhere
+    traps nobody else: it is a 404 for them."""
     return _serializer(TRAP_SALT).dumps(_client_tag())
 
 
@@ -350,7 +333,7 @@ def note_robots():
 
 ROBOTS_CACHE_SECONDS = 300
 # storefront domain -> (expires, parsed groups), for this process: each domain's robots.txt allows its own members'
-# profiles (app/profile_search.py), so one domain's copy never answers for another
+# profiles (app/profile_search.py)
 _robots: dict[str, tuple[float, list]] = {}
 
 
@@ -427,16 +410,12 @@ def note_trap() -> bool:
 
 
 def note_honeypot() -> bool:
-    """A signed-out client followed the site's honeypot link (`/honey`, hidden in pages and disallowed in
-    robots.txt); whether to send it to the tarpit. The classifier is told as for the challenge page's hidden link, on
-    the first visit: crawler fleets fetch it once per address, so the honeypot's own ban, after three visits, never
-    comes. Not told, and not trapped, whenever a person's browser may have been made to ask: no classifier
-    configured; a visitor with a pass (never asked about anyway, as `/anoobis/more` sends them home); a request
-    another site's page caused (Sec-Fetch-Site cross-site or same-site: a link, an iframe, a script or a redirect
-    there, which would otherwise get the visitor listed); or a link on this site that the user clicked (same-origin
-    with Sec-Fetch-User ?1: a `/honey` link in a post; the hidden one cannot be clicked). What is left is what
-    crawlers send: no fetch headers, or a navigation from no page at all (a list of URLs).
-    """
+    """A signed-out client followed the site's honeypot link (`/honey`, hidden in pages and disallowed in robots.txt);
+    whether to send it to the tarpit. The classifier is told as for the challenge page's hidden link.
+
+    False, and not told, when no classifier is configured or a person's browser may have been made to ask: a visitor
+    with a pass, a request another site's page caused (Sec-Fetch-Site cross-site or same-site), or a link on this site
+    the user clicked (same-origin with Sec-Fetch-User ?1; the hidden one cannot be clicked)."""
     if not classifier_configured() or passed():
         return False
     headers = request.headers

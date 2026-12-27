@@ -17,16 +17,11 @@ MAX_GALLERY_IMAGES = 20  # extra images kept per post; a peer chooses how many i
 
 
 def gallery_attachments(request_json: dict, primary_urls) -> list:
-    """The image attachments of a peer's object other than the post's own image.
+    """The image attachments of a peer's object other than the post's own image, in order, as {'url', 'alt_text',
+    'width', 'height'}; only storable http(s) urls count.
 
-    Pixelfed and Mastodon send an album as several `attachment` entries
-    (`Document` or `Image`, `mediaType` image/*, `name` the alt text). new_post
-    keeps the first as post.url/post.image; the rest are returned here, in order,
-    as {'url', 'alt_text', 'width', 'height'}. Only http(s) urls are kept.
-
-    An object with a Link attachment is a link post. One image beside it is its
-    preview (Mbin) and is not an album; two or more are (Friendica), and all of
-    them are returned, the Link staying post.url.
+    Pixelfed and Mastodon send an album as several image attachments. An object with a Link attachment is a link post:
+    one image beside it is its preview (Mbin) and is left out, two or more (Friendica) are all returned.
     """
     attachments = request_json['object'].get('attachment')
     if isinstance(attachments, dict):
@@ -60,10 +55,9 @@ def gallery_attachments(request_json: dict, primary_urls) -> list:
 
 
 def gallery_image_is_blocked(image: dict) -> bool:
-    """Whether a gallery image (an entry of gallery_attachments) matches a blocked
-    image, hashing it as new_post hashes the post's own image. The hash is kept in
-    image['hash'] (None when no IMAGE_HASHING_ENDPOINT is configured or the
-    endpoint gave none), so an image is hashed once."""
+    """Whether a gallery image (an entry of gallery_attachments) matches a blocked image. The hash is kept in
+    image['hash'], None when there is none, so an image is hashed once.
+    """
     if 'hash' not in image:
         image['hash'] = retrieve_image_hash(image['url']) if current_app.config['IMAGE_HASHING_ENDPOINT'] else None
     return bool(image['hash']) and hash_matches_blocked_image(image['hash'])
@@ -72,13 +66,13 @@ def gallery_image_is_blocked(image: dict) -> bool:
 def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, images: list = None):
     """Make `post.gallery` the album `request_json` carries, replacing what it held (spec 2026-11-01).
 
-    An image or gallery post with two or more pictures is a gallery post (G-1) whose gallery holds every picture,
-    the first being the post's image, at post_file weights 0, 1, 2, ... (G-2); with one picture it is an image post
-    with no gallery. A link post keeps the images beside its link (Friendica) at weights 1, 2, ... Each image is
-    sized by make_image_sizes, as the post's own image is. `images` is gallery_attachments' answer when the caller
-    already has it (new_post hashes them before the post exists). An image matching a blocked image is not stored:
-    new_post refuses the whole post for one, so this only drops one an Update brings, remembering its url (a
-    post_file row of GALLERY_BLOCKED_WEIGHT) so an unchanged album is not rebuilt.
+    An image post with two or more pictures becomes a gallery post holding all of them, the post's image first, at
+    post_file weights 0, 1, 2, ... (G-1, G-2); with one it is an image post with no gallery. A link post keeps the
+    images beside its link (Friendica) at weights 1, 2, ... `images` is gallery_attachments' answer when the caller
+    already has it.
+
+    An image matching a blocked one is not stored, but its url is kept (a post_file row of GALLERY_BLOCKED_WEIGHT) so
+    that an unchanged album is not rebuilt.
     """
     first_weight = 1
     if post.type in (POST_TYPE_IMAGE, POST_TYPE_GALLERY) and post.image is not None and post.image.source_url:

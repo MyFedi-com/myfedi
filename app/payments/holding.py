@@ -10,11 +10,10 @@ SAME_CHECKOUT = timedelta(hours=1)   # a first payment recorded just before its 
 
 
 def held_until(user: User, group: str) -> datetime:
-    """When what `user` holds now in `group` runs out, or now if nothing. Only time paid for or given counts: a prepaid or
-    gift period's end, and a renewing one's next billing date or last day once a payment for it has settled, never past a
-    cancelled end. A renewing
-    one still in its free start (a deferred first charge, PM8) counts for nothing, or each new deferral could stand on
-    the last and nothing would ever be paid (security review 2026-11-15)."""
+    """When what `user` holds now in `group` runs out, or now if nothing. Only time paid for or given counts: a prepaid
+    or gift period's end, and a renewing one's next billing date or last day once a payment for it has settled, never
+    past a cancelled end. A renewing one still in its free start (a deferred first charge, PM8) counts for nothing, or
+    deferrals could stack and nothing would ever be paid (security review 2026-11-15)."""
     rows = db.session.execute(
         db.select(MemberSubscription).join(Offer, MemberSubscription.offer_id == Offer.id)
         .where(MemberSubscription.user_id == user.id, MemberSubscription.status == 'active',

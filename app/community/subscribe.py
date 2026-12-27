@@ -32,12 +32,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                     community = Community.query.filter_by(ap_id=actor).first()
                     if community is None:
                         community = search_for_community(f'!{actor}' if '!' not in actor else actor)
-                    # `community is not None and`: search_for_community returns
-                    # None for a handle it cannot resolve, and this line used to
-                    # dereference it -- `AttributeError: 'NoneType' object has
-                    # no attribute 'banned'`. The "community not found" path at
-                    # the bottom of this function is where that belongs, and it
-                    # was never reached.
+                    # search_for_community returns None for a handle it cannot resolve
                     if community is not None and (community.banned or community.is_gone()):   # interop C1 item 10
                         community = None
                     remote = True
@@ -47,10 +42,8 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
 
                 if community is not None:
                     pre_load_message['community'] = community.ap_id
-                    # One gate (D995): a community or instance ban, through the cached
-                    # list, or a fresh CommunityBan row the cached list has not seen yet
-                    # (D991). It RETURNs: both arms used to record the refusal and fall
-                    # through into the join.
+                    # A community or instance ban, through the cached list or a fresh CommunityBan row the list has
+                    # not seen yet (D991, D995).
                     if user_banned_from_community(user.id, community.id):
                         if not admin_preload:
                             if current_user and current_user.is_authenticated and current_user.id == user_id:

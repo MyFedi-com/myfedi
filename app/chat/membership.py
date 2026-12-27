@@ -6,8 +6,7 @@ conversation_member beside `joined`:
 - `hidden`: filed away by the person (Pixelfed's Hidden tab); any message in the conversation brings it back.
 - `muted`: the conversation's messages notify nobody who muted it, whatever sent them.
 
-Conversations made by moderation, admin contact and the bot challenge are made as before and keep the columns'
-defaults: active, shown, unmuted."""
+Conversations made by moderation, admin contact and the bot challenge keep the columns' defaults."""
 from sqlalchemy import and_, select, update
 
 from app.extensions import db

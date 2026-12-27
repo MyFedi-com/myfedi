@@ -31,11 +31,10 @@ def _viewer_blocked_hosts(viewer_id) -> set:
 
 def discovery_fallback(kind: str, q: str, allow_nsfw: bool, limit: int = FALLBACK_LIMIT, viewer_id: int = None,
                        host: str = None) -> list:
-    """Directory entries matching `q` that this server does not know yet (no Community, for a community entry, or
-    User, for a person, with that actor id), without the hosts the viewer blocked or is banned from, and through the
-    full instance filter (banned instances, allowlist mode, banned Domains). `host` restricts them to one instance.
-    The PeerTube isolation list is applied at refresh time (and copied into banned instances by init-db), so it is
-    not fetched on a request."""
+    """Directory entries matching `q` that this server does not know yet (no Community or User with that actor id),
+    without the hosts the viewer blocked or is banned from, and through the full instance filter. `host` restricts
+    them to one instance. The PeerTube isolation list is applied at refresh time, not here.
+    """
     q = (q or '').strip()
     if not q:
         return []

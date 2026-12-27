@@ -2,18 +2,18 @@
 version 2025.10, so a set exports to and imports from design tools.
 
 A set is a JSON object of groups. Every token is `{"$type": ..., "$value": ...}` at a path this module names; any
-other key, path or type is refused. P0's groups:
+other key, path or type is refused. The groups:
 
 - `color.<role>.light` and `color.<role>.dark`: DTCG colours in sRGB, `{"colorSpace": "srgb", "components": [r, g, b]}`
   with each component in 0..1 (`alpha`, if present, must be 1; `hex` is ignored, the components decide). A set that
   sets any colour sets every role in both schemes, so its contrast is checked whole (§5.2).
-- `type.body`, `type.heading`: `fontFamily`, one of FONTS' names (never a family string: the CSS is ours).
+- `type.body`, `type.heading`: `fontFamily`, one of FONTS' names or `asset:<id>`, a font uploaded for the set's owner
+  (never a family string: the CSS is ours).
 - `type.scale` (0.875 to 1.25) and `type.line-height` (1.3 to 1.8): `number`.
 - `shape.radius` (0 to 24 px) and `shape.border` (0 to 2 px): `dimension`, `{"value": n, "unit": "px"}`.
 - `density`: `number`, 0.85 to 1.15.
 - `motion.reduce`: `number`, 0 or 1. An author can only turn decorative motion off, never on against the viewer.
-
-Imagery and layout come with P4 and P5.
+- `imagery.banner`: `image`, one of the owner's uploaded images, with its alt text or marked decorative.
 """
 from __future__ import annotations
 import json
@@ -125,10 +125,10 @@ def json_schema() -> dict:
             'motion': {'type': 'object', 'additionalProperties': False, 'properties': {'reduce': flag}},
             'imagery': {'type': 'object', 'additionalProperties': False, 'properties': {'banner': banner}},
         },
-        # What publishing checks beyond the shapes above (§5.2), so a client's check matches the server's at every
-        # threshold: each pair in both schemes, the WCAG 2.x relative-luminance ratio, floored to two decimals.
         # The modern UI's defaults, the layer beneath every set: what a set that leaves a token unset shows
         'x-defaults': _defaults(),
+        # What publishing checks beyond the shapes above (§5.2), so a client's check matches the server's at every
+        # threshold: each pair in both schemes
         'x-contrast': {
             'algorithm': 'WCAG 2.x relative luminance of 8-bit sRGB (components rounded to the nearest 1/255); '
                          'ratio (L1 + 0.05) / (L2 + 0.05), floored to two decimals before comparing',

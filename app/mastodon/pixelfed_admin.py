@@ -1,12 +1,9 @@
-"""Pixelfed's admin API (`/api/admin/*`, which the admin screens of Pixelfed's app call), mapped onto what PieFed's
-admin pages do, as Mastodon's (app.mastodon.admin) and PeerTube's (app.peertube.admin) are (owner instruction
-2026-11-30; spec 2026-11-30-peertube-pixelfed-completion §11.4).
+"""Pixelfed's admin API (`/api/admin/*`, for the admin screens of Pixelfed's app), mapped onto what PieFed's admin
+pages do (owner instruction 2026-11-30; spec 2026-11-30-peertube-pixelfed-completion §11.4).
 
-A token reaches it only with the admin scopes, which are granted to a person holding the role an admin maps them to,
-and reach no further than that role's permissions the person holds (app.oauth_server.admin_scopes). Pixelfed answers
-anyone else 404, as it answers a person who is no admin or a token without `admin:read` or `admin:write`. Each route
-then asks the permission its web page asks, on the row acted on, and writes through that page's code
-(app.shared.admin, app.shared.report):
+As in app.mastodon.admin, a token needs the admin scopes and reaches no further than the permissions the person holds
+(app.oauth_server.admin_scopes); anyone else gets Pixelfed's 404. Each route then asks its web page's permission on
+the row acted on, and writes through that page's code:
 
 - mod-reports: the admin reports queue ('administer all users'); its ignore is the queue's;
 - users: the admin users page's local accounts ('administer all users'); a deletion is the users page's;
@@ -14,14 +11,13 @@ then asks the permission its web page asks, on the row acted on, and writes thro
 - instances: the instances page ('change instance settings'); a ban is the federation page's blocklist;
 - stats: the counts of those pages, each as the person may see it, and the posts NodeInfo publishes.
 
-What PieFed keeps none of is answered as a Pixelfed with none answers: no autospam is ever flagged, so its list is
-empty and no entry is found; the configuration screen is Pixelfed's config cache, answered 400 as a Pixelfed with it
-off. Moderation PieFed has no form of (an account or instance unlisted, put behind a content warning or stripped of
-links, an address marked checked, counts recounted) is refused (422), never answered as done. The rest of
-`/api/admin/*` stays refused in app.mastodon.pixelfed_more. Ids come in the query string and the body, never the path,
-so each is looked up through what the page lists, and one hidden here, out of reach or held by nobody answers alike.
+What PieFed keeps none of is answered as a Pixelfed with none answers: an empty autospam list, and 400 for the
+configuration screen, as with its config cache off. Moderation PieFed has no form of is refused (422), never answered
+as done. The rest of `/api/admin/*` is refused in app.mastodon.pixelfed_more. Ids come in the query string and the
+body, so each is looked up through what the page lists; one hidden, out of reach or held by nobody answers alike.
 
-Shapes are Pixelfed's server's (v0.15.2): AdminApiController, AdminUser, AdminInstance."""
+Shapes are Pixelfed's server's (v0.15.2): AdminApiController, AdminUser, AdminInstance.
+"""
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -328,11 +324,10 @@ def pixelfed_admin_config_update():
 # Users: the admin users page's local accounts ('administer all users') ---------------------------------------------
 
 def admin_user(person: User) -> dict:
-    """Pixelfed's AdminUser. Personal data only as the web's admin pages show it to the person for this account
-    (app.shared.admin.shows_email, shows_address): the address, whether it was checked and whether two factors guard
-    the account to whoever administers it, the address it signed in from to whoever may see account details;
-    otherwise blank. PieFed keeps no time an address was checked, only that it was: the account's creation stands for
-    it."""
+    """Pixelfed's AdminUser, with personal data only as the web's admin pages show it to the actor for this account
+    (app.shared.admin.shows_email, shows_address); otherwise blank. PieFed keeps no time an address was checked, only
+    that it was, so the account's creation stands for it.
+    """
     actor, held = g.oauth_user, _held()
     administers = shared_admin.shows_email(actor, person, held)
     entity = account(person, actor.id)
@@ -814,11 +809,11 @@ def pixelfed_admin_post():
 @bp.route('/api/admin/moderate/post/<status_id>', methods=['POST'])
 @require_oauth('write')
 def pixelfed_admin_moderate_post(status_id):
-    """Pixelfed's post moderation (answered 403 to anyone who may not, as Pixelfed's): `delete` is the moderators'
-    removal (app.shared.post.mod_remove_post, kept as evidence), `cw` toggles the post's sensitive label as the label
-    form does, `mark-unlisted` unlists a public post, and `mark-spammer` silences its author and marks what they post
-    sensitive (reversible, on the admin's edit page). Nothing widens who may see a post (`mark-public`), and a
-    moderator does not make a post followers-only here (`mark-private`)."""
+    """Pixelfed's post moderation, 403 to anyone who may not. `delete` is the moderators' removal
+    (app.shared.post.mod_remove_post, kept as evidence), `cw` toggles the sensitive label, `mark-unlisted` unlists a
+    public post, and `mark-spammer` silences its author and marks what they post sensitive. `mark-public` and
+    `mark-private` are refused: nothing here widens who may see a post, nor makes one followers-only.
+    """
     held = _held(writing=True)
     if not held:
         return _refused('This action is not allowed', 403)

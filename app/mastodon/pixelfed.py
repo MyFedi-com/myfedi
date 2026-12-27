@@ -1,8 +1,8 @@
 """Pixelfed's own routes beside Mastodon's, for its official app (plan W1.4a; spec 2026-11-10-pixelfed-app-design §2,
-§3). Each answers in Pixelfed's shape, read from its server (app/Http/Controllers/Api/ApiV1Dot1Controller.php),
-through W1's reads and app/shared, with W1's visibility, blocks and limits. Stories (W1.4c) are app/mastodon/stories,
-chats (W1.4b) app/mastodon/direct. What PieFed has no such thing for answers empty: no Pixelfed push relay (W1's push
-is Mastodon's Web Push), no collections, no computed trends (as W1's /trends)."""
+§3), in the shapes of its server's ApiV1Dot1Controller. Stories are app.mastodon.stories, chats app.mastodon.direct.
+What PieFed has no such thing for answers empty: no Pixelfed push relay (push is Mastodon's Web Push) and no
+collections.
+"""
 from flask import current_app, g, jsonify, request
 
 from app.extensions import db

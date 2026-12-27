@@ -1,9 +1,9 @@
 """Pixelfed's direct messages for its official app (plan W1.4b1; spec 2026-11-10-pixelfed-app-design §6, rulings
-2026-11-11), in its server's shapes (DirectConversationController, DirectMessagePayloadService): a conversation is
-PieFed's Conversation, a message its ChatMessage, and every message is sent through the web chat's own send
-(app.chat.util.send_message), so it is notified, federated and shown on the web as one sent there. Each member's
-state (a request, hidden, muted) is app.chat.membership's. One-to-one: a group is refused, as /api/v2.1/config says.
-Photos in messages (W1.4b2) are the sender's uploads, through /api/v2/media."""
+2026-11-11), in its server's shapes (DirectConversationController, DirectMessagePayloadService). Messages are PieFed's
+chat, sent through the web chat's own send (app.chat.util.send_message); each member's state is app.chat.membership's.
+One-to-one: a group is refused, as /api/v2.1/config says. Photos (W1.4b2) are the sender's uploads, through
+/api/v2/media.
+"""
 from flask import g, jsonify, request
 from sqlalchemy import and_, func, select
 

@@ -37,7 +37,7 @@ _UPLOADED_LOGO = re.compile(r'/static/media/logo_[0-9A-Za-z]{5}(_(100|180|152|32
 def _png_copies(directory: str, base_filename: str, file_ext: str, written: list[str],
                 sizes=LOGO_SIZES) -> tuple[dict[str, str], bool]:
     """The PNG copies of the decoded upload `base_filename` + `file_ext` in `directory`: each one's URL path by field,
-    and whether the upload itself is then to be removed (it is not when it is one of the copies). Each file's path is
+    and whether the upload itself is then to be removed (not when it is one of the copies). Each file's path is
     appended to `written` as soon as it is saved, so a failure part way removes exactly those."""
     # For non-SVG uploads, create PNG thumbnails for PWA compatibility
     logos = {}
@@ -52,13 +52,7 @@ def _png_copies(directory: str, base_filename: str, file_ext: str, written: list
         img.save(f'{directory}/{base_filename}.png')
         written.append(f'{directory}/{base_filename}.png')
         logos['logo'] = f'/static/media/{base_filename}.png'
-        # Only when the original is a DIFFERENT file. This arm
-        # writes <base>.png, which for a .png upload is the
-        # uploaded file itself -- so an unconditional delete here
-        # unlinked the logo it had just stored, and a site icon of
-        # 100px or less (the common case) became a 404 on every
-        # page. A .jpg or .webp source is a different path and is
-        # still removed.
+        # For a .png upload the copy just written is the upload itself, which must stay.
         delete_original = (f'{directory}/{base_filename}.png' !=
                            f'{directory}/{base_filename}{file_ext}')
 
@@ -76,14 +70,16 @@ def _png_copies(directory: str, base_filename: str, file_ext: str, written: list
 
 def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]:
     """Store an uploaded logo in `directory` (the served media directory, app/static/media) and make its sized PNG
-    copies. Returns the URL path of each file, by field: the five Site keeps on its row, then `logo_192` and `logo_512`,
-    the PWA manifest's icons; with `sizes`, `logo` and those copies only. An SVG is stored as uploaded, once
-    sanitized, with no copies: every other field is ''.
+    copies.
+
+    Returns the URL path of each file, by field: the five Site keeps on its row, then `logo_192` and `logo_512`, the
+    PWA manifest's icons; with `sizes`, `logo` and those copies only. An SVG is stored as uploaded, once sanitized,
+    with no copies: every other field is ''.
 
     Removes nothing a logo already occupies: the caller does, once the replacement is assigned. An upload this will not
-    take (not one of the image types, an SVG that cannot be sanitized, an image Pillow cannot decode or cannot
-    write as PNG) is a 400, with
-    nothing of it left on disk."""
+    take (not one of the image types, an SVG that cannot be sanitized, an image Pillow cannot decode or cannot write as
+    PNG) is a 400, with nothing of it left on disk.
+    """
     allowed_extensions = ['.jpg', '.jpeg', '.png', '.webp', '.svg']  # D918: no GIF site icons
     file_ext = os.path.splitext(upload.filename)[1]
     if file_ext.lower() not in allowed_extensions:
@@ -103,26 +99,13 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
             continue
         break
 
-    # An SVG that cannot be sanitized is rejected. The '.svg' branch
-    # below stores the file as uploaded -- no Pillow re-encode -- and
-    # serves it from this site's own origin as the site logo, on every
-    # page. sanitize_svg has already destroyed the file by the time it
-    # returns False, and abort(400) is what the extension check above
-    # does with an upload this route will not accept.
-    #
-    # The predicate is .lower() because allowed_extensions is checked
-    # with .lower() and the form's FileAllowed lowercases too, so '.SVG'
-    # reaches here and must be sanitized like any other SVG.
+    # An SVG is served as uploaded from this site's own origin, so one that cannot be sanitized is refused
+    # (sanitize_svg has already deleted it). `.lower()` because the extension check accepts '.SVG'.
     if file_ext.lower() == '.svg' and not sanitize_svg(f'{directory}/{base_filename}{file_ext}'):
         abort(400)
 
-    # Decode the upload BEFORE anything is destroyed or derived from
-    # it. .load() and not .verify(): verify() reads headers only, and a
-    # truncated image passes it and then raises inside thumbnail()
-    # further down -- past the point where the superseded files have
-    # been removed. An upload that cannot be decoded is a 400 with its
-    # bytes deleted, which is what the extension check above already
-    # does with an upload this route will not accept.
+    # Decoded before anything is derived from it. .load(), not .verify(), which reads headers only and passes a
+    # truncated image that thumbnail() would then raise on.
     if file_ext.lower() != '.svg':
         try:
             Image.open(f'{directory}/{base_filename}{file_ext}').load()
@@ -130,12 +113,6 @@ def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]
             os.unlink(f'{directory}/{base_filename}{file_ext}')
             abort(400)
 
-    # .lower(), like the sanitize guard above and like every other
-    # '.svg' predicate in the repository. Without it a '.SVG' upload --
-    # which allowed_extensions and the form's FileAllowed both accept,
-    # because both lowercase -- was sanitized as an SVG and then handed
-    # to Image.open, raising and leaving the file in the served media
-    # root with nothing to remove it.
     if file_ext.lower() == '.svg':
         # For SVG uploads, clear all logo fields and settings
         return {'logo': f'/static/media/{base_filename}{file_ext}', **{field: '' for field, _size in sizes}}
@@ -187,14 +164,14 @@ def _logo_paths_in_use() -> set[str]:
 
 
 def remove_superseded_logos(paths: list[str | None]) -> None:
-    """Unlink the files a domain's replaced or cleared logo named, once the row no longer names them. `paths` are
-    the row's stored values, never anything a form posted. A file goes only when this domain's own upload wrote it:
+    """Unlink the files a domain's replaced or cleared logo named, once the row no longer names them. `paths` are the
+    row's stored values, never anything a form posted. A file goes only when this domain's own upload wrote it:
     - its name is one `save_logo_upload` gives;
     - it is not a symlink, and with every symlink and `..` resolved it is that same name directly inside the media
       directory;
     - nothing else names it: no domain's configuration row, the default domain's and this one as saved included.
-    Anything else is left where it is, and logged. What is unlinked is the path the row names, never a resolved target:
-    a symlink named like a logo would otherwise delete whatever it points at."""
+    Anything else is left where it is, and logged.
+    """
     media = os.path.realpath(LOGO_MEDIA)
     in_use = _logo_paths_in_use()
     for path in paths:

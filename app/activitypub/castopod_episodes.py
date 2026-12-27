@@ -12,18 +12,15 @@ from app.ap_values import _as_url
 from app.utils import shorten_string
 
 
-# C1. A Castopod episode is announced as a plain Note whose content opens with a link to the episode page
-# (`https://pod.example/@mypod/episodes/ep-1`). The Note carries no attachment: the audio lives on the
-# `PodcastEpisode` object served at that url, so ingest fetches it afterwards.
+# C1. Castopod announces an episode as a plain Note whose content opens with a link to the episode page. The Note
+# carries no attachment: the audio is on the `PodcastEpisode` served at that url, which ingest fetches afterwards.
 _CASTOPOD_EPISODE_PATH = re.compile(r'/@[^/]+/episodes/[^/]+/?')
 _CASTOPOD_EPISODE_LINK = re.compile(r'^\s*(?:<p>\s*)?<a\s[^>]*?href="([^"]+)"', re.IGNORECASE)
 
 
 def castopod_episode_url(note: dict, actor_ap_id: str):
-    """The episode page url a Castopod announcement Note opens with, or None.
-
-    The link must be on the author's own host, which stops a Note from naming some third party's url as
-    the thing this instance should fetch.
+    """The episode page url a Castopod announcement Note opens with, or None. It must be on the author's own host, so
+    a Note cannot name a third party's url for this instance to fetch.
     """
     if not isinstance(note, dict) or note.get('type') != 'Note' or note.get('inReplyTo'):
         return None
@@ -63,11 +60,10 @@ def _note_urls(note: dict) -> set:
 
 
 def podcast_episode_title(note: dict, user, community) -> str | None:
-    """D24: the title of a podcast's own episode Note going to its twin community: the text of the first link in the
-    content that points to the episode -- the Note's `url`, or a link on the podcast's host under its
-    `/@handle/episodes/` path -- whitespace collapsed and capped like other titles. None for any other Note, or when
-    there is no such link (the caller keeps its own title rule). Castopod's Note is just that link, and the text up to
-    its first period ('208. Martin Connor - ...') made the title '208'."""
+    """D24: the title of a podcast's own episode Note going to its twin community: the text of the first link that
+    points to the episode (the Note's `url`, or a link under the podcast's `/@handle/episodes/` path), capped like
+    other titles. None for any other Note or without such a link; the caller then keeps its own title rule.
+    """
     if user is None or community is None or user.is_local() or not user.ap_profile_id or \
             community.user_id != user.id or community.ap_profile_id != user.ap_profile_id:
         return None

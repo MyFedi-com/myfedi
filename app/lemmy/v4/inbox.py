@@ -1,9 +1,10 @@
-"""A person's notifications and private messages in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §5). Lemmy 1.0
-lists replies, mentions, new posts one follows and private messages as one list, where 0.19 had three. It is PieFed's
-own notifications (the web's notification page's) and the messages the person received, newest first, merged: each
-entry's view is built for the person through alpha's checks, and one they may no longer see is left out. A message's
-notification id is its id negated, so one id names either, and marking one read marks that row (alpha's handlers).
-Sending, editing, deleting and reporting a message are v3's, over alpha's handlers."""
+"""A person's notifications and private messages in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §5), which lists
+both as one.
+
+They are PieFed's own notifications and the messages the person received, merged newest first; an entry they may no
+longer see is left out. A message's notification id is its id negated, so one id names either. Sending, editing,
+deleting and reporting a message are v3's.
+"""
 from flask import request
 
 from app.extensions import db, limiter

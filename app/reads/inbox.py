@@ -1,6 +1,6 @@
-"""A person's inbox and their own post lists, as Lemmy 1.0 lists them (spec 2026-11-30-lemmy-v4-design §4, §5): the
-notifications the web's notification page lists, the private messages they received, and the posts they read or hid.
-Model rows and queries only: views and paging stay with the caller (as app.reads.users)."""
+"""A person's inbox and their own post lists, as Lemmy 1.0 lists them (spec 2026-11-30-lemmy-v4-design §4, §5):
+notifications, private messages received, and posts read or hidden. Model rows and queries only: views and paging
+stay with the caller."""
 from sqlalchemy import and_, desc, or_, text
 
 from app.extensions import db

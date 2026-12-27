@@ -1,8 +1,8 @@
 """Lemmy 1.0's types (lemmy-js-client 1.0), made from /api/alpha's dicts (spec 2026-11-30-lemmy-v4-design §2). A v4
-type that is a v3 type renamed is made from v3's shape (app.lemmy.shapes), so a poll, a gallery or an event, a stub
-and a neutral reporter are the same in both versions. Lemmy 1.0 leaves out what it has no value for, so every answer
-goes through `clean`, which leaves out each None; what Lemmy requires and PieFed has no such thing for gets the value
-that says "not here". tests/lemmy_v4_contract.py checks each against the client's types."""
+type that is a v3 type renamed is made from v3's shape (app.lemmy.shapes). Lemmy 1.0 leaves out what it has no value
+for, so every answer goes through `clean`; what Lemmy requires and PieFed lacks gets the value that says "not here".
+tests/lemmy_v4_contract.py checks each against the client's types.
+"""
 from flask import request
 from sqlalchemy import select
 

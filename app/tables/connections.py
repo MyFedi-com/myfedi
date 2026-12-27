@@ -25,9 +25,9 @@ class SocialConnection(db.Model):
     # that app's client id, so a different app later means the member connects again
     app_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='SET NULL'))
     app_client_id = db.Column(db.String(255))
-    # Bluesky (ATProto spec 2026-11-23 §5): variant is hosted | oauth; the member's one identity on the network (the
-    # account their likes, replies and follows go out as); whether posts written outside PieFed come in as theirs;
-    # and a hosted account's place: active | waiting | deactivated | moved (NULL for every other connection)
+    # Bluesky (ATProto spec 2026-11-23 §5; variant hosted | oauth): the one account the member's likes, replies and
+    # follows go out as; whether posts written outside PieFed come in as theirs; and a hosted account's place: active
+    # | waiting | deactivated | moved
     is_identity = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     import_own = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
     slot_state = db.Column(db.String(12))
@@ -95,9 +95,8 @@ class AtprotoCursor(db.Model):
 
 
 class ConnectionApp(db.Model):
-    """A domain's own developer app for connected accounts (spec 18, C8): a Meta app, an Instagram app, a Google
-    client or a Bluesky key, used by the domain's members instead of the instance's. The client id is public; the
-    secret (or the Bluesky key) is sealed under CONNECTIONS_SECRETS_KEY."""
+    """A domain's own developer app for connected accounts (spec 18, C8), used by its members instead of the
+    instance's. The client id is public; the secret (or a Bluesky key) is sealed under CONNECTIONS_SECRETS_KEY."""
     __tablename__ = 'connection_app'
     id = db.Column(db.Integer, primary_key=True)
     site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='CASCADE'), nullable=False,

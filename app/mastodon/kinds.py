@@ -1,8 +1,10 @@
-"""PieFed's notifications that have a Mastodon form, and its name for each (plan W1.2): read by the notifications list
-(app.mastodon.notifications) and by Web Push (app.push_delivery). Imports nothing of the API's routes.
+"""PieFed's notifications that have a Mastodon form, and its name for each (plan W1.2), for app.mastodon.notifications
+and Web Push (app.push_delivery). Imports nothing of the API's routes.
 
-KINDS names every kind the website's notifications page lists (C2S stage 24, spec 2026-12-24-c2s-notification-kinds-design
-W1): what the owner's C2S notifications collection calls each, and what a Web Push payload names as `piefed_kind`."""
+KINDS names every kind the website's notifications page lists (C2S stage 24, spec
+2026-12-24-c2s-notification-kinds-design W1), for the C2S notifications collection and a Web Push payload's
+`piefed_kind`.
+"""
 from app.constants import NOTIF_ANSWER, NOTIF_BAN, NOTIF_COMMUNITY, NOTIF_DEFAULT, NOTIF_FEED, NOTIF_FOLLOW, \
     NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_MESSAGE, NOTIF_MODERATION, NOTIF_NEW_MOD, NOTIF_NEW_POST, NOTIF_POST, \
     NOTIF_REGISTRATION, NOTIF_REMINDER, NOTIF_REPLY, NOTIF_REPORT, NOTIF_REPORT_ESCALATION, NOTIF_TOPIC, NOTIF_UNBAN, \

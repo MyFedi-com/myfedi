@@ -162,10 +162,8 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
         task_selector('leave_feed', user_id=user_id, feed_id=feed_id)
         
         db.session.query(FeedMember).filter_by(user_id=user_id, feed_id=feed_id).delete()
-        # A surviving join request reads as SUBSCRIPTION_PENDING (Feed.subscribed,
-        # app/models.py:4235-4237), and join_feed only acts on NONMEMBER, so leaving
-        # the row behind locks the user out of ever rejoining this feed. The web
-        # twin deletes it alongside the membership: app/feed/routes.py:630.
+        # A surviving join request reads as SUBSCRIPTION_PENDING (Feed.subscribed), and join_feed only acts on
+        # NONMEMBER, so it would lock the user out of rejoining.
         db.session.query(FeedJoinRequest).filter_by(user_id=user_id, feed_id=feed_id).delete()
         if feed.subscriptions_count:  # D710: floor and NULL guard
             feed.subscriptions_count -= 1
@@ -182,11 +180,8 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
             if user.feed_auto_leave:
                 feed_items = db.session.query(FeedItem).filter_by(feed_id=feed_id).all()
                 for feed_item in feed_items:
-                    # Only leave communities this user actually joined, and only the
-                    # ones they joined through a feed. leave_community opens with
-                    # .one() (app/shared/community.py:59), so an unguarded call
-                    # raises NoResultFound for any community the user never joined.
-                    # Same guard as the web twin: app/feed/routes.py:637-639.
+                    # Only communities this user joined, and joined through a feed: leave_community reads the
+                    # membership with .one(). The web's route (app/feed/routes.py) does the same.
                     membership = db.session.query(CommunityMember).filter_by(
                         user_id=user_id, community_id=feed_item.community_id).first()
                     if membership and membership.joined_via_feed:
@@ -204,9 +199,7 @@ def leave_feed(feed: int | Feed, src, auth=None, bulk_leave=False):
             flash(_('You cannot leave your own feed'), 'warning')
             return
 
-    # Match leave_community's contract (app/shared/community.py:78-80): the API
-    # callers assign both to the same local, so returning nothing here silently
-    # overwrote a real id with None -- app/api/alpha/utils/community.py:189.
+    # As leave_community does: the API callers assign either result to the same local.
     if src == SRC_API:
         return user_id
 
@@ -221,16 +214,10 @@ def feed_identity(domain, name: str) -> dict:
 
 
 def feed_machine_name(url, public, user):
-    """The name a feed is stored and served under, from what the caller submitted.
+    """The name a feed is stored and served under, from what the caller submitted: slugified, a private feed's with its
+    owner's name after it (D1371).
 
-    D1371. One rule, applied here alone. `make_feed`, `edit_feed` and
-    `post_feed` each held their own copy, which is how a feed's name and its
-    ActivityPub URLs came to disagree.
-
-    `Feed.machine_name` is String(50) and `Feed.name` is String(256), and both
-    are written from this value, so 50 is the width that fits. The web form
-    caps its own field at 50 (app/feed/forms.py:68); nothing capped the API
-    arm, where a longer name was a DataError at commit.
+    At most 50 characters: `Feed.machine_name` is String(50), and the API does not cap the name.
     """
     url = slugify(url.strip().split('/')[0], separator='_')
     if not public:
@@ -266,9 +253,8 @@ def _parent_or_refuse(domain, parent_feed_id, src) -> int | None:
 
 def store_icon_and_banner(uploaded_icon_file, uploaded_banner_file, owner):
     """process_upload's urls for a feed form's icon and banner, None for one not given, stored on `owner`, the feed's
-    home domain. The icon is stored first, so
-    when the banner then raises -- refused as 'filetype not allowed', say -- the icon is deleted again, locally or
-    from S3, before the exception goes on: the form is refused, and nothing would ever refer to it."""
+    home domain. When the banner raises (refused as 'filetype not allowed', say), the icon just stored is deleted
+    again, locally or from S3, before the exception goes on."""
     icon_url = process_upload(uploaded_icon_file, destination='feeds', owner=owner) if uploaded_icon_file else None
     try:
         banner_url = process_upload(uploaded_banner_file, destination='feeds', owner=owner) \
@@ -296,16 +282,8 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
         show_child_posts = input['show_child_posts']
         parent_feed_id = input['parent_feed_id']
         user = authorise_api_user(auth, return_type='model')
-        # D1408. `fields.String(metadata={"format": "url"})` again (fact 904):
-        # marshmallow does not validate `metadata`, so these two arrive unchecked
-        # and become `File.source_url`, which `icon_image()`/`header_image()`
-        # return unchanged -- and a feed's own icon methods do the same. `is_image_url` below is not the guard
-        # it looks like: it sniffs the extension off `urlparse(url).path`, so
-        # `javascript:alert(1)/x.png` passed it. That predicate now refuses unsafe
-        # schemes too, and this is the allowlist half: an icon url from an API
-        # client is one this instance FETCHES, so http(s) is the whole of what is
-        # useful. Refused rather than dropped, as the API's other urls are -- the
-        # caller is waiting and can fix the value.
+        # marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare
+        # href, so only http(s) is taken (D1408). Refused, not dropped: the caller can fix the value.
         for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
             if value and _as_url(value) is None:
                 raise Exception(f'{field} must be an http:// or https:// url')
@@ -329,31 +307,14 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
     if src != SRC_API:
         icon_url, banner_url = store_icon_and_banner(uploaded_icon_file, uploaded_banner_file, home)
 
-    # An instance feed is published in the instance-wide menu (menu_instance_feeds),
-    # so only an admin may mint one. Nothing checked this before: the web form's
-    # disabled widget (app/feed/routes.py:51) is a browser-side hint, and the API
-    # forwarded the flag verbatim (app/api/alpha/utils/feed.py:157). One predicate,
-    # two policies -- the API caller is told it asked for something it may not have,
-    # while a web POST carrying a field the form never offered is simply ignored.
+    # An instance feed is in the instance-wide menu, so only an admin may make one; the web form's disabled widget is
+    # only a hint. The API caller is told, while a web POST carrying a field the form never offered is ignored.
     if is_instance_feed and not user_access('manage instance feeds', user.id):
         if src == SRC_API:
             raise Exception('is_instance_feed requires an admin account')
         is_instance_feed = False
 
-    # D1371. `url` was used verbatim for `name` and for four of the five ActivityPub
-    # URLs, while `ap_profile_id` alone was lowercased -- so a feed created as
-    # "MyFeed" had `ap_profile_id` of `/f/myfeed` and an `ap_public_url` of
-    # `/f/MyFeed`, two URLs for one actor, from birth. `edit_feed` slugifies and
-    # lowercases the same field, so this is the normalisation the rest of the
-    # codebase already applies; doing it once here makes creation and editing agree.
-    #
-    # The private-feed suffix is applied here too, in the same two expressions
-    # `edit_feed` uses. `post_feed` (app/api/alpha/utils/feed.py) used to hold a
-    # third copy of this rule and append the suffix before calling -- one rule in
-    # three places, which is how creation and editing came to disagree in the
-    # first place. `slugify()` lowercases by default, so the trailing `.lower()`
-    # these three copies all carried was dead text; a mutant that removed it could
-    # not be killed, which is how it was found.
+    # One normalised name for `name` and all the ActivityPub URLs, as in edit_feed (D1371).
     url = feed_machine_name(url, public, user)
     # a feed name is unique on its domain: refuse a taken one here, not as an IntegrityError at commit (D681)
     if db.session.query(Feed).filter(local_named(Feed, url, home)).first() is not None:
@@ -397,9 +358,6 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
     for added_community in new_communities:
         _feed_add_community(added_community, 0, feed.id, user.id)
 
-    # Returned so a caller does not have to re-derive the name to find the row it
-    # just created. `post_feed` did exactly that, and its query broke the moment
-    # this function started normalising the name itself.
     return feed
 
 
@@ -425,16 +383,7 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         show_child_posts = input['show_child_posts']
         parent_feed_id = input['parent_feed_id']
         user = authorise_api_user(auth, return_type='model')
-        # D1408. `fields.String(metadata={"format": "url"})` again (fact 904):
-        # marshmallow does not validate `metadata`, so these two arrive unchecked
-        # and become `File.source_url`, which `icon_image()`/`header_image()`
-        # return unchanged -- and a feed's own icon methods do the same. `is_image_url` below is not the guard
-        # it looks like: it sniffs the extension off `urlparse(url).path`, so
-        # `javascript:alert(1)/x.png` passed it. That predicate now refuses unsafe
-        # schemes too, and this is the allowlist half: an icon url from an API
-        # client is one this instance FETCHES, so http(s) is the whole of what is
-        # useful. Refused rather than dropped, as the API's other urls are -- the
-        # caller is waiting and can fix the value.
+        # Only http(s) is taken, as in make_feed (D1408).
         for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
             if value and _as_url(value) is None:
                 raise Exception(f'{field} must be an http:// or https:// url')
@@ -455,13 +404,8 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
 
     icon_url_changed = banner_url_changed = False
 
-    # Authorise BEFORE writing anything. This check used to sit nineteen lines
-    # below, after name, machine_name, title, description, description_html,
-    # show_posts_in_children and parent_feed_id had already been assigned on the
-    # live ORM object -- and since the raise does not roll back, the next commit
-    # in the same session persisted the rejected edit. app/api/alpha/utils/
-    # feed.py:202's put_feed has no ownership check of its own, so this is the
-    # only gate on the API path. It runs for from_scratch too (D694).
+    # Authorise before any field is assigned to the live feed: a refusal raises without rolling back, so the next
+    # commit would save the rejected edit. The only gate on the API path; it runs for from_scratch too (D694).
     if not may_edit_feed(feed, user.id):
         raise Exception('incorrect_login')
 
@@ -483,16 +427,8 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         if db.session.query(Feed).filter(local_named(Feed, url, feed.home_domain()), Feed.id != feed.id).first() \
                 is not None:
             raise Exception('A feed with that url already exists')
-        # D1371. `feed.name` is half of a local feed's ActivityPub identity -- every
-        # one of these five URLs is built from it at creation -- and renaming used to
-        # change the name alone, so after any edit the feed's name and its identity
-        # were unrelated: a feed created as "MyFeed" and renamed to "RenamedFeed"
-        # kept `/f/myfeed` and `/f/MyFeed` while answering to `renamedfeed`.
-        #
-        # Only a LOCAL, PUBLIC feed's URLs are rewritten: a remote feed's belong to
-        # the server that publishes it, and a private feed is not federated -- its
-        # name carries a `/<owner>` suffix, which is not a path `/f/<actor>` can
-        # serve.
+        # A local public feed's name is part of its ActivityPub URLs, so they change together (D1371). A remote feed's
+        # URLs belong to its server, and a private feed is not federated.
         if feed.name != url and feed.is_local() and public:
             # the feed's home domain never changes, so only the name-derived columns are rewritten
             identity = feed_identity(feed.home_domain(), url)
@@ -507,10 +443,7 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
     feed.show_posts_in_children = show_child_posts
     feed.parent_feed_id = parent_feed_id
 
-    # Store the old banner id before processing new URLs. The icon has no
-    # equivalent any more: since the new icon is attached through the
-    # relationship, the delete-orphan cascade removes the old row and there
-    # is nothing left to look up by id.
+    # The old icon needs no id kept: attaching the new one through the relationship removes its row (delete-orphan).
     old_banner_id = feed.image_id
 
     if not from_scratch:
@@ -532,19 +465,9 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         file = File(source_url=icon_url)
         db.session.add(file)
         db.session.commit()
-        # Assign through the RELATIONSHIP, not the FK attribute. Feed.icon is
-        # declared single_parent with cascade="all, delete-orphan"
-        # (app/models.py:4137), so the loaded relationship still pointed at the
-        # old File and won at flush: setting feed.icon_id alone and then
-        # deleting the old row left the feed with icon_id None and the new File
-        # orphaned -- the feed lost the icon it had just been given. The old
-        # row's disk file is removed first, because the delete-orphan cascade
-        # removes the row itself as soon as the new one is attached.
-        # Unlinked regardless of from_scratch, and that is a DELIBERATE change:
-        # attaching the new File makes the delete-orphan cascade drop the old
-        # ROW on every path, so the old `not from_scratch` guard would now leave
-        # a file on disk that nothing references. No caller passes
-        # from_scratch=True (see R1), so nothing in production changes.
+        # Assigned through the relationship, not icon_id: Feed.icon is single_parent with delete-orphan, so the loaded
+        # old File would win at flush. The cascade drops the old row on every path, from_scratch included, so its file
+        # is deleted first.
         old_icon = feed.icon
         if old_icon is not None and old_icon.id != file.id:
             old_icon.delete_from_disk()
@@ -572,18 +495,11 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         feed.nsfl = nsfl
     # unsubscribe every feed member except owner when moving from public to private
     if feed.public and not public:
-        # All three statements are scoped to THIS feed. Before this repair the
-        # delete carried no feed_id filter at all, so making one feed private
-        # unsubscribed every non-owner member of every feed on the instance; the
-        # join-request delete named the EDITOR rather than the feed, removing the
-        # wrong row and leaving the feed's pending requests; and the count was
-        # global too, reading 0 only because the delete above had just emptied
-        # the table.
+        # Each statement is scoped to this feed.
         db.session.query(FeedMember).filter(FeedMember.feed_id == feed.id,
                                             FeedMember.is_owner == False).delete()
         db.session.query(FeedJoinRequest).filter_by(feed_id=feed.id).delete()
-        # This feed's remaining rows, owner included, which is what make_feed:228
-        # writes for a feed that has only its owner.
+        # The feed's remaining rows, the owner's included, as make_feed counts one that has only its owner
         feed.subscriptions_count = db.session.query(FeedMember).filter(
             FeedMember.feed_id == feed.id).count()
     feed.public = public
@@ -623,20 +539,9 @@ def delete_feed(feed_id: int, src, auth=None):
     if feed.user_id != user_id:
         abort(404)
 
-    # announce the change to any potential subscribers
-    #
-    # D1369. The comment here used to read "have to do it here before the feed
-    # members are cleared out", and `.delay()` defeated that: the task looked the
-    # Feed and its FeedMember rows up again, and by the time a worker ran them both
-    # were deleted and committed, so `feed.ap_public_url` was `AttributeError:
-    # 'NoneType' object has no attribute 'ap_public_url'`. The task failed and no
-    # Delete was ever federated for a public feed. Under `current_app.debug` celery
-    # is eager and the call ran INLINE, before the deletion, which is why it worked
-    # in development and nowhere else.
-    #
-    # The recipients are gathered here, while the rows still exist, and passed to
-    # the task. The actor's key is not passed -- the task loads the User, which
-    # survives -- so it stays out of the broker.
+    # Announce the deletion to remote subscribers. Their inboxes are gathered here, while the rows still exist, and
+    # passed to the task, which runs after they are gone (D1369). The actor's key is not passed, so it stays out of the
+    # broker: the task loads the User.
     if feed.public:
         inboxes = remote_subscriber_inboxes(feed)
         if current_app.debug:
@@ -662,11 +567,7 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
     if current_feed_id != 0:
         current_feed_item = FeedItem.query.filter_by(feed_id=current_feed_id).filter_by(
             community_id=community_id).first()
-        # D1316. `db.session.delete(None)` is `UnmappedInstanceError: Class
-        # 'builtins.NoneType' is not mapped`, and the caller chooses both ids, so
-        # naming a feed the community is not in was a 500. Nothing has to be
-        # moved out of a feed it was never in, and the count below must not come
-        # down for a row that was not there.
+        # The caller chooses both ids, and nothing has to be moved out of a feed the community was never in (D1316).
         if current_feed_item is None:
             current_feed_id = 0
         else:
@@ -687,10 +588,8 @@ def _feed_add_community(community_id: int, current_feed_id: int, feed_id: int, u
             else:
                 announce_feed_add_remove_to_subscribers.delay("Remove", current_feed.id, community.id)
 
-    # D1317. Adding a community a feed already holds made a SECOND FeedItem and
-    # counted it again -- nothing in the schema stops the pair repeating, and the
-    # route is a GET, so a reload or a double click was enough. num_communities
-    # then overstated the feed for good.
+    # Nothing in the schema stops a second FeedItem for the pair, which would be counted again, and the route is a GET
+    # (D1317).
     if FeedItem.query.filter_by(feed_id=feed_id, community_id=community_id).first():
         return
 
@@ -865,16 +764,10 @@ def announce_feed_add_remove_to_subscribers(action: str, feed_id: int, community
 
 
 def remote_subscriber_inboxes(feed) -> List[str]:
-    """The inboxes a change to `feed` has to be announced to.
+    """The inboxes a change to `feed` has to be announced to. Called while its FeedMember rows still exist (D1369).
 
-    D1369. This was inside `announce_feed_delete_to_subscribers`, which ran as a
-    celery task AFTER the feed and its `FeedMember` rows had been deleted and
-    committed -- so it found none of them. It is a function of its own now, called
-    while the rows still exist.
-
-    The rules are the ones that loop had: skip the feed's owner, skip local members,
-    and keep a remote member's instance only if it has an inbox, is online and is not
-    banned. Each inbox appears once however many of its users subscribe.
+    Skips the feed's owner and local members, and keeps a remote member's instance only if it has an inbox, is online
+    and is not banned. Each inbox appears once however many of its users subscribe.
     """
     inboxes = []
     for member in FeedMember.query.filter_by(feed_id=feed.id).all():
@@ -895,10 +788,8 @@ def remote_subscriber_inboxes(feed) -> List[str]:
 def announce_feed_delete_to_subscribers(user_id, feed_ap_public_url, inbox_urls):
     """Tell each subscriber's instance that a public feed is gone.
 
-    D1369. `feed_ap_public_url` and `inbox_urls` are passed in because neither can be
-    looked up any more: `delete_feed` gathers them before it deletes the rows. The
-    actor is still loaded here rather than passed, so the private key stays out of the
-    broker.
+    `feed_ap_public_url` and `inbox_urls` are passed in because `delete_feed` has deleted the rows they come from
+    (D1369). The actor is loaded here rather than passed, so the private key stays out of the broker.
     """
     if not inbox_urls:
         return

@@ -1,8 +1,8 @@
-"""Posts in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): a post, the feeds, making, editing and deleting
-one, voting, saving, hiding, marking read, a link's metadata, a post's notifications and a moderator's edit, each over
-v3's functions (app.lemmy.posts, app.lemmy.actions, app.lemmy.settings) or alpha's handlers, so a listing is what alpha's
-is for the same person and every write goes through app/shared. Also the person's own lists of what they saved, liked,
-read and hid."""
+"""Posts in Lemmy 1.0's API (spec 2026-11-30-lemmy-v4-design §3, §4): reading, listing, writing, voting, saving,
+hiding and moderating them, and the person's own lists of what they saved, liked, read and hid. Each is over v3's
+functions or alpha's handlers, so a listing is what alpha's is for the same person and every write goes through
+app/shared.
+"""
 from flask import request
 from marshmallow import EXCLUDE
 

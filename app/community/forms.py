@@ -87,10 +87,8 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        # The '/c/' prefix is stripped HERE, not in add_local. People paste the
-        # path rather than the name, and the strip used to run in the route
-        # after validation -- so every check below saw '/c/whatever' while the
-        # stored value was 'whatever'.
+        # People paste the path rather than the name. Stripped here, so every check below sees the value that is
+        # stored.
         if self.url.data.strip().lower().startswith('/c/'):
             self.url.data = self.url.data.strip()[3:]
 
@@ -103,26 +101,13 @@ class AddCommunityForm(PodcastCategoryMixin, FlaskForm):
                 return False
 
             # Allow alphanumeric characters and underscores (a-z, A-Z, 0-9, _)
-            # D1402, the third site of the same one character: `$` matches before a
-            # trailing newline, so 'books\n' satisfied this. The normalisation below
-            # slugifies it away before storage, so nothing was stored wrong -- but the
-            # guard is what the message claims it is only with `fullmatch`.
+            # fullmatch: `$` would match before a trailing newline (D1402)
             if not re.fullmatch(r'^[a-zA-Z0-9_]+$', self.url.data):
                 self.url.errors.append(_l('Community urls can only contain letters, numbers, and underscores.'))
                 return False
 
-            # Normalise to the exact value add_local will store, AFTER the
-            # character rules (which must see what was typed, or a hyphen would
-            # be silently turned into an underscore rather than reported) and
-            # BEFORE the uniqueness checks below.
-            #
-            # add_local used to slugify after validation, and slugify is not
-            # the identity on strings this validator accepts: '__general__'
-            # became 'general' and '___' became ''. So a submission that passed
-            # the uniqueness check could collide on INSERT --
-            # `UniqueViolation ... ix_community_ap_profile_id`, an unhandled
-            # 500 -- and the friendly "already exists" error never fired,
-            # because it had been asked about a different string.
+            # Normalise to the exact value add_local stores: after the character rules, which must see what was typed,
+            # and before the uniqueness checks, as slugify changes names those rules accept ('__general__').
             self.url.data = slugify(self.url.data.strip(), separator='_').lower()
             if self.url.data == '':
                 self.url.errors.append(_l('Url is required.'))
@@ -254,9 +239,6 @@ class SearchRemoteCommunity(FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        # `if self.address.data.strip() == '':` used to stand here. The field
-        # carries DataRequired(), which fails on whitespace-only input inside
-        # super().validate() above, so that arm could never run.
         if self.address.data.strip().startswith('https://') or self.address.data.strip().startswith('http://'):
             return True
         else:
@@ -361,32 +343,12 @@ class CreateDiscussionForm(CreatePostForm):
 
 
 class SubmittedUrlMixin:
-    """The one place a submitted URL is checked before it can be stored.
+    """Checks a submitted URL before it can be stored: that urlparse() can read it, and that its domain is not banned.
 
-    Two checks, in this order, and the order is the whole point:
+    `^https?://` passes 'https://youtube.com[abc', which makes urlparse raise. The domain lookup cannot stand in for
+    that test: it returns None both for such a URL and for a host with no Domain row.
 
-    1. Can urlparse() read it at all? `^https?://` says nothing about the
-       authority, so 'https://youtube.com[abc' passes it and then makes
-       urlparse raise ValueError('Invalid IPv6 URL').
-    2. Is its domain banned? -- the check this hook has always performed.
-
-    The parseability check has to come FIRST, and cannot be folded into the
-    domain lookup, because domain_from_url(create=False) returns None for two
-    different reasons: "this URL has no host urlparse could find" and "this
-    host has no Domain row yet". Before the ValueError guards landed, the
-    unparseable case RAISED out of domain_from_url -- a 500 at submission, but
-    the URL never reached the database. With the guard it returns None,
-    `if domain and domain.banned` is False, and the URL is accepted and stored.
-    This restores the refusal without restoring the crash.
-
-    Extracted rather than fixed twice: this body was duplicated verbatim in
-    CreateLinkForm and CreateEventForm, and a duplicated fix is how one copy
-    drifts later.
-
-    `banned_message` is a callable taking the domain name, because the two
-    call sites word that message differently ("Links to X" / "Videos from X")
-    and lazy_gettext's interpolation has to happen at the call site to stay
-    translatable.
+    `banned_message` takes the domain name and returns the error; each form words it differently.
     """
 
     def url_field_is_acceptable(self, field, banned_message) -> bool:
@@ -421,10 +383,8 @@ class CreateLinkForm(EpisodeFieldsMixin, SubmittedUrlMixin, CreatePostForm):
 
 
 class MediaUrlOrFileMixin(SubmittedUrlMixin):
-    """A form that takes a link or, from a moderator `can_upload_media` admits, a file (spec A13.6).
-
-    `add_post` deletes `image_file` for everyone else, so for them only the link counts and the file they may have
-    sent anyway is never read."""
+    """A form that takes a link or, from a moderator `can_upload_media` admits, a file (spec A13.6). `add_post`
+    deletes `image_file` for everyone else, so for them only the link counts."""
 
     def url_or_file_given(self, url_field) -> bool:
         if url_field.data or ('image_file' in self and self.image_file.data):
@@ -442,14 +402,6 @@ class CreateVideoForm(MediaUrlOrFileMixin, CreatePostForm):
         if not super().validate(extra_validators):
             return False
 
-        # video_url has no validate_video_url hook of its own; its domain-ban
-        # check lives here inline. It used to have to: the guard above was
-        # missing, super()'s result was discarded, and an inline validator's
-        # rejection would have been discarded with it. That is fixed, so this
-        # check could now move into a validate_video_url hook and let the
-        # override go -- left in place because moving it changes when the
-        # error is reported (a hook runs even when another field fails; this
-        # does not), and that is a separate decision.
         return self.url_or_file_given(self.video_url) and self.url_field_is_acceptable(
             self.video_url, lambda name: _l("Videos from %(domain)s are not allowed.", domain=name))
 
@@ -486,18 +438,8 @@ def is_chan_screenshot(uploaded_file) -> bool:
     except UnidentifiedImageError:
         image_text = ''
     except pytesseract.TesseractNotFoundError:
-        # D1415. `TesseractNotFoundError` is an `OSError` but NOT a
-        # `FileNotFoundError` (its MRO is TesseractNotFoundError -> OSError),
-        # so neither arm above caught it: pytesseract raises it when the
-        # tesseract BINARY is absent, which is the ordinary state of a machine
-        # that installed this application's Python dependencies and nothing
-        # else. An admin turning `enable_chan_image_filter` on there made every
-        # image upload raise out of form validation -- a 500 on the post form,
-        # for every image, until the setting was turned off again.
-        #
-        # '' is what the other two arms already answer for "the OCR could not
-        # run", and the check below treats an empty string as "no chan markers
-        # found", so the filter degrades to off rather than to broken.
+        # pytesseract raises it when the tesseract binary is absent (D1415). '' means no markers were found, so the
+        # filter is off there.
         image_text = ''
     finally:
         uploaded_file.seek(0)
@@ -505,9 +447,9 @@ def is_chan_screenshot(uploaded_file) -> bool:
 
 
 def gallery_form_pictures(form, post=None) -> list:
-    """The gallery form's pictures for edit_post (spec 2026-11-01 G-6), slot by slot up to max_album_images(): a new
-    upload where one was given, else the gallery's picture in that slot unless its remove box is ticked, with the
-    slot's alt text (the picture's own when blank)."""
+    """The gallery form's pictures for edit_post (spec 2026-11-01 G-6), slot by slot up to max_album_images(): a
+    new upload where one was given, else the slot's picture unless its remove box is ticked. The alt text is the
+    slot's; a kept picture with a blank one keeps its own."""
     existing = post.gallery_pictures() if post is not None else []
     pictures = []
     for index, entry in enumerate(form.images.entries[:max_album_images()]):
@@ -528,12 +470,7 @@ class CreateImageForm(CreatePostForm):
         if not super().validate(extra_validators):
             return False
 
-        # `.get`, not `['image_file']`. This form's own field carries
-        # DataRequired(), so the key is always there on a create -- but
-        # EditImageForm overrides the field to Optional() and inherits this
-        # method, so an edit that keeps the existing image reached
-        # `request.files['image_file']` and was
-        # `werkzeug.exceptions.BadRequestKeyError: 400`.
+        # `.get`: EditImageForm inherits this method, and an edit may keep the existing image
         uploaded_file = request.files.get('image_file')
         if is_chan_screenshot(uploaded_file):
             self.image_file.errors.append("This image is from 4chan.")
@@ -544,10 +481,6 @@ class CreateImageForm(CreatePostForm):
         if self.communities:
             community = db.session.get(Community, self.communities.data)
             if community.is_local() and g.site.allow_local_image_posts is False:
-                # D1001. This appended the error and then returned True, so
-                # `allow_local_image_posts = False` recorded a complaint and
-                # accepted the image anyway. Measured: with the setting off,
-                # an image post to a local community still reached make_post.
                 self.communities.errors.append(_l('Images cannot be posted to local communities.'))
                 return False
 
@@ -555,17 +488,8 @@ class CreateImageForm(CreatePostForm):
 
 
 class EditImageForm(CreateImageForm):
-    # There were two `image_file` declarations here, the first carrying
-    # DataRequired() and immediately shadowed by this one -- so the field has
-    # always been optional on an edit, and the line above it only read as
-    # though it were required.
     image_file = FileField(_l('Image'), validators=[Optional()], render_kw={'accept': 'image/*'})
 
-    # `validate` used to be overridden here, to repeat the
-    # `allow_local_image_posts` check that CreateImageForm.validate -- the
-    # super() this called first -- has already made. The parent refuses before
-    # the copy is ever reached, so no input could tell them apart. Removed;
-    # the inherited method is the one that runs.
 
 
 class GalleryImageForm(Form):
@@ -623,15 +547,7 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
         self.event_timezone.choices = select_choices(get_timezones())
         self.join_mode.choices = select_choices([('free', _('Free')), ('donation', _('Donation')), ('paid', _('Paid'))])
 
-    # These two replace a `validate_link_url` hook that was DEAD: WTForms
-    # resolves a `validate_<name>` hook by field name, and CreateEventForm has
-    # no `link_url` field -- its URL fields are `more_info_url` and
-    # `online_link` -- so the hook was never looked up and never ran. It was
-    # wired to the two fields it was evidently meant to guard rather than
-    # deleted, because deleting it would have left an event's two
-    # user-submitted, stored-and-rendered URLs as the only ones on the site
-    # with no domain-ban and no parseability check at all. Both fields are
-    # Optional, so an empty one short-circuits before either check.
+    # WTForms finds a `validate_<name>` hook by field name, so each URL field needs its own.
     def validate_more_info_url(self, field):
         return self.url_field_is_acceptable(
             field, lambda name: _l("Links to %(domain)s are not allowed.", domain=name))
@@ -652,19 +568,8 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
         utc_start = local_start.astimezone(ZoneInfo('UTC'))
         utc_end = local_end.astimezone(ZoneInfo('UTC'))
 
-        # D1400, and D1001's shape three more times: each of these appended its
-        # complaint and then fell through to `return True` at the end of the method.
-        # WTForms computes `validate()`'s answer from field validation, and appending
-        # to `field.errors` afterwards does not change it -- so `validate_on_submit()`
-        # was True and the route went on to create the event, while the message sat on
-        # a form the route never renders again because it redirects on success.
-        #
-        # Measured: a start two days in the past validated True; so did an end in the
-        # past, and an end before its start.
-        #
-        # All three are still collected before refusing, rather than returning at the
-        # first, so a submitter with two problems is told about both. That is why this
-        # is a flag and not three early returns like the block below it.
+        # A flag, so that a submitter with two problems is told about both. Errors appended after super().validate()
+        # do not change its answer, so the method must return False itself (D1400).
         times_are_wrong = False
         if utc_start < utcnow(naive=False):
             self.start_datetime.errors.append(_('This time is in the past.'))
@@ -705,7 +610,6 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
             if self.communities:
                 community = db.session.get(Community, self.communities.data)
                 if community.is_local() and g.site.allow_local_image_posts is False:
-                    # D1001, third site.
                     self.communities.errors.append(_l('Images cannot be posted to local communities.'))
                     return False
 
@@ -753,21 +657,7 @@ class CreatePollForm(CreatePostForm):
             self.repeat.errors.append(_l("Polls can't be scheduled more than once"))
             return False
 
-        # D1003. Two defects in four lines.
-        #
-        # `range(1, 10)` counted choices 1-9 of the FIFTEEN fields this form
-        # declares, while `make_post` reads `range(1, 16)`. So a poll whose
-        # choices were typed into 10-15 was refused with "Polls need options
-        # for people to choose from" while showing six of them, and the
-        # unreachable `> 15` branch below could never fire -- fifteen fields
-        # cannot produce sixteen choices. The count now covers every field
-        # the form has and the dead branch is gone.
-        #
-        # `.data.strip()` was an AttributeError for any submission that
-        # omitted a choice field: WTForms leaves an unsubmitted StringField at
-        # None, not ''. The browser form always posts all fifteen, so this was
-        # a 500 for anything else. Measured:
-        # `AttributeError: 'NoneType' object has no attribute 'strip'`.
+        # every choice field the form declares and `make_post` reads (D1003); one that was not submitted is None
         choices_made = 0
         for i in range(1, 16):
             choice_data = (getattr(self, f"choice_{i}").data or '').strip()
@@ -826,13 +716,8 @@ class RetrieveRemotePost(FlaskForm):
 
 
 class InviteCommunityForm(FlaskForm):
-    # community_invite calls invite_with_email() once per line, from this
-    # instance's own mail server. Community.invitations defaults to 0 and
-    # can_invite() returns True for anyone when it is 0, so without a cap any
-    # account past created_very_recently() could paste ten thousand addresses
-    # into a default community's invite box and have the instance send ten
-    # thousand emails under its own reputation. The feature is for inviting
-    # people you know.
+    # Invitations go out one mail per line from this instance's own server, and Community.invitations defaults to
+    # letting anyone invite, so without a cap an account could send thousands of e-mails.
     MAX_INVITATIONS = 20
 
     to = TextAreaField(_l('To'), validators=[DataRequired()],

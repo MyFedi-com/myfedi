@@ -142,14 +142,11 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     else:
         community = object.community
 
-    # Amendment B (S7.2, S7.3): the Delete of a followers-only object goes where the object went -- the author's
-    # followers, the author it replies to and the people it mentions -- with no Public, and never to a community's
-    # followers. That holds in a remote community too when the author is local: we sent it, not the community (a
-    # followers-only reply is never given to the community's inbox). Only a remote author's followers-only object in
-    # a remote community takes the ordinary path: the community is its home (R-a). R-FODELETE: the audience is the
-    # author's, so a moderator's or admin's removal is sent as the author too (this instance is authoritative for its
-    # own accounts; Mastodon honours only the owner's Delete), never to the remover's own followers, and its reason
-    # stays local.
+    # Amendment B (S7.2, S7.3): the Delete of a followers-only object goes where the object went (the author's
+    # followers, the author it replies to and the people it mentions), with no Public, and never to a community's
+    # followers or a remote community's inbox. Only a remote author's, in a remote community, takes the ordinary path:
+    # the community is its home (R-a). R-FODELETE: a moderator's or admin's removal is sent as the author too, as
+    # Mastodon honours only the owner's Delete, and its reason stays local.
     followers_only = not is_open(object) and (community.is_local() or object.author.is_local())
     if followers_only:
         user = object.author
@@ -223,10 +220,9 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
 
     domains_sent_to = []
 
-    # a local_only community federates nothing itself; only the author's followers (below) are reached. Nor does a
-    # followers-only object (E9): it never reached the community's followers, nor a remote community's inbox when its
-    # author is local, so its Delete and Undo do not either. Anything else in a remote community has that community
-    # as its home, which already holds it, so its inbox is still sent them (R-a).
+    # A local_only community federates nothing itself, and a followers-only object never reached the community (E9);
+    # only the author's followers (below) are told. Anything else in a remote community goes to that community's inbox
+    # (R-a).
     if community.local_only or followers_only:
         pass
     elif community.is_local():
@@ -253,12 +249,10 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
         owner = session.get(User, community.user_id) if video and community.user_id else None
         if owner is not None and (not owner.is_local() or owner.deleted):   # only a live local owner can sign
             owner = None
-        # Mastodon deletes a status only at its author's word (act/delete.rb:46-56), and takes nothing from a
-        # community's Announce of a Delete, as it fetches the announced id and takes only a Create or an Announce
-        # there (fetch_remote_status_service.rb:28-38): it gets the author's own Delete. This server speaks for its
-        # own accounts, so a moderator's removal goes as the author's too, its reason kept here (R-FODELETE above);
-        # a remote author's Delete is theirs to send. It has no Undo of a Delete (act/undo.rb:5-18), so a restore
-        # keeps the Announce (spec 2026-12-11-federation-interop-contracts-design.md §5).
+        # Mastodon deletes a status only at its author's word, and ignores a community's Announce of a Delete, so it
+        # gets the author's own Delete. A moderator's removal of a local author's object goes as the author's too
+        # (R-FODELETE above); a remote author's Delete is theirs to send. Mastodon has no Undo of a Delete, so a
+        # restore keeps the Announce (spec 2026-12-11-federation-interop-contracts-design.md §5).
         author = None if isinstance(object, Community) else object.author
         if author is not None and (not author.is_local() or author.deleted):
             author = None
@@ -299,10 +293,9 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
 
 
     if followers_only:
-        # only a local author's instance speaks for the audience; a remote author's post or reply is theirs to delete.
-        # A reply went to the replier's followers, the parent's author and its mentions (S7.3); the parent's host
-        # comes from followers_only_reply_instances. `user` is the author here, and local: a remote author returned
-        # above (97a0f17c8), so the `if user.is_local():` that stood here had no other arm left to take.
+        # `user` is the author here, and local: a remote author returned above. A reply went to the replier's
+        # followers, the parent's author and its mentions (S7.3); the parent's host comes from
+        # followers_only_reply_instances.
         payload = undo if is_restore else delete
         audience = follower_instances(user) if is_post else followers_only_reply_instances(object)
         hosted = hosted_instance_ids()
@@ -313,13 +306,7 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     elif is_post and followers and not reason:
         payload = undo if is_restore else delete
         for follower in followers:
-            # remote_user_id is a nullable FK, so a follower row can carry no
-            # account at all. The None is kept OUT of .get() rather than handed
-            # to it: SQLAlchemy warns that a fully NULL primary key identity
-            # "may raise an error in a future release", so relying on the None
-            # it answers today is relying on a deprecation. The existing
-            # `if user_details` below is still the one decision, which keeps
-            # the skip on a branch a test can reach.
+            # remote_user_id is nullable, and SQLAlchemy warns about get() with a NULL primary key.
             user_details = (session.get(User, follower.remote_user_id)
                             if follower.remote_user_id else None)
             if user_details:

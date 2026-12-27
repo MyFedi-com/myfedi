@@ -2,13 +2,12 @@
 
 PieFed is a confidential atproto OAuth client: its client id is its metadata document on the main domain, it signs a
 client assertion with BLUESKY_OAUTH_KEY (an ES256 JWK), and every token is DPoP-bound to a key made for that one
-connection. The flow the P0 spike ran end to end (interop/spike_bluesky_oauth.py): handle or server -> DID -> PDS ->
-its authorization server, PAR, the member signs in there, the code for tokens; then createRecord / deleteRecord on
-the PDS with the access token.
+connection. The flow: handle or server -> DID -> PDS -> its authorization server, PAR, the member signs in there, the
+code for tokens; then createRecord / deleteRecord on the PDS with the access token.
 
 This is the OAuth variant of a Bluesky connection (ATProto spec 2026-11-23 §4): OAuthSession is its app.atproto
-Session, and what a post becomes is app.atproto.records', by its community (§6, A5): a microblog post goes whole and
-is ticked on the post form; a post elsewhere goes as a card linking back, ticked only when the member asks.
+Session, and what a post becomes is app.atproto.records', by its community (§6, A5): a microblog post goes whole and is
+ticked on the post form; a post elsewhere goes as a card linking back, ticked only when the member asks.
 """
 import hashlib
 import json
@@ -43,9 +42,7 @@ UPLOAD_SECONDS = 120        # a PDS call may carry a picture up
 _nonces: dict[str, str] = {}   # the last DPoP nonce each server gave: a stale one costs one retry
 
 
-# --------------------------------------------------------------------------
-# keys and JWTs
-# --------------------------------------------------------------------------
+# --- keys and JWTs ---
 
 @lru_cache(maxsize=4)
 def _client_key(serialized: str):
@@ -151,9 +148,7 @@ def _origin(url: str) -> str:
     return f'{parts.scheme}://{parts.netloc}'
 
 
-# --------------------------------------------------------------------------
-# identity: handle -> DID -> PDS -> authorization server
-# --------------------------------------------------------------------------
+# --- identity: handle -> DID -> PDS -> authorization server ---
 
 def authorization_server(server: str) -> tuple[str, dict]:
     """The issuer and metadata of the authorization server for a PDS, or for an entryway named directly."""
@@ -167,9 +162,7 @@ def authorization_server(server: str) -> tuple[str, dict]:
     return issuer, metadata
 
 
-# --------------------------------------------------------------------------
-# OAuth requests (PAR, token, revoke) and XRPC calls, each with its DPoP nonce dance
-# --------------------------------------------------------------------------
+# --- OAuth requests (PAR, token, revoke) and XRPC calls, each with its DPoP nonce dance ---
 
 def _auth_post(url: str, issuer: str, dpop_jwk: str, form: dict):
     for _attempt in range(2):
@@ -235,9 +228,7 @@ class OAuthSession(Session):
         return xrpc(self.tokens, method, nsid, **kwargs)
 
 
-# --------------------------------------------------------------------------
-# the service
-# --------------------------------------------------------------------------
+# --- the service ---
 
 class BlueskyService(Service):
     name = 'bluesky'

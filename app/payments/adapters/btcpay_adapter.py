@@ -1,12 +1,12 @@
-"""A self-hosted BTCPay Server, through its Greenfield API (M4). Checked against a real server on regtest:
+"""A self-hosted BTCPay Server, through its Greenfield API (M4). Tested against a real server on regtest:
 tests/compose.btcpay-regtest.yaml and tests/test_payments_btcpay_regtest.py.
 
 Nothing recurs: a crypto subscription is a period paid for in advance, which the member renews (`prepaid`). There is
-nothing to cancel at the provider, and no card to manage. An invoice that is settled is what grants anything, and its
-amount is asked of the server rather than read from the webhook, which doesn't carry one.
+nothing to cancel at the provider, and no card to manage. Only a settled invoice grants anything, and its amount is
+asked of the server, as the webhook doesn't carry one.
 
-An invoice is in bitcoin at the day's fixed rate (btc_price), and recorded with what was asked; its settlement is checked
-against that record (plan 2026-11-15-btc-daily-price.md, B3, B4).
+An invoice is in bitcoin at the day's fixed rate (btc_price), and recorded with what was asked; its settlement is
+checked against that record (plan 2026-11-15-btc-daily-price.md, B3, B4).
 """
 import hashlib
 import hmac

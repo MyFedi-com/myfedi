@@ -170,16 +170,12 @@ def user_passkey_verification():
     request_json = request.get_json(force=True)
     if not isinstance(request_json, dict):
         abort(400)
-    # D1373, the registration twin of the login endpoint's reads. The route is
-    # `login_required(csrf=False)` and takes whatever body it is posted, so a
-    # missing key was a 500. `Passkey.device` is String(50) and this value was
-    # written to it unbounded, which is a DataError at the commit below -- and the
-    # passkey is lost with the request.
+    # the body is whatever the client posts, and Passkey.device is String(50) (D1373)
     registration_device = request_json.get('device') or ''
     if not isinstance(registration_device, str):
         abort(400)
     registration_device = registration_device[:50]
-    # a body that is no credential is a malformed request, not a 500 (fuzz-routes finding, 2026-11-13)
+    # a body that is no credential is a malformed request
     try:
         registration_credential = parse_registration_credential_json(request_json.get('response'))
     except (InvalidJSONStructure, InvalidRegistrationResponse, ValueError):

@@ -1,10 +1,12 @@
-"""Pixelfed's stories for its official app (plan W1.4c; spec 2026-11-10-pixelfed-app-design §7, ruling X3 and rulings
-S1-S4 of 2026-11-11) and PixelDroid (W1.4d, ruling S5), in its server's shapes (StoryApiV1Controller,
-StoryIndexService::fetchCarouselNodes). A story is a microblog post with a picture from the last day, by the viewer or
-someone they follow, that the viewer may read: nothing is stored for one but who saw it (S1, shown to nobody) and
-whether its author expired it early (S2, the post stays). A comment is a chat to the author, through the chat's own
-send (S3). Publishing (S5, reversing S4 now that PixelDroid publishes) uploads the photo as Mastodon's media are and
-posts it to the author's microblog with no words, as POST /api/v1/statuses would: a story for a day, and a post."""
+"""Pixelfed's stories for its official app (plan W1.4c; spec 2026-11-10-pixelfed-app-design §7, rulings X3 and S1-S4
+of 2026-11-11) and PixelDroid (W1.4d, ruling S5), in its server's shapes (StoryApiV1Controller,
+StoryIndexService::fetchCarouselNodes).
+
+A story is a microblog post with a picture from the last day, by the viewer or someone they follow, that the viewer
+may read. Stored for one are only who saw it (S1, shown to nobody) and whether its author expired it early (S2; the
+post stays). A comment is a chat to the author (S3). Publishing (S5) posts the photo to the author's microblog with no
+words.
+"""
 from datetime import timedelta
 
 from flask import g, jsonify, request

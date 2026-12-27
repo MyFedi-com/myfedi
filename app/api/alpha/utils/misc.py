@@ -39,11 +39,6 @@ from app.extensions import db
 
 from app.permissions import domains_for, user_access
 def get_search(auth, data):
-    # D1189. The guard was `'q' not in data and 'type_' not in data`, so
-    # EITHER key satisfied it -- and `data['type_']` is read on the next line.
-    # A search carrying only `q` was `KeyError: 'type_'`, measured as PROBE
-    # bj1. The route's schema marks both required, so this is what a direct
-    # caller hits; the guard now asks for what the function uses.
     if not data or 'q' not in data or 'type_' not in data:
         raise Exception('missing parameters for search')
 
@@ -70,14 +65,7 @@ def get_search(auth, data):
 def feed_view_arguments(user_id):
     """Everything `feed_view` needs beyond the feed itself.
 
-    D1192. This was built inline, and only when the QUERY looked like a feed
-    (`/f/` in it, or a leading `~`) -- while three `feed_view(feed=object,
-    **feed_dict)` calls below can be reached by a query of any shape, because
-    what a lookup ANSWERS with is not decided by how it was addressed. A
-    `/m/` url that resolves to a feed was `TypeError: feed_view() argument
-    after ** must be a mapping, not NoneType`, measured as PROBE bl1. The
-    arguments depend on the caller, not the query, so they are built where
-    they are needed.
+    Depends on the caller, not the query: a query of any shape can resolve to a feed (D1192).
     """
     arguments = {"variant": 2, "user_id": user_id, "include_communities": False}
     if user_id:
@@ -129,10 +117,9 @@ NOT_FOUND = 'No object found.'
 
 
 def _reply_open_to(reply: PostReply, user_id: int) -> bool:
-    """Whether the reader may open `reply`: it is not deleted, they may see it, and the post page would show them
-    its post (so a reply in a private or banned community, or under a draft, is as unknown as one nobody holds). A
-    reply stays visible under a followers-only post, whose title the views withhold, so the post's own visibility is
-    not asked."""
+    """Whether the reader may open `reply`: it is not deleted, they may see it, and the post page would show them its
+    post. The post's own visibility is not asked: a reply stays visible under a followers-only post, whose title the
+    views withhold."""
     return not reply.deleted and not hidden_here(reply, user_id is not None) and can_view(reply, user_id) and \
         post_refusal(reply.post, db.session.get(User, user_id), check_visibility=False) is None
 
@@ -152,8 +139,7 @@ def _user_open_to(user: User, user_id: int | None) -> bool:
 
 def _feed_open_to(feed: Feed, user_id: int | None) -> bool:
     """A banned feed is not shown, nor one hidden here (`feed_shown_here`: an onion feed, off the onion, to everyone,
-    an admin too), whichever way the query found it; a private feed is its owner's and an admin's alone (as
-    `feed_view` has it)."""
+    an admin too); a private feed is its owner's and an admin's alone (as `feed_view` has it)."""
     if feed.banned or not feed_shown_here(feed, user_id is not None):
         return False
     return feed.public or user_id == feed.user_id or user_access('manage instance feeds', user_id)
@@ -192,10 +178,9 @@ def _feed_result(feed: Feed, feed_dict: dict | None, user_id: int, recursive: bo
 
 
 def _fetch_inner(ap_id: str, user_id: int, required: bool = True):
-    """Resolve `ap_id` on the way to resolving something else, which keeps its own gates. What the caller may not
-    open still lands in the database, so a hidden target is read back from there: the child resolves if its own
-    gates allow it (which include the parent's, bar its followers-only visibility) and is refused as a missing
-    object if they do not. A target that cannot be had at all raises as before."""
+    """Resolve `ap_id` on the way to resolving something else, which keeps its own gates. A target the caller may not
+    open is read back from the database, where the lookup left it: the child resolves if its own gates allow it. One
+    that cannot be had at all raises, or is None when not `required`."""
     try:
         return get_resolve_object(None, {"q": ap_id}, user_id, True)
     except Exception as error:
@@ -286,20 +271,8 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
     if local_request:
 
         # Communities
-        # D1190. This read
-        #
-        #     (query.startswith('!')) or
-        #     (('/c/' in query) and ('/p/' not in query)) or
-        #     (('/m/' in query) and ('/t/' not in query)) and
-        #     ('/comment/' not in query)
-        #
-        # and `and` binds tighter than `or`, so the comment exclusion applied
-        # to the THIRD disjunct alone. A comment url that names its community
-        # -- `https://<server>/c/<name>/comment/<id>`, which is the shape
-        # PieFed's own comment permalinks take -- was resolved as the
-        # COMMUNITY. Measured: `PROBE bj2 outcome: ['community']`, against
-        # `PROBE bj3 outcome: ['comment']` for the same comment addressed
-        # without one.
+        # The '/comment/' test covers every form: a comment URL may name its community, as `/c/<name>/comment/<id>`
+        # does (D1190).
         if ('/comment/' not in query) and (
             (query.startswith('!')) or
             (('/c/' in query) and ('/p/' not in query)) or
@@ -313,13 +286,6 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
                     raise Exception(NOT_FOUND)
             
             # This is a community specified by url
-            # D1193. A `try: ... except: comm_name = None` and an
-            # `if not comm_name: raise` stood here, and neither could be
-            # taken: this branch is reached only when `/c/` or `/m/` is in
-            # the query, and `r"/[cm]/(.*?)(/|$)"` always matches such a
-            # query -- the group can be empty, so `"!" + group(1)` is at
-            # worst `"!"`, which is truthy. The same pair stood in the user
-            # and feed branches below, on the same reasoning.
             comm_pattern = re.compile(r"/[cm]/(.*?)(/|$)")
             matches = re.search(comm_pattern, query)
             comm_name = "!" + matches.group(1)
@@ -338,8 +304,8 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
         if query.startswith("@") or "/u/" in query:
 
             # This is a user specified using the @user@instance.tld notation
-            # The handle whole: a hosted host's account is looked up on that domain alone (stored_user), never
-            # fetched. Stripping the host left a bare name, which matched that name on every domain
+            # The handle whole: a hosted host's account is looked up on that domain alone (stored_user), never fetched,
+            # and a bare name would match on every domain
             if query.startswith("@"):
                 object = search_for_user(query.lower(), allow_fetch=bool(user_id))
                 if object:
@@ -373,12 +339,6 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
             else:
                 # Post url from mbin; the enclosing any(...) guarantees one of /post/, /p/ or /t/ is present
                 post_pattern = re.compile(r"/t/(\d*)(/|$)")
-
-            # D1193's fourth site: an `else: post_pattern = None` with an
-            # `if not post_pattern: raise` under it, where this branch is
-            # reached only when one of the three patterns is in the query.
-            # The `except` below it IS reachable -- `/post/notanumber` does
-            # not match -- and stays.
 
             # Do the regex
             matches = re.search(post_pattern, query)
@@ -490,13 +450,6 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
     if not 'type' in ap_json:
         raise Exception(NOT_FOUND)
 
-    # D1191. This read `... == 'Person' or ... == 'Service' or ... == 'Group'
-    # or ... == 'Feed' and 'preferredUsername' in ap_json`, and `and` binds
-    # tighter than `or`, so the membership test guarded the **Feed** arm
-    # alone -- while the line below reads the key for all four. An actor
-    # document of any other type carrying no `preferredUsername` was
-    # `KeyError: 'preferredUsername'`, measured as PROBE bk1. D1190's shape,
-    # second instance in this file.
     if ((is_user_actor(ap_json) or ap_json['type'] in ('Group', 'Feed'))
             and 'preferredUsername' in ap_json):
         name = ap_json['preferredUsername'].lower()
@@ -581,9 +534,9 @@ def get_resolve_object(auth, data, user_id=None, recursive=False):
 
 
 def _suggestion_thread(post_id, user_id):
-    """The post whose repliers a person suggestion puts first, or None. A post hidden here, one the caller may not
-    see, and one in a private community they are no member of (its comments are its members') are None as one nobody
-    holds is: the suggestions never tell them apart (follow-up F6)."""
+    """The post whose repliers a person suggestion puts first, or None. A post hidden here, one the caller may not see,
+    and one in a private community they are no member of are None, as one nobody holds is, so the suggestions never
+    tell them apart (follow-up F6)."""
     if post_id is None:
         return None
     try:
@@ -654,11 +607,10 @@ def get_suggestion(data, auth=None):
 
 
 def get_modlog(auth, data):
-    """The modlog, a page of each category. `limit` is at most PAGE_LENGTH, as alpha's other lists take it, so no
-    caller reads more than a page of each; `before` (a time and an id, a keyset from the caller's own cursor) starts
-    each category after that position, newest first, for a caller that pages several categories together (Lemmy
-    1.0's /api/v4/modlog). It names a position, not an entry: no entry is looked up by it, so a cursor says nothing
-    of entries the reader may not see."""
+    """The modlog, a page of each category. `limit` is at most PAGE_LENGTH, as in alpha's other lists; `before` (a time
+    and an id, a keyset from the caller's own cursor) starts each category after that position, newest first, for a
+    caller that pages several categories together (Lemmy 1.0's /api/v4/modlog). No entry is looked up by it, so a
+    cursor says nothing of entries the reader may not see. Raises invalid_request for a page or limit under 1."""
     type_ = data['type_'] if 'type_' in data else "All"
     page = int(data['page']) if 'page' in data else 1
     limit = int(data['limit']) if 'limit' in data else 10
