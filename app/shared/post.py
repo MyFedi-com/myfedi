@@ -45,6 +45,9 @@ import app.shared.tasks.s3 as s3_tasks
 import app.shared.tasks.boosts as boosts_task   # the module: it reaches this one through app.activitypub (cycle)
 from app.shared.upload import open_uploaded_image
 from app.visibility import is_open, post_title_for
+from app.constants import EVENT_LINK_MAX
+from app.url_checks import url_is_storable
+from app.utils import domain_name_from_url, link_refused
 from app.utils import post_labels, recipients_for, record_label_change, user_banned_from_community, microblog_title
 from app.utils import build_gallery_thumbnail, render_template, mark_site_active, authorise_api_user, shorten_string, gibberish, ensure_directory_exists, \
     max_album_images, \
@@ -584,6 +587,26 @@ def set_local_album(post: Post, images: list) -> None:
 
 
 # 'from_scratch == True' means that it's not really a user edit, we're just re-using code for make_post()
+EVENT_LINK_FIELDS = ('online_link', 'more_info_url', 'external_participation_url', 'buy_tickets_link')
+
+
+def refuse_event_links(event_data: dict) -> None:
+    """Raises, before edit_post changes anything, when an event's http(s) link is one no post may store or link to:
+    longer than its column (cut, it could name another host than the one checked), its host read otherwise by a
+    browser (url_is_storable), or its domain refused (link_refused). Every path that makes or edits an event (the
+    website, the C2S outbox, the alpha API) passes edit_post, so this is its links' one domain check, as make_post's
+    is a link post's. Other values are left to _as_url, which drops them, as before."""
+    for field in EVENT_LINK_FIELDS:
+        value = event_data.get(field)
+        link = value.strip() if isinstance(value, str) else ''
+        if not link.lower().startswith(('http://', 'https://')):
+            continue
+        if len(link) > EVENT_LINK_MAX or not url_is_storable(link) or domain_name_from_url(link) is None:
+            raise Exception(f'The event link {field} could not be understood')
+        if link_refused(link):
+            raise Exception(f'Links to {domain_name_from_url(link)} are not allowed.')
+
+
 def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=None, from_scratch=False, hash=None,
               album=None):
     if src == SRC_API and not user:   # authenticated first: the gone check must not answer an unauthorised caller
@@ -753,6 +776,8 @@ def edit_post(input, post: Post, type, src, user=None, auth=None, uploaded_file=
             }
         else:
             event_data = None
+    if type == POST_TYPE_EVENT and event_data:
+        refuse_event_links(event_data)
 
     # a file of ours an API client was shown on any storefront is the post's to federate, and the onion's host is never
     # stored; a link to a federating domain of ours keeps the host typed

@@ -90,7 +90,10 @@ nothing in federation. *To verify:* whether upstream means it.
     after the end ("Start must be less than end."), an online event without a link, a place without its address,
     city or country, and (amended 2026-12-27 after a security review) a link no post may store or link to: one that
     cannot be parsed or whose host a browser reads otherwise (`url_is_storable`), or whose domain is refused
-    (`link_refused`: banned, or `*.pages.dev` while that setting is on; "Links to {domain} are not allowed."). Each is refused (400) with that reason, nothing made.
+    (`link_refused`: banned, or `*.pages.dev` while that setting is on; "Links to {domain} are not allowed."), or
+    longer than its 1024-character column ("Links can be at most 1024 characters."). The same check runs in the
+    shared post code (`refuse_event_links`, in `edit_post` before anything changes) for every path that makes or
+    edits an event, and in the website's event form (amended 2026-12-27 after two more security reviews). Each is refused (400) with that reason, nothing made.
   - Times are kept in UTC as the website's form keeps them; the reads send them as they do now.
   - Refused (400, "Events cannot be posted to {community}") where `Instance.can_event` is false.
   - A picture (`image` or an `Image` attachment, as stage 20's posts) is the event's banner, as the website's form.

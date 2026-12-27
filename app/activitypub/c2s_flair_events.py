@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from app.activitypub.c2s_refusal import Refused
 from app.ap_values import is_more_info_link
 from app.clock import utcnow
+from app.constants import EVENT_LINK_MAX
 from app.models import Community, CommunityFlair, CommunityFlairBlock, Post, User
 from app.url_checks import url_is_storable
 from app.utils import domain_name_from_url, get_timezones, link_refused
@@ -21,7 +22,6 @@ EVENT_TYPE = 'Event'
 # The website's "Cost" choices (CreateEventForm.join_mode), which this server federates as `joinMode`
 JOIN_MODES = ('free', 'donation', 'paid')
 _LOCATION_FIELDS = ('address', 'city', 'country')
-_LINK_MAX = 1024   # Event.online_link and Event.more_info_url
 
 
 def community_flairs(community: Community) -> list[dict]:
@@ -97,15 +97,16 @@ def _zone(obj: dict) -> str:
 
 
 def _web_link(value, name: str) -> str | None:
-    """An http or https link of at most _LINK_MAX characters, None when not given; refused otherwise, and refused as no
+    """An http or https link of at most EVENT_LINK_MAX characters, None when not given; refused otherwise, and refused as no
     post may store or link to one: when it cannot be parsed or a browser would read its host differently
     (url_is_storable), or its domain is refused (link_refused: banned, or a *.pages.dev site while that setting is on)."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
-    if not isinstance(value, str) or not value.strip().lower().startswith(('http://', 'https://')) or \
-            len(value.strip()) > _LINK_MAX:
+    if not isinstance(value, str) or not value.strip().lower().startswith(('http://', 'https://')):
         raise Refused(f'{name} must start with http:// or https://', 400)
     link = value.strip()
+    if len(link) > EVENT_LINK_MAX:
+        raise Refused(f'Links can be at most {EVENT_LINK_MAX} characters.', 400)
     if not url_is_storable(link) or domain_name_from_url(link) is None:
         raise Refused('This URL could not be understood. Please check it and try again.', 400)
     if link_refused(link):

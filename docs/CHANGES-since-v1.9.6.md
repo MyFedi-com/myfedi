@@ -1367,7 +1367,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   'More info' link, a picture as banner) with the website's event form's checks and words, refused where the
   community's server takes no events. The reads leave out posts of flairs the owner hid, but in a read of that flair,
   and the community, feed, topic and joined reads now list event posts, which the Mastodon API still leaves out (spec
-  `2026-12-27-c2s-flair-events-design.md`).
+  `2026-12-27-c2s-flair-events-design.md`). An event's links, on the website, the C2S outbox and the alpha API alike,
+  now pass the checks every stored post link passes (a host a browser reads as written, a domain not refused, at most
+  1024 characters), in the shared post code and in the event form, which names the field.
 - **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
   Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
   them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's

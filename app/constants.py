@@ -231,5 +231,6 @@ EMOJI_MAX_LENGTH = 50
 
 # for warnings written in the modern UI's composer; Mastodon's apps allow about this much
 CONTENT_WARNING_MAX = 100
+EVENT_LINK_MAX = 1024   # the length of Event's link columns (online_link, more_info_url, ...)
 # as many characters as the Mastodon API allows (MAX_CHARACTERS)
 NOTE_MAX = 5000

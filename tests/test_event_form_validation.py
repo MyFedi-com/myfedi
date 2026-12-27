@@ -285,6 +285,12 @@ class TestTheLinks:
             (False, ['Links to banned.example are not allowed.'])
 
     @pytest.mark.parametrize('field', FIELDS)
+    def test_a_link_longer_than_its_column_is_refused_and_one_at_the_limit_accepted(self, app, post_env, field):
+        assert self._submit(app, post_env, field, 'https://soup.example/' + 'a' * 1004) == \
+            (False, ['Links can be at most 1024 characters.'])
+        assert self._submit(app, post_env, field, 'https://soup.example/' + 'a' * 1003) == (True, [])
+
+    @pytest.mark.parametrize('field', FIELDS)
     def test_a_link_to_a_pages_dev_site_is_refused_while_the_setting_is_on(self, app, post_env, field):
         assert self._submit(app, post_env, field, 'https://soup.pages.dev/x') == \
             (False, ['Links to soup.pages.dev are not allowed.'])
