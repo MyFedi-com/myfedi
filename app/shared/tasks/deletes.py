@@ -135,8 +135,8 @@ def _video_create(post) -> dict:
 
 
 def _in_name_of(author: User, activity: dict) -> dict:
-    """`activity`, a moderator's Delete of `author`'s post or reply or the Undo of one, as if the author had sent it, for
-    servers that take a Delete only from the author. The moderator's reason is left out."""
+    """`activity`, a Delete of `author`'s post or reply or the Undo of one, as if the author had sent it without a
+    reason: for servers that take a Delete only from the author, whoever removed it. The reason is for the community."""
     renamed = dict(activity, id=activity_id(activity['type'].lower(), author), actor=author.public_url(),
                    cc=list(activity['cc']))
     renamed.pop('summary', None)
@@ -317,9 +317,9 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
             if instance.id not in hosted and instance.domain not in domains_sent_to and can_deliver_to(user, instance):
                 send_post_request(instance.inbox, payload, user.private_key, user.public_url() + '#main-key')
                 domains_sent_to.append(instance.domain)
-    elif is_post and followers and not reason:
+    elif is_post and followers:
         payload = undo if is_restore else delete
-        if follower_sender.id != user.id:
+        if follower_sender.id != user.id or reason:
             payload = _in_name_of(follower_sender, payload)
         for follower in followers:
             # remote_user_id is nullable, and SQLAlchemy warns about get() with a NULL primary key.

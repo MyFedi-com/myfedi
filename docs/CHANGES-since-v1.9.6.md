@@ -2158,9 +2158,10 @@ A passive web scan of a test instance found:
   wait ended, so the next time it went offline the health check took it for one that had been away for more than five
   days, and nothing was sent to it until it contacted this one. Coming back now clears that date, and so does the first
   step of a new outage.
-- **A moderator's removal of a post, when no reason was given, was sent to the moderator's followers**, not to the
-  author's, whose servers kept the post. It now goes to the author's followers' servers in the author's name, and so
-  does undoing it. A remote author's own server tells their followers.
+- **A moderator's removal of a post did not reach the author's followers**, whose servers kept the post: without a
+  reason it was sent to the moderator's followers, and with one to nobody's. It now goes to the author's followers'
+  servers in the author's name, and so does undoing it. The moderator's reason is left out. A remote author's own server
+  tells their followers.
 
 ## 4. Other fixes by area
 

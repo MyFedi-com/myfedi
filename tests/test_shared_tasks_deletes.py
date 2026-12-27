@@ -3,7 +3,7 @@ Undo of one), and the batch that deletes posts with a blocked image.
 
 A local community announces the Delete to its followers' instances and signs it, but microblog servers such as Mastodon
 get the author's own. A remote community is sent the user's own. A post's Delete also goes to its author's followers,
-in the author's name whoever deleted it, unless a reason is given. A private message's goes to its recipient.
+in the author's name whoever deleted it, and without a moderator's reason. A private message's goes to its recipient.
 
 A delivery that fails is not raised: `post_request` stores an `ActivityPubLog` row for every attempt, even one with no
 inbox or to a route that isn't mocked. So a test that something was not sent counts those rows.
@@ -247,9 +247,7 @@ def test_the_remote_delete_is_signed_by_the_user(db_session, http_mock):
 
 
 def test_a_moderator_delete_still_clears_notifications(db_session, http_mock):
-    """A removal by a moderator, which is one with a reason, is not sent to the author's followers. That must not skip
-    the clean-up of notifications as well.
-    """
+    """A removal by a moderator is one with a reason."""
     s = _seed(with_keys=True)
     _make_deliverable(s)
     route, _inst = _follower(s, http_mock)
@@ -688,17 +686,27 @@ def test_a_reply_delete_does_not_reach_the_authors_followers(db_session, http_mo
     assert db.session.query(ActivityPubLog).count() == 1
 
 
-def test_a_moderated_post_delete_skips_the_follower_fanout(db_session, http_mock):
-    """The one log row is the delivery to the community."""
+@pytest.mark.parametrize('task, inner', [(delete_post, False), (restore_post, True)])
+@pytest.mark.parametrize('by_author', [False, True])
+def test_only_the_community_is_told_the_reason_of_a_removal(db_session, http_mock, task, inner, by_author):
+    """The author's followers' servers are asked to delete the post, or to take it back, but the reason is between the
+    moderators and the author. The batch for blocked images gives one even when the post is the admin's own.
+    """
     s = _seed(local_community=False, with_keys=True)
     _make_deliverable(s)
     community_route = http_mock.post(PEER_INBOX).respond(200, json={})
-    _inst, _fan = _personal_follower_without_a_mocked_route(s)
+    fan_route, _inst, _fan = _personal_follower(s, http_mock)
+    remover = s.user if by_author else _moderator_with_a_follower(s)
 
-    delete_post(None, s.user.id, s.post.id, reason='spam')
+    task(None, remover.id, s.post.id, reason='spam')
 
-    assert len(community_route.calls) == 1
-    assert db.session.query(ActivityPubLog).count() == 1
+    told = [_sent_activity(route) for route in (community_route, fan_route)]
+    deletes = [sent['object'] if inner else sent for sent in told]
+    assert [sent['type'] for sent in deletes] == ['Delete', 'Delete']
+    assert [sent.get('summary') for sent in deletes] == ['spam', None]
+    assert deletes[1]['actor'] == told[1]['actor'] == s.user.public_url()
+    assert 'spam' not in json.dumps(told[1])
+    assert db.session.query(ActivityPubLog).count() == 2
 
 
 def test_a_follower_on_an_already_notified_domain_is_not_sent_to_twice(
