@@ -22,9 +22,10 @@ from app.constants import APPLE_PODCAST_CATEGORIES, COMMUNITY_KIND_DISCUSSION, C
 from app.local_names import local_named
 from app.models import Blocklist, Community, utcnow, User, Feed, storable_alt_text
 from app.storefront import current_storefront
-from app.utils import domain_from_url, MultiCheckboxField, get_timezones, get_request, is_hex_color, max_album_images
+from app.utils import domain_from_url, domain_name_from_url, link_refused, MultiCheckboxField, get_timezones, get_request, is_hex_color, max_album_images
 from app.user_names import is_reserved_local_name
-from app.url_checks import url_is_parseable
+from app.url_checks import url_is_parseable, url_is_storable
+from app.constants import EVENT_LINK_MAX
 from app.form_choices import select_choices
 
 MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -545,14 +546,33 @@ class CreateEventForm(SubmittedUrlMixin, CreatePostForm):
         self.join_mode.choices = select_choices([('free', _('Free')), ('donation', _('Donation')), ('paid', _('Paid'))])
 
     def validate_more_info_url(self, field):
-        """Called by WTForms, by its name, for the more_info_url field: refuses a banned domain."""
-        return self.url_field_is_acceptable(
-            field, lambda name: _l("Links to %(domain)s are not allowed.", domain=name))
+        """Called by WTForms, by its name, for the more_info_url field: see event_link_is_acceptable."""
+        return self.event_link_is_acceptable(field)
 
     def validate_online_link(self, field):
-        """Called by WTForms, by its name, for the online_link field: refuses a banned domain."""
-        return self.url_field_is_acceptable(
-            field, lambda name: _l("Links to %(domain)s are not allowed.", domain=name))
+        """Called by WTForms, by its name, for the online_link field: see event_link_is_acceptable."""
+        return self.event_link_is_acceptable(field)
+
+    @staticmethod
+    def event_link_is_acceptable(field) -> bool:
+        """Whether an event's link may be stored, recording the error on `field` when not. An empty field passes.
+        Stricter than url_field_is_acceptable, which link, video and audio posts share, and the same as the shared post
+        code's refuse_event_links, so the form names the field instead of failing the whole post: refused when longer
+        than its column, when a browser would read its host differently from the domain checked (url_is_storable), or
+        when no post may link to its domain (link_refused: banned, or a *.pages.dev site while that setting is on)."""
+        link = (field.data or '').strip()
+        if not link:
+            return True
+        if len(link) > EVENT_LINK_MAX:
+            field.errors.append(_l('Links can be at most %(count)d characters.', count=EVENT_LINK_MAX))
+            return False
+        if not url_is_storable(link) or domain_name_from_url(link) is None:
+            field.errors.append(_l('This URL could not be understood. Please check it and try again.'))
+            return False
+        if link_refused(link):
+            field.errors.append(_l("Links to %(domain)s are not allowed.", domain=domain_name_from_url(link)))
+            return False
+        return True
 
     def validate(self, extra_validators=None) -> bool:
         if not super().validate(extra_validators):

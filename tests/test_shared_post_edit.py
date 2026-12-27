@@ -993,3 +993,48 @@ def test_a_moderator_and_a_separate_admin_are_both_notified(db_session, http_moc
 
     assert Notification.query.filter_by(user_id=moderator.id).count() == 1
     assert Notification.query.filter_by(user_id=admin.id).count() == 1
+
+
+_EVENT_LINKS = ('online_link', 'more_info_url', 'external_participation_url', 'buy_tickets_link')
+_EVENT_TIMES = {'start': datetime(2030, 6, 1, 9, 0), 'end': datetime(2030, 6, 1, 10, 0)}
+
+
+@pytest.mark.parametrize('field', _EVENT_LINKS)
+def test_an_event_link_to_a_refused_domain_is_refused_before_anything_changes(db_session, field):
+    """Every path that makes or edits an event (the website, the C2S outbox, the alpha API) passes edit_post, so its
+    links' only domain check is here, as a link post's is in make_post."""
+    s = _seed()
+    make_domain('banned.example').banned = True
+    db.session.commit()
+    title = s.post.title
+    for link, refusal in (('https://banned.example/x', 'Links to banned.example are not allowed.'),
+                          ('https://soup.pages.dev/x', 'Links to soup.pages.dev are not allowed.')):
+        with pytest.raises(Exception, match=f'^{refusal}$'):
+            edit_post(_api_input(title='Changed', event={**_EVENT_TIMES, field: link}),
+                      s.post, POST_TYPE_EVENT, SRC_API, user=s.user)
+        assert (s.post.title, Event.query.filter_by(post_id=s.post.id).first()) == (title, None)
+
+
+@pytest.mark.parametrize('field', _EVENT_LINKS)
+@pytest.mark.parametrize('link', ['https://banned%2Eexample/x', 'https://\\banned.example/x',
+                                  'https://banned\u3002example/x', 'https:///x', 'https://[broken/x',
+                                  'https://soup.example/' + 'a' * 1004])
+def test_an_event_link_that_cannot_be_understood_or_stored_whole_is_refused(db_session, field, link):
+    """A host a browser reads otherwise, or a link longer than its 1024-character column, whose cut end might name
+    another host than the one checked."""
+    s = _seed()
+    with pytest.raises(Exception, match=f'^The event link {field} could not be understood$'):
+        edit_post(_api_input(event={**_EVENT_TIMES, field: link}), s.post, POST_TYPE_EVENT, SRC_API, user=s.user)
+
+
+@pytest.mark.parametrize('field', _EVENT_LINKS)
+def test_good_event_links_are_stored_and_others_still_dropped(db_session, field):
+    """A link of at most 1024 characters to an allowed domain is kept; a non-http(s) value is dropped as before (no
+    domain check applies to it, and the column holds None for no link)."""
+    s = _seed()
+    good = 'https://soup.example/' + 'a' * 1003
+    edit_post(_api_input(event={**_EVENT_TIMES, field: good}), s.post, POST_TYPE_EVENT, SRC_API, user=s.user)
+    assert getattr(Event.query.filter_by(post_id=s.post.id).one(), field) == good
+    edit_post(_api_input(event={**_EVENT_TIMES, field: 'mailto:soup@banned.example'}), s.post, POST_TYPE_EVENT,
+              SRC_API, user=s.user)
+    assert getattr(Event.query.filter_by(post_id=s.post.id).one(), field) is None

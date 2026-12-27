@@ -336,7 +336,7 @@ def test_an_events_one_picture_is_its_banner(world, monkeypatch):
     ({'isOnline': 'yes'}, 'isOnline must be true or false'),
     ({'onlineLink': None}, 'Online link is required for online events.'),
     ({'onlineLink': 'ftp://meet.example'}, 'The online link must start with http:// or https://'),
-    ({'onlineLink': 'https://' + 'a' * 1020}, 'The online link must start with http:// or https://'),
+    ({'onlineLink': 'https://soup.example/' + 'a' * 1004}, 'Links can be at most 1024 characters.'),
     ({'onlineLink': 7}, 'The online link must start with http:// or https://'),
     ({'joinMode': 'restricted'}, 'joinMode must be one of free, donation, paid'),
     ({'maximumAttendeeCapacity': -1}, 'maximumAttendeeCapacity must be a whole number from 0'),
