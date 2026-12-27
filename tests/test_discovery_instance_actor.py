@@ -8,7 +8,8 @@ from app.discovery import instance_actor
 from app.discovery.instance_answers import instance_actor_url
 from app.discovery.instance_actor import follow_activity, send_instance_follow, \
     send_instance_undo
-from app.models import DiscoverySync, Site
+from app.models import Site
+from app.tables.discovery import DiscoverySync
 from tests.factories import give_site_a_key, make_community, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

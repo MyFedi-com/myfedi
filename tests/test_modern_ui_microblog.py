@@ -779,7 +779,7 @@ class TestComposerConnectedAccounts:
     @staticmethod
     def connect(member, default_on, name='@me@fake'):
         from app.connections.tokens import seal_tokens
-        from app.models import SocialConnection
+        from app.tables.connections import SocialConnection
         connection = SocialConnection(user_id=member.id, service='fake', remote_id=name, remote_name=name,
                                       default_on=default_on,
                                       sealed_tokens=seal_tokens({'access': 'tok-1', 'expires_at': None}))
@@ -789,7 +789,7 @@ class TestComposerConnectedAccounts:
 
     @staticmethod
     def copies(member):
-        from app.models import SocialCrosspost
+        from app.tables.connections import SocialCrosspost
         post = Post.query.filter_by(user_id=member.id).order_by(Post.id.desc()).first()
         return sorted(row.connection_id for row in SocialCrosspost.query.filter_by(post_id=post.id))
 

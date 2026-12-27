@@ -6,7 +6,8 @@ from app.extensions import db, cache
 from app.constants import *
 from app.models import DomainBlock, Domain
 from app.storefront import is_local_host
-from app.utils import authorise_api_user, blocked_domains, canonical_host
+from app.utils import authorise_api_user, blocked_domains
+from app.url_checks import canonical_host
 
 
 def block_domain(domain, src, auth=None):

@@ -9,7 +9,8 @@ from flask_wtf.csrf import generate_csrf
 from app import db
 from app.admin.util import unsubscribe_from_everything_then_delete
 from app.constants import DONOR_WHILE_SUBSCRIBED
-from app.models import MemberSubscription, Offer, Payment, Site
+from app.models import Site
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.core import end_subscriptions_of
 from app.user.utils import purge_user_then_delete_task
 from tests.factories import grant_permission, make_user

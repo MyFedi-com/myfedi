@@ -29,7 +29,8 @@ from app.discovery.credits import _signed_headers as _credits_signed_headers
 from app.relays.subscribe import add_relay
 from app.storefront import acting_domain, acting_for, clear_domain_cache, domain_for_host, is_federating_url
 from app.user.utils import search_for_user
-from app.utils import authorise_api_user, user_agent
+from app.utils import authorise_api_user
+from app.capped_fetch import user_agent
 from tests.factories import a_keypair, inbox_activity, make_community, make_instance, make_site, make_user
 from tests.two_domains import FIRST, ONION, request_on
 

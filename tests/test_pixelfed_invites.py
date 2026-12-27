@@ -6,7 +6,8 @@ from datetime import timedelta
 import pytest
 
 from app import db
-from app.models import MemberSubscription, Offer, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import MemberSubscription, Offer
 from app.organizer_reward import OFFERS_SETTING
 from app.shared import sign_up_blocks
 from app.referral import REFERRAL_MODE, generate_code

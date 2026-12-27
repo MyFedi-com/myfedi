@@ -26,7 +26,7 @@ from app.connections import bluesky_hosted as hosted
 from app.connections.bluesky import NOTIFY_SCOPE
 from app.connections.http import check, fetch
 from app.connections.tokens import REAUTH, usable_tokens
-from app.models import SocialConnection
+from app.tables.connections import SocialConnection
 from app.utils import get_task_session, patch_db_session
 
 INTERVAL = 120        # seconds between polls of one connection

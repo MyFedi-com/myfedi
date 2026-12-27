@@ -10,7 +10,7 @@ its reader could not open. Its set's own visibility rules apply after that, as f
 from __future__ import annotations
 
 from app.extensions import db
-from app.models import MergedViewTheme
+from app.tables.themes import MergedViewTheme
 import app.storefront as storefront
 from app.plain_names import name_key
 from app.utils import user_access

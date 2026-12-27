@@ -13,7 +13,8 @@ from app import db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub.routes import replay_inbox_request
 from app.activitypub import util as activitypub_util
-from app.activitypub.util import NO_STRING_TYPE_MESSAGE, normalise_activity_types, verify_ld_accepted_activity
+from app.activitypub.util import verify_ld_accepted_activity
+from app.activitypub.type_names import NO_STRING_TYPE_MESSAGE, normalise_activity_types
 from app.models import ActivityPubLog
 from app.utils import utcnow
 from tests.conftest import ld_signed_body, unsigned_but_precheck_clean_headers

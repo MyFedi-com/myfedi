@@ -24,7 +24,8 @@ from app.connections.apps import set_domain_switch
 from app.connections.dispatch import offered_connections, perform, purge_user, record_choices
 from app.connections.tokens import open_tokens, seal_tokens
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_TYPE_ARTICLE
-from app.models import Notification, SocialConnection, SocialCrosspost, UserFollower
+from app.models import Notification, UserFollower
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.sealing import generate_key
 from app.utils import set_setting
 from tests.atproto_fake import PDS, plc

@@ -15,8 +15,9 @@ from flask_wtf.csrf import generate_csrf
 
 from app import db
 from app.constants import DONOR_WHILE_SUBSCRIBED
-from app.models import BtcDailyRate, EmailTemplate, PromoCode, MemberSubscription, Offer, Payment, PaymentProvider, Site, SiteDomain, \
-    utcnow
+from app.models import Site, SiteDomain, utcnow
+from app.tables.admin_messages import EmailTemplate
+from app.tables.payments import BtcDailyRate, PromoCode, MemberSubscription, Offer, Payment, PaymentProvider
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.adapters.btcpay_adapter import BtcpayAdapter, from_minor, to_minor
 from app.email import send_prepaid_reminder

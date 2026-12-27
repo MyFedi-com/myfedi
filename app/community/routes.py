@@ -55,11 +55,11 @@ from app.constants import MICROBLOGS_COMMUNITY_NAME, SUBSCRIPTION_NONMEMBER, SUB
 from app.email import send_email
 from app.federation_urls import activity_id, domain_site_name, object_base
 from app.inoculation import inoculation
-from app.models import served_path, User, Community, CommunityMember, CommunityJoinRequest, CommunityBan, Post, Site, \
-    File, utcnow, Report, Notification, Topic, PostReply, \
-    NotificationSubscription, Language, ModLog, CommunityWikiPage, \
+from app.models import User, Community, CommunityMember, CommunityJoinRequest, CommunityBan, Post, Site, File, utcnow, \
+    Report, Notification, Topic, PostReply, NotificationSubscription, Language, ModLog, CommunityWikiPage, \
     CommunityWikiPageRevision, read_posts, Feed, FeedItem, CommunityBlock, CommunityFlair, post_flair, UserFlair, \
     post_tag, Tag, hidden_posts, CommunityInvitation, CommunityFlairBlock, RssFeed, UserFollower
+from app.media_paths import served_path
 from app.community import bp
 from app.post.util import form_tags_string
 # The module, not the names: app.shared.community reaches this file through a blueprint
@@ -72,20 +72,20 @@ from app.visibility import is_open, listable_clause, visible_to_clause
 from app.ui_actions import fragment_or_back, to_community
 from app.page_meta import community_context, community_text, page_description
 from app.utils import etag_stamp, max_album_images, quoted_etag
-from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, validation_required, can_moderate, \
-    shorten_string, community_membership, _capped_get, PAGE_MAX_BYTES, \
-    request_etag_matches, return_304, can_upvote, can_downvote, user_filters_posts, \
-    joined_communities, moderating_communities, moderating_communities_ids, blocked_domains, \
-    blocked_or_banned_instances, \
-    community_moderators, communities_banned_from, show_ban_message, recently_upvoted_posts, recently_downvoted_posts, \
-    blocked_users, languages_for_form, add_to_modlog, \
-    blocked_communities, remove_tracking_from_link, piefed_markdown_to_lemmy_markdown, \
-    instance_software, domain_from_email, referrer, flair_for_form, find_flair_id, login_required_if_private_instance, \
-    possible_communities, post_destination_sections, reported_posts, user_notes, login_required, get_task_session, patch_db_session, \
-    approval_required, permission_required, aged_account_required, communities_banned_from_all_users, \
-    moderating_communities_ids_all_users, block_honey_pot, user_pronouns, community_membership_private, \
-    show_reason_why_no_federation, banned_instances, is_invalid_get_request_uri, user_ip_banned, \
-    check_anoobis, calculate_rss_cache_timeout, community_link_markup, sanitise_posting_warning, refuse_if_private_instance, as_rss_reader
+from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, \
+    validation_required, can_moderate, shorten_string, community_membership, request_etag_matches, return_304, \
+    can_upvote, can_downvote, user_filters_posts, joined_communities, moderating_communities, \
+    moderating_communities_ids, blocked_domains, blocked_or_banned_instances, community_moderators, \
+    communities_banned_from, show_ban_message, recently_upvoted_posts, recently_downvoted_posts, blocked_users, \
+    languages_for_form, add_to_modlog, blocked_communities, remove_tracking_from_link, \
+    piefed_markdown_to_lemmy_markdown, instance_software, domain_from_email, referrer, flair_for_form, find_flair_id, \
+    login_required_if_private_instance, possible_communities, post_destination_sections, reported_posts, user_notes, \
+    login_required, get_task_session, patch_db_session, approval_required, permission_required, aged_account_required, \
+    communities_banned_from_all_users, moderating_communities_ids_all_users, block_honey_pot, user_pronouns, \
+    community_membership_private, show_reason_why_no_federation, banned_instances, is_invalid_get_request_uri, \
+    user_ip_banned, check_anoobis, calculate_rss_cache_timeout, community_link_markup, sanitise_posting_warning, \
+    refuse_if_private_instance, as_rss_reader
+from app.capped_fetch import _capped_get, PAGE_MAX_BYTES
 # The module, not the names: app.shared.post reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.post)
 import app.shared.post as shared_post
@@ -99,9 +99,10 @@ from app.shared.tasks import task_selector
 import app.shared.feed as shared_feed
 from app.utils import is_valid_xml_utf8, subscribed_feeds, feed_membership, is_local_microblogs, ap_alternate_url, joined_server_views
 from app.activitypub.serializers.podcast import uses_podcast_episode
-from app.storefront import (canonicalise_text, current_storefront, primary_storefront, delete_memoized_everywhere, domain_authority, domain_base_url,
-                            domain_for_host, federating_base, hosted_instance_ids, instance_id_of, path_name, storefront_host,
-                            storefront_link, storefront_query_cache_key, storefront_url)
+from app.storefront import current_storefront, primary_storefront, delete_memoized_everywhere, domain_authority, \
+    domain_base_url, domain_for_host, federating_base, hosted_instance_ids, instance_id_of, path_name, \
+    storefront_host, storefront_link, storefront_query_cache_key, storefront_url
+from app.storefront_links import canonicalise_text
 from app.local_names import local_named, split_local_name
 from app.rss_extras import RSSFeed, PodcastChannel, itunes_image_ok
 from datetime import timezone, timedelta

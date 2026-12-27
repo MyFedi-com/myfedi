@@ -10,7 +10,8 @@ from bs4 import BeautifulSoup
 from app.constants import POST_TYPE_GALLERY, POST_TYPE_IMAGE
 from app.federation_urls import owner_domain
 from app.model_helpers import guess_mime_type
-from app.models import File, is_hosted_url, media_of
+from app.models import File, is_hosted_url
+from app.media_paths import media_of
 from app.storefront import domain_base_url
 from app.video_copy import copy_document
 

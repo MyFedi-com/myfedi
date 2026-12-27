@@ -10,7 +10,8 @@ from flask_wtf.csrf import generate_csrf
 from sqlalchemy import event
 
 from app import db
-from app.models import MemberSubscription, Notification, Offer, Payment, Site, utcnow
+from app.models import Notification, Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.refunds import paid_plans, settled_payment
 from tests.factories import grant_permission, make_instance, make_user
 

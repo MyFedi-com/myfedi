@@ -14,7 +14,8 @@ from app.connections import setting_name
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import seal_tokens
 from app.constants import COMMUNITY_KIND_MICROBLOGS
-from app.models import SocialConnection, UserFollower
+from app.models import UserFollower
+from app.tables.connections import SocialConnection
 from app.sealing import generate_key
 from app.utils import set_setting
 from tests.atproto_fake import ADMIN_PASSWORD, PDS, PLC, FakePDS

@@ -8,7 +8,8 @@ import pytest
 
 import app.gpodder.sync as sync_module
 from app import db
-from app.models import CommunityBan, CommunityMember, GpodderDevice, GpodderSubscription, utcnow
+from app.models import CommunityBan, CommunityMember, utcnow
+from app.tables.gpodder import GpodderDevice, GpodderSubscription
 from app.oauth_server import tokens
 from tests.factories import make_community, make_user
 

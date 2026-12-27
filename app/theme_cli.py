@@ -20,7 +20,8 @@ from app.branding import offsite_references
 from app.clock import utcnow
 from app.custom_themes import (ThemeNameError, add_theme_file, check_name, custom_identifier, is_shipped, read_stored,
                                remove_theme_files)
-from app.models import CustomTheme, CustomThemeTemplate, SiteDomain
+from app.models import SiteDomain
+from app.tables.themes import CustomTheme, CustomThemeTemplate
 from app.theme_code import ThemeArchive, ThemeCodeError, read_archive
 from app.tokens.seed import seed_theme
 from app.utils import get_site_as_dict

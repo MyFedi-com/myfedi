@@ -10,8 +10,9 @@ from sqlalchemy import or_
 from app.activitypub.actor_lookup import hosted_domain_of
 from app.extensions import cache
 from app.constants import AP_FETCH_ACCEPT
-from app.activitypub.util import actor_json_to_model, canonical_handle, get_request, refresh_community_profile, \
-    refresh_feed_profile, refresh_user_profile, signed_get_request, webfinger_self_link_allowed
+from app.activitypub.util import actor_json_to_model, get_request, refresh_community_profile, refresh_feed_profile, \
+    refresh_user_profile, signed_get_request
+from app.activitypub.handles import canonical_handle, webfinger_self_link_allowed
 from app.activitypub.objects import extract_domain_and_actor, normalise_actor_string
 from app.discovery.podcast import podcast_community_for
 from app.federation_urls import instance_actor_signing

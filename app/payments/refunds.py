@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from app.extensions import db
 from app.constants import NOTIF_DEFAULT
-from app.models import MemberSubscription, Notification, Offer, Payment, User
+from app.models import Notification, User
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.organizer_reward import PAYING_PROVIDERS
 from app.payments.ending import months_after
 from app.payments.holding import SAME_CHECKOUT

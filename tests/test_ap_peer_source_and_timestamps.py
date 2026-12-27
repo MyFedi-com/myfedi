@@ -188,7 +188,7 @@ class TestWhenAPeerSaysItWasCreated:
         ('2024-01-01T00:00:00-05:00', datetime(2024, 1, 1, 5, 0)),
     ])
     def test_a_readable_published_is_stored_as_utc(self, app, published, expected):
-        from app.models import parse_ap_timestamp
+        from app.ap_values import parse_ap_timestamp
 
         assert parse_ap_timestamp(published) == expected
 
@@ -197,7 +197,8 @@ class TestWhenAPeerSaysItWasCreated:
     def test_an_unreadable_published_falls_back_to_now(self, app, published):
         """`parse_ap_timestamp(...) or utcnow()` is what each constructor does
         now, and this is the value it hands over."""
-        from app.models import parse_ap_timestamp, utcnow
+        from app.models import utcnow
+        from app.ap_values import parse_ap_timestamp
 
         before = utcnow()
         value = parse_ap_timestamp(published) or utcnow()
@@ -209,7 +210,7 @@ class TestWhenAPeerSaysItWasCreated:
         """fromisoformat reads both, but their UTC instants fall before year 1 and after year 9999, and the
         conversion raised OverflowError outside the try -- losing the post. They are unreadable, as any other
         date is. Found by the models_timestamps fuzz target."""
-        from app.models import parse_ap_published, parse_ap_timestamp
+        from app.ap_values import parse_ap_published, parse_ap_timestamp
 
         assert parse_ap_timestamp(published) is None
         assert parse_ap_published(published) is None
@@ -240,7 +241,7 @@ class TestWhenAPeerSaysItWasCreated:
 
         assert user.created == datetime(2024, 1, 1, 0, 0)  # the offset is gone
 
-        from app.models import parse_ap_timestamp
+        from app.ap_values import parse_ap_timestamp
         assert parse_ap_timestamp('2024-01-01T00:00:00+05:00') == \
             datetime(2023, 12, 31, 19, 0)
 
@@ -325,7 +326,8 @@ class TestACommunityAndAFeedGetTheSameTreatment:
     `updated` cannot be masked by a readable `published`."""
 
     def test_a_community_takes_both(self, app, db_session):
-        from app.models import parse_ap_timestamp, utcnow
+        from app.models import utcnow
+        from app.ap_values import parse_ap_timestamp
 
         before = utcnow()
         community = Community(
@@ -340,7 +342,8 @@ class TestACommunityAndAFeedGetTheSameTreatment:
         assert community.last_active >= before
 
     def test_a_feed_takes_both(self, app, db_session, api_baseline):
-        from app.models import parse_ap_timestamp, utcnow
+        from app.models import utcnow
+        from app.ap_values import parse_ap_timestamp
 
         before = utcnow()
         feed = Feed(name='newsfeed', title='News', machine_name='newsfeed',
@@ -520,16 +523,17 @@ class TestAPublishedDateIsNeverInTheFuture:
 
     def test_a_past_date_is_kept(self, app):
         from datetime import datetime
-        from app.models import parse_ap_published
+        from app.ap_values import parse_ap_published
         assert parse_ap_published('2020-06-01T12:00:00Z') == datetime(2020, 6, 1, 12, 0, 0)
 
     def test_a_future_date_is_now(self, app):
         from datetime import timedelta
-        from app.models import parse_ap_published, utcnow
+        from app.models import utcnow
+        from app.ap_values import parse_ap_published
         before = utcnow()
         clamped = parse_ap_published('2999-01-01T00:00:00Z')
         assert before <= clamped <= utcnow() + timedelta(seconds=1)
 
     def test_an_unreadable_date_is_none(self, app):
-        from app.models import parse_ap_published
+        from app.ap_values import parse_ap_published
         assert parse_ap_published('not a date') is None

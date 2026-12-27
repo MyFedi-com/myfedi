@@ -26,7 +26,8 @@ from app.auth.util import register_user_from_api
 from app.bearer import bearer_credentials
 from app.mastodon import bp
 from app.mastodon.entities import account
-from app.models import OAuthApp, email_refused
+from app.models import OAuthApp
+from app.tables.email_blocks import email_refused
 from app.onion import is_onion_request
 from app.oauth_scopes import ADMIN_SCOPES, SCOPES
 from app.oauth_server import tokens

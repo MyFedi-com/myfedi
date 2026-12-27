@@ -5,7 +5,9 @@ from flask_babel import _
 
 from app.connections import Service
 from app.constants import POST_STATUS_PUBLISHED, VISIBILITY_PUBLIC
-from app.models import Post, SocialConnection, media_of
+from app.models import Post
+from app.tables.connections import SocialConnection
+from app.media_paths import media_of
 
 DROP = 'drop'   # never goes, and no row says so: the post is private, or not this service's shape
 

@@ -66,9 +66,11 @@ from app.relays.refusals import record_relay_refusal
 from app.rsa_keys import RsaKeys  # noqa: F401  (re-exported: RsaKeys has always been imported from here)
 from app.delivery_health import record_delivery
 from app.storefront import acting_domain, primary_domain, domain_base_url, domain_for_host, domain_rows, is_hosted_uri
-from app.models import _as_text, utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue, public_key_pem
-from app.utils import HOSTED_FETCH_STATUS, RequestNotSendable, ResponseTooLarge, _capped_get, _capped_request, \
-    get_request_capped, get_task_session, is_invalid_get_request_uri, user_agent
+from app.models import utcnow, ActivityPubLog, Community, Instance, CommunityMember, User, SendQueue
+from app.ap_values import _as_text, public_key_pem
+from app.utils import get_request_capped, get_task_session, is_invalid_get_request_uri
+from app.capped_fetch import HOSTED_FETCH_STATUS, RequestNotSendable, ResponseTooLarge, _capped_get, _capped_request, \
+    user_agent
 from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
 from app.activitypub.objects import host_of
 

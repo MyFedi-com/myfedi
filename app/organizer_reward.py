@@ -6,7 +6,8 @@ not import app.referral, which imports it."""
 from sqlalchemy import and_, exists, func, or_
 
 from app.extensions import db
-from app.models import MemberSubscription, Offer, Payment, Referral, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, Referral
 from app.payments.holding import SAME_CHECKOUT, _paid_for, capped
 from app.utils import get_setting
 

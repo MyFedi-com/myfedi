@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 from flask import current_app
 
-from app.models import Offer, Payment, PaymentProvider, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import Offer, Payment, PaymentProvider
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.credentials import CredentialsUnavailable, unseal
 from app.payments.discounts import discounted

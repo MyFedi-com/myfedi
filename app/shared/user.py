@@ -24,6 +24,7 @@ import app.activitypub.util as ap_util
 import app.chat.util as chat_util
 import app.federation_urls as federation_urls
 import app.extensions as app_pkg
+from app.activitypub import inboxes
 
 
 # only called from API for now, but can be called from web using [un]block_another_user(user.id, SRC_WEB)
@@ -453,7 +454,7 @@ def _answer_follow(user: User, requester: User, accept: bool) -> None:
                              "type": "Follow", "id": federation_urls.activity_id('follow', user, gibberish(32))},
                   "type": "Accept" if accept else "Reject",
                   "id": federation_urls.activity_id('accept' if accept else 'reject', user, gibberish(32))}
-        ap_signature.send_post_request(ap_util.follow_answer_inbox(requester), answer, user.private_key,
+        ap_signature.send_post_request(inboxes.follow_answer_inbox(requester), answer, user.private_key,
                                        f"{user.public_url()}#main-key")
 
 

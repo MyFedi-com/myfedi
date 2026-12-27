@@ -10,7 +10,8 @@ from app.activitypub.serializers import peertube_video, uses_peertube_video
 from app.activitypub.util import post_to_page
 from app.constants import (COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_VIDEO_CHANNEL, POST_TYPE_ARTICLE,
                            POST_TYPE_LINK, POST_TYPE_VIDEO, VISIBILITY_FOLLOWERS)
-from app.models import File, Language, Tag, media_of
+from app.models import File, Language, Tag
+from app.media_paths import media_of
 from app.shared.media import with_media
 from tests.factories import make_community, make_instance, make_post, make_post_flair, make_user
 

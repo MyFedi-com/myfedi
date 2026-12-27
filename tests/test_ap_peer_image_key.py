@@ -38,7 +38,8 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.models import File, Post, Site, image_url_from
+from app.models import File, Post, Site
+from app.ap_values import image_url_from
 from app.shared.new_content import new_post
 
 AUTHOR = 'https://remote.test/u/someone'

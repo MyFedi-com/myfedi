@@ -43,29 +43,34 @@ from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, address
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
     send_post_request, verify_with_key_refresh, request_key_id
 from app.activitypub.custom_emoji import learn_emoji, remote_emoji
-from app.activitypub.util import learn_relayed_reaction_emoji, resolve_undone
+from app.activitypub.util import learn_relayed_reaction_emoji
+from app.activitypub.dedupe import resolve_undone
 from app.mastodon.chats import member_conversation
 from app.mastodon.ids import status_id
-from app.activitypub.util import _activitypub_response, _id_of, _local_blocklist_or_404, active_half_year, \
-    active_month, activity_accepted_key, activity_dedupe_key, ACTOR_UPDATE_TYPES, announce_target_uri, \
-    ANNOUNCED_DELETE_DEFERRED, ANNOUNCED_GROUP_DELETE_REFUSED, ban_user, claim_activity, comment_count_collections, \
-    comment_model_to_json, community_actor_data, community_ban_remove_data, community_members, \
-    comparable_authority, create_activity_of, create_post, create_post_reply, cross_origin_delete_delay, \
-    current_as_sent, current_ld_signed, current_signed_at, DEFERRABLE_TYPES, deferred_count_key, DEFERRED_HEADERS, \
-    deferred_key, DEFERRED_MAX_BYTES, DEFERRED_PER_HOST, DEFERRED_SECONDS, delete_post_or_comment, \
-    delete_remote_group, ensure_domains_match, find_actor_or_create, find_actor_or_create_cached, find_community, \
-    find_liked_object, find_microblogging_community, find_reported_object, follow_answer_inbox, FOLLOW_TYPES, \
-    GROUP_DELETED_MESSAGE, held_vote_direction, is_activitypub_request, is_vote, LD_SIGNED_LOG_PREFIX, \
-    local_comments, local_posts, log_incoming_ap, mark_accepted, may_delete_group, MEDIA_OBJECT_TYPES, \
-    media_url_from, MEDIA_URL_KIND, names_actor, NEW_CONTENT_TYPES, NO_STRING_TYPE_MESSAGE, \
-    normalise_activity_types, object_has_missing_fields, PARKED_RERUN_ENVIRON, parse_ban_expiry, \
-    post_replies_for_ap, post_to_activity, post_to_page, proactively_delete_content, process_announce_of_uri, \
-    process_quote_boost, process_report, refresh_community_profile, refresh_community_profile_task, \
-    refresh_user_profile_task, release_activity, release_undone_activity, resolve_remote_post_from_search, \
+from app.activitypub.util import _activitypub_response, _local_blocklist_or_404, active_half_year, active_month, \
+    ACTOR_UPDATE_TYPES, ANNOUNCED_DELETE_DEFERRED, ANNOUNCED_GROUP_DELETE_REFUSED, ban_user, \
+    comment_count_collections, comment_model_to_json, community_actor_data, community_ban_remove_data, \
+    community_members, create_activity_of, create_post, create_post_reply, cross_origin_delete_delay, current_as_sent, \
+    current_ld_signed, delete_post_or_comment, delete_remote_group, ensure_domains_match, find_actor_or_create, \
+    find_actor_or_create_cached, find_community, find_liked_object, find_microblogging_community, \
+    find_reported_object, GROUP_DELETED_MESSAGE, held_vote_direction, is_activitypub_request, is_vote, \
+    LD_SIGNED_LOG_PREFIX, local_comments, local_posts, log_incoming_ap, may_delete_group, object_has_missing_fields, \
+    parse_ban_expiry, post_replies_for_ap, post_to_activity, post_to_page, proactively_delete_content, \
+    process_announce_of_uri, process_quote_boost, process_report, refresh_community_profile, \
+    refresh_community_profile_task, refresh_user_profile_task, resolve_remote_post_from_search, \
     restore_post_or_comment, site_ban_remove_data, unban_user, undo_boost, undo_reaction, undo_vote, \
     update_post_from_activity, update_post_reply_from_activity, user_followers_count, user_following_count, \
     user_liked_count, users_total, verify_announced_inner, verify_ld_accepted_activity, verify_object_from_source, \
-    vote_state, VOTE_TYPES, withdraw_flag
+    vote_state, withdraw_flag
+from app.activitypub.content_fields import MEDIA_OBJECT_TYPES, media_url_from, MEDIA_URL_KIND, NEW_CONTENT_TYPES
+from app.activitypub.addressing import announce_target_uri
+from app.activitypub.type_names import NO_STRING_TYPE_MESSAGE, normalise_activity_types
+from app.activitypub.inboxes import follow_answer_inbox
+from app.activitypub.dedupe import activity_accepted_key, activity_dedupe_key, claim_activity, current_signed_at, \
+    DEFERRABLE_TYPES, deferred_count_key, DEFERRED_HEADERS, deferred_key, DEFERRED_MAX_BYTES, DEFERRED_PER_HOST, \
+    DEFERRED_SECONDS, FOLLOW_TYPES, mark_accepted, PARKED_RERUN_ENVIRON, release_activity, release_undone_activity, \
+    VOTE_TYPES
+from app.activitypub.ids import _id_of, comparable_authority, names_actor
 from app.activitypub.objects import post_count_collections
 from app.activitypub.fetch import remote_object_to_json
 # The module, not the name: app.community.routes reaches this file through
@@ -126,14 +131,17 @@ import app.user.routes as user_routes
 from app.user.utils import search_for_user
 from app.email_address import normalised_ip
 from app.bearer import bearer_credentials
-from app.utils import FETCH_MAX_BYTES, banned_ip_addresses, user_banned_from_community, gibberish, get_setting, community_membership, ap_datetime, ip_address, can_downvote, \
-    can_upvote, can_create_post, awaken_dormant_instance, shorten_string, can_create_post_reply, sha256_digest, \
-    community_moderators, html_to_text, add_to_modlog, instance_banned, get_redis_connection, \
-    feed_membership, feed_readable_by, get_task_session, patch_db_session, \
-    blocked_phrases, orjson_response, moderating_communities, joined_communities, moderating_communities_ids, \
+from app.utils import banned_ip_addresses, user_banned_from_community, gibberish, get_setting, community_membership, \
+    ap_datetime, ip_address, can_downvote, can_upvote, can_create_post, awaken_dormant_instance, shorten_string, \
+    can_create_post_reply, sha256_digest, community_moderators, html_to_text, add_to_modlog, instance_banned, \
+    get_redis_connection, feed_membership, feed_readable_by, get_task_session, patch_db_session, blocked_phrases, \
+    orjson_response, moderating_communities, joined_communities, moderating_communities_ids, \
     moderating_communities_ids_all_users, publish_sse_event, blocked_users, block_honey_pot, instance_allowed, \
-    requestor_domain, accepted_media_ranges, url_host, markdown_to_html, allowlist_html, blocklist_membership, \
-    activity_is_type, admin_required, login_required
+    requestor_domain, markdown_to_html, allowlist_html, blocklist_membership, activity_is_type, admin_required, \
+    login_required
+from app.media_ranges import accepted_media_ranges
+from app.url_checks import url_host
+from app.capped_fetch import FETCH_MAX_BYTES
 from app.permissions import user_access
 import urllib.parse
 import app.extensions as app_pkg

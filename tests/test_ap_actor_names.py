@@ -59,7 +59,8 @@ import pytest
 
 from app import db
 from app.activitypub.util import actor_json_to_model, refresh_user_profile_task
-from app.models import Community, Feed, User, actor_name_from_ap
+from app.models import Community, Feed, User
+from app.ap_values import actor_name_from_ap
 from tests.factories import peer_actor_json, peer_instance
 from tests.test_ap_refresh_profiles import (PEER, _person_document,
                                             _remote_user, _serve)

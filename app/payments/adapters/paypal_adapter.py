@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from app.models import MemberSubscription, Offer, Payment, PaymentProvider
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentProvider
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.adapters.btcpay_adapter import from_minor, to_minor
 from app.payments.credentials import CredentialsUnavailable, unseal

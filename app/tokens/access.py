@@ -16,6 +16,7 @@ import app.models as models
 import app.storefront as storefront
 import app.utils as utils   # app.utils imports app.ui, which imports this package: looked up when called
 from app.local_only import hidden_here
+from app.tables import themes
 
 
 def owner_visible(kind: str, owner_id: int) -> bool:
@@ -34,6 +35,6 @@ def owner_visible(kind: str, owner_id: int) -> bool:
         return user is not None and user.ap_id is None and not user.deleted and not user.banned and \
             not hidden_here(user)
     if kind == 'theme':
-        theme = db.session.get(models.CustomTheme, owner_id)
+        theme = db.session.get(themes.CustomTheme, owner_id)
         return theme is not None and theme.site_domain_id == storefront.current_storefront().id
     return False

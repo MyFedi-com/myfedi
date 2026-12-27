@@ -48,7 +48,8 @@ from app.activitypub.ld_contexts import (BUNDLED_LD_CONTEXTS, LDCoverageError, c
 from app.activitypub.signature import (LD_MAX_NESTING_DEPTH, HttpSignature, LDSignature, parse_http_date,
                                        parse_ld_date, parse_signature_header, signature_part)
 from app.activitypub.signature_errors import KeyMismatchError, VerificationError, VerificationFormatError
-from app.utils import ResponseTooLarge, UnreadableEncoding, _read_capped_body, accepted_media_ranges
+from app.media_ranges import accepted_media_ranges
+from app.capped_fetch import ResponseTooLarge, UnreadableEncoding, _read_capped_body
 from tests.fuzz.targets._target import Target, hold_to_budget, machine_slowdown
 
 # One key for every check, made once: generating RSA keys per input would cost the campaign most of its budget.

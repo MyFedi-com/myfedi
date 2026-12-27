@@ -11,7 +11,8 @@ from app.discovery import KIND_COMMUNITY, KIND_PERSON, PLATFORMS, castopod, mast
 from app.discovery.filters import URL_LIMIT, banned_domain_names, clean_https_url, clean_name, host_is_excluded, \
     looks_nsfw, peertube_isolated_hosts
 from app.discovery.timing import timed
-from app.models import DiscoveryEntry, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoveryEntry
 
 EXPIRY_DAYS = 30
 MAX_PER_HOST = 20

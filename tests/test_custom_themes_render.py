@@ -11,7 +11,8 @@ from flask import g
 from app import db
 from app.custom_themes import custom_identifier, theme_version
 from app.login_gate import LAPSED_OPEN
-from app.models import Community, CustomTheme, CustomThemeFile, Site
+from app.models import Community, Site
+from app.tables.themes import CustomTheme, CustomThemeFile
 from app.storefront import clear_domain_cache
 from app.utils import current_theme, template_theme, theme_label, theme_stylesheet_url
 from tests.test_branding_pages import onion_branding, page, visit

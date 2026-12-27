@@ -33,7 +33,7 @@ from app.connections.content import StoredVideo, as_jpeg, cut, image_bytes, plai
 from app.connections.eligibility import uploaded_video
 from app.connections.http import fetch
 from app.constants import POST_TYPE_VIDEO
-from app.models import media_of
+from app.media_paths import media_of
 
 AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth'
 TOKEN = 'https://oauth2.googleapis.com/token'

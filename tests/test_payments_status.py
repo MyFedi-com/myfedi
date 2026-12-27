@@ -4,7 +4,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from app import db
-from app.models import MemberSubscription, Offer, Payment, User
+from app.models import User
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.status import subscription_filter, subscription_statuses
 from tests.factories import make_instance, make_user
 

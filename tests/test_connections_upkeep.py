@@ -10,7 +10,8 @@ from app import cli, db
 from app.clock import utcnow
 from app.connections import upkeep
 from app.connections.tokens import seal_tokens
-from app.models import Notification, SocialConnection
+from app.models import Notification
+from app.tables.connections import SocialConnection
 
 TOKEN = 'https://oauth2.googleapis.com/token'
 REVOKE = 'https://oauth2.googleapis.com/revoke'

@@ -4,7 +4,7 @@ since one bad field rejects the whole object."""
 
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, POST_TYPE_VIDEO
 from app.federation_urls import object_base
-from app.models import media_of, rendition_name, renditions_of
+from app.media_paths import media_of, rendition_name, renditions_of
 from app.utils import ap_datetime, guess_mime_type
 from app.visibility import is_open
 

@@ -728,7 +728,7 @@ def drawn(*names):
 
 def test_an_upload_never_takes_a_base_name_a_file_already_has(admin_domain_branding_admin, admin_domain_branding_domains, admin_domain_branding_media, monkeypatch):
     write_media(admin_domain_branding_media, 'logo_Taken.png', 'logo_Taken_32.png', 'logo_Other.png')
-    monkeypatch.setattr('app.admin.routes.gibberish', drawn('Taken', 'Fresh'))
+    monkeypatch.setattr('app.admin.logos.gibberish', drawn('Taken', 'Fresh'))
     assert save(admin_domain_branding_admin, admin_domain_branding_domains['shop'], logo=(io.BytesIO(png()), 'shop.png')).status_code == 302
     assert own_row(admin_domain_branding_domains['shop']).logo == '/static/media/logo_Fresh_100.png'
     for name in ('logo_Taken.png', 'logo_Taken_32.png', 'logo_Other.png'):
@@ -740,7 +740,7 @@ def test_an_original_another_upload_just_wrote_is_never_overwritten(admin_domain
     write_media(admin_domain_branding_media, 'logo_Raced.png')
     real_listdir = os.listdir
     monkeypatch.setattr('app.admin.routes.os.listdir', lambda path: [n for n in real_listdir(path) if 'Raced' not in n])
-    monkeypatch.setattr('app.admin.routes.gibberish', drawn('Raced', 'Fresh'))
+    monkeypatch.setattr('app.admin.logos.gibberish', drawn('Raced', 'Fresh'))
     assert save(admin_domain_branding_admin, admin_domain_branding_domains['shop'], logo=(io.BytesIO(png()), 'shop.png')).status_code == 302
     assert (admin_domain_branding_media / 'logo_Raced.png').read_bytes() == b'already here'
     assert own_row(admin_domain_branding_domains['shop']).logo == '/static/media/logo_Fresh_100.png'
@@ -750,7 +750,7 @@ def test_a_failed_upload_removes_only_the_files_it_wrote(admin_domain_branding_a
     """The third PNG copy fails. The two copies and the original this upload wrote go (one already removed meanwhile
     is no error); a file another worker wrote under the same base meanwhile stays, as does every other file."""
     write_media(admin_domain_branding_media, 'logo_Other.png')
-    monkeypatch.setattr('app.admin.routes.gibberish', drawn('Fresh'))
+    monkeypatch.setattr('app.admin.logos.gibberish', drawn('Fresh'))
     upload, real_save, saves = png(), Image.Image.save, []   # the upload's bytes made before save is patched
 
     def failing_third(image, path, *args, **kwargs):

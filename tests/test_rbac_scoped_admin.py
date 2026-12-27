@@ -12,8 +12,8 @@ import pytest
 
 from app import db
 from app.constants import REPORT_STATE_NEW
-from app.models import MemberSubscription, Offer, Referral, Report, Role, RolePermission, SiteDomain, UserRegistration, \
-    role_grant
+from app.models import Report, Role, RolePermission, SiteDomain, UserRegistration, role_grant
+from app.tables.payments import MemberSubscription, Offer, Referral
 from app.roles import seed_default_roles
 from app.storefront import clear_domain_cache, primary_domain, domain_by_id
 from tests.factories import admin_role, grant_role, limit_role, make_community, make_instance, make_post, make_user

@@ -15,7 +15,8 @@ from sqlalchemy import text
 from app import db
 from app.complimentary import KIND, complimentary_of, complimentary_offer, end_complimentary, grant_complimentary, \
     grant_to_new_account
-from app.models import CmsPage, MemberSubscription, Offer, PromoCode, Site, SiteDomain, utcnow
+from app.models import CmsPage, Site, SiteDomain, utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.core import end_expired_prepaid, end_subscriptions_of, refresh_access, remind_expiring_prepaid

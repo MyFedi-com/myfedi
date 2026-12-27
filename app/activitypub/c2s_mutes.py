@@ -23,8 +23,9 @@ from app.shared import domain as shared_domain
 from app.shared import site as shared_site
 from app.shared import user as shared_user
 from app.storefront import hidden_instance_ids, host_hidden_here, host_not_hidden_clause, instance_visible_here
-from app.utils import Authorised, canonical_host, filtered_out_communities, user_filters_home, user_filters_posts, \
+from app.utils import Authorised, filtered_out_communities, user_filters_home, user_filters_posts, \
     user_filters_replies
+from app.url_checks import canonical_host
 
 TITLE_LENGTH = (3, 50)   # the website's filter form (KeywordFilterEditForm)
 KEYWORDS_LENGTH = (3, 500)   # likewise: the keywords, one a line, in at most 500 characters

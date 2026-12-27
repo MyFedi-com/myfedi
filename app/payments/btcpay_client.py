@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from app.models import PaymentProvider
+from app.tables.payments import PaymentProvider
 from app.payments.errors import ProviderError
 from app.payments.credentials import CredentialsUnavailable, unseal
 

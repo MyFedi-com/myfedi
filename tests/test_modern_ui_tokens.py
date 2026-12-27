@@ -14,7 +14,8 @@ from bs4 import BeautifulSoup
 from sqlalchemy import text
 
 from app import db
-from app.models import TokenSet, default_config
+from app.models import default_config
+from app.tables.themes import TokenSet
 from app.storefront import clear_domain_cache
 from app.tokens import (DEFAULT_CSS_PATH, DEFAULT_PATH, context_allowed, default_css, default_tokens, find, load,
                         store, stylesheet, token_stylesheets)

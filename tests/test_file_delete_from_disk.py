@@ -18,7 +18,8 @@ from flask import current_app, g
 from sqlalchemy import text
 
 from app import db
-from app.models import File, Site, _records_naming, s3_key_from_url, s3_object_is_referenced_elsewhere
+from app.models import File, Site, _records_naming, s3_object_is_referenced_elsewhere
+from app.media_paths import s3_key_from_url
 from app.shared.upload import process_file_delete
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_site, make_user
 

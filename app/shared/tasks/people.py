@@ -60,7 +60,8 @@ from sqlalchemy import func, or_   # noqa: E402
 
 from app.models import Instance, UserExtraField   # noqa: E402
 from app.storefront import hosted_instance_ids   # noqa: E402
-from app.utils import PAGE_MAX_BYTES, get_request   # noqa: E402
+from app.utils import get_request  # noqa: E402
+from app.capped_fetch import PAGE_MAX_BYTES  # noqa: E402
 
 RECHECK_AFTER = timedelta(days=7)
 RECHECK_DAILY = 500   # local people a day, and as many remote people (P8)

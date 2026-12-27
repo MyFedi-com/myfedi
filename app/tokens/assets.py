@@ -31,6 +31,7 @@ from sqlalchemy import text
 import app.tokens as tokens_pkg
 from sqlalchemy import event
 from sqlalchemy.orm import Session, object_session
+from app.tables import themes
 
 MEDIA = 'app/static/media/tokens'
 _STORED = re.compile(r'/static/media/tokens/[0-9a-f]{32}\.bin')
@@ -131,8 +132,8 @@ def image_bytes(data: bytes) -> tuple[bytes, int, int]:
 
 
 def assets_of(kind: str, owner_id: int) -> list:
-    return db.session.query(models.TokenAsset).filter_by(owner_kind=kind, owner_id=owner_id) \
-        .order_by(models.TokenAsset.id).all()
+    return db.session.query(themes.TokenAsset).filter_by(owner_kind=kind, owner_id=owner_id) \
+        .order_by(themes.TokenAsset.id).all()
 
 
 def _count_attempt(kind: str, owner_id: int) -> None:
@@ -200,7 +201,7 @@ def add(kind: str, owner_id: int, upload_name: str, data: bytes):
         raise AssetError(f'A theme holds at most {ASSETS_MAX} uploads.')
     if sum(asset.size for asset in existing) + len(stored) > OWNER_BYTES:
         raise AssetError(f'A theme\'s uploads are at most {OWNER_BYTES // (1024 * 1024)} MB together.')
-    row = models.TokenAsset(owner_kind=kind, owner_id=owner_id, kind=asset_kind, name=clean_name(upload_name),
+    row = themes.TokenAsset(owner_kind=kind, owner_id=owner_id, kind=asset_kind, name=clean_name(upload_name),
                             path=_store(stored), mime_type=MIME[asset_kind], size=len(stored),
                             digest=hashlib.sha256(stored).hexdigest(), width=width, height=height,
                             created_at=models.utcnow())
@@ -213,7 +214,7 @@ def copy_of(asset, kind: str, owner_id: int):
     """A copy of `asset`, file and all, owned by (`kind`, `owner_id`): a copied custom theme's (custom theme tokens
     spec §3.1). It was checked when it was uploaded and is copied byte for byte. OSError when its file is gone."""
     stored = read(asset)
-    row = models.TokenAsset(owner_kind=kind, owner_id=owner_id, kind=asset.kind, name=asset.name, path=_store(stored),
+    row = themes.TokenAsset(owner_kind=kind, owner_id=owner_id, kind=asset.kind, name=asset.name, path=_store(stored),
                             mime_type=asset.mime_type, size=asset.size, digest=asset.digest, width=asset.width,
                             height=asset.height, created_at=models.utcnow())
     db.session.add(row)
@@ -254,7 +255,7 @@ def remove(asset) -> None:
 _PENDING = 'token_asset_unlink'
 
 
-@event.listens_for(models.TokenAsset, 'after_delete')
+@event.listens_for(themes.TokenAsset, 'after_delete')
 def _deleted(_mapper, _connection, target) -> None:
     """Whoever deletes an upload's row (a removal, its owner's deletion in app.models), its stored file is unlinked
     once that commits, never before: a rolled-back removal keeps a file its row still names (review)."""

@@ -44,7 +44,7 @@ from app import db
 from app.activitypub.util import post_to_page, update_post_from_activity
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_LINK
 from app.models import Post
-from app.utils import url_is_storable
+from app.url_checks import url_is_storable
 from app.shared.new_content import new_post
 
 pytestmark = pytest.mark.usefixtures('site')

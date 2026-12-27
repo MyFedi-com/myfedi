@@ -6,8 +6,9 @@ import pytest
 from bs4 import BeautifulSoup
 
 from app import utils
-from app.utils import (allowlist_html, community_link_to_href, feed_link_to_href, html_to_text, markdown_to_html,
-                       person_link_to_href, sub_skipping, url_host)
+from app.utils import allowlist_html, community_link_to_href, feed_link_to_href, html_to_text, markdown_to_html, \
+    person_link_to_href, sub_skipping
+from app.url_checks import url_host
 from tests.linear_time import grows_linearly
 from tests.test_markdown_to_html import corpus_texts, random_texts
 

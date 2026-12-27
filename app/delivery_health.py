@@ -19,7 +19,8 @@ from app.extensions import db
 from app.clock import utcnow
 from app.constants import NOTIF_DEFAULT
 from app.email import send_email
-from app.models import DeliveryAlert, DeliveryCount, Instance, Notification
+from app.models import Instance, Notification
+from app.tables.delivery import DeliveryAlert, DeliveryCount
 from app.utils import recipients_for
 
 # The Redis key format; fastapi_server.py writes it too (tests/test_delivery_health.py holds the two equal)

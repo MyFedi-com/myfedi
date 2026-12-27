@@ -17,10 +17,10 @@ from app.activitypub.util import active_month
 from app.activitypub.objects import normalise_actor_string
 from app.constants import *
 import app.discovery.credits as discovery_credits   # the module, not names: app.discovery.credits imports this package indirectly
-from app.models import ChatMessage, Community, Language, Instance, Post, PostReply, User, utcnow, federation_base, \
-    AllowedInstances, BannedInstances, Site, Feed, FeedItem, Topic, CommunityFlair, \
-    UserNote, Poll, Event, PollChoice, Conversation, Report, File, post_file, NotificationSubscription, Blocklist, \
-    BlocklistItem, Domain, Filter
+from app.models import ChatMessage, Community, Language, Instance, Post, PostReply, User, utcnow, AllowedInstances, \
+    BannedInstances, Site, Feed, FeedItem, Topic, CommunityFlair, UserNote, Poll, Event, PollChoice, Conversation, \
+    Report, File, post_file, NotificationSubscription, Blocklist, BlocklistItem, Domain, Filter
+from app.models import federation_base
 from app.post.util import tags_to_string, flair_to_string
 from app.utils import blocked_communities, blocked_or_banned_instances, blocked_users, communities_banned_from, \
     get_setting, \

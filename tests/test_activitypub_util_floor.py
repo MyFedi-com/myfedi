@@ -9,10 +9,9 @@ import pytest
 
 from app import db
 from app.activitypub import util as ap_util
-from app.activitypub.util import (castopod_episode_url, fetch_castopod_episode_audio,
-                                  fetch_castopod_episode_audio_task, find_instance_id,
-                                  podcast_episode_title, refresh_community_profile_task,
-                                  refresh_feed_profile_task)
+from app.activitypub.util import fetch_castopod_episode_audio, fetch_castopod_episode_audio_task, find_instance_id, \
+    refresh_community_profile_task, refresh_feed_profile_task
+from app.activitypub.castopod_episodes import castopod_episode_url, podcast_episode_title
 from tests.factories import make_instance, seed_signing_site
 from tests.test_ap_refresh_profiles import _remote_community, _remote_feed
 from tests.test_podcast_episode_audio import (ANNOUNCEMENT, AUDIO, EPISODE, PEER, _episode, _ingest)

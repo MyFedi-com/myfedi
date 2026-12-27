@@ -11,7 +11,8 @@ from flask_wtf.csrf import generate_csrf
 from sqlalchemy import event
 
 from app import db
-from app.models import MemberSubscription, Notification, Offer, Payment, Site, utcnow
+from app.models import Notification, Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid, prepaid_start, remind_expiring_prepaid
 from app.payments.ending import end_at_month_end, month_end, months_after, scheduled_end
 from app.payments.events import Paid, Refunded, SubscriptionEnded

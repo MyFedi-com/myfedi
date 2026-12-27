@@ -6,7 +6,7 @@ from flask import current_app
 
 from app.extensions import db
 from app.discovery import SYNC_ACCEPTED, SYNC_FAILED
-from app.models import DiscoveryPersonSync, DiscoverySync
+from app.tables.discovery import DiscoveryPersonSync, DiscoverySync
 
 # Delivery answers that mean the peer will not take this Follow as sent; a 5xx and 429 are retried by the send
 # queue, and a transport failure is transient, so neither is final

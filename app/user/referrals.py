@@ -4,7 +4,7 @@ from flask_babel import _
 from flask_login import current_user
 
 from app.extensions import db
-from app.models import Offer, PromoCode, PromoCodeUse
+from app.tables.payments import Offer, PromoCode, PromoCodeUse
 from app.organizer_reward import free_until, paying_referrals, qualifies_for_quota, threshold
 from app.payments.discounts import DISCOUNT_KINDS, usable as discount_usable
 from app.payments.gifts import Benefit, default_referral_benefit, deletable as gift_deletable, delete_gift_code, \

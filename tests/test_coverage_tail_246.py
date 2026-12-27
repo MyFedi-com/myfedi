@@ -27,11 +27,10 @@ from flask import g
 from app import db
 from app.models import (CommunityBan, CommunityBlock, DomainBlock, Domain, InstanceBan,
                         InstanceBlock, Site, UserBlock)
-from app.utils import (banned_instances, blocked_communities, blocked_domains,
-                       blocked_instances, blocked_or_banned_instances, blocked_phrases,
-                       blocked_referrers, blocked_users, communities_banned_from,
-                       MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get, opengraph_parse,
-                       url_to_thumbnail_file)
+from app.utils import banned_instances, blocked_communities, blocked_domains, blocked_instances, \
+    blocked_or_banned_instances, blocked_phrases, blocked_referrers, blocked_users, communities_banned_from, \
+    opengraph_parse, url_to_thumbnail_file
+from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get
 from tests.factories import make_community, make_instance, make_user
 
 

@@ -447,7 +447,7 @@ class TestAQuickPostsConnectedAccounts:
 
     def connect(self, alice, default_on):
         from app.connections.tokens import seal_tokens
-        from app.models import SocialConnection
+        from app.tables.connections import SocialConnection
         connection = SocialConnection(user_id=alice.id, service='fake', remote_id='acct-1', remote_name='@me@fake',
                                       default_on=default_on,
                                       sealed_tokens=seal_tokens({'access': 'tok-1', 'expires_at': None}))
@@ -456,7 +456,7 @@ class TestAQuickPostsConnectedAccounts:
         return connection
 
     def copies(self, alice):
-        from app.models import SocialCrosspost
+        from app.tables.connections import SocialCrosspost
         post = Post.query.filter_by(user_id=alice.id).one()
         return [row.connection_id for row in SocialCrosspost.query.filter_by(post_id=post.id)]
 

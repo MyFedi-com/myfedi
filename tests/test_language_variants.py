@@ -2,8 +2,8 @@
 import pytest
 
 from app import db
-from app.activitypub.util import (MAX_LANGUAGE_VARIANTS, language_variants_from, object_language,
-                                  primary_subtag)
+from app.activitypub.util import object_language
+from app.activitypub.content_fields import MAX_LANGUAGE_VARIANTS, language_variants_from, primary_subtag
 from app.models import Language, Post, PostReply
 
 QUOTED = 'https://other.test/notes/9'

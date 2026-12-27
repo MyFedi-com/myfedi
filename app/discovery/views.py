@@ -15,7 +15,8 @@ from app.discovery.sources import is_hostname
 from app.main import bp
 from app.post.util import hosted_post_for_viewer
 from app.storefront import is_hosted_uri
-from app.models import Community, DiscoveryEntry, User
+from app.models import Community, User
+from app.tables.discovery import DiscoveryEntry
 from app.utils import login_required, show_ban_message
 
 

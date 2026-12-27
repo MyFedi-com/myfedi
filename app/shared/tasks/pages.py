@@ -9,8 +9,8 @@ from app.activitypub.signature import default_context, send_post_request
 from app.constants import POST_TYPE_LINK, POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_VIDEO, \
     POST_TYPE_POLL, MICROBLOG_APPS, NOTIF_MENTION, POST_TYPE_EVENT, POST_TYPE_GALLERY
 from app.federation_urls import activity_id, hosted_domain_names, object_base
-from app.models import Instance, Notification, Poll, PollChoice, Post, User, UserFollower, utcnow, Event, \
-    Community, more_info_link
+from app.models import Instance, Notification, Poll, PollChoice, Post, User, UserFollower, utcnow, Event, Community
+from app.ap_values import more_info_link
 from app.local_only import federated_mentions
 from app.mentions import mentioned_users_found_by
 from app.microblog_feed import post_in_feed

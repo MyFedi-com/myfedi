@@ -39,7 +39,7 @@ from app.admin.util import (directory_candidates, fetch_mastodon_directory,
 from app.constants import POST_TYPE_IMAGE
 from app.models import (ActivityPubLog, Community, CommunityMember, File, Instance, Post,
                         Site, Topic, User)
-from app.utils import FETCH_MAX_BYTES, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, PAGE_MAX_BYTES
+from app.capped_fetch import FETCH_MAX_BYTES, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, PAGE_MAX_BYTES
 from tests.factories import (make_community, make_community_member, make_file,
                              make_post, make_user)
 

@@ -8,7 +8,8 @@ from datetime import timedelta
 import pytest
 
 from app import db
-from app.models import CustomTheme, CustomThemeTemplate, ModLog, Role, RolePermission
+from app.models import ModLog, Role, RolePermission
+from app.tables.themes import CustomTheme, CustomThemeTemplate
 from app.clock import utcnow
 from tests.factories import grant_permission, grant_role, limit_role
 from tests.test_custom_themes_admin import Actor, themes_url

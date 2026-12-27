@@ -10,7 +10,8 @@ from app.discovery import instance_actor
 from app.discovery.instance_answers import instance_actor_answer, record_delivery_refusal
 from app.discovery.people import desired_people, reconcile_people
 from app.discovery.sync import reconcile_sync_task
-from app.models import DiscoveryExclusion, DiscoveryPersonSync, Instance, User, utcnow
+from app.models import Instance, User, utcnow
+from app.tables.discovery import DiscoveryExclusion, DiscoveryPersonSync
 from app.utils import set_setting
 from tests.discovery_fixtures import add_entry, fresh_cache  # noqa: F401
 from tests.factories import make_community, make_instance, make_user

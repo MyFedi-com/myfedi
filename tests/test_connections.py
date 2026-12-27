@@ -30,10 +30,12 @@ from app.connections.eligibility import DROP, image_files, refusal, uploaded_vid
 from app.connections.http import _BoundedInflater, call, check
 from app.connections.tokens import needs_reconnecting, open_tokens, seal_tokens, usable_tokens
 from app.constants import POST_STATUS_SCHEDULED, POST_TYPE_ARTICLE, SRC_WEB
-from app.models import CmsPage, File, Notification, Post, Site, SocialConnection, SocialCrosspost, User, post_file
+from app.models import CmsPage, File, Notification, Post, Site, User, post_file
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.shared.post import delete_post, restore_post
 from app.sealing import SealUnavailable, generate_key, keyring, seal_with, unseal_with
-from app.utils import set_setting, user_agent
+from app.utils import set_setting
+from app.capped_fetch import user_agent
 from tests.connections_fake import BASE, FakeService
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_user
 from tests.test_cli_publish_scheduled_posts import _publish

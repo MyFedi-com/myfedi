@@ -4,8 +4,8 @@ import contextlib
 import pytest
 
 from app import db
-from app.activitypub.util import (create_post_reply, quote_id_from, update_post_from_activity,
-                                  update_post_reply_from_activity)
+from app.activitypub.util import create_post_reply, update_post_from_activity, update_post_reply_from_activity
+from app.activitypub.content_fields import quote_id_from
 from app.constants import POST_TYPE_EVENT
 from app.utils import microblog_content_to_link, strip_quote_fallback, utcnow
 from app.shared.new_content import new_post, new_reply

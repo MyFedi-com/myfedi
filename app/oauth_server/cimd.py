@@ -17,7 +17,8 @@ from app.models import OAuthApp
 from app.oauth_scopes import parse_scope
 from app.oauth_server.registration import Invalid, redirect_uris, website
 from app.storefront import is_hosted_uri
-from app.utils import RequestNotSendable, ResponseTooLarge, get_request, is_invalid_get_request_uri, utcnow
+from app.utils import get_request, is_invalid_get_request_uri, utcnow
+from app.capped_fetch import RequestNotSendable, ResponseTooLarge
 
 PREFIX = 'https://'
 URL_MAX = 2000   # the cap on a redirect URI (app.oauth_server.registration)

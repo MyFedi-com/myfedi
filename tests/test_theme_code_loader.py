@@ -4,7 +4,7 @@ from flask import current_app
 from jinja2 import TemplateNotFound
 
 from app import db
-from app.models import CustomThemeTemplate
+from app.tables.themes import CustomThemeTemplate
 from app.theme_code import (ThemeCodeError, check_template_name, check_template_source, loader_name,
                             override_names)
 from tests.test_custom_themes import make_theme

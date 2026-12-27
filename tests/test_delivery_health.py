@@ -21,7 +21,8 @@ from app.constants import NOTIF_DEFAULT
 from app.delivery_health import (ACCEPTED, ACTIVITIES_URL, BUSY, COUNTS_PREFIX, ERRORS_PREFIX, GONE, REFUSED,
                                  UNREACHABLE, check, drain, findings, prune, record_delivery, report, status_class,
                                  window_start)
-from app.models import DeliveryAlert, DeliveryCount, Notification
+from app.models import Notification
+from app.tables.delivery import DeliveryAlert, DeliveryCount
 from tests.factories import make_admin, make_instance, make_user
 from tests.test_activitypub_signature import _Response, _deliver
 

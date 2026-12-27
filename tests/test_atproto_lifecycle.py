@@ -13,8 +13,8 @@ from app.atproto import actors, identity, imports, ingest, jetstream, lifecycle
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import REAUTH, seal_tokens
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK
-from app.models import AtprotoRecord, Notification, Post, PostReply, SocialConnection, SocialCrosspost, User, \
-    UserFollower
+from app.models import Notification, Post, PostReply, User, UserFollower
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from tests.atproto_fake import plc
 from tests.factories import make_site
 from tests.shared_fixtures.atproto import a_hosted, a_microblog

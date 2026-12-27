@@ -5,7 +5,8 @@ never past the month. A whole refund is the exception: it ends the subscription 
 import calendar
 from datetime import datetime
 
-from app.models import MemberSubscription, utcnow
+from app.models import utcnow
+from app.tables.payments import MemberSubscription
 
 
 def months_after(start: datetime, months: int) -> datetime:

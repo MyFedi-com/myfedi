@@ -14,7 +14,8 @@ from alembic.operations import Operations
 from sqlalchemy import inspect
 
 from app import db
-from app.activitypub.util import INBOX_URL_MAX, actor_json_to_model, own_inbox_of
+from app.activitypub.util import actor_json_to_model
+from app.activitypub.inboxes import INBOX_URL_MAX, own_inbox_of
 from app.models import User
 from tests.factories import inbox_activity, make_follow, make_instance, make_user, peer_actor_json, peer_instance
 from tests.test_ap_interop_actor_update import _actor_update, _known_remote_user
@@ -232,7 +233,7 @@ def _fetch_returns(monkeypatch, document):
     def fake(uri, retry_delay=3):
         calls.append(uri)
         return document
-    monkeypatch.setattr('app.activitypub.util.remote_object_to_json', fake)
+    monkeypatch.setattr('app.activitypub.inboxes.remote_object_to_json', fake)
     return calls
 
 

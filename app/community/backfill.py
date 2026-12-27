@@ -14,11 +14,12 @@ from time import sleep
 
 from app.activitypub.fetch import remote_object_to_json
 from app.activitypub.objects import host_of
-from app.activitypub.util import activitypub_visibility, create_post, find_actor_or_create, find_language_or_create
+from app.activitypub.util import create_post, find_actor_or_create, find_language_or_create
+from app.activitypub.addressing import activitypub_visibility
 from app.domain_config import any_domain
 from app.extensions import celery
-from app.models import _as_dict, _as_url, Community, CommunityMember, language_from_ap, markdown_source, \
-    parse_ap_published, Post, PostReply, User
+from app.models import Community, CommunityMember, markdown_source, Post, PostReply, User
+from app.ap_values import _as_dict, _as_url, language_from_ap, parse_ap_published
 from app.shared.new_content import new_reply
 from app.utils import allowlist_html, can_create_post, can_create_post_reply, get_task_session, gibberish, \
     html_to_text, markdown_to_html, patch_db_session

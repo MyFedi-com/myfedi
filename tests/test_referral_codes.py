@@ -9,8 +9,8 @@ from flask import g
 from sqlalchemy import event
 
 from app import db
-from app.models import (Instance, MemberSubscription, Offer, Referral, Role, Site, SiteDomain, User, UserRegistration,
-                        role_grant, utcnow)
+from app.models import Instance, Role, Site, SiteDomain, User, UserRegistration, role_grant, utcnow
+from app.tables.payments import MemberSubscription, Offer, Referral
 from app.organizer_reward import CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING
 from app.oauth_server import admin_scopes
 from app.referral import (REFERRAL_MODE, caps, derive_code, generate_code, may_generate, open_registrations, record_referral,

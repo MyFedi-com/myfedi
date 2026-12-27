@@ -31,7 +31,8 @@ from app.api.alpha.utils.user import put_user_save_user_settings
 from app.constants import COMMUNITY_KIND_VIDEO_CHANNEL, POST_STATUS_PUBLISHED, POST_TYPE_ARTICLE, POST_TYPE_IMAGE, \
     POST_TYPE_LINK, POST_TYPE_VIDEO, SRC_API
 from app.models import Community, CommunityWikiPage, Conversation, Emoji, File, Language, Post, PostReply, Site, User, \
-    media_local_path, user_file
+    user_file
+from app.models import media_local_path
 from app.shared.community import edit_community
 from app.shared.media import media_of, store_uploaded_media
 from app.shared.post import edit_post
@@ -41,7 +42,7 @@ from app.shared.tasks.media import probe_media
 from app.shared.tasks.pages import send_post
 from app.shared.upload import process_file_delete, process_upload
 from app.shared.feed import store_icon_and_banner
-from app.storefront import canonicalise_links, canonicalise_text
+from app.storefront_links import canonicalise_links, canonicalise_text
 from app.utils import set_setting
 from tests.factories import COMMUNITY_ADMINISTRATION, grant_permissions, grant_permission, make_community_member
 from tests.test_admin_user_administration import _add_payload, _roles

@@ -9,7 +9,8 @@ import pytest
 from app import db
 from app.community.util import community_theme_list
 from app.custom_themes import custom_identifier
-from app.models import CommunityMember, CustomTheme, DomainConfig, User
+from app.models import CommunityMember, DomainConfig, User
+from app.tables.themes import CustomTheme
 from app.shared.community import _refuse_community_settings_the_form_would_not_offer
 from app.storefront import clear_domain_cache
 from app.utils import theme_choices, theme_list

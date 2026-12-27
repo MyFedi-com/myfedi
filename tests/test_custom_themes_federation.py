@@ -8,7 +8,7 @@ import pytest
 from app import db
 from app.activitypub.util import actor_json_to_model, community_actor_data, refresh_community_profile_task
 from app.custom_themes import custom_identifier, federated_theme, received_theme
-from app.models import CustomTheme
+from app.tables.themes import CustomTheme
 from tests.test_ap_actor_json_group import PEER, _group
 from tests.test_ap_refresh_profiles import _group_document, _remote_community
 from tests.factories import peer_instance

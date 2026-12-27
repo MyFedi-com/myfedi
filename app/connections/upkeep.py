@@ -13,7 +13,8 @@ from app.connections.apps import current, for_domain
 from app.connections.dispatch import disconnect
 from app.connections.tokens import REAUTH, needs_reconnecting, usable_tokens
 from app.constants import NOTIF_DEFAULT
-from app.models import Notification, SocialConnection
+from app.models import Notification
+from app.tables.connections import SocialConnection
 from app.utils import get_task_session, patch_db_session
 
 

@@ -7,7 +7,8 @@ import pytest
 import app.post.routes as post_routes
 from app import db
 from app.clock import utcnow
-from app.models import Endorsement, Event, SocialCrosspost, UserFollower
+from app.models import Endorsement, Event, UserFollower
+from app.tables.connections import SocialCrosspost
 from tests.factories import make_admin, make_instance, make_post, make_post_reply, make_user
 from tests.test_modern_ui import configure
 from tests.test_modern_ui_closeout import MODERN, signed_in, soup_of

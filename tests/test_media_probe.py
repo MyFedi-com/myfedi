@@ -32,7 +32,8 @@ from app.shared import post as post_module
 from app.shared.tasks import task_selector
 from app.shared.tasks import media as media_tasks
 from app.shared.tasks.media import _is_cover_art, _thumbnail, probe_media, publish_ready_post, requeue_stuck_media, validate_probe
-from app.utils import set_setting, upload_file_to_s3
+from app.utils import set_setting
+from app.s3_files import upload_file_to_s3
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_user
 
 FIX = os.path.join(os.path.dirname(__file__), 'fixtures', 'media')

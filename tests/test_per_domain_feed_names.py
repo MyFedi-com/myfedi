@@ -17,7 +17,7 @@ from app.constants import SRC_API
 from app.feed.util import search_for_feed
 from app.models import Feed
 import app.shared.feed as shared_feed
-from app.utils import user_name_is_taken
+from app.user_names import user_name_is_taken
 from tests.conftest import forget_login
 from tests.factories import make_feed, make_user
 import tests.test_per_domain_feed_creation as creation

@@ -8,11 +8,13 @@ from flask_babel import _
 from sqlalchemy import text
 
 from app.extensions import db
-from app.activitypub.util import actor_json_to_model, canonical_handle, webfinger_self_link_allowed
+from app.activitypub.util import actor_json_to_model
+from app.activitypub.handles import canonical_handle, webfinger_self_link_allowed
 from app.community.backfill import retrieve_mods_and_backfill
 from app.constants import AP_FETCH_ACCEPT
 from app.feed_domains import feeds_shown_here_clause, shown_feed_communities
-from app.models import BannedInstances, Feed, FeedItem, Community, _as_dict
+from app.models import BannedInstances, Feed, FeedItem, Community
+from app.ap_values import _as_dict
 from app.local_names import local_named, named_by_actor
 from app.storefront import DomainInfo, domain_for_host, is_hosted_server
 from app.utils import feed_tree, get_request

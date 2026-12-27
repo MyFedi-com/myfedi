@@ -26,6 +26,7 @@ from app.branding import Branding, _style_kept_open, offsite_references, onion_s
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.signatures import _fields, _text
 from tests.fuzz.targets.urls import _no_domain_rows
+from app import storefront_links
 
 MAX_INPUT = 4096
 ONION_HOST = 'fuzzfuzzfuzzfuzz.onion'
@@ -77,7 +78,7 @@ def check_branding_offsite_scan(data: bytes) -> None:
         assert isinstance(found, list) and all(isinstance(reference, str) for reference in found)
         assert len(found) == len(set(found)), f'a reference listed twice: {found!r}'
         for reference in found:
-            host = storefront.browser_host(reference)
+            host = storefront_links.browser_host(reference)
             assert host and host != ONION_HOST, f'{reference!r} is not off the onion'
 
 

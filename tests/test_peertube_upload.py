@@ -17,7 +17,8 @@ from app.connections.dispatch import perform
 from app.connections.tokens import seal_tokens
 from app.constants import COMMUNITY_KIND_DISCUSSION, COMMUNITY_KIND_VIDEO_CHANNEL, POST_STATUS_PROCESSING, \
     POST_STATUS_PUBLISHED, POST_TYPE_VIDEO
-from app.models import Language, Post, Site, SocialConnection, SocialCrosspost, VideoUpload, utcnow
+from app.models import Language, Post, Site, VideoUpload, utcnow
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.oauth_server import tokens
 from app.peertube.entities import video_uuid
 from app.sealing import generate_key

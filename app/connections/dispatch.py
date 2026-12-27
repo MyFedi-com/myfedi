@@ -38,7 +38,8 @@ from app.connections.apps import KINDS, current, enabled, for_domain
 from app.connections.eligibility import DROP, refusal
 from app.connections.tokens import REAUTH, needs_reconnecting, open_tokens, usable_tokens
 from app.constants import NOTIF_DEFAULT, POST_STATUS_PUBLISHED
-from app.models import Notification, Post, SocialConnection, SocialCrosspost, User
+from app.models import Notification, Post, User
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.utils import get_task_session, patch_db_session
 
 MAX_ATTEMPTS = 5

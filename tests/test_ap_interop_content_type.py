@@ -19,7 +19,8 @@ from app.activitypub.routes import ap_media_type
 from app.activitypub.signature import signed_get_request
 from app.constants import AP_FETCH_ACCEPT, AS2_LD_MEDIA_TYPE
 from app.main.routes import ap_application_cache_key
-from app.utils import accepted_media_ranges, is_activitypub_request
+from app.utils import is_activitypub_request
+from app.media_ranges import accepted_media_ranges
 from tests.factories import a_keypair, make_community, make_instance, make_site, make_user, signed_get_headers
 from tests.test_actor_profiles import _double_the_renderers, profile_get, seed_actors
 from tests.test_ap_security_entitlement import _requester_for

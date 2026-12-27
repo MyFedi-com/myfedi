@@ -18,7 +18,8 @@ from app.federation_urls import activity_id, owner_base, owner_domain
 from app.feed_domains import community_shown_here, feed_local_only, feed_may_join
 from app.local_only import community_local_only
 from app.models import User, Feed, FeedMember, FeedItem, Community, FeedJoinRequest, CommunityMember, \
-    CommunityJoinRequest, Instance, File, NotificationSubscription, _as_url
+    CommunityJoinRequest, Instance, File, NotificationSubscription
+from app.ap_values import _as_url
 from app.shared.tasks import task_selector
 # The module, not the names: app.shared.community reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.community)

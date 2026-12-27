@@ -46,7 +46,8 @@ from app.local_names import content_hidden, content_link, hidden_note, instance_
 from app.feed_domains import shown_community_count
 from app.local_only import user_local_only
 from app.storefront import adopt_host_storefront, check_primary_domain, current_storefront, hosted_instance_ids, \
-    is_local_link, resolve_storefront, rewrite_response_for_storefront, storefront_host, storefront_link, storefront_url
+    is_local_link, resolve_storefront, storefront_host, storefront_link, storefront_url
+from app.storefront_links import rewrite_response_for_storefront
 from app.shared.media import can_upload_media, media_kind_for, media_of, upload_byte_limit
 from app.utils import name_emoji, can_moderate, getmtime, gibberish, shorten_string, shorten_url, digits, user_access, community_membership, joined_server_views, \
     can_upvote, can_downvote, shorten_number, ap_datetime, current_theme, \

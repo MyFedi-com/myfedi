@@ -18,7 +18,8 @@ from app.connections.apps import (App, app_for, connections_offered, current, do
                                   set_domain_switch)
 from app.connections.dispatch import perform, reconnect_domain
 from app.connections.tokens import seal_tokens
-from app.models import ConnectionApp, SiteDomain, SocialConnection, User
+from app.models import SiteDomain, User
+from app.tables.connections import ConnectionApp, SocialConnection
 from app.sealing import generate_key
 from app.storefront import clear_domain_cache
 from app.utils import set_setting

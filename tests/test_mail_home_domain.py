@@ -12,7 +12,8 @@ from app.auth.util import send_email_verification
 from app.constants import NOTIF_POST
 from app.email import send_password_reset_email, send_registration_approved_email, send_verification_email
 from app.messaging.messages import deliver
-from app.models import AdminMessage, Notification, Site, SiteDomain
+from app.models import Notification, Site, SiteDomain
+from app.tables.admin_messages import AdminMessage
 from app.storefront import (clear_domain_cache, primary_storefront, home_storefront, storefront_memo_name,
                             storefront_url)
 from app.utils import utcnow

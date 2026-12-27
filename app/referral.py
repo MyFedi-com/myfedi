@@ -14,7 +14,8 @@ from flask import current_app, g, url_for
 from sqlalchemy import func
 
 from app.extensions import db
-from app.models import PromoCode, PromoCodeUse, Referral, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import PromoCode, PromoCodeUse, Referral
 from app.organizer_reward import code_quota, lifetime_cap, qualifies_for_quota
 from app.payments.gifts import GiftUnavailable, default_referral_benefit, referral_benefit, referral_gift_code, \
     start_gift, tier_sold_on, usable

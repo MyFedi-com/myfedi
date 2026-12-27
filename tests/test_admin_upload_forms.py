@@ -408,7 +408,7 @@ class TestTheShapeIsGoneEverywhere:
     -- which is the other correct way to write this.
     """
 
-    FILES = ['app/admin/routes.py', 'app/community/routes.py',
+    FILES = ['app/admin/routes.py', 'app/admin/theme_routes.py', 'app/community/routes.py',
              'app/feed/routes.py', 'app/post/routes.py',
              'app/user/routes.py', 'app/community/forms.py']
 

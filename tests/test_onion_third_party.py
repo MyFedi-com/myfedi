@@ -7,7 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app import db
-from app.models import MemberSubscription, Offer, Site, SiteDomain
+from app.models import Site, SiteDomain
+from app.tables.payments import MemberSubscription, Offer
 from app.storefront import clear_domain_cache
 from tests.factories import make_instance, make_user
 

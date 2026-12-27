@@ -6,7 +6,8 @@ from flask_babel import get_locale, ngettext
 from flask_login import current_user
 
 from app.extensions import cache, db
-from app.models import DomainConfig, MemberSubscription, Offer, OfferDomain, Payment, SiteDomain
+from app.models import DomainConfig, SiteDomain
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, Payment
 from app.onion import is_onion_request
 from app.payments.adapters import adapter_for
 from app.storefront import current_storefront

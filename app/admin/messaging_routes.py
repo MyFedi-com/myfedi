@@ -19,7 +19,9 @@ from app.local_names import local_clause
 from app.messaging.catalog import BY_KEY, CATALOGUE, MESSAGE_PLACEHOLDERS
 from app.messaging.messages import mail_one, recipient_count, send_now, schedule, unschedule
 from app.messaging.render import compose, problems, sample_values
-from app.models import AdminMessage, AdminMessagePick, EmailTemplate, Offer, Role, User, utcnow
+from app.models import Role, User, utcnow
+from app.tables.admin_messages import AdminMessage, AdminMessagePick, EmailTemplate
+from app.tables.payments import Offer
 from app.permissions import user_access
 from app.storefront import domain_by_id, domain_rows, domain_storefront
 from app.utils import permission_required, render_template, roles_with

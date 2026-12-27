@@ -34,7 +34,7 @@ from flask import g
 
 from app import db
 from app.models import Post, Site
-from app.utils import MAX_URL_HOST_LENGTH, url_is_storable
+from app.url_checks import MAX_URL_HOST_LENGTH, url_is_storable
 from app.shared.new_content import new_post
 from tests.factories import make_community, make_domain, make_instance, make_user
 
@@ -132,7 +132,7 @@ class TestTheHostLengthCap:
     def test_a_longer_host_is_refused_before_idna_reads_it(self, url, monkeypatch):
         def no_idna(label):
             raise AssertionError('nameprep read a host past the DNS length limit')
-        monkeypatch.setattr('app.utils.nameprep', no_idna)
+        monkeypatch.setattr('app.url_checks.nameprep', no_idna)
 
         assert url_is_storable(url) is False
 

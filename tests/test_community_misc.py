@@ -31,7 +31,8 @@ from app.constants import POST_STATUS_REVIEWING
 from app.models import (Community, CommunityFlair, CommunityWikiPage, File,
                         Instance, Language, ModLog, Post, PostReply, Report,
                         Site, User)
-from app.utils import FETCH_MAX_BYTES, PAGE_MAX_BYTES, utcnow
+from app.utils import utcnow
+from app.capped_fetch import FETCH_MAX_BYTES, PAGE_MAX_BYTES
 from tests.factories import (make_community, make_community_member,
                              make_instance, make_post, make_post_reply,
                              make_user)

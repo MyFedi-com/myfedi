@@ -15,7 +15,7 @@ from app.nntp.nntpserver import NNTPAuthenticationError
 from app.nntp.server import _authenticate
 from app.shared.auth import api_log_user_in
 from app.storefront import clear_domain_cache, primary_domain, domain_by_id
-from app.utils import user_name_is_taken
+from app.user_names import user_name_is_taken
 from tests.factories import make_community, make_instance, make_user
 from tests.test_passkeys import _passkey, authenticated
 from tests.test_onion_guard_limits import PROXY, a_session, onion_post

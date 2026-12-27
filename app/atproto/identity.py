@@ -37,8 +37,8 @@ from app.connections.content import MARKDOWN_LINK, cut
 from app.connections.http import call, check, fetch
 from app.connections.tokens import REAUTH, usable_tokens
 from app.local_only import community_local_only, user_local_only
-from app.models import AtprotoRecord, Post, PostBoost, PostReply, PostReplyVote, PostVote, SocialConnection, \
-    SocialCrosspost, User, UserBlock, UserFollower
+from app.models import Post, PostBoost, PostReply, PostReplyVote, PostVote, User, UserBlock, UserFollower
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.utils import get_task_session, patch_db_session, user_banned_from_community
 from app.visibility import is_open
 

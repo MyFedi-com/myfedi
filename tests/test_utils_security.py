@@ -33,8 +33,8 @@ from werkzeug.exceptions import BadRequest
 
 from app.community.util import save_banner_file, save_icon_file
 from app.shared.upload import process_upload
-from app.utils import (MAX_SVG_SIZE, gibberish, is_valid_xml_utf8, refuse_svg_entity_declarations,
-                       sanitize_svg, sanitize_svg_bytes, url_to_thumbnail_file)
+from app.utils import gibberish, is_valid_xml_utf8, sanitize_svg, sanitize_svg_bytes, url_to_thumbnail_file
+from app.svg_guard import MAX_SVG_SIZE, refuse_svg_entity_declarations
 
 from tests.image_samples import MALFORMED_EXIF, assert_no_metadata, jpeg_with_gps_exif, jpeg_with_malformed_exif
 

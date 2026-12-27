@@ -16,7 +16,8 @@ from alembic.operations import Operations
 from sqlalchemy import text
 
 from app import db
-from app.models import Offer, Role, Site, role_grant
+from app.models import Role, Site, role_grant
+from app.tables.payments import Offer
 from app.roles import create_role, update_role
 from tests.factories import admin_role, grant_role, make_instance, make_user, staff_role
 

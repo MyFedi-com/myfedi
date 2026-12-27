@@ -25,7 +25,7 @@ from app.discovery.credits import (MAX_CREDITS, _declares_a_dtd, episode_credits
 from app.discovery.external_search import clean_video_url, video_from
 from app.discovery.filters import NAME_LIMIT, URL_LIMIT, ascii_host, clean_https_url, clean_name, looks_nsfw, \
     request_host, strict_ascii_host
-from app.utils import url_is_storable
+from app.url_checks import url_is_storable
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.markdown import _reference_hostname
 from tests.fuzz.targets.signatures import _fields, _json_or_text, _text

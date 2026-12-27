@@ -22,7 +22,8 @@ from app.atproto import identity as atproto_identity
 from app.connections.dispatch import disconnect, retry
 from app.connections.tokens import seal_tokens
 from app.connections.content import image_bytes
-from app.models import File, SocialConnection, SocialCrosspost
+from app.models import File
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.sealing import SealUnavailable, seal_with, unseal_with
 from app.storefront import current_storefront
 from app.user import bp

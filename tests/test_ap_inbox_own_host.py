@@ -16,8 +16,8 @@ import logging
 import pytest
 
 from app import db
-from app.activitypub.util import actor_json_to_model, delivery_inbox_of, refresh_community_profile_task, \
-    refresh_feed_profile_task, shared_inbox_of
+from app.activitypub.util import actor_json_to_model, refresh_community_profile_task, refresh_feed_profile_task
+from app.activitypub.inboxes import delivery_inbox_of, shared_inbox_of
 from app.models import Community, Feed, User
 from tests.factories import peer_actor_json, peer_instance
 from tests.test_ap_actor_json_feed import _owned_feed, _peer_with_one_owner

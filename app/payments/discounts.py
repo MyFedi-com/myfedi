@@ -6,7 +6,8 @@ from datetime import timedelta
 from sqlalchemy import func, or_
 
 from app.extensions import db
-from app.models import Offer, PromoCode, PromoCodeUse, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import Offer, PromoCode, PromoCodeUse
 from app.payments.code_text import normalise
 
 DISCOUNT_KINDS = ('percent', 'amount')

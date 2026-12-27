@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from feedgen.feed import FeedGenerator
 # not needed ATM from app.constants import POST_TYPE_GALLERY
-from app.models import media_of
+from app.media_paths import media_of
 from app.shared.media import episode_of
 from app.utils import has_unsafe_url_scheme, feed_entry_body, mimetype_from_url, is_valid_xml_utf8 as _is_valid_xml_utf8
 from app.storefront import storefront_link

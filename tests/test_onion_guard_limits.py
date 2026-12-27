@@ -1056,7 +1056,7 @@ def test_an_onion_429_has_the_onion_policy_and_is_an_onion_response(limits):
     def fresh(get):
         with limits.app_context():   # a request of its own, as in production: nothing in g from the one before
             return get()
-    with patch('app.storefront.rewrite_links', side_effect=recording):
+    with patch('app.storefront_links.rewrite_links', side_effect=recording):
         refused = [fresh(lambda: onion_get(client, '/auth/login')) for _ in range(11)][10]
     assert refused.status_code == 429
     nonce = re.search(r"'nonce-([^']+)'", refused.headers['Content-Security-Policy'])[1]
@@ -1090,7 +1090,7 @@ def test_a_429_made_before_the_storefront_is_resolved_is_still_the_onions(refuse
     def recording(body, storefront):
         rewritten.append(storefront.domain)
         return body
-    with refused_first.app_context(), patch('app.storefront.rewrite_links', side_effect=recording):
+    with refused_first.app_context(), patch('app.storefront_links.rewrite_links', side_effect=recording):
         refused = onion_get(refused_first.test_client(), '/auth/login')
     assert refused.status_code == 429
     assert refused.headers['Content-Security-Policy'] == ONION_POLICY_WITHOUT_NONCE

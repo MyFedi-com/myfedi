@@ -1,6 +1,6 @@
 import unittest
 
-from app.activitypub.util import announce_target_uri, is_top_level
+from app.activitypub.addressing import announce_target_uri, is_top_level
 
 
 class TestAnnounceTargetUri(unittest.TestCase):

@@ -25,6 +25,7 @@ from app.utils import can_moderate, user_access
 from sqlalchemy.dialects.postgresql import insert
 from app.utils import add_to_modlog
 from app.custom_themes import manages_themes
+from app.tables import themes
 
 HISTORY_KEPT = 10
 MODLOG = {'publish': 'publish_community_look', 'rollback': 'rollback_community_look',
@@ -48,7 +49,7 @@ def may_edit(kind: str, owner_id, user) -> bool:
     if kind in ('profile', 'user'):
         return owner_id == user.id and user.is_local() and not user.deleted
     if kind == 'theme':
-        theme = db.session.get(models.CustomTheme, owner_id)
+        theme = db.session.get(themes.CustomTheme, owner_id)
         domain = db.session.get(models.SiteDomain, theme.site_domain_id) if theme is not None else None
         return domain is not None and manages_themes(user.id, domain)
     return owner_id == storefront.current_storefront().instance_id and \
@@ -60,10 +61,10 @@ def row_of(kind: str, owner_id: int, create: bool = False, lock: bool = False):
     at once take turns (each version number is used once)."""
     db.session.flush()   # this project's sessions do not autoflush: a row made earlier in the request is found
     if create:   # two first saves at once: one inserts, the other finds it (security review), never a 500
-        db.session.execute(insert(models.TokenSet).values(owner_kind=kind, owner_id=owner_id, published=None, version=0,
+        db.session.execute(insert(themes.TokenSet).values(owner_kind=kind, owner_id=owner_id, published=None, version=0,
                                                           updated_at=utcnow())
                            .on_conflict_do_nothing(constraint='uq_token_set_owner'))
-    query = db.session.query(models.TokenSet).filter_by(owner_kind=kind, owner_id=owner_id)
+    query = db.session.query(themes.TokenSet).filter_by(owner_kind=kind, owner_id=owner_id)
     # locked, and read afresh: a copy loaded earlier in the request could hold an old version number
     return (query.with_for_update().populate_existing() if lock or create else query).first()
 
@@ -101,13 +102,13 @@ def discard_draft(kind: str, owner_id: int) -> None:
 def _published(row, data, by, action: str) -> None:
     row.published, row.version, row.updated_at = data, row.version + 1, utcnow()
     row.published_by_id = by.id if by is not None else None
-    db.session.add(models.TokenSetVersion(token_set_id=row.id, version=row.version, data=data,
+    db.session.add(themes.TokenSetVersion(token_set_id=row.id, version=row.version, data=data,
                                           published_at=row.updated_at, published_by_id=row.published_by_id))
     db.session.flush()
-    kept = [version.id for version in db.session.query(models.TokenSetVersion.id).filter_by(token_set_id=row.id)
-            .order_by(models.TokenSetVersion.version.desc()).limit(HISTORY_KEPT)]
-    db.session.query(models.TokenSetVersion).filter(models.TokenSetVersion.token_set_id == row.id,
-                                                    models.TokenSetVersion.id.notin_(kept)) \
+    kept = [version.id for version in db.session.query(themes.TokenSetVersion.id).filter_by(token_set_id=row.id)
+            .order_by(themes.TokenSetVersion.version.desc()).limit(HISTORY_KEPT)]
+    db.session.query(themes.TokenSetVersion).filter(themes.TokenSetVersion.token_set_id == row.id,
+                                                    themes.TokenSetVersion.id.notin_(kept)) \
         .delete(synchronize_session=False)
     _logged(row, by, action)
     _forget()
@@ -115,7 +116,7 @@ def _published(row, data, by, action: str) -> None:
 
 def _logged(row, by, action: str) -> None:
     if row.owner_kind == 'theme' and by is not None:
-        theme = db.session.get(models.CustomTheme, row.owner_id)
+        theme = db.session.get(themes.CustomTheme, row.owner_id)
         if theme is not None:
             add_to_modlog(THEME_MODLOG[action], actor=by, link_text=theme.name,
                           link=f'admin/domains/{theme.site_domain_id}/themes', site_domain_id=theme.site_domain_id)
@@ -154,14 +155,14 @@ def history(kind: str, owner_id: int) -> list:
     row = row_of(kind, owner_id)
     if row is None:
         return []
-    return db.session.query(models.TokenSetVersion).filter_by(token_set_id=row.id) \
-        .order_by(models.TokenSetVersion.version.desc()).limit(HISTORY_KEPT).all()
+    return db.session.query(themes.TokenSetVersion).filter_by(token_set_id=row.id) \
+        .order_by(themes.TokenSetVersion.version.desc()).limit(HISTORY_KEPT).all()
 
 
 def rollback(kind: str, owner_id: int, version: int, by) -> list[str]:
     """Publish kept version `version` again, checked as any publish is."""
     row = row_of(kind, owner_id, lock=True)
-    kept = db.session.query(models.TokenSetVersion).filter_by(token_set_id=row.id, version=version).first() \
+    kept = db.session.query(themes.TokenSetVersion).filter_by(token_set_id=row.id, version=version).first() \
         if row is not None and isinstance(version, int) else None
     if kept is None:
         return ['there is no such version']
@@ -177,7 +178,7 @@ def remove(kind: str, owner_id: int, by) -> bool:
     row = row_of(kind, owner_id, lock=True)
     if row is None:
         return False
-    db.session.query(models.TokenSetVersion).filter_by(token_set_id=row.id).delete(synchronize_session=False)
+    db.session.query(themes.TokenSetVersion).filter_by(token_set_id=row.id).delete(synchronize_session=False)
     db.session.delete(row)
     # logged last: add_to_modlog commits, which would release the lock before the removal (security review)
     _logged(row, by, 'remove')

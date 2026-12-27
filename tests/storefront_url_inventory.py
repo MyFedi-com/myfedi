@@ -156,16 +156,18 @@ CANONICAL_USES: dict[str, dict[str, int]] = {
     },
     'app/storefront.py': {
         '_authority': 1,   # SERVER_NAME verbatim is the canonical host's authority; no other host may borrow its port
-        '_local_hosts': 1,   # SERVER_NAME's host is one of ours, as in is_local_host: it names no URL
-        '_local_only_hosts': 1,   # SERVER_NAME's host federates: it is never one a stored link is moved from
         '_synthesised_primary': 1,
         'canonical_url': 1,
-        'canonicalise_links': 1,   # the canonical host's own links on the canonical origin; embedded ones stay as written
         'check_primary_domain': 2,
         'domain_authority': 1,   # an owned row's ap_domain on the primary domain is SERVER_NAME verbatim
         'domain_base_url': 1,   # the primary domain's identity origin is SERVER_URL itself
         'is_local_host': 1,
         'is_served_name': 1,   # SERVER_NAME as configured is a name this site answers on: it names no URL
+    },
+    'app/storefront_links.py': {
+        '_local_hosts': 1,   # SERVER_NAME's host is one of ours, as in is_local_host: it names no URL
+        '_local_only_hosts': 1,   # SERVER_NAME's host federates: it is never one a stored link is moved from
+        'canonicalise_links': 1,   # the canonical host's own links on the canonical origin; embedded ones stay as written
     },
     'app/user/routes.py': {
         'export_user_settings': 4,

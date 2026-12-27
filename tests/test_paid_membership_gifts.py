@@ -7,7 +7,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import MemberSubscription, Offer, PromoCode, PromoCodeUse, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode, PromoCodeUse
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.offers import period_text

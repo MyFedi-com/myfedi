@@ -2,7 +2,8 @@
 import pytest
 
 from app.models import User
-from app.storefront import canonicalise_links, canonicalise_text, home_storefront, storefront_html
+from app.storefront import home_storefront
+from app.storefront_links import canonicalise_links, canonicalise_text, storefront_html
 from app.utils import allowlist_html, markdown_to_html
 from tests.two_domains import FIRST, ONION, primary_request, onion_request
 

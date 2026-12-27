@@ -15,7 +15,8 @@ import stripe
 from flask import current_app, g
 
 from app import db
-from app.models import MemberSubscription, Offer, Payment, PaymentEvent, PaymentProvider, Site
+from app.models import Site
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent, PaymentProvider
 from tests.factories import make_user
 
 SECRET = 'whsec_test'

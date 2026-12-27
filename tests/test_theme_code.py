@@ -9,7 +9,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models import CustomTheme, CustomThemeTemplate, ModLog, Role, RolePermission
+from app.models import ModLog, Role, RolePermission
+from app.tables.themes import CustomTheme, CustomThemeTemplate
 from app.permissions import CATALOGUE, SCOPABLE_PERMISSIONS, STAFF_PERMISSIONS, user_access
 from tests.factories import grant_role, limit_role
 from tests.test_custom_themes import make_theme

@@ -9,7 +9,8 @@ from app.discovery import SYNC_ACCEPTED, sync
 from app.discovery.sync import desired_entries, forget_synced_community, reconcile_sync
 from app.admin.routes import unsubscribe_everyone_then_delete_task
 from app.community.util import delete_community_task
-from app.models import Community, DiscoveryExclusion, DiscoverySync, User
+from app.models import Community, User
+from app.tables.discovery import DiscoveryExclusion, DiscoverySync
 from app.utils import set_setting
 from tests.discovery_fixtures import add_entry, fresh_cache  # noqa: F401
 from tests.factories import make_community, make_instance, make_user

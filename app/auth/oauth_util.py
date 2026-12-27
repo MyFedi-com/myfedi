@@ -16,8 +16,9 @@ from app.onion import apply_audit, stamp_activity
 from app.onion_account import audit_country, audit_ip
 from app.shared.tasks import task_selector
 from app.shared.sign_up_blocks import email_blocked, user_email_blocked
-from app.utils import render_template, RESERVED_USER_NAMES, actor_contains_blocked_words, finalize_user_setup, get_setting, gibberish, \
-    ip_address, user_cookie_banned, user_ip_banned, user_name_is_taken
+from app.utils import render_template, actor_contains_blocked_words, finalize_user_setup, get_setting, gibberish, \
+    ip_address, user_cookie_banned, user_ip_banned
+from app.user_names import RESERVED_USER_NAMES, user_name_is_taken
 
 
 def is_country_blocked(country: str) -> bool:

@@ -8,7 +8,8 @@ whole URL string, before parsing, removing every occurrence rather than a
 leading host label. `awww.evil.example` was recorded as `aevil.example`.
 """
 from app import db
-from app.utils import canonical_host, domain_from_url, domain_name_from_url, domain_refused
+from app.utils import domain_from_url, domain_refused
+from app.url_checks import canonical_host, domain_name_from_url
 from tests.factories import make_domain
 
 

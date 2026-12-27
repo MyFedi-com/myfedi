@@ -24,9 +24,9 @@ from flask import g
 
 from app import cache, db
 from app.models import Site, User
-from app.utils import (FETCH_MAX_BYTES, jaccard_similarity, libretranslate_string, retrieve_block_list,
-                       retrieve_peertube_block_list, user_in_restricted_country,
-                       user2_cache)
+from app.utils import jaccard_similarity, libretranslate_string, retrieve_block_list, retrieve_peertube_block_list, \
+    user_in_restricted_country, user2_cache
+from app.capped_fetch import FETCH_MAX_BYTES
 from tests.factories import (make_community, make_community_member, make_post,
                              make_post_reply, make_post_reply_vote, make_post_vote,
                              make_user)

@@ -35,6 +35,7 @@ import hashlib
 from app.utils import login_required_here
 from app.tokens.assets import asset_kinds, asset_urls
 from app.tokens.bodies import _body
+from app.tables import themes
 
 LIFETIME = 15 * 60
 _SALT = 'modern-ui-token-preview'
@@ -76,7 +77,7 @@ def _grant(signed: str, same_draft: bool = True):
     if not isinstance(claims, dict) or claims.get('h') != storefront.current_storefront().instance_id or \
             not isinstance(claims.get('n'), str):
         return None, None
-    row = db.session.get(models.TokenSet, claims.get('s')) if isinstance(claims.get('s'), int) else None
+    row = db.session.get(themes.TokenSet, claims.get('s')) if isinstance(claims.get('s'), int) else None
     if row is None or row.draft is None or (row.owner_kind, row.owner_id) != (claims.get('k'), claims.get('o')) or \
             (same_draft and _stamp(row) != claims.get('d')):
         return None, None

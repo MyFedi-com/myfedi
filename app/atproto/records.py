@@ -25,7 +25,7 @@ from app.connections.content import StoredVideo, body_text, cut, image_bytes
 from app.connections.eligibility import image_files, uploaded_video
 from app.connections.http import call, check, fetch
 from app.constants import POST_TYPE_LINK
-from app.models import media_of
+from app.media_paths import media_of
 from app.utils import is_local_microblogs
 
 POST = 'app.bsky.feed.post'

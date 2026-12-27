@@ -2,7 +2,7 @@
 import pytest
 
 from app import db
-from app.models import CustomTheme, CustomThemeTemplate
+from app.tables.themes import CustomTheme, CustomThemeTemplate
 from tests.test_custom_themes_admin import themes_url
 
 pytestmark = pytest.mark.usefixtures('site')

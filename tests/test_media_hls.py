@@ -11,7 +11,8 @@ import os
 import pytest
 
 from app import db
-from app.models import HLS_SETTING, Post, hls_directory, hls_master, hls_names, hls_of
+from app.models import Post
+from app.media_paths import HLS_SETTING, hls_directory, hls_master, hls_names, hls_of
 from app.peertube import entities
 from app.shared import ffmpeg
 from app.shared.ffmpeg import MediaToolError

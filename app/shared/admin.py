@@ -22,7 +22,8 @@ from app.visibility import visible_to_clause
 from app.models import AllowedInstances, BannedInstances, DefederationSubscription, Instance, Post, PostReply, Report, User, UserRegistration
 from app.permissions import domains_for, may_act_on_user, user_access
 from app.shared.registration import pending_application
-from app.storefront import canonicalise_text, primary_domain, domain_by_id, federating_base, instance_id_of
+from app.storefront import primary_domain, domain_by_id, federating_base, instance_id_of
+from app.storefront_links import canonicalise_text
 from app.utils import add_to_modlog, download_defeds, finalize_user_setup, markdown_to_html
 
 

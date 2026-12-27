@@ -44,7 +44,7 @@ from app import db
 from app.shared.post_images import make_image_sizes, make_image_sizes_async
 from app.constants import IMAGE_PIXEL_CAP, REMOTE_THUMBNAIL_PIXEL_CAP
 from app.models import File, Post, Site
-from app.utils import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
+from app.capped_fetch import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
 from tests.factories import (make_community, make_community_member, make_file,
                              make_post)
 from tests.image_samples import MALFORMED_EXIF, assert_no_metadata, jpeg_with_gps_exif, jpeg_with_malformed_exif

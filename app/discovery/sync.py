@@ -16,7 +16,8 @@ from app.discovery.backfill import backfill_in_progress, queue_backfill, run_bac
 from app.discovery.filters import host_is_excluded
 from app.discovery.instance_actor import needs_refollow, send_instance_follow, send_instance_undo
 from app.discovery.people import enqueue_person_polls, reconcile_people
-from app.models import Community, DiscoveryEntry, DiscoveryExclusion, DiscoverySync, utcnow
+from app.models import Community, utcnow
+from app.tables.discovery import DiscoveryEntry, DiscoveryExclusion, DiscoverySync
 from app.storefront import acting_as_primary, is_hosted_uri
 from app.utils import get_setting
 

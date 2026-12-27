@@ -22,8 +22,9 @@ from app.messaging.messages import (audience_query, claim_due, deliver, dispatch
 from app.messaging.render import (Value, compose, fill_html, fill_text, overridden, placeholders_in, problems,
                                   sample_values, secret_fits)
 from app.messaging.values import digest_values
-from app.models import (AdminMessage, AdminMessageDelivery, AdminMessagePick, EmailTemplate, MemberSubscription,
-                        Notification, Offer, Post, Role, RoleGrant, Site, SiteDomain, User, utcnow)
+from app.models import Notification, Post, Role, RoleGrant, Site, SiteDomain, User, utcnow
+from app.tables.admin_messages import AdminMessage, AdminMessageDelivery, AdminMessagePick, EmailTemplate
+from app.tables.payments import MemberSubscription, Offer
 from app.shared.community import invite_with_email
 from app.storefront import clear_domain_cache, home_storefront
 from app.utils import set_setting

@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from app import db
-from app.models import CustomTheme, ModLog
+from app.models import ModLog
+from app.tables.themes import CustomTheme
 from app.theme_code import ThemeCodeError, read_archive
 from tests.conftest import forget_login
 from tests.test_custom_themes_admin import BASE, csrf, themes_url
@@ -289,7 +290,7 @@ def test_import_needs_theme_holder_rights(custom_themes_admin_world):
 
 def test_an_export_imports_back_to_the_same_theme(app, custom_themes_admin_world, coder):
     from app.custom_themes import add_theme_file
-    from app.models import CustomThemeTemplate
+    from app.tables.themes import CustomThemeTemplate
     from tests.test_custom_themes_files import LIMITS
     day = custom_themes_admin_world['day']
     add_theme_file(day, 'logo.png', PNG, False, LIMITS)

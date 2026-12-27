@@ -14,7 +14,8 @@ from app import db
 from app.activitypub.serializers.microblog import note_attachments
 from app.constants import POST_TYPE_IMAGE
 from app.jpeg import jpeg_url, needs_jpeg
-from app.models import File, jpeg_rendition_path
+from app.models import File
+from app.media_paths import jpeg_rendition_path
 from tests.factories import make_community, make_instance, make_post, make_user
 
 pytestmark = pytest.mark.usefixtures('private_static_tree')

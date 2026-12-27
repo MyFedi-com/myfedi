@@ -4,7 +4,8 @@ from bs4 import BeautifulSoup
 
 from app import db
 from app.merged_theme import choose, current_choice, may_choose, postable, theme_owner
-from app.models import CommunityBan, MergedViewTheme
+from app.models import CommunityBan
+from app.tables.themes import MergedViewTheme
 from app.tokens import store
 from tests.discovery_fixtures import fresh_cache  # noqa: F401
 from tests.test_microblog_live import login

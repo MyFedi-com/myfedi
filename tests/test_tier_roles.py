@@ -8,8 +8,8 @@ from flask import current_app, g
 
 from app import db
 from app.complimentary import end_complimentary, grant_complimentary, grant_to_new_account
-from app.models import MemberSubscription, ModLog, Offer, PromoCode, Role, RoleGrant, RolePermission, Site, SiteDomain, \
-    User, utcnow
+from app.models import ModLog, Role, RoleGrant, RolePermission, Site, SiteDomain, User, utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode
 from app.payments.core import apply_event, cancel_subscription, end_expired_prepaid
 from app.payments.events import SubscriptionEnded, SubscriptionStarted
 from app.payments.gifts import start_gift

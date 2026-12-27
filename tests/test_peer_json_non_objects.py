@@ -67,7 +67,8 @@ import contextlib
 import pytest
 
 from app import db
-from app.models import CommunityMember, Post, PollChoice, _as_dict, utcnow
+from app.models import CommunityMember, Post, PollChoice, utcnow
+from app.ap_values import _as_dict
 from app.shared.new_content import new_post
 from tests.factories import (make_community, make_instance, make_poll, make_post,
                              make_post_reply, make_site, make_user,
@@ -1070,7 +1071,7 @@ def test_a_number_that_is_not_finite_is_no_integer(value):
     """Python's json module, and so Flask's get_json, reads NaN and Infinity as floats; int() of those raised
     OverflowError or ValueError, out of gallery_attachments' width and height among others, and the post was lost.
     Found by the models_coercers fuzz target."""
-    from app.models import _as_int
+    from app.ap_values import _as_int
 
     assert _as_int(value, None) is None
     assert _as_int(value, 7) == 7
@@ -1079,7 +1080,7 @@ def test_a_number_that_is_not_finite_is_no_integer(value):
 def test_an_integer_too_large_for_a_float_is_no_float():
     """JSON integers have no size limit short of Python's 4300 digits, and float() of one past about 1e308 raised
     OverflowError. Found by the models_coercers fuzz target."""
-    from app.models import _as_float
+    from app.ap_values import _as_float
 
     assert _as_float(10 ** 400, None) is None
     assert _as_float(10 ** 300, None) == 1e300

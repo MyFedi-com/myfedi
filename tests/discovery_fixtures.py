@@ -2,7 +2,8 @@
 import pytest
 
 from app import cache, db
-from app.models import DiscoveryEntry, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoveryEntry
 from tests.factories import grant_permission, make_instance, make_user
 from tests.test_admin_federation import csrf, login
 

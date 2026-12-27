@@ -38,7 +38,8 @@ from flask import g
 from app import cache, db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub.actor import create_actor_from_remote, fetch_actor_from_webfinger
-from app.activitypub.util import authority_of, canonical_handle, is_activitypub_link_type, webfinger_self_href
+from app.activitypub.handles import canonical_handle, is_activitypub_link_type, webfinger_self_href
+from app.activitypub.ids import authority_of
 from app.activitypub.objects import host_of
 from app.community.util import search_for_community
 from app.feed.util import search_for_feed
@@ -250,9 +251,9 @@ def test_an_alias_copy_naming_an_actor_of_a_banned_instance_asks_that_instance_n
 
 def test_under_an_allowlist_a_self_link_to_an_unlisted_instance_is_not_fetched(app, db_session, http_mock,
                                                                                 monkeypatch):
-    monkeypatch.setattr('app.activitypub.util.get_setting',
+    monkeypatch.setattr('app.activitypub.handles.get_setting',
                         lambda name, default=None: True if name == 'use_allowlist' else default)
-    monkeypatch.setattr('app.activitypub.util.instance_allowed', lambda host: host == 'alias.example')
+    monkeypatch.setattr('app.activitypub.handles.instance_allowed', lambda host: host == 'alias.example')
     serve_webfinger(http_mock, 'alias.example', ALICE)
 
     assert fetch_actor_from_webfinger('alice', 'alias.example') is None
@@ -268,18 +269,18 @@ def test_a_self_link_without_a_host_is_not_fetched(app, db_session, http_mock):
 
 def test_under_an_allowlist_an_alias_cannot_carry_in_an_actor_of_an_unlisted_instance(app, db_session, http_mock,
                                                                                        monkeypatch):
-    monkeypatch.setattr('app.activitypub.util.get_setting',
+    monkeypatch.setattr('app.activitypub.handles.get_setting',
                         lambda name, default=None: True if name == 'use_allowlist' else default)
-    monkeypatch.setattr('app.activitypub.util.instance_allowed', lambda host: host == 'alias.example')
+    monkeypatch.setattr('app.activitypub.handles.instance_allowed', lambda host: host == 'alias.example')
 
     assert canonical_handle(actor_document(ALICE, 'alice'), 'alice', 'alias.example') is None
     assert len(http_mock.calls) == 0
 
 
 def test_under_an_allowlist_a_listed_canonical_host_is_asked(app, db_session, http_mock, monkeypatch):
-    monkeypatch.setattr('app.activitypub.util.get_setting',
+    monkeypatch.setattr('app.activitypub.handles.get_setting',
                         lambda name, default=None: True if name == 'use_allowlist' else default)
-    monkeypatch.setattr('app.activitypub.util.instance_allowed', lambda host: host == 'social.example')
+    monkeypatch.setattr('app.activitypub.handles.instance_allowed', lambda host: host == 'social.example')
     serve_webfinger(http_mock, 'social.example', ALICE)
     serve_actor(http_mock, actor_document(ALICE, 'alice'))
 
@@ -645,7 +646,7 @@ def test_a_body_that_is_not_json_has_no_href(app, db_session, http_mock):
 
 
 def test_a_body_over_the_cap_has_no_href(app, db_session, http_mock, monkeypatch):
-    monkeypatch.setattr('app.activitypub.util.FETCH_MAX_BYTES', 10)
+    monkeypatch.setattr('app.activitypub.handles.FETCH_MAX_BYTES', 10)
     serve_webfinger(http_mock, 'social.example', ALICE)
 
     assert webfinger_self_href('alice', 'social.example') is None

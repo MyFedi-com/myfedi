@@ -15,7 +15,9 @@ from app import db
 from app.constants import NOTIF_DEFAULT
 from app.email import send_organizer_reward_email
 from app.messaging.catalog import BY_KEY
-from app.models import EmailTemplate, Instance, MemberSubscription, Notification, Offer, Payment, Referral, utcnow
+from app.models import Instance, Notification, utcnow
+from app.tables.admin_messages import EmailTemplate
+from app.tables.payments import MemberSubscription, Offer, Payment, Referral
 from app.organizer_reward import OFFERS_SETTING, THRESHOLD_SETTING, _held_end, paying_referrals_by
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError

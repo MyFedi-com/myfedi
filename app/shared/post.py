@@ -30,7 +30,9 @@ from app.shared.post_fields import end_poll_date, flair_from_form, flairs_from_s
 from app.constants import *
 from app.models import File, Notification, NotificationSubscription, Poll, PollChoice, Post, PostBookmark, PostVote, \
     PostBoost, Report, Site, User, utcnow, Instance, Event, Community, CommunityFlair, votes_cast_today, post_file, \
-    ap_parse_datetime, PollChoiceVote, adjust_domain_post_count, served_path, _as_url, ThreadMute
+    ap_parse_datetime, PollChoiceVote, adjust_domain_post_count, ThreadMute
+from app.media_paths import served_path
+from app.ap_values import _as_url
 from app.shared.media import MediaRefused, can_upload_media, media_kind_for, media_of, queue_probe, \
     queue_video_thumbnail, store_uploaded_media, episode_form_wanted, with_episode
 from app.federation_urls import object_base

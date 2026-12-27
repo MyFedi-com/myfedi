@@ -7,17 +7,14 @@ from io import BytesIO
 import meteorjson as orjson
 import shutil
 
-from flask import request, flash, json, url_for, current_app, redirect, g, abort, send_file, make_response, session
-from werkzeug.exceptions import HTTPException
+from flask import request, flash, json, url_for, current_app, redirect, g, abort, send_file, make_response
 from markupsafe import Markup, escape
 from flask_login import current_user, login_user
 from flask_babel import _, ngettext
-from flask_smorest import abort as abort_with_message
 from slugify import slugify
 from sqlalchemy import text, desc, or_, and_, delete, update, select, func, true
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from PIL import Image
 from urllib.parse import urlparse
 from furl import furl
 from wtforms import Label
@@ -25,32 +22,28 @@ from wtforms.fields.core import UnboundField
 
 from app.extensions import db, celery, cache
 from app.cms import cms_nav_links_changed
-from app.branding import ends_inside_markup, offsite_references
-from app.custom_themes import THEME_PREVIEW, ThemeFileError, ThemeNameError, add_theme_file, check_name, copy_theme, \
-    custom_identifier, custom_themes_for, in_use, is_shipped, manages_themes, remove_theme_files, shipped_css, shipped_name, shipped_themes, \
-    owned_theme, theme_file_paths, unique_copy_name, uses
-from app.theme_code import ThemeCodeError, archive_name, check_template_name, check_template_source, last_failure, \
-    app_template_names, read_archive, write_archive
+from app.custom_themes import custom_themes_for, remove_theme_files, theme_file_paths
 from app.discovery import sync as discovery_sync
 from app.visibility import visible_to_clause
 from app.local_only import accounts_shown_here_sql, domain_has_owners, empty_microblogs, user_local_only, without_local_only, without_local_only_actors
 from app.activitypub.routes import process_inbox_request, process_delete_request, replay_inbox_request, \
     SIGNATURE_FAILURE_MESSAGES, UNVERIFIED_LOG_MESSAGES
 from app.activitypub.signature import post_request, default_context, RsaKeys
-from app.activitypub.util import cross_origin_delete_delay, find_actor_or_create, hosted_inbox_hosts, \
-    LD_SIGNED_LOG_PREFIX
+from app.activitypub.util import cross_origin_delete_delay, find_actor_or_create, LD_SIGNED_LOG_PREFIX
+from app.activitypub.inboxes import hosted_inbox_hosts
 from app.activitypub.objects import extract_domain_and_actor
 from app.admin.community_deletion import GRACE_DAYS, deletion_pending, pending_deletions, restore, schedule_deletion
 from app.admin.constants import ReportTypes
 from app.payments.offers import offers_on
 from app.payments.status import FILTERS as SUBSCRIPTION_FILTERS, subscription_filter, subscription_statuses
 from app.payments.refunds import paid_plans
-from app.admin.forms import ADMIN_SCOPE_ROLE_DEFAULT, MakeDefaultDomainForm, DeleteCommunityForm, FederationForm, SiteMiscForm, SiteProfileForm, EditCommunityForm, EditUserForm, WarnUserForm, IpBlockForm, EmailDomainBlockForm, EmailBlockForm, \
-    EditTopicForm, AddUserForm, PreLoadCommunitiesForm, ImportExportBannedListsForm, \
-    EditInstanceForm, RemoteInstanceScanForm, MoveCommunityForm, EditBlockedImageForm, AddBlockedImageForm, \
-    CmsPageForm, CreateOfflineInstanceForm, InstanceChooserForm, CloseInstanceForm, EmojiForm, TopicImportForm, \
-    EmojiFilterForm, ContactInstanceForm, MastodonDirectoryScanForm, SiteDomainForm, CustomThemeForm, CustomizerForm, DomainSettingsForm, \
-    ComplimentaryForm, EndRefundedForm, MassBanForm, AutoBanForm
+from app.admin.forms import ADMIN_SCOPE_ROLE_DEFAULT, MakeDefaultDomainForm, DeleteCommunityForm, FederationForm, \
+    SiteMiscForm, SiteProfileForm, EditCommunityForm, EditUserForm, WarnUserForm, IpBlockForm, EmailDomainBlockForm, \
+    EmailBlockForm, EditTopicForm, AddUserForm, PreLoadCommunitiesForm, ImportExportBannedListsForm, EditInstanceForm, \
+    RemoteInstanceScanForm, MoveCommunityForm, EditBlockedImageForm, AddBlockedImageForm, CmsPageForm, \
+    CreateOfflineInstanceForm, InstanceChooserForm, CloseInstanceForm, EmojiForm, TopicImportForm, EmojiFilterForm, \
+    ContactInstanceForm, MastodonDirectoryScanForm, SiteDomainForm, DomainSettingsForm, ComplimentaryForm, \
+    EndRefundedForm, MassBanForm, AutoBanForm
 from flask_wtf import FlaskForm
 from app.admin.util import ban_list_entries, unsubscribe_from_everything_then_delete, unsubscribe_from_community, \
     topics_for_form, move_community_images_to_here, switch_to_unsilenced, switch_to_silenced, serialize_topic_tree, \
@@ -67,7 +60,7 @@ from app.constants import REPORT_STATE_NEW, REPORT_STATE_ESCALATED, REPORT_STATE
 from app.email import send_registration_approved_email
 from app.admin.roles_routes import user_grants_panel
 from app.domain_config import default_change, effective, make_default, own_config
-from app.admin.scope import SESSION_KEY, creatable_domains, scope_for
+from app.admin.scope import creatable_domains, scope_for
 from app.admin.dashboard import pending_registrations, work_cards
 from app.maintenance_log import maintenance_page_24h
 from app.usage_stats import anonymous_usage_24h, users_seen_24h
@@ -85,12 +78,18 @@ from app.permissions import domains_for, holds_any_grant, home_domain_id, may_ac
 from app.federation_urls import object_base
 from app.complimentary import complimentary_of
 from app.organizer_reward import free_until_by, paying_referrals_by
-from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, CanonicalEmailBlock, EmailDomainBlock, IpBan, AllowedInstances, CommunityDeletion, BannedInstances, ActivityPubLog, CronJobLog, utcnow, Site, Community, \
-    CommunityMember, \
-    User, Instance, File, Report, Topic, UserRegistration, Role, Post, PostReply, Language, Domain, \
-    Tag, DefederationSubscription, BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, instance_row_referenced, DomainConfig, Referral, CustomTheme, CustomThemeTemplate
+from app.models import DEFAULT_DOMAIN_VALUES, TENANT_COLUMNS, IpBan, AllowedInstances, CommunityDeletion, \
+    BannedInstances, ActivityPubLog, CronJobLog, utcnow, Site, Community, CommunityMember, User, Instance, File, \
+    Report, Topic, UserRegistration, Role, Post, PostReply, Language, Domain, Tag, DefederationSubscription, \
+    BlockedImage, CmsPage, Notification, Emoji, user_file, InstanceRole, Conversation, SiteDomain, \
+    instance_row_referenced
+from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
+from app.tables.payments import Referral
 from app.referral import GENERATOR_CHOICES
-from app.storefront import clear_domain_cache, home_storefront, current_storefront, primary_domain, default_domain, storefront_url, canonicalise_text, domain_by_id, hosted_instance_ids, instance_id_of, domain_authority, domain_base_url, acting_as_primary, federating_base, is_hosted_uri, registration_mode_of, hidden_instance_ids
+from app.storefront import clear_domain_cache, home_storefront, primary_domain, default_domain, storefront_url, \
+    domain_by_id, hosted_instance_ids, instance_id_of, domain_authority, domain_base_url, acting_as_primary, \
+    federating_base, is_hosted_uri, registration_mode_of, hidden_instance_ids
+from app.storefront_links import canonicalise_text
 from app.onion_media import DEFAULT_CACHE_BYTES
 from app.onion_guard import POW_DIFFICULTY_SETTING, pow_difficulty
 from app.shared.community import hold_community_text
@@ -101,23 +100,27 @@ from app.shared.tasks import task_selector
 from app.shared.upload import process_file_delete
 from app.shared.user import ban_user
 from app.translation import LibreTranslateAPI
-from app.utils import canonical_host, ip_address, render_template, permission_required, permission_held_anywhere, admin_required, set_setting, get_setting, stored_setting, gibberish, markdown_to_html, \
-    moderating_communities, joined_communities, finalize_user_setup, theme_choices, human_filesize, blocked_phrases, \
-    topic_tree, languages_for_form, menu_topics, ensure_directory_exists, add_to_modlog, get_request, \
-    LEMMYVERSE_MAX_BYTES, LEMMYVERSE_MAX_SECONDS, PAGE_MAX_BYTES, \
-    download_defeds, instance_banned, login_required, referrer, \
-    community_membership, retrieve_image_hash, posts_with_blocked_images, user_access, reported_posts, user_notes, \
-    decrement_unread_counts, \
+from app.utils import ip_address, render_template, permission_required, permission_held_anywhere, admin_required, \
+    set_setting, get_setting, stored_setting, markdown_to_html, moderating_communities, joined_communities, \
+    finalize_user_setup, theme_choices, blocked_phrases, topic_tree, languages_for_form, menu_topics, add_to_modlog, \
+    get_request, download_defeds, instance_banned, login_required, referrer, community_membership, \
+    retrieve_image_hash, posts_with_blocked_images, user_access, reported_posts, user_notes, decrement_unread_counts, \
     safe_order_by, get_task_session, patch_db_session, low_value_reposters, moderating_communities_ids, \
-    instance_allowed, trusted_instance_ids, forget_emoji, get_site_as_dict, roles_with, sql_file, sanitize_svg, sanitise_posting_warning, inbox_domain
+    instance_allowed, trusted_instance_ids, forget_emoji, get_site_as_dict, roles_with, sql_file, \
+    sanitise_posting_warning, inbox_domain
+from app.url_checks import canonical_host
+from app.capped_fetch import LEMMYVERSE_MAX_BYTES, LEMMYVERSE_MAX_SECONDS, PAGE_MAX_BYTES
 from app.admin import bp
 import app.extensions as app_pkg
 import time
 from app.plugins import get_loaded_plugins, get_plugin_hooks
 from app.form_choices import select_choices
-from app.tokens.customizer import origin_of
-from app.tokens import sets as token_sets
-from app.tokens.seed import remove_theme_looks, seed_theme
+from app.tokens.seed import remove_theme_looks
+from app.admin.logos import DARK_LOGO_FIELDS, LOGO_FIELDS, LOGO_MEDIA, remove_superseded_logos, save_dark_logo_upload, \
+    save_logo_upload_after
+from app.admin.branding_checks import flash_offsite_warning, flash_unfinished_warning, offsite_by_field, \
+    unfinished_fields
+from app.admin.theme_routes import may_manage_themes
 
 
 @cache.memoize(timeout=3600, cache_none=True)
@@ -197,234 +200,6 @@ def admin_home():
                            plugins=plugins, plugin_hooks=plugin_hooks,
                            translation_languages=translation_languages, work_cards=work_cards(),
                            sections=admin_sections())
-
-
-# The logo files an upload makes, as `save_logo_upload` names them. Site keeps the first five on its row and the last two
-# in the settings of the same names; a domain keeps all seven on its DomainConfig row.
-SITE_LOGO_FIELDS = ('logo', 'logo_180', 'logo_152', 'logo_32', 'logo_16')
-LOGO_FIELDS = SITE_LOGO_FIELDS + ('logo_192', 'logo_512')
-# The dark-mode logo's files, on Site's row and a domain's alike: the upload and the copy the header shows
-DARK_LOGO_FIELDS = ('logo_dark', 'logo_dark_152')
-# The sized copies a logo upload makes (Site keeps the last two in settings), and the one a dark logo upload makes
-LOGO_SIZES = (('logo_180', 180), ('logo_152', 152), ('logo_32', 32), ('logo_16', 16), ('logo_512', 512),
-              ('logo_192', 192))
-DARK_LOGO_SIZES = (('logo_152', 152),)
-LOGO_MEDIA = 'app/static/media'
-# Every name `save_logo_upload` gives a file: logo_, five characters of gibberish, a size suffix or none, an image
-# extension in whatever case it was uploaded in
-_UPLOADED_LOGO = re.compile(r'/static/media/logo_[0-9A-Za-z]{5}(_(100|180|152|32|16|192|512))?\.(png|jpe?g|webp|svg)',
-                            re.IGNORECASE)
-
-
-def _png_copies(directory: str, base_filename: str, file_ext: str, written: list[str],
-                sizes=LOGO_SIZES) -> tuple[dict[str, str], bool]:
-    """The PNG copies of the decoded upload `base_filename` + `file_ext` in `directory`: each one's URL path by field,
-    and whether the upload itself is then to be removed (it is not when it is one of the copies). Each file's path is
-    appended to `written` as soon as it is saved, so a failure part way removes exactly those."""
-    # For non-SVG uploads, create PNG thumbnails for PWA compatibility
-    logos = {}
-    img = Image.open(f'{directory}/{base_filename}{file_ext}')
-    if img.width > 100:
-        img.thumbnail((100, 100))
-        img.save(f'{directory}/{base_filename}_100.png')
-        written.append(f'{directory}/{base_filename}_100.png')
-        logos['logo'] = f'/static/media/{base_filename}_100.png'
-        delete_original = True
-    else:
-        img.save(f'{directory}/{base_filename}.png')
-        written.append(f'{directory}/{base_filename}.png')
-        logos['logo'] = f'/static/media/{base_filename}.png'
-        # Only when the original is a DIFFERENT file. This arm
-        # writes <base>.png, which for a .png upload is the
-        # uploaded file itself -- so an unconditional delete here
-        # unlinked the logo it had just stored, and a site icon of
-        # 100px or less (the common case) became a 404 on every
-        # page. A .jpg or .webp source is a different path and is
-        # still removed.
-        delete_original = (f'{directory}/{base_filename}.png' !=
-                           f'{directory}/{base_filename}{file_ext}')
-
-    # Save multiple copies of the logo - different sizes, all as PNG
-    # Create 512x512 and 192x192 versions too, which Site keeps in settings
-    for field, size in sizes:
-        img = Image.open(f'{directory}/{base_filename}{file_ext}')
-        img.thumbnail((size, size))
-        img.save(f'{directory}/{base_filename}_{size}.png')
-        written.append(f'{directory}/{base_filename}_{size}.png')
-        logos[field] = f'/static/media/{base_filename}_{size}.png'
-
-    return logos, delete_original
-
-
-def save_logo_upload(upload, directory: str, sizes=LOGO_SIZES) -> dict[str, str]:
-    """Store an uploaded logo in `directory` (the served media directory, app/static/media) and make its sized PNG
-    copies. Returns the URL path of each file, by field: the five Site keeps on its row, then `logo_192` and `logo_512`,
-    the PWA manifest's icons; with `sizes`, `logo` and those copies only. An SVG is stored as uploaded, once
-    sanitized, with no copies: every other field is ''.
-
-    Removes nothing a logo already occupies: the caller does, once the replacement is assigned. An upload this will not
-    take (not one of the image types, an SVG that cannot be sanitized, an image Pillow cannot decode or cannot
-    write as PNG) is a 400, with
-    nothing of it left on disk."""
-    allowed_extensions = ['.jpg', '.jpeg', '.png', '.webp', '.svg']  # D918: no GIF site icons
-    file_ext = os.path.splitext(upload.filename)[1]
-    if file_ext.lower() not in allowed_extensions:
-        abort(400)
-    ensure_directory_exists(directory)
-
-    # Save logo file, under a base name no file in the directory has: its copies are then its own alone. The original
-    # is created exclusively, so an upload that took the same base meanwhile is never overwritten; this one draws again.
-    while True:
-        base_filename = f'logo_{gibberish(5)}'
-        if any(name.startswith((f'{base_filename}.', f'{base_filename}_')) for name in os.listdir(directory)):
-            continue
-        try:
-            with open(f'{directory}/{base_filename}{file_ext}', 'xb') as stored:
-                shutil.copyfileobj(upload.stream, stored)
-        except FileExistsError:
-            continue
-        break
-
-    # An SVG that cannot be sanitized is rejected. The '.svg' branch
-    # below stores the file as uploaded -- no Pillow re-encode -- and
-    # serves it from this site's own origin as the site logo, on every
-    # page. sanitize_svg has already destroyed the file by the time it
-    # returns False, and abort(400) is what the extension check above
-    # does with an upload this route will not accept.
-    #
-    # The predicate is .lower() because allowed_extensions is checked
-    # with .lower() and the form's FileAllowed lowercases too, so '.SVG'
-    # reaches here and must be sanitized like any other SVG.
-    if file_ext.lower() == '.svg' and not sanitize_svg(f'{directory}/{base_filename}{file_ext}'):
-        abort(400)
-
-    # Decode the upload BEFORE anything is destroyed or derived from
-    # it. .load() and not .verify(): verify() reads headers only, and a
-    # truncated image passes it and then raises inside thumbnail()
-    # further down -- past the point where the superseded files have
-    # been removed. An upload that cannot be decoded is a 400 with its
-    # bytes deleted, which is what the extension check above already
-    # does with an upload this route will not accept.
-    if file_ext.lower() != '.svg':
-        try:
-            Image.open(f'{directory}/{base_filename}{file_ext}').load()
-        except Exception:
-            os.unlink(f'{directory}/{base_filename}{file_ext}')
-            abort(400)
-
-    # .lower(), like the sanitize guard above and like every other
-    # '.svg' predicate in the repository. Without it a '.SVG' upload --
-    # which allowed_extensions and the form's FileAllowed both accept,
-    # because both lowercase -- was sanitized as an SVG and then handed
-    # to Image.open, raising and leaving the file in the served media
-    # root with nothing to remove it.
-    if file_ext.lower() == '.svg':
-        # For SVG uploads, clear all logo fields and settings
-        return {'logo': f'/static/media/{base_filename}{file_ext}', **{field: '' for field, _size in sizes}}
-
-    # A decodable image can still be one Pillow will not write as PNG (a CMYK JPEG): every copy `_png_copies` makes is a PNG. That
-    # is a 400 with every file of this upload removed, never a 500 with them left in the media root.
-    written = [f'{directory}/{base_filename}{file_ext}']
-    try:
-        logos, delete_original = _png_copies(directory, base_filename, file_ext, written, sizes)
-    except Exception:
-        # Exactly the files this upload wrote, never whatever else shares their names' prefix
-        for path in dict.fromkeys(written):
-            if os.path.isfile(path):
-                os.unlink(path)
-        # flask_smorest's abort: the app's HTTP error handler sends the message it carries, never a description
-        abort_with_message(400, message=_('That image could not be made into PNG icons. Save it as an RGB PNG or '
-                                          'JPEG and upload it again.'))
-
-    if delete_original:
-        os.unlink(f'{directory}/{base_filename}{file_ext}')
-    return logos
-
-
-def save_dark_logo_upload(upload, directory: str) -> dict[str, str]:
-    """Store an uploaded dark-mode logo as `save_logo_upload` stores a logo, with the one copy pages show: by field,
-    `logo_dark` (the upload, or its 100 pixel copy) and `logo_dark_152` (what the header shows of a raster upload, ''
-    for an SVG)."""
-    logos = save_logo_upload(upload, directory, DARK_LOGO_SIZES)
-    return {'logo_dark': logos['logo'], 'logo_dark_152': logos['logo_152']}
-
-
-def save_logo_upload_after(upload, directory: str, earlier: dict[str, str]) -> dict[str, str]:
-    """`save_logo_upload`, in a save that has already stored another upload, whose files by field are `earlier`: an
-    upload this refuses removes those too, so a refused save leaves nothing of either on disk."""
-    try:
-        return save_logo_upload(upload, directory)
-    except HTTPException:
-        for path in earlier.values():
-            if path and os.path.isfile(f'app{path}'):
-                os.unlink(f'app{path}')
-        raise
-
-
-def _logo_paths_in_use() -> set[str]:
-    """The real path of every logo file something names: every domain's configuration row, the default domain's
-    included, dark logos and icons included."""
-    paths = [getattr(row, field) for row in db.session.query(DomainConfig) for field in LOGO_FIELDS + DARK_LOGO_FIELDS]
-    return {os.path.realpath(f'app{path}') for path in paths if path}
-
-
-def remove_superseded_logos(paths: list[str | None]) -> None:
-    """Unlink the files a domain's replaced or cleared logo named, once the row no longer names them. `paths` are
-    the row's stored values, never anything a form posted. A file goes only when this domain's own upload wrote it:
-    - its name is one `save_logo_upload` gives;
-    - it is not a symlink, and with every symlink and `..` resolved it is that same name directly inside the media
-      directory;
-    - nothing else names it: no domain's configuration row, the default domain's and this one as saved included.
-    Anything else is left where it is, and logged. What is unlinked is the path the row names, never a resolved target:
-    a symlink named like a logo would otherwise delete whatever it points at."""
-    media = os.path.realpath(LOGO_MEDIA)
-    in_use = _logo_paths_in_use()
-    for path in paths:
-        if not path:
-            continue
-        stored = f'app{path}'
-        real = os.path.realpath(stored)
-        if not _UPLOADED_LOGO.fullmatch(path) or os.path.islink(stored) or \
-                real != os.path.join(media, os.path.basename(path)) or real in in_use:
-            current_app.logger.info('branding: %s not removed: not a file this domain\'s logo upload alone wrote', path)
-        elif os.path.isfile(stored):
-            os.unlink(stored)
-
-
-def offsite_by_field(own_host: str, css: str = '', sidebar_html: str = '', about_html: str = '',
-                     logos: list[str] = (), description: str = '', dark_logos: list[str] = ()) -> dict[str, list[str]]:
-    """Each branding form field with an off-site reference (spec §3.4), and its references. The sidebar and About are
-    checked as the HTML made from their Markdown: a Markdown image is not HTML, the HTML it becomes loads. The tagline
-    is checked as HTML: pages write it as it is stored. CSS is checked as HTML too, for markup that would load were its
-    style element ever closed (app/branding.py)."""
-    found = {'description': offsite_references(html=description, own_host=own_host),
-             'additional_css': offsite_references(css=css, html=css, own_host=own_host),
-             'sidebar': offsite_references(html=sidebar_html, own_host=own_host),
-             'about': offsite_references(html=about_html, own_host=own_host),
-             'logo': offsite_references(urls=logos, own_host=own_host),
-             'logo_dark': offsite_references(urls=dark_logos, own_host=own_host)}
-    return {field: references for field, references in found.items() if references}
-
-
-def flash_offsite_warning(found: dict[str, list[str]]) -> None:
-    """Advise, off the onion, that a saved branding loads from another site (spec §3.4): nothing is refused."""
-    if found:
-        references = list(dict.fromkeys(reference for field in found.values() for reference in field))
-        flash(_("Saved, but visitors' browsers will load these from another site: %(references)s",
-                references=', '.join(references)), 'warning')
-
-
-def unfinished_fields(texts: dict[str, str], found: dict[str, list[str]]) -> list[str]:
-    """The fields of `texts` (form field to the HTML pages write for it) that end inside markup
-    (`ends_inside_markup`), other than those `found` already names."""
-    return [field for field, text in texts.items() if field not in found and ends_inside_markup(text)]
-
-
-def flash_unfinished_warning(fields: list[str]) -> None:
-    """Advise, off the onion, that a saved field ends inside markup, which takes in the page's markup after it."""
-    if fields:
-        flash(_('Saved, but these end inside an unfinished tag or other markup, which takes in the rest of the page: '
-                '%(fields)s', fields=', '.join(fields)), 'warning')
 
 
 # The Site page (MT4): one domain's profile and look. `edit domain branding` on a sister domain lets its holder change
@@ -728,453 +503,6 @@ def domain_settings_refusal(row: SiteDomain, form: DomainSettingsForm, usable_of
     return None
 
 
-def may_manage_themes(row: SiteDomain) -> bool:
-    """Whether the current user manages domain `row`'s custom themes (custom themes spec CT4)."""
-    return manages_themes(current_user.get_id(), row)
-
-
-def _themes_domain(domain_id: int) -> SiteDomain:
-    """The domain whose themes a request is about; 404 when there is none, 403 unless the user manages its themes."""
-    row = db.session.get(SiteDomain, domain_id) or abort(404)
-    if not may_manage_themes(row):
-        abort(403)
-    return row
-
-
-def _domain_theme(row: SiteDomain, theme_id: int) -> CustomTheme:
-    """Domain `row`'s custom theme `theme_id`; 404 for one it does not own, so another domain's is never reached."""
-    theme = db.session.get(CustomTheme, theme_id)
-    if theme is None or theme.site_domain_id != row.id:
-        abort(404)
-    return theme
-
-
-def _log_theme(action: str, row: SiteDomain, name: str, reason: str = '') -> None:
-    # relative, as every modlog link is: the modlog writes '/' + link, and '//admin/…' would name another host
-    add_to_modlog(action, actor=current_user, reason=reason, link_text=name,
-                  link=url_for('admin.admin_domain_themes', domain_id=row.id).lstrip('/'), site_domain_id=row.id)
-
-
-def _describe_uses(found: dict) -> str:
-    parts = []
-    if found['domain_default']:
-        parts.append(_('the domain\'s default theme'))
-    if found['users']:
-        parts.append(ngettext('%(num)d person\'s own theme', '%(num)d people\'s own theme', found['users']))
-    if found['communities']:
-        parts.append(ngettext('%(num)d community\'s theme', '%(num)d communities\' theme', found['communities']))
-    return ', '.join(parts)
-
-
-def may_manage_any_themes(domain) -> bool:
-    """Whether the current user manages `domain`'s custom themes, a domain with a row (CT4)."""
-    return domain.id is not None and may_manage_themes(domain)
-
-
-@bp.route('/themes', methods=['GET'])
-@login_required
-def admin_themes():
-    """The picked domain's themes (MT4)."""
-    tenant = tenant_for(may_manage_any_themes)
-    if tenant is None:
-        return redirect(url_for('auth.permission_denied'))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=tenant.domain.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes', methods=['GET'])
-@login_required
-def admin_domain_themes(domain_id):
-    """A domain's themes (custom themes spec §3.5): the shipped ones, to view and copy, and its own. The picker here
-    opens another domain's (/admin/themes)."""
-    row = _themes_domain(domain_id)
-    form = CustomizerForm(data={'customizer_url': get_setting('customizer_url', '')}) if _may_set_customizer() else None
-    return _domain_themes_page(row, form)
-
-
-def _may_set_customizer() -> bool:
-    """Whether the current user changes the instance-wide theme customizer address (modern UI P6): `change instance
-    settings` holders only, as on the Misc page where it was before, since it decides who may frame a preview."""
-    return user_access('change instance settings', current_user.get_id())
-
-
-def _domain_themes_page(row: SiteDomain, customizer_form):
-    session[SESSION_KEY] = row.id   # the page is this domain's: the picker says so, and the other pages follow
-    tenant_for(may_manage_any_themes)
-    shipped = [(name, shipped_name(name)) for name in shipped_themes()]
-    custom = [(theme, uses(theme)) for theme in custom_themes_for(row.id, include_retired=True)]
-    return render_template('admin/domain_themes.html', title=_('Themes: %(domain)s', domain=row.domain), row=row,
-                           shipped=shipped, custom=custom, describe_uses=_describe_uses,
-                           on_this_domain=current_storefront().id == row.id, customizer_form=customizer_form)
-
-
-@bp.route('/domains/<int:domain_id>/themes/customizer', methods=['POST'])
-@login_required
-def admin_domain_themes_customizer(domain_id):
-    """Save the theme customizer's address from a domain's Themes page. It is instance-wide: the same on every
-    domain's page, and stored as the bare origin. A refused address shows the page again with the error."""
-    row = _themes_domain(domain_id)
-    if not _may_set_customizer():
-        abort(403)
-    form = CustomizerForm()
-    if not form.validate_on_submit():
-        return _domain_themes_page(row, form)
-    before = settings_snapshot()
-    set_setting('customizer_url', origin_of(form.customizer_url.data) or '')   # kept as the bare origin
-    log_settings_changes(current_user, _('Themes'), f'admin/domains/{row.id}/themes', before, row.id)
-    flash(_('Settings saved.'))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/import', methods=['POST'])
-@login_required
-def admin_domain_theme_import(domain_id):
-    """A new custom theme of this domain from an exported archive (theme code spec §3.5). All or nothing: every check
-    runs first, and a refusal is a 400 naming the entry and the reason. Code needs `manage theme code` here."""
-    row = _themes_domain(domain_id)
-    upload = request.files.get('archive')
-    if upload is None or not upload.filename:
-        abort(400)
-    limit = current_app.config['CUSTOM_THEME_MAX_ARCHIVE_BYTES']
-    data = upload.stream.read(limit + 1)
-    try:
-        if len(data) > limit:
-            raise ThemeCodeError(_('The archive is too big (at most %(size)s).', size=human_filesize(limit)))
-        found = read_archive(data)
-        if found.has_code and not may_change_theme_code(row):
-            abort(403)
-        if found.base_theme != 'piefed' and not is_shipped(found.base_theme):
-            raise ThemeCodeError(_('The theme needs base theme %(base)s, which this site does not have.',
-                                   base=found.base_theme))
-        offsite = offsite_references(css=found.css, own_host=row.domain)
-        if offsite and row.is_onion:
-            raise ThemeCodeError(_('styles.css: off the onion: %(references)s', references=', '.join(offsite)))
-        limits = theme_file_limits()
-        if len(found.files) > limits['files'] or sum(len(d) for d in found.files.values()) > limits['theme_bytes']:
-            raise ThemeCodeError(_('files/: more than a theme may hold.'))
-    except ThemeCodeError as error:
-        flash(_('The theme was not imported: %(why)s', why=str(error)), 'error')
-        return admin_domain_themes(domain_id), 400
-    try:
-        name = check_name(found.name, row.id)
-    except ThemeNameError:
-        name = unique_copy_name(found.name, row.id)
-    theme = CustomTheme(site_domain_id=row.id, name=name, base_theme=found.base_theme, css=found.css,
-                        script=found.script, updated_by=current_user.id)
-    db.session.add(theme)
-    db.session.flush()
-    db.session.add_all([CustomThemeTemplate(custom_theme_id=theme.id, name=template, source=source,
-                                            updated_at=utcnow()) for template, source in found.templates.items()])
-    db.session.commit()
-    for filename, content in found.files.items():   # checked above: none of these can be refused
-        add_theme_file(theme, filename, content, False, limits)
-    seed_theme(theme, data=found.tokens)
-    _log_theme('import_theme', row, theme.name,
-               reason=upload.filename + (_(', with code') if found.has_code else ''))
-    flash(_('Imported %(name)s.', name=theme.name))
-    if offsite:
-        flash_offsite_warning({'css': offsite})
-    return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/shipped/<name>', methods=['GET'])
-@login_required
-def admin_domain_shipped_theme(domain_id, name):
-    """A shipped theme's CSS, read-only (CT1)."""
-    row = _themes_domain(domain_id)
-    if name != 'piefed' and not is_shipped(name):
-        abort(404)
-    return render_template('admin/domain_theme_view.html', title=shipped_name(name), row=row, name=name,
-                           display_name=shipped_name(name), css=shipped_css(name))
-
-
-@bp.route('/domains/<int:domain_id>/themes/copy', methods=['POST'])
-@login_required
-def admin_domain_theme_copy(domain_id):
-    """Copy a shipped theme, or one of this domain's own, into a new custom theme of this domain."""
-    row = _themes_domain(domain_id)
-    try:
-        source = request.form.get('source', '')
-        theme = copy_theme(source, row.id, current_user.id)
-    except ValueError:
-        abort(400)
-    seed_theme(theme, source=owned_theme(source, row.id))   # its modern look (custom theme tokens spec §3.1)
-    _log_theme('create_theme', row, theme.name)
-    flash(_('Theme "%(name)s" created.', name=theme.name))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/edit', methods=['GET', 'POST'])
-@login_required
-def admin_domain_theme_edit(domain_id, theme_id):
-    """A custom theme's CSS (spec §3.2, §3.8). Over the size cap is a form error. An off-site reference is refused on
-    the onion and advised elsewhere, as branding's are."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    form = CustomThemeForm()
-    if form.validate_on_submit():
-        css = (form.css.data or '').replace('\r\n', '\n')
-        limit = current_app.config['CUSTOM_THEME_MAX_CSS_BYTES']
-        offsite = offsite_references(css=css, own_host=row.domain)
-        if len(css.encode('utf-8')) > limit:
-            form.css.errors.append(_('The CSS is over %(size)s.', size=human_filesize(limit)))
-        elif offsite and row.is_onion:
-            form.css.errors.append(_('Off the onion: %(references)s', references=', '.join(offsite)))
-        else:
-            theme.css, theme.updated_at, theme.updated_by = css, utcnow(), current_user.id
-            db.session.commit()
-            _log_theme('edit_theme', row, theme.name)
-            flash(_('Theme saved.'))
-            flash_offsite_warning({'css': offsite} if offsite else {})
-            return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-    elif request.method == 'GET':
-        form.css.data = theme.css
-    # not `theme`: that is the Jinja global the page's layout calls
-    return render_template('admin/domain_theme_edit.html', title=_('Theme: %(name)s', name=theme.name), row=row,
-                           custom_theme=theme, form=form,
-                           file_limit=human_filesize(current_app.config['CUSTOM_THEME_MAX_FILE_BYTES']),
-                           may_code=may_change_theme_code(row), failure=last_failure(theme.id))
-
-
-def may_change_theme_code(row: SiteDomain) -> bool:
-    """Whether the current user may change theme code on domain `row` (theme code spec §3.1): one of its theme holders
-    (checked by `_themes_domain`) who also holds `manage theme code` there."""
-    return user_access('manage theme code', current_user.get_id(), on=row)
-
-
-def _code_theme(domain_id: int, theme_id: int) -> tuple[SiteDomain, CustomTheme]:
-    """The domain and theme a theme code request is about: 404 or 403 as `_themes_domain`, and 403 without
-    `manage theme code` on that domain."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    if not may_change_theme_code(row):
-        abort(403)
-    return row, theme
-
-
-def _code_changed(theme: CustomTheme, action: str, row: SiteDomain, reason: str = ''):
-    """After a theme code change: a new version (so no worker serves the old code), no recorded failure, a mod log
-    entry, and back to the theme's page."""
-    theme.updated_at, theme.updated_by = utcnow(), current_user.id
-    theme.code_failed_template = theme.code_failure = theme.code_failed_at = None
-    db.session.commit()
-    _log_theme(action, row, theme.name, reason=reason)
-    return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/export', methods=['POST'])
-@login_required
-def admin_domain_theme_export(domain_id, theme_id):
-    """A custom theme as one zip, code included (theme code spec §3.4). Any theme holder may; it changes nothing."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    look = token_sets.row_of('theme', theme.id)
-    data, missing = write_archive(theme, look.published if look is not None else None)
-    if missing:
-        flash(_('These files of %(theme)s could not be read and were left out of the export: %(files)s',
-                theme=theme.name, files=', '.join(missing)), 'warning')
-    return send_file(BytesIO(data), mimetype='application/zip', as_attachment=True,
-                     download_name=archive_name(theme.name))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/template', methods=['GET'])
-@login_required
-def admin_domain_theme_template(domain_id, theme_id):
-    """The form to add one of a theme's template overrides, or (`?name=`) to change one (theme code spec §3.6)."""
-    row, theme = _code_theme(domain_id, theme_id)
-    name = request.args.get('name', '')
-    found = next((t for t in theme.templates if t.name == name), None)
-    return render_template('admin/domain_theme_template.html', title=_('Theme: %(name)s', name=theme.name),
-                           row=row, custom_theme=theme, name=name, source=found.source if found else '',
-                           names=sorted(app_template_names()))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/template', methods=['POST'])
-@login_required
-def admin_domain_theme_template_save(domain_id, theme_id):
-    """Add or replace one of a theme's template overrides. A name or source that cannot be used is flashed back, as a
-    file that cannot be added is."""
-    row, theme = _code_theme(domain_id, theme_id)
-    name, source = request.form.get('name'), request.form.get('source')
-    if name is None or source is None:
-        abort(400)
-    source = source.replace('\r\n', '\n')
-    existing = next((t for t in theme.templates if t.name == name), None)
-    try:
-        check_template_name(name)
-        check_template_source(source)
-        if existing is None and len(theme.templates) >= current_app.config['CUSTOM_THEME_MAX_TEMPLATES']:
-            raise ThemeCodeError(_('A theme may override at most %(num)d templates.',
-                                   num=current_app.config['CUSTOM_THEME_MAX_TEMPLATES']))
-    except ThemeCodeError as error:
-        flash(_('The template was not saved: %(why)s', why=str(error)), 'error')
-        return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-    if existing is None:
-        db.session.add(CustomThemeTemplate(custom_theme_id=theme.id, name=name, source=source, updated_at=utcnow()))
-    else:
-        existing.source, existing.updated_at = source, utcnow()
-    flash(_('Saved the override of %(name)s.', name=name))
-    return _code_changed(theme, 'edit_theme_template', row, reason=name)
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/template/remove', methods=['POST'])
-@login_required
-def admin_domain_theme_template_remove(domain_id, theme_id):
-    row, theme = _code_theme(domain_id, theme_id)
-    name = request.form.get('name')
-    if name is None:
-        abort(400)
-    found = next((t for t in theme.templates if t.name == name), None) or abort(404)
-    db.session.delete(found)
-    flash(_('Removed the override of %(name)s.', name=name))
-    return _code_changed(theme, 'remove_theme_template', row, reason=name)
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/script', methods=['POST'])
-@login_required
-def admin_domain_theme_script(domain_id, theme_id):
-    """Set a theme's own scripts.js (theme code spec §3.6); it replaces its base theme's."""
-    row, theme = _code_theme(domain_id, theme_id)
-    script = (request.form.get('script') or '').replace('\r\n', '\n')
-    if not script:
-        abort(400)
-    limit = current_app.config['CUSTOM_THEME_MAX_SCRIPT_BYTES']
-    if len(script.encode('utf-8')) > limit:
-        flash(_('The script is over %(size)s.', size=human_filesize(limit)), 'error')
-    elif '\x00' in script:
-        flash(_('The script may not contain a NUL character.'), 'error')
-    else:
-        theme.script = script
-        flash(_('Script saved.'))
-        return _code_changed(theme, 'edit_theme_script', row)
-    return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/script/remove', methods=['POST'])
-@login_required
-def admin_domain_theme_script_remove(domain_id, theme_id):
-    row, theme = _code_theme(domain_id, theme_id)
-    if not theme.script:
-        abort(404)
-    theme.script = None
-    flash(_('Removed the script: the theme uses %(base)s\'s again.', base=theme.base_theme))
-    return _code_changed(theme, 'remove_theme_script', row)
-
-
-def theme_file_limits() -> dict:
-    config = current_app.config
-    return {'file_bytes': config['CUSTOM_THEME_MAX_FILE_BYTES'], 'theme_bytes': config['CUSTOM_THEME_MAX_BYTES'],
-            'files': config['CUSTOM_THEME_MAX_FILES']}
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/files', methods=['POST'])
-@login_required
-def admin_domain_theme_upload(domain_id, theme_id):
-    """Add an image or font to a theme, or replace one of the same name (spec §3.7)."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    upload = request.files.get('file')
-    if upload is None or not upload.filename:
-        abort(400)
-    limit = current_app.config['CUSTOM_THEME_MAX_FILE_BYTES']
-    data = upload.stream.read(limit + 1)   # one byte over is enough to know it is too big
-    try:
-        added = add_theme_file(theme, upload.filename, data, bool(request.form.get('replace')), theme_file_limits())
-    except ThemeFileError as error:
-        flash(_('The file was not added: %(why)s', why=str(error)), 'error')
-    else:
-        theme.updated_by = current_user.id
-        db.session.commit()
-        _log_theme('add_theme_file', row, theme.name, reason=added.filename)
-        flash(_('Added %(name)s. Use it in the CSS as url(files/%(name)s).', name=added.filename))
-    return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/files/<int:file_id>/delete', methods=['POST'])
-@login_required
-def admin_domain_theme_file_delete(domain_id, theme_id, file_id):
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    file = next((file for file in theme.files if file.id == file_id), None) or abort(404)
-    filename, path = file.filename, file.path
-    db.session.delete(file)
-    theme.updated_at, theme.updated_by = utcnow(), current_user.id
-    db.session.commit()
-    remove_theme_files([path])
-    _log_theme('remove_theme_file', row, theme.name, reason=filename)
-    flash(_('Removed %(name)s.', name=filename))
-    return redirect(url_for('admin.admin_domain_theme_edit', domain_id=row.id, theme_id=theme.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/preview', methods=['POST'])
-@login_required
-def admin_domain_theme_preview(domain_id, theme_id):
-    """Show this domain's pages in a theme for the theme holder alone, changing no default (spec §3.5). The session
-    is per host, so it is started from the domain itself."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    if current_storefront().id != row.id:
-        abort(400)
-    session[THEME_PREVIEW] = {'domain_id': row.id, 'theme': custom_identifier(theme.id)}
-    return redirect('/')
-
-
-@bp.route('/theme-preview/stop', methods=['POST'])
-@login_required
-def admin_theme_preview_stop():
-    session.pop(THEME_PREVIEW, None)
-    return redirect(referrer('/'))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/rename', methods=['POST'])
-@login_required
-def admin_domain_theme_rename(domain_id, theme_id):
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    try:
-        name = check_name(request.form.get('name', ''), row.id, theme.id)
-    except ThemeNameError as error:
-        flash(_('The theme was not renamed: %(why)s', why=str(error)), 'error')
-    else:
-        old, theme.name, theme.updated_by = theme.name, name, current_user.id
-        db.session.commit()
-        _log_theme('rename_theme', row, name, reason=old)
-        flash(_('Theme renamed.'))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/<any(retire, unretire):change>', methods=['POST'])
-@login_required
-def admin_domain_theme_retire(domain_id, theme_id, change):
-    """Retire a theme (offered in no picker, still shown where chosen: CT9), or offer it again."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    theme.retired, theme.updated_by = change == 'retire', current_user.id
-    db.session.commit()
-    _log_theme(f'{change}_theme', row, theme.name)
-    flash(_('Theme retired.') if theme.retired else _('Theme offered again.'))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
-
-
-@bp.route('/domains/<int:domain_id>/themes/<int:theme_id>/delete', methods=['POST'])
-@login_required
-def admin_domain_theme_delete(domain_id, theme_id):
-    """Delete a theme nobody uses (CT7). One in use stays, and the message says where it is used."""
-    row = _themes_domain(domain_id)
-    theme = _domain_theme(row, theme_id)
-    if in_use(theme):
-        flash(_('"%(name)s" is in use as %(uses)s, so it was not deleted. Retire it to stop offering it.',
-                name=theme.name, uses=_describe_uses(uses(theme))), 'error')
-    else:
-        name, paths = theme.name, theme_file_paths([theme])
-        remove_theme_looks([theme.id])
-        db.session.delete(theme)
-        db.session.commit()
-        remove_theme_files(paths)
-        _log_theme('delete_theme', row, name)
-        flash(_('Theme deleted.'))
-    return redirect(url_for('admin.admin_domain_themes', domain_id=row.id))
-
-
 @bp.route('/domains/<int:domain_id>/branding', methods=['GET', 'POST'])
 @login_required
 def admin_domain_branding(domain_id):
@@ -1224,7 +552,6 @@ def _sister_misc_form(joins: bool) -> type:
     return sister_form(SiteMiscForm, MISC_SETTINGS + JOINING_SETTINGS,
                        shown_only=INSTANCE_WIDE + (() if joins else DOMAIN_JOINING + JOINING),
                        added={name: getattr(DomainSettingsForm, name) for name in DOMAIN_JOINING})
-
 
 
 def _load_instance_wide(form, site) -> None:

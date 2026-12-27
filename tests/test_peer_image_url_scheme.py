@@ -51,7 +51,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import File, Site, User, image_url_from
+from app.models import File, Site, User
+from app.ap_values import image_url_from
 from app.shared.new_content import new_post
 from tests.factories import make_community, make_instance, make_user
 
@@ -255,7 +256,7 @@ def test_served_path_does_not_make_a_hostile_url_safe():
     """The step between `source_url` and the page. It rewrites this instance's own
     `app/...` paths and returns everything else unchanged, so it is not a guard -- which
     is worth stating, because its name suggests it produces a local path."""
-    from app.models import served_path
+    from app.media_paths import served_path
 
     assert served_path(HOSTILE) == HOSTILE
     assert served_path('app/media/x.png') == '/media/x.png'

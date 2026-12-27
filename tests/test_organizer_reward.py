@@ -7,7 +7,8 @@ from flask import g
 from sqlalchemy import event
 
 from app import db
-from app.models import MemberSubscription, Offer, Payment, Referral, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, Referral
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, paying_referrals, paying_referrals_by, qualifies_for_quota,
                                   qualifies_for_reward, reward_offers, reward_on, rewarded_subscription, threshold)

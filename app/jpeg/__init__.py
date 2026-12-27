@@ -10,7 +10,8 @@ public files and is no proxy for a URL a peer names. Not `File.wrote_its_source`
 and then posts the URL, and that post's File has no file_name. SVG is not converted (there is no rasteriser here), so
 an SVG post image still goes out as itself.
 """
-from app.models import File, s3_key_from_url
+from app.models import File
+from app.media_paths import s3_key_from_url
 from app.utils import guess_mime_type, store_files_in_s3
 
 PIXELFED_IMAGE_TYPES = frozenset({'image/jpeg', 'image/png', 'image/gif'})

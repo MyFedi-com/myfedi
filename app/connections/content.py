@@ -13,7 +13,8 @@ from PIL import Image, ImageOps
 from app.extensions import httpx_client
 from app.connections import Permanent, ServiceError, Transient
 from app.connections.http import call
-from app.models import File, media_local_path
+from app.models import File
+from app.models import media_local_path
 from app.pinned_http import fetch_deadline
 
 ZERO_WIDTH_JOINERS = (chr(0x200D), chr(0xFE0F))   # a cut never ends on a joiner or an emoji presentation selector

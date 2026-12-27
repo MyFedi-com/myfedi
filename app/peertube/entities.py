@@ -16,8 +16,8 @@ from app.constants import POST_TYPE_VIDEO
 from app.mastodon.entities import timestamp
 from app.mastodon.timelines import readable
 import app.profile_privacy as profile_privacy
-from app.models import (HLS_SETTING, Community, CommunityMember, Language, Post, User, hls_master, hls_of, media_of,
-                        rendition_name, renditions_of)
+from app.models import Community, CommunityMember, Language, Post, User
+from app.media_paths import HLS_SETTING, hls_master, hls_of, media_of, rendition_name, renditions_of
 from app.storefront import current_storefront, domain_base_url, storefront_link
 from app.utils import get_setting
 

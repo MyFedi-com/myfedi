@@ -7,7 +7,7 @@ import pytest
 from app import db
 from app.connections import SERVICES, setting_name
 from app.connections.tokens import seal_tokens
-from app.models import SocialConnection
+from app.tables.connections import SocialConnection
 from app.sealing import generate_key
 from app.utils import set_setting
 from tests.connections_fake import FakeService

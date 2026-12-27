@@ -23,7 +23,8 @@ import pytest
 
 from app import httpx_client
 from app.pinned_http import PinnedNetworkBackend, fetch_deadline, pinned_transport, remaining_time
-from app.utils import _capped_get, get_request, get_request_capped, is_invalid_get_request_uri
+from app.utils import get_request, get_request_capped, is_invalid_get_request_uri
+from app.capped_fetch import _capped_get
 
 PUBLIC = '93.184.216.34'
 PUBLIC_V6 = '2606:4700:4700::1111'

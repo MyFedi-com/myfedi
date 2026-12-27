@@ -629,7 +629,8 @@ class TestCappedFetch:
     def test_a_slow_signed_body_is_cut_at_the_wall_clock(self, app, db_session, http_mock, monkeypatch):
         seed_signing_site()
         now = [1000.0]
-        monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+        for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+            monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
         pulled = []
 
         def trickle():

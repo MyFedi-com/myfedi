@@ -23,6 +23,7 @@ from app.log_scrub import ONION_SAFE   # these lines name the site's own setting
 import app.domain_config as domain_config
 import app.models as models
 import app.storefront as storefront
+from app import storefront_links
 
 
 class Branding(NamedTuple):
@@ -175,14 +176,14 @@ def _scan_finished(html: str, own_host: str) -> list[str]:
 
 
 def _offsite(url: str, own_host: str) -> bool:
-    host = storefront.browser_host(url)
+    host = storefront_links.browser_host(url)
     return bool(host) and host != own_host   # UNMAPPABLE is never a host of ours
 
 
 def _scan_css(css: str, own_host: str) -> tuple[str, list[str]]:
     """`css` with each off-site URL emptied in place (`url()`, `@import ""`: an empty URL loads nothing), and those
     URLs. `css` itself when it has none."""
-    text, spans = storefront._css_url_spans(css)
+    text, spans = storefront_links._css_url_spans(css)
     found, out, last = [], [], 0
     for start, end, url in spans:
         if _offsite(url, own_host):
@@ -219,7 +220,7 @@ def _scan_attribute(tag, name: str, value: str, own_host: str) -> tuple[str | No
     if name in _CSS_ATTRS:
         return _scan_css(value, own_host)
     if name in _SRCSET_ATTRS:
-        urls = [value[start:end] for start, end in storefront._srcset_urls(value)]
+        urls = [value[start:end] for start, end in storefront_links._srcset_urls(value)]
     elif name in _LOADING_ATTRS or (name == 'href' and _loads_href(tag)):
         urls = [value]
     else:
@@ -246,7 +247,7 @@ def _scan_html(html: str, own_host: str) -> tuple[str, list[str]]:
             if offsite:
                 found += offsite
                 tag.string.replace_with(Stylesheet(kept))
-    return (soup.decode(formatter=storefront._FORMATTER) if found else html), found
+    return (soup.decode(formatter=storefront_links._FORMATTER) if found else html), found
 
 
 def onion_url(domain: storefront.DomainInfo, url: str) -> str:

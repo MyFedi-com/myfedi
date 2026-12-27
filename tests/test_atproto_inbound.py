@@ -12,8 +12,8 @@ from app.activitypub.util import find_microblogging_community
 from app.atproto import actors, ingest
 from app.connections import Permanent
 from app.connections.tokens import seal_tokens
-from app.models import AtprotoRecord, Instance, Post, PostBoost, PostReply, SocialConnection, SocialCrosspost, User, \
-    UserFollower
+from app.models import Instance, Post, PostBoost, PostReply, User, UserFollower
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.new_content import new_reply
 from tests.atproto_fake import cid, plc
 

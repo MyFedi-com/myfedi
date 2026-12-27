@@ -7,8 +7,8 @@ from flask import render_template
 
 from app.extensions import db
 from app.messaging.catalog import BY_KEY, Placeholder
-from app.models import EmailTemplate
-from app.storefront import storefront_html
+from app.tables.admin_messages import EmailTemplate
+from app.storefront_links import storefront_html
 from app.utils import markdown_to_html
 
 # `{{` and `}}` are literal braces (D6); `{name}` is a placeholder. One pattern, so a scan left to right sees `{{name}}`

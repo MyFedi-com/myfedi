@@ -7,7 +7,8 @@ from sqlalchemy import and_, desc, not_, or_
 
 from app.rfc3339 import utc_z
 from app.activitypub.util import actor_json_to_model, create_resolved_object, find_actor_or_create, find_community, \
-    find_microblogging_community, is_user_actor, NEW_CONTENT_TYPES
+    find_microblogging_community, is_user_actor
+from app.activitypub.content_fields import NEW_CONTENT_TYPES
 from app.activitypub.fetch import remote_object_to_json
 from app.activitypub.objects import host_of, normalise_actor_string
 from app.api.alpha.utils.community import get_community_list

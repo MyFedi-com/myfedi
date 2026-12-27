@@ -3,7 +3,8 @@ the record that it joined with a code, its name on the records of those it refer
 import pytest
 
 from app import db
-from app.models import Referral, User
+from app.models import User
+from app.tables.payments import Referral
 from app.referral import lifetime_referrals
 from app.user.routes import delete_own_account
 from tests.factories import make_instance, make_user

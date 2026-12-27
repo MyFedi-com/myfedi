@@ -23,7 +23,7 @@ from sqlalchemy import inspect
 from app import db
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_IMAGE, POST_TYPE_LINK, REMOTE_THUMBNAIL_PIXEL_CAP
 from app.models import File, Site
-from app.utils import MEDIA_MAX_BYTES, REMOTE_IMAGE_MAX_BYTES
+from app.capped_fetch import MEDIA_MAX_BYTES, REMOTE_IMAGE_MAX_BYTES
 from tests.conftest import forget_login
 from tests.factories import make_community, make_file, make_instance, make_post, make_user
 from tests import test_ap_make_image_sizes as sizes

@@ -14,7 +14,8 @@ import pytest
 from app import db
 from app.discovery import UNRESOLVED_RETRY_DAYS, UNRESOLVED_RETRY_SLOTS, sync
 from app.discovery.sync import reconcile_sync
-from app.models import DiscoveryEntry, DiscoverySync, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoveryEntry, DiscoverySync
 from app.utils import set_setting
 from tests.discovery_fixtures import add_entry, fresh_cache  # noqa: F401
 from tests.factories import make_instance, make_user

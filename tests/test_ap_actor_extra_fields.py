@@ -18,8 +18,8 @@ import pytest
 
 from app import db
 from app.activitypub.util import (actor_json_to_model, refresh_user_profile_task)
-from app.models import (User, UserExtraField, property_value_fields,
-                        public_key_pem)
+from app.models import User, UserExtraField
+from app.ap_values import property_value_fields, public_key_pem
 from tests.factories import peer_actor_json, peer_instance
 from tests.test_ap_refresh_profiles import (PEER, _person_document, _remote_user,
                                             _serve)

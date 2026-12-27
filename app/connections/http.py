@@ -18,7 +18,7 @@ import httpx
 from app.extensions import httpx_client
 from app.connections import AuthFailed, MaybeSent, Permanent, Transient
 from app.pinned_http import fetch_deadline
-from app.utils import user_agent
+from app.capped_fetch import user_agent
 
 TIMEOUT = 30               # seconds, per read
 DEADLINE = 30              # seconds for a whole call

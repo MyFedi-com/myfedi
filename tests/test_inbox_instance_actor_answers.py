@@ -9,7 +9,8 @@ from app.constants import APLOG_ACCEPT
 from app.discovery import SYNC_ACCEPTED, SYNC_PENDING, SYNC_REJECTED
 from app.discovery.instance_actor import follow_activity
 from app.discovery.instance_answers import instance_actor_answer
-from app.models import ActivityPubLog, CommunityMember, DiscoverySync, utcnow
+from app.models import ActivityPubLog, CommunityMember, utcnow
+from app.tables.discovery import DiscoverySync
 from tests.factories import inbox_activity, make_community, make_community_join_request, make_instance, make_user
 from tests.test_inbox_dispatch_preamble import dispatch
 

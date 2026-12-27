@@ -12,7 +12,7 @@ from flask import current_app
 from app.extensions import db
 from app.cms import cms_nav_links_changed
 from app.models import CmsPage, utcnow
-from app.storefront import canonicalise_text
+from app.storefront_links import canonicalise_text
 from app.utils import markdown_to_html
 
 FLAGS = ('in_header', 'in_footer', 'show_sidebar', 'members_only')

@@ -23,7 +23,8 @@ from app.atproto.resolve import did_document, pds_of
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import REAUTH
 from app.constants import NOTIF_DEFAULT
-from app.models import Notification, SocialConnection
+from app.models import Notification
+from app.tables.connections import SocialConnection
 from app.user.utils import purge_remote_user_then_delete
 
 INACTIVE_STATES = ('takendown', 'suspended')   # what Bluesky's moderation does (a member deactivating is theirs)

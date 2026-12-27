@@ -15,7 +15,8 @@ from flask_wtf.csrf import generate_csrf
 
 from app import db
 from app.domain_config import effective
-from app.models import MemberSubscription, Offer, OfferDomain, Payment, PromoCode, Referral, Site, SiteDomain, User, utcnow
+from app.models import Site, SiteDomain, User, utcnow
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, Payment, PromoCode, Referral
 from app.payments.core import apply_event, cancel_subscription
 from app.payments.events import Paid, SubscriptionEnded, SubscriptionStarted
 from app.payments.registration import registration_offer, remove_unpaid_registrations

@@ -9,7 +9,8 @@ import pytest
 
 from app import db
 from app.custom_themes import add_theme_file
-from app.models import CustomThemeTemplate, ModLog
+from app.models import ModLog
+from app.tables.themes import CustomThemeTemplate
 from app.theme_code import archive_name
 from tests.test_custom_themes_admin import themes_url
 from tests.test_custom_themes_files import LIMITS, PNG, no_stored_files_left  # noqa: F401  (autouse: stored files go)

@@ -14,7 +14,8 @@ from app import db
 from app.models import OAuthApp, OAuthCode, SiteDomain
 from app.oauth_server import cimd, tokens
 from app.storefront import clear_domain_cache
-from app.utils import RequestNotSendable, ResponseTooLarge, utcnow
+from app.utils import utcnow
+from app.capped_fetch import RequestNotSendable, ResponseTooLarge
 from tests.factories import make_user
 from tests.test_admin_routes_entry import csrf, login
 

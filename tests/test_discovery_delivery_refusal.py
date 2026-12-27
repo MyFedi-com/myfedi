@@ -13,7 +13,7 @@ from flask import current_app
 from app import db
 from app.discovery import SYNC_ACCEPTED, SYNC_FAILED, SYNC_PENDING
 from app.discovery.instance_actor import follow_activity
-from app.models import DiscoverySync
+from app.tables.discovery import DiscoverySync
 from tests.factories import make_community, make_instance, make_user
 from tests.test_activitypub_signature import _Response, _deliver
 

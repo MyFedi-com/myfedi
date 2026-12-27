@@ -12,7 +12,8 @@ from app.atproto import actors, ingest, notify, records
 from app.connections import bluesky
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import seal_tokens
-from app.models import PostReply, PostVote, SocialConnection, SocialCrosspost, UserFollower
+from app.models import PostReply, PostVote, UserFollower
+from app.tables.connections import SocialConnection, SocialCrosspost
 from tests.atproto_fake import GOT_CID, PDS, cid, plc
 from tests.shared_fixtures.atproto import a_hosted, a_microblog
 

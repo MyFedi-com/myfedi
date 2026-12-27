@@ -26,8 +26,9 @@ from sqlalchemy import func, or_
 from app.extensions import cache, db
 from app.email_address import canonical_email, canonical_hash, domain_and_parents, normalised_domain, \
     normalised_ip, split_address
-from app.models import IP_BAN_FROM_SIGN_UP_BLOCK, CanonicalEmailBlock, EmailDomainBlock, IpBan, \
-    User, any_email_blocks, email_refused, user_email_refused
+from app.models import IP_BAN_FROM_SIGN_UP_BLOCK, IpBan, User
+from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock, any_email_blocks, email_refused, \
+    user_email_refused
 from app.permissions import holds_any_grant, may_act_on_user, user_access
 from app.utils import add_to_modlog, banned_ip_addresses
 

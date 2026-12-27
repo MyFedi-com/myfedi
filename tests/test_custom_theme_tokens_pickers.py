@@ -6,7 +6,8 @@ import pytest
 from bs4 import BeautifulSoup
 
 from app import db
-from app.models import Community, CustomTheme, SiteDomain
+from app.models import Community, SiteDomain
+from app.tables.themes import CustomTheme
 from app.tokens import sets
 from tests import test_token_sets
 from tests.test_community_lifecycle import _add, _edit, creator, owned_community, owner_client  # noqa: F401 (fixtures, asked for below)

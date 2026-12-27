@@ -19,7 +19,8 @@ from flask_babel import _
 from flask_login import current_user
 
 from app.extensions import db
-from app.models import Community, CustomTheme
+from app.models import Community
+from app.tables.themes import CustomTheme
 import app.storefront as storefront
 from app.tokens import default_tokens, find
 from app.tokens.editor import (FIELD_LABELS, ROLE_LABELS, SCHEME_LABELS, colour_name, data_from, font_choices,
@@ -29,7 +30,7 @@ from app.tokens.sets import (discard_draft, history, may_edit, publish, remove, 
 from app.tokens.validate import parse
 from app.ui_routes import bp
 from app.utils import login_required, render_template
-from app.models import TokenAsset
+from app.tables.themes import TokenAsset
 from app.tokens.assets import IMAGE_BYTES, AssetError, add, remove as remove_asset
 from app.tokens.assets import ASSETS_MAX, FONT_BYTES, asset_kinds, asset_url, assets_of
 from app.community_look import ALT_MAX, HEADER_STYLES, LAYOUTS, MODES, SORTS, look_of, sidebar_of, with_look

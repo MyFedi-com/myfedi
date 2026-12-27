@@ -18,8 +18,9 @@ import pytest
 from app import db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub import util as activitypub_util
-from app.activitypub.util import (INBOX_URL_MAX, LD_ACTOR_UPDATE_REFUSED, delivery_inbox_of, names_actor,
-                                  refresh_community_profile_task, refresh_feed_profile_task)
+from app.activitypub.util import LD_ACTOR_UPDATE_REFUSED, refresh_community_profile_task, refresh_feed_profile_task
+from app.activitypub.inboxes import INBOX_URL_MAX, delivery_inbox_of
+from app.activitypub.ids import names_actor
 from app.models import ActivityPubLog, Community, Feed, File, User, default_config, utcnow
 from tests.factories import (inbox_activity, make_community, make_community_member, make_file, make_site, make_user,
                              seed_community_owner)

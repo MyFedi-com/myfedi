@@ -17,7 +17,8 @@ from sqlalchemy import text
 from app import cli, db
 from app.constants import DONOR_WHILE_SUBSCRIBED
 from app.cms import DONATE_BODY, DONATE_BODY_HTML, DONATE_TITLE, DONATE_URL, cms_nav_links
-from app.models import CmsPage, MemberSubscription, Offer, Site
+from app.models import CmsPage, Site
+from app.tables.payments import MemberSubscription, Offer
 from app.utils import markdown_to_html
 from tests.factories import make_user
 

@@ -15,7 +15,8 @@ from app.complimentary import complimentary_of
 from app.tier_roles import sync_tier_roles
 from app.constants import DONOR_WHILE_SUBSCRIBED
 from app.email import send_prepaid_reminder, send_verification_email
-from app.models import MemberSubscription, Offer, Payment, PaymentEvent, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent
 from app.payments.adapters import adapter_for
 from app.payments.discounts import settle
 from app.payments.ending import end_at_month_end, end_now

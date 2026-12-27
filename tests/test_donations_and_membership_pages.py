@@ -13,8 +13,8 @@ from flask_wtf.csrf import generate_csrf
 from app import db
 from app.cms import cms_nav_links_changed, plans_page_url
 from app.complimentary import grant_complimentary
-from app.models import BtcDailyRate, CmsPage, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, Site, \
-    SiteDomain, utcnow
+from app.models import CmsPage, Site, SiteDomain, utcnow
+from app.tables.payments import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode
 from app.payments.core import remind_expiring_prepaid
 from app.payments.credentials import seal
 from app.payments.offers import is_tier, offers_changed, subscription_settings_shown

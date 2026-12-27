@@ -8,8 +8,8 @@ from sqlalchemy import text, desc, or_, func, exists
 from app.extensions import celery, db
 from app.payments.core import end_subscriptions_of
 from app.activitypub.signature import signed_get_request, send_post_request
-from app.activitypub.util import actor_json_to_model, canonical_handle, find_actor_or_create, is_user_actor, \
-    webfinger_self_link_allowed
+from app.activitypub.util import actor_json_to_model, find_actor_or_create, is_user_actor
+from app.activitypub.handles import canonical_handle, webfinger_self_link_allowed
 from app.constants import AP_FETCH_ACCEPT, COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING
 from app.federation_urls import MissingInstanceKey, activity_id, instance_actor_signing
 from app.local_names import primary_domain_user, local_named, split_local_name

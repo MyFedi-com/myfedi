@@ -15,7 +15,8 @@ from app import db
 from app.custom_themes import (SVG, THEME_MEDIA, ThemeFileError, add_theme_file, clean_filename, copy_theme, custom_identifier,
                                remove_theme_files, sniff_type)
 from app.custom_themes_routes import SVG_POLICY
-from app.models import CustomTheme, CustomThemeFile, ModLog, SiteDomain
+from app.models import ModLog, SiteDomain
+from app.tables.themes import CustomTheme, CustomThemeFile
 from app.storefront import clear_domain_cache
 from tests.test_branding_pages import visit
 from tests.test_custom_themes_admin import Actor, themes_url

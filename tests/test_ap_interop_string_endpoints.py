@@ -12,7 +12,8 @@ import httpx
 import pytest
 
 from app import db
-from app.activitypub.util import actor_json_to_model, refresh_user_profile_task, shared_inbox_of
+from app.activitypub.util import actor_json_to_model, refresh_user_profile_task
+from app.activitypub.inboxes import shared_inbox_of
 from app.models import User
 from tests.factories import peer_actor_json, peer_instance
 from tests.test_ap_refresh_profiles import _person_document, _remote_user

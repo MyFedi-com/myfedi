@@ -13,7 +13,8 @@ from cryptography.fernet import Fernet
 from flask import current_app
 
 from app import db
-from app.models import MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, utcnow
+from app.models import utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentProvider, PromoCode
 from app.payments.adapters import adapter_for
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.credentials import seal

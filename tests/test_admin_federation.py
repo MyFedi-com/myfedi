@@ -31,10 +31,11 @@ from unittest.mock import Mock, patch
 import pytest
 
 from app import cache, db
-from app.activitypub.util import hosted_inbox_hosts
+from app.activitypub.inboxes import hosted_inbox_hosts
 from app.models import (AllowedInstances, BannedInstances,
                         DefederationSubscription, Domain, Site, Tag, User)
-from app.utils import LEMMYVERSE_MAX_BYTES, LEMMYVERSE_MAX_SECONDS, get_setting
+from app.utils import get_setting
+from app.capped_fetch import LEMMYVERSE_MAX_BYTES, LEMMYVERSE_MAX_SECONDS
 from tests.factories import grant_permission, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

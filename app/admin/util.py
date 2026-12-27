@@ -19,8 +19,10 @@ from app.storefront import acting_as_primary, federating_base, home_storefront, 
     storefront_url
 from app.email import from_header, mail_name, send_email
 from app.models import User, Community, Instance, CommunityMember, Post, Topic
-from app.utils import gibberish, topic_tree, get_request, store_files_in_s3, ensure_directory_exists, guess_mime_type, get_task_session, patch_db_session, sanitize_svg_bytes, \
-    remote_instance_software, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, PAGE_MAX_BYTES, canonical_host, sql_file
+from app.utils import gibberish, topic_tree, get_request, store_files_in_s3, ensure_directory_exists, guess_mime_type, \
+    get_task_session, patch_db_session, sanitize_svg_bytes, remote_instance_software, sql_file
+from app.url_checks import canonical_host
+from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, PAGE_MAX_BYTES
 import shutil
 
 

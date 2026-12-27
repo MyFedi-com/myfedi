@@ -1,6 +1,6 @@
 import unittest
 
-from app.activitypub.util import activitypub_visibility
+from app.activitypub.addressing import activitypub_visibility
 
 PUBLIC_SPELLINGS = [
     'https://www.w3.org/ns/activitystreams#Public',

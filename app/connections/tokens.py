@@ -10,7 +10,8 @@ from app.extensions import db
 from app.clock import utcnow
 from app.connections import KEY, AuthFailed, Service
 from app.constants import NOTIF_DEFAULT
-from app.models import Notification, SocialConnection
+from app.models import Notification
+from app.tables.connections import SocialConnection
 from app.sealing import seal_with, unseal_with
 
 REAUTH = 'reauth'

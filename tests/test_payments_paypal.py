@@ -11,7 +11,8 @@ from flask import current_app, g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
-from app.models import MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentProvider, PromoCode
 from app.payments.adapters.base import InvalidWebhook, ProviderError
 from app.payments.adapters.paypal_adapter import LIVE, SANDBOX, PaypalAdapter
 from app.payments.core import apply_event, end_expired_prepaid

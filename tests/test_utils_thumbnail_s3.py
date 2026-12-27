@@ -19,7 +19,7 @@ import pytest
 from flask import current_app
 from moto import mock_aws
 
-from app.models import s3_key_from_url
+from app.media_paths import s3_key_from_url
 from app.utils import url_to_thumbnail_file
 
 pytestmark = pytest.mark.usefixtures('private_static_tree')

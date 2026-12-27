@@ -7,7 +7,7 @@ import pytest
 from app import db
 from app.activitypub.routes import SIGNATURE_FAILURE_MESSAGES
 from app.activitypub.signature import HttpSignature
-from app.activitypub.util import comparable_authority
+from app.activitypub.ids import comparable_authority
 from app.models import ActivityPubLog
 from app.relays import RELAY_ACCEPTED
 from tests.conftest import ld_signed_body

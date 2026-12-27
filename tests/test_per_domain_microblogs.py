@@ -22,7 +22,8 @@ from app.community.forms import AddCommunityForm
 from app.constants import COMMUNITY_KIND_MICROBLOGS, MICROBLOGS_COMMUNITY_NAME, SRC_WEB
 from app.local_only import domain_has_owners, empty_microblogs
 from app.models import Community, CommunityMember, Instance, InstanceBlock, SiteDomain
-from app.utils import apply_feed_url_rules, is_reserved_local_name, user_name_is_taken
+from app.utils import apply_feed_url_rules
+from app.user_names import is_reserved_local_name, user_name_is_taken
 from tests.factories import INSTANCE_SETTINGS, grant_permissions, make_instance, make_post, make_user
 from tests.schema_history import load_revision
 from tests.test_admin_site_profile import csrf, login

@@ -10,15 +10,16 @@ from flask import current_app
 from sqlalchemy import func
 
 from app.extensions import celery, db
-from app.activitypub.util import create_resolved_object, find_actor_or_create, find_microblogging_community, \
-    NEW_CONTENT_TYPES
+from app.activitypub.util import create_resolved_object, find_actor_or_create, find_microblogging_community
+from app.activitypub.content_fields import NEW_CONTENT_TYPES
 from app.activitypub.objects import host_of
 from app.activitypub.fetch import remote_object_to_json
 from app.discovery import ADDS_PER_HOST_PER_RUN, ADDS_PER_RUN, KIND_PERSON, MAX_PER_HOST, POLL_SPACING_SECONDS
 from app.discovery.credits import _declares_a_dtd
 from app.discovery.filters import host_is_excluded
 from app.discovery.instance_actor import needs_refollow, send_instance_follow, send_instance_undo
-from app.models import DiscoveryEntry, DiscoveryExclusion, DiscoveryPersonSync, Post, User, utcnow
+from app.models import Post, User, utcnow
+from app.tables.discovery import DiscoveryEntry, DiscoveryExclusion, DiscoveryPersonSync
 from app.storefront import acting_as_primary, is_hosted_uri
 from app.utils import get_request_capped, get_setting, gibberish
 

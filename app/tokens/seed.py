@@ -24,6 +24,7 @@ import app.tokens as tokens_pkg
 from app.tokens import assets as token_assets
 from app.tokens import sets
 from app.tokens.validate import parse
+from app.tables import themes
 
 
 def base_data(base_theme: str | None) -> dict:
@@ -88,13 +89,13 @@ def remove_theme_looks(theme_ids) -> None:
     theme_ids = list(theme_ids)
     if not theme_ids:
         return
-    sets_of = db.session.query(models.TokenSet.id).filter(models.TokenSet.owner_kind == 'theme',
-                                                          models.TokenSet.owner_id.in_(theme_ids))
-    db.session.query(models.TokenSetVersion).filter(models.TokenSetVersion.token_set_id.in_(sets_of.scalar_subquery())) \
+    sets_of = db.session.query(themes.TokenSet.id).filter(themes.TokenSet.owner_kind == 'theme',
+                                                          themes.TokenSet.owner_id.in_(theme_ids))
+    db.session.query(themes.TokenSetVersion).filter(themes.TokenSetVersion.token_set_id.in_(sets_of.scalar_subquery())) \
         .delete(synchronize_session=False)
-    db.session.query(models.TokenSet).filter(models.TokenSet.owner_kind == 'theme',
-                                             models.TokenSet.owner_id.in_(theme_ids)).delete(synchronize_session=False)
-    for asset in db.session.query(models.TokenAsset).filter(models.TokenAsset.owner_kind == 'theme',
-                                                            models.TokenAsset.owner_id.in_(theme_ids)):
+    db.session.query(themes.TokenSet).filter(themes.TokenSet.owner_kind == 'theme',
+                                             themes.TokenSet.owner_id.in_(theme_ids)).delete(synchronize_session=False)
+    for asset in db.session.query(themes.TokenAsset).filter(themes.TokenAsset.owner_kind == 'theme',
+                                                            themes.TokenAsset.owner_id.in_(theme_ids)):
         db.session.delete(asset)
     sets.forget()

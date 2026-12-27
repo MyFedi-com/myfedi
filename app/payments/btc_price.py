@@ -11,7 +11,8 @@ from flask import current_app
 from sqlalchemy.dialects.postgresql import insert
 
 from app.extensions import db
-from app.models import BtcDailyRate, utcnow
+from app.models import utcnow
+from app.tables.payments import BtcDailyRate
 from app.payments.errors import ProviderError
 from app.payments.btcpay_client import btcpay_config, read_rate
 from app.utils import get_setting

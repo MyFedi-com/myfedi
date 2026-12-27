@@ -14,7 +14,7 @@ from app.activitypub import signature_rfc9421 as rfc9421
 from app.activitypub.signature import HttpSignature, double_knock, post_request, signed_get_capped, \
     inbox_gone, signed_get_request
 from app.models import ActivityPubLog, Instance, SendQueue
-from app.utils import FETCH_MAX_BYTES, ResponseTooLarge, _DECODE_STEP, _capped_request
+from app.capped_fetch import FETCH_MAX_BYTES, ResponseTooLarge, _DECODE_STEP, _capped_request
 from tests.factories import a_keypair, make_instance
 from tests.test_ap_security_rfc9421 import GET_COMPONENTS, POST_COMPONENTS
 from tests.test_capped_get import _RecordingZlib
@@ -157,7 +157,7 @@ class TestPostRequest:
         steps, and never past the cap plus one step. The old buffered send inflated all 20 MiB through httpx's
         decoder, which app.utils.zlib never sees, so `pieces` stayed empty there."""
         recorder = _RecordingZlib()
-        monkeypatch.setattr('app.utils.zlib', recorder)
+        monkeypatch.setattr('app.capped_fetch.zlib', recorder)
         make_instance('peer.example')
         http_mock.post(INBOX).respond(202, content=gzip.compress(b'\0' * (20 * FETCH_MAX_BYTES)),
                                       headers={'Content-Encoding': 'gzip'})
@@ -176,7 +176,8 @@ class TestPostRequest:
         failure, queued with backoff."""
         make_instance('peer.example')
         now = [1000.0]
-        monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+        for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+            monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
         raised = []
 
         def recording(*args, **kwargs):
@@ -313,7 +314,8 @@ class TestSignedGet:
 
     def test_a_slow_drip_is_cut_at_the_wall_clock(self, app, db_session, http_mock, monkeypatch):
         now = [1000.0]
-        monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+        for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+            monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
 
         def trickle():
             for _ in range(1000):
@@ -416,7 +418,8 @@ class TestSignedGetCapped:
 
     def test_a_slow_drip_is_cut_at_the_wall_clock(self, app, db_session, http_mock, monkeypatch):
         now = [1000.0]
-        monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+        for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+            monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
         pulled = []
 
         def trickle():

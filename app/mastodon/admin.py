@@ -33,8 +33,9 @@ from app.mastodon.errors import failure
 from app.mastodon.reports import CATEGORIES
 from app.mastodon.statuses import Page
 from app.mastodon.readable import readable
-from app.models import AllowedInstances, BannedInstances, CanonicalEmailBlock, EmailDomainBlock, IpBan, Post, \
-    PostReply, Report, Role, RoleGrant, User, UserRegistration, unexpired_grant
+from app.models import AllowedInstances, BannedInstances, IpBan, Post, PostReply, Report, Role, RoleGrant, User, \
+    UserRegistration, unexpired_grant
+from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
 from app.oauth_server.admin_scopes import admin_permissions
 from app.oauth_server.protect import require_oauth
 from app.permissions import ban_refusal, unban_refusal, user_access

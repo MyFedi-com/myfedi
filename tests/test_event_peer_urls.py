@@ -47,7 +47,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import Event, Post, Site, _as_url
+from app.models import Event, Post, Site
+from app.ap_values import _as_url
 from app.shared.new_content import new_post
 from tests.factories import make_community, make_instance, make_user
 

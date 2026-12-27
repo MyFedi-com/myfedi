@@ -32,7 +32,7 @@ from app.constants import AP_FETCH_ACCEPT
 from app.activitypub.signature import (HttpSignature, VerificationFormatError, parse_signature_header,
                                        signature_part)
 from app.models import SendQueue, utcnow
-from app.utils import RequestNotSendable
+from app.capped_fetch import RequestNotSendable
 
 pytestmark = pytest.mark.usefixtures('site')
 

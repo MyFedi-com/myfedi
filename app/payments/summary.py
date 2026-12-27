@@ -8,7 +8,8 @@ from decimal import Decimal
 from sqlalchemy import func
 
 from app.extensions import db
-from app.models import BtcpayInvoice, BtcDailyRate, Offer, PromoCode, PromoCodeUse, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import BtcpayInvoice, BtcDailyRate, Offer, PromoCode, PromoCodeUse
 from app.payments.adapters import adapter_for
 from app.payments.btc_price import btc_text
 from app.payments.code_text import normalise

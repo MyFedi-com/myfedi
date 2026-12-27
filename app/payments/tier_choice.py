@@ -9,7 +9,7 @@ import re
 
 from flask_babel import _, lazy_gettext as _l
 
-from app.models import Offer
+from app.tables.payments import Offer
 from app.payments.offers import money
 
 METHODS = {'stripe': _l('Card'), 'paypal': _l('PayPal'), 'btcpay': _l('Bitcoin')}   # in the order they are shown

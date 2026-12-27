@@ -13,7 +13,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import Community, CustomTheme, Role, RoleGrant, SiteDomain, User, UserRegistration
+from app.models import Community, Role, RoleGrant, SiteDomain, User, UserRegistration
+from app.tables.themes import CustomTheme
 from app.permissions import shown_as_admin_ids
 from app.storefront import clear_domain_cache
 from tests.factories import admin_role, grant_role, make_community, make_instance, make_post, make_user
@@ -112,7 +113,8 @@ def as_grantee(world):
 def opens(client, path):
     """Whether the page opens. Rendering is patched: some of these templates need a real CSRF field."""
     g.pop('_login_user', None)
-    with patch('app.admin.routes.render_template', return_value='rendered'):
+    with patch('app.admin.routes.render_template', return_value='rendered'), \
+            patch('app.admin.theme_routes.render_template', return_value='rendered'):
         response = client.get(path)
     assert response.status_code in (200, 302, 403), path
     return response.status_code == 200

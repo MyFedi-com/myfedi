@@ -9,7 +9,8 @@ from app.discovery import SYNC_ACCEPTED, SYNC_FAILED, SYNC_NONE, SYNC_PENDING, S
 from app.discovery.forms import DiscoverySyncForm, DiscoverySyncNowForm
 from app.discovery.people import people_per_host
 from app.discovery.sync import reconcile_sync_task, sync_per_host, sync_platforms
-from app.models import Community, DiscoveryPersonSync, DiscoverySync
+from app.models import Community
+from app.tables.discovery import DiscoveryPersonSync, DiscoverySync
 from app.utils import get_setting, login_required, permission_required, render_template, roles_with, set_setting
 
 

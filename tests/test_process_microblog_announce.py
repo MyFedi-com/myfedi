@@ -3,7 +3,8 @@ from types import SimpleNamespace
 import pytest
 
 from app import db
-from app.activitypub.util import process_microblog_announce, resolve_undone
+from app.activitypub.util import process_microblog_announce
+from app.activitypub.dedupe import resolve_undone
 from app.constants import POST_STATUS_PUBLISHED, POST_STATUS_REVIEWING
 from app.models import PostBoost
 from app.visibility import post_served_to_any_peer, post_withheld_from_peers

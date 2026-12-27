@@ -11,10 +11,11 @@ from flask import g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 from markupsafe import escape
 
-from app import db
+from app import db, storefront_links
 from app.custom_themes import (THEMES_DIR, copy_theme, custom_identifier, rewrite_relative_urls, shipped_css,
-                               shipped_name, shipped_themes, storefront, theme_version)
-from app.models import CustomTheme, DomainConfig, ModLog, Role, RolePermission, Site, User
+                               shipped_name, shipped_themes, theme_version)
+from app.models import DomainConfig, ModLog, Role, RolePermission, Site, User
+from app.tables.themes import CustomTheme
 from app.storefront import clear_domain_cache
 from tests.factories import grant_permission, grant_role, limit_role
 from tests.conftest import forget_login
@@ -179,7 +180,7 @@ def test_copying_nothing_copyable_is_a_400(custom_themes_admin_world, source):
 @pytest.mark.parametrize('name', shipped_themes())
 def test_every_shipped_copy_has_no_relative_reference_left(app, name):
     css = rewrite_relative_urls(shipped_css(name), name)
-    text, spans = storefront._css_url_spans(css)
+    text, spans = storefront_links._css_url_spans(css)
     for start, _end, url in spans:
         quoted = start > 0 and text[start - 1] in '"\''
         before = text[:start - 1].rstrip().lower()

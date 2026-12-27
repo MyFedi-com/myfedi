@@ -6,7 +6,7 @@ from markupsafe import escape
 from app.activitypub.serializers.microblog import starts_with_title, link_hashtags
 from app.activitypub.serializers.peertube import PUBLIC, uses_peertube_video
 from app.federation_urls import object_base
-from app.models import media_of
+from app.media_paths import media_of
 from app.utils import ap_datetime, guess_mime_type, html_to_text
 
 LOOPS_MAX_BYTES = 100 * 1024 * 1024   # ProcessRemoteVideoJob refuses a Content-Length over 100 MB

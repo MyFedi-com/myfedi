@@ -25,8 +25,9 @@ from app.connections.dispatch import post_published
 from app.constants import (MEDIA_KIND_AUDIO, MEDIA_KIND_VIDEO, NOTIF_DEFAULT, POST_STATUS_PROCESSING, POST_TYPE_VIDEO,
                            POST_STATUS_PUBLISHED, POST_STATUS_REVIEWING, POST_STATUS_SCHEDULED)
 from app.activitypub.serializers.peertube import uses_peertube_video
-from app.models import (HLS_SETTING, RENDITION_SIDES, CommunityMember, File, Notification, Post, federation_base,
-                        hls_directory, hls_names, rendition_name, renditions_of, s3_key_from_url, served_path, utcnow)
+from app.models import CommunityMember, File, Notification, Post, utcnow
+from app.media_paths import HLS_SETTING, RENDITION_SIDES, hls_directory, hls_names, rendition_name, renditions_of, s3_key_from_url, served_path
+from app.models import federation_base
 from app.shared.ffmpeg import (TRANSCODE_MAX_S, MediaToolError, extract_cover, extract_frame, hls_package, run_ffprobe,
                                transcode, transcode_timeout)
 from app.shared.post import feature_published_post
@@ -34,10 +35,11 @@ from app.shared.media import (COPY, FRAME, MEDIA_DIRECTORY, NEW, can_upload_medi
                               video_thumbnail_kind, video_thumbnails_enabled, with_media, youtube_thumbnail_url)
 from app.shared.tasks import task_selector
 from app.shared.tasks.s3 import delete_from_s3
-from app.utils import (MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get, can_create_post, download_from_s3,
-                       ensure_directory_exists, get_recipient_language, get_setting, get_task_session, gibberish,
-                       guess_mime_type, is_invalid_get_request_uri, patch_db_session, save_image_without_metadata,
-                       shorten_string, store_files_in_s3, to_srgb, upload_file_to_s3, user_banned_from_community)
+from app.utils import can_create_post, ensure_directory_exists, get_recipient_language, get_setting, get_task_session, \
+    gibberish, guess_mime_type, is_invalid_get_request_uri, patch_db_session, save_image_without_metadata, \
+    shorten_string, store_files_in_s3, to_srgb, user_banned_from_community
+from app.s3_files import download_from_s3, upload_file_to_s3
+from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, _capped_get
 
 VIDEO_CODECS = {'h264', 'vp9', 'av1'}
 AUDIO_CODECS = {'aac', 'mp3', 'opus', 'vorbis'}

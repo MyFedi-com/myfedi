@@ -50,11 +50,9 @@ from app.constants import (NOTIF_ANSWER, NOTIF_BAN, NOTIF_COMMUNITY,
                            NOTIF_REPORT_ESCALATION, NOTIF_TOPIC, NOTIF_UNBAN,
                            NOTIF_USER)
 from app.models import (AllowedInstances, BannedInstances, File, Post, Site)
-from app.utils import (FETCH_MAX_BYTES, DOMAIN_LIST_MAX_BYTES,
-                       DOMAIN_LIST_MAX_SECONDS, download_defeds,
-                       download_defeds_worker, filtered_out_communities, find_next_occurrence,
-                       move_file_to_s3, notif_id_to_string,
-                       retrieve_defederation_list, utcnow)
+from app.utils import download_defeds, download_defeds_worker, filtered_out_communities, find_next_occurrence, \
+    move_file_to_s3, notif_id_to_string, retrieve_defederation_list, utcnow
+from app.capped_fetch import FETCH_MAX_BYTES, DOMAIN_LIST_MAX_BYTES, DOMAIN_LIST_MAX_SECONDS
 from tests.factories import (make_community, make_community_member, make_file,
                             make_instance, make_post)
 

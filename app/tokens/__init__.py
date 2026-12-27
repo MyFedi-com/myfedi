@@ -39,6 +39,7 @@ import app.tokens.assets as token_assets
 import app.tokens.sets as token_sets
 import app.tokens.preview as token_preview
 from app.preview_cookies import ENVIRON
+from app.tables import themes
 
 # A profile's set is what visitors to that profile see (MU7); a user's is that user's own theme, over every page they
 # view (§5.3 layer 4). Both are owned by the user's id. A theme's is a custom theme's counterpart (custom theme tokens
@@ -122,7 +123,7 @@ def find(kind: str, owner_id: int):
         return None
     memo = request.environ.setdefault(_MEMO, {}) if has_request_context() else {}
     if (kind, owner_id) not in memo:
-        memo[(kind, owner_id)] = db.session.query(models.TokenSet).filter_by(owner_kind=kind, owner_id=owner_id).first()
+        memo[(kind, owner_id)] = db.session.query(themes.TokenSet).filter_by(owner_kind=kind, owner_id=owner_id).first()
     return memo[(kind, owner_id)]
 
 
@@ -277,7 +278,7 @@ def context_banner(context) -> dict | None:
     tokens, _failures = parse(data, contrast=grant is None, assets=token_assets.asset_kinds(kind, owner_id))
     if tokens is None or tokens.banner is None:
         return None
-    asset = db.session.get(models.TokenAsset, tokens.banner['asset'])
+    asset = db.session.get(themes.TokenAsset, tokens.banner['asset'])
     if asset is None:   # removed since the set was read
         return None
     banner = tokens.banner

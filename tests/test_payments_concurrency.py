@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from app import db
-from app.models import Offer, PromoCode, PromoCodeUse, Site, User
+from app.models import Site, User
+from app.tables.payments import Offer, PromoCode, PromoCodeUse
 from app.payments.discounts import reserve
 from app.payments.gifts import start_gift
 from tests.factories import make_user

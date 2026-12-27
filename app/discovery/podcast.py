@@ -16,8 +16,8 @@ from sqlalchemy.orm import object_session
 from app.extensions import db
 from app.discovery.filters import clean_https_url
 from app.domain_config import any_domain
-from app.models import Community, CommunityJoinRequest, Instance, User, _as_text, actor_name_from_ap, \
-    markdown_source, utcnow
+from app.models import Community, CommunityJoinRequest, Instance, User, markdown_source, utcnow
+from app.ap_values import _as_text, actor_name_from_ap
 from app.utils import allowlist_html, html_to_text, markdown_to_html
 
 RSS_URL_LIMIT = 2048   # Community.rss_url is String(2048)

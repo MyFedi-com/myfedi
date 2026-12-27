@@ -20,7 +20,8 @@ from sqlalchemy import and_, exists, func, not_
 
 from app.extensions import db
 from app.complimentary import KIND as COMPLIMENTARY
-from app.models import MemberSubscription, Offer, Payment, User
+from app.models import User
+from app.tables.payments import MemberSubscription, Offer, Payment
 
 FILTERS = ('active', 'lapsed', 'never')
 _RANK = {'active': 0, 'mismatch': 1, 'ended': 2}

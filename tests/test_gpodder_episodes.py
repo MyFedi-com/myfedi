@@ -9,7 +9,8 @@ from sqlalchemy import text
 
 import app.gpodder.episodes as episodes_module
 from app import db
-from app.models import GpodderEpisodeAction, utcnow
+from app.models import utcnow
+from app.tables.gpodder import GpodderEpisodeAction
 from app.oauth_server import tokens
 from tests.factories import make_community, make_post, make_user
 

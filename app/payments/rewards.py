@@ -17,7 +17,8 @@ from datetime import timedelta
 from flask import current_app
 
 from app.extensions import db
-from app.models import MemberSubscription, Offer, User, utcnow
+from app.models import User, utcnow
+from app.tables.payments import MemberSubscription, Offer
 from app.organizer_reward import (REWARDED_PROVIDERS, paying_referrals, paying_referrals_by, reward_offers,
                                   rewarded_subscription, threshold)
 from app.payments.adapters import adapter_for

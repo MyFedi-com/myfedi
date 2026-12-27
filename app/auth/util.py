@@ -44,11 +44,11 @@ from app.payments.gifts import GiftUnavailable, checking_codes, find_gift_code, 
 from app.payments.registration import registration_checkout, registration_offer, registration_tiers
 from app.payments.tier_choice import ask_in_groups
 from app.shared.sign_up_blocks import email_blocked, user_email_blocked
-from app.utils import RESERVED_USER_NAMES, record_ip_ban, USER_NAME_CHARSET_RE, blocked_referrers, captcha_enabled, \
-    finalize_user_setup, get_request, get_setting, gibberish, \
-    ip_address, is_safe_redirect_target, markdown_to_html, render_template, safe_redirect_target, user_cookie_banned, \
-    user_ip_banned, log_login_failure, recipients_for, actor_contains_blocked_words, get_site_as_dict, user_name_is_taken, \
-    decode_captcha
+from app.utils import record_ip_ban, blocked_referrers, captcha_enabled, finalize_user_setup, get_request, \
+    get_setting, gibberish, ip_address, is_safe_redirect_target, markdown_to_html, render_template, \
+    safe_redirect_target, user_cookie_banned, user_ip_banned, log_login_failure, recipients_for, \
+    actor_contains_blocked_words, get_site_as_dict, decode_captcha
+from app.user_names import RESERVED_USER_NAMES, USER_NAME_CHARSET_RE, user_name_is_taken
 from app.shared.tasks import task_selector
 
 

@@ -22,7 +22,7 @@ from app.feed.forms import AddCopyFeedForm
 from app.models import Community, Feed, Instance, RolePermission, Site, User, role_grant
 from app.shared.community import make_community
 from app.storefront import primary_domain
-from app.utils import user_name_is_taken
+from app.user_names import user_name_is_taken
 from tests.factories import bearer, make_user
 from tests.test_admin_user_administration import _add_payload, _roles
 from tests.test_community_lifecycle import csrf, login

@@ -10,7 +10,8 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.federation_urls import object_base, owner_base
-from app.models import File, User, user_file, served_path
+from app.models import File, User, user_file
+from app.media_paths import served_path
 from app.storefront import acting_domain, canonical_link, link_on
 from app.utils import gibberish, ensure_directory_exists, is_video_url, store_files_in_s3, guess_mime_type, sanitize_svg, \
     save_image_without_metadata

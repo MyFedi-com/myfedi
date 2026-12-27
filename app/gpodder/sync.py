@@ -21,7 +21,8 @@ from app.constants import SRC_API
 from app.gpodder import bp
 from app.gpodder.auth import signed_in
 from app.local_only import hidden_here
-from app.models import Community, CommunityMember, GpodderDevice, GpodderSubscription, User, utcnow
+from app.models import Community, CommunityMember, User, utcnow
+from app.tables.gpodder import GpodderDevice, GpodderSubscription
 from app.shared import community as shared_community
 from app.storefront import is_local_host
 from app.utils import Authorised

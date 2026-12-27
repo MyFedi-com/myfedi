@@ -36,7 +36,8 @@ from app.connections.eligibility import refusal
 from app.connections.tokens import open_tokens, seal_tokens, usable_tokens
 from app.connections.http import call, check, fetch
 from app.constants import COMMUNITY_KIND_MICROBLOGS, NOTIF_DEFAULT
-from app.models import Community, Notification, Post, SocialConnection, SocialCrosspost, User, UserFollower
+from app.models import Community, Notification, Post, User, UserFollower
+from app.tables.connections import SocialConnection, SocialCrosspost
 from app.utils import get_setting, get_task_session, patch_db_session
 
 HOSTED = 'hosted'

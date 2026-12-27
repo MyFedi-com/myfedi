@@ -1,19 +1,14 @@
 from __future__ import annotations
 
-import base64
-import copy
 import hashlib
-import html
 from contextvars import ContextVar
-import re
 import time
 from datetime import datetime, timezone
 from json import JSONDecodeError
 from random import randint
 from typing import Union, Tuple, List
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlparse
 
-from bs4 import BeautifulSoup
 
 import pendulum
 import httpx
@@ -24,7 +19,6 @@ from furl import furl
 from redis.exceptions import LockNotOwnedError
 from sqlalchemy import text, Integer, func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import object_session as sa_object_session
 
 from app.activitypub.fetch import fetch_object_capped, remote_object_to_json
 from app.activitypub.objects import count_collection, extract_domain_and_actor, find_hashtag_or_create, host_of, \
@@ -51,25 +45,25 @@ from app.profiles import received_fields   # modern UI P8
 from app.shared.tasks.people import queue_link_check   # modern UI P8
 from app.shared.media import queue_video_thumbnail   # spec 2026-12-12
 from app.models import User, Post, Community, File, PostReply, Instance, ThreadMute, utcnow, vote_lock, PostVote, \
-    PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, \
-    Language, Poll, PollChoice, PollChoiceVote, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
+    PostReplyVote, ActivityPubLog, Notification, Site, CommunityMember, InstanceRole, Report, Conversation, Language, \
+    Poll, PollChoice, PollChoiceVote, CommunityBan, CommunityJoinRequest, NotificationSubscription, Licence, \
     UserExtraField, Feed, FeedMember, FeedItem, CommunityFlair, UserFlair, Event, InstanceBan, Emoji, UserFollower, \
-    QuoteAuthorization, Relay, storable_alt_text, parse_ap_timestamp, parse_ap_published, image_url_from, \
-    video_preview, markdown_source, _as_text, _as_int, _as_float, _as_dict, _as_url, property_value_fields, \
-    public_key_pem, more_info_link, is_more_info_link, more_info_url_from, language_from_ap, mark_audio_attachment, \
-    adjust_domain_post_count, actor_name_from_ap, PostReplyValidationError, post_file, GALLERY_BLOCKED_WEIGHT, \
-    Blocklist
-from app.utils import mimetype_from_url, strip_quote_fallback, FETCH_MAX_BYTES, get_request, get_request_capped, \
-    allowlist_html, get_setting, ap_datetime, markdown_to_html, PAGE_MAX_BYTES, sanitise_posting_warning, \
-    is_image_url, domain_from_url, gibberish, shorten_string, fixup_url, microblog_content_to_title, is_video_url, \
-    communities_banned_from, html_to_text, add_to_modlog, joined_communities, moderating_communities, \
-    community_membership, get_task_session, is_video_hosting_site, opengraph_parse, mastodon_extra_field_link, \
-    blocked_users, piefed_markdown_to_lemmy_markdown, get_recipient_language, patch_db_session, \
-    communities_banned_from_all_users, blocked_or_banned_instances, instance_community_ids, \
-    banned_instances, communities_run_by_inactive_mods, url_is_storable, can_create_post, can_create_post_reply, \
-    retrieve_image_hash, hash_matches_blocked_image, is_activitypub_request, instance_allowed, instance_banned, \
-    community_moderators, moderating_communities_ids, moderating_communities_ids_all_users, can_downvote, \
-    can_upvote, activity_is_type
+    QuoteAuthorization, Relay, storable_alt_text, markdown_source, mark_audio_attachment, adjust_domain_post_count, \
+    PostReplyValidationError, Blocklist
+from app.ap_values import parse_ap_timestamp, parse_ap_published, image_url_from, video_preview, _as_text, _as_int, \
+    _as_float, _as_dict, _as_url, property_value_fields, public_key_pem, more_info_link, is_more_info_link, \
+    more_info_url_from, language_from_ap, actor_name_from_ap
+from app.utils import mimetype_from_url, strip_quote_fallback, get_request, get_request_capped, allowlist_html, \
+    get_setting, ap_datetime, markdown_to_html, sanitise_posting_warning, is_image_url, domain_from_url, gibberish, \
+    shorten_string, fixup_url, microblog_content_to_title, is_video_url, communities_banned_from, html_to_text, \
+    add_to_modlog, joined_communities, moderating_communities, community_membership, get_task_session, \
+    is_video_hosting_site, opengraph_parse, mastodon_extra_field_link, blocked_users, \
+    piefed_markdown_to_lemmy_markdown, get_recipient_language, patch_db_session, communities_banned_from_all_users, \
+    blocked_or_banned_instances, instance_community_ids, banned_instances, communities_run_by_inactive_mods, \
+    can_create_post, can_create_post_reply, is_activitypub_request, community_moderators, moderating_communities_ids, \
+    moderating_communities_ids_all_users, can_downvote, can_upvote, activity_is_type
+from app.url_checks import url_is_storable
+from app.capped_fetch import PAGE_MAX_BYTES
 import app.discovery.credits as discovery_credits   # the module: app.discovery.credits imports this one
 import app.activitypub.serializers.microblog as microblog_serializer   # the module: it imports this one
 import app.activitypub.serializers.peertube as peertube_serializer   # likewise
@@ -77,9 +71,9 @@ import app.activitypub.serializers.podcast as podcast_serializer   # likewise
 import app.activitypub.featured_collections as featured_collections   # likewise
 import urllib.parse
 from app.permissions import shown_as_admin_ids
-from app.utils import recipients_for, emoji_url_filtered, holds_blocked_phrase, link_refused
-from app.activitypub.custom_emoji import emoji_tags, remote_emoji, learn_emoji, relayed_fetch_waiting, \
-    _learns_for, _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
+from app.utils import recipients_for, holds_blocked_phrase, link_refused
+from app.activitypub.custom_emoji import remote_emoji, learn_emoji, relayed_fetch_waiting, _learns_for, \
+    _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
 from app.utils import captcha_enabled, random_chars, site_language_id, is_hex_color, domain_refused
 from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_any_peer, post_withheld_from_peers
 from app.mentions import stored_mentioned_users
@@ -88,6 +82,16 @@ from app.interop.workarounds import is_castopod_podcast
 import app.extensions as app_pkg
 from app.models import ProfilePin
 from app.profiles import PINS_MAX
+from app.activitypub.ids import _attributed_ids, _https_origin, _id_of, _is_tombstone
+from app.activitypub.dedupe import remember_undoable
+from app.activitypub.inboxes import delivery_inbox_of, learn_shared_inbox, off_host_inbox, own_inbox_of, \
+    shared_inbox_of, usable_instance_inbox
+from app.activitypub.type_names import normalise_activity_types
+from app.activitypub.addressing import activitypub_visibility, announce_target_uri, is_top_level
+from app.activitypub.content_fields import MEDIA_OBJECT_TYPES, MEDIA_URL_KIND, attachments_of, audio_title_from, \
+    content_warning_from, language_variants_from, media_url_from, primary_subtag, quote_id_from
+from app.activitypub.galleries import set_post_gallery
+from app.activitypub.castopod_episodes import castopod_episode_url, podcast_episode_title
 
 
 def community_members(community_id):
@@ -249,81 +253,6 @@ def post_to_activity(post: Post, community: Community):
     return activity_data
 
 
-CONTENT_WARNING_MAX_LENGTH = 500
-
-
-def content_warning_from(obj: dict):
-    """The content warning in a peer's object: its `summary`, as plain text, or None.
-
-    Mastodon and Pixelfed put the warning there on a Note. On a Page `summary` is
-    a description (PieFed and Lemmy do not send one), so it counts there only
-    alongside `sensitive: true`, which is how a warning is flagged outbound.
-    """
-    summary = obj.get('summary')
-    if not isinstance(summary, str):
-        return None
-    if obj.get('type') != 'Note' and obj.get('sensitive') is not True:
-        return None
-    return shorten_string(html_to_text(summary).strip(), CONTENT_WARNING_MAX_LENGTH) or None
-
-
-LANGUAGE_TAG = re.compile(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*')
-MAX_LANGUAGE_VARIANTS = 10
-MAX_VARIANT_SOURCE = 100_000  # characters of a variant's source HTML (C3 ruling R2)
-
-
-def primary_subtag(code) -> str | None:
-    """`pt-BR` -> `pt`: the lowercase primary subtag of a BCP 47 tag, or None for anything that is not one."""
-    if not isinstance(code, str) or not LANGUAGE_TAG.fullmatch(code):
-        return None
-    return code.split('-')[0].lower()
-
-
-def _language_map(obj: dict, key: str) -> dict:
-    """A peer's `contentMap`/`nameMap`/`summaryMap` as {primary subtag: str}; unusable entries are skipped."""
-    value = obj.get(key)
-    result = {}
-    if isinstance(value, dict):
-        for tag, entry in value.items():   # not `text`: that is sqlalchemy's, imported above
-            code = primary_subtag(tag)
-            if code is not None and isinstance(entry, str):
-                result.setdefault(code, entry)
-    return result
-
-
-def language_variants_from(obj: dict, quote_ap_id: str | None = None, titles: bool = True) -> tuple[str | None, dict | None]:
-    """C3. The default language code of `obj` and its other languages as {code: {title, body_html, cw}}.
-
-    The default is the `contentMap` key whose text is `content`, else the `language` property's code, else the
-    first usable key; (None, None) without a usable `contentMap`. Variant HTML is sanitised and loses the C2 quote
-    fallback exactly as `content` does."""
-    contents = _language_map(obj, 'contentMap')
-    if not contents:
-        return None, None
-    ap_language = language_from_ap(obj.get('language'))
-    default = (next((code for code, text in contents.items() if text == obj.get('content')), None)
-               or (primary_subtag(ap_language[0]) if ap_language else None)
-               or next(iter(contents)))
-    names, summaries = _language_map(obj, 'nameMap'), _language_map(obj, 'summaryMap')
-    variants = {}
-    # never another server's, and never one the admin's filter excludes (custom_emoji)
-    own_emoji = {key: url for key, (_, url) in emoji_tags(obj).items() if not emoji_url_filtered(url)}
-    for code, source in contents.items():
-        if code == default or len(source) > MAX_VARIANT_SOURCE:
-            continue
-        if len(variants) == MAX_LANGUAGE_VARIANTS:
-            break
-        if not (source.startswith('<p>') or source.startswith('<blockquote>')):
-            source = '<p>' + source + '</p>'
-        body_html = strip_quote_fallback(allowlist_html(source, emoji=own_emoji), quote_ap_id)
-        if not html_to_text(body_html).strip():
-            continue
-        title = html.unescape(names[code].strip()) if titles and names.get(code, '').strip() else None
-        cw = content_warning_from({**obj, 'summary': summaries[code]}) if code in summaries else None
-        variants[code] = {'title': shorten_string(title, 255) if title else None, 'body_html': body_html, 'cw': cw}
-    return default, variants or None
-
-
 def object_language(obj: dict, map_code: str | None):
     """C3. The Language of an inbound object: its `language` property when no map names another default, else the
     map's default code if this instance knows it. None means "leave it to the caller" (the four sites differ)."""
@@ -333,42 +262,6 @@ def object_language(obj: dict, map_code: str | None):
     if map_code is not None:
         return find_language(map_code)
     return None
-
-
-MEDIA_OBJECT_TYPES = ('Audio', 'Document', 'Image', 'Video')  # C4: media objects a peer may Create as posts
-NEW_CONTENT_TYPES = ('Page', 'Article', 'Link', 'Note', 'Question', 'Event', *MEDIA_OBJECT_TYPES)  # what the inbox and resolve_object file as a post
-MEDIA_URL_KIND = {'Image': 'image', 'Audio': 'audio', 'Document': None}  # Video keeps its object id as the url
-MAX_MEDIA_URL_ENTRIES = 20  # url or attachment entries read per object: each costs a url_is_storable check
-MAX_POST_URL_LENGTH = 2048  # Post.url
-MAX_IMAGE_SOURCE_URL_LENGTH = 1024  # File.source_url
-
-
-def media_url_from(obj: dict, kind: str | None) -> str | None:
-    """C4. The media URL of an Image/Audio/Document object: from `url` (a string, a Link dict's `href`, a dict's
-    `url`, or a list of those), the first entry whose `mediaType` is `kind/*`; else the first entry without a
-    `mediaType` (any entry when `kind` is None). Only http(s) URLs that url_is_storable accepts, and that fit
-    their column, count."""
-    value = obj.get('url')
-    entries = value[:MAX_MEDIA_URL_ENTRIES] if isinstance(value, list) else [value]
-    fallback = None
-    for entry in entries:
-        media_type = None
-        if isinstance(entry, dict):
-            media_type = entry.get('mediaType') if isinstance(entry.get('mediaType'), str) else None
-            entry = entry.get('href') or entry.get('url')
-        # Longer than its column is a DataError; tested before url_is_storable, whose IDNA check of the host costs
-        # time in proportion to its length.
-        if not isinstance(entry, str) or not entry.lower().startswith(('http://', 'https://')) \
-                or len(entry) > MAX_POST_URL_LENGTH or (kind == 'image' and len(entry) > MAX_IMAGE_SOURCE_URL_LENGTH) \
-                or not url_is_storable(entry):
-            continue
-        if kind and media_type:
-            if media_type.lower().startswith(kind + '/'):
-                return entry
-            continue  # an entry of another kind, e.g. Funkwhale's text/html page beside the audio
-        if fallback is None:
-            fallback = entry
-    return fallback
 
 
 def comment_count_collections(reply: PostReply) -> dict:
@@ -886,194 +779,6 @@ def remove_outdated_community_flair(community: Community, keep_ap_ids: set, keep
         session.delete(flair)
 
 
-# How long an inbound activity id is remembered so a redelivery is not processed twice (S2.4)
-ACTIVITY_DEDUPE_SECONDS = 86400
-
-
-def activity_dedupe_key(activity_id, actor_url) -> str:
-    """The Redis key remembering an inbound activity. Namespaced so a sender-chosen id can never name another
-    mechanism's key, and scoped to the actor's host so one host cannot claim another host's id."""
-    return f'ap-dedupe:{host_of(actor_url) if isinstance(actor_url, str) else ""}:{activity_id}'
-
-
-def claim_activity(activity_id, actor_url) -> bool:
-    """True when this is the first verified delivery of the activity; False when it was already claimed.
-
-    Called only after the signature has verified. set(nx=True) is also the gate for two deliveries verified at once."""
-    return bool(app_pkg.redis_client.set(activity_dedupe_key(activity_id, actor_url), 1,
-                                         ex=ACTIVITY_DEDUPE_SECONDS, nx=True))
-
-
-def release_activity(activity_id, actor_url) -> None:
-    """Forget a claim whose activity was never handed on for processing (R-DEDUPEUNDO): the request failed, the
-    sender will retry the same id, and that retry must be processed rather than dropped as already seen."""
-    app_pkg.redis_client.delete(activity_dedupe_key(activity_id, actor_url))
-
-
-def activity_accepted_key(activity_id, actor_url) -> str:
-    """The Redis key recording that PieFed took an inbound Follow or vote: scoped like the dedupe key."""
-    return 'ap-accepted:' + activity_dedupe_key(activity_id, actor_url).removeprefix('ap-dedupe:')
-
-
-# R-UNDORELEASE: the types an Undo arm undoes, so only an activity of that type has its claim released
-FOLLOW_TYPES = ('Follow',)
-VOTE_TYPES = ('Like', 'Dislike', 'EmojiReact')
-# A verified duplicate of one of these is parked (_park_duplicate) for the Undo it may have overtaken
-DEFERRABLE_TYPES = FOLLOW_TYPES + VOTE_TYPES
-DEFERRED_MAX_BYTES = 8 * 1024   # a Follow or vote is a few hundred bytes: anything larger is not parked
-# What the inbox's signature checks read, kept with a parked body so the re-run verifies it as it was sent
-DEFERRED_HEADERS = ('Host', 'Date', 'Digest', 'Content-Digest', 'Signature', 'Signature-Input', 'Content-Type')
-# How long a verified duplicate Follow or vote is parked for the Undo it may have overtaken (R-UNDORELEASE). PeerTube
-# sends the two at once: in the interop harness the parked Follow and its Undo landed 2 to 6 ms apart (log rows
-# 37/38, 58/59). A minute leaves room for a busy sender's queue, and keeps a parked copy from waiting for a later Undo.
-DEFERRED_SECONDS = 60
-# At most this many parked requests per sending host within DEFERRED_SECONDS (security review, 2026-10-16)
-DEFERRED_PER_HOST = 50
-# The signed time (signature.signed_at), in epoch seconds, of the delivery process_inbox_request is handling, when it
-# was HTTP-signed with its actor's own key (not bounced, not LD-only, not relayed); None otherwise. An Undo's is what
-# a request parked for the activity it undoes must be at least as late as (parked_request, review ruling 2026-10-16).
-current_signed_at: ContextVar = ContextVar('current_signed_at', default=None)
-# Set in the environ of a parked request's re-run (rerun_parked_request): it has no sender address of its own (M6)
-PARKED_RERUN_ENVIRON = 'piefed.parked_rerun'
-
-
-def deferred_count_key(actor_url) -> str:
-    """The Redis counter of requests the actor's host has parked in the current window."""
-    return f'ap-deferred-count:{host_of(actor_url) if isinstance(actor_url, str) else ""}'
-
-
-def deferred_key(activity_id, actor_url) -> str:
-    """The Redis key holding a parked request: a verified Follow or vote dropped as a duplicate. PeerTube sends an
-    Undo and the activity re-using the undone id at once, so the new one can land while the old claim stands."""
-    return 'ap-deferred:' + activity_dedupe_key(activity_id, actor_url).removeprefix('ap-dedupe:')
-
-
-def undo_of_key(activity_id, actor_url) -> str:
-    """The Redis key naming the Undo whose acceptance released this activity's claim: `<undo id>|<actor>`."""
-    return 'ap-undo-of:' + activity_dedupe_key(activity_id, actor_url).removeprefix('ap-dedupe:')
-
-
-def activity_undoable_key(activity_id, actor_url) -> str:
-    """The Redis key holding what an accepted Follow, vote or boost named (remember_undoable): scoped like the
-    dedupe key, so one host can never name another host's activity."""
-    return 'ap-undoable:' + activity_dedupe_key(activity_id, actor_url).removeprefix('ap-dedupe:')
-
-
-def remember_undoable(activity: dict) -> None:
-    """Remember what a top-level Follow, vote or boost PieFed took named, so that an Undo naming it only by its id can
-    be resolved (resolve_undone, audit F3). AS2 lets an Undo's `object` be the URI of the activity undone rather than
-    the activity itself, and AP §6.10/§7.12 define Undo over a previous activity in either form; votes carry no
-    activity id in the database, so the record is kept in Redis for ACTIVITY_DEDUPE_SECONDS, the window this inbox
-    already remembers an inbound activity id for. Kept: the id, type, actor, the object's id and an EmojiReact's
-    content -- what the Undo arm reads. Only an id on its own actor's host is kept: the key is scoped to that host."""
-    actor = _id_of(activity.get('actor'))
-    activity_id = activity.get('id')
-    object_id = _id_of(activity.get('object'))
-    if not actor or not isinstance(activity_id, str) or not object_id or not host_of(actor) or \
-            host_of(activity_id) != host_of(actor) or not isinstance(activity.get('type'), str):
-        return
-    record = {'id': activity_id, 'type': activity['type'], 'actor': actor, 'object': object_id}
-    if isinstance(activity.get('content'), str):
-        record['content'] = activity['content']
-    app_pkg.redis_client.set(activity_undoable_key(activity_id, actor), json.dumps(record), ex=ACTIVITY_DEDUPE_SECONDS)
-
-
-def resolve_undone(object_id, actor) -> dict | None:
-    """The activity an Undo names only by its id: the record remember_undoable kept of an activity with that id sent by
-    `actor` (the Undo's own actor), or None when there is none -- unknown, expired, or another actor's. The record is
-    consumed, so one acceptance is undone by id once; the delete decides between two Undos that read it at once."""
-    if not isinstance(object_id, str) or not object_id or not isinstance(actor, str) or not actor:
-        return None
-    key = activity_undoable_key(object_id, actor)
-    raw = app_pkg.redis_client.get(key)
-    if raw is None:
-        return None
-    try:
-        record = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    # checked before the delete, so another actor on the same host cannot consume this actor's record
-    if not isinstance(record, dict) or record.get('actor') != actor or record.get('id') != object_id or \
-            app_pkg.redis_client.delete(key) != 1:
-        return None
-    return record
-
-
-def mark_accepted(activity: dict, announced: bool) -> None:
-    """Remember, for ACTIVITY_DEDUPE_SECONDS, that the top-level `activity` (a Follow or a vote) made a membership,
-    follower or vote here: `<type>|<actor>`. Only such an id can later have its claim released by an Undo
-    (R-UNDORELEASE); the AP log cannot be the record, LOG_ACTIVITYPUB_TO_DB may be off. One inside an Announce is not
-    marked, as an announced Undo releases nothing."""
-    actor = activity.get('actor')
-    if announced or not isinstance(actor, str):
-        return
-    app_pkg.redis_client.set(activity_accepted_key(activity['id'], actor), f"{activity['type']}|{actor}",
-                             ex=ACTIVITY_DEDUPE_SECONDS)
-    remember_undoable(activity)   # audit F3: an Undo may name it by its id alone
-    # R-UNDORELEASE, repeated cycles: PeerTube reuses the Undo's id as well (`<id>/undo`). This activity was undone
-    # before and now really took effect again, so the Undo that undid it is released too: the next one is processed.
-    recorded = app_pkg.redis_client.get(undo_of_key(activity['id'], actor))
-    # the delete decides (review M1): of two acceptances that both read the record, only one acts on it
-    if recorded is None or app_pkg.redis_client.delete(undo_of_key(activity['id'], actor)) != 1:
-        return
-    undo_id, _, undo_actor = recorded.rpartition('|')
-    if undo_actor == actor:
-        release_activity(undo_id, actor)
-
-
-def release_undone_activity(undo: dict, announced: bool, types: tuple) -> dict | None:
-    """Forget the claim of the activity an accepted Undo took back (R-UNDORELEASE, spec §6.4, amendment A14), so a
-    later activity reusing its id is processed: PeerTube re-sends a Follow with the same id after an unsubscribe, and
-    a Like after an Undo(Like) with the same id.
-
-    Called only once the Undo's handler really undid something. Released only when the Undo is the verified
-    top-level activity (not `announced`: one inside an Announce was verified as the announcer's), the undone
-    activity is embedded with a string id other than the Undo's own, its actor is the Undo's actor, its id lives on
-    that actor's host -- the claim being scoped to the host, no other host's id is ever touched -- and its type is
-    one of `types`, those the handler undid. The id must also be one PieFed accepted as that type from that actor
-    (mark_accepted): otherwise an Undo could name the id of any earlier activity of its actor, a Create say, and
-    reopen it to replay. The marker is consumed, so one acceptance allows one release. The Undo is recorded against
-    the activity (undo_of_key), so the activity's next acceptance releases the Undo's claim in turn.
-
-    Returns the request parked for the released activity (parked_request), for the caller to run again."""
-    actor = undo['actor']
-    undone = undo['object']
-    if announced or not isinstance(actor, str) or not isinstance(undone, dict):
-        return
-    undone_id = undone.get('id')
-    if not isinstance(undone_id, str) or undone_id == undo.get('id') or undone.get('actor') != actor or \
-            host_of(undone_id) != host_of(actor) or undone.get('type') not in types:
-        return
-    marker = activity_accepted_key(undone_id, actor)
-    # the delete decides (review M1): of two Undos that both read the marker, only one releases
-    if app_pkg.redis_client.get(marker) != f"{undone['type']}|{actor}" or app_pkg.redis_client.delete(marker) != 1:
-        return
-    release_activity(undone_id, actor)
-    app_pkg.redis_client.set(undo_of_key(undone_id, actor), f"{undo['id']}|{actor}", ex=ACTIVITY_DEDUPE_SECONDS)
-    return parked_request(undone_id, actor, types, current_signed_at.get())
-
-
-def parked_request(activity_id, actor, types: tuple, undo_signed_at: int | None) -> dict | None:
-    """Take the request parked under `activity_id` (deferred_key), if any: {'path', 'headers', 'body', 'signed_at'},
-    the body base64. It is returned only when it is that activity, of one of `types`, from `actor`, and was signed no
-    earlier than the Undo (`undo_signed_at`); otherwise it is discarded. The caller runs it through the inbox again,
-    signature check included.
-
-    The signed times tell the two apart (review ruling 2026-10-16): in PeerTube's race the new activity is signed
-    after its Undo and only lands first, while a sender's retry of the old one was signed before the Undo it would
-    otherwise reverse. Either time missing: discarded."""
-    key = deferred_key(activity_id, actor)
-    raw = app_pkg.redis_client.get(key)
-    if raw is None or app_pkg.redis_client.delete(key) != 1:   # the delete decides who runs it (review M1)
-        return None
-    parked = json.loads(raw)
-    body = json.loads(base64.b64decode(parked['body']))
-    if body.get('id') != activity_id or body.get('actor') != actor or body.get('type') not in types or \
-            parked.get('signed_at') is None or undo_signed_at is None or parked['signed_at'] < undo_signed_at:
-        return None
-    return parked
-
-
 def served_by_us(url: str, file) -> bool:
     """Whether `url` is an image this instance serves itself: any URL on our own host, or one of the URLs `file`
     (the image a community holds now, or None) renders as.
@@ -1167,253 +872,6 @@ def community_actor_data(community: Community) -> dict:
     for language in community.languages:
         actor_data['language'].append({'identifier': language.code, 'name': language.name})
     return actor_data
-
-
-def authority_of(url_string: str) -> str:
-    """host_of's twin that keeps the port: the lowercased `host[:port]` of a URL, userinfo dropped, or '' when it has
-    no host or urlparse refuses it (a port out of range included). An IP-literal host (IPv6 or IPvFuture) is
-    bracketed again.
-
-    A server reached on a port other than the default is a different server, and a handle names it with the port
-    (`name@host:port`): ap_domain, find_instance_id and extract_domain_and_actor all keep it. host_of's host-only
-    answer is right for comparing who owns an id (D21/D32), not for asking a server or naming it."""
-    try:
-        parsed = urlparse(url_string)
-        host, port = parsed.hostname, parsed.port
-    except ValueError:
-        return ''
-    if not host:
-        return ''
-    if '[' in parsed.netloc.rpartition('@')[2]:   # urlparse's own test; IPvFuture has no ':' to tell it by
-        host = f'[{host}]'
-    return f'{host}:{port}' if port is not None else host
-
-
-def comparable_authority(url_string: str) -> str:
-    """The authority of a URL as an origin compares it (RFC 6454): authority_of's `host[:port]` with the scheme's
-    default port dropped, so `https://h:443` is `https://h`, while `h:8443` stays another server, and an
-    internationalised host in its A-label form (RFC 5891), so `bücher.example` and `xn--bcher-kva.example` are one
-    host. '' as authority_of's. The scheme itself is not compared, as host_of never compared it."""
-    authority = authority_of(url_string)
-    if not authority:
-        return ''
-    host, port = authority, None
-    if not authority.endswith(']') and ':' in authority:
-        host, _, port = authority.rpartition(':')
-    if port is not None and (urlparse(url_string).scheme.lower(), port) in (('https', '443'), ('http', '80')):
-        port = None
-    try:
-        host = host.encode('idna').decode('ascii')
-    except UnicodeError:   # a label the IDNA codec refuses (too long, empty) stays as the peer wrote it
-        pass
-    return f'{host}:{port}' if port is not None else host
-
-
-def shared_inbox_of(actor_json: dict) -> str | None:
-    """The actor's shared inbox, or None when `endpoints` does not carry a usable one.
-
-    The spec lets `endpoints` omit sharedInbox or be a URI string naming a document to fetch. Neither is an
-    error: the caller falls back to the actor's own inbox. A string `endpoints` is fetched only on the actor's own
-    host, and its sharedInbox is used only on that host too (interop C1 item 4). An inline sharedInbox is held to
-    the same host: a peer cannot have us deliver an actor's mail to a host the actor does not speak for (owner
-    ruling, 2026-10-11). The actor's host is the host of its `id`; an id with no host matches nothing."""
-    actor_host = _actor_host(actor_json.get('id'))
-    shared_inbox = _declared_shared_inbox(actor_json, actor_host)
-    return shared_inbox if actor_host and shared_inbox is not None and inbox_trusted(shared_inbox, actor_host) else None
-
-
-def _actor_host(actor_id) -> str:
-    return host_of(actor_id) if isinstance(actor_id, str) else ''
-
-
-# Hosted-blog platforms keep their users' inboxes on the platform's host, not the blog's (owner ruling 2026-10-19).
-# The admin edits the list in Federation settings; this is the list before they do.
-HOSTED_INBOX_HOSTS_DEFAULT = 'public-api.wordpress.com\nmicro.blog'
-
-
-def hosted_inbox_hosts() -> frozenset[str]:
-    """The hosts whose inboxes are trusted for an actor on any host: one per line in the hosted_inbox_hosts
-    setting, each normalised as host_of reads a host (a pasted URL is reduced to its host)."""
-    # One argument, so the admin save's delete_memoized(stored_setting, 'hosted_inbox_hosts') names this cache key
-    setting = get_setting('hosted_inbox_hosts')
-    lines = (HOSTED_INBOX_HOSTS_DEFAULT if setting is None else setting).split('\n')
-    hosts = (host_of(line.strip() if '//' in line else f'//{line.strip()}') for line in lines if line.strip())
-    return frozenset(host for host in hosts if host)
-
-
-def inbox_trusted(url: str, actor_host: str) -> bool:
-    """True when the inbox `url` may carry mail for an actor on `actor_host`: it is on that host (owner ruling
-    2026-10-11), or, for an actor that has a host, on a listed hosting platform (owner ruling 2026-10-19)."""
-    url_host = host_of(url)
-    return url_host == actor_host or (bool(actor_host) and url_host in hosted_inbox_hosts())
-
-
-def _declared_shared_inbox(actor_json: dict, actor_host: str) -> str | None:
-    """The sharedInbox `endpoints` names, inline or in the endpoints document, before its host is checked."""
-    endpoints = actor_json.get('endpoints')
-    if isinstance(endpoints, str):
-        return _shared_inbox_from_endpoints_document(endpoints, actor_host)
-    if not isinstance(endpoints, dict):
-        return None
-    return _usable_shared_inbox(endpoints)
-
-
-def _usable_shared_inbox(endpoints: dict) -> str | None:
-    shared_inbox = endpoints.get('sharedInbox')
-    return shared_inbox if isinstance(shared_inbox, str) and shared_inbox else None
-
-
-def _shared_inbox_from_endpoints_document(endpoints_url: str, actor_host: str) -> str | None:
-    """The sharedInbox of the endpoints document at `endpoints_url`, fetched once with fetch_object_capped (capped,
-    no retry, no sleep). The URL must be on the actor's own host, so a peer cannot make us fetch from a host it
-    does not speak for; the callers hold the sharedInbox it names to that host too. An actor with no host matches
-    nothing, rather than '' matching ''.
-
-    Worst case, accepted (C1 residual R1 item 5): a same-host endpoints URL that answers slowly costs one unsigned
-    fetch and, on a 401, up to two signed ones, each with a 15 s deadline -- about 45 s inline on the inbox path."""
-    if not actor_host or host_of(endpoints_url) != actor_host:
-        return None
-    document, _reason = fetch_object_capped(endpoints_url)
-    if document is None:
-        return None
-    return _usable_shared_inbox(document)
-
-
-def off_host_inbox(actor_json: dict) -> str | None:
-    """The actor's `inbox` when it is a non-empty string on a host other than that of the actor's `id`, else None.
-    actor_json_to_model refuses such an actor (owner ruling, 2026-10-11): it has no inbox this instance may use."""
-    inbox = actor_json.get('inbox')
-    if isinstance(inbox, str) and inbox and not inbox_trusted(inbox, _actor_host(actor_json.get('id'))):
-        return inbox
-    return None
-
-
-# The width of ap_inbox_url on User, Community and Feed. A longer URL from a peer is not stored: it would be a
-# DataError at commit, which aborts the refresh task and leaves the actor unrefreshable (the D1372 family).
-INBOX_URL_MAX = 255
-
-
-def delivery_inbox_of(actor_json: dict, actor_id: str) -> str | None:
-    """The inbox to deliver to, as a refresh stores it: the shared inbox when `endpoints` carries a usable one, else
-    the actor's own `inbox`. Each must be a non-empty string that fits the column. None when neither is usable, and
-    the refresh then keeps the inbox it already holds (interop C1 item 2).
-
-    Both are trusted only on the host of `actor_id`, the STORED actor's ap_profile_id, never the document's own
-    `id`. A document naming either on another host keeps the stored inbox, and that is logged (owner ruling,
-    2026-10-11): falling back from an off-host sharedInbox to the inbox would still let the peer change where the
-    actor's mail goes."""
-    actor_host = _actor_host(actor_id)
-    if not actor_host:   # an id with no host matches nothing, rather than '' matching ''
-        return None
-    shared_inbox = _declared_shared_inbox(actor_json, actor_host)
-    inbox = actor_json.get('inbox')
-    off_host = [url for url in (shared_inbox, inbox)
-                if isinstance(url, str) and url and not inbox_trusted(url, actor_host)]
-    if off_host:
-        current_app.logger.warning(f'Refresh of {actor_id} kept the stored inbox: {off_host} '
-                                   f'is not on the actor\'s own host')
-        return None
-    for candidate in (shared_inbox, inbox):
-        if isinstance(candidate, str) and candidate and len(candidate) <= INBOX_URL_MAX:
-            return candidate
-    return None
-
-
-def own_inbox_of(actor_json: dict) -> str | None:
-    """The actor's own `inbox`, where the Accept or Reject of its Follow goes (spec 2026-10-14 §10 A12): a non-empty
-    string that fits the column, else None. Its host is not checked here: actor_json_to_model refuses an actor whose
-    inbox is on another host (off_host_inbox), and a refresh stores it only when delivery_inbox_of found no inbox
-    off the actor's host."""
-    inbox = actor_json.get('inbox')
-    return inbox if isinstance(inbox, str) and inbox and len(inbox) <= INBOX_URL_MAX else None
-
-
-def follow_answer_inbox(follower: User) -> str:
-    """Where the Accept or Reject of `follower`'s Follow goes: their own inbox (spec 2026-10-14 §10 A12).
-
-    A remote follower stored before ap_own_inbox_url existed has none yet. Their actor document is fetched once,
-    here and synchronously, so that the first answer after the upgrade reaches it: PeerTube ignores one at its
-    shared inbox and the follow would stay pending. The document must name the follower and pass delivery_inbox_of's
-    own-host rule. If the fetch or a check fails, the answer goes to the shared inbox, as it did before."""
-    if follower.ap_own_inbox_url is None and not follower.is_local():
-        document = remote_object_to_json(follower.ap_public_url, retry_delay=0)   # a request path: no sleep (D775)
-        if isinstance(document, dict) and names_actor(document.get('id'), follower) \
-                and delivery_inbox_of(document, follower.ap_profile_id):
-            own_inbox = own_inbox_of(document)
-            if own_inbox:
-                follower.ap_own_inbox_url = own_inbox
-                session = sa_object_session(follower) or db.session
-                session.commit()
-    return follower.follow_answer_inbox()
-
-
-def names_actor(candidate, actor) -> bool:
-    """Whether `candidate`, an id taken from a peer's document, names `actor`.
-
-    Compared the way actor ids are stored and looked up everywhere else (actor_json_to_model stores
-    `id.lower()`, find_actor_by_url strips and lowercases): stripped and lowercased, against the lowercased
-    `ap_profile_id`. A missing actor, a non-string or an actor with no `ap_profile_id` names nothing
-    (interop C1 item 2)."""
-    if actor is None or not isinstance(candidate, str) or not actor.ap_profile_id:
-        return False
-    return candidate.strip().lower() == actor.ap_profile_id.lower()
-
-
-# Every `type` the inbox dispatches on (process_inbox_request in routes.py and the handlers it calls), so an
-# array-valued type resolves to the one this instance acts on rather than to an extension alias listed first.
-DISPATCHED_AP_TYPES = frozenset({
-    'Accept', 'Add', 'Announce', 'Block', 'ChooseAnswer', 'Create', 'Delete', 'Dislike', 'EmojiReact', 'Flag',
-    'Follow', 'Like', 'Lock', 'Move', 'PollVote', 'QuoteRequest', 'Reject', 'Remove', 'Undo', 'Update',
-    'Application', 'Article', 'Audio', 'ChatMessage', 'Document', 'Event', 'Feed', 'Group', 'Image', 'Link', 'Note',
-    'OrderedCollection', 'Page', 'Person', 'Podcast', 'Question', 'Service', 'Tombstone', 'Video',
-})
-
-NO_STRING_TYPE_MESSAGE = 'Activity type has no single string value'
-
-
-def _single_type(value):
-    """`value` unchanged unless it is an array. For an array: its one type the inbox dispatches on, else its first
-    string, else None. None too when it names more than one dispatched type: picking one would let a peer that picks
-    another act on a type this instance never checked."""
-    if not isinstance(value, list):
-        return value
-    strings = [entry for entry in value if isinstance(entry, str)]
-    dispatched = {entry for entry in strings if entry in DISPATCHED_AP_TYPES}
-    if len(dispatched) > 1:
-        return None
-    return (([entry for entry in strings if entry in dispatched]) or strings or [None])[0]
-
-
-def _type_holders(activity: dict) -> list:
-    """The dicts whose `type` the dispatcher reads: the activity, its object, and an Announce's announced object."""
-    holders = [activity]
-    obj = activity.get('object')
-    if isinstance(obj, dict):
-        holders.append(obj)
-        if _single_type(activity.get('type')) == 'Announce' and isinstance(obj.get('object'), dict):
-            holders.append(obj['object'])
-    return holders
-
-
-def normalise_activity_types(activity: dict) -> dict | None:
-    """The activity with each array-valued `type` the dispatcher reads reduced to one string (interop C1 item 8).
-
-    JSON-LD lets `type` be an array; the dispatcher compares it as a string. Returns `activity` itself when no type
-    it covers is an array, else a deep copy with each array replaced by `_single_type`'s choice, so the original --
-    what is stored, logged and LD-verified -- is never changed. Returns None when an array holds no string or names more than one dispatched type,
-    and for a document that is not an object at all."""
-    if not isinstance(activity, dict):
-        return None
-    if not any(isinstance(holder.get('type'), list) for holder in _type_holders(activity)):
-        return activity
-    normalised = copy.deepcopy(activity)
-    for holder in _type_holders(normalised):
-        if isinstance(holder.get('type'), list):
-            single = _single_type(holder['type'])
-            if single is None:
-                return None
-            holder['type'] = single
-    return normalised
 
 
 def on_owner_host(entry, owner_url: str) -> bool:
@@ -2181,164 +1639,6 @@ def refresh_feed_profile_task(feed_id, activity_json=None):
         session.close()
 
 
-# A handle's name part as a peer may publish it in preferredUsername: letters and digits of any script, '_', '.'
-# and '-' (PeerTube and Friendica use the last two, Lemmy allows non-Latin letters). Nothing that is URL or handle
-# syntax -- '@', '/', '?', '#', '%', ':' -- and no whitespace or control character, because the name goes into the
-# reverse WebFinger lookup's URL, a log line and the stored handle (C1 item 9).
-WEBFINGER_NAME_RE = re.compile(r'[\w.\-]+')
-# The width of ap_id on User, Community and Feed, which stores name@host.
-HANDLE_MAX = 255
-
-
-def webfinger_self_href(address: str, server: str) -> str | None:
-    """The href of the first `self` link `acct:address@server` resolves to, or None (C1 item 9).
-
-    ONE GET through get_request_capped: at most FETCH_MAX_BYTES, a wall-clock deadline, no redirects -- and, unlike
-    get_request, no sleep-and-retry on a transport error. It runs on request and inbox paths (D738/D775)."""
-    resource = urllib.parse.quote(f'acct:{address}@{server}', safe=':@')
-    try:
-        status, body = get_request_capped(f'https://{server}/.well-known/webfinger?resource={resource}',
-                                          FETCH_MAX_BYTES)
-    except httpx.HTTPError:
-        return None
-    if status != 200 or body is None:
-        return None
-    try:
-        document = json.loads(body)
-    except ValueError:
-        return None
-    links = document.get('links') if isinstance(document, dict) else None
-    for link in links if isinstance(links, list) else ():
-        if isinstance(link, dict) and link.get('rel') == 'self' and isinstance(link.get('href'), str) and \
-                is_activitypub_link_type(link.get('type')):
-            return link['href']
-    return None
-
-
-def is_activitypub_link_type(value) -> bool:
-    """Whether a JRD link's `type` names an ActivityPub document: `application/activity+json`, or
-    `application/ld+json` with the ActivityStreams profile, as Mastodon requires of the `self` link it follows. A
-    `self` link of another type (an HTML or Atom one) or none is not the actor."""
-    if not isinstance(value, str):
-        return False
-    media_type, _, parameters = value.partition(';')
-    media_type = media_type.strip().lower()
-    return media_type == AP_MEDIA_TYPE or \
-        (media_type == 'application/ld+json' and 'https://www.w3.org/ns/activitystreams' in parameters)
-
-
-def _federates_with(host: str) -> bool:
-    """validate_remote_actor's instance gate, for a host that gate never saw: the allowlist when it is on, else the
-    ban list."""
-    if get_setting('use_allowlist', False):
-        return instance_allowed(host)
-    return not instance_banned(host)
-
-
-def webfinger_self_link_allowed(href, address: str, server: str) -> bool:
-    """Whether a resolver may fetch the self link `address@server`'s WebFinger answered with (C1 residual R1 item 2).
-
-    The caller gated `server`, the LOOKED-UP host, and nothing else; the self link may point anywhere. A link on
-    `server`'s own host is fetched as before. A link elsewhere is fetched only when its host passes the same
-    instance gate (_federates_with) -- the ban list, or the allowlist -- so an alias cannot make this instance ask
-    a banned one for anything, even the actor canonical_handle would then refuse. No host, no fetch. A link on one of
-    our own domains is never fetched (plan C4), whatever Accept the link's type would send."""
-    if is_hosted_uri(href):
-        current_app.logger.info(f'WebFinger self link {href!r} of {address}@{server} refused: hosted domain')
-        return False
-    host = host_of(href) if isinstance(href, str) else ''
-    if host and (host == host_of(f'//{server}') or _federates_with(host)):
-        return True
-    current_app.logger.warning(f'WebFinger self link {href!r} of {address}@{server} refused: '
-                               f'{host or "no host"} is not an instance this one federates with')
-    return False
-
-
-def _same_actor_id(one: str, other: str) -> bool:
-    """canonical_handle's one id comparison, for both the reverse lookup's href and the refetched origin's id:
-    stripped and lowercased, as names_actor compares and as ap_profile_id is stored."""
-    return one.strip().lower() == other.strip().lower()
-
-
-def canonical_handle(actor_json, address: str, server: str, prefix: str = '') -> tuple[str, str, dict] | None:
-    """The (address, server, actor document) to store a WebFinger-resolved actor as, or None to refuse it (C1 item 9).
-
-    The one check every WebFinger resolver makes (spec Amendment A): create_actor_from_remote, search_for_user,
-    search_for_community and search_for_feed. The document names its own handle: preferredUsername @ the host of
-    its id. When that is the handle we looked up (case-insensitively), nothing changes. Otherwise one
-    webfinger_self_href lookup of the canonical handle must resolve to the same actor id, and the actor is stored
-    under the canonical handle -- never under an alias some other server chose to answer for. A mismatch is
-    refused and logged. `prefix` goes on the name in the reverse lookup only: '~' for a feed, whose WebFinger
-    resource is acct:~name@host.
-
-    Whether the canonical host is the looked-up one is a host comparison, port ignored, as actor_json_to_model's
-    D32 gate compares. But the reverse lookup asks the id's authority (authority_of: host and port, userinfo
-    dropped), and an actor that came through an alias is stored under that authority, so `https://host:8443/...`
-    is confirmed by, and stored as, `name@host:8443`, as a ported server's handle is everywhere else.
-
-    Both preferredUsername and the id are the peer's choice. The name must be a plain name (WEBFINGER_NAME_RE) and
-    the handle must fit ap_id before either goes into a URL or is stored. The reverse lookup only ever asks the
-    id's own host, which must exist; and because the caller gated the LOOKED-UP host, a different canonical host
-    passes the same instance gate before it is asked anything, so an alias cannot carry in a banned instance's
-    actor.
-
-    The reverse check proves the canonical handle names the id. It proves nothing about the document the looked-up
-    server served: evil.example may serve `id: https://mastodon.social/users/victim` with its own publicKey, and
-    mastodon.social's WebFinger will truthfully confirm victim. So when the canonical host is not the looked-up
-    host, the actor is refetched from its id (fetch_object_capped: capped, signed on a 401, no retry), and only that
-    document is handed back -- nothing from the copy the alias served, the handle included. A failed refetch, or one
-    answering another id (_same_actor_id, the comparison the reverse lookup's href gets too), another type or another
-    preferredUsername, is refused. A same-host alias keeps the
-    document it was given, as before. Callers store the document this returns, never their own.
-
-    A document without a string preferredUsername and id is passed through untouched: actor_json_to_model already
-    refuses it (D1372), and there is nothing to compare."""
-    actor_id = actor_json.get('id') if isinstance(actor_json, dict) else None
-    name = actor_json.get('preferredUsername') if isinstance(actor_json, dict) else None
-    if not (isinstance(name, str) and name and isinstance(actor_id, str) and actor_id):
-        return address, server, actor_json
-    name = name.strip()   # stripped as actor_name_from_ap stores it
-    id_host = host_of(actor_id)
-    id_server = authority_of(actor_id)   # the id's server, port kept: asked and stored, never only compared
-    if not id_host or not WEBFINGER_NAME_RE.fullmatch(name) or len(f'{prefix}{name}@{id_server}') > HANDLE_MAX:
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'preferredUsername {name!r} or id {actor_id!r} is unusable')
-        return None
-    same_host = id_host == host_of(f'//{server}')
-    if same_host and name.lower() == address.lower():
-        return address, server, actor_json
-    if not _federates_with(id_host):
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'{id_host} is not an instance this one federates with')
-        return None
-    href = webfinger_self_href(f'{prefix}{name}', id_server)
-    if href is None or not _same_actor_id(href, actor_id):
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'{prefix}{name}@{id_server} does not resolve to {actor_id!r}')
-        return None
-    if same_host:
-        return name.lower(), id_server, actor_json
-    origin, reason = fetch_object_capped(actor_id)
-    if origin is None:
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'refetching {actor_id!r} from its own host failed: {reason}')
-        return None
-    origin_id = origin.get('id')
-    if not isinstance(origin_id, str) or not _same_actor_id(origin_id, actor_id) \
-            or origin.get('type') != actor_json.get('type'):
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'{actor_id!r} answered as {origin_id!r} of type {origin.get("type")!r}')
-        return None
-    # The handle stored is the one the stored document states: read from the origin, never from the alias copy
-    origin_name = origin.get('preferredUsername')
-    origin_name = origin_name.strip() if isinstance(origin_name, str) else ''
-    if origin_name.lower() != name.lower():
-        current_app.logger.warning(f'WebFinger reverse check refused {address}@{server}: '
-                                   f'{actor_id!r} names itself {origin.get("preferredUsername")!r}, not {name!r}')
-        return None
-    return origin_name.lower(), id_server, origin
-
-
 def is_instance_or_relay_actor(activity_json) -> bool:
     """True for an actor that stands for a whole server: the actor at the domain root (Lemmy's site), one whose
     preferredUsername is its own domain (Mastodon's and PieFed's /actor), or a relay this instance subscribes to."""
@@ -3044,141 +2344,6 @@ def actor_json_to_model(activity_json, address, server):
         return blocklist
 
 
-MAX_GALLERY_IMAGES = 20  # extra images kept per post; a peer chooses how many it sends
-
-
-def gallery_attachments(request_json: dict, primary_urls) -> list:
-    """The image attachments of a peer's object other than the post's own image.
-
-    Pixelfed and Mastodon send an album as several `attachment` entries
-    (`Document` or `Image`, `mediaType` image/*, `name` the alt text). new_post
-    keeps the first as post.url/post.image; the rest are returned here, in order,
-    as {'url', 'alt_text', 'width', 'height'}. Only http(s) urls are kept.
-
-    An object with a Link attachment is a link post. One image beside it is its
-    preview (Mbin) and is not an album; two or more are (Friendica), and all of
-    them are returned, the Link staying post.url.
-    """
-    attachments = request_json['object'].get('attachment')
-    if isinstance(attachments, dict):
-        attachments = [attachments]
-    if not isinstance(attachments, list):
-        return []
-    attachments = attachments[:MAX_MEDIA_URL_ENTRIES]   # a peer chooses how many it sends
-    has_link = any(_as_dict(attachment).get('type') == 'Link' for attachment in attachments)
-    seen = {url for url in primary_urls if url}
-    found = []
-    for attachment in attachments:
-        attachment = _as_dict(attachment)
-        if attachment.get('type') not in ('Image', 'Document'):
-            continue
-        url = _as_url(attachment.get('url'), 1024)
-        if not url or url in seen or not url_is_storable(url):
-            continue
-        # No is_image_url() fallback: it HEADs the peer for an extensionless url
-        media_type = attachment.get('mediaType')
-        if attachment['type'] != 'Image' and not (isinstance(media_type, str) and media_type.startswith('image/')):
-            continue
-        seen.add(url)
-        alt_text = attachment.get('name')
-        found.append({'url': url,
-                      'alt_text': storable_alt_text(alt_text),
-                      'width': _as_int(attachment.get('width'), None),
-                      'height': _as_int(attachment.get('height'), None)})
-    if has_link and len(found) < 2:
-        return []  # a link post with its one preview image (Mbin): the image is not an album
-    return found[:MAX_GALLERY_IMAGES]
-
-
-def gallery_image_is_blocked(image: dict) -> bool:
-    """Whether a gallery image (an entry of gallery_attachments) matches a blocked
-    image, hashing it as new_post hashes the post's own image. The hash is kept in
-    image['hash'] (None when no IMAGE_HASHING_ENDPOINT is configured or the
-    endpoint gave none), so an image is hashed once."""
-    if 'hash' not in image:
-        image['hash'] = retrieve_image_hash(image['url']) if current_app.config['IMAGE_HASHING_ENDPOINT'] else None
-    return bool(image['hash']) and hash_matches_blocked_image(image['hash'])
-
-
-def set_post_gallery(post: Post, request_json: dict, low_quality: bool = False, images: list = None):
-    """Make `post.gallery` the album `request_json` carries, replacing what it held (spec 2026-11-01).
-
-    An image or gallery post with two or more pictures is a gallery post (G-1) whose gallery holds every picture,
-    the first being the post's image, at post_file weights 0, 1, 2, ... (G-2); with one picture it is an image post
-    with no gallery. A link post keeps the images beside its link (Friendica) at weights 1, 2, ... Each image is
-    sized by make_image_sizes, as the post's own image is. `images` is gallery_attachments' answer when the caller
-    already has it (new_post hashes them before the post exists). An image matching a blocked image is not stored:
-    new_post refuses the whole post for one, so this only drops one an Update brings, remembering its url (a
-    post_file row of GALLERY_BLOCKED_WEIGHT) so an unchanged album is not rebuilt.
-    """
-    first_weight = 1
-    if post.type in (POST_TYPE_IMAGE, POST_TYPE_GALLERY) and post.image is not None and post.image.source_url:
-        if images is None:
-            images = gallery_attachments(request_json, [post.url, post.image.source_url])
-        if images:
-            first = post.image
-            images = [{'url': first.source_url, 'alt_text': first.alt_text, 'width': first.width,
-                       'height': first.height, 'hash': first.hash}] + images
-            post.type = POST_TYPE_GALLERY
-            first_weight = 0
-        else:
-            post.type = POST_TYPE_IMAGE
-    elif post.type == POST_TYPE_LINK:
-        if images is None:
-            images = gallery_attachments(request_json, [post.url, post.image.source_url if post.image else None])
-    else:
-        images = []
-
-    # Rows of an earlier blocked image weigh GALLERY_BLOCKED_WEIGHT: an image in that memory is not hashed
-    # again, and an album that is otherwise unchanged is left alone
-    rows = db.session.execute(post_file.select().where(post_file.c.post_id == post.id)).all()
-    old_files = {file.id: file for file in File.query.filter(File.id.in_([row.file_id for row in rows])).all()}
-    known_blocked = {old_files[row.file_id].source_url: old_files[row.file_id]
-                     for row in rows if row.weight == GALLERY_BLOCKED_WEIGHT}
-    incoming_urls = {extra['url'] for extra in images}
-    wanted = [extra for extra in images if extra['url'] not in known_blocked]
-
-    # The same images in the same order (an Update editing the text, or the alt
-    # text): keep the files, which are already sized and hashed
-    current = post.gallery.all()
-    if [file.source_url for file in current] == [extra['url'] for extra in wanted]:
-        for file, extra in zip(current, wanted):
-            file.alt_text = extra['alt_text']
-        for url in set(known_blocked) - incoming_urls:  # no longer in the album: forget it
-            forget = known_blocked[url]
-            db.session.execute(post_file.delete().where(post_file.c.file_id == forget.id))
-            db.session.delete(forget)
-        db.session.commit()
-        return
-
-    for row in rows:
-        if row.weight != GALLERY_BLOCKED_WEIGHT or old_files[row.file_id].source_url not in incoming_urls:
-            db.session.execute(post_file.delete().where(post_file.c.file_id == row.file_id))
-            old_files[row.file_id].delete_from_disk()
-            db.session.delete(old_files[row.file_id])
-
-    kept = []
-    for extra in wanted:
-        if gallery_image_is_blocked(extra):
-            blocked = File(source_url=extra['url'], hash=extra['hash'])
-            db.session.add(blocked)
-            db.session.flush()
-            db.session.execute(post_file.insert().values(post_id=post.id, file_id=blocked.id, weight=GALLERY_BLOCKED_WEIGHT))
-        else:
-            kept.append(extra)
-    images = kept
-    for weight, extra in enumerate(images, start=first_weight):
-        file = File(source_url=extra['url'], alt_text=extra['alt_text'],
-                    width=extra['width'], height=extra['height'], hash=extra['hash'])
-        db.session.add(file)
-        db.session.flush()
-        db.session.execute(post_file.insert().values(post_id=post.id, file_id=file.id, weight=weight))
-        if get_setting('cache_remote_images_locally', True):
-            make_image_sizes(file.id, 512, 1200, 'posts', low_quality)
-    post.gallery_count = len(images)
-    db.session.commit()
-
-
 LOCAL_UPLOAD_SIZES = {'icon': (60, 250), 'image': (700, 1600)}   # as refresh_community_profile_task sizes them
 
 
@@ -3331,28 +2496,6 @@ def find_reported_object(named) -> Union[User, Post, PostReply, None]:
         if actor:
             return actor
     return None
-
-
-# The width of Instance.inbox and Instance.shared_inbox
-INSTANCE_INBOX_MAX = 256
-
-
-def usable_instance_inbox(shared_inbox, domain: str) -> str | None:
-    """`shared_inbox`, the sharedInbox an actor on `domain` names, when deliveries to that instance may go there: a
-    non-empty string that fits the column and is trusted for `domain` as the actor's own was (inbox_trusted)."""
-    if isinstance(shared_inbox, str) and shared_inbox and len(shared_inbox) <= INSTANCE_INBOX_MAX \
-            and inbox_trusted(shared_inbox, domain):
-        return shared_inbox
-    return None
-
-
-def learn_shared_inbox(instance_id, shared_inbox) -> None:
-    """Deliver to `instance_id` at `shared_inbox`, the sharedInbox one of its actors names, from now on (P1, Pixelfed
-    spike 2026-10-28). The instance's /inbox is only find_instance_id's guess, and new_instance_profile_task keeps a
-    learned one over its own. The caller commits."""
-    instance = db.session.get(Instance, instance_id) if instance_id else None
-    if instance is not None and usable_instance_inbox(shared_inbox, instance.domain):
-        instance.inbox = instance.shared_inbox = shared_inbox
 
 
 def find_instance_id(server, shared_inbox=None):
@@ -4210,83 +3353,6 @@ def create_post(store_ap_json, community: Community, request_json: dict, user: U
     return post
 
 
-# C1. A Castopod episode is announced as a plain Note whose content opens with a link to the episode page
-# (`https://pod.example/@mypod/episodes/ep-1`). The Note carries no attachment: the audio lives on the
-# `PodcastEpisode` object served at that url, so ingest fetches it afterwards.
-_CASTOPOD_EPISODE_PATH = re.compile(r'/@[^/]+/episodes/[^/]+/?')
-_CASTOPOD_EPISODE_LINK = re.compile(r'^\s*(?:<p>\s*)?<a\s[^>]*?href="([^"]+)"', re.IGNORECASE)
-
-
-def castopod_episode_url(note: dict, actor_ap_id: str):
-    """The episode page url a Castopod announcement Note opens with, or None.
-
-    The link must be on the author's own host, which stops a Note from naming some third party's url as
-    the thing this instance should fetch.
-    """
-    if not isinstance(note, dict) or note.get('type') != 'Note' or note.get('inReplyTo'):
-        return None
-    content = note.get('content')
-    if not isinstance(content, str):
-        return None
-    match = _CASTOPOD_EPISODE_LINK.match(content)
-    if not match:
-        return None
-    href = _as_url(html.unescape(match.group(1)), 1024)
-    if not href:
-        return None
-    try:
-        parsed = urlparse(href)
-    except ValueError:   # an unbalanced IPv6 bracket, a host failing NFKC: no episode
-        return None
-    if not _CASTOPOD_EPISODE_PATH.fullmatch(parsed.path or '') or parsed.query or not actor_ap_id:
-        return None
-    if not parsed.hostname or parsed.hostname != host_of(actor_ap_id):
-        return None
-    return href
-
-
-POST_TITLE_LIMIT = 255   # Post.title is String(255)
-
-
-def _note_urls(note: dict) -> set:
-    """The Note's own `url` values: a string, a Link's href, or a list of either."""
-    value = note.get('url')
-    values = value if isinstance(value, list) else [value]
-    urls = set()
-    for entry in values:
-        href = entry.get('href') if isinstance(entry, dict) else entry
-        if isinstance(href, str) and href:
-            urls.add(href)
-    return urls
-
-
-def podcast_episode_title(note: dict, user, community) -> str | None:
-    """D24: the title of a podcast's own episode Note going to its twin community: the text of the first link in the
-    content that points to the episode -- the Note's `url`, or a link on the podcast's host under its
-    `/@handle/episodes/` path -- whitespace collapsed and capped like other titles. None for any other Note, or when
-    there is no such link (the caller keeps its own title rule). Castopod's Note is just that link, and the text up to
-    its first period ('208. Martin Connor - ...') made the title '208'."""
-    if user is None or community is None or user.is_local() or not user.ap_profile_id or \
-            community.user_id != user.id or community.ap_profile_id != user.ap_profile_id:
-        return None
-    if not isinstance(note, dict) or not isinstance(note.get('content'), str):
-        return None
-    own_host = host_of(user.ap_profile_id)
-    episodes = urlparse(user.ap_public_url or user.ap_profile_id).path.rstrip('/').lower() + '/episodes/'
-    note_urls = _note_urls(note)
-    for anchor in BeautifulSoup(note['content'], 'html.parser').find_all('a', href=True):
-        href = anchor['href']
-        try:
-            on_episode_path = host_of(href) == own_host and urlparse(href).path.lower().startswith(episodes)
-        except ValueError:
-            on_episode_path = False
-        if href in note_urls or on_episode_path:
-            text = ' '.join(anchor.get_text(' ').split())
-            if text:
-                return shorten_string(text, POST_TITLE_LIMIT)
-    return None
-
-
 def fetch_castopod_episode_audio(post: Post, episode_url: str, background: bool = False):
     """Fetch the episode's audio and credits. A backfilled episode (`background`) still needs both, but its remote
     fetches go to the background queue so a backfill never queues ahead of the inbox."""
@@ -4530,18 +3596,6 @@ def drop_stale_audio_marker(post: Post, attachment: dict, url: str):
         media_type = mimetype_from_url(url) or ''
     if not media_type.startswith('audio/'):
         post.extensions = {key: value for key, value in post.extensions.items() if key != 'media_type'}
-
-
-def attachments_of(obj: dict) -> list:
-    """The entries of a peer object's `attachment` list as dicts, and none when it is not a list."""
-    attachments = obj.get('attachment')
-    return [_as_dict(attachment) for attachment in attachments] if isinstance(attachments, list) else []
-
-
-def audio_title_from(attachment: dict) -> str | None:
-    """The title an Audio attachment gives its post, cut to what the title holds, or None when it gives none."""
-    name = _as_text(attachment.get('name'), 255) if attachment.get('type') == 'Audio' else None
-    return name if name and name.strip() else None
 
 
 def update_post_from_activity(post: Post, request_json: dict):
@@ -5608,36 +4662,6 @@ def withdraw_flag(user: User, flag: dict, session) -> tuple:
     return APLOG_SUCCESS, None
 
 
-QUOTE_KEYS = ('quote', 'quoteUrl', 'quoteUri', '_misskey_quote')  # FEP-044f first, then Fedibird/Misskey legacy
-
-
-_URL_FORBIDDEN = frozenset('"<>\\^`{|}')  # RFC 3986: never unencoded in a URI
-
-
-def _valid_quote_id(value) -> bool:
-    if not isinstance(value, str) or not value or len(value) > 255 or not value.isascii():
-        return False
-    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7f or c in _URL_FORBIDDEN for c in value):
-        return False
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        return False
-    return parts.scheme in ('http', 'https') and bool(parts.hostname)
-
-
-def quote_id_from(obj: dict) -> str | None:
-    """The id `obj` quotes (C2): the first valid value of QUOTE_KEYS, as a string or an object's `id`; None for
-    none, or for a self-quote. An invalid value is skipped, so a later key still counts."""
-    for key in QUOTE_KEYS:
-        value = obj.get(key)
-        if isinstance(value, dict):
-            value = value.get('id')
-        if _valid_quote_id(value):
-            return None if value == obj.get('id') else value
-    return None
-
-
 def process_quote_boost(core_activity: dict, post_ap: str, their_post_ap: str):
     post = Post.get_by_ap_id(post_ap)
     if post is None:
@@ -5700,81 +4724,6 @@ def announcer_follows_author(user_id: int, post: Union[Post, None]) -> bool:
         UserFollower.remote_user_id == user_id,
         UserFollower.is_inward == True,
         UserFollower.is_accepted == True).first() is not None
-
-
-AS_PUBLIC = ('https://www.w3.org/ns/activitystreams#Public', 'as:Public', 'Public')
-
-
-def _addressing_list(obj: dict, field: str) -> list:
-    """Normalise one ActivityPub addressing field to a list of strings.
-
-    `to` and `cc` are each independently a string, a list, or absent.
-    """
-    if not isinstance(obj, dict):
-        return []
-    value = obj.get(field)
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        return [entry for entry in value if isinstance(entry, str)]
-    return []
-
-
-def activitypub_visibility(obj: dict) -> str:
-    """Classify an object's audience as 'public', 'unlisted', 'followers' or 'direct'.
-
-    Pass the OBJECT, never the wrapping activity. In the boost path
-    create_resolved_object() synthesises {'id': ..., 'object': post_data} with no
-    addressing at the activity level, so reading the activity would see nothing and
-    classify everything as public.
-
-    Note that Post.private does NOT mean "not public": new_post() sets it for any
-    titleless object, i.e. every microblog post, making it an unlisted marker.
-    PostReply.private is no longer read or written: a reply's visibility column
-    carries followers-only.
-
-    Also note new_post() clears that private flag whenever the ACTIVITY-level
-    'to' or 'cc' contains Public (app/models.py ~1802-1807), including via 'cc' --
-    i.e. for a genuinely unlisted post. This classifier reads the OBJECT's own
-    'to'/'cc' instead. So a directly-delivered unlisted Mastodon post ends up
-    stored with private=False (new_post's activity-level check) even though this
-    classifier would call it 'unlisted' (the object-level check): two sources of
-    truth for addressing, five hundred lines apart. Do not conflate them.
-    """
-    to = _addressing_list(obj, 'to')
-    cc = _addressing_list(obj, 'cc')
-
-    if any(addr in AS_PUBLIC for addr in to):
-        return 'public'
-    if any(addr in AS_PUBLIC for addr in cc):
-        return 'unlisted'
-    if any(addr.endswith('/followers') for addr in to + cc):
-        return 'followers'
-    return 'direct'
-
-
-def announce_target_uri(activity: dict) -> Union[str, None]:
-    """Return the URI of the object an Announce (or Undo/Announce) refers to.
-
-    Mastodon sends the object as a bare URI string. Some platforms embed the
-    object, in which case its 'id' is the URI. Returns None if neither is usable.
-    """
-    if not isinstance(activity, dict):
-        return None
-    obj = activity.get('object')
-    if isinstance(obj, str):
-        return obj if obj else None
-    if isinstance(obj, dict):
-        obj_id = obj.get('id')
-        return obj_id if isinstance(obj_id, str) and obj_id else None
-    return None
-
-
-def is_top_level(post_data: dict) -> bool:
-    """True if a fetched object is a top-level post rather than a reply."""
-    if not isinstance(post_data, dict):
-        return False
-    return not post_data.get('inReplyTo')
 
 
 def _unserved_boost_reason(post) -> str:
@@ -6515,21 +5464,6 @@ def verify_object_from_source(request_json) -> Tuple[Union[dict, None], Union[st
     return request_json, None
 
 
-def _id_of(value) -> str:
-    """The id an activity field names: the string itself, or a dict's string 'id'; '' for anything else."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, dict) and isinstance(value.get('id'), str):
-        return value['id']
-    return ''
-
-
-def _attributed_ids(attributed_to) -> List[str]:
-    """Every actor id an object's attributedTo names: a string, a dict's string 'id', or either as a list member."""
-    members = attributed_to if isinstance(attributed_to, list) else [attributed_to]
-    return [actor_id for actor_id in (_id_of(member) for member in members) if actor_id]
-
-
 def _verify_announced_content(inner: dict, inner_host: str) -> Tuple[Union[dict, None], Union[str, None]]:
     """A cross-origin Announced Create or Update: its object must be on the activity's host, and is then replaced
     by the copy its origin serves, which must carry the id asked for and be attributed to the activity's actor.
@@ -6649,30 +5583,6 @@ def _stored_private(object_id: str) -> bool:
     stored = (db.session.query(Post.visibility).filter_by(ap_id=object_id).first() or
               db.session.query(PostReply.visibility).filter_by(ap_id=object_id).first())
     return stored is not None and not is_open(stored)
-
-
-def _same_id(one: str, other: str) -> bool:
-    """Whether two ids name the same object: scheme and host compared without case (RFC 3986 section 6.2.2.1), the
-    rest exactly, since an origin's paths may be case-sensitive (final review M6). An id with no host, or one
-    urlsplit refuses, names nothing."""
-    try:
-        one_parts, other_parts = urlsplit(one), urlsplit(other)
-    except ValueError:
-        return False
-    return bool(one_parts.netloc) and \
-        (one_parts.scheme.lower(), one_parts.netloc.lower()) == (other_parts.scheme.lower(), other_parts.netloc.lower()) and \
-        one_parts[2:] == other_parts[2:]
-
-
-def _is_tombstone(body: Union[bytes, None], object_id: str) -> bool:
-    """True when `body` is a Tombstone for `object_id` itself (_same_id). A Group is asked at the id as its origin
-    served it, not the lowercased one stored here (interop C1 item 10, final review M6)."""
-    try:
-        document = json.loads(body) if body else None
-    except (ValueError, RecursionError):   # JSONDecodeError, UnicodeDecodeError; RecursionError: deep nesting
-        return False
-    return isinstance(document, dict) and document.get('type') == 'Tombstone' and \
-        _same_id(_id_of(document.get('id')), object_id)
 
 
 def _origin_refusal_of_delete(object_id: str, label: str, tombstone_required: bool = False) -> Union[str, None]:
@@ -7180,18 +6090,6 @@ def _activitypub_response(data, max_age=10):
     resp.content_type = 'application/activity+json'
     resp.headers.set('Cache-Control', f'public, max-age={max_age}')
     return resp
-
-
-def _https_origin(url) -> tuple | None:
-    """(host, port) of an https URL, the default port spelled out; None for any other URL or one that does not parse."""
-    try:
-        parts = urlsplit(url)
-        port = parts.port or 443
-    except ValueError:      # an unparseable netloc or a port out of range
-        return None
-    if parts.scheme.lower() != 'https' or not parts.hostname:
-        return None
-    return parts.hostname, port
 
 
 def learn_relayed_reaction_emoji(reaction, user, emoji, relay, session=None) -> dict:

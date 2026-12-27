@@ -27,7 +27,8 @@ from app.activitypub.signature import HttpSignature
 from app.celery_acting import ACTING_HEADER, ActingTask, _queuing_domain_id, _runs, _stop_acting, queued_domain_id
 from app.discovery.credits import fetch_feed
 from app.discovery.sync import poll_synced_community, reconcile_sync_task
-from app.models import DiscoverySync, Post, SiteDomain
+from app.models import Post, SiteDomain
+from app.tables.discovery import DiscoverySync
 from app.relays.expiry import expire_relayed_posts
 from app.relays.inbound import process_relayed_announce, send_relay_follow_accept
 from app.shared.tasks import task_selector

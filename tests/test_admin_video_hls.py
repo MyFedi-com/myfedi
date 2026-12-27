@@ -3,7 +3,7 @@ a backfill button, refused while HLS is off; a delete button; and what HLS takes
 import pytest
 
 from app import db
-from app.models import HLS_SETTING
+from app.media_paths import HLS_SETTING
 from app.utils import get_setting, set_setting
 from tests.conftest import forget_login
 from tests.factories import make_community, make_post, make_user

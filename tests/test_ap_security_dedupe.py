@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import db
-from app.activitypub.util import ACTIVITY_DEDUPE_SECONDS, activity_dedupe_key, claim_activity
+from app.activitypub.dedupe import ACTIVITY_DEDUPE_SECONDS, activity_dedupe_key, claim_activity
 from app.models import ActivityPubLog, Relay
 from app.relays import RELAY_ACCEPTED, STYLE_MASTODON
 from app.relays import inbound as relay_inbound

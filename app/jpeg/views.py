@@ -13,8 +13,10 @@ from pillow_heif import register_heif_opener
 from app.extensions import db
 from app.jpeg import needs_jpeg
 from app.main import bp
-from app.models import File, jpeg_rendition_path, s3_key_from_url
-from app.utils import read_from_s3, save_image_without_metadata, store_files_in_s3
+from app.models import File
+from app.media_paths import jpeg_rendition_path, s3_key_from_url
+from app.utils import save_image_without_metadata, store_files_in_s3
+from app.s3_files import read_from_s3
 
 MAX_DIMENSION = 5000   # Pixelfed refuses an attachment wider or taller (Helpers.php:182 at v0.15.2)
 JPEG_QUALITY = 90

@@ -13,7 +13,8 @@ from app import db
 from app.discovery import SYNC_NONE
 from app.discovery.people import people_per_host
 from app.discovery.sync import MAX_PER_HOST
-from app.models import DiscoveryPersonSync, User
+from app.models import User
+from app.tables.discovery import DiscoveryPersonSync
 from app.utils import set_setting
 from tests.discovery_fixtures import add_entry
 from tests.factories import make_instance, make_user

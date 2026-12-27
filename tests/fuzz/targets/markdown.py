@@ -27,12 +27,12 @@ from bs4 import BeautifulSoup
 from bs4.element import PreformattedString
 from furl import furl
 
-from app.activitypub.util import castopod_episode_url
+from app.activitypub.castopod_episodes import castopod_episode_url
 from app.discovery.credits import _document_urls, _normal_url, _urls_in
 from app.discovery.sources import is_hostname
 from app.instance.util import is_fedi_handle
 from app.markdown_extras import EnhancedImages, apply_enhanced_image_attributes
-from app.storefront import canonicalise_text
+from app.storefront_links import canonicalise_text
 from app.utils import (COMMUNITY_PATTERN, FEED_PATTERN, LINK_PATTERN, PERSON_PATTERN, allowlist_html,
                        community_link_to_href, escape_img, escape_non_html_angle_brackets, feed_link_to_href,
                        first_paragraph, fix_www_links, handle_better_lists, handle_blockquotes, handle_bold_em,

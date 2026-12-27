@@ -41,9 +41,9 @@ from app.mastodon.paging import Source, Window, page
 from app.mastodon.readable import readable
 from app.bearer import bearer_credentials
 from app.models import ActivityPubLog, ChatMessage, Community, CommunityMember, Conversation, Feed, File, Language, \
-    Notification, \
-    Post, PostBookmark, PostBoost, PostReply, PostReplyBookmark, PostReplyVote, PostVote, User, UserBlock, UserFollower, \
-    media_of
+    Notification, Post, PostBookmark, PostBoost, PostReply, PostReplyBookmark, PostReplyVote, PostVote, User, \
+    UserBlock, UserFollower
+from app.media_paths import media_of
 from app.oauth_scopes import covers
 from app.clock import utcnow
 from app.federation_urls import object_base, owner_domain
@@ -64,7 +64,8 @@ from app.shared.tasks.people import federate_profile
 from app.user.profile_images import replace_avatar
 from app.user.profile_text import set_profile_text
 from app.shared.upload import process_file_delete
-from app.storefront import canonicalise_text, current_storefront, domain_base_url
+from app.storefront import current_storefront, domain_base_url
+from app.storefront_links import canonicalise_text
 from app.utils import Authorised, blocked_communities, blocked_or_banned_instances, can_downvote, communities_banned_from, \
     ap_datetime, gibberish, html_to_text, is_local_microblogs, markdown_to_html, microblog_content_to_title, site_language_id
 

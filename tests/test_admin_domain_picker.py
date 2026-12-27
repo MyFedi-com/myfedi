@@ -7,7 +7,8 @@ import pytest
 
 from app import db
 from app.admin.scope import SESSION_KEY
-from app.models import Offer, OfferDomain, SiteDomain, default_config
+from app.models import SiteDomain, default_config
+from app.tables.payments import Offer, OfferDomain
 from app.storefront import clear_domain_cache, domain_for_host
 from tests.conftest import forget_login
 from tests.factories import grant_permission, make_user

@@ -10,7 +10,8 @@ import pytest
 
 from app import db
 from app.utils import captcha_store
-from app.models import Instance, Referral, Role, Site, SiteDomain, User, UserRegistration, role_grant
+from app.models import Instance, Role, Site, SiteDomain, User, UserRegistration, role_grant
+from app.tables.payments import Referral
 from app.referral import REFERRAL_MODE, generate_code
 from app.storefront import clear_domain_cache
 from app.utils import set_setting

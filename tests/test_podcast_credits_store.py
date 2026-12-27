@@ -375,7 +375,8 @@ def test_storing_keeps_other_keys_of_the_podcast_extension(world):
 
 def test_a_body_that_ends_after_the_deadline_is_abandoned(app, http_mock, monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+    for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+        monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
 
     def late_end():
         yield b'<rss></rss>'
@@ -388,7 +389,8 @@ def test_a_body_that_ends_after_the_deadline_is_abandoned(app, http_mock, monkey
 
 def test_a_feed_trickled_past_the_deadline_is_abandoned(app, http_mock, monkeypatch):
     now = [1000.0]
-    monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+    for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+        monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
     pulled = []
 
     def trickle():

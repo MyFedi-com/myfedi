@@ -10,7 +10,8 @@ from flask import current_app
 
 from app import db
 from app.custom_themes import custom_identifier
-from app.models import Community, CustomTheme, CustomThemeTemplate
+from app.models import Community
+from app.tables.themes import CustomTheme, CustomThemeTemplate
 from app.theme_code import last_failure
 from tests.test_branding_pages import onion_branding, page
 from tests.test_custom_themes_render import PIEFED_BODY, make_theme

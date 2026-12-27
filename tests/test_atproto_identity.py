@@ -19,8 +19,8 @@ from app.connections import bluesky_hosted as hosted
 from app.connections.bluesky import OAuthSession
 from app.connections.tokens import seal_tokens
 from app.constants import SRC_API
-from app.models import AtprotoRecord, Language, Notification, PostReply, PostVote, SocialConnection, SocialCrosspost, UserBlock, \
-    UserFollower
+from app.models import Language, Notification, PostReply, PostVote, UserBlock, UserFollower
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.post import boost_post, unboost_post, vote_for_post
 from app.shared.reply import delete_reply, make_reply, mod_remove_reply, mod_restore_reply, restore_reply, \
     vote_for_reply

@@ -10,7 +10,8 @@ from sqlalchemy import text
 from app import db
 from app.activitypub.serializers.peertube import peertube_video
 from app.constants import POST_STATUS_PUBLISHED
-from app.models import Post, rendition_name, renditions_of
+from app.models import Post
+from app.media_paths import rendition_name, renditions_of
 from app.peertube import entities
 from app.shared import ffmpeg
 from app.shared.ffmpeg import MediaToolError, run_ffprobe

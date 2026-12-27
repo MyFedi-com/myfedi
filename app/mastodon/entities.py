@@ -9,7 +9,8 @@ import app.profile_privacy as profile_privacy
 from app.reads.users import listable_counts
 from app.storefront import current_storefront, domain_base_url
 from app.profiles import field_html
-from app.utils import emoji_as_text, get_emoji_replacements, instance_emoji
+from app.utils import get_emoji_replacements, instance_emoji
+from app.emoji_html import emoji_as_text
 
 _SHORTCODE_RE = re.compile(r':[A-Za-z0-9_+-]{1,48}:')
 BLANK_IMAGE = '/static/images/1px.gif'   # what an account without an avatar or header shows: nothing, not our logo

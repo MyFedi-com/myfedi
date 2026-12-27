@@ -17,7 +17,8 @@ from app.models import ALT_TEXT_MAX, File, User
 from app.oauth_scopes import covers
 from app.oauth_server.protect import insufficient_scope
 from app.shared.upload import UPLOAD_IMAGE_EXTENSIONS
-from app.utils import MEDIA_MAX_SECONDS, get_request, max_album_images
+from app.utils import get_request, max_album_images
+from app.capped_fetch import MEDIA_MAX_SECONDS
 
 SCOPE = 'write:media'
 # The picture types the shared upload takes (app.shared.upload.UPLOAD_IMAGE_EXTENSIONS), by the type a `file` part

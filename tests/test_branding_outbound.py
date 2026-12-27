@@ -24,7 +24,8 @@ from app.messaging.messages import deliver
 from app.constants import NOTIF_POST
 from app.email import (from_header, mail_name, send_password_reset_email, send_registration_approved_email,
                        send_topic_suggestion, send_verification_email)
-from app.models import AdminMessage, DomainConfig, Notification, Site, User
+from app.models import DomainConfig, Notification, Site, User
+from app.tables.admin_messages import AdminMessage
 from app.storefront import clear_domain_cache, domain_for_host
 from app.utils import utcnow
 from tests.test_c3_golden_documents import AP, DISCOVERY_PATHS, GOLDEN_PATHS, SHOP, golden_copy

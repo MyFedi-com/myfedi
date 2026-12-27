@@ -21,7 +21,8 @@ import respx
 from flask import current_app, g
 
 from app import db
-from app.models import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider
 from app.payments.adapters.base import ProviderError
 from app.payments.adapters.btcpay_adapter import BtcpayAdapter
 from app.payments.credentials import seal

@@ -6,7 +6,7 @@ import pytest
 from app import db
 from app.discovery import people
 from app.discovery.people import ATOM_MAX_ENTRIES, enqueue_person_polls, poll_synced_person
-from app.models import DiscoveryPersonSync
+from app.tables.discovery import DiscoveryPersonSync
 from tests.factories import make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

@@ -14,8 +14,10 @@ import app.storefront as storefront
 from app import db
 from app.models import SiteDomain
 from app.onion_media import proxy_url
-from app.storefront import clear_domain_cache, rewrite_response_for_storefront, storefront_html
+from app.storefront import clear_domain_cache
+from app.storefront_links import rewrite_response_for_storefront, storefront_html
 from app.utils import feed_entry_body
+from app import storefront_links
 from tests.linear_time import grows_linearly
 from tests.test_storefront_links import in_onion_request
 from tests.test_storefront_presentation import CANONICAL, ONION
@@ -170,13 +172,13 @@ def test_a_remote_host_that_is_not_the_s3_host_is_proxied_not_hidden(app, storef
 
 def test_a_page_without_s3_media_is_still_parsed_once_when_s3_is_set(app, storefront_presentation_onion, s3):
     # a raw-text pre-check could be fooled by an entity or a percent-escape, so with S3 set the onion always parses
-    with patch.object(storefront, 'BeautifulSoup', wraps=storefront.BeautifulSoup) as parser:
+    with patch.object(storefront_links, 'BeautifulSoup', wraps=storefront_links.BeautifulSoup) as parser:
         assert hide('<img src="/x.jpg"/>') == '<img src="/x.jpg"/>'
     assert parser.call_count == 1
 
 
 def test_s3_hiding_and_the_link_rewrite_share_one_parse(app, storefront_presentation_onion, s3):
-    with patch.object(storefront, 'BeautifulSoup', wraps=storefront.BeautifulSoup) as parser:
+    with patch.object(storefront_links, 'BeautifulSoup', wraps=storefront_links.BeautifulSoup) as parser:
         out = hide(f'<img src="https://{S3}/x.jpg"/><a href="https://{CANONICAL}/x">x</a>')
     assert out == f'{HIDDEN}<a href="http://{ONION}/x">x</a>'
     assert parser.call_count == 1
@@ -197,7 +199,7 @@ def test_nothing_is_parsed_when_s3_is_not_configured(app, storefront_presentatio
     body = f'<img src="https://{S3}/x.jpg"/><a href="https://{CANONICAL}/x">x</a>'
     context = in_onion_request(current_app._get_current_object())
     try:
-        with patch.object(storefront, 'BeautifulSoup', wraps=storefront.BeautifulSoup) as parser:
+        with patch.object(storefront_links, 'BeautifulSoup', wraps=storefront_links.BeautifulSoup) as parser:
             out = rewrite_response_for_storefront(Response(body, mimetype='text/html')).get_data(as_text=True)
     finally:
         context.pop()
@@ -212,7 +214,7 @@ def test_s3_media_is_hidden_and_the_links_move(app, storefront_presentation_onio
 
 
 def test_the_placeholder_is_translated(app, storefront_presentation_onion, s3):
-    with patch.object(storefront, '_', side_effect=lambda text: f'[{text}]'):
+    with patch.object(storefront_links, '_', side_effect=lambda text: f'[{text}]'):
         assert '<span class="onion-media-hidden">[Media hidden on the onion site]</span>' in hide(
             f'<img src="https://{S3}/x.jpg"/>')
 
@@ -285,8 +287,8 @@ def test_a_clearnet_page_keeps_its_s3_image_and_preconnect(app, storefront_prese
 
 
 def test_browser_host_of_something_that_is_no_url():
-    assert storefront.browser_host(None) == ''
-    assert storefront.browser_host('/relative/x') == ''
+    assert storefront_links.browser_host(None) == ''
+    assert storefront_links.browser_host('/relative/x') == ''
 
 
 def test_an_onion_page_proxies_rather_than_hides_when_s3_is_not_configured(app, storefront_presentation_onion, monkeypatch):
@@ -306,8 +308,8 @@ def test_nothing_about_domains_is_read_when_s3_is_not_configured(app, storefront
     monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', '')
     with app.test_request_context(base_url=f'https://{ONION}'):
         app.preprocess_request()
-        with patch.object(storefront, '_local_hosts') as local_hosts:
-            assert storefront._s3_host_to_hide(storefront.current_storefront()) == ''
+        with patch.object(storefront_links, '_local_hosts') as local_hosts:
+            assert storefront_links._s3_host_to_hide(storefront.current_storefront()) == ''
     local_hosts.assert_not_called()
 
 
@@ -327,7 +329,7 @@ def test_an_ip_literal_s3_host_is_compared_as_the_address(app, storefront_presen
 @pytest.mark.parametrize('src', ['https://203.0.113.6/x', 'https://[::2]/x', 'https://256.1.1.1/x', 'https://1.2.3.4.5/x'])
 def test_another_address_is_not_the_s3_host(app, storefront_presentation_onion, monkeypatch, src):
     monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', '203.0.113.5')
-    shown = proxy_url(src) if storefront.browser_host(src) else src   # no host a browser loads: nothing to proxy
+    shown = proxy_url(src) if storefront_links.browser_host(src) else src   # no host a browser loads: nothing to proxy
     assert hide(f'<img src="{src}"/>') == f'<img src="{shown}"/>'
 
 
@@ -339,7 +341,7 @@ STYLES = [lambda n: 'url(' + ' ' * n, lambda n: 'url(' * (n // 4), lambda n: 'ur
 
 @pytest.mark.parametrize('make', STYLES)
 def test_a_style_value_is_scanned_in_linear_time(make):
-    assert grows_linearly(storefront._css_urls, make)
+    assert grows_linearly(storefront_links._css_urls, make)
 
 
 SRCSETS = [lambda n: 'a' + ',' * n + 'b', lambda n: 'a' + ',' * n + 'b 1x', lambda n: 'a' + ',' * n, lambda n: ',' * n,
@@ -348,13 +350,13 @@ SRCSETS = [lambda n: 'a' + ',' * n + 'b', lambda n: 'a' + ',' * n + 'b 1x', lamb
 
 @pytest.mark.parametrize('make', SRCSETS)
 def test_a_srcset_is_scanned_in_linear_time(make):
-    assert grows_linearly(lambda srcset: storefront._rebase_srcset(srcset, 'http://x', frozenset({'abc.onion'})), make)
+    assert grows_linearly(lambda srcset: storefront_links._rebase_srcset(srcset, 'http://x', frozenset({'abc.onion'})), make)
     tag = BeautifulSoup('<img/>', 'html.parser').img
-    assert grows_linearly(lambda srcset: storefront._points_at(tag, 'srcset', srcset, S3), make)
+    assert grows_linearly(lambda srcset: storefront_links._points_at(tag, 'srcset', srcset, S3), make)
 
 
 def test_a_srcset_of_many_candidates_is_split_in_linear_time():
-    assert grows_linearly(storefront._srcset_urls, lambda n: 'a b,' * (n // 4))
+    assert grows_linearly(storefront_links._srcset_urls, lambda n: 'a b,' * (n // 4))
 
 
 @pytest.mark.parametrize('srcset, urls', [
@@ -362,7 +364,7 @@ def test_a_srcset_of_many_candidates_is_split_in_linear_time():
     ('', []), ('  ', []), ('a.jpg 1x,', ['a.jpg']),
 ])
 def test_srcset_candidates(srcset, urls):
-    assert [srcset[start:end] for start, end in storefront._srcset_urls(srcset)] == urls
+    assert [srcset[start:end] for start, end in storefront_links._srcset_urls(srcset)] == urls
 
 
 @pytest.mark.parametrize('url, host', [
@@ -372,7 +374,7 @@ def test_srcset_candidates(srcset, urls):
     ('https://a.0xzz/x', 'a.0xzz'),                              # ends in no number
 ])
 def test_browser_host_of_odd_hosts(url, host):
-    assert storefront.browser_host(url) == host
+    assert storefront_links.browser_host(url) == host
 
 
 @pytest.mark.parametrize('style, urls', [
@@ -381,7 +383,7 @@ def test_browser_host_of_odd_hosts(url, host):
     ('x "closes at the next quote \'y\' "z"', ['closes at the next quote \'y\' ']),
 ])
 def test_css_quoted_strings(style, urls):
-    assert storefront._css_urls(style) == urls
+    assert storefront_links._css_urls(style) == urls
 
 
 @pytest.mark.parametrize('public, src', [
@@ -438,12 +440,12 @@ def test_another_idn_is_not_the_s3_host(app, storefront_presentation_onion, monk
     ('url(\\10ffff)', ['\U0010ffff']),
 ])
 def test_css_urls_are_read_in_one_pass(style, urls):
-    assert storefront._css_urls(style) == urls
+    assert storefront_links._css_urls(style) == urls
 
 
 def test_a_host_with_no_unicode_spelling_is_still_looked_for_in_a_style():
-    assert storefront._names_host('background: url(xn--zzzz-)', 'xn--zzzz-')   # not decodable: plain spelling only
-    assert not storefront._names_host('color: red', 'xn--zzzz-')
+    assert storefront_links._names_host('background: url(xn--zzzz-)', 'xn--zzzz-')   # not decodable: plain spelling only
+    assert not storefront_links._names_host('color: red', 'xn--zzzz-')
 
 
 @pytest.mark.parametrize('text', [
@@ -454,8 +456,8 @@ def test_a_host_with_no_unicode_spelling_is_still_looked_for_in_a_style():
     'cdn.exa\tmple.test', 'cdn.exa\nmple.test', 'cdn.exampl%\t65.test', 'cdn.exampl%\\9 65.test', 'cdn.exampl\\65 .test',
 ])
 def test_the_backstop_reads_the_host_as_a_browser_does(text):
-    assert storefront._names_host(f'--x: url(\'{text}\'', S3)
-    assert storefront._names_host(text, S3)
+    assert storefront_links._names_host(f'--x: url(\'{text}\'', S3)
+    assert storefront_links._names_host(text, S3)
 
 
 @pytest.mark.parametrize('public, text', [
@@ -472,7 +474,7 @@ def test_the_backstop_reads_the_host_as_a_browser_does(text):
     ('2001:db8::1', '--a:\'https://[2001:0DB8:0:0:0:0:0:1]/x'),
 ])
 def test_the_backstop_finds_an_idn_or_address_host_in_any_spelling(public, text):
-    assert storefront._names_host(text, public)
+    assert storefront_links._names_host(text, public)
 
 
 @pytest.mark.parametrize('public, text', [
@@ -481,7 +483,7 @@ def test_the_backstop_finds_an_idn_or_address_host_in_any_spelling(public, text)
     ('xn--bcher-kva.test', '--x: bucher.test'),
 ])
 def test_the_backstop_keeps_another_host(public, text):
-    assert not storefront._names_host(text, public)
+    assert not storefront_links._names_host(text, public)
 
 
 def test_an_idn_s3_host_named_in_unicode_in_a_style_is_hidden(app, storefront_presentation_onion, monkeypatch):
@@ -500,11 +502,11 @@ def test_an_address_s3_host_named_in_a_style_is_hidden(app, storefront_presentat
 
 
 def test_browser_host_never_raises_on_a_lone_surrogate():
-    assert storefront.browser_host('https://a\ud800.test/x') == storefront.UNMAPPABLE
+    assert storefront_links.browser_host('https://a\ud800.test/x') == storefront_links.UNMAPPABLE
 
 
 def test_an_error_in_the_s3_check_hides_the_element_and_is_logged(app, storefront_presentation_onion, s3, caplog):
-    with patch.object(storefront, '_points_at', side_effect=RuntimeError('boom')):
+    with patch.object(storefront_links, '_points_at', side_effect=RuntimeError('boom')):
         out = hide('<p>a<b class="c">t</b></p>')
     assert out == f'<p>a{HIDDEN}</p>'
     assert 'the S3 media check failed' in caplog.text and 'boom' in caplog.text
@@ -517,12 +519,12 @@ BACKSTOPS = [lambda n: '%25' * (n // 3), lambda n: '%25' * 4 + '63' + 'x' * n, l
 
 @pytest.mark.parametrize('make', BACKSTOPS)
 def test_the_backstop_is_linear(make):
-    assert grows_linearly(lambda style: storefront._names_host(style, S3), make)
-    assert grows_linearly(lambda style: storefront._names_host(style, '203.0.113.5'), make)
+    assert grows_linearly(lambda style: storefront_links._names_host(style, S3), make)
+    assert grows_linearly(lambda style: storefront_links._names_host(style, '203.0.113.5'), make)
 
 
 def test_the_uts46_table_stops_growing():
-    table = storefront._Uts46Table.fromkeys(range(0x10000), '')
+    table = storefront_links._Uts46Table.fromkeys(range(0x10000), '')
     assert '\U0001d400'.translate(table) == 'a'   # still mapped, just not kept
     assert 0x1d400 not in table
 
@@ -531,13 +533,13 @@ def test_the_uts46_table_stops_growing():
 def test_the_backstop_reads_a_css_line_continuation(text):
     # CSS turns \f, \r and \r\n into \n before it reads an escape, so a backslash before any of them joins the halves
     # (round 4 M-1). The backstop alone, without the scan, which reads these strings too.
-    assert storefront._read_as_a_host(text) == S3
-    assert storefront._names_host(text, S3)
+    assert storefront_links._read_as_a_host(text) == S3
+    assert storefront_links._names_host(text, S3)
 
 
 @pytest.mark.parametrize('text', ['\u13a0x.test', '\uab70x.test', '%E1%8E%A0x.test'])
 def test_the_backstop_does_not_lower_case_what_uts46_keeps(text):
     # UTS-46 maps lower-case Cherokee to upper case, so str.lower() after it would turn the host into another text
     # (round 4 M-2: the step was removed, with the final tab and line-break strip that nothing could need)
-    host = storefront.browser_host('https://\u13a0x.test/')
-    assert host.startswith('xn--') and storefront._names_host(text, host)
+    host = storefront_links.browser_host('https://\u13a0x.test/')
+    assert host.startswith('xn--') and storefront_links._names_host(text, host)

@@ -29,7 +29,8 @@ from app.models import Post, PostBoost, PostBookmark, PostReply, PostReplyBookma
 from app.quotes import quote_state
 from app.reads.users import listable_counts
 from app.storefront import current_storefront, domain_base_url
-from app.utils import emoji_as_text, html_to_text, is_local_microblogs
+from app.utils import html_to_text, is_local_microblogs
+from app.emoji_html import emoji_as_text
 
 VISIBILITY = {VISIBILITY_UNLISTED: 'unlisted', VISIBILITY_FOLLOWERS: 'private', VISIBILITY_DIRECT: 'direct'}
 

@@ -16,7 +16,7 @@ from sqlalchemy import inspect, text
 from app import db
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_ENDPOINTS, MINIMAL_ACTOR_ENDPOINT_NAMES, MINIMAL_ACTOR_FIELDS, SIGNED_FETCH_AP_ONLY_PREFIXES, \
     SIGNED_FETCH_EXEMPT_EXACT, SIGNED_FETCH_EXEMPT_PREFIXES, actor_document, signed_fetch_exempt, signed_fetch_refusal
-from app.activitypub.util import AS_PUBLIC
+from app.activitypub.addressing import AS_PUBLIC
 from app.admin.forms import FederationForm
 from app.models import Site
 from app.oauth_server import tokens

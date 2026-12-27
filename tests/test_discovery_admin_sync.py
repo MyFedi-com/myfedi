@@ -3,7 +3,8 @@ import pytest
 
 from app import db
 from app.discovery import SYNC_ACCEPTED, SYNC_NONE, SYNC_PENDING, SYNC_REJECTED, admin_views, SYNC_FAILED
-from app.models import DiscoverySync, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoverySync
 from app.utils import get_setting, set_setting
 from tests.discovery_fixtures import fresh_cache
 from tests.factories import make_community, make_instance

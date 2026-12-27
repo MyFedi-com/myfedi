@@ -18,7 +18,8 @@ from app.atproto import actors
 from app.atproto.records import web_url
 from app.atproto.resolve import did_document, pds_of
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_GALLERY, POST_TYPE_IMAGE, POST_TYPE_LINK, SRC_API
-from app.models import AtprotoRecord, Language, Post, Site, SocialConnection, SocialCrosspost
+from app.models import Language, Post, Site
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.shared.post import delete_post, make_post
 from app.utils import Authorised
 

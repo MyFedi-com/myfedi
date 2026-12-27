@@ -8,7 +8,8 @@ from cryptography.fernet import Fernet
 from flask import current_app, g
 
 from app import db
-from app.models import CmsPage, MemberSubscription, Offer, OfferDomain, PaymentProvider, Site, SiteDomain
+from app.models import CmsPage, Site, SiteDomain
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, PaymentProvider
 from app.payments.credentials import seal
 from app.payments.offers import offers_changed
 from app.payments.shortcodes import checkout_shortcodes

@@ -35,8 +35,8 @@ from app.connections import ServiceError
 from app.connections.http import call
 from app.constants import NOTIF_FOLLOW, NOTIF_FOLLOW_REQUEST
 from app.local_only import refuses_remote_contact
-from app.models import AtprotoRecord, Notification, Post, PostReply, SocialConnection, SocialCrosspost, User, \
-    UserFollower
+from app.models import Notification, Post, PostReply, User, UserFollower
+from app.tables.connections import AtprotoRecord, SocialConnection, SocialCrosspost
 from app.utils import can_upvote, get_task_session, instance_banned, patch_db_session
 
 POST, REPOST = 'app.bsky.feed.post', 'app.bsky.feed.repost'

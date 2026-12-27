@@ -4,7 +4,8 @@ import pytest
 from app import db
 from app.discovery import sync
 from app.discovery.sync import poll_synced_community
-from app.models import DiscoverySync, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoverySync
 from tests.factories import make_community, make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

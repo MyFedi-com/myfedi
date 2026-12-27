@@ -28,7 +28,7 @@ import respx
 from app import cache, db
 from app.models import BannedInstances, Community, SiteDomain, User
 from app.storefront import clear_domain_cache
-from app.utils import PAGE_MAX_BYTES
+from app.capped_fetch import PAGE_MAX_BYTES
 from tests.factories import grant_permission, make_instance, make_user
 from tests.test_no_http_to_hosted import _getaddrinfo_without_the_network
 

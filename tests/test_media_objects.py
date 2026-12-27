@@ -2,8 +2,8 @@
 (docs/superpowers/specs/2026-10-12-ap-interop-c4-media-objects-design.md)."""
 import pytest
 
-from app.activitypub.util import (DISPATCHED_AP_TYPES, MAX_MEDIA_URL_ENTRIES, MEDIA_OBJECT_TYPES, MEDIA_URL_KIND,
-                                  _single_type, media_url_from)
+from app.activitypub.content_fields import MAX_MEDIA_URL_ENTRIES, MEDIA_OBJECT_TYPES, MEDIA_URL_KIND, media_url_from
+from app.activitypub.type_names import DISPATCHED_AP_TYPES, _single_type
 
 AUDIO = 'https://tunes.example/api/v1/listen/abc/?upload=1'
 PAGE = 'https://tunes.example/library/tracks/1'

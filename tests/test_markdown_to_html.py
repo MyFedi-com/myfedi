@@ -4,9 +4,9 @@ import re
 import unittest
 from unittest import mock
 
-from app.utils import (LINK_PATTERN, MARKDOWN_IN_HTML_LINE_LIMIT, MARKDOWN_MAX_BACKTICK_RUN, MARKDOWN_MAX_QUOTE_DEPTH,
-                       MARKDOWN_MAX_SPACE_RUN, MARKDOWN_RENDER_CAP, limit_quote_depth, markdown_to_html,
-                       neutralise_quadratic_markdown)
+from app.utils import LINK_PATTERN, MARKDOWN_RENDER_CAP, markdown_to_html
+from app.markdown_limits import MARKDOWN_IN_HTML_LINE_LIMIT, MARKDOWN_MAX_BACKTICK_RUN, MARKDOWN_MAX_QUOTE_DEPTH, \
+    MARKDOWN_MAX_SPACE_RUN, limit_quote_depth, neutralise_quadratic_markdown
 from tests.linear_time import grows_linearly
 
 CORPUS = pathlib.Path(__file__).parent / 'fuzz' / 'corpus'

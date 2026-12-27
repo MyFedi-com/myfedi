@@ -20,9 +20,10 @@ from flask import current_app
 from app import db
 from app.activitypub import routes as activitypub_routes
 from app.activitypub.signature import RsaKeys
-from app.activitypub.util import DEFERRED_HEADERS, DEFERRED_MAX_BYTES, DEFERRED_PER_HOST, DEFERRED_SECONDS, \
-    activity_accepted_key, activity_dedupe_key, activity_undoable_key, deferred_count_key, deferred_key, mark_accepted, \
-    current_signed_at, parked_request, release_undone_activity, remember_undoable, resolve_undone, undo_of_key
+from app.activitypub.dedupe import DEFERRED_HEADERS, DEFERRED_MAX_BYTES, DEFERRED_PER_HOST, DEFERRED_SECONDS, \
+    activity_accepted_key, activity_dedupe_key, activity_undoable_key, deferred_count_key, deferred_key, \
+    mark_accepted, current_signed_at, parked_request, release_undone_activity, remember_undoable, resolve_undone, \
+    undo_of_key
 from app.models import ActivityPubLog, CommunityMember, FeedMember, PostVote, UserFollower, utcnow
 from app.activitypub import signature_rfc9421
 from app.activitypub.signature import http_date_seconds

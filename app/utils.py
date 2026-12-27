@@ -10,14 +10,11 @@ import logging
 import mimetypes
 import random
 import time
-import unicodedata
 import urllib
 import warnings
-import zlib
 from collections import defaultdict, OrderedDict
 from contextlib import contextmanager
 from datetime import datetime, timedelta, date, timezone
-from encodings.idna import nameprep
 from functools import wraps, lru_cache
 from json import JSONDecodeError
 from time import sleep
@@ -63,15 +60,15 @@ from app.anoobis import CHALLENGE as ANOOBIS_CHALLENGE, TARPIT as ANOOBIS_TARPIT
     tarpit_url as anoobis_tarpit_url
 from app.onion import is_onion_request, stamp_activity
 from app.onion_store import onion_store_needed, onion_store_optional, request_redis
-from app.pinned_http import fetch_deadline, is_refused_address
+from app.pinned_http import is_refused_address
 from app.rsa_keys import RsaKeys
-from app.model_helpers import UNSAFE_URL_SCHEMES, boost_cache_entries, guess_mime_type, has_unsafe_url_scheme, \
-    html_to_text, humanize_number, mastodon_extra_field_link, recently_downvoted_post_replies, recently_downvoted_posts, \
-    recently_upvoted_post_replies, recently_upvoted_posts, url_scheme, wilson_confidence_lower_bound
+from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_url_scheme, html_to_text, \
+    humanize_number, mastodon_extra_field_link, recently_downvoted_post_replies, recently_downvoted_posts, \
+    recently_upvoted_post_replies, recently_upvoted_posts, wilson_confidence_lower_bound
 from app.feed_domains import feeds_on_domain_clause
 from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, shown_here, without_local_only_actors
 from app import plain_names   # its names are read at call time: it imports this module too
-from app.visibility import OPEN_VISIBILITIES, listable_sql, visible_to_sql
+from app.visibility import OPEN_VISIBILITIES, listable_sql
 from app.constants import *
 import re
 from PIL import Image, ImageOps, ImageCms, ImageDraw, ImageFont
@@ -85,16 +82,20 @@ from app.complimentary import grant_to_new_account
 from app.email_address import normalised_ip
 from app.preview_cookies import ENVIRON as PREVIEW_ENVIRON   # no imports of its own: safe at the top
 from app.models import blocked_instances, blocked_users, blocklist_membership, rss_token_user
-from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Settings, default_config, Domain, Instance, BannedInstances, User, Community, DomainBlock, IpBan, IP_BAN_FROM_BAN, user_email_refused, \
-    Site, Post, utcnow, Filter, CommunityMember, InstanceBlock, CommunityBan, Topic, Language, \
-    File, ModLog, CommunityBlock, Feed, FeedMember, CommunityFlair, CommunityJoinRequest, Notification, UserNote, \
-    PostReply, PostReplyBookmark, AllowedInstances, InstanceBan, Tag, Emoji, UserExtraField, \
-    RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, Role, RolePermission, \
-    ServerViewMember, federation_base, served_path
+from app.models import SETTING_COLUMNS, emoji_filter_patterns, CronJobLog, Settings, default_config, Domain, Instance, \
+    BannedInstances, User, Community, DomainBlock, IpBan, IP_BAN_FROM_BAN, Site, Post, utcnow, Filter, \
+    CommunityMember, InstanceBlock, CommunityBan, Topic, Language, File, ModLog, CommunityBlock, Feed, FeedMember, \
+    CommunityFlair, CommunityJoinRequest, Notification, UserNote, PostReply, PostReplyBookmark, AllowedInstances, \
+    InstanceBan, Tag, Emoji, UserExtraField, RevokedToken, CommunityFavorite, UserFollower, CommunityFlairBlock, Role, \
+    RolePermission, ServerViewMember
+from app.tables.email_blocks import user_email_refused
+from app.media_paths import served_path
+from app.models import federation_base
 from app.local_names import local_named
-from app.storefront import ON_DOMAIN_PARAM, URL_STRIPPED_BY_BROWSERS, DomainInfo, current_storefront, primary_domain, default_domain, canonicalise_links, canonicalise_text, domain_base_url, \
-    act_in_this_request, acting_as_primary, acting_domain, domain_authority, \
-    boosted_order_by, boosted_top_sql, domain_by_id, hosted_instance_ids, is_hosted_uri, is_local_host, is_local_link, on_domain, storefront_host, storefront_html, storefront_url
+from app.storefront import ON_DOMAIN_PARAM, DomainInfo, current_storefront, primary_domain, default_domain, \
+    domain_base_url, act_in_this_request, acting_as_primary, boosted_order_by, boosted_top_sql, domain_by_id, \
+    hosted_instance_ids, is_local_host, is_local_link, on_domain, storefront_host, storefront_url
+from app.storefront_links import URL_STRIPPED_BY_BROWSERS, canonicalise_links, canonicalise_text, storefront_html
 from app.branding import branding_for
 from app import theme_code
 from app import ui
@@ -105,6 +106,18 @@ from collections import Counter
 from flask import has_request_context
 import app.extensions as app_pkg
 from app import permissions
+from app.capped_fetch import DOMAIN_LIST_MAX_BYTES, DOMAIN_LIST_MAX_SECONDS, FETCH_MAX_BYTES, FETCH_MAX_SECONDS, \
+    HOSTED_FETCH_STATUS, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, PAGE_MAX_BYTES, RequestNotSendable, ResponseTooLarge, \
+    _capped_get, _read_capped, _refused_hosted_fetch, _single_type_headers, user_agent
+from app.url_checks import UNSAFE_SRC_SCHEMES, canonical_host, domain_name_from_url, url_host
+from app.markdown_limits import limit_quote_depth, neutralise_quadratic_markdown
+from app.svg_guard import MAX_SVG_SIZE, discard_unsanitized_svg, refuse_svg_entity_declarations
+from app.followed_sql import FOLLOWED_AUTHOR_PUBLIC_SQL, FOLLOWED_AUTHOR_SQL, FOLLOWED_BOOSTER_PUBLIC_SQL, \
+    FOLLOWED_BOOSTER_SQL, FOLLOWED_TAG_PUBLIC_SQL, FOLLOWED_TAG_SQL, GALLERY_SQL, JOINED_SERVER_SQL, MICROBLOG_GATE, \
+    MICROBLOG_SQL
+from app.user_names import is_reserved_local_name
+from app.media_ranges import accepted_media_ranges
+from app.emoji_html import replace_emoji
 
 logger = logging.getLogger(__name__)
 
@@ -226,258 +239,6 @@ def getmtime(filename):
         return os.path.getmtime('app/static/' + filename)
 
 
-# The cap every outbound GET reads under unless its caller passes a bigger one: at most FETCH_MAX_BYTES of decoded
-# body, all of it within FETCH_MAX_SECONDS. A peer answering with an endless, huge or trickled body would otherwise
-# pin the worker and its memory.
-FETCH_MAX_BYTES = 1024 * 1024
-FETCH_MAX_SECONDS = 15
-# The status an ActivityPub GET of a URL on one of our own domains answers without a request (plan C4): 421
-# Misdirected Request. The object is ours already, so it is never fetched over HTTP. No caller treats 421 as
-# anything but a failed fetch: not 200 (found), 401/403 (sign and ask again), 404/410 (deleted), 429/5xx (retry).
-HOSTED_FETCH_STATUS = 421
-# The bigger caps, for the callers whose bodies are legitimately bigger.
-PAGE_MAX_BYTES = 5 * 1024 * 1024                # an HTML page; one page of a remote directory or community list
-MEDIA_MAX_BYTES = 10 * 1024 * 1024              # an image (R207's upload cap), an RSS feed, an archived post
-MEDIA_MAX_SECONDS = 30
-# A peer's image our resizer copies: it keeps only the resized copies, and REMOTE_THUMBNAIL_PIXEL_CAP, checked at the
-# header, bounds the decoding. A 16 MP screenshot as PNG is often over MEDIA_MAX_BYTES, and an image we cannot copy
-# is one a feed would load from the peer at full size (usability L1).
-REMOTE_IMAGE_MAX_BYTES = 40 * 1024 * 1024
-# A list of domains: a Lemmy /api/v3/federated_instances (768 KB on lemmy.world), the disposable-email domains.txt
-# (1.5 MB).
-DOMAIN_LIST_MAX_BYTES = 8 * 1024 * 1024
-DOMAIN_LIST_MAX_SECONDS = 30
-LEMMYVERSE_MAX_BYTES = 32 * 1024 * 1024         # data.lemmyverse.net's community.full.json (4.8 MB)
-LEMMYVERSE_MAX_SECONDS = 120
-
-# The headers that describe the body as it came over the wire. _capped_get's Response holds the decoded bytes, so
-# with these kept httpx would decode them a second time (or check a stale length).
-_WIRE_HEADERS = ('content-encoding', 'content-length', 'transfer-encoding')
-
-
-class ResponseTooLarge(httpx.HTTPError):
-    """A response body over the byte cap, or too slow: still arriving when the wall-clock deadline passed.
-    _capped_get raises it instead of reading on; get_request never retries it."""
-
-
-class UnreadableEncoding(ResponseTooLarge):
-    """A body in a Content-Encoding _capped_get will not decode within the cap: anything but gzip or deflate, or
-    stacked encodings. Refused, like a body over the cap, and likewise never retried."""
-
-
-# The most one decompression step may output. _capped_get inflates a compressed body in steps of at most this much
-# and never past the bytes left in the cap, so a bomb is refused having inflated at most the cap plus one step.
-_DECODE_STEP = 64 * 1024
-
-
-class _Inflater:
-    """A zlib decompressor for a gzip or deflate body. HTTP's deflate is zlib-wrapped (RFC 9110 section 8.4.1.2),
-    but some servers send raw deflate, and the first bytes cannot always say which (one byte cannot; a raw stored
-    block can begin like a zlib header). So deflate is read as zlib-wrapped first and, on a zlib.error before any
-    output, read again as raw deflate from the bytes buffered so far -- what httpx's DeflateDecoder does. Until
-    there is output no step leaves an unconsumed_tail, so each byte is buffered once."""
-
-    def __init__(self, encoding: str):
-        gzipped = encoding in ('gzip', 'x-gzip')
-        self._decoder = zlib.decompressobj(16 + zlib.MAX_WBITS if gzipped else zlib.MAX_WBITS)
-        self._seen = None if gzipped else bytearray()   # input so far, while the raw fallback is still open
-
-    def decompress(self, data: bytes, max_length: int) -> bytes:
-        if self._seen is None:
-            return self._decoder.decompress(data, max_length)
-        self._seen.extend(data)
-        try:
-            output = self._decoder.decompress(data, max_length)
-        except zlib.error:
-            self._decoder = zlib.decompressobj(-zlib.MAX_WBITS)
-            seen, self._seen = bytes(self._seen), None
-            return self._decoder.decompress(seen, max_length)
-        if output:
-            self._seen = None
-        return output
-
-    def flush(self) -> bytes:
-        return self._decoder.flush()
-
-    @property
-    def unconsumed_tail(self) -> bytes:
-        return self._decoder.unconsumed_tail
-
-    @property
-    def unused_data(self) -> bytes:
-        return self._decoder.unused_data
-
-    @property
-    def eof(self) -> bool:
-        return self._decoder.eof
-
-
-class RequestNotSendable(httpx.HTTPError):
-    """httpx refused the request itself (InvalidURL, ValueError, StreamError -- none an httpx.HTTPError), normalised
-    so callers need only one handler. Retrying the same request cannot help, so get_request does not."""
-
-
-def _read_capped_body(response: httpx.Response, uri, max_bytes: int, deadline: float, max_seconds: float) -> bytes:
-    """The decoded body of a streamed `response`, read under _capped_request's caps: at most max_bytes raw and
-    decoded, only gzip, deflate or identity, nothing after the end of a compressed stream, done by `deadline`
-    (time.monotonic()). Raises ResponseTooLarge (UnreadableEncoding) or httpx.DecodingError otherwise."""
-    encoding = response.headers.get('Content-Encoding', '').strip().lower()
-    if encoding not in ('', 'identity', 'gzip', 'x-gzip', 'deflate'):
-        raise UnreadableEncoding(f'{uri} sent a body in Content-Encoding {encoding!r}')
-    declared = response.headers.get('Content-Length', '')
-    if declared.isascii() and declared.isdigit() and int(declared) > max_bytes:   # '\u00b2'.isdigit() too
-        raise ResponseTooLarge(f'{uri} declares a body of {declared} bytes, over the cap of {max_bytes}')
-    compressed = encoding not in ('', 'identity')
-    decoder = None
-    body = bytearray()
-    wire_bytes = 0
-    for chunk in response.iter_raw():
-        # The raw bytes count too: a compressed body can carry data that inflates to nothing (empty
-        # deflate blocks), and compressed input as large as the decoded cap is never one we want.
-        wire_bytes += len(chunk)
-        if wire_bytes > max_bytes:
-            raise ResponseTooLarge(f'{uri} sent a body over the cap of {max_bytes} bytes')
-        if not compressed:
-            body.extend(chunk)
-        else:
-            if decoder is None:
-                decoder = _Inflater(encoding)
-            elif decoder.eof:
-                raise ResponseTooLarge(f'{uri} sent data after the end of its {encoding} stream')
-            data = chunk
-            while data and not decoder.eof:   # what one step leaves unread is fed back in
-                try:
-                    body.extend(decoder.decompress(data, min(_DECODE_STEP, max_bytes - len(body) + 1)))
-                except zlib.error as error:
-                    raise httpx.DecodingError(f'{uri} sent a corrupt {encoding} body: {error}',
-                                              request=response.request) from None
-                if len(body) > max_bytes:
-                    break
-                data = decoder.unconsumed_tail
-            if decoder.unused_data:   # zlib holds what follows the end of the stream here, uncounted
-                raise ResponseTooLarge(f'{uri} sent data after the end of its {encoding} stream')
-        if len(body) > max_bytes:
-            raise ResponseTooLarge(f'{uri} sent a body over the cap of {max_bytes} bytes')
-        if time.monotonic() > deadline:
-            raise ResponseTooLarge(f'{uri} was still sending after {max_seconds} seconds')
-    if decoder is not None:
-        body.extend(decoder.flush())   # all input is consumed, so only a few pending bytes are left
-        if len(body) > max_bytes:
-            raise ResponseTooLarge(f'{uri} sent a body over the cap of {max_bytes} bytes')
-    if time.monotonic() > deadline:   # the body ended (or the response came) only after the deadline
-        raise ResponseTooLarge(f'{uri} took longer than {max_seconds} seconds')
-    return bytes(body)
-
-
-def _capped_request(method: str, uri, *, params=None, headers=None, content=None, data=None, json=None, timeout=10,
-                    max_bytes: int = FETCH_MAX_BYTES, max_seconds: float = FETCH_MAX_SECONDS,
-                    keep_status: bool = False) -> httpx.Response:
-    """Send `method` to `uri` (with `content`, form `data` or `json`) through the pinned client and read the answer
-    as a stream: at most max_bytes of DECODED body within a wall-clock deadline of max_seconds over the whole
-    exchange; timeout is the per-read timeout. A declared Content-Length over the cap is refused before reading. Only
-    gzip and deflate are offered (Accept-Encoding), and a compressed body is inflated here, from the raw bytes, in
-    steps of at most _DECODE_STEP that never pass the bytes left in the cap -- so a gzip bomb is refused having
-    inflated at most max_bytes plus one step. The raw bytes read are capped at max_bytes too, and anything after the
-    end of a compressed stream is refused. Returns an httpx.Response built from the bytes read: the peer's status and
-    headers (less _WIRE_HEADERS), the decoded body, and the request.
-
-    Raises only httpx.HTTPError subclasses: ResponseTooLarge over the cap or past the deadline, UnreadableEncoding for
-    any other or stacked Content-Encoding, httpx.DecodingError for a corrupt compressed body, RequestNotSendable when
-    httpx refuses the request, and httpx's own transport errors. No SSRF check, no User-Agent and no retry: the
-    caller does those. A redirect is never followed: with no SSRF check here it could reach an address the caller's
-    is_invalid_get_request_uri would refuse. The deadline also holds at the transport (fetch_deadline,
-    app/pinned_http.py): every connect, read and write gets at most the time left, so a peer that keeps the
-    connection busy without sending body bytes is cut off too, and a timeout at the deadline is ResponseTooLarge.
-    Limit: DNS resolution is a blocking lookup the deadline does not interrupt.
-
-    keep_status is for a request that does something, such as a POST delivering an activity: once a status line has
-    come back the request was delivered, so a body over the cap, past the deadline, unreadable or corrupt is dropped
-    -- the Response keeps the peer's status and headers with an empty body -- rather than raised, which would make a
-    delivered request look like a transport failure and send it again. No status line by the deadline is still
-    raised, as the transport's own timeout (not ResponseTooLarge)."""
-    deadline = time.monotonic() + max_seconds
-    headers = httpx.Headers(headers)
-    headers['Accept-Encoding'] = 'gzip, deflate'
-    try:
-        with fetch_deadline(max_seconds), \
-                httpx_client.stream(method, uri, params=params, headers=headers, content=content, data=data,
-                                    json=json, timeout=timeout, follow_redirects=False) as response:
-            try:
-                body = _read_capped_body(response, uri, max_bytes, deadline, max_seconds)
-            except (ResponseTooLarge, httpx.DecodingError):
-                if not keep_status:
-                    raise
-                body = b''
-            except httpx.TimeoutException:
-                if not (keep_status and time.monotonic() >= deadline):
-                    raise
-                body = b''   # the transport refused a read at the deadline, after the status line
-            kept = [(name, value) for name, value in response.headers.multi_items()
-                    if name.lower() not in _WIRE_HEADERS]
-            return httpx.Response(response.status_code, headers=kept, content=body, request=response.request)
-    except httpx.TimeoutException:
-        if not keep_status and time.monotonic() >= deadline:   # the transport refused a call at the deadline
-            raise ResponseTooLarge(f'{uri} took longer than {max_seconds} seconds') from None
-        raise
-    except (httpx.InvalidURL, ValueError, httpx.StreamError) as error:
-        raise RequestNotSendable(f"HTTPError: {str(error)}") from None
-
-
-def _capped_get(uri, params=None, headers=None, timeout=10, max_bytes: int = FETCH_MAX_BYTES,
-                max_seconds: float = FETCH_MAX_SECONDS) -> httpx.Response:
-    """A GET through _capped_request: over the cap or past the deadline raises ResponseTooLarge."""
-    return _capped_request('GET', uri, params=params, headers=headers, timeout=timeout, max_bytes=max_bytes,
-                           max_seconds=max_seconds)
-
-
-def user_agent(domain=None) -> str:
-    """The User-Agent a request this server makes names itself by: `domain`'s, else the `acting_domain`'s (plan C3:
-    a request a shop account caused names the shop, never the primary domain). For the primary domain it is the string it has
-    always been, `+https://` then SERVER_NAME verbatim."""
-    return f'PieFed/{current_app.config["VERSION"]}; +https://{domain_authority(domain or acting_domain())}'
-
-
-# The discovery documents a server answers about itself. A GET of one on our own host is refused whatever its Accept
-# (plan C4): WebFinger, host-meta and NodeInfo are asked of a peer, never of ourselves.
-_DISCOVERY_PATHS = ('/.well-known/webfinger', '/.well-known/host-meta', '/.well-known/nodeinfo',
-                    '/.well-known/x-nodeinfo2', '/nodeinfo/')
-
-
-def _refused_hosted_fetch(uri, headers) -> bool:
-    """True, after an INFO line, when `uri` is on one of our own domains (`is_hosted_uri`) and is federation: an
-    Accept naming activity+json or ld+json, or a discovery document (_DISCOVERY_PATHS). Such a document is ours
-    already and is never fetched over HTTP (plan C4). Any other GET of ours, a link preview or an image, is an
-    ordinary web fetch and goes out."""
-    accept = ' '.join(str(value) for name, value in (headers or {}).items() if str(name).lower() == 'accept')
-    try:   # the path as our routes read it: httpx's, percent-decoded and with dot segments resolved
-        path = httpx.URL(uri).path.lower() if isinstance(uri, str) else ''
-    except (httpx.InvalidURL, ValueError):   # left to get_request's own validation, which raises httpx.HTTPError
-        path = ''
-    # The raw string too: a handle's server is put into https://{server}/.well-known/webfinger as given, and one
-    # carrying '#', '?', '/' or '\\' (shop.example#x) moves that path out of the one httpx reads
-    raw = uri.lower() if isinstance(uri, str) else ''
-    federation = 'activity+json' in accept or 'ld+json' in accept or \
-        any(path == prefix.rstrip('/') or path.startswith(prefix) or prefix in raw
-            for prefix in _DISCOVERY_PATHS)
-    if federation and is_hosted_uri(uri):
-        current_app.logger.info(f'hosted domain, not fetched: {uri}')
-        return True
-    return False
-
-
-def _single_type_headers(headers, status: int, content_type: str | None) -> dict | None:
-    """The headers to send an ActivityPub GET again with, or None to take its answer. Some peers' web servers compare
-    Accept with the one string AP_MEDIA_TYPE and answer AP_FETCH_ACCEPT, which names both ActivityPub types, with their
-    web page: a 200 of text/html. Such a fetch is sent once more asking for that one type. Not a signed one: Accept is
-    among the headers its signature covers."""
-    sent = {str(name).lower(): value for name, value in (headers or {}).items()}
-    if status != 200 or sent.get('accept') != AP_FETCH_ACCEPT or 'signature' in sent or 'signature-input' in sent:
-        return None
-    if (content_type or '').partition(';')[0].strip().lower() != 'text/html':
-        return None
-    return {**{name: value for name, value in headers.items() if str(name).lower() != 'accept'}, 'Accept': AP_MEDIA_TYPE}
-
-
 # do a GET request to a uri, return the result. At most max_bytes of body within max_seconds (_capped_get), or
 # ResponseTooLarge, which is not retried. A transport error is not retried either: one attempt, no sleep, so no
 # request or inbox path can wait (D738/D775). Only a housekeeping Celery task passes retry=True, which sleeps 3-10 s
@@ -582,31 +343,6 @@ def get_request_capped(uri, max_bytes: int, headers=None, max_seconds: float = 1
             except httpx.HTTPError as error:
                 current_app.logger.info(f'{uri} asked again for {AP_MEDIA_TYPE}: {error}')
     return status, body
-
-
-def _read_capped(uri, max_bytes: int, headers: dict, max_seconds: float,
-                 deadline: float) -> tuple[int, bytes | None, str | None]:
-    """One GET of get_request_capped, which see: (status_code, body, the answer's Content-Type)."""
-    try:
-        with fetch_deadline(max_seconds), \
-                httpx_client.stream('GET', uri, headers=headers, timeout=min(10, max_seconds),
-                                    follow_redirects=False) as response:
-            status, content_type = response.status_code, response.headers.get('Content-Type')
-            if response.headers.get('Content-Encoding', 'identity').strip().lower() not in ('', 'identity'):
-                return status, None, content_type
-            declared = response.headers.get('Content-Length', '')
-            if declared.isascii() and declared.isdigit() and int(declared) > max_bytes:   # '\u00b2'.isdigit() too
-                return status, None, content_type
-            body = bytearray()
-            for chunk in response.iter_raw():
-                body.extend(chunk)
-                if len(body) > max_bytes or time.monotonic() > deadline:
-                    return status, None, content_type
-            if time.monotonic() > deadline:   # the body ended (or headers came) only after the deadline
-                return status, None, content_type
-            return status, bytes(body), content_type
-    except (httpx.InvalidURL, ValueError, httpx.StreamError) as error:
-        raise httpx.HTTPError(f"HTTPError: {str(error)}") from None
 
 
 # Same as get_request except updates instance on failure and does not raise any exceptions. retry as get_request's.
@@ -954,190 +690,6 @@ PERSON_PATTERN = re.compile(r"(?<![\/])@([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 COMMUNITY_PATTERN = re.compile(r"(?<![\/<])!([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 FEED_PATTERN = re.compile(r"(?<![\/])~([a-zA-Z0-9_.-]*)@([a-zA-Z0-9_.-]*)\b")
 
-# Schemes a `src` may never carry out of sanitisation.
-#
-# The same set MINUS 'data', because href and src are not the same control:
-#
-# * A data: href is a whole document the attacker wrote, reached by top-level
-#   navigation. Blocked.
-# * A data: src is decoded as an image, or as media for video/source. Browsers
-#   render an <img> in a NON-SCRIPTED context, so even data:image/svg+xml cannot
-#   run script through it, and data:text/html in an <img> is not a document at
-#   all - it is a decode failure. Against that inertness stands a real cost:
-#   inline data: images are an ordinary way to embed a small image, and
-#   allowlist_html is the sanitisation boundary for every federated post,
-#   comment, profile field and community description, so blanking them would
-#   silently destroy legitimate remote content. PieFed already takes this
-#   position in sanitize_svg_bytes, which passes keep_data_url_mime_types for
-#   image/jpeg|png|gif|webp|avif. So: permitted.
-#
-# Derived from UNSAFE_URL_SCHEMES rather than written out again, so a scheme
-# added above is blocked in both places by default and only the deliberate
-# exception needs stating.
-UNSAFE_SRC_SCHEMES = UNSAFE_URL_SCHEMES - {'data'}
-
-
-def url_is_storable(url) -> bool:
-    """Whether a peer's url may be stored in `Post.url` at all.
-
-    D1404. `Post.url` is rendered as a bare `href` in ten templates --
-    `post/_post_full.html:8`, five sites in `post/post_teaser/_macros.html`, four in
-    `post/_post_teaser_masonry.html`, two of which also make it an `img src` -- and
-    `post_to_page` (app/activitypub/util.py:174) federates it back out again as a Link
-    attachment. The only guard between a peer's attachment url and all of that was
-    `url_is_parseable`, whose docstring says outright that it checks no scheme, so
-
-        {"attachment": [{"type": "Link", "href": "javascript:alert(document.domain)"}]}
-
-    was stored verbatim and clicked from the post page. Measured for all six attachment
-    shapes this codebase reads (Lemmy's `href`, NodeBB's `url`, Mastodon's Document,
-    WordPress's Audio, PixelFed's Image, a.gup.pe's dict) and through
-    `update_post_from_activity`, which replaced an already-stored `https://` url with it.
-
-    THE SET IS THE HREF BLOCKLIST, NOT AN http(s) ALLOWLIST, and the reason is the one
-    recorded at UNSAFE_URL_SCHEMES: this is a url REMOTE software chose, and allowlisting
-    means auditing every scheme that legitimately appears in a link post across the
-    fediverse. All four local producers of `Post.url` do require `^https?://`
-    (`CreateLinkForm.link_url`, `CreateVideoForm.video_url`, and the two Event fields),
-    so the allowlist is defensible here and would be strictly stronger -- but taking it
-    needs evidence about what peers actually send, and getting it wrong silently drops
-    real links from every remote instance. The blocklist closes the hole with no such
-    risk. Upgrading it later is a separate piece of work with its own evidence.
-
-    Parseability is tested first and kept: it is what stops `domain_from_url` returning
-    None into a `.banned` dereference at three of the four call sites, and the scheme
-    test is about a different failure.
-    """
-    return url_is_parseable(url) and not has_unsafe_url_scheme(url) and _host_reads_alike(url)
-
-
-# The WHATWG "special" schemes whose host a browser reads by its own rules -- backslash
-# as slash, slashes skipped, host percent-decoded and IDNA-mapped. 'file' is special
-# too, but a file: url's host is not one a domain ban applies to.
-_HOSTED_URL_SCHEMES = frozenset({'http', 'https', 'ws', 'wss', 'ftp'})
-
-# The longest a DNS name can be written (RFC 1035: 255 octets on the wire, 253 characters as text). A url whose
-# host is longer names no reachable host, and refusing it before the IDNA checks below bounds their cost, about
-# 10 microseconds a character.
-MAX_URL_HOST_LENGTH = 253
-
-# The label separators IDNA reads besides '.' (RFC 3490 section 3.1).
-_IDNA_LABEL_SEPARATORS = ('\u3002', '\uff0e', '\uff61')
-
-# WHATWG forbidden host code points that urlparse can leave in a hostname (C0 controls and '%' are refused anyway).
-_FORBIDDEN_HOST_CHARACTERS = frozenset(' <>^|')
-
-# The WHATWG URL Standard's "ends in a number" test, on a lower-cased last label.
-_ENDS_IN_A_NUMBER = re.compile(r'[0-9]+|0x[0-9a-f]*')
-
-
-def _host_reads_alike(url: str) -> bool:
-    """Whether a browser visits the host `domain_from_url` reads from `url`.
-
-    The ban check in `new_post` bans by `urlparse(url.lower()).hostname`, and for the
-    special schemes a browser reads a different host from some urls that string can
-    hold: 'https:///banned.example' (urlparse: no host), 'https://banned.example\\@good.example'
-    (urlparse: good.example), 'https://banned%2Eexample', a fullwidth letter, a trailing
-    dot. Each of those got a link to a banned domain stored and linked from the post page.
-
-    Refuses the shapes, not a guess at the host the browser picks: no host, a backslash
-    in the authority, a '%' in the host, an empty label, or a label IDNA would map to
-    something else. Other schemes are answered True -- they have no such host -- unless
-    their host, like any, is longer than MAX_URL_HOST_LENGTH.
-    """
-    parsed = urlparse(url.lower())
-    host = parsed.hostname
-    if host and len(host) > MAX_URL_HOST_LENGTH:
-        return False
-    if url_scheme(url) not in _HOSTED_URL_SCHEMES:
-        return True
-    if not host or '\\' in parsed.netloc or '%' in host:
-        return False
-    # IDNA splits labels on the ideographic, fullwidth and halfwidth full stops as well as '.', so a browser visits
-    # banned.example for 'banned\u3002example', which urlparse reads as one label. NFKC maps the latter two to
-    # '.' and U+3002, but U+3002 maps to itself and would pass every label check below.
-    if any(stop in host for stop in _IDNA_LABEL_SEPARATORS):
-        return False
-    # A host holding a WHATWG forbidden host code point urlparse can leave in one: a browser refuses such a url, or,
-    # for a space at its very end ('https://banned.example '), strips it first and visits banned.example.
-    if any(char in _FORBIDDEN_HOST_CHARACTERS for char in host):
-        return False
-    # A host whose last label is a number is an IPv4 address to a browser, which reads decimal, octal and hex parts
-    # and fewer than four of them: https://2130706433/ and https://0x7f.1/ both visit 127.0.0.1, and urlparse reads
-    # the text. Only the dotted-decimal spelling, which ipaddress alone accepts, reads alike.
-    if ':' not in host and _ENDS_IN_A_NUMBER.fullmatch(host.rpartition('.')[2]):
-        try:
-            ipaddress.IPv4Address(host)
-        except ValueError:
-            return False
-    for label in host.split('.'):
-        if not label:
-            return False
-        try:
-            if nameprep(label) != label:
-                return False
-        except UnicodeError:
-            return False
-        # nameprep reads Unicode 3.2; a browser maps by UTS46 on current Unicode, so a
-        # newer compatibility character ('b\U0001F130nned' is 'banned') or a newer
-        # default-ignorable one passes nameprep unchanged and still reaches another host.
-        if unicodedata.normalize('NFKC', label).casefold() != label:
-            return False
-        if any(_is_ignorable_or_unassigned(char) for char in label):
-            return False
-    return True
-
-
-# Unicode's Default_Ignorable_Code_Point ranges (DerivedCoreProperties.txt), which UTS46
-# drops from a host. Python's unicodedata does not expose the property.
-_DEFAULT_IGNORABLE_RANGES = (
-    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160),
-    (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
-    (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
-    (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
-    (0xE0000, 0xE0FFF),
-)
-
-
-def _is_ignorable_or_unassigned(char: str) -> bool:
-    """A host character a browser may drop, or one this Python's tables cannot map."""
-    code = ord(char)
-    if any(low <= code <= high for low, high in _DEFAULT_IGNORABLE_RANGES):
-        return True
-    return unicodedata.category(char) in ('Cc', 'Cf', 'Cn', 'Co', 'Cs')
-
-
-def url_host(url: str) -> Optional[str]:
-    """The host furl reads from `url`, or None when furl refuses to parse it.
-
-    furl reports every parse refusal by raising ValueError, and it refuses more
-    than IPv6 literals: an unterminated bracket ('http://['), a bracketed value
-    that is not an address ('http://[zzz]'), a port that is not a number
-    ('http://example.com:notaport/') and a host holding characters it will not
-    accept ('http://%zz/') are four separate refusals, all ValueError.
-
-    allowlist_html called furl unguarded, purely to read .host for the
-    instance_domains comparison, so a single anchor with an unparseable
-    authority raised out of the sanitisation boundary and took the whole
-    federated document with it. A URL whose host cannot be parsed has no host,
-    so it cannot be one of our instances: None is the honest answer and it is
-    the same answer furl already gives for a URL with no authority at all
-    (mailto:, a bare path), which the caller already handles.
-
-    Only ValueError is caught, deliberately narrowly: anything else furl raises
-    is a new defect and should surface with its own traceback rather than be
-    swallowed here. That covers every refusal found by probing furl with 200,000
-    random short strings plus targeted malformed URLs. The one exotic spelling
-    that turned up, UnicodeEncodeError from the idna codec on a lone surrogate
-    in the host: a lone-surrogate escape in remote JSON decodes to exactly
-    such a string. It is caught too, because UnicodeEncodeError is itself a
-    subclass of ValueError.
-    """
-    try:
-        return furl(url).host
-    except ValueError:
-        return None
-
 
 def sub_skipping(pattern: re.Pattern, replacement: str, text: str) -> str:
     """pattern.sub(replacement, text) for a pattern whose LAST alternative has no groups: a match of that
@@ -1157,7 +709,6 @@ def sub_skipping(pattern: re.Pattern, replacement: str, text: str) -> str:
 # (the '|' and the '}' it needs come later still), so the last alternative skips the rest of the line: a line of
 # '{|' took 31 s per 4 KiB, cubic.
 _RUBY_RE = re.compile(r'\{(.[^|\n]*+)\|(.[^}\n]*+)\}|\{[^\n]*')
-
 
 
 @lru_cache(maxsize=None)
@@ -2050,188 +1601,10 @@ def handle_indented_codeblocks(text: str) -> str:
 
 # The most characters of one text markdown_to_html renders; the rest is dropped and '…' put in its place.
 MARKDOWN_RENDER_CAP = 25_000
-# markdown2's link reader scans from each '[' for its balancing ']' (at most 3000 characters) and from the '(' after
-# a ']' for its balancing ')' (to the end of the text), in Python. Past this many characters scanned in all, every
-# '[' is written '&#91;'.
-MARKDOWN_LINK_SCAN_LIMIT = 1_000_000
-_MARKDOWN_LINK_TEXT_SENTINEL = 3000   # markdown2's MAX_LINK_TEXT_SENTINEL
-# ... and it rebuilds the whole text for every link and image it makes. Only as many as keep that under this many
-# characters copied are given to it; the '[' of each later one is written '&#91;'.
-MARKDOWN_LINK_COPY_LIMIT = 50_000_000
-# A backtick run longer than this is written as '&#96;' characters: markdown2's code-span regex backtracks over a
-# run in time quadratic in its length, and no fence or code span needs more than a handful.
-MARKDOWN_MAX_BACKTICK_RUN = 32
-# markdown2 tokenises HTML with lazy regexes that, from a '<' they cannot end, run to the end of the line: a '<tag'
-# or '<https:' with another '<' before any '>' ('<tag(?:.*?)>' and the autolink regex), a '<!--' with no '-->' and
-# a '<?' with no '?>' after it on the line. Past this many characters scanned that way in all, each such '<' is
-# written '&lt;', as markdown2 writes a '<' that opens no tag.
-MARKDOWN_TAG_SCAN_LIMIT = 1_000_000
-# markdown2's table regex backtracks over a line in time proportional to its '|' count times its length (about
-# 9 ns a unit: 0.1 s for 500 '|' in 20,000 characters). When the lines' products add up past the first limit, each
-# line whose product is past the second has its '|' written '&#124;'. A table row with long cells is about 100,000
-# (5 '|' in 20,000 characters, in this repository's own docs); a whole document of them stays far under 20,000,000.
-MARKDOWN_PIPE_SCAN_LIMIT = 20_000_000
-MARKDOWN_LINE_PIPE_LIMIT = 100_000
-# Quote levels past this have their '>' written '&gt;'; markdown2's cost grows faster than the square of the depth.
-MARKDOWN_MAX_QUOTE_DEPTH = 32
 # For every bare URL markdown2's link-patterns extra links, it searches the whole text again with two regexes
 # (its <url> autolink and [text](url) patterns). It is given only as many bare URLs as keep those searches under
 # this many characters in all; the rest stay text.
 MARKDOWN_AUTOLINK_SCAN_LIMIT = 10_000_000
-
-_MARKDOWN_QUOTE_MARKERS_RE = re.compile(r'^[ \t>]+', re.M)
-_MARKDOWN_LONG_BACKTICK_RUN_RE = re.compile('`{%d,}' % (MARKDOWN_MAX_BACKTICK_RUN + 1))
-# markdown2's markdown-in-html extra splits the first line of a block tag carrying markdown="1" (handle_blockquotes
-# writes <blockquote markdown="1">) after the tag with re.split(r'(.*?<tag.*markdown=.*?>)'), which retries from
-# every character after the tag to the end of the line: 2.8 s for 24,000 characters. When more than this many follow
-# the tag on its line, the rest goes on the next line first -- the split markdown2 makes itself.
-MARKDOWN_IN_HTML_LINE_LIMIT = 2000
-# markdown2's breaks extra looks for a hard break with '(?: *\\| {2,})\n', which from every space of a run that no
-# newline ends scans the rest of the run: 0.9 s for 12,000 spaces. In such a run, the spaces past this many are
-# written '&#32;' (each still a space to a browser).
-MARKDOWN_MAX_SPACE_RUN = 64
-_MARKDOWN_LONG_SPACE_RUN_RE = re.compile(' {%d,}' % (MARKDOWN_MAX_SPACE_RUN + 1))
-# markdown2's block tags (Markdown._block_tags_a), at the start of a line.
-_MARKDOWN_BLOCK_TAG_RE = re.compile(
-    r'^<(?:blockquote|body|dd|del|div|dl|dt|fieldset|form|h[1-6]|head|hr|html|iframe|ins|li|math|noscript|ol|p|pre|'
-    r'script|style|table|tfoot|ul|address|article|aside|canvas|figcaption|figure|footer|header|main|nav|section|'
-    r'video)\b[^<>\n]*>', re.M)
-_MARKDOWN_IN_HTML_ATTR_RE = re.compile(r'\s+markdown=("1"|\'1\')')   # markdown2's _html_markdown_attr_re
-
-
-def limit_quote_depth(text: str) -> str:
-    """`text` with the '>' that would open a quote level past MARKDOWN_MAX_QUOTE_DEPTH written '&gt;'. A line's
-    depth is the number of '>' in its leading run of spaces, tabs and '>', as handle_blockquotes reads it."""
-    def limit(match):
-        markers, depth = match.group(), 0
-        for index, char in enumerate(markers):
-            if char == '>':
-                depth += 1
-                if depth > MARKDOWN_MAX_QUOTE_DEPTH:
-                    return markers[:index] + '&gt;' + markers[index + 1:]
-        return markers
-    return _MARKDOWN_QUOTE_MARKERS_RE.sub(limit, text)
-
-
-def _neutralise_links(text: str) -> str:
-    """`text` with '[' written '&#91;' where markdown2's link reader would be slow on it.
-
-    It scans from each '[' for its balancing ']' (at most _MARKDOWN_LINK_TEXT_SENTINEL characters) and from the
-    '(' after a ']' for its balancing ')' (to the end of the text); past MARKDOWN_LINK_SCAN_LIMIT characters in all,
-    every '[' is written '&#91;'. And it rebuilds the whole text for every link and image it makes; past
-    MARKDOWN_LINK_COPY_LIMIT characters copied, the '[' of each later link -- a '[' whose ']' is followed by '(' or
-    '[' -- is written '&#91;', so it stays text."""
-    cost, opened, links = 0, [], []
-    for match in re.finditer(r'[\[\]]', text):
-        if match.group() == '[':
-            opened.append(match.start())
-        elif opened:
-            start = opened.pop()
-            cost += min(_MARKDOWN_LINK_TEXT_SENTINEL, match.start() - start)
-            if text[match.end():match.end() + 1] in ('(', '['):
-                links.append(start)
-    cost += sum(min(_MARKDOWN_LINK_TEXT_SENTINEL, len(text) - start) for start in opened)
-    opened = []
-    for match in re.finditer(r'[()]', text):
-        if match.group() == '(':
-            opened.append(match.start() if text[match.start() - 1:match.start()] == ']' else None)
-        elif opened:
-            start = opened.pop()
-            cost += 0 if start is None else match.start() - start
-    cost += sum(len(text) - start for start in opened if start is not None)
-    if cost > MARKDOWN_LINK_SCAN_LIMIT:
-        return text.replace('[', '&#91;')
-    allowed = MARKDOWN_LINK_COPY_LIMIT // len(text)
-    if len(links) <= allowed:
-        return text
-    pieces, last = [], 0
-    for start in sorted(links)[allowed:]:
-        pieces += [text[last:start], '&#91;']
-        last = start + 1
-    return ''.join(pieces) + text[last:]
-
-
-def _unended_tag_openers(line: str) -> list:
-    """The positions in `line` of each '<' markdown2's HTML tokenising scans to the end of the line from (see
-    MARKDOWN_TAG_SCAN_LIMIT)."""
-    found = []
-    next_lt = next_gt = len(line)
-    for match in reversed(list(re.finditer(r'[<>]', line))):
-        position = match.start()
-        if match.group() == '>':
-            next_gt = position
-            continue
-        following = line[position + 1:position + 2]
-        if following == '!':
-            if line.startswith('<!--', position) and line.find('-->', position + 4) == -1:
-                found.append(position)
-        elif following == '?':
-            if line.find('?>', position + 2) == -1:
-                found.append(position)
-        elif (following == '/' or following.isascii() and following.isalpha()) and next_lt < next_gt:
-            found.append(position)
-        next_lt = position
-    return found
-
-
-def _neutralise_tag_scans(text: str) -> str:
-    lines = text.split('\n')
-    cost, openers = 0, []
-    for index, line in enumerate(lines):
-        if '<' in line:
-            found = _unended_tag_openers(line)
-            cost += sum(len(line) - position for position in found)
-            openers.append((index, found))
-    if cost <= MARKDOWN_TAG_SCAN_LIMIT:
-        return text
-    for index, found in openers:
-        line, pieces, last = lines[index], [], 0
-        for position in reversed(found):   # found runs right to left
-            pieces += [line[last:position], '&lt;']
-            last = position + 1
-        lines[index] = ''.join(pieces) + line[last:]
-    return '\n'.join(lines)
-
-
-def _neutralise_pipes(text: str) -> str:
-    lines = text.split('\n')
-    costs = [line.count('|') * len(line) for line in lines]
-    if sum(costs) <= MARKDOWN_PIPE_SCAN_LIMIT:
-        return text
-    return '\n'.join(line.replace('|', '&#124;') if cost > MARKDOWN_LINE_PIPE_LIMIT else line
-                     for line, cost in zip(lines, costs))
-
-
-def _split_markdown_in_html(match: re.Match, text: str) -> str:
-    tag = match.group()
-    line_end = text.find('\n', match.end())
-    rest = (len(text) if line_end == -1 else line_end) - match.end()
-    return tag + '\n' if rest > MARKDOWN_IN_HTML_LINE_LIMIT and _MARKDOWN_IN_HTML_ATTR_RE.search(tag) else tag
-
-
-def _neutralise_space_runs(text: str) -> str:
-    def shorten(match):
-        run = match.group()
-        if text[match.end():match.end() + 1] in ('\n', '\\', ''):
-            return run   # a hard break ends it, and markdown2 reads it in one step
-        return run[:MARKDOWN_MAX_SPACE_RUN] + '&#32;' * (len(run) - MARKDOWN_MAX_SPACE_RUN)
-    return _MARKDOWN_LONG_SPACE_RUN_RE.sub(shorten, text)
-
-
-def neutralise_quadratic_markdown(text: str) -> str:
-    """`text`, about to be given to markdown2, with each construct markdown2 reads in super-linear time written as
-    character references when the text holds enough of it to be slow (see MARKDOWN_RENDER_CAP above), and a long
-    line after a markdown="1" block tag moved to the next line, as markdown2 would split it. The identity on ordinary
-    markdown."""
-    if '[' in text:
-        text = _neutralise_links(text)
-    text = _MARKDOWN_LONG_BACKTICK_RUN_RE.sub(lambda match: '&#96;' * len(match.group()), text)
-    if '<' in text:
-        text = _neutralise_tag_scans(text)
-        text = _MARKDOWN_BLOCK_TAG_RE.sub(lambda match: _split_markdown_in_html(match, text), text)
-    if '|' in text:
-        text = _neutralise_pipes(text)
-    return _neutralise_space_runs(text)
 
 
 class _MarkdownAutolinks:
@@ -2416,23 +1789,6 @@ def forget_emoji() -> None:
     cache.delete_memoized(instance_emoji)
 
 
-def emoji_img(token: str, url: str) -> str:
-    """The <img> a custom emoji is drawn with; `token` (':blobcat:') is its alt text, for screen readers and copying."""
-    token, url = html_escape(token, quote=True), html_escape(url, quote=True)
-    return (f'<img class="custom-emoji" alt="{token}" title="{token}" src="{url}" '
-            f'referrerpolicy="no-referrer">')
-
-
-def replace_emoji(text: str, emoji: dict | None) -> str:
-    """`text` (HTML) with each `:token:` of `emoji` ({lowercased token: url}) drawn as its image. Tokens inside a
-    tag (an attribute such as title=":x:") are left alone, so the markup stays well formed."""
-    if not emoji or not text:
-        return text
-    tokens = sorted(emoji, key=len, reverse=True)
-    pattern = re.compile('(<[^>]*>)|(' + '|'.join(re.escape(token) for token in tokens) + ')', re.IGNORECASE)
-    return pattern.sub(lambda m: m.group(1) or emoji_img(m.group(2), emoji[m.group(2).lower()]), text)
-
-
 def name_emoji(user) -> Markup:
     """Jinja filter: `user`'s display name, escaped, with a remote user's own instance's custom emoji drawn (the
     ones its actor's tags taught us). A local user's name is only escaped."""
@@ -2440,18 +1796,6 @@ def name_emoji(user) -> Markup:
     if user.is_local() or not user.instance_id:
         return Markup(name)
     return Markup(replace_emoji(name, instance_emoji(user.instance_id)))
-
-
-EMOJI_IMG_RE = re.compile(r'<img\b[^>]*\bclass="custom-emoji"[^>]*>', re.IGNORECASE)
-_EMOJI_ALT_RE = re.compile(r'\balt="(:[A-Za-z0-9_+-]{1,48}:)"')
-
-
-def emoji_as_text(text: str) -> str:
-    """`text` (HTML) with each image replace_emoji drew put back as its `:token:`, for clients that draw it."""
-    def token(m):
-        alt = _EMOJI_ALT_RE.search(m.group(0))
-        return alt.group(1) if alt else m.group(0)
-    return EMOJI_IMG_RE.sub(token, text) if text else text
 
 
 def _text_with_whole_links(tag) -> str:
@@ -3038,97 +2382,6 @@ def pop_link(link_snippets: list, text: str, placeholder: str) -> str:
     return _restore_snippets(link_snippets, text, placeholder)
 
 
-def url_is_parseable(url) -> bool:
-    """Whether urlparse() can read `url` at all, without raising.
-
-    This is an INGRESS check, and it exists because the guards that stop
-    urlparse's ValueError escaping (domain_from_url, remove_tracking_from_link,
-    fixup_url, ...) all return a safe value instead. That is right for those
-    functions, but it means "no domain" and "not a URL at all" arrive at their
-    callers as the same answer -- so a caller that has to REFUSE an unparseable
-    URL cannot tell the two apart from the return value and has to ask here
-    first.
-
-    Deliberately narrow: it answers only "does urlparse accept this", not "is
-    this a good URL". No scheme check, no host check, no length check -- those
-    belong to the callers that want them, and widening this predicate would
-    reject legitimate URLs (ports, userinfo, IDN and percent-encoded hosts all
-    parse fine and must keep passing). A non-str is not parseable; the empty
-    string is, and callers that care about emptiness already say so.
-    """
-    if not isinstance(url, str):
-        return False
-    try:
-        urlparse(url)
-        # domain_from_url parses url.lower(), not the raw string, and every
-        # caller of this predicate hands the same string to it. Checking only
-        # one of the two would let a string that diverged between them be
-        # stored AND skip the banned-domain check, since domain_from_url would
-        # return None for it. No divergent shape is known -- raw and lowered
-        # agree for every case-changing codepoint in Python's Unicode tables,
-        # which tests/test_unparseable_url_ingress.py sweeps -- so this costs
-        # nothing today and removes the need to keep re-deriving that.
-        urlparse(url.lower())
-    except ValueError:
-        # The shapes urlparse itself refuses: an unbalanced IPv6 bracket
-        # ('https://youtube.com[abc'), two '::' runs in an address, a netloc
-        # that fails urllib's NFKC confusability check.
-        return False
-    return True
-
-
-def canonical_host(host: str) -> str:
-    """`host` in the form a domain or instance ban is stored and compared in.
-
-    An IPv6 literal, bracketed or not, becomes ipaddress's compressed form WITHOUT brackets, because that is how
-    every stored name holds one: domain_from_url and inbox_domain store urlparse(...).hostname, which drops them.
-    A browser reads [0:0::1], [0:0:0:0:0:0:0:1] and [::1] as one address, so a ban on one spelling has to match
-    the others (owner ruling 2026-10-13). Anything else, an IPv4 address or a 'host:port' included, is returned
-    unchanged.
-    """
-    if ':' not in host:
-        return host
-    literal = host[1:-1] if host.startswith('[') and host.endswith(']') else host
-    try:
-        return ipaddress.IPv6Address(literal).compressed
-    except ValueError:
-        return host
-
-
-def domain_name_from_url(url: str) -> Optional[str]:
-    """The Domain.name a link to `url` is filed, blocked and banned under, or None when it has no host.
-
-    The host as urlparse reads it from the lower-cased url, an IPv6 literal in canonical_host's form, a trailing
-    dot and a leading 'www.' dropped and youtu.be read as youtube.com.
-    """
-    if not url:
-        # See is_image_url for why this is a conditional. This one does not even
-        # reach urlparse: url.lower() on None is AttributeError, which no
-        # ValueError handler sees either. None is the answer this already gives
-        # for a url whose host it cannot determine, and every caller in app/
-        # writes `if domain:` before dereferencing it.
-        return None
-    try:
-        parsed_url = urlparse(url.lower())
-    except ValueError:
-        # urlparse itself refuses some netlocs a person can put in the URL box:
-        # an unbalanced IPv6 bracket ('https://[::1/x'), an address with two
-        # '::' runs, or a host that fails its NFKC confusability check. No host
-        # could be determined, which is the same answer the hostless case below
-        # gives.
-        return None
-    if not parsed_url.hostname:
-        return None
-    find_this = canonical_host(parsed_url.hostname.lower().rstrip('.'))   # 'example.com.' is example.com, to a ban too
-    if not find_this:
-        return None
-    if find_this.startswith('www.'):
-        find_this = find_this[4:]
-    if find_this == 'youtu.be':
-        find_this = 'youtube.com'
-    return find_this
-
-
 def domain_from_url(url: str, create=True) -> Domain:
     find_this = domain_name_from_url(url)
     if find_this is None:
@@ -3550,63 +2803,6 @@ def mimetype_from_url(url):
         # storable 'https://tps://[x/a.png' is '//[x/a.png', an unbalanced bracket. The same None as above.
         return None
     return mime_type
-
-
-def _split_outside_quotes(text: str, separator: str) -> list:
-    """text split at each separator that is not inside a double-quoted string (a backslash escapes in one)."""
-    pieces, current, quoted, escaped = [], [], False, False
-    for char in text:
-        if escaped:
-            escaped = False
-        elif quoted and char == '\\':
-            escaped = True
-        elif char == '"':
-            quoted = not quoted
-        elif char == separator and not quoted:
-            pieces.append(''.join(current))
-            current = []
-            continue
-        current.append(char)
-    pieces.append(''.join(current))
-    return pieces
-
-
-def _parameter_value(value: str) -> str:
-    """A parameter value as RFC 9110 section 5.6.6 reads it: a quoted-string loses its quotes and each quoted-pair
-    its backslash (section 5.6.4, `\\"` is `"`); a token, or a value whose quotes do not close it, only has its
-    quotes stripped, as before."""
-    inner = value[1:-1]
-    escaped_close = (len(inner) - len(inner.rstrip('\\'))) % 2 == 1   # an odd run of backslashes escapes the last "
-    if len(value) >= 2 and value[0] == '"' and value[-1] == '"' and not escaped_close:
-        return re.sub(r'\\(.)', r'\1', inner)
-    return value.strip('"')
-
-
-def accepted_media_ranges(accept_header: str) -> list:
-    """(media type, parameters, q) for each media range of an Accept header, in order. The media type and the
-    parameter names are lowercased and a quoted value is unquoted (_parameter_value); an absent or unreadable q is 1, and q is
-    clamped to 0..1 (RFC 9110 section 12.4.2)."""
-    ranges = []
-    for part in _split_outside_quotes(accept_header, ','):
-        pieces = [piece.strip() for piece in _split_outside_quotes(part, ';')]
-        media_type = pieces[0].lower()
-        if not media_type:
-            continue
-        params, quality = {}, 1.0
-        for piece in pieces[1:]:
-            name, _, value = piece.partition('=')
-            name, value = name.strip().lower(), _parameter_value(value.strip())
-            if name == 'q':
-                try:
-                    quality = float(value)
-                except ValueError:
-                    quality = 1.0
-                # NaN is unreadable too: it compares false with everything, so clamping would leave it NaN
-                quality = 1.0 if quality != quality else min(max(quality, 0.0), 1.0)
-            else:
-                params[name] = value
-        ranges.append((media_type, params, quality))
-    return ranges
 
 
 def is_activitypub_request():
@@ -5387,7 +4583,6 @@ def url_to_thumbnail_file(filename) -> File:
 # By no means is this a complete list, but it is very easy to search for the ones you need later.
 
 
-
 def parse_page(page_url):
     '''
     Parses a page, returns a JSON style dictionary of all OG tags found on that page.
@@ -6568,93 +5763,6 @@ def paginate_post_ids(post_ids, page: int, page_length: int):
     return post_ids[start:end]
 
 
-# The two follow-based sources a post can reach an aggregate feed through, as SQL
-# fragments OR'd into get_deduped_post_ids' WHERE clause. Module level rather than
-# inline so tests exercise the production string itself: they used to hold a
-# hand-copied duplicate, which cannot notice a restructure and had already drifted
-# from the code it claimed to mirror. Both bind :local_user_id, and the session
-# twins (FOLLOWED_*_SQL) also bind :visibility_viewer_id, so get_deduped_post_ids
-# must add it whenever it appends either of those; the PUBLIC twins below bind
-# :local_user_id only. Each is ANDed with a predicate on the POST (the viewer's, or
-# publicly listable), so following a booster never grants the author's
-# followers-only audience.
-#
-# NEITHER carries a `p.private is false` gate, deliberately. p.private is the
-# microblog marker (new_post(), app/models.py ~1796), and gating these excluded
-# every ingested Mastodon post from the feed -- a boosted microblog SHOULD appear
-# when you follow the booster. The gate belongs on the community source instead;
-# see MICROBLOG_GATE below.
-_FOLLOWED_AUTHOR = """(EXISTS (SELECT 1 FROM user_follower uf
-                                  WHERE uf.local_user_id = :local_user_id
-                                  AND uf.remote_user_id = p.user_id AND uf.is_inward is false
-                                  AND uf.is_accepted is true)
-                                  AND """
-# A booster the viewer blocked, or one on an instance they blocked or that banned them, brings nothing: following
-# someone does not lift a block (Microblog mode's Following has the same rule, app.reads.timeline).
-_FOLLOWED_BOOSTER = """(EXISTS (SELECT 1 FROM post_boost pb
-                                  INNER JOIN user_follower uf2 ON uf2.remote_user_id = pb.user_id
-                                  INNER JOIN "user" ub ON ub.id = pb.user_id
-                                  WHERE pb.post_id = p.id
-                                  AND uf2.local_user_id = :local_user_id
-                                  AND uf2.is_inward is false
-                                  AND uf2.is_accepted is true
-                                  AND NOT EXISTS (SELECT 1 FROM user_block ubk
-                                                  WHERE ubk.blocker_id = :local_user_id AND ubk.blocked_id = pb.user_id)
-                                  AND (ub.instance_id IS NULL OR ub.instance_id NOT IN (
-                                      SELECT ibk.instance_id FROM instance_block ibk WHERE ibk.user_id = :local_user_id
-                                      UNION SELECT ibn.instance_id FROM instance_ban ibn
-                                      WHERE ibn.user_id = :local_user_id)))
-                                  AND """
-FOLLOWED_AUTHOR_SQL = _FOLLOWED_AUTHOR + visible_to_sql('p') + ')'
-FOLLOWED_BOOSTER_SQL = _FOLLOWED_BOOSTER + visible_to_sql('p') + ')'
-# The RSS twins (get_deduped_post_ids(public_only=True)): only what anyone may list, never a followers-only or
-# unlisted post. A feed's ?token= is a bearer secret, and what it reads reaches whatever reader it was pasted into.
-FOLLOWED_AUTHOR_PUBLIC_SQL = _FOLLOWED_AUTHOR + listable_sql('p') + ')'
-FOLLOWED_BOOSTER_PUBLIC_SQL = _FOLLOWED_BOOSTER + listable_sql('p') + ')'
-
-# A followed hashtag (ruling R7), for a person who asked for them in their home feed (User.home_followed_tags): the
-# posts carrying a tag they follow that is not banned, in any community, as Mastodon's home timeline lists them.
-# Exempt from MICROBLOG_GATE as the follow sources are (a microblog carrying the tag is what was asked for). Binds
-# :local_user_id; the session twin :visibility_viewer_id too, as FOLLOWED_AUTHOR_SQL.
-_FOLLOWED_TAG = """(EXISTS (SELECT 1 FROM post_tag ptf
-                              INNER JOIN followed_tag ft ON ft.tag_id = ptf.tag_id
-                              INNER JOIN tag tf ON tf.id = ft.tag_id
-                              WHERE ptf.post_id = p.id AND ft.user_id = :local_user_id AND tf.banned is false)
-                              AND """
-FOLLOWED_TAG_SQL = _FOLLOWED_TAG + visible_to_sql('p') + ')'
-FOLLOWED_TAG_PUBLIC_SQL = _FOLLOWED_TAG + listable_sql('p') + ')'
-
-# Applied to the COMMUNITY source only, never to the whole query and never to the
-# two disjuncts above. A microblog reaches an aggregate feed because you follow its
-# author or its booster, never merely because you subscribed to a community that
-# carries it.
-MICROBLOG_GATE = 'p.private is false'
-
-# A joined server view (spec 2026-10-13-server-view-join-design.md): that server's microblogs in
-# the microblogs community, public only, as its /public/local timeline would list them. Like the
-# two follow sources it is exempt from MICROBLOG_GATE: joining a server is following its authors.
-# `c` is the post's community: any domain's local microblogs community (spec 2026-12-09-per-domain-microblogs-design.md
-# PM5), is_local_microblogs()'s test. Binds :local_user_id.
-JOINED_SERVER_SQL = """(EXISTS (SELECT 1 FROM server_view_member svm
-                                WHERE svm.user_id = :local_user_id
-                                AND svm.instance_id = p.instance_id)
-                                AND c.kind = '""" + COMMUNITY_KIND_MICROBLOGS + """' AND c.ap_id IS NULL AND """ + listable_sql('p') + ')'
-
-
-# The home Media tab's galleries (spec 2026-10-30 G2): image and gallery posts (spec 2026-11-01 G-7) in a community
-# shown in All or in the local microblogs community (is_local_microblogs()'s test), where relayed Pixelfed posts
-# land. Exempt from MICROBLOG_GATE, since a Pixelfed post is a titleless Note; the gate keeps holding for every
-# other post and tab.
-GALLERY_SQL = (f"p.type IN ({POST_TYPE_IMAGE}, {POST_TYPE_GALLERY}) AND (c.show_all is true OR (c.kind = '{COMMUNITY_KIND_MICROBLOGS}' "
-               f"AND c.ap_id IS NULL)) AND {listable_sql('p')}")
-
-# The sidebar's live feed box, set to all posts (spec 2026-11-22-sidebar-live-feed, amendment A): every incoming
-# microblog as well, in a community shown in All or in the local microblogs community, where Mastodon posts land.
-# Exempt from MICROBLOG_GATE as GALLERY_SQL is; every home tab keeps the gate.
-MICROBLOG_SQL = (f"p.private is true AND (c.show_all is true OR (c.kind = '{COMMUNITY_KIND_MICROBLOGS}' "
-                 f"AND c.ap_id IS NULL)) AND {listable_sql('p')}")
-
-
 def get_deduped_post_ids(result_id: str, community_ids: List[int], sort: str, hashtag: str = '', include_following=False, community_sql: str = None, newer_than=None,
                          show_local_only: bool | None = None, public_only: bool = False, include_galleries=False,
                          include_microblogs=False) -> List[int]:
@@ -7013,60 +6121,6 @@ def total_comments_on_post_and_cross_posts(post_id):
 def store_files_in_s3():
     return current_app.config['S3_ACCESS_KEY'] != '' and current_app.config['S3_ACCESS_SECRET'] != '' and \
         current_app.config['S3_ENDPOINT'] != ''
-
-
-def upload_file_to_s3(local_path: str, key: str, content_type: str) -> str:
-    """Put `local_path` in the bucket at `key` and return its public URL; the local copy is the caller's to remove.
-
-    The client and ExtraArgs are edit_post's uploaded-image block (app/shared/post.py)."""
-    extra_args = {'ContentType': content_type}
-    if current_app.config.get('S3_STORAGE_CLASS'):
-        extra_args['StorageClass'] = current_app.config['S3_STORAGE_CLASS']
-    if current_app.config.get('S3_PUBLIC_ACL'):
-        extra_args['ACL'] = 'public-read'
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
-        s3.upload_file(local_path, current_app.config['S3_BUCKET'], key, ExtraArgs=extra_args)
-    finally:
-        s3.close()
-    return f"https://{current_app.config['S3_PUBLIC_URL']}/{key}"
-
-
-def read_from_s3(key: str) -> bytes:
-    """The bytes of the object at `key` in our bucket, through the same client upload_file_to_s3 uses."""
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
-        return s3.get_object(Bucket=current_app.config['S3_BUCKET'], Key=key)['Body'].read()
-    finally:
-        s3.close()
-
-
-def download_from_s3(key: str, local_path: str) -> None:
-    """The object at `key` in our bucket, written to `local_path`, through the client read_from_s3 uses: streamed,
-    never held in memory whole, so a video fits."""
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
-        s3.download_file(current_app.config['S3_BUCKET'], key, local_path)
-    finally:
-        s3.close()
 
 
 def move_file_to_s3(file_id, s3):
@@ -7627,66 +6681,6 @@ def publish_sse_event(key, value):
     r.publish(key, value)
 
 
-# The one username charset rule, shared by both user-creation paths:
-# RegistrationForm.validate_user_name (app/auth/forms.py, self-registration) and
-# AddUserForm.validate_user_name (app/admin/forms.py, admin-created users).
-# They used to differ -- the admin path checked only for '@' -- and
-# apply_feed_url_rules below interpolates current_user.user_name into a regex,
-# so an admin-created name carrying a metacharacter changed what that pattern
-# matched. Both paths produce local User rows that are indistinguishable
-# downstream (actor url, webfinger, feed namespace), so there is no consumer
-# that could safely accept a wider charset from one of them.
-USER_NAME_CHARSET_RE = re.compile(r'^[a-zA-Z0-9_]+$')
-
-
-def validate_user_name_charset(user_name):
-    """WTForms inline-validator body: reject a user name outside
-    USER_NAME_CHARSET_RE. Called by both forms' validate_user_name hooks rather
-    than copied into each, so the two cannot drift apart again.
-    """
-    # D1402, the same one character. `$` matches before a trailing newline, so
-    # `'alice\n'` satisfied a guard whose message says letters, numbers and
-    # underscores -- and `app/admin/routes.py:2125` stores `form.user_name.data`
-    # unstripped, so that newline reached the `user_name` column and every actor url
-    # built from it. Self-registration strips before calling this; the admin path did
-    # not, which is why the boundary itself has to be exact.
-    if not USER_NAME_CHARSET_RE.fullmatch(user_name.data):
-        raise ValidationError(_l('User names can only contain letters, numbers, and underscores.'))
-
-
-# Names nobody may register. `process_registration_form` held this as a local
-# list and the OAuth signup path held nothing at all, which is how D1139
-# happened: an account called `admin` was one Google sign-in away.
-RESERVED_USER_NAMES = ('admin',)
-
-
-def is_reserved_local_name(name: str) -> bool:
-    """A name the site keeps on every domain for itself, for no user, community or feed: `microblogs`, each domain's
-    microblogs community's (spec 2026-12-09-per-domain-microblogs-design.md PM7)."""
-    return (name or '').strip().lower() == MICROBLOGS_COMMUNITY_NAME
-
-
-def user_name_is_taken(user_name: str, site_domain_id: int | None) -> bool:
-    """True when a LOCAL user, community or feed already answers to this name on the domain `site_domain_id` (None is
-    the primary domain): all three names are unique per domain, and a name another domain holds takes nothing here.
-
-    `RegistrationForm.validate_user_name` asks this question one query at a
-    time. The OAuth signup path asked a narrower, CASE-SENSITIVE version of
-    it (`User.user_name == local_part`), so `Person` and `person` ended up
-    side by side while `find_user` lowers both sides and takes `.first()`
-    (D1140). One function, so the two ends cannot drift apart again.
-    """
-    name = user_name.strip()
-    if is_reserved_local_name(name):
-        return True
-    domain = domain_by_id(site_domain_id)
-    if User.query.filter(local_named(User, name, domain)).first() is not None:
-        return True
-    if Community.query.filter(local_named(Community, name, domain)).first() is not None:
-        return True
-    return Feed.query.filter(local_named(Feed, name, domain)).first() is not None
-
-
 def apply_feed_url_rules(self):
     # D1436: a feed's address pasted from the url bar starts with /f/, which is not part of its name
     if self.url.data.strip().lower().startswith('/f/'):
@@ -7805,7 +6799,6 @@ def safe_order_by(sort_param: str, model, allowed_fields: set):
             if hasattr(model, default_field):
                 return desc(getattr(model, default_field))
         return desc(model.id)
-
 
 
 def render_from_tpl(tpl: str) -> str:
@@ -8424,100 +7417,6 @@ def is_invalid_get_request_uri(uri):
         return True
 
 
-MAX_SVG_SIZE = 10 * 1024 * 1024  # 10 MB
-
-
-def refuse_svg_entity_declarations(svg_bytes: bytes) -> None:
-    """Raise ValueError if an uploaded SVG declares an XML entity.
-
-    Entity declarations are the actual threat in an SVG's DTD, and they are what
-    the `<!DOCTYPE svg [<!ENTITY greater "x>y">]>` bypass exploited. A DOCTYPE
-    that declares none -- the `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" ...>`
-    that Illustrator and Inkscape emit -- is accepted, because refusing it buys
-    nothing: filter_svg never fetches an external DTD, never dereferences a SYSTEM
-    or parameter entity, and an ELEMENT/ATTLIST/NOTATION declaration is inert
-    (attribute defaults declared in an internal subset are not applied). All of
-    that was established by execution against the installed py-svg-hush and is
-    pinned by TestFilterSvgIsSafeWithoutPreStripping.
-
-    ENCODING ASSUMPTION, and why UTF-16 is refused outright. The scan below reads
-    ASCII bytes, so it is sound only over an ASCII-compatible encoding. Every
-    encoding XML permits is ASCII-compatible except UTF-16 and UTF-32 -- the
-    others have to be, because the XML declaration naming them must itself be
-    readable -- and py-svg-hush accepts UTF-16 but not UTF-32. A UTF-16 document
-    therefore carried `<!ENTITY` straight past this scan: the literal bytes
-    simply are not present, and filter_svg went on to transcode the document and
-    expand the entity. XML 1.0 section 4.3.3 requires a UTF-16 entity to begin
-    with a byte order mark, and py-svg-hush refuses UTF-16 without one, so
-    refusing FF FE / FE FF closes the whole of that surface.
-
-    Refusing rather than decoding first is deliberate. Nothing in PieFed produces
-    or expects a UTF-16 SVG; filter_svg's output is UTF-8 whatever it is given,
-    so a UTF-16 upload was never stored as UTF-16 even when it was accepted; and
-    decoding attacker-chosen bytes before scanning them would make this function
-    correct only as long as its decode agreed with py-svg-hush's on every input,
-    which is a much harder property to hold than "we do not accept UTF-16".
-
-    The refusal is on the encoding, not on the content, so a harmless UTF-16 SVG
-    is refused too. That is the cost, and it is why the guard is kept as narrow
-    as it can be: a UTF-8 BOM is not a UTF-16 BOM, and a legacy 8-bit encoding
-    such as ISO-8859-1 -- which filter_svg accepts and which spells `<!ENTITY`
-    with exactly those bytes -- is not affected. Refusing everything that fails a
-    UTF-8 decode would have caught ISO-8859-1 as well, for no gain.
-
-    This refuses rather than strips. A regex hunting for a declaration's closing
-    '>' is defeated by quoting -- XML 1.0 section 2.8 permits '>' inside a quoted
-    EntityValue, so `<!ENTITY g "x>y">` ends a non-greedy `<\\!.*?>` match early
-    and hands the parser a broken document -- and stripping also destroys valid
-    comments and CDATA sections that contain '>'. Refusal can do neither.
-
-    The scan is exact rather than a substring search. XML 1.0 section 2.4 forbids
-    a literal '<' in character data and in attribute values, so in a well-formed
-    document a raw '<!' can only begin a markup declaration, a comment or a CDATA
-    section. Comments and CDATA sections are skipped by their terminators, '-->'
-    and ']]>', neither of which can be quoted away the way a declaration's '>'
-    can, so `<!-- <!ENTITY x "y"> -->` is correctly accepted. Any other '<!'
-    advances by two rather than to its own '>', which is what lets a DOCTYPE's
-    internal subset be scanned for the entity declarations it may contain.
-
-    The ENTITY match is case-insensitive. XML is case-sensitive and only
-    `<!ENTITY` is a real declaration, so this is deliberate slack in the
-    refusing direction; the comment and CDATA terminators are matched exactly,
-    because being lenient about those would mean skipping over bytes unexamined.
-
-    An unterminated comment or CDATA section is refused: their contents cannot be
-    skipped safely if the terminator is missing, and the document is not
-    well-formed XML anyway.
-
-    Nothing is modified -- this only inspects -- so no valid SVG can be damaged by
-    it. Its false positives are all in the safe direction: the literal text
-    '<!ENTITY' inside a processing instruction or inside a DOCTYPE's system
-    literal is refused rather than accepted, and no real SVG contains one.
-    """
-    if svg_bytes[:2] in (b'\xff\xfe', b'\xfe\xff'):
-        raise ValueError('SVG must not be UTF-16: this scan reads ASCII bytes')
-
-    i = 0
-    while True:
-        i = svg_bytes.find(b'<!', i)
-        if i == -1:
-            return
-        if svg_bytes.startswith(b'<!--', i):
-            end = svg_bytes.find(b'-->', i + 4)
-            if end == -1:
-                raise ValueError('SVG contains an unterminated comment')
-            i = end + 3
-        elif svg_bytes.startswith(b'<![CDATA[', i):
-            end = svg_bytes.find(b']]>', i + 9)
-            if end == -1:
-                raise ValueError('SVG contains an unterminated CDATA section')
-            i = end + 3
-        elif svg_bytes[i:i + 8].upper() == b'<!ENTITY':
-            raise ValueError('SVG entity declarations are not allowed')
-        else:
-            i += 2
-
-
 def sanitize_svg_bytes(svg_bytes: bytes) -> bytes:
     """Sanitize an SVG, or raise ValueError if it cannot be sanitized.
 
@@ -8564,27 +7463,6 @@ def sanitize_svg_bytes(svg_bytes: bytes) -> bytes:
     }
 
     return filter_svg(svg_bytes, keep_data_url_mime_types)
-
-
-def discard_unsanitized_svg(filepath: str) -> None:
-    """Destroy an SVG that could not be sanitized.
-
-    Truncate first, then unlink: truncation is what actually destroys the
-    payload, and it has already happened if the unlink then fails for a reason
-    of its own (a read-only directory, say).
-
-    Only a regular file is touched. A missing path or a directory is left alone
-    rather than being created or removed, so sanitize_svg's failure cases stay
-    side-effect-free apart from the one file it was asked to clean.
-    """
-    if not os.path.isfile(filepath):
-        return
-    try:
-        with open(filepath, 'wb'):
-            pass
-        os.remove(filepath)
-    except OSError as e:
-        current_app.logger.error(f"Could not discard unsanitized SVG {filepath}: {e}")
 
 
 def sanitize_svg(filepath: str) -> bool:

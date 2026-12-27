@@ -40,7 +40,7 @@ from app.activitypub.util import (find_instance_by_domain,
                                   new_instance_profile,
                                   new_instance_profile_task)
 from app.models import Instance, InstanceRole, Site, User
-from app.utils import FETCH_MAX_BYTES
+from app.capped_fetch import FETCH_MAX_BYTES
 from tests.factories import make_instance, make_user
 
 DOMAIN = 'faraway.test'

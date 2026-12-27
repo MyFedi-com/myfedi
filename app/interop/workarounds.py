@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from flask import current_app
 
 from app.extensions import cache, db
-from app.models import DiscoveryEntry
+from app.tables.discovery import DiscoveryEntry
 from app.utils import remote_instance_software
 
 UNKNOWN_SOFTWARE = ('', 'unknown')   # find_instance_id creates a row with software='unknown' until nodeinfo is read

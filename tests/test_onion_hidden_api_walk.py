@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import text
 
 import app.storefront as storefront
+import app.storefront_links as storefront_links
 from app import db
 from app.models import ChatMessage, CommunityFlair, CommunityMember, Conversation, FeedMember, Notification, Report, \
     UserRegistration
@@ -439,7 +440,8 @@ def walk(reports, two_domains, monkeypatch):
     """The onion world. Its hosted domains do not change while it is walked, so their rows are read once, as
     production's cache has them, not on every request as under the suite's null cache."""
     rows = storefront.domain_rows()
-    monkeypatch.setattr(storefront, 'domain_rows', lambda: rows)
+    for module in (storefront, storefront_links):   # each reads it by its own name
+        monkeypatch.setattr(module, 'domain_rows', lambda: rows)
     onion = reports
     onion.two_domains, onion.fresh = two_domains, itertools.count()
     grant_permission(onion.admin, 'approve registrations')

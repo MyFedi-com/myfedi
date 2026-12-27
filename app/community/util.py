@@ -16,13 +16,15 @@ from app.community.backfill import retrieve_mods_and_backfill
 from app import plugins
 from app.extensions import db, cache, celery
 from app.activitypub.signature import post_request, default_context, send_post_request
-from app.activitypub.util import actor_json_to_model, canonical_handle, find_flair, webfinger_self_link_allowed
+from app.activitypub.util import actor_json_to_model, find_flair
+from app.activitypub.handles import canonical_handle, webfinger_self_link_allowed
 from app.activitypub.objects import find_hashtag_or_create
 from app.community.forms import CreateLinkForm
 from app.constants import SRC_WEB, POST_TYPE_LINK, NOTIF_NEW_POST, AP_FETCH_ACCEPT
 from app.federation_urls import activity_id
 from app.models import get_community_theme_allowed, Community, File, PostReply, Post, utcnow, Instance, User, Tag, \
-    CommunityFlair, CommunityThemeAllowed, Notification, _as_dict
+    CommunityFlair, CommunityThemeAllowed, Notification
+from app.ap_values import _as_dict
 from app.local_names import local_named, named_by_actor
 from app.storefront import domain_for_host, is_hosted_server
 from app.utils import get_request, gibberish, ensure_directory_exists, ap_datetime, instance_banned, \

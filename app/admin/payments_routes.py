@@ -22,8 +22,9 @@ from app.admin.forms import BtcpayCredentialsForm, BtcpayOfferForm, Complimentar
     LinkOfferForm, MembershipForm, OfferForm, PaymentSettingsForm, PaypalCredentialsForm, PaypalOfferForm, ReferralCodeForm, \
     StripeCredentialsForm
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_offer, end_complimentary, grant_complimentary
-from app.models import DomainConfig, MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider, PromoCode, PromoCodeUse, \
-    Role, SiteDomain, User, utcnow
+from app.models import DomainConfig, Role, SiteDomain, User, utcnow
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider, PromoCode, \
+    PromoCodeUse
 from app.local_names import local_named, split_local_name
 from app.organizer_reward import (PAYING_PROVIDERS, CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)

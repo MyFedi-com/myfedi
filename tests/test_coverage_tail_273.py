@@ -24,8 +24,8 @@ from flask import current_app, g
 
 from app import db
 from app.models import (Community, Feed, Post, PostReply, Site, User, UserNote)
-from app.utils import (FETCH_MAX_BYTES, add_to_modlog, favorite_communities, following_user_ids, parse_page,
-                       user_notes)
+from app.utils import add_to_modlog, favorite_communities, following_user_ids, parse_page, user_notes
+from app.capped_fetch import FETCH_MAX_BYTES
 from tests.factories import (make_community, make_community_member, make_feed, make_instance,
                              make_post, make_post_reply, make_user)
 

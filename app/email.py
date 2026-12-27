@@ -14,7 +14,8 @@ from app.extensions import celery, db
 from app.branding import branding_for
 from app.mail_transport import message_id, tls_context
 from app.models import Site
-from app.storefront import primary_domain, primary_storefront, home_storefront, storefront_html, storefront_url
+from app.storefront import primary_domain, primary_storefront, home_storefront, storefront_url
+from app.storefront_links import storefront_html
 from app.utils import get_setting, markdown_to_html, html_to_text
 from app.cms import plans_page_url
 from app.messaging.render import Value, overridden

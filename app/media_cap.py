@@ -12,8 +12,9 @@ from flask import current_app
 from sqlalchemy import and_, exists, or_, select
 
 from app.extensions import celery, db
-from app.models import (File, MEDIA_ROOT, Post, Site, _local_owners, flush_cdn_cache, is_hosted_url, is_local_url,
-                        named_by_any_other_record, post_file, utcnow)
+from app.models import File, Post, Site, _local_owners, flush_cdn_cache, is_hosted_url, is_local_url, \
+    named_by_any_other_record, post_file, utcnow
+from app.media_paths import MEDIA_ROOT
 from app.relays.expiry import _local_user_ids
 from app.storefront import acting_as_primary
 from app.utils import get_task_session, patch_db_session

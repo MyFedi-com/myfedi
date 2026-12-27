@@ -21,7 +21,8 @@ from sqlalchemy import or_
 
 from app.extensions import db
 from app.atproto import actors, ingest
-from app.models import AtprotoCursor, Instance, SocialConnection, User, UserFollower
+from app.models import Instance, User, UserFollower
+from app.tables.connections import AtprotoCursor, SocialConnection
 
 COLLECTIONS = (ingest.POST, ingest.REPOST, 'app.bsky.feed.like', 'app.bsky.actor.profile', 'app.bsky.graph.follow')
 SHARD = 5000

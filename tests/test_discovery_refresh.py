@@ -11,7 +11,8 @@ from app import cache, db
 from app.discovery import filters, refresh, sources
 from app.discovery.filters import request_host
 from app.discovery.refresh import clean_entries, refresh_discovery
-from app.models import DiscoveryEntry, Domain, utcnow
+from app.models import Domain, utcnow
+from app.tables.discovery import DiscoveryEntry
 from tests.discovery_fixtures import fresh_cache, nobody_excluded  # noqa: F401
 from tests.factories import make_banned_instance
 

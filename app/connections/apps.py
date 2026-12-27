@@ -14,7 +14,7 @@ from flask import current_app
 
 from app.extensions import db
 from app.connections import KEY, SERVICES, Service, sealing_available, setting_name
-from app.models import ConnectionApp
+from app.tables.connections import ConnectionApp
 from app.sealing import SealUnavailable, seal_with, unseal_with
 from app.utils import get_setting, set_setting
 

@@ -5,7 +5,8 @@ import copy
 import pytest
 
 from app import db
-from app.models import ModLog, TokenSet, TokenSetVersion
+from app.models import ModLog
+from app.tables.themes import TokenSet, TokenSetVersion
 from app.tokens import find, store, token_stylesheets
 from app.tokens import sets
 from tests.factories import make_community, make_instance, make_user

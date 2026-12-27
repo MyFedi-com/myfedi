@@ -4,7 +4,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.discovery import SYNC_NONE
-from app.models import Community, DiscoverySync
+from app.models import Community
+from app.tables.discovery import DiscoverySync
 from tests.discovery_fixtures import add_entry
 from tests.factories import make_community, make_instance, make_user
 

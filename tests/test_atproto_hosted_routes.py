@@ -10,7 +10,8 @@ from app.connections import setting_name
 from app.connections import bluesky_hosted as hosted
 from app.connections.tokens import open_tokens
 from app.connections.apps import domain_switch
-from app.models import SiteDomain, SocialConnection
+from app.models import SiteDomain
+from app.tables.connections import SocialConnection
 from app.utils import get_setting, set_setting
 from tests.atproto_fake import plc
 from tests.shared_fixtures.atproto import a_hosted, a_member, follow

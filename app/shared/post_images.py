@@ -15,8 +15,9 @@ from app.domain_config import any_domain
 from app.extensions import celery
 from app.models import File, Notification, Post
 from app.utils import ensure_directory_exists, get_request, get_task_session, gibberish, guess_mime_type, \
-    inspect_image_c2pa, MEDIA_MAX_SECONDS, patch_db_session, refuse_over_remote_thumbnail_cap, \
-    REMOTE_IMAGE_MAX_BYTES, save_image_without_metadata, store_files_in_s3, to_srgb
+    inspect_image_c2pa, patch_db_session, refuse_over_remote_thumbnail_cap, save_image_without_metadata, \
+    store_files_in_s3, to_srgb
+from app.capped_fetch import MEDIA_MAX_SECONDS, REMOTE_IMAGE_MAX_BYTES
 
 
 # Save two different versions of a File, after downloading it from file.source_url. Set a width parameter to None to avoid generating one of that size

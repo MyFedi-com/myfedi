@@ -16,9 +16,9 @@ from app.models import PostReply, Post, Community, User, Language, utcnow, UserF
 from app.activitypub.serializers.microblog import link_hashtags, body_hashtags
 from app.storefront import is_hosted_uri
 from app.visibility import mark_restricted, OPEN_VISIBILITIES, RestrictedReply, can_view
-from app.utils import may_see_removed, is_video_hosting_site, get_request, \
-    silenced_instances, html_to_text, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, is_local_microblogs, community_membership_private, \
-    user_in_restricted_country
+from app.utils import may_see_removed, is_video_hosting_site, get_request, silenced_instances, html_to_text, \
+    is_local_microblogs, community_membership_private, user_in_restricted_country
+from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
 from app.local_only import content_local_only, hidden_here
 import app.reads.replies as reads_replies
 from app.reads.viewer import Restrictions

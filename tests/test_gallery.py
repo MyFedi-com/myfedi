@@ -586,7 +586,8 @@ def picture(n):
 def test_only_the_first_twenty_attachments_are_read():
     """Each attachment costs a url_is_storable check, and a peer chooses how many it sends: like media_url_from,
     gallery_attachments reads only the first MAX_MEDIA_URL_ENTRIES."""
-    from app.activitypub.util import MAX_MEDIA_URL_ENTRIES, gallery_attachments
+    from app.activitypub.galleries import gallery_attachments
+    from app.activitypub.content_fields import MAX_MEDIA_URL_ENTRIES
     assert MAX_MEDIA_URL_ENTRIES == 20
     attachments = [{'type': 'Note'}] * 20 + [picture(n) for n in range(5)]
 
@@ -594,7 +595,7 @@ def test_only_the_first_twenty_attachments_are_read():
 
 
 def test_a_link_past_the_first_twenty_attachments_is_not_read():
-    from app.activitypub.util import gallery_attachments
+    from app.activitypub.galleries import gallery_attachments
     attachments = [picture(0)] + [{'type': 'Note'}] * 19 + [{'type': 'Link', 'href': 'https://news.example/a'}]
 
     assert [found['url'] for found in gallery_attachments({'object': {'attachment': attachments}}, [None])] == \
@@ -602,7 +603,7 @@ def test_a_link_past_the_first_twenty_attachments_is_not_read():
 
 
 def test_twenty_images_of_more_are_kept_in_order():
-    from app.activitypub.util import MAX_GALLERY_IMAGES, gallery_attachments
+    from app.activitypub.galleries import MAX_GALLERY_IMAGES, gallery_attachments
     attachments = [picture(n) for n in range(30)]
 
     found = gallery_attachments({'object': {'attachment': attachments}}, [None])

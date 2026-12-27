@@ -10,7 +10,7 @@ import secrets
 import unicodedata
 from contextlib import suppress
 from functools import cache as cache_function
-from datetime import datetime, timedelta, date, timezone
+from datetime import datetime, timedelta, date
 from hashlib import sha256
 from time import time
 from typing import List, Union
@@ -57,10 +57,54 @@ from app.clock import utcnow  # noqa: F401  (re-exported: callers import it from
 from app.onion import is_onion_request, stamp_activity
 from app.onion_store import onion_store_needed, onion_store_optional, read_other_store, request_redis
 from app.rsa_keys import RsaKeys
-from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_url_scheme, html_to_text, humanize_number, \
-    mastodon_extra_field_link, recently_downvoted_post_replies, recently_downvoted_posts, recently_upvoted_post_replies, \
+from app.model_helpers import boost_cache_entries, guess_mime_type, has_unsafe_url_scheme, html_to_text, \
+    humanize_number, recently_downvoted_post_replies, recently_downvoted_posts, recently_upvoted_post_replies, \
     recently_upvoted_posts, wilson_confidence_lower_bound
+from app.media_paths import MEDIA_DIRECTORY, MEDIA_ROOT, RENDITION_SIDES, VIDEO_FILE_EXTENSIONS, _STORED_NAME, hls_directory, \
+    hls_names, jpeg_rendition_path, media_of, rendition_name, s3_key_from_url, served_path
+from app.tables import admin_messages, connections, delivery, discovery, gpodder  # noqa: F401  (registers their tables)
+from app.tables.payments import Referral
+from app.tables.themes import TokenAsset, TokenSet
+from app.tables.email_blocks import user_email_refused
 import app.shared.tasks.s3 as s3_tasks
+
+
+def federation_base(obj) -> str:
+    """The origin a post's or comment's URLs are named on: the author's domain when the author is ours, else the
+    domain of the local community it is in, else the primary domain's (SERVER_URL); a local-only domain's
+    (`storefront.federating_base`) is the primary's too. `federation_urls.object_base`
+    returns this for a post or comment (that module imports this one, so this one cannot import it). Never the
+    storefront a request came in on: a Celery task has none."""
+    for actor in (obj.author, obj.community):
+        if actor is not None and actor.is_local():
+            return storefront.federating_base(actor.home_domain())   # a local-only domain's: the primary's
+    return storefront.domain_base_url(storefront.primary_domain())
+
+
+def media_local_path(post) -> str | None:
+    """The local file behind `post.url`, when it is media this server stored for this post, else None.
+
+    `post.url` is not trusted: a link post can name any URL, including another post's media or a traversal. A path
+    is returned only for a local post with a media record (which only store_uploaded_media writes) whose URL is
+    exactly a name store_uploaded_media would write, resolving inside the media tree. It lives here, not in
+    app.shared.media, so that Post.delete_dependencies can use the same rule."""
+    if media_of(post) is None or not post.is_local() or not isinstance(post.url, str):
+        return None
+    name = ''
+    # the post's domain names a new upload (plan C3); one stored before that is on SERVER_URL
+    for base in (federation_base(post), current_app.config['SERVER_URL']):
+        prefix = base + served_path(MEDIA_DIRECTORY) + '/'
+        if post.url.startswith(prefix):
+            name = post.url[len(prefix):]
+            break
+    match = _STORED_NAME.fullmatch(name)
+    if match is None or match[1] + match[2] != match[3][:4]:
+        return None
+    path = f'{MEDIA_DIRECTORY}/{name}'
+    root = os.path.realpath(MEDIA_DIRECTORY)
+    if os.path.commonpath([root, os.path.realpath(path)]) != root:
+        return None
+    return path
 
 
 def is_local_url(url) -> bool:
@@ -91,18 +135,6 @@ def is_hosted_url(url) -> bool:
     (plan C3), so a sister domain's is ours too. SERVER_URL is tested first, so the primary domain's reads no rows."""
     return is_local_url(url) or (isinstance(url, str) and
                                  any(url == base or url.startswith(base + '/') for base in _hosted_bases()))
-
-
-def federation_base(obj) -> str:
-    """The origin a post's or comment's URLs are named on: the author's domain when the author is ours, else the
-    domain of the local community it is in, else the primary domain's (SERVER_URL); a local-only domain's
-    (`storefront.federating_base`) is the primary's too. `federation_urls.object_base`
-    returns this for a post or comment (that module imports this one, so this one cannot import it). Never the
-    storefront a request came in on: a Celery task has none."""
-    for actor in (obj.author, obj.community):
-        if actor is not None and actor.is_local():
-            return storefront.federating_base(actor.home_domain())   # a local-only domain's: the primary's
-    return storefront.domain_base_url(storefront.primary_domain())
 
 
 def votes_cast_key(user_id: int) -> str:
@@ -179,381 +211,6 @@ def ai_verdict(response):
     return detection, confidence
 
 
-def image_url_from(value, prefer_last: bool = False):
-    """The url out of an actor's or object's `icon`/`image`, whatever shape a peer
-    sent.
-
-    D1325 gave the three profile-refresh tasks and `actor_json_to_model` one
-    reading of these two keys. D1341 is the copy this file kept: `new_post`'s Video
-    branch read `request_json['object']['icon'][-1]['url']` behind an
-    `isinstance(..., list)` test that says nothing about the list being non-empty
-    or its entries being objects, so a peer's Video with `icon: []` was an
-    IndexError and `icon: [5]` a TypeError -- and the post was lost either way.
-
-    Round 143's property test looked for the shape in `app/activitypub/util.py`
-    only, which is why this one survived it (fact 687, one file over). It now scans
-    every file under app/.
-
-    Which end of a list is used is kept as it was: the LAST entry for an icon, where
-    the largest is conventionally offered, and the FIRST for an image. An entry that
-    is unusable gives None rather than a look at the other end.
-
-    D1405. Every shape is read through `_as_url`, so the scheme is checked here and
-    nowhere else. What this function returns becomes `File.source_url`, and
-    `File.view_url()`, `User.avatar_image()`, `User.cover_image()` and the Community
-    and Feed equivalents all return that string unchanged when there is no local copy
-    (`served_path` rewrites only our own `app/` paths). Twelve templates put
-    `view_url()` in a bare `href` and eight put `avatar_image()`/`cover_image()` there,
-    including `user/show_profile.html:40` -- so an actor with
-    `icon: {"url": "javascript:alert(document.domain)"}` was a clickable javascript:
-    link on its own profile page for every visitor. Measured:
-
-        PROBE actor icon      source_url='javascript:alert(document.domain)'
-              avatar_image()  'javascript:alert(document.domain)'
-              cover_image()   'javascript:alert(2)'
-
-    An ALLOWLIST of http(s) rather than the href blocklist `Post.url` gets
-    (`url_is_storable`), and the reason is what the value is FOR: this instance fetches
-    it, with `httpx`, in `make_image_sizes`. A scheme httpx cannot fetch is not a
-    picture this instance could ever display, so there is no legitimate `magnet:` or
-    `matrix:` image to protect and nothing to audit -- the argument recorded at
-    UNSAFE_URL_SCHEMES for keeping link schemes open does not apply to an image.
-
-    1024 is `File.source_url`'s own width, so a peer cannot make a DataError at commit
-    out of a very long url either.
-    """
-    if isinstance(value, str):
-        return _as_url(value, 1024)
-    if isinstance(value, dict):
-        return _as_url(value.get('url'), 1024)
-    if isinstance(value, list) and value:
-        entry = value[-1] if prefer_last else value[0]
-        if isinstance(entry, dict):
-            return _as_url(entry.get('url'), 1024)
-        if isinstance(entry, str):
-            return _as_url(entry, 1024)
-    return None
-
-
-def video_preview(obj: dict):
-    """The thumbnail a video Note names in `preview`, as (url, alt text, width, height), or None (I1, I2).
-
-    Loops sends `{type: Image, name, width, height, url: {href, mediaType}}`; `url` may also be a string or a list
-    of such links, and `preview` a list of objects. A link whose mediaType is not an image is passed over: that
-    would be the video file itself, which is never fetched on the inbox path (C4 ruling R2)."""
-    preview = obj.get('preview')
-    if isinstance(preview, list):
-        preview = next((p for p in preview if isinstance(p, dict) and p.get('type') == 'Image'), None)
-    if not isinstance(preview, dict) or preview.get('type') != 'Image':
-        return None
-    link = preview.get('url')
-    if isinstance(link, list):
-        link = link[0] if link else None
-    if isinstance(link, dict):
-        if not str(link.get('mediaType') or 'image/').startswith('image/'):
-            return None
-        link = link.get('href')
-    url = _as_url(link, 1024)
-    if url is None:
-        return None
-    return url, _as_text(preview.get('name')), _as_int(preview.get('width'), None), _as_int(preview.get('height'), None)
-
-
-def _as_int(value, default):
-    """An integer out of a peer's document, or `default`.
-
-    D1339's companions. These columns are Integer, Float and String, so a peer
-    sending a list where a number belongs is a DataError at commit -- which
-    poisons the transaction and loses the post, not just the field.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or \
-            (isinstance(value, float) and not math.isfinite(value)):
-        return default   # json reads NaN and Infinity, and int() of either raises
-    return int(value)
-
-
-def _as_float(value, default):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    try:
-        return float(value)
-    except OverflowError:   # a JSON integer past about 1e308
-        return default
-
-
-def _as_text(value, limit=None):
-    """A string out of a peer's document, or None, trimmed to what fits.
-
-    `limit` is the column's own width. A peer choosing a 200-character timezone
-    for a `String(30)` is a DataError at commit, which loses the post and not just
-    the field -- the same arithmetic as every other value here.
-    """
-    if not isinstance(value, str) or not value:
-        return None
-    return value[:limit] if limit else value
-
-
-def _as_url(value, limit=None):
-    """An http(s) URL out of a peer's document, or None.
-
-    D1403. Three of an Event's fields are URLs a peer supplies, and all three were read
-    with `_as_text` -- which checks that the value is a string and trims it to the
-    column's width, and says nothing about its scheme. `post/_post_full.html:219`
-    renders one of them as a link:
-
-        <a href="{{ event.online_link }}" target="_blank" rel="nofollow ugc">
-
-    so a peer sending `onlineLink: "javascript:alert(document.domain)"` got a clickable
-    `javascript:` href on the post page. Measured, straight out of `new_post`:
-
-        stored online_link:                'javascript:alert(document.domain)'
-        stored external_participation_url: 'javascript:alert(2)'
-        stored buy_tickets_link:           'javascript:alert(3)'
-
-    `rel="nofollow ugc"` does not stop a scheme from executing, and the other two are
-    stored unrendered today -- a template linking them later would inherit the hole.
-
-    `http://` and `https://` are exactly what the local form requires of the same
-    fields (`CreateEventForm.online_link`, `Regexp(r'^https?://')`), so the two
-    producers of an Event now agree on what a link is. A value that is not one is
-    dropped rather than refused: the rest of the event is still worth ingesting, and
-    None is what these columns hold for an event that named no link at all.
-    """
-    text = _as_text(value, limit)
-    if text is None:
-        return None
-    return text if text.lower().startswith(('http://', 'https://')) else None
-
-
-def _as_dict(value):
-    """A mapping out of a peer's document, or an empty one.
-
-    D1397. `'type' in x and x['type'] == 'Mention'` is how this codebase reads an
-    element of a peer's array, and over a STRING element `in` is a substring test
-    while the subscript is `TypeError: string indices must be integers`. Every
-    actor URL that happens to contain the key reaches it -- `prototype`,
-    `typewriter`, `stereotype`, `.../type/1` -- and the exception leaves the inbox
-    request through the handler, so one crafted `tag` entry stops the activity
-    being processed at all. The arrays themselves are `isinstance(..., list)`
-    checked at every site; their ELEMENTS were not.
-
-    An empty dict rather than None, so the reads that follow need no second guard:
-    `'type' in {}` is False and `{}.get('type')` is None, which is what a peer
-    sending something that is not an object should amount to.
-
-    Where a bare string IS meaningful -- an `attributedTo` entry naming an actor by
-    url -- the caller keeps its own `isinstance(..., str)` arm, as
-    app/activitypub/util.py:4472 and :4556 already do. This helper is for the
-    elements that only ever make sense as objects.
-    """
-    return value if isinstance(value, dict) else {}
-
-
-# R223: an event's 'More info' link federates as an extra Link attachment carrying this name, which is how
-# ingest tells it apart from a Link holding the post's own url
-MORE_INFO_LINK_NAME = 'More info'
-
-
-def more_info_link(url: str) -> dict:
-    return {'type': 'Link', 'href': url, 'name': MORE_INFO_LINK_NAME}
-
-
-def is_more_info_link(attachment) -> bool:
-    attachment = _as_dict(attachment)
-    return attachment.get('type') == 'Link' and attachment.get('name') == MORE_INFO_LINK_NAME
-
-
-def more_info_url_from(attachments):
-    """The 'More info' link among a peer's attachments, scheme-checked as an Event's other links are, or None."""
-    for attachment in attachments if isinstance(attachments, list) else []:
-        if is_more_info_link(attachment):
-            return _as_url(_as_dict(attachment).get('href'), 1024)
-    return None
-
-
-def actor_name_from_ap(activity_json, key='preferredUsername', limit=255):
-    """The name a peer publishes for an actor under `key`, or None if it published
-    nothing a name column can hold.
-
-    D1372. Four places read `preferredUsername` by hand as
-    `activity_json['preferredUsername'].strip()`, and one untrusted value failed
-    three different ways: the key absent was `KeyError`, a number or a list was
-    `AttributeError: 'int' object has no attribute 'strip'`, and a value wider than
-    the column was a `DataError` at commit. In `refresh_user_profile_task` any of
-    those aborts the task, so an actor whose document carries
-    `preferredUsername: null` can never be refreshed again -- and the guard that
-    was there, `except KeyError`, catches exactly one of the three.
-
-    Stripped before the width test, because the width that matters is the width of
-    what is stored. The mapping test is `public_key_pem`'s: what reaches these
-    readers is whatever a peer's `.json()` returned, which may be a list or a bare
-    string.
-    """
-    if not isinstance(activity_json, dict):
-        return None
-    value = _as_text(activity_json.get(key))
-    if value is None:
-        return None
-    value = value.strip()
-    return value[:limit] if value else None
-
-
-def parse_ap_timestamp(value):
-    """A timestamp out of a peer's document, or None if it does not read as one.
-
-    Named for polls when it was written (`parse_poll_end_time`) and renamed when
-    the Event branches turned out to need exactly the same thing: a string from a
-    peer going into a `db.DateTime` column.
-
-    D1330. `new_post` assigned `request_json['object']['endTime']` straight into
-    `Poll.end_poll`, a DateTime column, so a peer sending `endTime: "not a
-    date"` was
-
-        DataError: (psycopg2.errors.InvalidDatetimeFormat) invalid input syntax
-        for type timestamp: "not a date"
-
-    -- which also poisons the transaction, so the post is lost as well as the
-    poll. The UPDATE path in `app/activitypub/util.py` already refused a missing
-    endTime and assigned the string the same way; both go through this now.
-
-    `parse_ban_expiry` beside it is the same two-step parse and is NOT reused: it
-    answers None for a date in the past, which is right for a ban and wrong for a
-    poll, since a poll that has already closed still has an end time.
-
-    An offset is converted to UTC and dropped, because `Poll.end_poll` is
-    `timestamp without time zone` and everything else in this file stores naive
-    UTC (`utcnow`). Storing an AWARE datetime there would leave the conversion to
-    the database session's own TimeZone, so the same document would mean different
-    instants on differently configured servers. What the peer's string used to do
-    was worse still: assigned as a string, PostgreSQL discarded the offset
-    entirely, so `12:00+05:00` stored as 12:00 rather than 07:00 and the poll
-    closed five hours late (recorded by round 129's
-    `test_the_end_time_string_is_cast_by_postgres_to_a_naive_datetime`, which now
-    asserts the conversion instead).
-    """
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is not None:
-            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
-    except (ValueError, OverflowError):   # OverflowError: a UTC instant before year 1 or after year 9999
-        return None
-    return parsed
-
-
-def parse_ap_published(value):
-    """A peer's `published`, as `parse_ap_timestamp` reads it, but never later than now. `posted_at` feeds the hot
-    sort's `ranking`, so an unclamped far-future date would pin a post to the top of every feed. End times and
-    expiries may legitimately be in the future and keep `parse_ap_timestamp`."""
-    parsed = parse_ap_timestamp(value)
-    if parsed is None:
-        return None
-    return min(parsed, utcnow())
-
-
-def property_value_fields(attachment, limit=1024):
-    """The (label, text) pairs out of an actor's `attachment`, ready to store.
-
-    D1354. Two copies of this loop read `field_data['type']`, `['value']` and
-    `['name']` outright and then called `.strip()` on both, so every one of these
-    raised out of `refresh_user_profile_task` -- and a task that raises leaves the
-    actor UNREFRESHABLE, which is the consequence D1325 was about. Measured, each
-    as the only entry of `attachment`:
-
-        {'type': 'PropertyValue'}                    KeyError: 'value'
-        {'type': 'PropertyValue', 'value': 'x'}      KeyError: 'name'
-        {'type': 'PropertyValue', 'name': 'n'}       KeyError: 'value'
-        {'type': ..., 'name': 'n', 'value': 5}       TypeError: argument of type
-                                                     'int' is not iterable
-        {'type': ..., 'name': 5, 'value': 'x'}       AttributeError: 'int' object
-                                                     has no attribute 'strip'
-        {'type': ..., 'name': 'n', 'value': None}    TypeError: argument of type
-                                                     'NoneType' is not iterable
-        {'value': 'x', 'name': 'n'}                  KeyError: 'type'
-        'a string'                                   TypeError: string indices
-                                                     must be integers
-        5                                            TypeError: 'int' object is
-                                                     not subscriptable
-        None                                         TypeError: 'NoneType' object
-                                                     is not subscriptable
-        name and value of 3000 characters            DataError: value too long
-                                                     for type character varying
-
-    An entry this instance cannot read is SKIPPED rather than losing the refresh:
-    the rest of the profile is still worth applying. `limit` is
-    `UserExtraField.label`/`text`'s own String(1024), because a column width is not
-    a validation rule the peer knows about.
-
-    The Mastodon anchor conversion stays here so both callers share it -- the
-    substring test `'<a ' in value` is only safe once `value` is known to be a str.
-    """
-    if not isinstance(attachment, list):
-        return []
-
-    fields = []
-    for entry in attachment:
-        if not isinstance(entry, dict) or entry.get('type') != 'PropertyValue':
-            continue
-        label, text = entry.get('name'), entry.get('value')
-        if not isinstance(label, str) or not isinstance(text, str):
-            continue
-        if '<a ' in text:
-            text = mastodon_extra_field_link(text)
-        fields.append((label.strip()[:limit], text.strip()[:limit]))
-    return fields
-
-
-def public_key_pem(document):
-    """The PEM a peer's actor document offers, or None.
-
-    D1354. `activity_json['publicKey']['publicKeyPem']` in
-    `refresh_user_profile_task` was a KeyError for a document with no `publicKey`,
-    a TypeError for one where it is a string or a number, and -- worse than either
-    -- `{'publicKeyPem': None}` stored the STRING 'None' as the key, which no
-    signature can ever verify against.
-    """
-    if not isinstance(document, dict):
-        return None
-    key = document.get('publicKey')
-    if not isinstance(key, dict):
-        return None
-    pem = key.get('publicKeyPem')
-    return pem if isinstance(pem, str) and pem else None
-
-
-def language_from_ap(value):
-    """The (code, name) of a Language out of a peer's `language` entry, or None.
-
-    D1355. Seven sites read `['identifier']` and `['name']` off whatever the peer
-    sent. Measured through `refresh_community_profile_task`, each as the only entry
-    of a community's `language` list:
-
-        'en'                                 TypeError: string indices must be
-                                             integers -- and a list of plain
-                                             language codes is a shape peers send
-        {'identifier': 'en'}                 KeyError: 'name'
-        {'name': 'English'}                  KeyError: 'identifier'
-        {'identifier': 5, 'name': '...'}     ProgrammingError: operator does not
-                                             exist: character varying = integer
-        None / 5                             TypeError: not subscriptable
-        a 50-character identifier            DataError: value too long for type
-                                             character varying
-
-    `Language.code` is String(5) and `Language.name` is String(50), so both are
-    capped: a column width is not a validation rule the peer knows about. A missing
-    name falls back to the code, because a language this instance can identify is
-    worth keeping even unnamed -- but without an identifier there is nothing to
-    key on, so that gives None and the caller skips the entry.
-    """
-    if not isinstance(value, dict):
-        return None
-    code = _as_text(value.get('identifier'), 5)
-    if not code:
-        return None
-    return code, _as_text(value.get('name'), 50) or code
-
-
 def adjust_domain_post_count(post, delta):
     """Move `Domain.post_count` by `delta` for the domain this post's url belongs to.
 
@@ -586,138 +243,6 @@ def adjust_domain_post_count(post, delta):
     if domain is None:
         return
     domain.post_count = max((domain.post_count or 0) + delta, 0)
-
-
-def served_path(value):
-    """The path `value` is served at, or `value` unchanged when it is not ours.
-
-    D1363. Two spellings of one normalisation lived in this file. `File.view_url`,
-    `medium_url` and `thumbnail_url` anchor it, taking `value[4:]` when the string
-    starts with the media root; seventeen places in the icon, header, avatar and
-    cover methods instead rewrote every occurrence of that prefix anywhere in the
-    string. Both are reached with `source_url`, which is a peer's string, so one
-    File could render two different URLs depending on which method a template
-    called.
-
-    Our own generated paths cannot contain a second copy of the prefix -- the shards
-    are two characters each and the filename is last -- so this is about what a peer
-    can put in `source_url`, and about there being one answer rather than two.
-
-    The seventeen sites were each an `if startswith(...) / else` pair returning the
-    rewritten value or the value itself, which is exactly this function; collapsing
-    them removed thirty-four lines that no test could reach separately.
-    """
-    if not isinstance(value, str):
-        return value
-    return f'/{value[4:]}' if value.startswith('app/') else value
-
-
-MEDIA_ROOT = 'app/static/media'   # every file of ours a URL names is under it: uploads, icons, avatars, thumbnails
-JPEG_RENDITION_ROOT = MEDIA_ROOT + '/jpeg'   # the JPEGs app/jpeg converts our WebP, AVIF and HEIC uploads to on request
-
-
-def jpeg_rendition_path(file_id: int) -> str:
-    """Where the JPEG of File `file_id`'s upload is cached (app/jpeg). Only that converter writes it, for that row only,
-    so the row's delete removes it without asking who else names it."""
-    return f'{JPEG_RENDITION_ROOT}/{file_id % 100:02d}/{file_id}.jpg'
-MEDIA_DIRECTORY = 'app/static/media/posts'
-# The only names store_uploaded_media writes: two shard directories that are the name's first four characters
-_STORED_NAME = re.compile(r'([A-Za-z0-9]{2})/([A-Za-z0-9]{2})/([A-Za-z0-9]{15})\.(?:mp4|mov|webm|mp3|m4a|ogg)')
-
-
-def media_of(post) -> dict | None:
-    extensions = post.extensions if isinstance(post.extensions, dict) else {}
-    media = extensions.get('media')
-    return media if isinstance(media, dict) else None
-
-
-# W2.1b (V3): the smaller copies of a video upload, by their short side, largest first
-RENDITION_SIDES = (480, 360)
-
-# What a file's name ends in when it is a video, lower case
-VIDEO_FILE_EXTENSIONS = ('.mp4', '.webm', '.mov', '.m4v')
-
-
-def rendition_name(source: str, side: int) -> str:
-    """The rendition at `side` of the upload at `source` (a path, a URL or an S3 key): beside it, `<name>_<side>p.mp4`.
-    Derived, never stored, so a removal never trusts a name from the record."""
-    return f'{os.path.splitext(source)[0]}_{side}p.mp4'
-
-
-# Owner ruling H4: an upload's HLS copies, when the admin offers HLS (app.shared.tasks.media's make_hls), in
-# `<name>_hls/` beside it: a master playlist, and for each variant (the upload itself when it is H.264, then each
-# rendition) a playlist and the one fragmented MP4 it plays by byte range. The names are derived, never stored, so a
-# removal never trusts a name from the record.
-HLS_VARIANTS = ('source',) + tuple(f'{side}p' for side in RENDITION_SIDES)
-HLS_SETTING = 'video_hls'
-
-
-def hls_directory(source: str) -> str:
-    """The HLS copies' directory (or key prefix) of the upload at `source`: a path, a URL or an S3 key."""
-    return f'{os.path.splitext(source)[0]}_hls'
-
-
-def hls_master(source: str) -> str:
-    return f'{hls_directory(source)}/master.m3u8'
-
-
-def hls_names(source: str) -> list[str]:
-    """Every file the HLS copies of the upload at `source` can be: what a removal takes away."""
-    directory = hls_directory(source)
-    return [hls_master(source)] + [f'{directory}/{variant}.{extension}' for variant in HLS_VARIANTS
-                                   for extension in ('m3u8', 'mp4')]
-
-
-def hls_of(post) -> list[dict]:
-    """The HLS variants recorded for `post`'s upload, in HLS_VARIANTS' order: only well-formed entries, one per name."""
-    found = (media_of(post) or {}).get('hls')
-    entries = [entry for entry in found if isinstance(entry, dict)] if isinstance(found, list) else []
-    by_name = {}
-    for entry in entries:
-        name = entry.get('name')
-        if name in HLS_VARIANTS and all(type(entry.get(key)) is int and entry[key] > 0
-                                        for key in ('width', 'height', 'bandwidth', 'bytes')):
-            by_name[name] = {key: entry[key] for key in ('name', 'width', 'height', 'bandwidth', 'bytes')}
-    return [by_name[name] for name in HLS_VARIANTS if name in by_name]
-
-
-def renditions_of(post) -> list[dict]:
-    """The renditions recorded for `post`'s upload, largest first: only well-formed entries, at most one per side."""
-    found = (media_of(post) or {}).get('renditions')
-    entries = [entry for entry in found if isinstance(entry, dict)] if isinstance(found, list) else []
-    by_side = {}
-    for entry in entries:
-        side = entry.get('side')
-        if side in RENDITION_SIDES and type(side) is int and all(
-                type(entry.get(key)) is int and entry[key] > 0 for key in ('width', 'height', 'bytes')):
-            by_side[side] = {'side': side, 'width': entry['width'], 'height': entry['height'], 'bytes': entry['bytes']}
-    return [by_side[side] for side in RENDITION_SIDES if side in by_side]
-
-
-def media_local_path(post) -> str | None:
-    """The local file behind `post.url`, when it is media this server stored for this post, else None.
-
-    `post.url` is not trusted: a link post can name any URL, including another post's media or a traversal. A path
-    is returned only for a local post with a media record (which only store_uploaded_media writes) whose URL is
-    exactly a name store_uploaded_media would write, resolving inside the media tree. It lives here, not in
-    app.shared.media, so that Post.delete_dependencies can use the same rule."""
-    if media_of(post) is None or not post.is_local() or not isinstance(post.url, str):
-        return None
-    name = ''
-    # the post's domain names a new upload (plan C3); one stored before that is on SERVER_URL
-    for base in (federation_base(post), current_app.config['SERVER_URL']):
-        prefix = base + served_path(MEDIA_DIRECTORY) + '/'
-        if post.url.startswith(prefix):
-            name = post.url[len(prefix):]
-            break
-    match = _STORED_NAME.fullmatch(name)
-    if match is None or match[1] + match[2] != match[3][:4]:
-        return None
-    path = f'{MEDIA_DIRECTORY}/{name}'
-    root = os.path.realpath(MEDIA_DIRECTORY)
-    if os.path.commonpath([root, os.path.realpath(path)]) != root:
-        return None
-    return path
 
 
 def markdown_source(document, require_media_type=True):
@@ -767,70 +292,6 @@ def markdown_source(document, require_media_type=True):
         return None
     content = source.get('content')
     return content if isinstance(content, str) else None
-
-
-def s3_key_from_url(url):
-    """The object key this URL names in OUR bucket, or None if it names none.
-
-    D1343, and the S3 half of D1324. Six places turned a URL into a key by
-    `url.replace(f'https://{S3_PUBLIC_URL}/', '')` behind
-    `url.startswith(f'https://{S3_PUBLIC_URL}')`, and both halves are wrong for a
-    value that ARRIVES FROM A PEER. `File.source_url` does arrive from a peer --
-    it is set from `request_json['object']['image']['url']` and
-    `['icon'][-1]['url']`, which is what D1324 repaired for the on-disk branch of
-    the same method while leaving this one alone. Measured, with
-    `S3_PUBLIC_URL = cdn.example.com`:
-
-        source_url                                     key sent to delete_objects
-        https://cdn.example.com/users/victim/avatar.webp  users/victim/avatar.webp
-        https://cdn.example.com.evil.test/x/y.png         the whole URL
-        https://cdn.example.com/../../secret.png          ../../secret.png
-        https://cdn.example.com/%2e%2e/secret.png         %2e%2e/secret.png
-        https://cdn.example.com/                          '' (the empty key)
-
-    The first line is a remote instance deleting any object in this instance's
-    bucket -- another user's avatar, another community's icon -- by naming it as
-    its post's image and waiting for the post to be deleted. The second is the
-    prefix test having no boundary, so a host that merely STARTS with ours passed
-    it.
-
-    So: the host must EQUAL the host of `S3_PUBLIC_URL`, any path prefix in
-    `S3_PUBLIC_URL` must be matched as a whole segment, the path is unquoted
-    before it is read (`%2e%2e` is `..`), and a key with an empty, `.` or `..`
-    segment is refused. Refusing is safe: nothing this instance wrote has such a
-    key, so no legitimate delete is lost.
-
-    Naming an object is not the same as owning it, which no URL can settle;
-    `s3_object_is_referenced_elsewhere` is what answers that.
-    """
-    if not isinstance(url, str) or not url:
-        return None
-    public = current_app.config.get('S3_PUBLIC_URL') or ''
-    if not public:
-        return None
-    base = urlparse(f'https://{public}')
-    try:
-        parsed = urlparse(url)
-    except ValueError:   # a peer's URL such as 'https://[abc/x.png'
-        return None
-    # Hosts are case-insensitive, so a peer echoing the same object back in a
-    # different case names the same object. Keys are NOT, so the path is left
-    # exactly as it reads.
-    if parsed.scheme not in ('http', 'https') or \
-            parsed.netloc.lower() != base.netloc.lower():
-        return None
-    key = unquote(parsed.path).lstrip('/')
-    prefix = unquote(base.path).strip('/')
-    if prefix:
-        if not key.startswith(prefix + '/'):
-            return None
-        key = key[len(prefix) + 1:]
-    # An empty key needs no test of its own: `''.split('/')` is `['']`, and an
-    # empty SEGMENT is already refused below. A separate `if not key` was here
-    # and no mutant could kill it (fact 708).
-    if any(segment in ('', '.', '..') for segment in key.split('/')):
-        return None
-    return key
 
 
 def s3_object_is_referenced_elsewhere(url, file_id=None, post_id=None):
@@ -2311,51 +1772,6 @@ class StoryView(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
     post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), primary_key=True, index=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-
-
-class GpodderDevice(db.Model):
-    """A device of a person's in gpodder sync (plan W4b; spec 2026-11-12-gpodder-sync-design §4): named by the app,
-    made by its first call. A person's subscriptions are theirs, not a device's (GpodderSubscription)."""
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
-    device_id = db.Column(db.String(64), nullable=False)
-    caption = db.Column(db.String(100), nullable=False, default='')
-    type = db.Column(db.String(16), nullable=False, default='other')
-    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-    __table_args__ = (db.UniqueConstraint('user_id', 'device_id', name='uq_gpodder_device_user_device'),)
-
-
-class GpodderSubscription(db.Model):
-    """A feed URL in a person's gpodder subscriptions (ruling G2): kept, with subscribed false, once removed, so that a
-    device asking what changed since is told of the removal."""
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
-    url = db.Column(db.String(2000), nullable=False)
-    subscribed = db.Column(db.Boolean, nullable=False, default=True)
-    changed_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-    __table_args__ = (db.UniqueConstraint('user_id', 'url', name='uq_gpodder_subscription_user_url'),
-                      db.Index('ix_gpodder_subscription_user_changed', 'user_id', 'changed_at'))
-
-
-class GpodderEpisodeAction(db.Model):
-    """The newest of an action (download, delete, play, new) a person's podcast app took on an episode, for gpodder
-    sync (plan W4c; spec 2026-11-12-gpodder-sync-design §5, ruling G3). One row per person, episode and action, so the
-    table stays bounded; the episode's URL is matched by its digest, as a URL is too long to index whole."""
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
-    podcast = db.Column(db.String(2000), nullable=False)
-    episode = db.Column(db.String(2000), nullable=False)
-    episode_digest = db.Column(db.String(64), nullable=False)
-    guid = db.Column(db.String(2000))
-    action = db.Column(db.String(8), nullable=False)
-    device = db.Column(db.String(64))
-    timestamp = db.Column(db.DateTime, nullable=False)   # when the app says it was taken
-    started = db.Column(db.Integer)
-    position = db.Column(db.Integer)
-    total = db.Column(db.Integer)
-    received_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-    __table_args__ = (db.UniqueConstraint('user_id', 'episode_digest', 'action', name='uq_gpodder_episode_action'),
-                      db.Index('ix_gpodder_episode_action_user_received', 'user_id', 'received_at'))
 
 
 class StoryExpiry(db.Model):
@@ -5009,70 +4425,6 @@ class UserMute(db.Model):
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
 
-class TokenSet(db.Model):
-    """A design token set of the modern UI (modern UI spec §5.4, plan P0 task 6): a domain's (owner_id its instance
-    row), a local community's, a profile's or a user's own. `published` is the set as validated JSON (None while only a
-    draft exists); `version` rises with every change and names the stylesheet's URL, so browsers cache it for good.
-    `draft` is a set being edited, checked for types and bounds but not yet contrast (P5); the last published
-    versions are kept in TokenSetVersion for rollback."""
-    __tablename__ = 'token_set'
-    __table_args__ = (db.UniqueConstraint('owner_kind', 'owner_id', name='uq_token_set_owner'),)
-    id = db.Column(db.Integer, primary_key=True)
-    owner_kind = db.Column(db.String(10), nullable=False)   # domain, community, profile, user (app.tokens.KINDS)
-    owner_id = db.Column(db.Integer, nullable=False)
-    published = db.Column(JSONB)
-    version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    draft = db.Column(JSONB)
-    draft_updated_at = db.Column(db.DateTime)
-    published_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
-
-
-class TokenAsset(db.Model):
-    """A font or image a token set's owner uploaded (modern UI spec §5.1, §5.2, §5.4; plan P8): checked and re-encoded
-    on upload (app.tokens.assets), stored under a random name, served only at /tokens/assets/<id> with its type and
-    the owner's visibility. It belongs to the owner and is removed with it."""
-    __tablename__ = 'token_asset'
-    __table_args__ = (db.Index('ix_token_asset_owner', 'owner_kind', 'owner_id'),)
-    id = db.Column(db.Integer, primary_key=True)
-    owner_kind = db.Column(db.String(10), nullable=False)
-    owner_id = db.Column(db.Integer, nullable=False)
-    kind = db.Column(db.String(8), nullable=False)   # font, image
-    name = db.Column(db.String(100), nullable=False)
-    path = db.Column(db.String(255), nullable=False)
-    mime_type = db.Column(db.String(40), nullable=False)
-    size = db.Column(db.Integer, nullable=False)
-    digest = db.Column(db.String(64), nullable=False)
-    width = db.Column(db.Integer)
-    height = db.Column(db.Integer)
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class MergedViewTheme(db.Model):
-    """Which theme a merged community page shows (modern UI spec §7.1, plan P7): per domain (its instance row) and
-    name (`plain_names.name_key`), a member community's, or none. No row: the representative's."""
-    __tablename__ = 'merged_view_theme'
-    __table_args__ = (db.UniqueConstraint('instance_id', 'name_key', name='uq_merged_view_theme'),)
-    id = db.Column(db.Integer, primary_key=True)
-    instance_id = db.Column(db.Integer, nullable=False)
-    name_key = db.Column(db.String(255), nullable=False)
-    community_id = db.Column(db.Integer, db.ForeignKey('community.id', ondelete='CASCADE'))
-    shows_none = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-
-
-class TokenSetVersion(db.Model):
-    """A published version of a token set, kept for rollback (modern UI spec §5.4; the last HISTORY_KEPT)."""
-    __tablename__ = 'token_set_version'
-    __table_args__ = (db.UniqueConstraint('token_set_id', 'version', name='uq_token_set_version'),)
-    id = db.Column(db.Integer, primary_key=True)
-    token_set_id = db.Column(db.Integer, db.ForeignKey('token_set.id', ondelete='CASCADE'), nullable=False)
-    version = db.Column(db.Integer, nullable=False)
-    data = db.Column(JSONB, nullable=False)
-    published_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    published_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
-    published_by = db.relationship('User', foreign_keys=[published_by_id])
-
-
 class Settings(db.Model):
     name = db.Column(db.String(50), primary_key=True)
     value = db.Column(db.String(1024))
@@ -5097,17 +4449,6 @@ class UserFollowRequest(db.Model):
     uuid = db.Column(UUID(as_uuid=True), index=True, default=uuid.uuid4)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     follow_id = db.Column(db.Integer, db.ForeignKey('user.id'))
-
-
-class Referral(db.Model):
-    """Who referred whom (spec 2026-10-31 referral codes): one row per account created with a referral code."""
-    id = db.Column(db.Integer, primary_key=True)
-    referrer_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), index=True)
-    referred_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), unique=True, nullable=False)
-    code = db.Column(db.String(36), nullable=False, index=True)   # the code used, so a regenerated code's uses are told apart
-    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-    referrer = db.relationship('User', foreign_keys=[referrer_id])
-    referred = db.relationship('User', foreign_keys=[referred_id])
 
 
 class UserRegistration(db.Model):
@@ -5651,60 +4992,6 @@ class WatchedWordList(db.Model):
     __table_args__ = (db.Index('ix_watched_word_list_list_name', 'list_name', unique=True),)
 
 
-class EmailDomainBlock(db.Model):
-    """An e-mail domain an admin refuses, and every domain under it (app.shared.sign_up_blocks)."""
-    __tablename__ = 'email_domain_block'
-    id = db.Column(db.Integer, primary_key=True)
-    domain = db.Column(db.String(255), nullable=False, unique=True)
-    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-
-
-class CanonicalEmailBlock(db.Model):
-    """An e-mail address an admin refuses in every spelling, kept only as the SHA-256 digest of its canonical form
-    (app.shared.sign_up_blocks.canonical_email)."""
-    __tablename__ = 'canonical_email_block'
-    id = db.Column(db.Integer, primary_key=True)
-    canonical_email_hash = db.Column(db.String(64), nullable=False, unique=True)
-    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
-
-
-@cache.memoize(timeout=30)
-def any_email_blocks() -> bool:
-    """Whether an admin blocks any e-mail domain or address: a site with none asks nothing more of a sign-in."""
-    return db.session.query(EmailDomainBlock.id).first() is not None or \
-        db.session.query(CanonicalEmailBlock.id).first() is not None
-
-
-def _blocked(domain: str | None, digest: str | None) -> bool:
-    if domain is None or not any_email_blocks():
-        return False
-    domains = email_address.domain_and_parents(domain)
-    if db.session.query(EmailDomainBlock.id).filter(EmailDomainBlock.domain.in_(domains)).first() is not None:
-        return True
-    return digest is not None and \
-        db.session.query(CanonicalEmailBlock.id).filter_by(canonical_email_hash=digest).first() is not None
-
-
-def email_refused(address) -> bool:
-    """Whether `address` may not be taken at sign-up or as a new address: one that does not parse or reads differently
-    under IDNA2003 (app.email_address.sign_up_domain), or one an admin blocks by its domain, a domain above it, or the
-    address itself. None or '' is no address, which the forms refuse on their own."""
-    if not isinstance(address, str) or not address.strip():
-        return False
-    domain = email_address.sign_up_domain(address)
-    return domain is None or _blocked(domain, email_address.canonical_hash(address))
-
-
-def user_email_refused(user) -> bool:
-    """Whether `user` (local) may not sign in, or act through a session or a token, because an admin blocks their
-    address, read from its stored normal form (an address that does not parse leniently, never let through); never the
-    first account, as no ban stops it."""
-    if user.id == 1 or user.ap_id is not None or not user.email:
-        return False
-    domain = user.email_normal_domain or email_address.stored_domain(user.email)
-    return _blocked(domain, user.email_canonical_hash or email_address.canonical_hash(user.email))
-
-
 class Site(db.Model):
     """The server: what is one thing for every domain it answers on (spec 2026-11-20-multitenant-domain-config-design.md).
     What each domain configures for itself is its `DomainConfig`; the default domain's is the row with no domain, and the
@@ -6112,60 +5399,6 @@ for _name in OWN_COLUMNS:
 # Who may register and who may read: a sister's own value (None: the default domain's), the default domain's the default row's
 for _name in ('registration_mode', 'private_instance'):
     setattr(SiteDomain, _name, _forward(_name, SiteDomain.config))
-
-class CustomTheme(db.Model):
-    """A theme a domain's theme holders made by copying another: CSS plus uploaded files (custom themes spec §3.1).
-    Theme columns name it `custom:<id>` (app.custom_themes). It counts only on its own domain."""
-    __tablename__ = 'custom_theme'
-    __table_args__ = (
-        Index('ix_custom_theme_domain_name', 'site_domain_id', func.lower(text('name')), unique=True),
-    )
-    id = db.Column(db.Integer, primary_key=True)
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', name='fk_custom_theme_site_domain_id',
-                                                         ondelete='CASCADE'), nullable=False, index=True)
-    name = db.Column(db.String(100), nullable=False)
-    base_theme = db.Column(db.String(20), nullable=False)   # the shipped theme whose templates and scripts.js render
-    css = db.Column(db.Text, nullable=False, default='', server_default='')
-    retired = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # offered in no picker
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    updated_by = db.Column(db.Integer, db.ForeignKey('user.id', name='fk_custom_theme_updated_by', ondelete='SET NULL'))
-    files = db.relationship('CustomThemeFile', backref='theme', cascade='all, delete-orphan', passive_deletes=True,
-                            order_by='CustomThemeFile.filename')
-    # Theme code (phase 6, app.theme_code): only holders of `manage theme code` set these.
-    script = db.Column(db.Text)   # the theme's scripts.js; None: its base theme's
-    # The last render that failed in its code and was rendered again without it (app.theme_code.last_failure)
-    code_failed_template = db.Column(db.String(255))
-    code_failure = db.Column(db.Text)
-    code_failed_at = db.Column(db.DateTime)
-    templates = db.relationship('CustomThemeTemplate', backref='theme', cascade='all, delete-orphan',
-                                passive_deletes=True, order_by='CustomThemeTemplate.name')
-
-
-class CustomThemeTemplate(db.Model):
-    """A custom theme's override of the app template `name` (theme code spec §3.2), loaded from here by
-    app.theme_code's loader."""
-    __tablename__ = 'custom_theme_template'
-    __table_args__ = (db.UniqueConstraint('custom_theme_id', 'name', name='uq_custom_theme_template_name'),)
-    id = db.Column(db.Integer, primary_key=True)
-    custom_theme_id = db.Column(db.Integer, db.ForeignKey('custom_theme.id', name='fk_custom_theme_template_theme_id',
-                                                          ondelete='CASCADE'), nullable=False, index=True)
-    name = db.Column(db.String(255), nullable=False)
-    source = db.Column(db.Text, nullable=False, default='')
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class CustomThemeFile(db.Model):
-    """An image or font a custom theme's CSS names as `url(files/<filename>)`; stored at `path`."""
-    __tablename__ = 'custom_theme_file'
-    __table_args__ = (db.UniqueConstraint('custom_theme_id', 'filename', name='uq_custom_theme_file_name'),)
-    id = db.Column(db.Integer, primary_key=True)
-    custom_theme_id = db.Column(db.Integer, db.ForeignKey('custom_theme.id', name='fk_custom_theme_file_theme_id',
-                                                          ondelete='CASCADE'), nullable=False, index=True)
-    filename = db.Column(db.String(100), nullable=False)
-    path = db.Column(db.String(255), nullable=False)
-    mime_type = db.Column(db.String(64), nullable=False)
-    size = db.Column(db.Integer, nullable=False)
 
 
 class InstanceInUse(ValueError):
@@ -6703,153 +5936,6 @@ class CmsPage(db.Model):
     members_only = db.Column(db.Boolean, default=False, nullable=False, server_default=db.false())  # anonymous: log in
 
 
-class PaymentProvider(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    kind = db.Column(db.String(20), nullable=False, unique=True)
-    enabled = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
-    credentials = db.Column(db.Text)   # sealed by app/payments/credentials.py
-    settings = db.Column(db.JSON)      # nothing secret
-
-
-class Offer(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    provider_kind = db.Column(db.String(20), nullable=False)
-    kind = db.Column(db.String(20), nullable=False)   # donation, subscription, link
-    title = db.Column(db.String(255), nullable=False)
-    offer_group = db.Column(db.String(50), nullable=False)   # a new subscription replaces others in its group (M7)
-    provider_price_id = db.Column(db.String(255))
-    url = db.Column(db.String(1024))   # a link-out's address (kind 'link'), which is all a link-out has
-    amount_minor = db.Column(db.BigInteger)   # NULL only for a plan migrated from the environment, until it is imported
-    currency = db.Column(db.String(3))
-    interval = db.Column(db.String(10))
-    grants_donor = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
-    donor_days = db.Column(db.Integer)   # how long a one-off payment grants the label; NULL means for good
-    position = db.Column(db.Integer, nullable=False, default=0, server_default='0')
-    active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
-    created_at = db.Column(db.DateTime, default=utcnow)
-
-
-class OfferDomain(db.Model):
-    """Which domains an offer is on. No rows means all of them (M2)."""
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='CASCADE'), primary_key=True)
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='CASCADE'), primary_key=True)
-
-
-class Payment(db.Model):
-    """The ledger (M6): no names, emails or IP addresses. Only app/payments/core.py writes it."""
-    __table_args__ = (db.UniqueConstraint('provider_kind', 'provider_reference', name='uq_payment_provider_reference'),)
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), index=True)
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id'), index=True)
-    provider_kind = db.Column(db.String(20), nullable=False)
-    provider_reference = db.Column(db.String(255), nullable=False)
-    amount_minor = db.Column(db.BigInteger, nullable=False)
-    currency = db.Column(db.String(3), nullable=False)
-    status = db.Column(db.String(20), nullable=False)   # paid, refunded, mismatch
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
-    settled_at = db.Column(db.DateTime)
-
-
-class MemberSubscription(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id'), index=True)   # NULL: migrated, and in group 'legacy'
-    provider_kind = db.Column(db.String(20), nullable=False)
-    provider_reference = db.Column(db.String(255), nullable=False, unique=True)
-    status = db.Column(db.String(20), nullable=False)   # active, ended
-    current_period_end = db.Column(db.DateTime)
-    created_at = db.Column(db.DateTime, default=utcnow)
-    ended_at = db.Column(db.DateTime)
-    ends_at = db.Column(db.DateTime)   # cancelled, and paid up until then (plan phase 3, S22)
-    reminded_at = db.Column(db.DateTime)   # last told their prepaid period is about to run out: daily, from 10 days before
-    # One that renews by itself: the provider's next billing date, so what it is paid through. Prepaid ones keep their end
-    # in current_period_end, which the expiry sweep keeps to; this one ends only when the provider says so.
-    renews_at = db.Column(db.DateTime)
-    # An organizer reward period: when its member was told the next one will not follow (organizer reward D4, OR13)
-    renewal_noticed_at = db.Column(db.DateTime)
-    reward_stopped_at = db.Column(db.DateTime)   # the organizer reward stopped it renewing at its provider
-
-
-class BtcDailyRate(db.Model):
-    """The price of one bitcoin in a currency, fixed at midnight UTC and held for that day (plan 2026-11-15 B1, B2)."""
-    day = db.Column(db.Date, primary_key=True)
-    currency = db.Column(db.String(3), primary_key=True)   # lower case, as offers keep it
-    rate = db.Column(db.Numeric(24, 8), nullable=False)
-    fixed_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class BtcpayInvoice(db.Model):
-    """A BTCPay invoice this site made, with what it asked: its settlement is checked against this, not against the
-    invoice's metadata (B3, B4)."""
-    invoice_id = db.Column(db.String(255), primary_key=True)
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), index=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), index=True)
-    expected_minor = db.Column(db.BigInteger, nullable=False)   # the price in the site's currency, after any code
-    currency = db.Column(db.String(3), nullable=False)
-    sats = db.Column(db.BigInteger, nullable=False)
-    rate_day = db.Column(db.Date, nullable=False)
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-# The roles a subscription tier carries (plan 2026-11-16-tier-roles D1): its members hold them while they have access
-offer_role = db.Table('offer_role',
-                      db.Column('offer_id', db.Integer, db.ForeignKey('offer.id', ondelete='CASCADE'), primary_key=True),
-                      db.Column('role_id', db.Integer, db.ForeignKey('role.id', ondelete='CASCADE'), primary_key=True,
-                                index=True))
-
-
-class PromoCode(db.Model):
-    """A code to join or renew with (spec 2026-11-15-paid-membership-design.md D3, plan phase 2 G1): a gift of a free
-    period of a tier now; percent and amount off later (phase 3). A member's referral code has a row too (owner_id),
-    which carries the gift that joining with it gives (PM7)."""
-    id = db.Column(db.Integer, primary_key=True)
-    code = db.Column(db.String(64), nullable=False, unique=True)   # stored lower case and stripped (gifts.normalise)
-    kind = db.Column(db.String(10), nullable=False)   # gift, percent, amount
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), index=True)   # a gift's tier
-    periods = db.Column(db.Integer)   # a gift's length: how many of its tier's billing periods (owner 2026-11-17)
-    percent = db.Column(db.Integer)
-    amount_minor = db.Column(db.BigInteger)
-    max_uses = db.Column(db.Integer)   # NULL: as many as come
-    expires_at = db.Column(db.DateTime)
-    active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
-    owner_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), unique=True)   # a referral code's
-    # A referral code's one benefit (plan 2026-11-16 R1): NULL the site's default; 'gift' (offer_id, days), 'discount'
-    # (discount_code_id) or 'none' of its own
-    benefit = db.Column(db.String(10))
-    discount_code_id = db.Column(db.Integer, db.ForeignKey('promo_code.id', ondelete='SET NULL'))
-    # A gift or discount code an admin made for this member to hand out (owner 2026-11-16): listed on their referral
-    # page, but not a referral; it stays a working code if the account goes
-    assigned_to = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), index=True)
-    created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
-    created_at = db.Column(db.DateTime, default=utcnow)
-
-
-class PromoCodeUse(db.Model):
-    """Each use of a code, which max_uses counts and the admin sees (G1, G7)."""
-    __table_args__ = (db.UniqueConstraint('promo_code_id', 'user_id', name='uq_promo_code_use_once'),)
-
-    id = db.Column(db.Integer, primary_key=True)
-    promo_code_id = db.Column(db.Integer, db.ForeignKey('promo_code.id', ondelete='CASCADE'), nullable=False, index=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
-    subscription_id = db.Column(db.Integer, db.ForeignKey('member_subscription.id', ondelete='SET NULL'))
-    used_at = db.Column(db.DateTime, default=utcnow)
-    # A discount's use is reserved at checkout (plan phase 3 D4): the offer and the price expected, then the payment
-    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'))
-    expected_minor = db.Column(db.BigInteger)
-    payment_id = db.Column(db.Integer, db.ForeignKey('payment.id', ondelete='SET NULL'))
-
-
-class PaymentEvent(db.Model):
-    """Which provider events have been applied, so a repeated webhook does nothing."""
-    __table_args__ = (db.UniqueConstraint('provider_kind', 'event_id', name='uq_payment_event'),)
-
-    id = db.Column(db.Integer, primary_key=True)
-    provider_kind = db.Column(db.String(20), nullable=False)
-    event_id = db.Column(db.String(255), nullable=False)
-    received_at = db.Column(db.DateTime, default=utcnow)
-
-
 class InstanceChooser(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     domain = db.Column(db.String(100), index=True)
@@ -7246,68 +6332,6 @@ class RssFeedItem(db.Model):
     )
 
 
-class DiscoveryEntry(db.Model):
-    """An actor an opt-in directory lists (interop D24): a PeerTube channel, a Castopod podcast, or a
-    Mastodon/Pixelfed person. Third-party data, stored as plain text and escaped on render; nothing is
-    fetched from `actor_url` or `avatar_url` until someone follows or joins. Built daily by
-    `flask refresh_discovery` (app/discovery/refresh.py), which upserts on `actor_url`.
-    """
-    __tablename__ = 'discovery_entry'
-    id = db.Column(db.Integer, primary_key=True)
-    kind = db.Column(db.String(10), nullable=False, index=True)         # 'community' or 'person'
-    platform = db.Column(db.String(20), nullable=False)                 # 'peertube', 'castopod', 'mastodon', 'pixelfed'
-    actor_url = db.Column(db.String(1024), nullable=False, unique=True, index=True)
-    name = db.Column(db.String(256), nullable=False)
-    host = db.Column(db.String(255), nullable=False, index=True)
-    avatar_url = db.Column(db.String(1024))
-    followers = db.Column(db.Integer, nullable=False, default=0, server_default='0')
-    nsfw = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    source = db.Column(db.String(50), nullable=False)
-    first_seen = db.Column(db.DateTime, nullable=False, default=utcnow)
-    last_seen = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
-    unresolved_at = db.Column(db.DateTime, nullable=True)   # sync_discovery found no community here: retried after UNRESOLVED_RETRY
-
-
-class DiscoverySync(db.Model):
-    """A community this instance keeps synced on its own (interop D24 proactive sync): followed by the instance
-    actor (/actor) and polled daily. Built by app/discovery/sync.py's reconcile; the community and its posts
-    outlive the row."""
-    __tablename__ = 'discovery_sync'
-    community_id = db.Column(db.Integer, db.ForeignKey('community.id', ondelete='CASCADE'), primary_key=True)
-    entry_id = db.Column(db.Integer, db.ForeignKey('discovery_entry.id', ondelete='SET NULL'), nullable=True)
-    follow_target = db.Column(db.String(1024), nullable=False)   # the actor the Follow goes to, case kept
-    follow_uuid = db.Column(db.String(36), nullable=True, index=True)
-    follow_state = db.Column(db.String(10), nullable=False, default='none', server_default='none')
-    followed_at = db.Column(db.DateTime, nullable=True)
-    last_polled_at = db.Column(db.DateTime, nullable=True)
-    last_error = db.Column(db.String(255), nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class DiscoveryPersonSync(db.Model):
-    """A Pixelfed account this instance keeps seeded into microblogs (spec 2026-10-29): followed by the instance actor
-    (/actor) and its Atom feed polled daily. discovery_sync's twin for a person, whose key is a community. Built by
-    app/discovery/people.py's reconcile; the account and its posts outlive the row."""
-    __tablename__ = 'discovery_person_sync'
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
-    entry_id = db.Column(db.Integer, db.ForeignKey('discovery_entry.id', ondelete='SET NULL'), nullable=True)
-    follow_target = db.Column(db.String(1024), nullable=False)   # the actor the Follow goes to, case kept
-    follow_uuid = db.Column(db.String(36), nullable=True, index=True)
-    follow_state = db.Column(db.String(10), nullable=False, default='none', server_default='none')
-    followed_at = db.Column(db.DateTime, nullable=True)
-    last_polled_at = db.Column(db.DateTime, nullable=True)
-    last_error = db.Column(db.String(255), nullable=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class DiscoveryExclusion(db.Model):
-    """An actor URL (lower-cased) the proactive sync must never follow again, because an admin deleted the community
-    it resolved to (interop D24). Written by app/discovery/sync.py's forget_synced_community."""
-    __tablename__ = 'discovery_exclusion'
-    actor_url = db.Column(db.String(1024), primary_key=True)
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
 class Relay(db.Model):
     """An ActivityPub relay the instance actor subscribes to (spec 2026-10-08-activitypub-relays)."""
     __tablename__ = 'relay'
@@ -7406,198 +6430,6 @@ def ap_parse_datetime(dt_str: str) -> datetime:
     """
     dt = pendulum.parse(dt_str, strict=False)
     return datetime(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, dt.microsecond)
-
-
-class ErrorCount(db.Model):
-    """How many times an error of one kind was logged on one day by one unit (app/error_counts.py). The kind is a
-    class and a source line, never a message; the rows are pruned after 21 days."""
-    __tablename__ = 'error_count'
-    day = db.Column(db.Date, primary_key=True)
-    unit = db.Column(db.String(32), primary_key=True)
-    kind = db.Column(db.String(256), primary_key=True)
-    level = db.Column(db.String(8), primary_key=True)
-    count = db.Column(db.Integer, nullable=False, default=0)
-
-
-class DeliveryCount(db.Model):
-    """How many outbound deliveries to one host got one status in one hour (app/delivery_health.py). The status is the
-    peer's HTTP status code, or 'timeout' or 'error'; last_error is the last non-success answer, cut short. Pruned
-    after 21 days."""
-    __tablename__ = 'delivery_count'
-    hour = db.Column(db.DateTime, primary_key=True)
-    host = db.Column(db.String(256), primary_key=True)
-    status = db.Column(db.String(16), primary_key=True)
-    count = db.Column(db.Integer, nullable=False, default=0)
-    last_error = db.Column(db.String(256))
-
-
-class DeliveryAlert(db.Model):
-    """One episode of peers refusing our deliveries (app/delivery_health.py): its scope ('software:lemmy' or
-    'host:example.social'), when it was raised and when it ended (NULL while open), and what was seen."""
-    __tablename__ = 'delivery_alert'
-    id = db.Column(db.Integer, primary_key=True)
-    scope = db.Column(db.String(300), nullable=False, index=True)
-    opened_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    closed_at = db.Column(db.DateTime)
-    detail = db.Column(db.Text)
-
-
-class SocialConnection(db.Model):
-    """A member's account on another service that their posts are published to (connected accounts, spec
-    2026-11-13). The tokens are sealed under CONNECTIONS_SECRETS_KEY (app.connections.tokens), never stored plain."""
-    __tablename__ = 'social_connection'
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
-    service = db.Column(db.String(20), nullable=False)          # app.connections.SERVICES key
-    variant = db.Column(db.String(20))                          # Instagram: facebook_login | instagram_login (C6)
-    remote_id = db.Column(db.String(255), nullable=False)       # DID, Page id, IG user id, channel id
-    remote_name = db.Column(db.String(255), nullable=False, default='')   # handle, Page or channel name, for display
-    sealed_tokens = db.Column(db.Text, nullable=False)
-    default_on = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
-    state = db.Column(db.String(10), nullable=False, default='ok', server_default='ok')   # ok | reauth
-    reauth_at = db.Column(db.DateTime)   # since when it is `reauth`: a service may allow its data only so long after
-    last_error = db.Column(db.String(255))
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    # which app issued its tokens (spec 18, C10, C11): the domain whose own app it was (NULL: the instance's), and
-    # that app's client id, so a different app later means the member connects again
-    app_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='SET NULL'))
-    app_client_id = db.Column(db.String(255))
-    # Bluesky (ATProto spec 2026-11-23 §5): variant is hosted | oauth; the member's one identity on the network (the
-    # account their likes, replies and follows go out as); whether posts written outside PieFed come in as theirs;
-    # and a hosted account's place: active | waiting | deactivated | moved (NULL for every other connection)
-    is_identity = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    import_own = db.Column(db.Boolean, nullable=False, default=False, server_default='false')
-    slot_state = db.Column(db.String(12))
-    slot_pinned = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # an admin's grant: kept whatever the policy
-
-    user = db.relationship('User', backref=db.backref('social_connections', passive_deletes=True))
-
-    __table_args__ = (db.UniqueConstraint('user_id', 'service', 'remote_id', name='uq_social_connection_account'),
-                      db.Index('uq_social_connection_identity', 'user_id', unique=True,
-                               postgresql_where=db.text('is_identity')),)
-
-
-class SocialCrosspost(db.Model):
-    """One post's copy on one connected account, from the member's choice on the post form to its deletion there."""
-    __tablename__ = 'social_crosspost'
-    id = db.Column(db.Integer, primary_key=True)
-    post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), nullable=False, index=True)
-    connection_id = db.Column(db.Integer, db.ForeignKey('social_connection.id', ondelete='SET NULL'), index=True)
-    service = db.Column(db.String(20), nullable=False)
-    variant = db.Column(db.String(20))       # the connection's, when sent: which API can delete it (C6)
-    # waiting (chosen, post not published) | queued | sent | failed | deleted | skipped | manual (delete by hand)
-    # | unconfirmed (its publishing call got no answer: it may be there, spec 19.2)
-    state = db.Column(db.String(20), nullable=False, default='waiting', index=True)
-    remote_id = db.Column(db.String(512))
-    remote_url = db.Column(db.String(1024))
-    attempts = db.Column(db.Integer, nullable=False, default=0, server_default='0')
-    next_attempt_at = db.Column(db.DateTime, index=True)
-    last_error = db.Column(db.String(255))
-    sent_at = db.Column(db.DateTime)
-    edited_at = db.Column(db.DateTime)
-    progress = db.Column(db.JSON)            # what attempts at sending it have done so far (Progress, spec 19.2)
-
-    post = db.relationship('Post', backref=db.backref('social_crossposts', passive_deletes=True))
-    connection = db.relationship('SocialConnection', backref=db.backref('crossposts', passive_deletes=True))
-
-    __table_args__ = (db.UniqueConstraint('post_id', 'connection_id', name='uq_social_crosspost_post_connection'),)
-
-
-class AtprotoRecord(db.Model):
-    """An ATProto record that is not a post's copy (ATProto spec §5), either way: a reply, like, repost, follow or
-    block a member's identity made (out), or a post or reply that came in. A write whose row exists is not sent
-    again, and a record that comes in under a URI of ours is our own echo."""
-    __tablename__ = 'atproto_record'
-    id = db.Column(db.Integer, primary_key=True)
-    uri = db.Column(db.String(512), nullable=False, unique=True)    # at://<did>/<collection>/<rkey>
-    cid = db.Column(db.String(128))
-    did = db.Column(db.String(255), nullable=False, index=True)
-    collection = db.Column(db.String(64), nullable=False)
-    rkey = db.Column(db.String(64), nullable=False)
-    direction = db.Column(db.String(3), nullable=False)             # out | in
-    connection_id = db.Column(db.Integer, db.ForeignKey('social_connection.id', ondelete='CASCADE'), index=True)
-    post_id = db.Column(db.Integer, db.ForeignKey('post.id', ondelete='CASCADE'), index=True)
-    post_reply_id = db.Column(db.Integer, db.ForeignKey('post_reply.id', ondelete='CASCADE'), index=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), index=True)   # followed, blocked
-    vote_kind = db.Column(db.String(10))
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-
-
-class AtprotoCursor(db.Model):
-    """Where the Jetstream consumer is in the stream (ATProto spec §5, §7): one row, its `seq`."""
-    __tablename__ = 'atproto_cursor'
-    id = db.Column(db.Integer, primary_key=True)
-    seq = db.Column(db.BigInteger, nullable=False, default=0)
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
-
-
-class ConnectionApp(db.Model):
-    """A domain's own developer app for connected accounts (spec 18, C8): a Meta app, an Instagram app, a Google
-    client or a Bluesky key, used by the domain's members instead of the instance's. The client id is public; the
-    secret (or the Bluesky key) is sealed under CONNECTIONS_SECRETS_KEY."""
-    __tablename__ = 'connection_app'
-    id = db.Column(db.Integer, primary_key=True)
-    site_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='CASCADE'), nullable=False,
-                               index=True)
-    kind = db.Column(db.String(20), nullable=False)   # app.connections.apps.KINDS
-    client_id = db.Column(db.String(255), nullable=False)
-    sealed_secret = db.Column(db.Text, nullable=False)
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
-
-    __table_args__ = (db.UniqueConstraint('site_domain_id', 'kind', name='uq_connection_app_domain_kind'),)
-
-
-class EmailTemplate(db.Model):
-    """An admin's text for a built-in email (spec 2026-11-24-admin-messaging D3): its subject and Markdown body, with
-    the catalogue's placeholders. No row means the bundled templates."""
-    __tablename__ = 'email_template'
-    key = db.Column(db.String(50), primary_key=True)   # app.messaging.catalog
-    subject = db.Column(db.String(255), nullable=False)
-    body = db.Column(db.Text, nullable=False)
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
-    updated_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
-
-
-class AdminMessage(db.Model):
-    """A message an admin writes to members (spec 2026-11-24-admin-messaging D10-D17)."""
-    __tablename__ = 'admin_message'
-    id = db.Column(db.Integer, primary_key=True)
-    subject = db.Column(db.String(255), nullable=False)
-    body = db.Column(db.Text, nullable=False)   # Markdown, with {name}, {site_name}, {site_url}
-    audience = db.Column(db.String(10), nullable=False, default='all')   # all, filtered, picked (D12)
-    domain_ids = db.Column(MutableList.as_mutable(ARRAY(db.Integer)))   # filtered: home domain is one of these
-    role_ids = db.Column(MutableList.as_mutable(ARRAY(db.Integer)))   # filtered: holds one of these roles
-    subscription = db.Column(db.String(10))   # filtered: None, 'any', 'none' or 'offers'
-    offer_ids = db.Column(MutableList.as_mutable(ARRAY(db.Integer)))   # subscription 'offers': holds one of these
-    service_notice = db.Column(db.Boolean, nullable=False, default=False)   # reaches opted-out members (MS4)
-    # The domain every copy is sent from, its name and links (MS6, D24); None: each reader's home domain
-    from_domain_id = db.Column(db.Integer, db.ForeignKey('site_domain.id', ondelete='SET NULL'))
-    status = db.Column(db.String(10), nullable=False, default='draft')   # draft, scheduled, sending, sent (D11)
-    scheduled_for = db.Column(db.DateTime, index=True)
-    created_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
-    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
-    heartbeat_at = db.Column(db.DateTime)   # last sign of life of the task sending it (D17)
-    sent_at = db.Column(db.DateTime)
-    sent_count = db.Column(db.Integer, nullable=False, default=0)
-    failed_count = db.Column(db.Integer, nullable=False, default=0)
-
-
-class AdminMessagePick(db.Model):
-    """An account an admin message with audience 'picked' goes to (D12)."""
-    __tablename__ = 'admin_message_pick'
-    message_id = db.Column(db.Integer, db.ForeignKey('admin_message.id', ondelete='CASCADE'), primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
-
-
-class AdminMessageDelivery(db.Model):
-    """One recipient of an admin message, claimed before the mail is handed over, so nobody gets it twice (D16)."""
-    __tablename__ = 'admin_message_delivery'
-    message_id = db.Column(db.Integer, db.ForeignKey('admin_message.id', ondelete='CASCADE'), primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
-    claimed_at = db.Column(db.DateTime, nullable=False, default=utcnow)
-    sent_at = db.Column(db.DateTime)
-    error = db.Column(db.String(255))
 
 
 # What the models themselves ask, or a module they import: it cannot come from app.utils, which imports this one.

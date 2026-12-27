@@ -67,7 +67,8 @@ from app.activitypub.util import create_post, update_post_from_activity
 from app.community.forms import CreateLinkForm, CreateVideoForm
 from app.constants import POST_TYPE_LINK
 from app.models import Domain, File, Post, Site
-from app.utils import is_video_hosting_site, url_is_parseable
+from app.utils import is_video_hosting_site
+from app.url_checks import url_is_parseable
 from tests.factories import make_community, make_domain, make_instance, make_post, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

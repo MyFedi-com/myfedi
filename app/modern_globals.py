@@ -18,7 +18,7 @@ import app.tokens as tokens
 from app.profiles import field_html
 from app.reads.timeline import reply_ancestors
 import app.reads.tube as tube
-from app.models import media_of, rendition_name, renditions_of
+from app.media_paths import media_of, rendition_name, renditions_of
 from app.models import MediaCaption
 from app.media_captions import CaptionError, transcript
 from app.models import ProfilePin

@@ -12,8 +12,8 @@ import logging
 import pytest
 
 from app import cache, db
-from app.activitypub.util import actor_json_to_model, delivery_inbox_of, hosted_inbox_hosts, off_host_inbox, \
-    shared_inbox_of
+from app.activitypub.util import actor_json_to_model
+from app.activitypub.inboxes import delivery_inbox_of, hosted_inbox_hosts, off_host_inbox, shared_inbox_of
 from app.models import User
 from app.utils import set_setting
 from tests.factories import peer_actor_json, peer_instance

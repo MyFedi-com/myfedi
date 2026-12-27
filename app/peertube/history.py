@@ -9,7 +9,8 @@ from sqlalchemy import desc, select
 
 from app.extensions import db
 from app.mastodon.timelines import readable
-from app.models import Post, media_of, read_posts, utcnow
+from app.models import Post, read_posts, utcnow
+from app.media_paths import media_of
 from app.peertube import bp, entities
 from app.peertube.auth import problem, signed_in
 from app.peertube.entities import find_video, not_found

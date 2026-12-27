@@ -14,7 +14,8 @@ from app.activitypub.util import actor_json_to_model, refresh_user_profile_task
 from app.mastodon.entities import account, custom_emojis
 from app.mastodon.statuses import Page, status
 from app.models import ChatMessage, Emoji, PostReplyVote, PostVote
-from app.utils import emoji_img, forget_emoji, utcnow
+from app.utils import forget_emoji, utcnow
+from app.emoji_html import emoji_img
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_site, make_user, \
     peer_actor_json
 from tests.test_inbox_dispatch_chat import chat_activity

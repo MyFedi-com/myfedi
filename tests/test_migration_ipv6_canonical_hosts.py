@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from app import db
 from app.models import AllowedInstances, BannedInstances, DefederationSubscription, Domain, DomainBlock
-from app.utils import canonical_host
+from app.url_checks import canonical_host
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_user
 
 MIGRATION = Path(__file__).resolve().parent.parent / 'migrations' / 'versions' / '3d52b8a19cf5_ipv6_canonical_hosts.py'

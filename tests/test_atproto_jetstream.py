@@ -10,7 +10,8 @@ import websockets
 
 from app import db
 from app.atproto import actors, ingest, jetstream
-from app.models import AtprotoCursor, SocialConnection, User, UserFollower
+from app.models import User, UserFollower
+from app.tables.connections import AtprotoCursor, SocialConnection
 from tests.atproto_fake import plc
 from tests.factories import make_user
 from tests.test_community_add_post import instance

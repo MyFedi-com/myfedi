@@ -8,7 +8,8 @@ from flask_babel import _, force_locale
 from app.extensions import db
 from app.constants import NOTIF_DEFAULT
 from app.email import send_organizer_reward_email
-from app.models import MemberSubscription, Notification, Offer, User, utcnow
+from app.models import Notification, User, utcnow
+from app.tables.payments import MemberSubscription, Offer
 from app.organizer_reward import threshold
 from app.payments.adapters import adapter_for
 from app.utils import get_recipient_language

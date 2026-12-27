@@ -18,8 +18,9 @@ import httpx
 import pytest
 
 from app import db, httpx_client
-from app.utils import FETCH_MAX_BYTES, FETCH_MAX_SECONDS, ResponseTooLarge, UnreadableEncoding, _DECODE_STEP, \
-    _capped_get, _capped_request, get_request, get_request_instance
+from app.utils import get_request, get_request_instance
+from app.capped_fetch import FETCH_MAX_BYTES, FETCH_MAX_SECONDS, ResponseTooLarge, UnreadableEncoding, _DECODE_STEP, \
+    _capped_get, _capped_request
 from tests.factories import make_instance
 
 URI = 'https://peer.example/thing'
@@ -44,7 +45,8 @@ def sleeps(monkeypatch):
 def clock(monkeypatch):
     """A fake time.monotonic for app.utils: advance it with clock[0] += seconds."""
     now = [1000.0]
-    monkeypatch.setattr('app.utils.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
+    for module in ('app.utils', 'app.capped_fetch'):   # both read the clock
+        monkeypatch.setattr(f'{module}.time', SimpleNamespace(**{**vars(time), 'monotonic': lambda: now[0]}))
     return now
 
 
@@ -280,7 +282,7 @@ class _RecordingZlib:
 @pytest.fixture
 def recording_zlib(monkeypatch):
     recorder = _RecordingZlib()
-    monkeypatch.setattr('app.utils.zlib', recorder)
+    monkeypatch.setattr('app.capped_fetch.zlib', recorder)
     return recorder
 
 
@@ -429,7 +431,7 @@ class TestCompressedBodies:
             def flush(self, *args):
                 return b'x' * 11
 
-        monkeypatch.setattr('app.utils._Inflater', lambda encoding: HoldsBack())
+        monkeypatch.setattr('app.capped_fetch._Inflater', lambda encoding: HoldsBack())
         http_mock.get(URI).respond(200, content=iter([b'packed']), headers={'Content-Encoding': 'gzip'})
 
         with pytest.raises(ResponseTooLarge):

@@ -17,10 +17,13 @@ import app.extensions as app_pkg
 import app.local_only as local_only
 import app.storefront as storefront
 from app import constants
-from app.activitypub.util import activitypub_visibility, can_view, castopod_episode_url, content_warning_from, \
-    fetch_castopod_episode_audio, find_flair_or_create, find_licence_or_create, gallery_attachments, \
-    gallery_image_is_blocked, language_variants_from, MEDIA_OBJECT_TYPES, media_url_from, MEDIA_URL_KIND, \
-    object_language, podcast_episode_title, quote_id_from, remote_emoji, set_post_gallery
+from app.activitypub.util import can_view, fetch_castopod_episode_audio, find_flair_or_create, find_licence_or_create, \
+    object_language, remote_emoji
+from app.activitypub.castopod_episodes import castopod_episode_url, podcast_episode_title
+from app.activitypub.galleries import gallery_attachments, gallery_image_is_blocked, set_post_gallery
+from app.activitypub.content_fields import content_warning_from, language_variants_from, MEDIA_OBJECT_TYPES, \
+    media_url_from, MEDIA_URL_KIND, quote_id_from
+from app.activitypub.addressing import activitypub_visibility
 from app.activitypub.objects import find_hashtag_or_create, host_of
 from app.shared.post_images import make_image_sizes
 from app.shared.post_notices import notify_about_post, notify_about_post_reply
@@ -28,11 +31,11 @@ from app.clock import utcnow
 from app.constants import AUTOMATED_REPORTER, NOTIF_MENTION, NOTIF_REPLY, NOTIF_REPORT, POST_STATUS_PUBLISHED, \
     VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
 from app.extensions import cache, db
-from app.models import _as_dict, _as_float, _as_int, _as_text, _as_url, ai_verdict, Community, Event, File, \
-    image_url_from, is_more_info_link, mark_audio_attachment, markdown_source, more_info_url_from, Notification, \
-    NotificationSubscription, parse_ap_published, parse_ap_timestamp, Poll, PollChoice, Post, post_stored_hooks, \
-    PostReply, PostReplyValidationError, PostReplyVote, PostVote, recent_ai_detections, storable_alt_text, User, \
-    video_preview
+from app.models import ai_verdict, Community, Event, File, mark_audio_attachment, markdown_source, Notification, \
+    NotificationSubscription, Poll, PollChoice, Post, post_stored_hooks, PostReply, PostReplyValidationError, \
+    PostReplyVote, PostVote, recent_ai_detections, storable_alt_text, User
+from app.ap_values import _as_dict, _as_float, _as_int, _as_text, _as_url, image_url_from, is_more_info_link, \
+    more_info_url_from, parse_ap_published, parse_ap_timestamp, video_preview
 from app.onion import is_onion_request
 from app.permissions import recipient_ids
 from app.relays import current_relay_id
@@ -42,7 +45,8 @@ from app.utils import allowlist_html, blocked_or_banned_instances, blocked_phras
     mark_site_active, markdown_to_html, microblog_content_to_link, microblog_content_to_title, notify_admin, \
     opengraph_parse, recently_upvoted_post_replies, recently_upvoted_posts, reply_already_exists, \
     reply_is_just_link_to_gif_reaction, reply_is_low_effort, retrieve_image_hash, shorten_string, site_language_id, \
-    strip_quote_fallback, tagged_hrefs, url_is_storable, wilson_confidence_lower_bound
+    strip_quote_fallback, tagged_hrefs, wilson_confidence_lower_bound
+from app.url_checks import url_is_storable
 
 
 def event_link_from(event_json: dict):

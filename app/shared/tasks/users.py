@@ -8,7 +8,8 @@ import string
 from app.extensions import celery, db
 from app.models import UserRegistration
 from app.onion_account import is_onion_account
-from app.utils import _capped_request, get_setting, get_task_session
+from app.utils import get_setting, get_task_session
+from app.capped_fetch import _capped_request
 
 
 @celery.task

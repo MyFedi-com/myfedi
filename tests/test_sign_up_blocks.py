@@ -13,7 +13,8 @@ from flask_wtf.csrf import generate_csrf
 from sqlalchemy import inspect
 
 from app import db
-from app.models import CanonicalEmailBlock, EmailDomainBlock, IpBan, ModLog, Role, RolePermission, Site, User
+from app.models import IpBan, ModLog, Role, RolePermission, Site, User
+from app.tables.email_blocks import CanonicalEmailBlock, EmailDomainBlock
 from app.oauth_server import admin_scopes, tokens
 from app.shared import sign_up_blocks
 from app.utils import set_setting

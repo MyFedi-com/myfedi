@@ -23,6 +23,8 @@ from app.permissions import user_access
 import app.domain_config as domain_config
 import app.models as models
 import app.storefront as storefront
+from app.tables import themes
+from app import storefront_links
 
 CUSTOM_PREFIX = 'custom:'
 THEME_PREVIEW = 'theme_preview'   # the session key of a theme holder's preview: {'domain_id', 'theme'}
@@ -65,10 +67,10 @@ def manages_themes(user_id, domain) -> bool:
 
 def custom_themes_for(domain_id: int, include_retired: bool) -> list:
     """A domain's custom themes, by name ignoring case; retired ones only if `include_retired`."""
-    query = db.session.query(models.CustomTheme).filter(models.CustomTheme.site_domain_id == domain_id)
+    query = db.session.query(themes.CustomTheme).filter(themes.CustomTheme.site_domain_id == domain_id)
     if not include_retired:
-        query = query.filter(models.CustomTheme.retired.is_(False))
-    return query.order_by(db.func.lower(models.CustomTheme.name), models.CustomTheme.id).all()
+        query = query.filter(themes.CustomTheme.retired.is_(False))
+    return query.order_by(db.func.lower(themes.CustomTheme.name), themes.CustomTheme.id).all()
 
 
 def theme_version(theme) -> int:
@@ -85,7 +87,7 @@ def custom_theme_here(identifier: str | None, domain):
 def owned_theme(identifier: str | None, domain_id: int):
     """The `CustomTheme` `identifier` names when domain `domain_id` owns it, else None."""
     theme_id = custom_theme_id(identifier)
-    theme = db.session.get(models.CustomTheme, theme_id) if theme_id is not None else None
+    theme = db.session.get(themes.CustomTheme, theme_id) if theme_id is not None else None
     return theme if theme is not None and theme.site_domain_id == domain_id else None
 
 
@@ -99,7 +101,7 @@ def federated_theme(identifier: str | None) -> str | None:
     theme_id = custom_theme_id(identifier)
     if theme_id is None:
         return identifier or None
-    theme = db.session.get(models.CustomTheme, theme_id)
+    theme = db.session.get(themes.CustomTheme, theme_id)
     return theme.base_theme if theme is not None and is_shipped(theme.base_theme) else None
 
 
@@ -153,7 +155,7 @@ def rewrite_relative_urls(css: str, base: str) -> str:
     """`css` from shipped theme `base`'s styles.css, with each relative `url()` and `@import` target made the absolute
     `/static/themes/...` path it resolved to there, so a copy served from elsewhere loads the same files. Absolute
     paths, other hosts, `data:` and `#` fragments are kept. Newlines are normalised as the scanner reads them."""
-    text, spans = storefront._css_url_spans(css)
+    text, spans = storefront_links._css_url_spans(css)
     out, last = [], 0
     for start, end, url in spans:
         quoted = start > 0 and text[start - 1] in '"\''
@@ -177,10 +179,10 @@ def check_name(name: str, domain_id: int, theme_id: int | None = None) -> str:
         raise ThemeNameError(f'A theme name is at most {NAME_MAX} characters.')
     if name.lower() in {shipped_name(shipped).lower() for shipped in shipped_themes()}:
         raise ThemeNameError('A shipped theme has that name.')
-    taken = db.session.query(models.CustomTheme.id).filter(
-        models.CustomTheme.site_domain_id == domain_id, db.func.lower(models.CustomTheme.name) == name.lower())
+    taken = db.session.query(themes.CustomTheme.id).filter(
+        themes.CustomTheme.site_domain_id == domain_id, db.func.lower(themes.CustomTheme.name) == name.lower())
     if theme_id is not None:
-        taken = taken.filter(models.CustomTheme.id != theme_id)
+        taken = taken.filter(themes.CustomTheme.id != theme_id)
     if taken.first() is not None:
         raise ThemeNameError('Another of this domain\'s themes has that name.')
     return name
@@ -216,7 +218,7 @@ def copy_theme(source: str, domain_id: int, user_id: int | None):
     else:
         raise ValueError(f'nothing to copy: {source!r}')
     now = models.utcnow()
-    theme = models.CustomTheme(site_domain_id=domain_id, name=unique_copy_name(name, domain_id), base_theme=base,
+    theme = themes.CustomTheme(site_domain_id=domain_id, name=unique_copy_name(name, domain_id), base_theme=base,
                                css=css, retired=False, created_at=now, updated_at=now, updated_by=user_id)
     db.session.add(theme)
     db.session.flush()
@@ -226,11 +228,11 @@ def copy_theme(source: str, domain_id: int, user_id: int | None):
         except OSError:
             current_app.logger.warning('custom themes: %s of theme %s is missing: not copied', file.path, custom.id)
             continue
-        db.session.add(models.CustomThemeFile(custom_theme_id=theme.id, filename=file.filename, path=_store(data),
+        db.session.add(themes.CustomThemeFile(custom_theme_id=theme.id, filename=file.filename, path=_store(data),
                                               mime_type=file.mime_type, size=file.size))
     if custom is not None:   # theme code goes with a copy, whoever makes it (spec §3.6)
         theme.script = custom.script
-        db.session.add_all([models.CustomThemeTemplate(custom_theme_id=theme.id, name=template.name,
+        db.session.add_all([themes.CustomThemeTemplate(custom_theme_id=theme.id, name=template.name,
                                                        source=template.source, updated_at=now)
                             for template in custom.templates])
     db.session.commit()
@@ -358,7 +360,7 @@ def add_theme_file(theme, upload_name: str, data: bytes, replace: bool, limits: 
         existing.path, existing.mime_type, existing.size = path, kind[0], len(data)
         row = existing
     else:
-        row = models.CustomThemeFile(custom_theme_id=theme.id, filename=filename, path=path, mime_type=kind[0],
+        row = themes.CustomThemeFile(custom_theme_id=theme.id, filename=filename, path=path, mime_type=kind[0],
                                      size=len(data))
         db.session.add(row)
     theme.updated_at = models.utcnow()
@@ -373,7 +375,7 @@ def remove_theme_files(paths) -> None:
     `_store` gives, is not a symlink, and with every symlink and `..` resolved is that same name directly inside
     `THEME_MEDIA`. Anything else is left where it is, and logged. `paths` are rows' stored values, never form input."""
     media = os.path.realpath(THEME_MEDIA)
-    named = {path for (path,) in db.session.query(models.CustomThemeFile.path)}
+    named = {path for (path,) in db.session.query(themes.CustomThemeFile.path)}
     for path in paths:
         stored = f'app{path}'
         if not _STORED.fullmatch(path or '') or os.path.islink(stored) or path in named or \

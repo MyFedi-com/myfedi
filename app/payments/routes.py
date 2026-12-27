@@ -11,7 +11,7 @@ from flask_wtf import FlaskForm
 from app.extensions import db, limiter
 from app.cms import plans_page_url
 from app.complimentary import KIND as COMPLIMENTARY, complimentary_of
-from app.models import MemberSubscription, Offer, Payment
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.onion import clearnet_only, is_onion_request
 from app.payments import bp
 from app.payments.adapters import adapter_for

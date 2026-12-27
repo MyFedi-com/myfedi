@@ -20,7 +20,7 @@ from celery.signals import celeryd_init, task_failure
 from app import celery, cli, create_app, db
 from app.clock import utcnow
 from app.error_counts import ErrorCountHandler, error_kind, flush_engine, name_the_worker_unit
-from app.models import ErrorCount
+from app.tables.delivery import ErrorCount
 from tests.conftest import TestConfig
 from tests.test_onion_logging import onion_context
 

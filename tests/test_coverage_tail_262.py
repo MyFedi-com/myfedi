@@ -32,7 +32,9 @@ import pytest
 from flask import current_app
 from PIL import Image as PILImage
 
-from app.utils import FETCH_MAX_BYTES, MEDIA_MAX_BYTES, discard_unsanitized_svg, url_to_thumbnail_file
+from app.utils import url_to_thumbnail_file
+from app.svg_guard import discard_unsanitized_svg
+from app.capped_fetch import FETCH_MAX_BYTES, MEDIA_MAX_BYTES
 
 pytestmark = pytest.mark.usefixtures('private_static_tree')
 

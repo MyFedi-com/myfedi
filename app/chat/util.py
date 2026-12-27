@@ -12,7 +12,7 @@ from app.federation_urls import activity_id, owner_base
 from app.models import User, ChatMessage, File, Notification, Report, utcnow, Conversation, \
     chat_message_file, is_hosted_url, storable_alt_text
 from app.shared.tasks import task_selector
-from app.storefront import canonicalise_text
+from app.storefront_links import canonicalise_text
 from app.utils import shorten_string, markdown_to_html, publish_sse_event, recipients_for
 
 

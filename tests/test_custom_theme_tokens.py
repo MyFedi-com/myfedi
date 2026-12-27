@@ -11,7 +11,8 @@ from flask_login import login_user
 
 from app import db
 from app.custom_themes import THEME_PREVIEW, custom_identifier
-from app.models import Community, CustomTheme, SiteDomain, ModLog, Site, TokenAsset, TokenSet, TokenSetVersion
+from app.models import Community, SiteDomain, ModLog, Site
+from app.tables.themes import CustomTheme, TokenAsset, TokenSet, TokenSetVersion
 from app.storefront import clear_domain_cache
 from app.theme_code import ThemeCodeError, read_archive, write_archive
 from app.tokens import (KINDS, classic_set, counterpart_href, default_tokens, find, own_set_shown, theme_swatch,

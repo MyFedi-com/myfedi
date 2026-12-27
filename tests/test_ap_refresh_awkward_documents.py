@@ -31,7 +31,8 @@ import pytest
 from app import db
 from app.activitypub.util import (refresh_community_profile_task,
                                   refresh_feed_profile_task)
-from app.models import Community, Feed, language_from_ap
+from app.models import Community, Feed
+from app.ap_values import language_from_ap
 from tests.test_ap_refresh_profiles import (PEER, _feed_document, _group_document,
                                             _remote_community, _remote_feed, _serve)
 

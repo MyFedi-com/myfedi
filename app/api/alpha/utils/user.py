@@ -35,9 +35,10 @@ from app.federation_urls import owner_base
 from app.onion import stamp_activity
 from app.onion_guard import onion_login_gate, onion_login_succeeded, onion_wait_message
 from app.models import Conversation, ChatMessage, Notification, PostReply, User, Post, Community, File, UserFlair, \
-    user_file, UserExtraField, UserNote, RevokedToken, utcnow, _as_url, dummy_password_hash, verify_password_hash, \
+    user_file, UserExtraField, UserNote, RevokedToken, utcnow, dummy_password_hash, verify_password_hash, \
     NotificationSubscription, Topic, Feed, CommunityMember, UserBlock, CommunityBlock, Domain, DomainBlock, Instance, \
     InstanceBlock, CommunityFlair, CommunityFlairBlock, Filter
+from app.ap_values import _as_url
 # The modules, not the names: each of app.shared.user, .post, .reply, .feed, .community and .topic reaches this file
 # through a blueprint package before they are defined (import cycles: app.shared.*)
 import app.shared.user as shared_user
@@ -54,7 +55,8 @@ from app.utils import moderating_communities_ids, communities_banned_from, joine
     user_filters_replies, filtered_out_communities
 from app.onion import is_onion_request
 from app.visibility import visible_to_clause
-from app.storefront import canonicalise_text, link_on, storefront_link
+from app.storefront import link_on, storefront_link
+from app.storefront_links import canonicalise_text
 
 
 from app.permissions import ban_refusal, unban_refusal

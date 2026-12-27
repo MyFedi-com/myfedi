@@ -10,7 +10,8 @@ from flask import g
 from sqlalchemy import event
 
 from app import cli, db, media_cap
-from app.models import File, Site, jpeg_rendition_path, post_file, utcnow
+from app.models import File, Site, post_file, utcnow
+from app.media_paths import jpeg_rendition_path
 from tests.factories import make_community, make_instance, make_post, make_user
 from tests.test_admin_routes_entry import _language, _seed, _settings_admin, _valid_misc_payload, csrf, login
 

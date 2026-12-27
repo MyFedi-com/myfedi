@@ -9,7 +9,7 @@ from alembic.operations import Operations
 from sqlalchemy import text
 
 from app import db
-from app.models import Offer
+from app.tables.payments import Offer
 from tests.factories import make_instance, make_user
 
 

@@ -11,7 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from app import db
 from app.custom_themes import (CUSTOM_PREFIX, custom_identifier, custom_theme_id, custom_themes_for,
                                is_shipped, theme_counts)
-from app.models import CustomTheme, CustomThemeFile, SiteDomain
+from app.models import SiteDomain
+from app.tables.themes import CustomTheme, CustomThemeFile
 from app.storefront import clear_domain_cache
 
 pytestmark = pytest.mark.usefixtures('site')

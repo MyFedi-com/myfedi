@@ -7,7 +7,8 @@ import pytest
 from app import celery, db
 from app.discovery import SYNC_ACCEPTED, SYNC_NONE, SYNC_PENDING, sync
 from app.discovery.sync import enqueue_polls, reconcile_sync, reconcile_sync_task
-from app.models import Community, CommunityMember, DiscoverySync, Instance, utcnow
+from app.models import Community, CommunityMember, Instance, utcnow
+from app.tables.discovery import DiscoverySync
 from app.utils import set_setting
 from tests.discovery_fixtures import add_entry, fresh_cache  # noqa: F401
 from tests.factories import make_community, make_community_member, make_instance, make_user

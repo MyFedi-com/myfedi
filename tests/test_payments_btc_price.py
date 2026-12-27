@@ -12,8 +12,9 @@ from cryptography.fernet import Fernet
 from flask import current_app, g
 
 from app import cli, db
-from app.models import BtcDailyRate, BtcpayInvoice, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, \
-    Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import BtcDailyRate, BtcpayInvoice, MemberSubscription, Offer, Payment, PaymentProvider, \
+    PromoCode
 from app.payments.adapters.base import ProviderError
 from app.payments.adapters.btcpay_adapter import BtcpayAdapter
 from app.payments.btc_price import btc_text, checkout_rate, fix_today, rate_on, sats_for, to_sats, todays_btc_price

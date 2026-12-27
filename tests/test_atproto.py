@@ -24,7 +24,7 @@ from app.connections.bluesky import OAuthSession
 from app.connections.content import body_text
 from app.connections.dispatch import record_choices
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_TYPE_ARTICLE
-from app.models import AtprotoCursor, AtprotoRecord, SocialConnection, SocialCrosspost
+from app.tables.connections import AtprotoCursor, AtprotoRecord, SocialConnection, SocialCrosspost
 from app.sealing import generate_key
 from app.utils import set_setting
 from tests.atproto_fake import CREATED_CID, GOT_CID, cid, plc

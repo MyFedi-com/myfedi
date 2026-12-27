@@ -5,7 +5,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from app import cli, db
-from app.models import MemberSubscription, Offer, Payment, utcnow
+from app.models import utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.retention import pseudonymise_settled
 from app.utils import set_setting
 from tests.factories import make_instance, make_user

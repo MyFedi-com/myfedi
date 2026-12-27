@@ -28,7 +28,7 @@ from app.connections.content import StoredVideo, as_jpeg, cut, image_bytes, plai
 from app.connections.eligibility import image_files, uploaded_video
 from app.connections.http import fetch
 from app.constants import POST_TYPE_LINK
-from app.models import media_of
+from app.media_paths import media_of
 
 SCOPES = 'pages_show_list,pages_manage_posts,pages_read_engagement'
 MAX_MESSAGE = 60_000          # a Page post's message (Facebook's limit is 63,206)

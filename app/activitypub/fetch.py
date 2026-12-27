@@ -9,7 +9,8 @@ from app.activitypub.signature import signed_get_capped
 from app.constants import AP_FETCH_ACCEPT
 from app.federation_urls import instance_actor_signing, MissingInstanceKey
 from app.storefront import acting_domain, is_hosted_uri
-from app.utils import FETCH_MAX_BYTES, get_request_capped
+from app.utils import get_request_capped
+from app.capped_fetch import FETCH_MAX_BYTES
 
 
 # The largest object document fetch_object_capped reads (both fetches, unsigned and signed). Mastodon caps the JSON

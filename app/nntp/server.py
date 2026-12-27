@@ -54,7 +54,8 @@ from sqlalchemy.orm import load_only
 from app.local_names import local_named
 from app.storefront import primary_domain
 from app.utils import communities_banned_from, blocked_or_banned_instances, filtered_out_communities, get_setting, \
-    get_request, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS, log_login_failure
+    get_request, log_login_failure
+from app.capped_fetch import MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
 from sqlalchemy import func
 from app.extensions import db
 from app.local_only import without_local_only

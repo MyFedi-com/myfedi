@@ -16,7 +16,8 @@ from app.admin import bp
 from app.admin.forms import ExpiryForm, GrantForm, RoleForm
 from app.local_names import local_clause
 from app.complimentary import KIND as COMPLIMENTARY
-from app.models import Offer, Role, RoleGrant, User, offer_role
+from app.models import Role, RoleGrant, User
+from app.tables.payments import Offer, offer_role
 from app.permissions import CATALOGUE, SCOPABLE_PERMISSIONS
 from app.roles import (RoleError, change_expiry, create_role, delete_role, grant_role, holder_ids, permission_scopes,
                        revoke_grant, update_role)

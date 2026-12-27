@@ -92,7 +92,7 @@ from app.storefront import current_storefront, domain_for_host, hosted_instance_
     storefront_url
 from app.utils import ap_alternate_url
 from app import ui
-from app.utils import canonical_host
+from app.url_checks import canonical_host
 import app.extensions as app_pkg
 from app.form_choices import select_choices
 

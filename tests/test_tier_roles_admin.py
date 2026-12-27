@@ -9,7 +9,8 @@ from flask_wtf.csrf import generate_csrf
 
 from app import db
 from app.complimentary import complimentary_offer
-from app.models import MemberSubscription, Offer, PromoCode, Role, RoleGrant, RolePermission, Site, utcnow
+from app.models import Role, RoleGrant, RolePermission, Site, utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode
 from app.payments.gifts import REFERRAL_BENEFIT_SETTING
 from app.roles import set_offer_roles
 from app.tier_roles import offer_roles, sync_tier_roles

@@ -18,12 +18,13 @@ import respx
 import app.storefront as storefront
 from app import cli, db
 from app.activitypub.signature import post_request, publish_async_posts, signed_get_capped, signed_get_request
-from app.activitypub.util import webfinger_self_link_allowed
+from app.activitypub.handles import webfinger_self_link_allowed
 from app.activitypub.fetch import fetch_object_capped
 from app.constants import AP_FETCH_ACCEPT
 from app.models import ActivityPubLog, SendQueue, SiteDomain, utcnow
 from app.storefront import clear_domain_cache, is_hosted_uri
-from app.utils import HOSTED_FETCH_STATUS, get_request, get_request_capped
+from app.utils import get_request, get_request_capped
+from app.capped_fetch import HOSTED_FETCH_STATUS
 from tests.factories import make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -204,7 +205,7 @@ def test_other_paths_and_remote_discovery_still_go_out(env, no_http_to_hosted_wi
 
 def test_a_webfinger_self_link_on_a_hosted_host_is_never_fetched(env, monkeypatch):
     """A peer's WebFinger answer chooses the self link and its Accept: one on our host is refused whatever its type."""
-    monkeypatch.setattr('app.activitypub.util._federates_with', lambda host: True)
+    monkeypatch.setattr('app.activitypub.handles._federates_with', lambda host: True)
     assert webfinger_self_link_allowed('https://peer.example/u/alice', 'alice', 'peer.example')
     assert not webfinger_self_link_allowed('https://x@shop.example/u/alice', 'alice', 'peer.example')
     assert not webfinger_self_link_allowed('https://shop.example/u/alice', 'alice', 'shop.example')

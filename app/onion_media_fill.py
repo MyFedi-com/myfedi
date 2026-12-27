@@ -36,7 +36,8 @@ from app.log_scrub import ONION_SAFE
 from app.onion_media import BYTES_KEY, DEFAULT_CACHE_BYTES, cache_name, kind, url_kind
 from app.pinned_http import fetch_deadline
 from app.storefront import primary_domain
-from app.utils import domain_from_url, get_setting, instance_banned, is_invalid_get_request_uri, user_agent
+from app.utils import domain_from_url, get_setting, instance_banned, is_invalid_get_request_uri
+from app.capped_fetch import user_agent
 
 DEAD_KEY = 'onion_media:dead:{}'
 DEAD_SECONDS = 3600             # a refused or failed URL is not fetched again for an hour

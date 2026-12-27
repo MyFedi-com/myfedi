@@ -8,8 +8,8 @@ from wtforms.validators import ValidationError, DataRequired, Email, EqualTo, Le
 from app.local_names import local_named
 from app.models import User, Community, Feed, Blocklist
 from app.storefront import current_storefront, paid_registration
-from app.utils import MultiCheckboxField, CaptchaField, captcha_enabled, captcha_kind, get_setting, \
-    validate_user_name_charset
+from app.utils import MultiCheckboxField, CaptchaField, captcha_enabled, captcha_kind, get_setting
+from app.user_names import validate_user_name_charset
 from app.form_choices import select_choices
 
 

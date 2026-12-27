@@ -31,6 +31,7 @@ from app.tokens.assets import assets_of
 from app.tokens.assets import asset_url
 from app.tokens.assets import IMAGE_BYTES, AssetError, add
 from app.tokens.assets import remove
+from app.tables import themes
 
 PREFIX = '/api/tokens/v1'
 _INT_MAX = 2 ** 31 - 1
@@ -203,7 +204,7 @@ def api_upload_asset(kind, owner_id):
 @require_oauth('tokens:write')
 def api_remove_asset(kind, owner_id, asset_id):
     kind, owner_id = _owner(kind, owner_id)
-    row = db.session.get(models.TokenAsset, asset_id) if 0 < asset_id <= _INT_MAX else None
+    row = db.session.get(themes.TokenAsset, asset_id) if 0 < asset_id <= _INT_MAX else None
     if row is None or (row.owner_kind, row.owner_id) != (kind, owner_id):
         abort(404)
     try:

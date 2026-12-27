@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from flask import g, has_request_context, request
 
 from app.extensions import db, get_locale
-from app.activitypub.util import primary_subtag
+from app.activitypub.content_fields import primary_subtag
 from app.models import Language
 
 Shown = namedtuple('Shown', 'code title body_html cw others language_id')   # language_id: of `code`, None if unknown

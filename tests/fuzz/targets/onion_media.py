@@ -31,6 +31,7 @@ from app.storefront import DomainInfo
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.signatures import _fields, _text
 from tests.fuzz.targets.urls import _no_domain_rows
+from app import storefront_links
 
 MAX_INPUT = 4096
 ONION = DomainInfo('fuzzfuzzfuzzfuzz.onion', 'http', False, False, True, None, 2)
@@ -61,31 +62,31 @@ def _assert_proxied_or_local(value: str, where: str) -> None:
         parts = urlsplit(remote)
         assert parts.scheme in ('http', 'https') and parts.netloc, f'{where}: proxied {remote!r} is not absolute http(s)'
         return
-    assert not storefront._is_remote(value), f'{where}: remote {value!r} left as written'
+    assert not storefront_links._is_remote(value), f'{where}: remote {value!r} left as written'
 
 
 def check_onion_media_rewrite(data: bytes) -> None:
     body = _text(data[:MAX_INPUT])
     with _no_domain_rows(), _s3_unset():
-        out = storefront.rewrite_links(body, ONION)
+        out = storefront_links.rewrite_links(body, ONION)
     assert isinstance(out, str)
     soup = BeautifulSoup(out, 'html.parser', on_duplicate_attribute='ignore')
     for tag in soup.find_all(True):
         for name in ('src', 'data'):
-            if tag.name in storefront._EMBED_TAGS and isinstance(tag.get(name), str):
-                assert not storefront._is_remote(tag[name]), f'{tag.name} {name}={tag[name]!r} survived'
-        if tag.name in storefront._PROXIED_TAGS:
+            if tag.name in storefront_links._EMBED_TAGS and isinstance(tag.get(name), str):
+                assert not storefront_links._is_remote(tag[name]), f'{tag.name} {name}={tag[name]!r} survived'
+        if tag.name in storefront_links._PROXIED_TAGS:
             for name, value in tag.attrs.items():
                 if not isinstance(value, str):
                     continue
                 if name in _MEDIA_URL_ATTRS or name.startswith('data-'):
                     _assert_proxied_or_local(value, f'<{tag.name} {name}>')
                 elif name == 'srcset':
-                    for start, end in storefront._srcset_urls(value):
+                    for start, end in storefront_links._srcset_urls(value):
                         _assert_proxied_or_local(value[start:end], f'<{tag.name} srcset>')
         style = tag.get('style')
         if isinstance(style, str):
-            for url in storefront._css_urls(style):
+            for url in storefront_links._css_urls(style):
                 _assert_proxied_or_local(url.strip('\'" '), f'<{tag.name} style>')
 
 
@@ -102,7 +103,7 @@ def check_onion_media_signature(data: bytes) -> None:
 
 def check_onion_media_fetchable(data: bytes) -> None:
     url = _text(data[:MAX_INPUT])
-    fetched = storefront._fetchable(url)
+    fetched = storefront_links._fetchable(url)
     if fetched is None:
         return
     parts = urlsplit(fetched)
@@ -114,10 +115,10 @@ def check_onion_media_fetchable(data: bytes) -> None:
 def check_onion_media_style(data: bytes) -> None:
     style = _text(data[:MAX_INPUT])
     with _no_domain_rows(), _s3_unset():
-        out = storefront._proxied_style(style)
+        out = storefront_links._proxied_style(style)
         assert out is None or isinstance(out, str)
         if out is not None:
-            for url in storefront._css_urls(out):
+            for url in storefront_links._css_urls(out):
                 _assert_proxied_or_local(url.strip('\'" '), 'style')
 
 

@@ -24,7 +24,8 @@ from app.constants import APLOG_ANNOUNCE, APLOG_IGNORED, POST_STATUS_REVIEWING, 
 from app.discovery import backfill, credits, sync
 from app.discovery.filters import host_is_excluded
 from app.feed.util import initialise_new_communities
-from app.models import DiscoveryEntry, DiscoverySync, InstanceChooser, PostBoost, SiteDomain, UserExtraField, utcnow
+from app.models import InstanceChooser, PostBoost, SiteDomain, UserExtraField, utcnow
+from app.tables.discovery import DiscoveryEntry, DiscoverySync
 from app.relays import inbound
 from app.storefront import clear_domain_cache, domain_for_host
 from app.user.routes import import_settings_task

@@ -10,7 +10,8 @@ from flask import current_app
 from sqlalchemy import exists, func, or_
 
 from app.extensions import celery
-from app.models import MemberSubscription, Offer, Payment, utcnow
+from app.models import utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment
 from app.payments.core import end_expired_prepaid, remind_expiring_prepaid
 from app.payments.rewards import decide_rewards
 from app.utils import get_setting, get_task_session, patch_db_session

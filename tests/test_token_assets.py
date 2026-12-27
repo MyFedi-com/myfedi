@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 from PIL import Image
 
 from app import db
-from app.models import TokenAsset
+from app.tables.themes import TokenAsset
 from app.tokens import assets as token_assets
 from app.tokens import sets, store
 from app.tokens.validate import parse

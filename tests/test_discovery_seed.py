@@ -5,7 +5,8 @@ import pytest
 from app import cli
 from app.discovery.credits import podcast_api_credits, podcast_byline
 from app.discovery.seed import seed_from_fixtures
-from app.models import Community, DiscoveryEntry, Instance, Post, User
+from app.models import Community, Instance, Post, User
+from app.tables.discovery import DiscoveryEntry
 from tests.factories import make_instance, make_user
 
 pytestmark = pytest.mark.usefixtures('site')

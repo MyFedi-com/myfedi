@@ -10,7 +10,8 @@ import pytest
 
 from app import cli, db
 from app.models import RssFeed, utcnow
-from app.utils import DOMAIN_LIST_MAX_BYTES, DOMAIN_LIST_MAX_SECONDS, LEMMYVERSE_MAX_BYTES, LEMMYVERSE_MAX_SECONDS, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
+from app.capped_fetch import DOMAIN_LIST_MAX_BYTES, DOMAIN_LIST_MAX_SECONDS, LEMMYVERSE_MAX_BYTES, \
+    LEMMYVERSE_MAX_SECONDS, MEDIA_MAX_BYTES, MEDIA_MAX_SECONDS
 from tests.factories import make_community, make_instance, make_site, make_user
 
 

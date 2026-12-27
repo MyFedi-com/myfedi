@@ -4,7 +4,8 @@ import pytest
 
 from app import db
 from app.discovery import SYNC_ACCEPTED, SYNC_PENDING
-from app.models import DiscoveryPersonSync, utcnow
+from app.models import utcnow
+from app.tables.discovery import DiscoveryPersonSync
 from app.utils import get_setting
 from tests.discovery_fixtures import fresh_cache
 from tests.factories import make_instance, make_user

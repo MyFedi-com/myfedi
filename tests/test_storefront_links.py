@@ -18,9 +18,10 @@ from flask import Response
 from app import db
 from app.models import Site, SiteDomain, Tag
 import app.storefront as storefront
-from app.storefront import (canonicalise_links, current_storefront, domain_for_host, rewrite_links,
-                            rewrite_response_for_storefront, storefront_html)
+from app.storefront import current_storefront, domain_for_host
+from app.storefront_links import canonicalise_links, rewrite_links, rewrite_response_for_storefront, storefront_html
 from app.utils import allowlist_html, feed_entry_body, markdown_to_html
+from app import storefront_links
 from tests.factories import make_domain
 from tests.test_storefront_presentation import CANONICAL, ONION, on_onion, post_on_onion
 
@@ -164,7 +165,7 @@ def test_rewrite_skips_when_absent(app, storefront_presentation_onion):
     db.session.commit()
     storefront.clear_domain_cache()
     body = '<a href="https://alias.test/post/1">x</a><a href="https://example.com/">y</a>'
-    with patch.object(storefront, 'BeautifulSoup') as parser:
+    with patch.object(storefront_links, 'BeautifulSoup') as parser:
         assert rewrite_links(body, domain_for_host('alias.test')) is body
         assert canonicalise_links('<a href="https://example.com/">y</a>') == '<a href="https://example.com/">y</a>'
     parser.assert_not_called()
@@ -198,7 +199,7 @@ def test_rewritten_page_keeps_doctype_and_scripts(app, storefront_presentation_w
         seen.append(body)
         return rewrite_links(body, where)
 
-    with patch.object(storefront, 'rewrite_links', side_effect=spy):
+    with patch.object(storefront_links, 'rewrite_links', side_effect=spy):
         response = on_onion(app).get(f'/post/{post.id}', base_url=f'https://{ONION}')
     assert response.status_code == 200
     original, text = seen[0], response.get_data(as_text=True)
@@ -214,7 +215,7 @@ def test_rewritten_page_keeps_doctype_and_scripts(app, storefront_presentation_w
 def test_inline_script_text_is_byte_identical():
     page = ('<!DOCTYPE html>\n<html><head><script nonce="n">if (a < b && c > d) { s = "</div>&amp;"; }</script>'
             '</head><body><a href="https://test.piefed.local/x">x</a></body></html>')
-    out = storefront._rebase_links(page, 'http://abc.onion', frozenset({CANONICAL}), render=True)
+    out = storefront_links._rebase_links(page, 'http://abc.onion', frozenset({CANONICAL}), render=True)
     assert SCRIPTS.findall(out) == SCRIPTS.findall(page)
     assert out.startswith('<!DOCTYPE html>')
     assert '<a href="http://abc.onion/x">x</a>' in out
@@ -299,7 +300,7 @@ def test_clearnet_response_untouched(app, storefront_presentation_world):
     founder, author, community, post, image = storefront_presentation_world
     post.body_html = f'<p><a href="http://{ONION}/post/1">x</a></p>'   # an old row: rows are never edited
     db.session.commit()
-    with patch.object(storefront, 'rewrite_links') as rewrite:
+    with patch.object(storefront_links, 'rewrite_links') as rewrite:
         response = on_onion(app).get(f'/post/{post.id}', headers={'Host': CANONICAL})
     assert response.status_code == 200
     rewrite.assert_not_called()

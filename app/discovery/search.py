@@ -6,7 +6,8 @@ from sqlalchemy import exists, func, or_
 from app.extensions import db
 from app.discovery import KIND_COMMUNITY
 from app.discovery.filters import host_is_excluded
-from app.models import Community, DiscoveryEntry, Instance, User
+from app.models import Community, Instance, User
+from app.tables.discovery import DiscoveryEntry
 from app.utils import blocked_or_banned_instances
 
 FALLBACK_LIMIT = 20

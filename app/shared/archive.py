@@ -7,7 +7,8 @@ from flask import current_app
 from sqlalchemy import desc, text
 
 from app.constants import VISIBILITY_PUBLIC, VISIBILITY_UNLISTED
-from app.models import ArchivedPostReply, File, Post, PostReply, s3_key_from_url
+from app.models import ArchivedPostReply, File, Post, PostReply
+from app.media_paths import s3_key_from_url
 from app.post.util import post_replies
 from app.utils import ensure_directory_exists, get_task_session, gibberish, patch_db_session, store_files_in_s3
 from app.visibility import is_open

@@ -37,17 +37,19 @@ import app.activitypub.routes as ap_routes
 import app.storefront as storefront
 import app.utils as app_utils
 from app.cli import strip_tracking
+from app.model_helpers import UNSAFE_URL_SCHEMES, url_scheme
 from app.pinned_http import is_refused_address
-from app.utils import (MAX_URL_HOST_LENGTH, REDIRECT_POLICY_ALL_REFERRERS, REDIRECT_POLICY_FEDERATED_SERVERS,
-                       REDIRECT_POLICY_SAME_ORIGIN, REDIRECT_POLICY_TRUSTED_SERVERS, UNSAFE_SRC_SCHEMES,
-                       UNSAFE_URL_SCHEMES, _host_reads_alike, _nodeinfo2_software, _nodeinfo_href_on_host,
-                       domain_from_email, domain_name_from_url, guess_mime_type, has_unsafe_url_scheme, inbox_domain,
-                       is_bot, is_invalid_get_request_uri, is_safe_redirect_target, is_video_hosting_site,
-                       is_video_url, mimetype_from_url, remote_instance_software, requestor_domain,
-                       safe_redirect_target, url_host, url_is_parseable, url_is_storable, url_scheme)
+from app.utils import REDIRECT_POLICY_ALL_REFERRERS, REDIRECT_POLICY_FEDERATED_SERVERS, REDIRECT_POLICY_SAME_ORIGIN, \
+    REDIRECT_POLICY_TRUSTED_SERVERS, _nodeinfo2_software, _nodeinfo_href_on_host, \
+    domain_from_email, guess_mime_type, has_unsafe_url_scheme, inbox_domain, is_bot, is_invalid_get_request_uri, \
+    is_safe_redirect_target, is_video_hosting_site, is_video_url, mimetype_from_url, remote_instance_software, \
+    requestor_domain, safe_redirect_target
+from app.url_checks import MAX_URL_HOST_LENGTH, UNSAFE_SRC_SCHEMES, _host_reads_alike, domain_name_from_url, url_host, \
+    url_is_parseable, url_is_storable
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.ap_json import rfc3986_authority
 from tests.fuzz.targets.signatures import _fields, _json_or_text, _network_forbidden, _text
+from app import storefront_links
 
 # The largest input a check reads. A URL past this is refused long before any of these functions by every caller.
 MAX_INPUT = 8 * 1024
@@ -625,11 +627,11 @@ def _no_actor_lookups():
 def _no_domain_rows():
     """The domain registry with no rows, which serves SERVER_NAME alone, without the database read behind it."""
     saved = storefront.domain_rows
-    storefront.domain_rows = lambda: (storefront._synthesised_primary(),)
+    storefront.domain_rows = storefront_links.domain_rows = lambda: (storefront._synthesised_primary(),)
     try:
         yield
     finally:
-        storefront.domain_rows = saved
+        storefront.domain_rows = storefront_links.domain_rows = saved
 
 
 def check_webfinger_resource(data: bytes) -> None:
@@ -792,12 +794,12 @@ def check_browser_host(data: bytes) -> None:
     token it returns."""
     url = _text(data[:MAX_INPUT])
     for candidate in (url, 'https:' + url, '//' + url):
-        host = storefront.browser_host(candidate)
+        host = storefront_links.browser_host(candidate)
         assert isinstance(host, str), f'browser_host({candidate!r}) = {host!r}'
         scheme, expected = whatwg_reading(candidate if not candidate.startswith('//') else 'https:' + candidate)
         if scheme not in SPECIAL_SCHEMES or expected is INVALID or expected is None:
             continue
-        if host == storefront.UNMAPPABLE or not unquote_to_bytes(candidate.encode('utf-8', 'surrogatepass')).isascii():
+        if host == storefront_links.UNMAPPABLE or not unquote_to_bytes(candidate.encode('utf-8', 'surrogatepass')).isascii():
             continue
         if ':' in expected:
             address = ipaddress.ip_address(expected)
@@ -807,27 +809,27 @@ def check_browser_host(data: bytes) -> None:
         else:
             assert host == expected.rstrip('.'), f'browser_host({candidate!r}) = {host!r}, a browser reads {expected!r}'
 
-    host = storefront.browser_host('https:' + url)
-    if host.isascii() and host.isprintable() and host and ':' not in host and host != storefront.UNMAPPABLE \
-            and not storefront._ends_in_a_number(host):   # a dropped trailing dot ('0..') made it a domain, not an address
+    host = storefront_links.browser_host('https:' + url)
+    if host.isascii() and host.isprintable() and host and ':' not in host and host != storefront_links.UNMAPPABLE \
+            and not storefront_links._ends_in_a_number(host):   # a dropped trailing dot ('0..') made it a domain, not an address
         cut = len(data) % len(host)
         spellings = [f'https://{host[:cut]}{ignored}{host[cut:]}/x' for ignored in _IGNORED_BY_UTS46]
         spellings.append('https://' + ''.join(chr(ord(c) + 0xfee0) if '!' <= c <= '~' else c for c in host) + '/x')
         for spelling in spellings:
-            assert storefront.browser_host(spelling) == host, f'{spelling!r} is not read as {host!r}'
+            assert storefront_links.browser_host(spelling) == host, f'{spelling!r} is not read as {host!r}'
 
-    for token in storefront._css_urls(url):
+    for token in storefront_links._css_urls(url):
         assert isinstance(token, str)
-        assert isinstance(storefront.browser_host(token), str)   # a token may hold any code point an escape names
+        assert isinstance(storefront_links.browser_host(token), str)   # a token may hold any code point an escape names
     for s3_host in ('cdn.example.test', '203.0.113.5'):
-        assert isinstance(storefront._names_host(url, s3_host), bool)
-    for start, end in storefront._srcset_urls(url):
+        assert isinstance(storefront_links._names_host(url, s3_host), bool)
+    for start, end in storefront_links._srcset_urls(url):
         assert 0 <= start < end <= len(url) and url[start] not in '\t\n\f\r ,'
     bare = ''.join(c for c in url if not c.isspace() and c not in ')\'"\\/*(')
     if bare:
         for prefix in _CSS_PREFIXES:
             for spelling in _CSS_URL_SPELLINGS:
-                assert bare in storefront._css_urls(f'{prefix}{spelling}{bare})'), f'{prefix!r} hides {spelling}{bare!r})'
+                assert bare in storefront_links._css_urls(f'{prefix}{spelling}{bare})'), f'{prefix!r} hides {spelling}{bare!r})'
 
 
 # ---------------------------------------------------------------------------

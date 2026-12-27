@@ -9,8 +9,8 @@ from flask_wtf.csrf import generate_csrf
 
 from app import db
 from app.constants import DONOR_WHILE_SUBSCRIBED
-from app.models import MemberSubscription, Offer, OfferDomain, Payment, PromoCode, PromoCodeUse, Site, SiteDomain, \
-    utcnow
+from app.models import Site, SiteDomain, utcnow
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, Payment, PromoCode, PromoCodeUse
 from app.payments.core import apply_event
 from app.payments.errors import ProviderError
 from app.payments.events import Paid

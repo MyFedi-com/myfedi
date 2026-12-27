@@ -25,7 +25,8 @@ import pytest
 from flask import current_app, g
 
 from app import db
-from app.models import Community, Feed, File, Site, User, served_path
+from app.models import Community, Feed, File, Site, User
+from app.media_paths import served_path
 
 
 @pytest.fixture

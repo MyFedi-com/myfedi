@@ -727,7 +727,7 @@ def test_a_get_with_a_session_still_hands_off(app, env):
 @pytest.mark.parametrize('state', ['disabled', 'address blocked'])
 def test_mastodon_authorize_refuses_an_account_an_admin_shut_out(app, env, state):
     """An admin's disable (app.shared.account_state) or block of the address (app.shared.sign_up_blocks)."""
-    from app.models import EmailDomainBlock
+    from app.tables.email_blocks import EmailDomainBlock
     anon, person = env
     person.mastodon_oauth_id = 'remote-id-1'
     if state == 'disabled':

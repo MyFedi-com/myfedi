@@ -32,6 +32,7 @@ import app.ui as ui
 from app.extensions import db
 from app.clock import utcnow
 from app.custom_themes import clean_filename, custom_theme_here, read_stored, sniff_type, theme_version
+from app.tables import themes
 
 PREFIX = 'custom_theme/'
 SHIPPED_DIR = 'app/templates/themes'
@@ -82,7 +83,7 @@ def _theme_code(theme_id: int, version: str):
     """(base theme, the names it overrides) of theme `theme_id` as of `version`, or None when it has no such
     version. Keyed by version, so a save is never served from here. Sources are not kept: Jinja caches what it
     compiles."""
-    theme = db.session.get(models.CustomTheme, theme_id)
+    theme = db.session.get(themes.CustomTheme, theme_id)
     if theme is None or str(theme_version(theme)) != version:
         return None
     return theme.base_theme, frozenset(template.name for template in theme.templates)
@@ -145,7 +146,7 @@ def render_with_fallback(render, template_name: str):
 def _record_failure(theme_id: int, template_name: str, error: Exception) -> None:
     """Keeps the failure on the theme's row, in a transaction of its own (the page's own session may hold anything),
     at most once a minute per theme so a broken theme on a busy domain does not write on every request."""
-    table, now = models.CustomTheme.__table__, utcnow()
+    table, now = themes.CustomTheme.__table__, utcnow()
     with db.engine.begin() as connection:
         connection.execute(update(table).where(
             table.c.id == theme_id,
@@ -155,7 +156,7 @@ def _record_failure(theme_id: int, template_name: str, error: Exception) -> None
 
 def last_failure(theme_id: int):
     """{'template', 'error', 'at'} of the theme's last failed render in the past week, or None."""
-    theme = models.CustomTheme
+    theme = themes.CustomTheme
     row = db.session.query(theme.code_failed_template, theme.code_failure, theme.code_failed_at) \
         .filter(theme.id == theme_id).one_or_none()
     if row is None or row.code_failed_at is None or row.code_failed_at < utcnow() - timedelta(seconds=FAILURE_SECONDS):
@@ -171,7 +172,7 @@ class CustomThemeLoader(BaseLoader):
         code = found and _theme_code(int(found.group(1)), found.group(2))
         if not code or found.group(3) not in code[1]:
             raise TemplateNotFound(template)
-        source = db.session.query(models.CustomThemeTemplate.source).filter_by(
+        source = db.session.query(themes.CustomThemeTemplate.source).filter_by(
             custom_theme_id=int(found.group(1)), name=found.group(3)).scalar()
         if source is None:   # removed since the names were read, without a new version
             raise TemplateNotFound(template)

@@ -64,7 +64,8 @@ from flask_login import login_user
 
 from app import db
 from app.models import Site, User
-from app.utils import BINARY_RE, USER_NAME_CHARSET_RE, hash_matches_blocked_image
+from app.utils import BINARY_RE, hash_matches_blocked_image
+from app.user_names import USER_NAME_CHARSET_RE
 
 pytestmark = pytest.mark.usefixtures('site')
 
@@ -252,7 +253,7 @@ class TestTheUserNameCharset:
 
     def test_the_shared_helper_refuses_a_trailing_newline(self, app, db_session):
         from wtforms import ValidationError
-        from app.utils import validate_user_name_charset
+        from app.user_names import validate_user_name_charset
 
         class _Field:
             data = 'alice\n'
@@ -261,7 +262,7 @@ class TestTheUserNameCharset:
             validate_user_name_charset(_Field())
 
     def test_the_shared_helper_accepts_an_ordinary_name(self, app, db_session):
-        from app.utils import validate_user_name_charset
+        from app.user_names import validate_user_name_charset
 
         class _Field:
             data = 'alice_99'

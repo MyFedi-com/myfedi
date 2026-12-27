@@ -8,7 +8,8 @@ from flask import g
 
 from app import db
 from app.complimentary import KIND as COMPLIMENTARY
-from app.models import Offer, Role, RolePermission, Site
+from app.models import Role, RolePermission, Site
+from app.tables.payments import Offer
 from app.organizer_reward import (CODE_QUOTA_SETTING, LIFETIME_CAP_SETTING, OFFERS_SETTING, THRESHOLD_SETTING,
                                   code_quota, lifetime_cap, reward_offers, threshold)
 from app.roles import set_offer_roles

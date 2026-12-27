@@ -6,7 +6,8 @@ import pytest
 
 from app import db
 from app.constants import DONOR_WHILE_SUBSCRIBED
-from app.models import MemberSubscription, Offer, Payment, PaymentEvent, utcnow
+from app.models import utcnow
+from app.tables.payments import MemberSubscription, Offer, Payment, PaymentEvent
 from app.payments.core import apply_event, end_expired_prepaid, holds_offer, refresh_donor
 from app.payments.events import CustomerKnown, Paid, Refunded, Renewed, SubscriptionEnded, SubscriptionStarted
 from tests.factories import make_instance, make_user

@@ -18,7 +18,7 @@ from app.activitypub.util import comment_model_to_json, post_to_page
 from app.constants import SRC_API
 from app.models import ChatMessage, Language, Post, PostReply, Site
 from app.shared.community import edit_community
-from app.storefront import canonicalise_links, canonicalise_text
+from app.storefront_links import canonicalise_links, canonicalise_text
 from app.utils import markdown_to_html, piefed_markdown_to_lemmy_markdown, utcnow
 from tests.factories import a_keypair, bearer, make_community, make_community_member, make_post
 from tests.test_admin_site_profile import _post

@@ -2,7 +2,7 @@
 stays a Page for every peer; only its attachment changes, from a bare Link to a Document Mastodon plays and Lemmy
 parses (Lemmy 0.19's Attachment has no Audio variant, and one unknown entry rejects the whole Page)."""
 from app.constants import COMMUNITY_KIND_PODCAST, POST_TYPE_LINK
-from app.models import media_of
+from app.media_paths import media_of
 from app.utils import is_valid_xml_utf8
 
 NAME_MAX = 1500   # Mastodon's MediaAttachment::MAX_DESCRIPTION_LENGTH

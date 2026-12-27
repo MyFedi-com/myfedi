@@ -24,8 +24,8 @@ from flask import current_app, g
 import app as app_pkg
 from app import db
 from app.constants import POST_TYPE_ARTICLE, POST_TYPE_POLL
-from app.models import (Notification, Poll, PollChoice, Post, PostReply, Site, User,
-                        UserBlock, parse_ap_timestamp)
+from app.models import Notification, Poll, PollChoice, Post, PostReply, Site, User, UserBlock
+from app.ap_values import parse_ap_timestamp
 from app.shared.new_content import new_post, new_reply
 from tests.factories import (make_community, make_community_member, make_user)
 from tests.two_domains import register_local_only_onion

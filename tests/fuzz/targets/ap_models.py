@@ -20,9 +20,10 @@ from datetime import datetime
 from flask import current_app
 
 from app.activitypub.objects import host_of
-from app.models import (_as_dict, _as_float, _as_int, _as_text, _as_url, actor_name_from_ap, image_url_from,
-                        is_local_url, language_from_ap, markdown_source, more_info_url_from, parse_ap_published,
-                        parse_ap_timestamp, property_value_fields, public_key_pem, utcnow)
+from app.models import is_local_url, markdown_source, utcnow
+from app.ap_values import _as_dict, _as_float, _as_int, _as_text, _as_url, actor_name_from_ap, image_url_from, \
+    language_from_ap, more_info_url_from, parse_ap_published, parse_ap_timestamp, property_value_fields, \
+    public_key_pem
 from tests.fuzz.targets._target import Target
 from tests.fuzz.targets.ap_json import _as_object, _is_http_url
 from tests.fuzz.targets.signatures import _fields, _json_or_text, _text

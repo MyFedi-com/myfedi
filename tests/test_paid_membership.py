@@ -9,7 +9,8 @@ from flask import current_app, g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
-from app.models import CmsPage, MemberSubscription, Offer, PromoCode, PromoCodeUse, Referral, Site, SiteDomain, User, utcnow
+from app.models import CmsPage, Site, SiteDomain, User, utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode, PromoCodeUse, Referral
 from app.payments.gifts import REFERRAL_BENEFIT_SETTING, \
     referral_benefit, referral_gift_code
 from app.utils import markdown_to_html

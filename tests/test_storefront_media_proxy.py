@@ -12,9 +12,10 @@ from flask import Response, current_app
 
 import app.storefront as storefront
 from app.onion_media import proxy_url, remote_for
-from app.storefront import rewrite_response_for_storefront
+from app.storefront_links import rewrite_response_for_storefront
 from tests.test_storefront_links import in_onion_request
 from tests.test_storefront_presentation import CANONICAL, ONION
+from app import storefront_links
 
 pytestmark = pytest.mark.usefixtures('site')
 
@@ -162,13 +163,13 @@ def test_clearnet_page_is_byte_identical(app, storefront_presentation_onion):
 
 def test_a_page_without_any_known_host_is_still_parsed_on_the_onion(app, storefront_presentation_onion, monkeypatch):
     monkeypatch.setitem(current_app.config, 'S3_PUBLIC_URL', '')
-    with patch.object(storefront, 'BeautifulSoup', wraps=storefront.BeautifulSoup) as parser:
+    with patch.object(storefront_links, 'BeautifulSoup', wraps=storefront_links.BeautifulSoup) as parser:
         assert on_onion(f'<img src="{IMG}"/>') == f'<img src="{proxy_url(IMG)}"/>'
     assert parser.call_count == 1
 
 
 def test_a_failure_hides_the_element(app, storefront_presentation_onion):
-    with patch.object(storefront, 'proxy_url', side_effect=RuntimeError('boom')), \
+    with patch.object(storefront_links, 'proxy_url', side_effect=RuntimeError('boom')), \
             patch.object(current_app.logger, 'exception') as logged:
         assert on_onion(f'<p>a</p><img src="{IMG}"/>') == f'<p>a</p>{HIDDEN}'
     logged.assert_called_once()
@@ -176,21 +177,21 @@ def test_a_failure_hides_the_element(app, storefront_presentation_onion):
 
 @pytest.mark.parametrize('url', ['//{.[/.', 'https://[/a.png', 'http://[::1/a.png'])
 def test_fetchable_refuses_a_url_urlsplit_rejects_without_raising(app, url):
-    assert storefront._fetchable(url) is None
+    assert storefront_links._fetchable(url) is None
 
 
 def test_a_style_url_urlsplit_rejects_does_not_raise(app):
     # found by the onion_media_style campaign
     style = b'backgtpround:\\75rl(https://\x7f\xd1]\x9ast/a.png)'.decode(errors='replace')
-    assert storefront._proxied_style(style) in (None, style)
+    assert storefront_links._proxied_style(style) in (None, style)
 
 
 def test_each_style_url_is_replaced_at_its_own_position(app):
     # the shorter URL is a prefix of the escaped longer one, whose text is not in the style literally
     long, short = 'https://est/anlzurl', 'https://est/an'
-    out = storefront._proxied_style(f'a:\\75rl({short}) b:\\75rl(https://est/anlz\\url) c:url({short})')
+    out = storefront_links._proxied_style(f'a:\\75rl({short}) b:\\75rl(https://est/anlz\\url) c:url({short})')
     assert out is not None
-    urls = storefront._css_urls(out)
+    urls = storefront_links._css_urls(out)
     assert [remote_for(*u.split('/')[2:]) for u in urls] == [short, long, short]
 
 

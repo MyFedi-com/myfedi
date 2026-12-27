@@ -38,7 +38,7 @@ from app.post.util import (body_has_no_archive_link,
                            get_comment_branch, get_post_reply_count,
                            post_replies, post_type_to_form_url_type,
                            retrieve_archived_post, tags_to_string, user_pronouns_on_post)
-from app.utils import FETCH_MAX_BYTES
+from app.capped_fetch import FETCH_MAX_BYTES
 from tests.factories import (make_community, make_community_member, make_post,
                              make_post_flair, make_post_reply, make_user)
 

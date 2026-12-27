@@ -7,7 +7,8 @@ created, at all three creation sites.
 import pytest
 
 from app import db
-from app.activitypub.util import actor_json_to_model, shared_inbox_of
+from app.activitypub.util import actor_json_to_model
+from app.activitypub.inboxes import shared_inbox_of
 from app.models import Community, Feed, User
 from tests.factories import peer_actor_json, peer_instance
 from tests.test_ap_actor_json_feed import _owned_feed, _peer_with_one_owner

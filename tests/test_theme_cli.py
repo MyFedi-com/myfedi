@@ -13,7 +13,8 @@ import pytest
 
 from app import cli, db
 from app.custom_themes import add_theme_file
-from app.models import CustomTheme, CustomThemeFile, CustomThemeTemplate, SiteDomain
+from app.models import SiteDomain
+from app.tables.themes import CustomTheme, CustomThemeFile, CustomThemeTemplate
 from app.storefront import clear_domain_cache
 from app.theme_cli import ThemeImportError, read_input
 from tests.test_custom_themes_files import GIF, LIMITS, PNG, no_stored_files_left, stored_files  # noqa: F401  (autouse)

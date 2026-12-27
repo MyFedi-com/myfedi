@@ -9,11 +9,12 @@ from markupsafe import Markup
 from app import cache, db
 from app.activitypub import custom_emoji
 from app.activitypub.custom_emoji import EMOJI_TAGS_MAX, emoji_tags, learn_emoji, remote_emoji
-from app.activitypub.util import create_post_reply, language_variants_from, update_post_from_activity, \
-    update_post_reply_from_activity
+from app.activitypub.util import create_post_reply, update_post_from_activity, update_post_reply_from_activity
+from app.activitypub.content_fields import language_variants_from
 from app.models import Emoji, Post, BannedInstances, AllowedInstances
-from app.utils import allowlist_html, emoji_as_text, emoji_img, emoji_url_filtered, forget_emoji, \
-    get_emoji_replacements, instance_emoji, markdown_to_html, name_emoji, replace_emoji, set_setting
+from app.utils import allowlist_html, emoji_url_filtered, forget_emoji, get_emoji_replacements, instance_emoji, \
+    markdown_to_html, name_emoji, set_setting
+from app.emoji_html import emoji_as_text, emoji_img, replace_emoji
 from app.shared.new_content import new_post
 from tests.factories import make_community, make_community_member, make_instance, make_post, make_site, make_user
 

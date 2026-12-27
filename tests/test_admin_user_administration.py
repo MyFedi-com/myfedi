@@ -30,7 +30,8 @@ import pytest
 from sqlalchemy import text
 
 from app import cache, db
-from app.models import MemberSubscription, Offer, Role, RolePermission, Site, User, role_grant
+from app.models import Role, RolePermission, Site, User, role_grant
+from app.tables.payments import MemberSubscription, Offer
 from tests.test_user_moderation import resolvable
 from app.utils import user_access
 from tests.factories import grant_permissions, make_instance, make_user

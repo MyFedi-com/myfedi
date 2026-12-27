@@ -266,7 +266,7 @@ class TestThePreview:
 
     def test_the_owner_gone_previews_nothing(self, app, world):
         from app.tokens.preview import _target
-        from app.models import TokenSet
+        from app.tables.themes import TokenSet
         with app.test_request_context('/'):
             assert _target(TokenSet(owner_kind='community', owner_id=987654)) is None
             assert _target(TokenSet(owner_kind='profile', owner_id=987654)) is None

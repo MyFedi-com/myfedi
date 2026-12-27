@@ -2,7 +2,7 @@
 import pytest
 
 from app import db
-from app.models import CustomThemeTemplate
+from app.tables.themes import CustomThemeTemplate
 from tests.conftest import forget_login
 from tests.test_custom_themes_admin import BASE
 from tests.test_custom_themes_preview import home, start

@@ -18,7 +18,8 @@ from app.connections.apps import (KINDS, app_for, domain_app, domain_switch, ena
 from app.connections import bluesky_hosted as hosted
 from app.connections.bluesky import key_id_of, new_key_jwk
 from app.connections.dispatch import reconnect_domain
-from app.models import SiteDomain, SocialConnection
+from app.models import SiteDomain
+from app.tables.connections import SocialConnection
 from app.utils import get_setting, login_required, permission_required, render_template, set_setting, user_access
 
 KIND_LABELS = {'facebook': _l('Meta app (Facebook Pages, and Instagram through Facebook)'),

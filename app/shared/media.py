@@ -7,7 +7,8 @@ from urllib.parse import urlparse
 
 from app.constants import (COMMUNITY_KIND_PODCAST, COMMUNITY_KIND_VIDEO_CHANNEL, MEDIA_KIND_AUDIO,
                            MEDIA_KIND_VIDEO, POST_STATUS_PROCESSING, POST_TYPE_VIDEO)
-from app.models import MEDIA_DIRECTORY, federation_base, media_local_path, media_of, served_path  # noqa: F401  (re-exported)
+from app.media_paths import MEDIA_DIRECTORY, media_of, served_path
+from app.models import federation_base, media_local_path
 from app.shared.tasks import task_selector
 from app.utils import can_upload_audio, can_upload_video, ensure_directory_exists, get_setting, gibberish, is_video_url
 

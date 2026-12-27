@@ -15,7 +15,7 @@ from app.tokens import COUNTERPART_LAYERS, KINDS, classic_names, classic_set, fi
 from app.tokens.compile import compile_css
 from app.tokens.access import owner_visible
 from app.tokens.schema import SCHEMA_VERSION, json_schema
-from app.models import TokenAsset
+from app.tables.themes import TokenAsset
 from app.tokens.assets import EXTENSIONS
 from flask_login import current_user
 from app.tokens.assets import used_by_published

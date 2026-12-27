@@ -15,7 +15,9 @@ from flask import current_app, g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
-from app.models import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, PromoCodeUse, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import BtcDailyRate, MemberSubscription, Offer, Payment, PaymentProvider, PromoCode, \
+    PromoCodeUse
 from app.payments.credentials import seal
 from app.payments.offers import offers_changed
 from app.payments.summary import lapse_of, summarise

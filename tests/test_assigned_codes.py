@@ -10,7 +10,8 @@ from flask import current_app, g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
-from app.models import MemberSubscription, Offer, OfferDomain, PromoCode, PromoCodeUse, Site, SiteDomain, utcnow
+from app.models import Site, SiteDomain, utcnow
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, PromoCode, PromoCodeUse
 from app.payments.gifts import delete_gift_code, join_domain, sold_on
 from app.referral import GENERATORS_SETTING, REFERRAL_MODE, generate_code
 from app.storefront import clear_domain_cache, primary_domain

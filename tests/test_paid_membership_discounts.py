@@ -7,7 +7,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import Offer, Payment, PromoCode, PromoCodeUse, Site, utcnow
+from app.models import Site, utcnow
+from app.tables.payments import Offer, Payment, PromoCode, PromoCodeUse
 from app.payments.core import apply_event
 from app.payments.adapters.base import ProviderError
 from app.payments.adapters.btcpay_adapter import BtcpayAdapter

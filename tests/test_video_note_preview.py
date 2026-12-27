@@ -10,7 +10,8 @@ from flask import current_app, g
 from app import db
 from app.activitypub.util import update_post_from_activity
 from app.constants import POST_TYPE_VIDEO
-from app.models import Post, Site, video_preview
+from app.models import Post, Site
+from app.ap_values import video_preview
 from app.shared.new_content import new_post
 
 AUTHOR = 'https://loops.example/ap/users/1'

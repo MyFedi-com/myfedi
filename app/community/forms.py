@@ -22,7 +22,9 @@ from app.constants import APPLE_PODCAST_CATEGORIES, COMMUNITY_KIND_DISCUSSION, C
 from app.local_names import local_named
 from app.models import Blocklist, Community, utcnow, User, Feed, storable_alt_text
 from app.storefront import current_storefront
-from app.utils import domain_from_url, is_reserved_local_name, MultiCheckboxField, get_timezones, get_request, url_is_parseable, is_hex_color, max_album_images
+from app.utils import domain_from_url, MultiCheckboxField, get_timezones, get_request, is_hex_color, max_album_images
+from app.user_names import is_reserved_local_name
+from app.url_checks import url_is_parseable
 from app.form_choices import select_choices
 
 MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB

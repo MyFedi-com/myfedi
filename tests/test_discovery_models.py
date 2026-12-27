@@ -9,7 +9,8 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models import DiscoveryEntry, Post
+from app.models import Post
+from app.tables.discovery import DiscoveryEntry
 from tests.factories import make_community, make_instance, make_post, make_user
 
 MIGRATION = (Path(__file__).resolve().parent.parent / 'migrations' / 'versions'

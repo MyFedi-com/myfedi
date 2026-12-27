@@ -7,7 +7,8 @@ import pytest
 
 from app import db
 from app.custom_themes import THEME_PREVIEW, custom_identifier, theme_version
-from app.models import CustomTheme, role_grant
+from app.models import role_grant
+from app.tables.themes import CustomTheme
 from tests.conftest import forget_login
 from tests.test_custom_themes_admin import BASE, Actor, themes_url
 

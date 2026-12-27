@@ -9,7 +9,8 @@ from flask import g, session as flask_session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
-from app.models import MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider, Site, SiteDomain
+from app.models import Site, SiteDomain
+from app.tables.payments import MemberSubscription, Offer, OfferDomain, Payment, PaymentProvider
 from app.payments.credentials import seal, unseal
 from app.storefront import clear_domain_cache
 from app.utils import get_setting, set_setting

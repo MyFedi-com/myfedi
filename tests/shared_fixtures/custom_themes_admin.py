@@ -2,7 +2,8 @@
 import pytest
 
 from app import db
-from app.models import CustomTheme, Role, RolePermission, Site
+from app.models import Role, RolePermission, Site
+from app.tables.themes import CustomTheme
 from app.storefront import clear_domain_cache
 from tests.factories import grant_permission, grant_role, limit_role
 from tests.test_branding_pages import PROXY

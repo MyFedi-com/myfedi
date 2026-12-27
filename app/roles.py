@@ -18,8 +18,9 @@ from sqlalchemy import and_, func, or_
 from app.extensions import cache, db
 from app.api.alpha.views import user_view
 from app.complimentary import grant_complimentary
-from app.models import MemberSubscription, ModLog, Offer, PromoCode, Role, RoleGrant, RolePermission, RolePermissionDomain, Settings, SiteDomain, User, \
-    offer_role, utcnow
+from app.models import ModLog, Role, RoleGrant, RolePermission, RolePermissionDomain, Settings, SiteDomain, User, \
+    utcnow
+from app.tables.payments import MemberSubscription, Offer, PromoCode, offer_role
 from app.payments.discounts import DISCOUNT_KINDS
 from app.permission_cache import permissions_changed
 from app.permissions import BY_NAME, INSTANCE_ONLY_PERMISSIONS, STAFF_PERMISSIONS, STAFF_SCOPABLE_PERMISSIONS, \

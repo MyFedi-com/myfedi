@@ -11,7 +11,7 @@ from unittest.mock import patch
 import httpx
 
 from app.nntp.server import PieFedNNTPServer
-from app.utils import FETCH_MAX_BYTES
+from app.capped_fetch import FETCH_MAX_BYTES
 
 
 def a_post(image_url):
