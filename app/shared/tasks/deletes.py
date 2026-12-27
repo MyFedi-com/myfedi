@@ -8,7 +8,7 @@ from app.models import Community, Instance, Post, PostReply, User, UserFollower,
 from app.utils import instance_banned, get_task_session, patch_db_session
 from app.shared.tasks.pages import can_deliver_to, mentioned_users
 from app.storefront import hosted_instance_ids
-from app.visibility import follower_instances, followers_only_reply_instances, is_open
+from app.visibility import community_never_held, follower_instances, followers_only_reply_instances
 
 from flask import current_app
 from sqlalchemy import Integer
@@ -147,7 +147,7 @@ def delete_object(user_id, object, is_post=False, is_restore=False, reason=None,
     # followers or a remote community's inbox. Only a remote author's, in a remote community, takes the ordinary path:
     # the community is its home (R-a). R-FODELETE: a moderator's or admin's removal is sent as the author too, as
     # Mastodon honours only the owner's Delete, and its reason stays local.
-    followers_only = not is_open(object) and (community.is_local() or object.author.is_local())
+    followers_only = community_never_held(object, community)
     if followers_only:
         user = object.author
         reason = None

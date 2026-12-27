@@ -7,8 +7,7 @@ from urllib.parse import urlsplit
 from flask import current_app, g, jsonify, request
 from flask_limiter import RateLimitExceeded
 
-from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s
+from app.activitypub import actor_lookup as activitypub_actor, c2s_reading
 from app.activitypub.util import find_liked_object, find_actor_or_create, resolve_remote_post_from_search
 from app.errors.handlers import _retry_after
 from app.extensions import limiter
@@ -82,7 +81,7 @@ def _shown(row, owner: User):
     if isinstance(row, User):
         return None if row.deleted or row.banned or hidden_here(row, True) else row
     if isinstance(row, Community):
-        return c2s.visible_communities(owner).filter(Community.id == row.id).first()
+        return c2s_reading.visible_communities(owner).filter(Community.id == row.id).first()
     return None   # a feed, or nothing
 
 

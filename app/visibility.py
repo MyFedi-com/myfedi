@@ -90,6 +90,13 @@ def is_open(obj) -> bool:
     return visibility is None or visibility in OPEN_VISIBILITIES
 
 
+def community_never_held(obj, community) -> bool:
+    """Whether the followers-only `obj` never reached `community`, so no activity about it is sent there either (E9). A
+    local community's followers were never sent one. A remote community holds a remote author's (R-a), but a local
+    author's went to their own followers only, and the community would relay the activity to its followers (Task 29)."""
+    return not is_open(obj) and (community.is_local() or obj.author.is_local())
+
+
 def post_withheld_from_peers(post) -> int | None:
     """The status our ActivityPub post routes refuse `post` with, whoever asks: 404 for a local-only post, 403 for
     one in a local-only or private community or not yet published. None when they go on to their other checks.

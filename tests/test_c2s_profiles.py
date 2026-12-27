@@ -9,6 +9,7 @@ import pytest
 
 import app.activitypub.actor as activitypub_actor
 import app.activitypub.c2s as c2s
+import app.activitypub.c2s_reading as c2s_reading
 from app import db
 from app.activitypub import reader_media
 from app.activitypub.entitlement import BEARER_READ_ENDPOINTS, MINIMAL_ACTOR_FIELDS
@@ -223,7 +224,7 @@ def test_an_unknown_id_a_community_or_no_id_is_404(world):
 
 
 def test_a_person_hidden_here_is_404(world, monkeypatch):
-    monkeypatch.setattr(c2s, 'hidden_here', lambda person, signed_in: person.id == world['other'].id and signed_in)
+    monkeypatch.setattr(c2s_reading, 'hidden_here', lambda person, signed_in: person.id == world['other'].id and signed_in)
     assert _read(world, world['other']).status_code == 404
     assert _read(world, world['me']).status_code == 200
 

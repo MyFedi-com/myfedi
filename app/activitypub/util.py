@@ -4416,7 +4416,7 @@ def lemmy_site_data(domain: DomainInfo):
     site = g.site
     base = domain_base_url(domain)
     logo = own_value(domain, 'logo') or (site.logo if site.logo else '/static/images/piefed_logo_icon_t_75.png')
-    registration_mode = registration_mode_on(domain, site)   # C3: this domain's own
+    registration_mode = registration_mode_on(domain)   # C3: this domain's own
     if registration_mode == 'RequireApplication' or registration_mode == 'Open':  # spammers crawl /api/v3/site looking for open instances
         registration_mode = 'RequireApplication'                                  # so never identify ourselves as open
     data = {

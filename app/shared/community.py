@@ -29,9 +29,8 @@ from app.local_names import local_named
 from app.models import CommunityBlock, CommunityDeletion, CommunityMember, Notification, NotificationSubscription, \
     User, Conversation, Community, Language, File, CommunityFlair, utcnow, CommunityInvitation, CommunityFavorite, \
     CommunityFlairBlock, Topic, Post, Report, Site
-from app.ap_values import _as_url
 from app.shared.tasks import task_selector
-from app.shared.upload import process_upload
+from app.shared.upload import process_upload, refuse_non_http_images
 from app.user.utils import search_for_user
 from app.storefront import current_storefront, primary_storefront, delete_memoized_everywhere, domain_authority, \
     domain_base_url, federating_base, instance_id_of, link_on, storefront_url
@@ -458,11 +457,7 @@ def edit_community(input, community, src, auth=None, uploaded_icon_file=None, up
         discussion_languages = input['discussion_languages']
         question_answer = input['question_answer']
         user = authorise_api_user(auth, return_type='model')
-        # marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare
-        # href, so only http(s) is taken (D1408). Refused, not dropped: the caller can fix the value.
-        for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
-            if value and _as_url(value) is None:
-                raise Exception(f'{field} must be an http:// or https:// url')
+        refuse_non_http_images(icon_url, banner_url)
         settings = {key: input[key] for key in COMMUNITY_SETTINGS if key in input}
         _refuse_community_settings_the_form_would_not_offer(settings, community)
 

@@ -19,12 +19,11 @@ from app.feed_domains import community_shown_here, feed_local_only, feed_may_joi
 from app.local_only import community_local_only
 from app.models import User, Feed, FeedMember, FeedItem, Community, FeedJoinRequest, CommunityMember, \
     CommunityJoinRequest, Instance, File, NotificationSubscription
-from app.ap_values import _as_url
 from app.shared.tasks import task_selector
 # The module, not the names: app.shared.community reaches this file through a blueprint
 # package before they are defined (import cycle: app.shared.community)
 import app.shared.community as shared_community
-from app.shared.upload import process_upload
+from app.shared.upload import process_upload, refuse_non_http_images
 from app.local_names import actor_handle, local_named
 from app.storefront import acting_domain, acting_for, canonical_link, domain_authority, domain_base_url, \
     instance_id_of
@@ -282,11 +281,7 @@ def make_feed(input, src, auth=None, uploaded_icon_file=None, uploaded_banner_fi
         show_child_posts = input['show_child_posts']
         parent_feed_id = input['parent_feed_id']
         user = authorise_api_user(auth, return_type='model')
-        # marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare
-        # href, so only http(s) is taken (D1408). Refused, not dropped: the caller can fix the value.
-        for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
-            if value and _as_url(value) is None:
-                raise Exception(f'{field} must be an http:// or https:// url')
+        refuse_non_http_images(icon_url, banner_url)
 
     else:
         url = input.url.data
@@ -383,10 +378,7 @@ def edit_feed(input, feed, src, auth=None, uploaded_icon_file=None, uploaded_ban
         show_child_posts = input['show_child_posts']
         parent_feed_id = input['parent_feed_id']
         user = authorise_api_user(auth, return_type='model')
-        # Only http(s) is taken, as in make_feed (D1408).
-        for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
-            if value and _as_url(value) is None:
-                raise Exception(f'{field} must be an http:// or https:// url')
+        refuse_non_http_images(icon_url, banner_url)
 
     else:
         url = input.url.data

@@ -389,12 +389,12 @@ def test_the_qr_svg_has_its_own_white_background():
 
 def test_referral_mode_advertises_require_application_and_closed_registrations(people):
     site = db.session.get(Site, 1)
-    assert registration_mode_on(primary_domain(), site) == 'RequireApplication'
-    assert open_registrations(primary_domain(), site) is False
+    assert registration_mode_on(primary_domain()) == 'RequireApplication'
+    assert open_registrations(primary_domain()) is False
     site.registration_mode = 'Open'
-    assert open_registrations(primary_domain(), site) is True
+    assert open_registrations(primary_domain()) is True
     site.registration_mode = 'Closed'
-    assert open_registrations(primary_domain(), site) is False
+    assert open_registrations(primary_domain()) is False
 
 
 def test_nodeinfo_says_registrations_are_not_open(app, people):
@@ -742,9 +742,8 @@ def test_a_staff_only_domain_is_closed_outside_referral_mode(app, people):
 
 def test_a_staff_only_domain_advertises_closed(people):
     shop = _shop('Closed')
-    site = db.session.get(Site, 1)
-    assert registration_mode_on(domain_by_id(shop.id), site) == 'Closed'
-    assert open_registrations(domain_by_id(shop.id), site) is False
+    assert registration_mode_on(domain_by_id(shop.id)) == 'Closed'
+    assert open_registrations(domain_by_id(shop.id)) is False
 
 
 def test_oauth_signup_outside_referral_mode_is_unchanged(app, people):

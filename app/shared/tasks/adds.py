@@ -3,7 +3,7 @@ from app.activitypub.signature import default_context, post_request, send_post_r
 from app.federation_urls import activity_id, community_target
 from app.models import Community, Post, User
 from app.utils import instance_banned, get_task_session, patch_db_session
-from app.visibility import is_open
+from app.visibility import community_never_held
 
 from flask import current_app
 
@@ -66,10 +66,7 @@ def add_object(session, user_id, object, community_id=None):
             not (community.instance_id and community.instance.online()):   # is_gone: interop C1 item 10
         return
 
-    # E9: a followers-only object never reached a local community's followers, so nothing about it does either. A
-    # remote community holds a remote author's, so that community's own inbox is still sent it (R-a) -- but a local
-    # author's went to their followers only, and the community would relay this to its followers (Task 29).
-    if not is_open(object) and (community.is_local() or object.author.is_local()):
+    if community_never_held(object, community):
         return
 
     add_id = activity_id('add', user)

@@ -5,7 +5,7 @@ from app.local_only import refused_outbound
 from app.models import Post, PostReply, User, ActivityBatch, Community, PollChoiceVote, PollChoice, PostVote, PostReplyVote, utcnow
 from app.shared.tasks import task_selector
 from app.utils import user_banned_from_community, instance_banned, get_task_session, patch_db_session
-from app.visibility import is_open
+from app.visibility import community_never_held
 
 from flask import current_app
 
@@ -70,9 +70,7 @@ def send_vote(user_id, object, vote_to_undo, vote_direction, emoji):
             if user.has_blocked_instance(community.instance.id) or instance_banned(community.instance.domain):
                 return
 
-        # E9: a followers-only object never reached a community's followers, so no vote on it does either. A remote
-        # community holds a remote author's (R-a); a local author's went to their followers only (Task 29).
-        if not is_open(object) and (community.is_local() or object.author.is_local()):
+        if community_never_held(object, community):
             return
 
         # Every check has passed: a Like/Dislike or an Undo is sent or queued. Record on the vote row

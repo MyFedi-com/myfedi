@@ -22,7 +22,7 @@ from app.visibility import post_title_for
 from app.utils import recipients_for
 from app.utils import render_template, authorise_api_user, shorten_string, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, add_to_modlog, can_create_post_reply, \
-    can_upvote, can_downvote, get_recipient_language, user_ip_banned, ip_address, can_moderate
+    can_upvote, can_downvote, may_take_back_vote, get_recipient_language, user_ip_banned, ip_address, can_moderate
 
 
 def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | None, src, auth=None):
@@ -36,15 +36,10 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
         elif vote_direction == 'downvote' and not can_downvote(user, reply.community):
             return user.id
         elif vote_direction == 'reversal':
-            # 'reversal' names no permission of its own, so the gate is the permission that would have cast the vote
-            # being undone; a voter the community banned may not withdraw or rewrite it.
             existing_vote = db.session.query(PostReplyVote).filter_by(
                 user_id=user.id, post_reply_id=reply_id).first()
-            if existing_vote:
-                if existing_vote.effect > 0 and not can_upvote(user, reply.community):
-                    return user.id
-                if existing_vote.effect < 0 and not can_downvote(user, reply.community):
-                    return user.id
+            if not may_take_back_vote(user, existing_vote, reply):
+                return user.id
     else:
         reply = db.session.get(PostReply, reply_id) or abort(404)
         user = current_user
@@ -61,9 +56,7 @@ def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | N
             # The API arm's reversal gate above, for the URL's direction segment (D408).
             existing_vote = db.session.query(PostReplyVote).filter_by(
                 user_id=user.id, post_reply_id=reply_id).first()
-            if existing_vote:
-                refused = (existing_vote.effect > 0 and not can_upvote(user, reply.community)) or (
-                        existing_vote.effect < 0 and not can_downvote(user, reply.community))
+            refused = not may_take_back_vote(user, existing_vote, reply)
         if refused:
             return render_template('post/_comment_voting_buttons.html', comment=reply,
                                    recently_upvoted_replies=[], recently_downvoted_replies=[],

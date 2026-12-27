@@ -3137,6 +3137,17 @@ def can_upvote(user, community: Community, communities_banned_from_list=None) ->
     return True
 
 
+def may_take_back_vote(user, vote, content) -> bool:
+    """Whether `user` may undo `vote`, theirs on the post or reply `content` (None: nothing to undo, so yes). A
+    'reversal' names no permission of its own, so it takes the one that would cast that vote: a voter the community
+    banned may not withdraw or rewrite it."""
+    if vote is None:
+        return True
+    if vote.effect > 0:
+        return can_upvote(user, content.community)
+    return vote.effect == 0 or can_downvote(user, content.community)
+
+
 def can_create_post(user, content: Community) -> bool:
     if content is None:
         return False

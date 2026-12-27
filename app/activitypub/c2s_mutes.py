@@ -1,9 +1,9 @@
-"""C2S stage 27 (spec docs/superpowers/specs/2026-12-26-c2s-mutes-filters-design.md): the owner's blocks of
-communities, servers and websites, mutes of people and keyword filters, written through the outbox (F3-F5, F7), read
-as collections (F2, F6), and the filters applied to the lists (F8). Each change is one the website and the Mastodon
-API make, through the same shared actions and the same Filter rows, so all three show the same ones.
+"""C2S stage 27 (spec docs/superpowers/specs/2026-12-26-c2s-mutes-filters-design.md): the owner's blocks of communities,
+servers and websites, mutes of people and keyword filters, written through the outbox (F3-F5, F7), read as collections
+(F2, F6), and the filters applied to the lists (F8). Changes go through the same shared actions and Filter rows as the
+website's and the Mastodon API's.
 
-c2s imports this module and catches its Refused, as c2s_media's; it imports nothing of c2s."""
+c2s imports this module, as it does c2s_media; this one imports nothing of c2s."""
 from __future__ import annotations
 
 from datetime import date
@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from flask import current_app, request
 
-from app.activitypub import actor_lookup as activitypub_actor
+from app.activitypub import actor_lookup as activitypub_actor, c2s_refusal
 from app.constants import SRC_API
 from app.extensions import cache, db
 from app.local_only import hidden_here, without_hidden_here
@@ -35,12 +35,9 @@ MUTE_KINDS = ('Block', 'Ignore')
 _PG_INT_MAX = 2 ** 31 - 1
 
 
-class Refused(Exception):
-    """A request F3-F7 refuses; `status` its HTTP status."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class Refused(c2s_refusal.Refused):
+    """A request F3-F7 refuses: 400 unless it says otherwise."""
+    default_status = 400
 
 
 def _unknown() -> Refused:
@@ -87,7 +84,8 @@ def website_domain(value) -> str | None:
 
 
 def named_actor(value):
-    """The person or community `value` names, when this server knows it and it is not banned or deleted."""
+    """The person or community `value` names, when this server knows it, as c2s_reading.known_actor: a deleted person or
+    a banned community of this server's own is returned, so the caller checks."""
     url = _url(value)
     if url is None or not activitypub_actor.validate_remote_actor(url):
         return None
@@ -96,8 +94,8 @@ def named_actor(value):
 
 
 def names_person(value, owner: User) -> bool:
-    """Whether `value` names someone other than the owner whom a mute may name (F5): an Ignore of anything else is
-    stage 11's, of a conversation."""
+    """Whether `value` names someone other than the owner whom a mute may name (F5). An Ignore of anything else is of a
+    conversation (M9)."""
     actor = named_actor(value)
     return isinstance(actor, User) and actor.id != owner.id and visible_person(actor) is not None
 

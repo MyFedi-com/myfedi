@@ -66,7 +66,7 @@ def _contact(domain) -> str:
 
 
 def _registration(domain) -> tuple[bool, bool]:
-    return open_registrations(domain, g.site), registration_mode_on(domain, g.site) == 'RequireApplication'
+    return open_registrations(domain), registration_mode_on(domain) == 'RequireApplication'
 
 
 def instance_v1(domain, usage: dict) -> dict:

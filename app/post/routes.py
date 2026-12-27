@@ -157,6 +157,20 @@ def refuse_invisible_ids(post_id=None, reply_id=None):
         refuse_invisible(db.session.get(PostReply, reply_id) or abort(404))
 
 
+def post_and_reply_or_404(post_id: int, reply_id: int, moderating: bool = False) -> tuple[Post, PostReply]:
+    """The post and the comment a URL names, each past `refuse_invisible` (with `moderating`, past
+    `refuse_invisible_unless_moderating`), and 404 when the comment is another post's: routes test permissions against
+    the post and its community, which would mean nothing for an unrelated comment (D1077, D1120)."""
+    refuse = refuse_invisible_unless_moderating if moderating else refuse_invisible
+    post = db.session.get(Post, post_id) or abort(404)
+    refuse(post)
+    post_reply = db.session.get(PostReply, reply_id) or abort(404)
+    refuse(post_reply)
+    if post_reply.post_id != post.id:
+        abort(404)
+    return post, post_reply
+
+
 def refused_media_change(post, url_field) -> bool:
     """Whether an edit tries to change a media post's media, which is refused with a flashed message (A13.7).
     `url_field` is the form's read-only URL field, or None for a post that has no media."""
@@ -181,6 +195,14 @@ def refuse_unpublished_post(post):
                                          post.community.is_moderator() or
                                          user_access('moderate all communities', current_user.get_id(), on=post)):
         abort(404)
+
+
+def refuse_post_page(post):
+    """The refusals of a page that shows `post`, in this order: 403 for a private community's, then 404 for an unpublished
+    one and for one hidden from the reader."""
+    refuse_private_community(post)
+    refuse_unpublished_post(post)
+    refuse_invisible(post)
 
 
 @login_required_if_private_instance
@@ -493,9 +515,7 @@ def post_lazy_replies(post_id, nonce):
     post = db.session.get(Post, post_id) or abort(404)
 
     # the refusals of `show_post`, which defers long threads to this route (D1106)
-    refuse_private_community(post)
-    refuse_unpublished_post(post)
-    refuse_invisible(post)
+    refuse_post_page(post)
 
     sort = request.args.get('sort', 'hot') if post.archived is None else 'hot'  # archived posts can only show comments sorted by 'hot'
     community = post.community
@@ -575,9 +595,7 @@ def post_embed(post_id):
                     flash(_('This post has been deleted and is only visible to staff and admins.'), 'warning')
 
         # the refusals of `show_post`: the embed is the post in a frame (D1089)
-        refuse_private_community(post)
-        refuse_unpublished_post(post)
-        refuse_invisible(post)
+        refuse_post_page(post)
 
         # If nothing has changed since their last visit, return HTTP 304
         current_etag = f"{post.id}_{etag_stamp(post.last_active)}"
@@ -602,9 +620,7 @@ def post_embed_code(post_id):
     community = post.community
 
     # this page names the post (D1089)
-    refuse_private_community(post)
-    refuse_unpublished_post(post)
-    refuse_invisible(post)
+    refuse_post_page(post)
 
     # Breadcrumbs
     breadcrumbs = []
@@ -673,9 +689,7 @@ def oembed_document(post):
     """`post`'s oEmbed, refused (aborted) where its page would refuse the reader: the web's oembed link, and
     Mastodon's /api/oembed (app.mastodon.discover)."""
     # link previews show this JSON to anyone (D1119)
-    refuse_private_community(post)
-    refuse_unpublished_post(post)
-    refuse_invisible(post)
+    refuse_post_page(post)
 
     # D1085: the page's placeholder title for a post its author deleted, with the same exception for its viewers
     title = post.title
@@ -2236,14 +2250,7 @@ def post_search_community_suggestions():
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/report', methods=['GET', 'POST'])
 @login_required
 def post_reply_report(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-
-    # the report goes to `post.community`'s moderators, so the comment must be of that post (D1077)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
     # the report page names the post
     refuse_private_community(post)
@@ -2273,14 +2280,7 @@ def post_reply_report(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/block_user', methods=['POST'])
 @login_required
 def post_reply_block_user(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-
-    # the redirect below compares the two authors (D1077)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
     existing = UserBlock.query.filter_by(blocker_id=current_user.id, blocked_id=post_reply.author.id).first()
     if not existing:
@@ -2314,12 +2314,7 @@ def post_reply_block_user(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/block_instance', methods=['POST'])
 @login_required
 def post_reply_block_instance(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-    if post_reply.post_id != post.id:  # D1077's family: the post gate means nothing for an unrelated post id
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
     # A reply may have no instance, and the caller's own is refused (D1101).
     if post_reply.instance_id is None or post_reply.instance_id == current_user.instance_id:
@@ -2351,14 +2346,7 @@ def post_reply_block_instance(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/distinguish', methods=['POST'])
 @login_required
 def post_reply_distinguish(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-
-    # the moderator test is made against `post.community`, so the comment must be of that post (D1077, D1120)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
 
     if (post.community.is_moderator() or post.community.is_owner()) and current_user.id == post_reply.user_id:
         if post_reply.distinguished:
@@ -2413,12 +2401,7 @@ def post_reply_edit_inline(post_id: int, comment_id: int):
         return redirect(url_for('post.post_reply_edit', post_id=post_id, comment_id=comment_id))
 
     # as the full edit page: hidden or unviewable content is 404, and the comment must be the post's (D1077)
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
     form = EditReplyForm()
     form.language_id.choices = select_choices(languages_for_form())
     
@@ -2462,14 +2445,7 @@ def post_reply_edit_inline(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/edit', methods=['GET', 'POST'])
 @login_required
 def post_reply_edit(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(post_reply)
-
-    # `edit_reply` takes both, and the redirect uses the post (D1077)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id)
     if post_reply.parent_id:
         comment = db.session.get(PostReply, post_reply.parent_id) or abort(404)
     else:
@@ -2501,14 +2477,7 @@ def post_reply_edit(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/delete', methods=['GET', 'POST'])
 @login_required
 def post_reply_delete(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible_unless_moderating(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible_unless_moderating(post_reply)
-
-    # the comment must be of that post (D1077)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id, moderating=True)
 
     community = post.community
 
@@ -2568,15 +2537,7 @@ def post_reply_delete(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/restore', methods=['POST'])
 @login_required
 def post_reply_restore(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible_unless_moderating(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible_unless_moderating(post_reply)
-
-    # Every test below is made against `post.community`, so the comment must be of that post, or a moderator of one
-    # community could restore a reply in another (D1077).
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id, moderating=True)
 
     if post_reply.user_id == current_user.id or shared_post.can_mod_post(post, current_user, 'remove and restore content'):
         if post_reply.deleted_by == post_reply.user_id:
@@ -2661,14 +2622,7 @@ def post_reply_restore(post_id: int, comment_id: int):
 @bp.route('/post/<int:post_id>/comment/<int:comment_id>/purge', methods=['POST'])
 @login_required
 def post_reply_purge(post_id: int, comment_id: int):
-    post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible_unless_moderating(post)
-    post_reply = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible_unless_moderating(post_reply)
-
-    # the permission is tested against `post.community`, so the comment must be of that post (D1077)
-    if post_reply.post_id != post.id:
-        abort(404)
+    post, post_reply = post_and_reply_or_404(post_id, comment_id, moderating=True)
 
     if not post_reply.deleted:
         abort(404)
@@ -2894,9 +2848,7 @@ def post_cross_post(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
 
     # the page names the post (D1109)
-    refuse_private_community(post)
-    refuse_unpublished_post(post)
-    refuse_invisible(post)
+    refuse_post_page(post)
     if not is_open(post):
         abort(404)      # a followers-only post is never cross-posted
 
@@ -2999,9 +2951,7 @@ def show_post_ical(post_id: int):
             abort(404)
 
         # This route has no access decorator, and a post may claim to be an event without an Event row (D1105).
-        refuse_private_community(post)
-        refuse_unpublished_post(post)
-        refuse_invisible(post)
+        refuse_post_page(post)
         if post.event is None:
             abort(404)
 

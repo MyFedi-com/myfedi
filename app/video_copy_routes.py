@@ -16,7 +16,7 @@ import time
 
 from flask import Blueprint, Response, abort
 
-from app.activitypub.c2s import seen_post
+from app.activitypub.c2s_reading import seen_post
 from app.extensions import db
 from app.models import User
 from app.oauth_server.tokens import usable_user

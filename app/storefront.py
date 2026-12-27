@@ -84,10 +84,10 @@ def paid_registration(storefront: DomainInfo) -> bool:
     return storefront.paid_membership
 
 
-def registration_mode_on(storefront: DomainInfo, site=None) -> str:
+def registration_mode_on(storefront: DomainInfo) -> str:
     """`storefront`'s registration mode as it offers it to clients: 'Closed' where public sign-up is not open.
     Referral-code mode is offered as 'RequireApplication' (spec 2026-10-31 RC6): clients that know only Lemmy's three
-    modes then show the question field the code is typed into. `site` is unused."""
+    modes then show the question field the code is typed into."""
     mode = registration_mode_of(storefront)
     referral_codes = mode == REFERRAL_MODE
     # A paid domain in referral-code mode still admits a code (paid membership plan M4)
@@ -96,7 +96,7 @@ def registration_mode_on(storefront: DomainInfo, site=None) -> str:
     return 'RequireApplication' if referral_codes else mode
 
 
-def open_registrations(storefront: DomainInfo, site=None) -> bool:
+def open_registrations(storefront: DomainInfo) -> bool:
     """The Mastodon API's `registrations`: false when closed or in referral-code mode, which is closed to the public."""
     return registration_mode_of(storefront) != REFERRAL_MODE and registration_mode_on(storefront) != 'Closed'
 

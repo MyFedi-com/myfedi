@@ -9,6 +9,7 @@ from io import BytesIO
 from flask import current_app, g, jsonify, request
 from werkzeug.datastructures import FileStorage
 
+from app.activitypub import c2s_refusal
 from app.community.forms import MAX_IMAGE_UPLOAD_BYTES
 from app.extensions import db
 from app.mastodon.media import own_uploads, store_upload
@@ -31,12 +32,9 @@ AS_TYPES = frozenset(('application/activity+json', 'application/ld+json', 'appli
 PRIVATE = {'Cache-Control': 'private, no-store', 'Vary': 'Accept, Authorization'}
 
 
-class Refused(Exception):
-    """A request refused with its status, nothing stored."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class Refused(c2s_refusal.Refused):
+    """A request refused, nothing stored: 400 unless it says otherwise."""
+    default_status = 400
 
 
 def media_url(user: User) -> str:
@@ -89,10 +87,10 @@ def description(value, what: str = 'Description') -> str | None:
 
 
 def pictures(obj: dict, owner: User) -> list[File]:
-    """The owner's uploads a post's or reply's `attachment` names (U5, U6), in order, each with its alt text replaced
-    by the attachment's own `name` when it gives one; [] when it names none. A `Link` is a post's link, not a picture
-    (spec 2026-12-20-c2s-link-posts-design), and is left out. Refused when there are more than the site's
-    `max_album_images`, or one is not the owner's upload, or one is named twice."""
+    """The owner's uploads a post's or reply's `attachment` names (U5, U6), in order, each with its alt text replaced by
+    the attachment's own `name` when it gives one; [] when it names none. A `Link` is a post's link, not a picture (spec
+    2026-12-20-c2s-link-posts-design), and is left out. Refused: more than the site's `max_album_images`, one that is
+    not the owner's upload, or one named twice."""
     raw = obj.get('attachment', [])
     items = [item for item in (raw if isinstance(raw, list) else [raw])
              if not (isinstance(item, dict) and item.get('type') == 'Link')]

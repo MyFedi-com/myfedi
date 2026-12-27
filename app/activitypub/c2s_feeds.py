@@ -6,6 +6,7 @@ from __future__ import annotations
 from sqlalchemy import func, not_
 
 import app.shared.feed as shared_feed   # the module, as app.reads.posts imports it
+from app.activitypub import c2s_refusal
 from app.constants import SRC_API
 from app.extensions import db
 from app.feed_domains import feed_view_domain, feeds_on_domain_clause
@@ -78,12 +79,9 @@ def seen_topic(topic_id: int) -> Topic | None:
 # ------------------------------------------------------------------------------------------------------- the writes
 
 
-class Refused(Exception):
-    """A feed write the server will not carry out, answered with `status` and the reason (the outbox's Refused)."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class Refused(c2s_refusal.Refused):
+    """A feed write the server will not carry out: 400 unless it says otherwise."""
+    default_status = 400
 
 
 def subscribe(feed: Feed, owner: User) -> None:
@@ -176,7 +174,8 @@ def make(obj: dict, owner: User, communities: list[Community], auth: Authorised)
 
 
 def edit(obj: dict, feed: Feed, owner: User, communities: list[Community] | None, auth: Authorised) -> Feed:
-    """G9: the fields the object names change, through `edit_feed`; another person's feed is refused."""
+    """G9: the fields the object names change, through `edit_feed`; a feed the owner may not edit (may_edit_feed) is
+    refused."""
     if not shared_feed.may_edit_feed(feed, owner.id):
         raise Refused('This action is not allowed', 403)
     data = _input(obj, feed, communities)
@@ -192,7 +191,8 @@ def delete(feed: Feed, owner: User, auth: Authorised) -> None:
 
 
 def fill(feed: Feed, community: Community, owner: User, add: bool) -> None:
-    """G11: `community` put into or taken out of the owner's feed; already in (or not in), nothing changes."""
+    """G11: `community` put into or taken out of a feed the owner may edit (may_edit_feed; another is refused); already
+    in (or not in), nothing changes."""
     if not shared_feed.may_edit_feed(feed, owner.id):
         raise Refused('This action is not allowed', 403)
     held = FeedItem.query.filter_by(feed_id=feed.id, community_id=community.id).first() is not None

@@ -16,6 +16,7 @@ from app.oauth_server import tokens
 from app.utils import utcnow
 from tests.factories import make_community, make_community_ban, make_community_member, make_post, make_post_reply, \
     make_user
+from app.activitypub import c2s_reading
 
 _SERIAL = count()
 AS = 'application/activity+json'
@@ -116,16 +117,16 @@ SORTED = {'hot': 'bfacde', 'new': 'fabcde', 'old': 'edcbaf', 'active': 'ca', 'to
           'top_1w': 'baf', 'top_1m': 'cbaf', 'top_1y': 'dcbaf', 'top_all': 'edcbaf'}
 
 
-@pytest.mark.parametrize('sort', list(c2s.POST_SORTS))
+@pytest.mark.parametrize('sort', list(c2s_reading.POST_SORTS))
 def test_each_sort_orders_a_communitys_posts_as_the_website_names_it(world, ranked, sort):
     items = _walk(world, f"{_community(world)}?sort={sort}")
     assert _ids(items) == [ranked[name].public_url() for name in SORTED[sort]]
 
 
 def test_the_sorts_are_the_websites_ten_in_order():
-    assert list(c2s.POST_SORTS) == ['hot', 'active', 'new', 'old', 'top_12h', 'top', 'top_1w', 'top_1m', 'top_1y',
+    assert list(c2s_reading.POST_SORTS) == ['hot', 'active', 'new', 'old', 'top_12h', 'top', 'top_1w', 'top_1m', 'top_1y',
                                     'top_all']
-    assert set(c2s.POST_SORTS) == set(SORTED)
+    assert set(c2s_reading.POST_SORTS) == set(SORTED)
 
 
 def test_a_sorted_read_pages_by_number_and_names_the_next(world, ranked, monkeypatch):
@@ -133,7 +134,7 @@ def test_a_sorted_read_pages_by_number_and_names_the_next(world, ranked, monkeyp
     base = f"https://test.piefed.local{_community(world)}?sort=hot"
     collection = _json(world, f"{_community(world)}?sort=hot")
     assert (collection['type'], collection['id'], collection['first']) == ('OrderedCollection', base, f'{base}&page=1')
-    assert collection['sorts'] == list(c2s.POST_SORTS)
+    assert collection['sorts'] == list(c2s_reading.POST_SORTS)
     first = _json(world, f"{_community(world)}?sort=hot&page=1")
     assert (first['id'], first['partOf'], first['next']) == (f'{base}&page=1', base, f'{base}&page=2')
     assert _ids(first['orderedItems']) == [ranked[name].public_url() for name in 'bfac']
@@ -146,7 +147,7 @@ def test_a_sorted_read_pages_by_number_and_names_the_next(world, ranked, monkeyp
 
 def test_the_last_numbered_page_names_no_next(world, monkeypatch):
     monkeypatch.setattr('app.activitypub.routes.OUTBOX_PAGE_SIZE', 1)
-    monkeypatch.setattr('app.activitypub.c2s.TUBE_LAST_PAGE', 2)
+    monkeypatch.setattr('app.activitypub.c2s_reading.TUBE_LAST_PAGE', 2)
     for hours in (1, 2, 3):
         _post(world, hours_ago=hours)
     assert 'next' in _json(world, f"{_community(world)}?sort=new&page=1")
@@ -162,7 +163,7 @@ def test_pinned_posts_come_first(world, ranked):
 def test_without_a_sort_the_read_is_as_before_and_names_the_sorts(world, ranked):
     collection = _json(world, _community(world))
     assert collection['first'] == f"https://test.piefed.local{_community(world)}?page=true"
-    assert collection['sorts'] == list(c2s.POST_SORTS)
+    assert collection['sorts'] == list(c2s_reading.POST_SORTS)
     assert _ids(_walk(world, _community(world))) == [ranked[name].public_url() for name in 'fabcde']
 
 
@@ -185,7 +186,7 @@ def test_the_joined_posts_sort_over_the_front_page_communities_only(world):
     _post(world, quiet, hours_ago=1, ranking=50)
     _post(world, make_community('elsewhere23'), hours_ago=1, ranking=60)
     collection = _json(world, _joined(world))
-    assert collection['sorts'] == list(c2s.POST_SORTS)
+    assert collection['sorts'] == list(c2s_reading.POST_SORTS)
     assert _ids(_walk(world, f"{_joined(world)}?sort=hot")) == [high.public_url(), low.public_url()]
     assert _ids(_walk(world, f"{_joined(world)}?sort=new")) == [low.public_url(), high.public_url()]
 
@@ -324,7 +325,7 @@ def test_search_finds_people_here_in_the_websites_order(world):
     db.session.commit()
     found = _found(world, 'type=people&q=zqperson')
     assert [item['id'] for item in found] == [busy.public_url(), quiet.public_url()]
-    assert found[0] == c2s.person_item(world['me'], busy)
+    assert found[0] == c2s_reading.person_item(world['me'], busy)
 
 
 def test_search_tells_the_directory_the_owner_is_signed_in(world, monkeypatch):
@@ -335,12 +336,12 @@ def test_search_tells_the_directory_the_owner_is_signed_in(world, monkeypatch):
     person.searchable = True
     db.session.commit()
     seen = []
-    original = c2s.directory_people
+    original = c2s_reading.directory_people
 
     def watched(*args, **kwargs):
         seen.append(kwargs.get('signed_in'))
         return original(*args, **kwargs)
-    monkeypatch.setattr(c2s, 'directory_people', watched)
+    monkeypatch.setattr(c2s_reading, 'directory_people', watched)
     assert [item['id'] for item in _found(world, 'type=people&q=zqsignedin')] == [person.public_url()]
     assert seen == [True]
 

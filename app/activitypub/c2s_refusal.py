@@ -1,0 +1,12 @@
+"""The refusal every part of the C2S API raises. A leaf module: the outbox (app.activitypub.c2s) catches this one class
+for the parts it calls, each of which may have a default status of its own."""
+
+
+class Refused(Exception):
+    """A request the server will not carry out, answered with `status` (else the class's `default_status`) and the
+    reason."""
+    default_status = 422
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = self.default_status if status is None else status

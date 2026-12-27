@@ -323,7 +323,7 @@ class TestEveryOtherWayIn:
 
     def test_clients_are_told_it_is_closed(self, env):
         from app.storefront import domain_for_host, registration_mode_on
-        assert registration_mode_on(domain_for_host('paid.example'), env.site) == 'Closed'
+        assert registration_mode_on(domain_for_host('paid.example')) == 'Closed'
 
     def test_oauth_buttons_are_not_offered(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'MASTODON_OAUTH_CLIENT_ID', 'id')

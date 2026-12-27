@@ -219,8 +219,8 @@ class TestOtherWaysInAreClosed:
         assert not public_registration_open(primary_domain())
 
     def test_clients_are_told_it_is_closed(self, env):
-        assert registration_mode_on(primary_domain(), env.site) == 'Closed'
-        assert not open_registrations(primary_domain(), env.site)
+        assert registration_mode_on(primary_domain()) == 'Closed'
+        assert not open_registrations(primary_domain())
 
     @pytest.mark.parametrize('mode', ['Open', 'ReferralCode'])   # by referral code, a visitor without one pays (M4)
     def test_but_directories_are_told_anyone_may_join_who_pays(self, env, mode):
@@ -240,8 +240,8 @@ class TestOtherWaysInAreClosed:
     def test_with_referral_codes_clients_are_still_offered_the_code(self, env):
         env.site.registration_mode = 'ReferralCode'
         db.session.commit()
-        assert registration_mode_on(primary_domain(), env.site) == 'RequireApplication'
-        assert not open_registrations(primary_domain(), env.site)
+        assert registration_mode_on(primary_domain()) == 'RequireApplication'
+        assert not open_registrations(primary_domain())
 
     def test_an_oauth_signup_is_refused(self, env):
         with env.app.test_request_context('/', base_url=env.base):
@@ -258,7 +258,7 @@ class TestOtherWaysInAreClosed:
         db.session.commit()
         clear_domain_cache()
         assert public_registration_open(primary_domain())
-        assert registration_mode_on(primary_domain(), env.site) == 'Open'
+        assert registration_mode_on(primary_domain()) == 'Open'
 
 
 FORM = {'user_name': 'joiner', 'hp_field': '', 'real_email': 'joiner@example.com', 'password': 'a-good-password',

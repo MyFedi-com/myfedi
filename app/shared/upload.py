@@ -8,6 +8,7 @@ from flask import current_app
 from pillow_heif import register_heif_opener
 from sqlalchemy import text
 
+from app.ap_values import _as_url
 from app.extensions import db
 from app.federation_urls import object_base, owner_base
 from app.models import File, User, user_file
@@ -53,6 +54,16 @@ def is_refused_upload(exc: Exception) -> bool:
     Pillow cannot decode, reads as another format or finds over IMAGE_PIXEL_CAP, or an SVG sanitize_svg will not clean
     (SVG_REFUSED). The upload is already gone, so a web form flashes it."""
     return str(exc) in (UPLOAD_REFUSED, SVG_REFUSED)
+
+
+def refuse_non_http_images(icon_url, banner_url) -> None:
+    """Raise an Exception naming the first of an API caller's two image URLs that is given and is not http(s).
+
+    marshmallow does not validate the schema's "format": "url", and these URLs are fetched and shown in a bare href
+    (D1408). Refused, not dropped: the caller can fix the value."""
+    for field, value in (('icon_url', icon_url), ('banner_url', banner_url)):
+        if value and _as_url(value) is None:
+            raise Exception(f'{field} must be an http:// or https:// url')
 
 
 def process_upload(image_file, destination='posts', user: User | None = None, owner=None):

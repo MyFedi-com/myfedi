@@ -360,8 +360,8 @@ def test_the_twins_are_structurally_identical(db_session):
     adds_lines, adds_extents = shape(adds_src)
     removes_lines, removes_extents = shape(removes_src)
 
-    assert adds_lines == removes_lines == 109   # interop C1 item 10: is_gone() wraps the guard in both twins
-    assert adds_extents == removes_extents == [(29, 40), (44, 55), (58, 109)]
+    assert adds_lines == removes_lines == 106   # interop C1 item 10: is_gone() wraps the guard in both twins
+    assert adds_extents == removes_extents == [(29, 40), (44, 55), (58, 106)]
 
     assert normalise(removes_src) == adds_src, (
         'the twins have DIVERGED beyond the four naming rules. Run the recipe '

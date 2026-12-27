@@ -51,7 +51,7 @@ from app.utils import build_gallery_thumbnail, render_template, mark_site_active
     piefed_markdown_to_lemmy_markdown, markdown_to_html, fixup_url, domain_from_url, domain_refused, \
     opengraph_parse, url_to_thumbnail_file, can_create_post, is_video_hosting_site, recently_upvoted_posts, \
     is_image_url, add_to_modlog, store_files_in_s3, guess_mime_type, retrieve_image_hash, \
-    hash_matches_blocked_image, can_upvote, can_downvote, get_recipient_language, to_srgb, \
+    hash_matches_blocked_image, can_upvote, can_downvote, may_take_back_vote, get_recipient_language, to_srgb, \
     is_video_url, sanitize_svg, user_ip_banned, ip_address, inspect_image_c2pa, make_gallery_thumbnail, get_request, community_membership_private, communities_banned_from, can_moderate, can_create_post_reply, is_local_microblogs, save_image_without_metadata
 import app.extensions as app_pkg
 
@@ -67,15 +67,10 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
         elif vote_direction == 'downvote' and not can_downvote(user, post.community):
             return user.id
         elif vote_direction == 'reversal':
-            # 'reversal' names no permission of its own, so the gate is the permission that would have cast the vote
-            # being undone, as in app/shared/reply.py.
             existing_vote = db.session.query(PostVote).filter_by(
                 user_id=user.id, post_id=post_id).first()
-            if existing_vote:
-                if existing_vote.effect > 0 and not can_upvote(user, post.community):
-                    return user.id
-                if existing_vote.effect < 0 and not can_downvote(user, post.community):
-                    return user.id
+            if not may_take_back_vote(user, existing_vote, post):
+                return user.id
     else:
         post = db.session.get(Post, post_id) or abort(404)
         user = current_user
@@ -86,9 +81,7 @@ def vote_for_post(post_id: int, vote_direction, federate: bool, emoji: str, src,
             # The API arm's reversal gate above, for the URL's direction segment (D408).
             existing_vote = db.session.query(PostVote).filter_by(
                 user_id=user.id, post_id=post_id).first()
-            if existing_vote:
-                refused = (existing_vote.effect > 0 and not can_upvote(user, post.community)) or (
-                        existing_vote.effect < 0 and not can_downvote(user, post.community))
+            refused = not may_take_back_vote(user, existing_vote, post)
         if refused:
             template = 'post/_post_voting_buttons.html' if request.args.get('style',
                                                                             '') == '' else 'post/_post_voting_buttons_masonry.html'

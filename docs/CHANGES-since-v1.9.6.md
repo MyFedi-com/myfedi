@@ -3051,6 +3051,19 @@ and on any increase in the kept count (`e5182371`).
 **Mutating-GET ratchet.** `tests/test_mutating_get_routes.py` fails when a GET
 route writes, directly or through a shared helper (`e2de0f5c`, `7e38e67d`).
 
+**This fork's code in the largest files is in modules of its own** (2026-12-26). Upstream's code stayed where it is, so
+its merges still apply. No route, task name or database table changed, and the old modules import what they still use.
+
+- From `app/utils.py`: `capped_fetch`, `url_checks`, `markdown_limits`, `svg_guard`, `followed_sql`, `user_names`,
+  `s3_files`, `media_ranges` and `emoji_html` in `app/`.
+- From `app/models.py`: the readers of a peer's values (`app/ap_values.py`), the names of stored media
+  (`app/media_paths.py`) and this fork's own tables (`app/tables/`), which `app.models` imports so that the metadata is
+  whole.
+- From `app/activitypub/util.py`: `ids`, `dedupe`, `inboxes`, `handles`, `type_names`, `addressing`, `content_fields`,
+  `galleries` and `castopod_episodes` in `app/activitypub/`; from `c2s.py`, what a client reads (`c2s_reading.py`).
+- From `app/admin/routes.py`: `theme_routes`, `logos` and `branding_checks`; from `app/storefront.py`: `storefront_links`.
+- A test that patches a moved name patches it in the module that uses it.
+
 **One moderation predicate.** `can_moderate` in `app/utils.py` states the
 moderation rule once; `can_mod_post` delegates to it (`a8075d70`). Similarly,
 one helper decides community bans (`ab8d9ade`), one names the user-1 ban

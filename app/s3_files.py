@@ -1,8 +1,21 @@
 """Moves single files to and from S3-compatible storage."""
 from __future__ import annotations
 
+from contextlib import closing
+
 import boto3
 from flask import current_app
+
+
+def _s3_client():
+    """A new client for the configured storage, for the caller to close."""
+    return boto3.session.Session().client(
+        service_name='s3',
+        region_name=current_app.config['S3_REGION'],
+        endpoint_url=current_app.config['S3_ENDPOINT'],
+        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
+        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
+    )
 
 
 def upload_file_to_s3(local_path: str, key: str, content_type: str) -> str:
@@ -12,46 +25,19 @@ def upload_file_to_s3(local_path: str, key: str, content_type: str) -> str:
         extra_args['StorageClass'] = current_app.config['S3_STORAGE_CLASS']
     if current_app.config.get('S3_PUBLIC_ACL'):
         extra_args['ACL'] = 'public-read'
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
+    with closing(_s3_client()) as s3:
         s3.upload_file(local_path, current_app.config['S3_BUCKET'], key, ExtraArgs=extra_args)
-    finally:
-        s3.close()
     return f"https://{current_app.config['S3_PUBLIC_URL']}/{key}"
 
 
 def read_from_s3(key: str) -> bytes:
     """The bytes of the object at `key` in our bucket."""
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
+    with closing(_s3_client()) as s3:
         return s3.get_object(Bucket=current_app.config['S3_BUCKET'], Key=key)['Body'].read()
-    finally:
-        s3.close()
 
 
 def download_from_s3(key: str, local_path: str) -> None:
     """Write the object at `key` in our bucket to `local_path`: streamed, never held in memory whole, so a video
     fits."""
-    s3 = boto3.session.Session().client(
-        service_name='s3',
-        region_name=current_app.config['S3_REGION'],
-        endpoint_url=current_app.config['S3_ENDPOINT'],
-        aws_access_key_id=current_app.config['S3_ACCESS_KEY'],
-        aws_secret_access_key=current_app.config['S3_ACCESS_SECRET'],
-    )
-    try:
+    with closing(_s3_client()) as s3:
         s3.download_file(current_app.config['S3_BUCKET'], key, local_path)
-    finally:
-        s3.close()

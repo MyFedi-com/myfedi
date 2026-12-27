@@ -9,7 +9,7 @@ import pytest
 import app.mastodon.notifications as gate
 import app.push_delivery as delivery
 from app import db
-from app.activitypub.c2s import unread_notifications_count
+from app.activitypub.c2s_reading import unread_notifications_count
 from app.activitypub.util import create_activity_of
 from app.constants import NOTIF_ANSWER, NOTIF_BAN, NOTIF_COMMUNITY, NOTIF_DEFAULT, NOTIF_FEED, NOTIF_FOLLOW, \
     NOTIF_FOLLOW_REQUEST, NOTIF_MENTION, NOTIF_MESSAGE, NOTIF_MODERATION, NOTIF_NEW_MOD, NOTIF_NEW_POST, NOTIF_POST, \

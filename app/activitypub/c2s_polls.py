@@ -2,9 +2,10 @@
 they read (Q1), a vote, FEP-9967's `Create` of a `Note` with `name` and `inReplyTo` (Q2), and the poll a `Question`
 makes (Q4). Votes go through the shared vote (app.shared.post.vote_for_poll), polls through the shared post.
 
-c2s imports this module and catches its Refused, as c2s_mutes's; it imports nothing of c2s."""
+c2s imports this module, as it does c2s_mutes; this one imports nothing of c2s."""
 from __future__ import annotations
 
+from app.activitypub.c2s_refusal import Refused
 from app.constants import POST_TYPE_POLL, SRC_API
 from app.extensions import db
 from app.models import Poll, PollChoice, Post, User
@@ -17,14 +18,6 @@ from app.utils import Authorised, can_create_post_reply
 DURATIONS = {'PT30M': '30m', 'PT1H': '1h', 'PT6H': '6h', 'PT12H': '12h', 'P1D': '1d', 'P3D': '3d', 'P7D': '7d'}
 # Q4: the website's limits: CreatePollForm's fifteen choice fields, PollChoice.choice_text's 200 characters
 MIN_CHOICES, MAX_CHOICES, MAX_CHOICE = 2, 15, 200
-
-
-class Refused(Exception):
-    """A vote or poll the server will not take, answered with `status` and the reason."""
-
-    def __init__(self, message: str, status: int = 422):
-        super().__init__(message)
-        self.status = status
 
 
 def _poll(post) -> Poll | None:

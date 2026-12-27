@@ -1554,7 +1554,7 @@ def topic_view(topic: Topic | int, variant: int, communities_moderating, banned_
 
 def advertised_registration_mode() -> str:
     """The site's registration mode as this storefront offers it: Closed where public sign-up is not open."""
-    return registration_mode_on(current_storefront(), g.site)
+    return registration_mode_on(current_storefront())
 
 
 def described_domain() -> DomainInfo:

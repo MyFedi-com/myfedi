@@ -277,7 +277,7 @@ def test_tube_pages_are_numbered_and_bounded(world, monkeypatch):
     for number in ('0', '-1', 'x', 'true', '1001', '99999', '²', ''):
         page = _page(world, 'tube/recent', f'?page={number}')
         assert page['id'].endswith('?page=1') and _objects(page['orderedItems']) == [videos[0].public_url()]
-    monkeypatch.setattr('app.activitypub.c2s.TUBE_LAST_PAGE', 2)
+    monkeypatch.setattr('app.activitypub.c2s_reading.TUBE_LAST_PAGE', 2)
     assert 'next' in _page(world, 'tube/recent', '?page=1') and 'next' not in _page(world, 'tube/recent', '?page=2')
     monkeypatch.undo()
     assert _page(world, 'tube/recent', '?page=1000')['orderedItems'] == []
