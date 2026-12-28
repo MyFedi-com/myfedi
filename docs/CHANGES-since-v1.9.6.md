@@ -2036,6 +2036,9 @@ were committed as `fix:`.
   that it exists. `refuse_unseen` and `post_refusal` now refuse it first. The
   "more comments" fragment also refuses what its page refuses: removed posts
   and comments, and banned communities.
+- The cross-posts of a post, on its page and in the API, named an unpublished
+  post with the same link: its community, the words of its title and its
+  comments. They list published posts only.
 - Stored AVIF images kept the uploader's EXIF and XMP, including GPS
   position (`d3c06d7b`).
 - `/activities` served any logged activity to anyone (`67ebc10a`).

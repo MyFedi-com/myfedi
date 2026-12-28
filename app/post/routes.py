@@ -322,6 +322,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                     bi = blocked_or_banned_instances(current_user.get_id())
                     viewer_id = current_user.id if current_user.is_authenticated else None
                     for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
+                                                                                  Post.status >= POST_STATUS_PUBLISHED,
                                                                                   visible_to_clause(Post, viewer_id),
                                                                                   in_readable_community_clause(Post, current_user.get_id())),
                                                                 Post):
@@ -576,6 +577,7 @@ def post_lazy_replies(post_id, nonce):
         bi = blocked_or_banned_instances(current_user.get_id())
         viewer_id = user.id if user else None
         for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
+                                                                      Post.status >= POST_STATUS_PUBLISHED,
                                                                       visible_to_clause(Post, viewer_id),
                                                                       in_readable_community_clause(Post, current_user.get_id())), Post):
             if cross_posted_post.community_id not in cbf \
@@ -774,8 +776,6 @@ def _boost(post_id: int, undo: bool):
     """Boost or take back a boost of a post the viewer may see. The shared code refuses a post
     that cannot be boosted (banned, blocked by its author, not open); that is a 403 here."""
     refuse_invisible_ids(post_id=post_id)
-    if not undo:  # a scheduled or held post is not there yet: 404, as on its page
-        refuse_unpublished_post(db.session.get(Post, post_id))
     try:
         (shared_post.unboost_post if undo else shared_post.boost_post)(post_id, SRC_WEB)
     except HTTPException:
@@ -2674,8 +2674,9 @@ def post_cross_posts(post_id: int):
     post = db.session.get(Post, post_id) or abort(404)
     refuse_invisible(post)
     if post.cross_posts:
-        cross_posts = without_local_only(Post.query.filter(Post.id.in_(post.cross_posts), visible_to_clause(
-            Post, current_user.id if current_user.is_authenticated else None), in_readable_community_clause(Post, current_user.get_id())), Post)
+        cross_posts = without_local_only(Post.query.filter(
+            Post.id.in_(post.cross_posts), Post.status >= POST_STATUS_PUBLISHED, visible_to_clause(
+                Post, current_user.id if current_user.is_authenticated else None), in_readable_community_clause(Post, current_user.get_id())), Post)
         return render_template('post/post_cross_posts.html', cross_posts=cross_posts)
     else:
         abort(404)

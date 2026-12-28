@@ -4,11 +4,13 @@ page, fragment and action about it, or about a comment under it, answers anyone 
 from types import SimpleNamespace
 
 import pytest
-from flask import session
+from flask import g, session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
+from app.api.alpha.views import post_view
 from app.constants import POST_STATUS_DRAFT
+from app.utils import set_setting
 from tests.conftest import forget_login
 from tests.factories import make_community, make_instance, make_post, make_post_reply, make_user
 
@@ -78,3 +80,52 @@ def test_more_comments_are_not_given_of_what_was_removed(ask, world, removed):
         getattr(world, removed).deleted = True
     db.session.commit()
     assert ask('POST', path, world.reader).status_code == 404
+
+
+@pytest.fixture
+def crossed(world):
+    """The post, listed among the cross-posts of another one with the same link, in another community."""
+    other = make_post(make_community('elsewhere'), world.reader, 'the other post')
+    other.cross_posts = [world.post.id]
+    db.session.commit()
+    return other
+
+
+@pytest.mark.parametrize('path', ['/post/{id}', '/post/{id}/lazy_replies/x', '/post/{id}/cross_posts'])
+def test_a_cross_post_is_not_listed(ask, world, crossed, path):
+    """The list's link holds the words of the title, and the thread the comments."""
+    words = f'/post/{world.post.id}' if path.endswith('cross_posts') else 'the comment under it'
+    path = path.format(id=crossed.id)
+    world.post.slug = None
+    db.session.commit()
+    assert words in ask('GET', path, world.reader).get_data(as_text=True)
+    world.post.status = POST_STATUS_DRAFT
+    db.session.commit()
+    assert words not in ask('GET', path, world.reader).get_data(as_text=True)
+
+
+@pytest.mark.parametrize('signed_in', [True, False])
+def test_the_api_names_no_unpublished_cross_post(app, world, crossed, signed_in):
+    def named():
+        with app.test_request_context():
+            g.admin_ids = []
+            viewer = world.reader.id if signed_in else None
+            return ([row['post_id'] for row in post_view(post=crossed, variant=1, user_id=viewer)['cross_posts']],
+                    [view['post']['id'] for view in post_view(post=crossed, variant=3, user_id=viewer)['cross_posts']])
+    assert named() == ([world.post.id], [world.post.id])
+    world.post.status = POST_STATUS_DRAFT
+    db.session.commit()
+    assert named() == ([], [])
+
+
+def test_more_comments_ask_what_the_post_page_asks(app, ask, world):
+    """A login redirect would be no use to a fragment: it is a 404. A restricted country is a 403, as on the page."""
+    path = f'/post/{world.post.id}/comment/{world.comment.id}/ajax/x'
+    assert app.test_client().post(path).status_code == 200
+    world.post.nsfw = True
+    set_setting('nsfw_country_restriction', 'XX')
+    world.reader.ip_address_country = 'XX'
+    db.session.commit()
+    forget_login()
+    assert app.test_client().post(path).status_code == 404
+    assert ask('POST', path, world.reader).status_code == 403

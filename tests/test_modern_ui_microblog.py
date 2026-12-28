@@ -605,6 +605,14 @@ class TestSecurityReview:
         from app.shared.tasks.boosts import boostable
         assert not boostable(post)
 
+    def test_a_boost_of_a_post_gone_meanwhile_is_404(self, app, world, monkeypatch):
+        """Deleted for good between the page's own check and the boost."""
+        from flask import abort
+        post = world['note'](world['friend'])
+        client, token = signed_in(app, world['member'])
+        monkeypatch.setattr('app.shared.post.boost_post', lambda *args: abort(404))
+        assert client.post(f'/post/{post.id}/boost', data={'csrf_token': token}, headers=MODERN).status_code == 404
+
     def test_a_visitor_never_gets_a_mode_cookie_or_a_page_shaped_by_one(self, app, world):
         forget_login()
         client = app.test_client()
