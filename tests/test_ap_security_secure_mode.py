@@ -60,7 +60,7 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                     'federatedTimeline', 'communitiesTimeline', 'tubeTrending', 'tubeRecent',
                                     'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'tagPosts',
                                     'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
-                                    'feeds', 'feedDirectory', 'topics', 'publicKey', 'alsoKnownAs')
+                                    'feeds', 'feedDirectory', 'topics', 'reviewQueue', 'publicKey', 'alsoKnownAs')
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
                                      'activitypub.user_communities', 'activitypub.user_community_directory',
@@ -74,7 +74,9 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_tag', 'activitypub.user_feeds',
                                      'activitypub.user_feed_directory', 'activitypub.user_feed_posts',
                                      'activitypub.user_topics', 'activitypub.user_topic_posts',
-                                     'activitypub.user_mutes', 'activitypub.user_filter')
+                                     'activitypub.user_mutes', 'activitypub.user_filter',
+                                     'activitypub.user_community_reports', 'activitypub.user_community_bans',
+                                     'activitypub.user_review_queue')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -331,7 +333,7 @@ def _minimal_keys(kind: str) -> set:
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
                                   'tubeLocal', 'person', 'bookmarks', 'search', 'tagPosts', 'blockedCommunities',
                                   'blockedServers', 'blockedWebsites', 'muted', 'filters', 'feeds', 'feedDirectory',
-                                  'topics'}
+                                  'topics', 'reviewQueue'}
                                  if kind == 'user' else set())
 
 
@@ -554,3 +556,26 @@ def test_bearer_read_refused_outside_a_deferred_request_is_none(app):
     from app.activitypub.entitlement import bearer_read_refused
     with app.test_request_context('/u/x/outbox'):
         assert bearer_read_refused() is None
+
+
+def test_every_owner_read_is_open_to_its_token_in_secure_mode(app):
+    """A route under an actor whose view checks the owner's Bearer token is a C2S read: secure mode must let it through
+    to the route, or a client reads 401 there while every test outside secure mode passes (C2S stage 31's reads)."""
+    import inspect
+    owner_checks = ('reader_refused(', '_viewer_refused(')
+    found = set()
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith('/u/<actor>/') or 'GET' not in rule.methods:
+            continue
+        view = app.view_functions[rule.endpoint]
+        if any(check in inspect.getsource(view) for check in owner_checks):
+            found.add(rule.endpoint)
+    assert found and found <= set(BEARER_READ_ENDPOINTS), sorted(found - set(BEARER_READ_ENDPOINTS))
+
+
+def test_secure_mode_lets_the_moderation_reads_reach_their_route(app, secure_outbox):
+    """Past secure mode, each answers as the route does: here 404 or 403, the owner moderating nothing."""
+    me = secure_outbox.me.user_name
+    for path in (f'/u/{me}/communities/1/reports', f'/u/{me}/communities/1/bans', f'/u/{me}/review'):
+        response = _bearer_get(app, path, secure_outbox.mine)
+        assert response.headers.get('WWW-Authenticate') != 'Signature', path
