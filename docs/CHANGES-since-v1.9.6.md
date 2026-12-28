@@ -2030,6 +2030,12 @@ were committed as `fix:`.
   `253d9abb`).
 
 **Information disclosure**
+- "View source" gave any signed-in member the text of an unpublished post (a
+  draft, a scheduled or a held one), and so did translating it; its options
+  menu named it. A signed-out link to an NSFW one asked for a login, which told
+  that it exists. `refuse_unseen` and `post_refusal` now refuse it first. The
+  "more comments" fragment also refuses what its page refuses: removed posts
+  and comments, and banned communities.
 - Stored AVIF images kept the uploader's EXIF and XMP, including GPS
   position (`d3c06d7b`).
 - `/activities` served any logged activity to anyone (`67ebc10a`).

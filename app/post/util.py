@@ -363,6 +363,10 @@ def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool 
         return 404
     if check_visibility and not can_view(post, who.get_id()):  # 404, not 403, so the answer does not confirm the post exists
         return 404
+    if post.status < POST_STATUS_PUBLISHED and (who.is_anonymous or not (
+            who.id == post.user_id or community.is_moderator(viewer) or
+            user_access('moderate all communities', who.get_id(), on=community))):
+        return 404
     if who.is_anonymous:
         if current_app.config['CONTENT_WARNING']:
             if post.nsfl:
@@ -376,10 +380,6 @@ def post_refusal(post: Post, viewer: User | None = None, check_visibility: bool 
             return 403
         if community.private and community.id not in community_membership_private(who.id):
             return 403
-    if post.status < POST_STATUS_PUBLISHED and (who.is_anonymous or not (
-            who.id == post.user_id or community.is_moderator(viewer) or
-            user_access('moderate all communities', who.get_id(), on=community))):
-        return 404
     return None
 
 

@@ -124,11 +124,12 @@ def refuse_private_community(post):
 
 
 def refuse_unseen(obj):
-    """404 for followers-only content, to anyone but the author's accepted local followers, and for
-    content hidden here (`hidden_here`). Not 403, which would confirm that the object exists. Part of
-    `refuse_invisible`, which a route asks instead: this leaves out the private community."""
+    """404 for followers-only content, to anyone but the author's accepted local followers, for
+    content hidden here (`hidden_here`), and for an unpublished post and what is under it. Not 403, which would confirm
+    that the object exists. Part of `refuse_invisible`, which a route asks instead: this leaves out the private community."""
     if hidden_here(obj) or not can_view(obj, current_user.get_id()):
         abort(404)
+    refuse_unpublished_post(obj.post if isinstance(obj, PostReply) else obj)
 
 
 def refuse_invisible(obj):
@@ -143,6 +144,21 @@ def refuse_local_only_comment(comment):
     (`hidden_here`)."""
     if hidden_here(comment):
         abort(404)
+
+
+def refuse_comment_page(post, comment) -> bool:
+    """The refusals of a page that shows `comment` and those under it, before `post_refusal(post)`'s. Permissions are
+    tested against the post, so the comment must be of the same conversation. Whether something in it was removed, which
+    only those who may see removed content get as an answer."""
+    if comment.post_id != post.id:
+        abort(404)
+    refuse_private_community(post)
+    removed = post.community.banned or post.deleted or comment.deleted
+    if removed and not may_see_removed(post, current_user.get_id()):
+        abort(404)
+    refuse_invisible(post)
+    refuse_local_only_comment(comment)
+    return removed
 
 
 def refuse_invisible_unless_moderating(obj):
@@ -921,25 +937,13 @@ def continue_discussion(post_id, comment_id):
     post = db.session.get(Post, post_id) or abort(404)
     comment = db.session.get(PostReply, comment_id) or abort(404)
 
-    # Permissions are tested against the post, so the comment must be of the same conversation.
-    if comment.post_id != post.id:
-        abort(404)
-
-    refuse_private_community(post)
-    refuse_invisible(post)
-    refuse_local_only_comment(comment)
-
-    if post.community.banned or post.deleted or comment.deleted:
-        if not may_see_removed(post, current_user.get_id()):
-            abort(404)
+    if refuse_comment_page(post, comment):
+        if comment.deleted:
+            flash(_('This comment has been deleted and is only visible to staff and admins.'), 'warning')
+        elif post.deleted_by == post.user_id:
+            flash(_('This post has been deleted by the author and is only visible to staff and admins.'), 'warning')
         else:
-            if comment.deleted:
-                flash(_('This comment has been deleted and is only visible to staff and admins.'), 'warning')
-            else:
-                if post.deleted_by == post.user_id:
-                    flash(_('This post has been deleted by the author and is only visible to staff and admins.'), 'warning')
-                else:
-                    flash(_('This post has been deleted and is only visible to staff and admins.'), 'warning')
+            flash(_('This post has been deleted and is only visible to staff and admins.'), 'warning')
 
     # the post page's own gates (NSFW/NSFL login, restricted country, private community), as show_post applies them
     refusal = post_refusal(post)
@@ -1034,15 +1038,11 @@ def continue_discussion(post_id, comment_id):
 @login_required_if_private_instance
 def continue_discussion_ajax(post_id, comment_id, nonce):
     post = db.session.get(Post, post_id) or abort(404)
-    refuse_invisible(post)
     comment = db.session.get(PostReply, comment_id) or abort(404)
-
-    # the comment must be of that post, whose permissions are the ones tested
-    if comment.post_id != post.id:
-        abort(404)
-    refuse_local_only_comment(comment)
-
-    refuse_private_community(post)
+    refuse_comment_page(post, comment)
+    refusal = post_refusal(post)
+    if refusal is not None:
+        abort(404 if refusal == NEEDS_LOGIN else refusal)
 
     mods = post.community.moderators()
     if post.community.private_mods:
@@ -1330,9 +1330,7 @@ def post_source(post_id: int, state: str):
     post = db.session.get(Post, post_id)
 
     # A post this reader may not see, or with no body, gets the same answer as one that does not exist.
-    if post is not None and (post.body is None or
-                             not can_view_private(post.community) or
-                             not can_view(post, current_user.get_id())):
+    if post is not None and (post.body is None or post_refusal(post) is not None):
         post = None
 
     if not post or state not in ['show', 'hide'] or (post.deleted and not user_access('administer all communities', current_user.get_id(), on=post)):
@@ -2365,7 +2363,8 @@ def post_reply_source(post_id: int, comment_id: int, state: str):
 
     if post_reply is not None and (post_reply.body is None or
                                    not can_view_private(post_reply.community) or
-                                   not can_view(post_reply, current_user.get_id())):
+                                   not can_view(post_reply, current_user.get_id()) or
+                                   post_refusal(post_reply.post, check_visibility=False) is not None):
         post_reply = None
 
     if not post_reply or state not in ['show', 'hide'] or (post_reply.deleted and not user_access('administer all communities', current_user.get_id(), on=post_reply)):

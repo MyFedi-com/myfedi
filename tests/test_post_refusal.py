@@ -69,3 +69,13 @@ def test_an_anonymous_reader_of_adult_content_is_sent_to_log_in(app, local_only_
     result = refusal(app, local_only_invisible_world, lambda p: setattr(p, kind, True), viewer=False, monkeypatch=monkeypatch,
                      CONTENT_WARNING=warning)
     assert result[0] == outcome
+
+
+@pytest.mark.parametrize('kind', ['nsfw', 'nsfl', 'private'])
+@pytest.mark.parametrize('viewer', [True, False])
+def test_an_unpublished_post_is_404_before_any_other_refusal(app, local_only_invisible_world, kind, viewer):
+    """A login page, or a 403, would confirm that the draft exists."""
+    def draft(post):
+        post.status = POST_STATUS_DRAFT
+        setattr(post.community if kind == 'private' else post, kind, True)
+    assert refusal(app, local_only_invisible_world, draft, viewer)[0] == 404
