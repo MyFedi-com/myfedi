@@ -141,8 +141,10 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             v1['cross_posts'] = []
             local_only_filter = f' AND NOT {hidden_here_sql("p", Post, user_id is not None)}'
             cross_post_data = db.session.execute(text('SELECT p.id, reply_count, c.title FROM "post" as p INNER JOIN "community" as c ON p.community_id = c.id WHERE p.id IN :cross_posts AND '
-                                                      + visible_to_sql('p') + local_only_filter),
-                                                 {'cross_posts': tuple(post.cross_posts), 'visibility_viewer_id': user_id}).all()
+                                                      + visible_to_sql('p') + local_only_filter
+                                                      + ' AND (c.private IS NOT TRUE OR c.id = ANY(:member_of))'),
+                                                 {'cross_posts': tuple(post.cross_posts), 'visibility_viewer_id': user_id,
+                                                  'member_of': community_membership_private(user_id)}).all()
             for cross_post in cross_post_data:
                 v1['cross_posts'].append({'post_id': cross_post[0], 'reply_count': cross_post[1], 'community_name': cross_post[2]})
         else:
@@ -375,7 +377,8 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
         if post.cross_posts:
             for xp_id in post.cross_posts:
                 xp = db.session.get(Post, xp_id)
-                if xp is None or not can_view(xp, user_id):
+                if xp is None or not can_view(xp, user_id) or \
+                        (xp.community.private and xp.community_id not in community_membership_private(user_id)):
                     continue
                 xplist.append(post_view(post=xp, variant=2, stub=True, user_id=user_id,
                                         communities_moderating=communities_moderating))

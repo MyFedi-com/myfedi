@@ -2164,6 +2164,9 @@ A passive web scan of a test instance found:
   reason it was sent to the moderator's followers, and with one to nobody's. It now goes to the author's followers'
   servers in the author's name, and so does undoing it. The moderator's reason is left out. A remote author's own server
   tells their followers.
+- **A private community's posts and comments were shown to people who are not in it**, signed out or in, by search, a
+  server's page, the share page, the "already posted" check and the comments and list of a post's cross-posts (in
+  the API too). The pages now ask `in_readable_community_clause()` (`app/utils.py`).
 - **Some public microblogs were missing** from the home feeds, search, tag, domain and server pages. Upstream's
   `Post.private`, set from how the delivering activity was addressed, hid them there although the post was public.
   `Post.visibility` alone now decides, and the column is no longer read or written.

@@ -69,7 +69,7 @@ from app.storefront import current_instance_id, current_storefront, primary_doma
     domain_base_url, hidden_instance_ids, hosted_instance_ids, local_feed_instance_ids, local_feed_instances_sql, \
     local_feed_sql, on_domain, serves_site_pages, site_page_base, storefront_host, storefront_cache_key, storefront_link, \
     storefront_url
-from app.utils import can_create_post, validation_required, approval_required, show_ban_message, user_ip_banned, quoted_etag
+from app.utils import can_create_post, in_readable_community_clause, validation_required, approval_required, show_ban_message, user_ip_banned, quoted_etag
 from app.utils import render_template, ensure_rss_token, get_setting, request_etag_matches, return_304, blocked_domains, \
     site_last_active, \
     ap_datetime, shorten_string, user_filters_home, \
@@ -1306,13 +1306,15 @@ def share():
                                                                             Post.from_bot == False,
                                                                             Post.from_reposter == False,
                                                                             Community.name != MICROBLOGS_COMMUNITY_NAME,
-                                                                            visible_to_clause(Post, None))
+                                                                            visible_to_clause(Post, None),
+                                                                            in_readable_community_clause(Post))
     # and the posts below, so the two still agree; a logged-out visitor is shown no local-only community
     communities = without_local_only_actors(without_local_only(communities, Post), Community).all()
     posts_keyed_by_community = {}
     if len(communities):
         posts = Post.query.filter(Post.url == url, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                  Post.microblog == False, Post.from_bot == False, Post.from_reposter == False, visible_to_clause(Post, None))
+                                  Post.microblog == False, Post.from_bot == False, Post.from_reposter == False, visible_to_clause(Post, None),
+                                  in_readable_community_clause(Post))
         posts = without_local_only(posts, Post).all()
         for post in posts:
             posts_keyed_by_community[post.community_id] = post

@@ -69,7 +69,7 @@ from app.local_only import community_local_only, content_local_only, found_here,
 from app.visibility import is_open, listable_clause, visible_to_clause
 from app.ui_actions import fragment_or_back, to_community
 from app.page_meta import community_context, community_text, page_description
-from app.utils import etag_stamp, max_album_images, quoted_etag
+from app.utils import etag_stamp, in_readable_community_clause, max_album_images, quoted_etag
 from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, \
     validation_required, can_moderate, shorten_string, community_membership, request_etag_matches, return_304, \
     can_upvote, can_downvote, user_filters_posts, joined_communities, moderating_communities, \
@@ -3102,7 +3102,7 @@ def check_url_already_posted():
         url = remove_tracking_from_link(url.strip())
         posts = Post.query.filter(Post.url == url, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                                   Post.microblog == False, Post.from_bot == False, Post.from_reposter == False,
-                                  visible_to_clause(Post, current_user.id)).all()
+                                  visible_to_clause(Post, current_user.id), in_readable_community_clause(Post)).all()
         title, description, image = retrieve_metadata_of_url(url)
         return render_template('community/check_url_posted.html', posts=posts,
                                      title=title, description=description, image=image)

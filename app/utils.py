@@ -6271,6 +6271,16 @@ def community_membership_private(user_id: int) -> List[int]:
     return list(community_ids)
 
 
+def in_readable_community_clause(model):
+    """A filter that keeps the rows of `model` (Post or PostReply) that are not in a private community the current
+    reader is no member of. For any page that gathers rows from several communities; a page about one community or post
+    refuses the reader instead."""
+    unjoined = select(Community.id).where(Community.private.is_(True))
+    if current_user.is_authenticated:
+        unjoined = unjoined.where(Community.id.not_in(community_membership_private(current_user.id)))
+    return or_(model.community_id.is_(None), model.community_id.not_in(unjoined))
+
+
 def intlist_to_strlist(input: List[int]) -> List[str]:
     return [str(x) for x in input]
 

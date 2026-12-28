@@ -77,7 +77,7 @@ from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
 from app.page_meta import page_description, post_context
-from app.utils import can_moderate_at_all, etag_stamp, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
+from app.utils import can_moderate_at_all, etag_stamp, in_readable_community_clause, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
     shorten_string, markdown_to_text, ap_datetime, return_304, \
     request_etag_matches, ip_address, instance_banned, \
@@ -290,7 +290,8 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                     bi = blocked_or_banned_instances(current_user.get_id())
                     viewer_id = current_user.id if current_user.is_authenticated else None
                     for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
-                                                                                  visible_to_clause(Post, viewer_id)),
+                                                                                  visible_to_clause(Post, viewer_id),
+                                                                                  in_readable_community_clause(Post)),
                                                                 Post):
                         if cross_posted_post.community_id not in cbf \
                                 and cross_posted_post.community_id not in bc \
@@ -543,7 +544,8 @@ def post_lazy_replies(post_id, nonce):
         bi = blocked_or_banned_instances(current_user.get_id())
         viewer_id = user.id if user else None
         for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
-                                                                      visible_to_clause(Post, viewer_id)), Post):
+                                                                      visible_to_clause(Post, viewer_id),
+                                                                      in_readable_community_clause(Post)), Post):
             if cross_posted_post.community_id not in cbf \
                     and cross_posted_post.community_id not in bc \
                     and cross_posted_post.community.instance_id not in bi:
@@ -2670,7 +2672,7 @@ def post_cross_posts(post_id: int):
     refuse_invisible(post)
     if post.cross_posts:
         cross_posts = without_local_only(Post.query.filter(Post.id.in_(post.cross_posts), visible_to_clause(
-            Post, current_user.id if current_user.is_authenticated else None)), Post)
+            Post, current_user.id if current_user.is_authenticated else None), in_readable_community_clause(Post)), Post)
         return render_template('post/post_cross_posts.html', cross_posts=cross_posts)
     else:
         abort(404)

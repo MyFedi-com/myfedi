@@ -19,7 +19,7 @@ from app.search import bp
 from app.storefront import domain_boost_expr
 from app.local_only import found_here, hidden_here, without_local_only, without_local_only_actors
 from app.visibility import listable_clause
-from app.utils import render_template, blocked_domains, blocked_or_banned_instances, \
+from app.utils import in_readable_community_clause, render_template, blocked_domains, blocked_or_banned_instances, \
     communities_banned_from, recently_upvoted_posts, recently_downvoted_posts, blocked_users, blocked_communities, \
     show_ban_message, login_required, login_required_if_private_instance, moderating_communities_ids, get_setting, \
     user_pronouns
@@ -77,7 +77,8 @@ def run_search():
         db.session.execute(text("SET work_mem = '100MB';"))
         if search_for == 'posts':
             posts = without_local_only(Post.query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                                         listable_clause(Post)), Post)
+                                                         listable_clause(Post), in_readable_community_clause(Post)),
+                                       Post)
             if current_user.is_authenticated:
                 if current_user.ignore_bots == 1:
                     posts = posts.filter(Post.from_bot == False)
@@ -151,7 +152,8 @@ def run_search():
         replies = None
         if search_for == 'comments':
             replies = without_local_only(PostReply.query.filter(PostReply.deleted == False,
-                                                                listable_clause(PostReply)), PostReply)
+                                                                listable_clause(PostReply),
+                                                                in_readable_community_clause(PostReply)), PostReply)
             if current_user.is_authenticated:
                 if current_user.ignore_bots == 1:
                     replies = replies.filter(PostReply.from_bot == False)

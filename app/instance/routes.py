@@ -20,7 +20,7 @@ from app.shared.site import block_remote_instance, unblock_remote_instance
 from app.storefront import current_instance_id, hidden_instance_ids, hosted_instance_ids, instance_visible_here
 from app.local_only import without_local_only, without_local_only_actors
 from app.visibility import listable_clause
-from app.utils import render_template, blocked_domains, \
+from app.utils import in_readable_community_clause, render_template, blocked_domains, \
     blocked_or_banned_instances, blocked_communities, blocked_users, user_filters_home, recently_upvoted_posts, \
     recently_downvoted_posts, reported_posts, login_required, moderating_communities_ids, following_user_ids, \
     validation_required, approval_required, user_ip_banned, show_ban_message, referrer, safe_redirect_target, \
@@ -291,6 +291,7 @@ def instance_posts(instance_domain):
         if blocked_accounts:
             posts = posts.filter(Post.user_id.not_in(blocked_accounts))
         content_filters = user_filters_home(current_user.id)
+    posts = posts.filter(in_readable_community_clause(Post))
     posts = without_local_only(posts, Post)  # for every reader: off the onion its posts are no one's
 
     # Sorting
