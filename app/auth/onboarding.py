@@ -110,6 +110,7 @@ def join_topic(topic_id):
             if not existing_member:
                 member = CommunityMember(user_id=current_user.id, community_id=community.id)
                 db.session.add(member)
+                community.count_subscriber(current_user, 1)
                 db.session.commit()
                 joined += 1
             cache.delete_memoized(community_membership, current_user, community)

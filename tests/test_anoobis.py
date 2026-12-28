@@ -304,3 +304,9 @@ def test_the_fragments_crawlers_follow_are_challenged(on, thread, path):
         token = anoobis.pass_token()
     client.set_cookie(anoobis.COOKIE, token, domain=on.config['SERVER_NAME'])
     assert client.get(url, headers={'User-Agent': DESKTOP}).status_code == 200
+
+
+@pytest.mark.parametrize('path', ['/anoobis', '/anoobis/pass'])
+@pytest.mark.parametrize('address', ['http://[', 'https://[x]/a'])
+def test_a_next_that_does_not_parse_is_refused(on, path, address):
+    assert on.test_client().get(path, query_string={'next': address}).status_code == 403

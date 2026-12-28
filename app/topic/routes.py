@@ -117,9 +117,11 @@ def show_topic(topic_path):
             posts = post_ids_to_models(post_ids, sort)
 
             next_url = url_for('topic.show_topic', topic_path=topic_path, result_id=result_id,
-                               page=page + 1, sort=sort, layout=post_layout) if has_next_page else None
+                               page=page + 1, sort=sort, layout=post_layout,
+                               tag=tag or None) if has_next_page else None
             prev_url = url_for('topic.show_topic', topic_path=topic_path, result_id=result_id,
-                               page=page - 1, sort=sort, layout=post_layout) if page > 0 else None
+                               page=page - 1, sort=sort, layout=post_layout,
+                               tag=tag or None) if page > 0 else None
         elif content_type == 'comments':
             comments = without_local_only(PostReply.query.filter(PostReply.community_id.in_(community_ids),
                                                                  listable_clause(PostReply)), PostReply)

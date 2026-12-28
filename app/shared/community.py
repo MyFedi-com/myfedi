@@ -70,6 +70,7 @@ def join_community(community_id: int, src, auth=None, user_id=None):
         if not existing_member:
             member = CommunityMember(user_id=user_id, community_id=community_id)
             db.session.add(member)
+            community.count_subscriber(db.session.get(User, user_id), 1)
             db.session.commit()
         # the join task clears these too, but an asynchronous one may run before the row above, and a read between the
         # two would cache the list without this community
@@ -93,7 +94,8 @@ def leave_community(community_id: int, src, auth=None, bulk_leave=False):
     if not cm.is_owner and not cm.is_moderator:
         task_selector('leave_community', user_id=user_id, community_id=community_id)
 
-        db.session.query(CommunityMember).filter_by(user_id=user_id, community_id=community_id).delete()
+        removed = db.session.query(CommunityMember).filter_by(user_id=user_id, community_id=community_id).delete()
+        db.session.get(Community, community_id).count_subscriber(db.session.get(User, user_id), -removed)
         db.session.query(CommunityFlairBlock).filter_by(user_id=user_id, community_id=community_id).delete()
 
         db.session.commit()
@@ -837,6 +839,7 @@ def add_mod_to_community(community_id: int, person_id: int, src, auth=None):
     else:
         new_member = CommunityMember(community_id=community_id, user_id=new_moderator.id, is_moderator=True)
         db.session.add(new_member)
+        community.count_subscriber(new_moderator, 1)
     db.session.commit()
     if src == SRC_WEB:
         flash(_('Moderator added'))

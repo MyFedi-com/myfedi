@@ -1057,3 +1057,35 @@ def test_the_state_filters_cannot_survive_alongside_allowed_or_blocked(app, db_s
         client.get(first.headers['Location'])
 
     assert _domains(render) == ['allowed.example']
+
+
+@pytest.mark.parametrize('ui', ['classic', 'modern'])
+def test_the_interesting_people_pages_links_lead_somewhere(app, db_session, ui):
+    """No server is named on this page, so its filters lead to people everywhere; a remote person's link names their
+    server.
+    """
+    from bs4 import BeautifulSoup
+    from app.models import File, default_config
+    from app.storefront import clear_domain_cache
+    instance, alice, bob = _seed()
+    default_config().default_ui = ui
+    avatar = File(file_path='avatar.png')
+    db.session.add(avatar)
+    db.session.commit()
+    clear_domain_cache()
+    _person(_instance('peer.example'), 'interesting', post_count=5, post_reply_count=5, reputation=5,
+            last_seen=utcnow(), avatar_id=avatar.id)
+    client = app.test_client()
+
+    soup = BeautifulSoup(client.get('/instance/people/interesting').get_data(as_text=True), 'html.parser')
+    empty = client.get('/instance/people/interesting?q=nobodyatall').get_data(as_text=True)
+    empty_there = client.get('/instance/peer.example/people?q=nobodyatall').get_data(as_text=True)
+    clear_domain_cache()
+
+    links = [link['href'] for link in soup.find_all('a', href=True)]
+    assert bool(soup.find(id='m-modern-css')) is (ui == 'modern')
+    assert '/u/interesting@peer.example' in links and '/u/interesting' not in links
+    assert '/instance/all/people' in links and '/instance/all/people?filter=galleries' in links
+    assert not [link for link in links if link.startswith('/instance//')]
+    assert 'No people to show' in empty and 'Perhaps' not in empty
+    assert 'Perhaps peer.example does not know about them yet?' in empty_there

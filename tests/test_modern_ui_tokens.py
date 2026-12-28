@@ -315,33 +315,40 @@ def css_get(app, path, user=None):
     return client.get(path)
 
 
+def address(kind, owner_id):
+    """The address a page links a stored set at, or an old one's once the set is gone: the row and its version."""
+    row = db.session.query(TokenSet).filter_by(owner_kind=kind, owner_id=owner_id).first()
+    return f'/tokens/{kind}/{owner_id}.css?v=' + (f'{row.id}-{row.version}' if row is not None else '1')
+
+
 class TestTheRoute:
     """`/tokens/<kind>/<id>.css`: caching, and who is told that a set exists."""
     def test_the_current_version_is_cached_for_good(self, app, world):
-        domain = css_get(app, '/tokens/domain/1.css?v=1')
+        domain = css_get(app, address('domain', 1))
         assert domain.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
-        response = css_get(app, f"/tokens/community/{world['public'].id}.css?v=1")
+        response = css_get(app, address('community', world['public'].id))
         assert response.status_code == 200 and response.mimetype == 'text/css'
         # who may see a community's set depends on the reader: never one shared answer
         assert response.headers['Cache-Control'] == 'private, max-age=31536000, immutable'
         # a signed-out answer has the cookie stripped from Vary (app.StripCookieVaryForAnonymous)
-        signed_in = css_get(app, f"/tokens/community/{world['public'].id}.css?v=1", world['member'])
+        signed_in = css_get(app, address('community', world['public'].id), world['member'])
         assert signed_in.headers['Cache-Control'].startswith('private') and 'Cookie' in signed_in.headers['Vary']
         assert response.headers['X-Content-Type-Options'] == 'nosniff'
         assert response.get_data(as_text=True).startswith('@layer tokens.context {')
 
-    @pytest.mark.parametrize('query', ['', '?v=0', '?v=2', '?v=x'])
+    @pytest.mark.parametrize('query', ['', '?v=0', '?v=1', '?v=2', '?v=x'])
     def test_another_version_redirects_to_the_current(self, app, world, query):
         response = css_get(app, f"/tokens/community/{world['public'].id}.css{query}")
-        assert response.status_code == 302 and response.headers['Location'].endswith('.css?v=1')
+        assert response.status_code == 302
+        assert response.headers['Location'].endswith(address('community', world['public'].id))
 
     def test_a_private_communitys_set_is_for_members_only_and_never_shared(self, app, world):
-        path = f"/tokens/community/{world['secret'].id}.css?v=1"
+        path = address('community', world['secret'].id)
         assert css_get(app, path).status_code == 404
         assert css_get(app, path, world['outsider']).status_code == 404
         response = css_get(app, path, world['member'])
         assert response.status_code == 200 and response.headers['Cache-Control'].startswith('private')
-        assert css_get(app, f"/tokens/profile/{world['member'].id}.css?v=1").headers['Cache-Control'].startswith('private')
+        assert css_get(app, address('profile', world['member'].id)).headers['Cache-Control'].startswith('private')
 
     @pytest.mark.parametrize('path', ['/tokens/community/{remote}.css?v=1', '/tokens/community/999999.css?v=1',
                                       '/tokens/domain/2.css?v=1', '/tokens/team/1.css?v=1',
@@ -353,16 +360,16 @@ class TestTheRoute:
         world['public'].banned = True
         world['member'].deleted = True
         db.session.commit()
-        assert css_get(app, f"/tokens/community/{world['public'].id}.css?v=1").status_code == 404
-        assert css_get(app, f"/tokens/profile/{world['member'].id}.css?v=1").status_code == 404
+        assert css_get(app, address('community', world['public'].id)).status_code == 404
+        assert css_get(app, address('profile', world['member'].id)).status_code == 404
 
     def test_an_owner_without_a_set_is_a_404(self, app, world):
         db.session.query(TokenSet).filter_by(owner_kind='profile').delete()
         db.session.commit()
-        assert css_get(app, f"/tokens/profile/{world['member'].id}.css?v=1").status_code == 404
+        assert css_get(app, address('profile', world['member'].id)).status_code == 404
 
     def test_the_domains_set_and_the_schema(self, app, world):
-        assert css_get(app, '/tokens/domain/1.css?v=1').status_code == 200
+        assert css_get(app, address('domain', 1)).status_code == 200
         response = css_get(app, '/tokens/schema/v1.json')
         assert response.status_code == 200 and response.get_json()['title'] == 'Modern UI token set'
 
@@ -372,7 +379,7 @@ class TestTheRoute:
         db.session.get(Site, 1).private_instance = True
         db.session.commit()
         clear_domain_cache()
-        assert css_get(app, '/tokens/domain/1.css?v=1').status_code == 302   # the gate is on
+        assert css_get(app, address('domain', 1)).status_code == 302   # the gate is on
         response = css_get(app, '/tokens/schema/v1.json')
         assert response.status_code == 200 and response.get_json()['title'] == 'Modern UI token set'
 
@@ -390,20 +397,20 @@ class TestPrecedence:
     def test_a_visitor_sees_the_domain_and_the_context(self, app, world):
         """Signed-out visitors see community and profile themes, as in the classic UI; no user theme."""
         links = self.links(app, ('community', world['public'].id))
-        assert links == ['/tokens/domain/1.css?v=1', f"/tokens/community/{world['public'].id}.css?v=1"]
+        assert links == [address('domain', 1), address('community', world['public'].id)]
 
     def test_a_member_also_gets_their_own_set_last(self, app, world):
         member = world['member']
         links = self.links(app, ('profile', member.id), member)
-        assert links == ['/tokens/domain/1.css?v=1', f'/tokens/profile/{member.id}.css?v=1',
-                         f'/tokens/user/{member.id}.css?v=1']
+        assert links == [address('domain', 1), address('profile', member.id),
+                         address('user', member.id)]
 
     def test_turning_community_themes_off_drops_the_context(self, app, world):
         member = world['member']
         member.allow_community_themes = False
         db.session.commit()
         links = self.links(app, ('community', world['public'].id), member)
-        assert links == ['/tokens/domain/1.css?v=1', f'/tokens/user/{member.id}.css?v=1']
+        assert links == [address('domain', 1), address('user', member.id)]
 
     def test_a_context_the_viewer_may_not_see_is_not_linked(self, app, world):
         assert len(self.links(app, ('community', world['secret'].id))) == 1
@@ -411,7 +418,7 @@ class TestPrecedence:
 
     @pytest.mark.parametrize('context', [('domain', 1), ('user', 2), ('community', '1'), ('community',), 'x', None])
     def test_a_context_that_is_not_a_page_owner_is_ignored(self, app, world, context):
-        assert self.links(app, context) == ['/tokens/domain/1.css?v=1']
+        assert self.links(app, context) == [address('domain', 1)]
 
     def test_context_allowed_asks_the_per_community_choice(self, app, world, monkeypatch):
         member = world['member']
@@ -426,9 +433,9 @@ class TestPrecedence:
         forget_login()
         soup = BeautifulSoup(app.test_client().get('/keyboard_shortcuts').get_data(as_text=True), 'html.parser')
         hrefs = [link['href'] for link in soup.find_all('link', rel='stylesheet')]
-        assert '/tokens/domain/1.css?v=1' in hrefs
+        assert address('domain', 1) in hrefs
         modern = soup.head.find('style', id='m-modern-css')   # modern.css, inline: it fixes the layer order
-        assert modern.find_next('link', href='/tokens/domain/1.css?v=1')
+        assert modern.find_next('link', href=address('domain', 1))
 
 
 def test_every_rule_in_modern_css_is_in_a_layer():

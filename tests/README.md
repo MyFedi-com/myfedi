@@ -1718,9 +1718,9 @@ line that no longer exists. Read that dict rather than trusting this paragraph.
 Deliberately NOT routed through the check, and why:
 
 - `app/main/routes.py` `/anoobis` reads `?next=` but does not call `redirect()`;
-  it renders a template whose script sets `location.href`, behind its own
-  `furl`-based host test. Its separate defect -- `furl('http://[')` raises, so
-  `?next=http://[` is a 500 -- is reported and left for its own change.
+  it renders a template whose script sets `location.href`. It goes through
+  `is_safe_redirect_target` all the same, so an address that does not parse
+  (`?next=http://[`) is a 403.
 - `app/request_hooks.py` stores `Referer` in the session for the registration
   blocklist, and `app/auth/util.py:is_restricted_by_referrer` reads it back. That
   is an inverted substring test, not a redirect, and both were left alone.

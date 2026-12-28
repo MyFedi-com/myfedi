@@ -592,3 +592,21 @@ def test_a_topics_cloud_draws_relationships_at_all(app, db_session):
 
     assert render.call_args.kwargs['tag_relationships'] == {alpha.id: {beta.id: 1},
                                                             beta.id: {alpha.id: 1}}
+
+
+def test_the_cloud_and_its_list_have_one_order_with_ties_by_name(app, db_session):
+    """Most used first, then by name, as in the list of all tags; the tags are made in another order."""
+    instance, alice, bob = _seed()
+    community = make_community('microblogs')
+    tied = [_tag(name) for name in ('delta', 'alpha', 'charlie', 'bravo')]
+    busy = _tag('zulu')
+    _tagged(tied + [busy], community, alice, 'one')
+    _tagged(busy, community, alice, 'two')
+    client = app.test_client()
+
+    with patch('app.tag.routes.render_template', return_value='rendered') as render:
+        client.get(f'/tags/cloud/community/{community.id}')
+
+    expected = ['zulu', 'alpha', 'bravo', 'charlie', 'delta']
+    assert [entry['text'] for entry in render.call_args.kwargs['tags_data']] == expected
+    assert [tag.name for tag, _count in render.call_args.kwargs['tag_list'].items] == expected

@@ -271,8 +271,8 @@ def tags():
     if user_access('manage blocklists', current_user.get_id()):
         ban_visibility_permission = True
 
-    next_url = url_for('tag.tags', page=tags.next_num) if tags.has_next else None
-    prev_url = url_for('tag.tags', page=tags.prev_num) if tags.has_prev and page != 1 else None
+    next_url = url_for('tag.tags', page=tags.next_num, search=search or None) if tags.has_next else None
+    prev_url = url_for('tag.tags', page=tags.prev_num, search=search or None) if tags.has_prev and page != 1 else None
 
     extra = {}
     if ui.is_modern():
@@ -299,8 +299,8 @@ def tags_blocked_list():
     tags = tags.order_by(Tag.name)
     tags = tags.paginate(page=page, per_page=100, error_out=False)
 
-    next_url = url_for('tag.tags_blocked_list', page=tags.next_num) if tags.has_next else None
-    prev_url = url_for('tag.tags_blocked_list', page=tags.prev_num) if tags.has_prev and page != 1 else None
+    next_url = url_for('tag.tags_blocked_list', page=tags.next_num, search=search or None) if tags.has_next else None
+    prev_url = url_for('tag.tags_blocked_list', page=tags.prev_num, search=search or None) if tags.has_prev and page != 1 else None
 
     return render_template('tag/tags_blocked.html', title='Tags blocked on this instance', tags=tags,
                            next_url=next_url, prev_url=prev_url, search=search)
@@ -424,7 +424,8 @@ def tag_cloud(type=None, category_id=None):
                Post.status > POST_STATUS_REVIEWING,
                listable_clause(Post), Community.banned == False). \
         filter(readable_communities)
-    tags_query = without_local_only(tags_query, Post).group_by(Tag.id)  # names and counts alike
+    tags_query = without_local_only(tags_query, Post).group_by(Tag.id). \
+        order_by(db.desc('num_posts'), Tag.name)  # names and counts alike
     
     tag_list_results = tags_query.paginate(page=page, per_page=50, error_out=False)
     if global_scope:
@@ -439,7 +440,7 @@ def tag_cloud(type=None, category_id=None):
                            page=tag_list_results.prev_num) if tag_list_results.has_prev and page != 1 else None
 
     cloud_limit = GLOBAL_TAG_CLOUD_MAX_TAGS if global_scope else TAG_CLOUD_MAX_TAGS
-    tag_results = tags_query.order_by(db.desc('num_posts')).limit(cloud_limit).all()
+    tag_results = tags_query.limit(cloud_limit).all()
 
     # Prepare tag data for JavaScript
     tags_data = []

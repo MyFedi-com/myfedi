@@ -510,6 +510,7 @@ def test_a_local_community_skips_the_remote_instance_checks_entirely(db_session)
     make_instance_block(s.user, s.instance)
     db.session.add(BannedInstances(domain=s.instance.domain, reason='test'))
     peer = _peer()
+    peer.inbox = 'https://peer.example/inbox'
     make_user(peer, 'remoteuser', local=False)
     db.session.commit()
 
@@ -900,3 +901,26 @@ def test_a_followers_only_comment_reaches_the_followers_whatever_the_feed(db_ses
     _send(s)
 
     assert sent == [(inbox, 'Create')]
+
+
+@pytest.mark.parametrize('unreachable', ['blocked', 'banned', 'no inbox', 'dormant'])
+def test_a_publicly_mentioned_person_is_not_sent_a_reply_their_host_may_not_have(db_session, sent, unreachable):
+    """The same rule as for the author's followers; a second mention, on a host in good order, still gets its copy."""
+    s = _seed(body='hello @someone@peer.example and @other@fine.example')
+    peer, fine = _peer(), _peer('fine.example')
+    peer.inbox, fine.inbox = 'https://peer.example/inbox', 'https://fine.example/inbox'
+    make_user(peer, 'someone')
+    make_user(fine, 'other')
+    if unreachable == 'blocked':
+        make_instance_block(s.user, peer)
+    elif unreachable == 'no inbox':
+        peer.inbox = None
+    elif unreachable == 'dormant':
+        peer.dormant = True
+    elif unreachable == 'banned':
+        db.session.add(BannedInstances(domain='peer.example', reason='test'))
+    db.session.commit()
+
+    _send(s)
+
+    assert [inbox for inbox, _type in sent] == ['https://fine.example/inbox']

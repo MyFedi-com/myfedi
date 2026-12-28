@@ -537,10 +537,11 @@ def show_feed(feed):
         feed_communities = shown_feed_communities(feed_communities)
 
         next_url = url_for('activitypub.feed_profile', actor=feed.link(),
-                           page=page + 1, sort=sort, layout=post_layout, result_id=result_id) if has_next_page else None
+                           page=page + 1, sort=sort, layout=post_layout, result_id=result_id,
+                           tag=tag or None) if has_next_page else None
         prev_url = url_for('activitypub.feed_profile', actor=feed.link(),
                            page=page - 1, sort=sort, layout=post_layout,
-                           result_id=result_id if page > 1 else None) if page > 0 else None
+                           result_id=result_id if page > 1 else None, tag=tag or None) if page > 0 else None
 
         sub_feeds = Feed.query.filter_by(parent_feed_id=current_feed.id).order_by(Feed.name).all()
 

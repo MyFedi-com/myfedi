@@ -134,7 +134,8 @@ def test_a_follow_of_a_local_community_creates_membership_and_accepts(app, db_se
 
     refreshed_community = db.session.get(type(community), community.id)
     refreshed_follower = db.session.get(type(follower), follower.id)
-    assert refreshed_community.subscriptions_count == 1
+    # a remote follower: counted among everyone, not among the people here, as the Undo has it
+    assert (refreshed_community.subscriptions_count, refreshed_community.total_subscriptions_count) == (0, 1)
     assert refreshed_community.last_active >= before
     assert refreshed_follower.last_seen >= before
 

@@ -155,9 +155,9 @@ def _layer(kind: str) -> str:
 
 
 def _href(row, layer: str = 'context') -> str:
-    """A stored set's stylesheet URL. Its version is in it, so a change is never served from a cache."""
+    """A stored set's stylesheet URL. Its cache key is in it, so a change is never served from a cache."""
     extra = {'layer': layer} if row.owner_kind == 'theme' and layer != 'context' else {}
-    return url_for('tokens.stylesheet', kind=row.owner_kind, owner_id=row.owner_id, v=row.version, **extra)
+    return url_for('tokens.stylesheet', kind=row.owner_kind, owner_id=row.owner_id, v=row.cache_key, **extra)
 
 
 def counterpart_href(identifier: str | None, layer: str) -> str | None:

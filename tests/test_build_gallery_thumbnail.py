@@ -114,3 +114,44 @@ def test_with_a_bucket_the_composite_is_uploaded_and_the_local_copy_removed(app,
     head = boto3.client('s3', region_name='us-east-1').head_object(Bucket=s3, Key=key)
     assert head['ContentType'] == 'image/webp' and head['StorageClass'] == 'STANDARD_IA'
     assert os.listdir('app/static/tmp') == []
+
+
+def truncated(colour) -> bytes:
+    """A picture whose header is whole and whose pixels are cut short: it opens, and fails only when it is read."""
+    noise = Image.effect_noise((400, 300), 90).convert('RGB')
+    noise.paste(colour, (0, 0, 40, 30))
+    buffer = io.BytesIO()
+    noise.save(buffer, format='PNG')
+    return buffer.getvalue()[:2000]
+
+
+@pytest.mark.parametrize('content', [b'not a picture', b'', truncated((0, 200, 0))])
+def test_a_damaged_picture_on_disk_is_left_out(app, post, content):
+    damaged = on_disk('damaged', (0, 200, 0))
+    with open(damaged, 'wb') as handle:
+        handle.write(content)
+
+    url = build_gallery_thumbnail([on_disk('a', (200, 0, 0)), damaged], post, return_file_id=False)
+
+    assert os.path.isfile(stored(url))
+    assert build_gallery_thumbnail([damaged], post) is None
+    assert db.session.query(File).count() == 0
+
+
+def test_a_picture_gone_from_disk_is_left_out(app, post):
+    url = build_gallery_thumbnail(['app/static/media/posts/gone.png', on_disk('a', (200, 0, 0))], post,
+                                  return_file_id=False)
+
+    assert os.path.isfile(stored(url))
+
+
+@pytest.mark.parametrize('content', [b'not a picture', truncated((0, 200, 0))])
+def test_a_damaged_fetched_picture_is_left_out(app, post, http_mock, content):
+    http_mock.get('https://m.example/a.png').respond(200, headers={'Content-Type': 'image/png'},
+                                                     content=png((200, 0, 0)))
+    http_mock.get('https://m.example/bad.png').respond(200, headers={'Content-Type': 'image/png'}, content=content)
+
+    url = build_gallery_thumbnail(['https://m.example/bad.png', 'https://m.example/a.png'], post,
+                                  return_file_id=False)
+
+    assert os.path.isfile(stored(url))

@@ -1388,3 +1388,12 @@ def test_replacing_both_images_deletes_the_old_ones_once_the_new_ones_are_in(app
         assert _stored_anywhere('oldiconfile0') == []
     edited.icon.delete_from_disk(purge_cdn=False)
     edited.image.delete_from_disk(purge_cdn=False)
+
+
+def test_an_address_that_does_not_parse_finds_nothing(app, searcher):
+    client, token, founder = searcher
+
+    response, render = _search(app, client, token, 'HTTPS://[remote.example/c/books')
+
+    assert response.status_code == 200
+    assert render.call_args.kwargs['new_community'] is None

@@ -811,11 +811,13 @@ def show_community(community: Community, from_instance=None, merged=None):
                            actor=page_actor,
                            page=posts.next_num, sort='new' if live else sort, layout=post_layout,
                            content_type=content_type,
+                           flair=flair or None, tag=tag or None,
                            microblog_mode=microblog_mode if microblog_mode != 'following' else None) if posts.has_next else None
         prev_url = url_for('activitypub.community_profile',
                            actor=page_actor,
                            page=posts.prev_num, sort=sort, layout=post_layout,
                            content_type=content_type,
+                           flair=flair or None, tag=tag or None,
                            microblog_mode=microblog_mode if microblog_mode != 'following' else None) if posts.has_prev and page != 1 else None
     else:
         next_url = url_for('activitypub.community_profile',
@@ -1111,6 +1113,8 @@ def subscribe(actor):
         return server_view_button_response(actor, joined=True, htmx=htmx)
     outcome = do_subscribe(actor, current_user.id, admin_preload=htmx)
     if htmx:
+        if outcome.get('status') == 'community not found':
+            abort(404)
         if outcome.get('status') == 'invitation needed' or outcome.get('user_banned'):
             abort(403)   # htmx then leaves the Join button as it is
         if request.form.get('reply') == 'text':   # a post teaser's Join link is swapped for a word, not a button
@@ -1206,16 +1210,11 @@ def unsubscribe(actor):
                         send_post_request(community.ap_inbox_url, undo, current_user.private_key,
                                           current_user.public_url() + '#main-key', timeout=10)
 
-                db.session.query(CommunityMember).filter_by(user_id=current_user.id, community_id=community.id).delete()
+                removed = db.session.query(CommunityMember).filter_by(user_id=current_user.id,
+                                                                      community_id=community.id).delete()
+                community.count_subscriber(current_user, -removed)
                 db.session.query(CommunityJoinRequest).filter_by(user_id=current_user.id, community_id=community.id).delete()
                 db.session.query(CommunityFlairBlock).filter_by(user_id=current_user.id, community_id=community.id).delete()
-
-                # Only decrement subscriptions_count for local users (ap_id == None)
-                if current_user.ap_id is None:
-                    community.subscriptions_count -= 1
-                # Only decrement total_subscriptions_count for local communities
-                if community.is_local():
-                    community.total_subscriptions_count -= 1
                 db.session.commit()
                 cache.delete_memoized(community_membership_private, current_user.id)
 
@@ -1269,6 +1268,7 @@ def join_then_add(actor):
         if not existing_member:
             member = CommunityMember(user_id=current_user.id, community_id=community.id)
             db.session.add(member)
+            community.count_subscriber(current_user, 1)
             db.session.commit()
         flash(Markup(_('You joined %(community_name)s',
                        community_name=community_link_markup(community))))
@@ -1367,7 +1367,7 @@ def add_post(actor, type=None):
         form.nsfw.render_kw = {'disabled': True}
     if community.nsfl:
         form.nsfl.data = True
-        form.nsfw.render_kw = {'disabled': True}
+        form.nsfl.render_kw = {'disabled': True}
     if community.ai_generated:
         form.ai_generated.data = True
         form.ai_generated.render_kw = {'disabled': True}
@@ -2371,7 +2371,8 @@ def community_kick_user(community_id: int, user_id: int):
     user = db.session.get(User, user_id) or abort(404)
 
     if user_access('administer all communities', current_user.get_id(), on=community):
-        db.session.query(CommunityMember).filter_by(user_id=user.id, community_id=community.id).delete()
+        removed = db.session.query(CommunityMember).filter_by(user_id=user.id, community_id=community.id).delete()
+        community.count_subscriber(user, -removed)
         db.session.commit()
         cache.delete_memoized(community_membership_private, user.id)
     else:

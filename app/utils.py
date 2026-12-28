@@ -6734,7 +6734,8 @@ class TaskError(Exception):
 
 
 def build_gallery_thumbnail(files: list[str], post, return_file_id=True):
-    """A composite thumbnail of `files`, stored on `post`'s domain (federation_base) as its other images are."""
+    """A composite thumbnail of `files`, stored on `post`'s domain (federation_base) as its other images are. A picture
+    that is missing or damaged is left out; with none left there is no thumbnail, and the answer is None."""
     pil_images = []
     for file in files:
         if file.startswith('http'):
@@ -6746,11 +6747,18 @@ def build_gallery_thumbnail(files: list[str], post, return_file_id=True):
                         source_image = source_image_response.content
                         source_image_response.close()
 
-                        image = Image.open(io.BytesIO(source_image))
-                        image = ImageOps.exif_transpose(image)
-                        pil_images.append(image)
+                        try:
+                            image = Image.open(io.BytesIO(source_image))
+                            pil_images.append(ImageOps.exif_transpose(image))
+                        except Exception as e:
+                            current_app.logger.info(f'Leaving {file} out of a gallery thumbnail: {e}')
         else:
-            pil_images.append(Image.open(file))
+            try:
+                image = Image.open(file)
+                image.load()
+                pil_images.append(image)
+            except Exception as e:
+                current_app.logger.info(f'Leaving {file} out of a gallery thumbnail: {e}')
 
     thumbnail = make_gallery_thumbnail(pil_images, size=1200)
 

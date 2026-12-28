@@ -1279,6 +1279,12 @@ def admin_federation_mastodon_scan():
     if mastodon_scan_form.mastodon_scan_submit.data and mastodon_scan_form.validate():
         remote_url = mastodon_scan_form.mastodon_url.data.strip().rstrip('/')
 
+        # bulk_follow fetches each actor and creates local rows for it, so following accounts on a banned instance is
+        # federating with it
+        if instance_banned(remote_url):
+            flash(_('%(url)s is a banned instance.', url=remote_url))
+            return redirect(url_for('admin.admin_federation_mastodon_scan'))
+
         try:
             software = remote_instance_software(remote_url)
         except Exception:
@@ -1293,17 +1299,9 @@ def admin_federation_mastodon_scan():
                     url=remote_url, software=software))
             return redirect(url_for('admin.admin_federation_mastodon_scan'))
 
-        domain = urlparse(remote_url).netloc
-
-        # bulk_follow fetches each actor and creates local rows for it, so following accounts on a banned instance is
-        # federating with it
-        if instance_banned(domain):
-            flash(_('%(url)s is a banned instance.', url=remote_url))
-            return redirect(url_for('admin.admin_federation_mastodon_scan'))
-
         accounts = fetch_mastodon_directory(remote_url)
         handles, stats = directory_candidates(
-            accounts, domain,
+            accounts, urlparse(remote_url).netloc,
             minimum_statuses=mastodon_scan_form.minimum_statuses.data,
             minimum_followers=mastodon_scan_form.minimum_followers.data,
             exclude_bots=mastodon_scan_form.exclude_bots.data,
@@ -1685,8 +1683,10 @@ def admin_communities_no_topic():
         communities = communities.filter(Community.title.ilike(f"%{search}%"))
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
 
-    next_url = url_for('admin.admin_communities_no_topic', page=communities.next_num) if communities.has_next else None
-    prev_url = url_for('admin.admin_communities_no_topic', page=communities.prev_num) if communities.has_prev and page != 1 else None
+    next_url = url_for('admin.admin_communities_no_topic', page=communities.next_num,
+                       search=search or None) if communities.has_next else None
+    prev_url = url_for('admin.admin_communities_no_topic', page=communities.prev_num,
+                       search=search or None) if communities.has_prev and page != 1 else None
 
     return render_template('admin/communities.html', title=_('Communities with no topic'), next_url=next_url,
                            prev_url=prev_url,
@@ -1708,9 +1708,9 @@ def admin_communities_low_quality():
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
 
     next_url = url_for('admin.admin_communities_low_quality',
-                       page=communities.next_num) if communities.has_next else None
+                       page=communities.next_num, search=search or None) if communities.has_next else None
     prev_url = url_for('admin.admin_communities_low_quality',
-                       page=communities.prev_num) if communities.has_prev and page != 1 else None
+                       page=communities.prev_num, search=search or None) if communities.has_prev and page != 1 else None
 
     return render_template('admin/communities.html', title=_('Communities with low_quality == True'), next_url=next_url,
                            prev_url=prev_url,
@@ -1732,9 +1732,9 @@ def admin_communities_unmoderated():
     communities = communities.order_by(-Community.post_count).paginate(page=page, per_page=1000, error_out=False)
 
     next_url = url_for('admin.admin_communities_unmoderated',
-                       page=communities.next_num) if communities.has_next else None
+                       page=communities.next_num, search=search or None) if communities.has_next else None
     prev_url = url_for('admin.admin_communities_unmoderated',
-                       page=communities.prev_num) if communities.has_prev and page != 1 else None
+                       page=communities.prev_num, search=search or None) if communities.has_prev and page != 1 else None
 
     flash(_('A community is considered unmoderated when mods have been inactive for 3 months or are bots.'))
 
@@ -3038,6 +3038,7 @@ def admin_community_move(community_id, new_owner):
                 membership = CommunityMember(user_id=new_owner_user.id,
                                              community_id=community.id)
                 db.session.add(membership)
+                community.count_subscriber(new_owner_user, 1)
             membership.is_moderator = True
             membership.is_owner = True
             membership.is_banned = False

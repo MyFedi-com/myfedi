@@ -326,6 +326,8 @@ def test_add_mod_creates_a_new_membership(app, db_session, monkeypatch):
 
     membership = CommunityMember.query.filter_by(community_id=community.id, user_id=candidate.id).one()
     assert membership.is_moderator is True
+    db.session.expire_all()
+    assert (community.subscriptions_count, community.total_subscriptions_count) == (0, 1)   # a remote member more
 
     assert len(calls['add_to_modlog']) == 1
     args, kwargs = calls['add_to_modlog'][0]

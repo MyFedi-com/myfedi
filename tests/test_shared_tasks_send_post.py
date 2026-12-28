@@ -1531,3 +1531,26 @@ def test_an_event_in_the_microblogs_community_reaches_the_followers_by_default(d
     _send(s.post)
 
     assert sent_inboxes == [FOLLOWER_INBOX]
+
+
+@pytest.mark.parametrize('unreachable', ['blocked', 'banned', 'no inbox', 'dormant'])
+def test_a_publicly_mentioned_person_is_not_sent_a_post_their_host_may_not_have(db_session, sent_inboxes, unreachable):
+    """The same rule as for the author's followers; a second mention, on a host in good order, still gets its copy."""
+    s = _seed(body='hello @someone@peer.example and @other@fine.example', with_keys=True)
+    peer, fine = _peer(), _peer('fine.example')
+    peer.inbox, fine.inbox = 'https://peer.example/inbox', 'https://fine.example/inbox'
+    make_user(peer, 'someone')
+    make_user(fine, 'other')
+    if unreachable == 'blocked':
+        make_instance_block(s.user, peer)
+    elif unreachable == 'no inbox':
+        peer.inbox = None
+    elif unreachable == 'dormant':
+        peer.dormant = True
+    elif unreachable == 'banned':
+        db.session.add(BannedInstances(domain='peer.example', reason='test'))
+    db.session.commit()
+
+    _send(s.post)
+
+    assert sent_inboxes == ['https://fine.example/inbox']

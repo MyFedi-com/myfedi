@@ -1253,3 +1253,10 @@ def test_the_admin_switches_services(connections_world, app, monkeypatch):
     assert b'Set CONNECTIONS_SECRETS_KEY first' in client.get('/admin/connections').data
     monkeypatch.setattr('app.admin.connections_routes.SERVICES', {})
     assert b'No services are installed.' in client.get('/admin/connections').data
+
+
+def test_an_address_that_does_not_parse_is_refused_for_good(app):
+    """Not a Transient: the same address will not parse the next time either."""
+    from app.connections.http import fetch
+    with pytest.raises(Permanent):
+        fetch('GET', 'https://a:b/x')

@@ -9,12 +9,14 @@ own entry: the onion's must never be served on the clearnet.
 from datetime import timedelta
 
 import pytest
+from bs4 import BeautifulSoup
 from cachelib import SimpleCache
 
 from app import cache, db
 from app.constants import POST_TYPE_LINK
 from app.models import Community, Domain, utcnow
-from tests.factories import grant_permissions, COMMUNITY_ADMINISTRATION, grant_permission, make_post, make_post_vote
+from tests.factories import (grant_permissions, COMMUNITY_ADMINISTRATION, grant_permission, make_community, make_post,
+                             make_post_vote)
 from tests.test_per_domain_ap_routes import onion_proxy
 from tests.test_per_domain_html_routes import Visitor
 from tests.two_domains import FIRST, ONION
@@ -156,3 +158,19 @@ def test_voting_patterns_still_name_the_onions_accounts_on_the_onion(app, admins
 
     assert [row.user_id for row in onion['votes_received']] == [admins.first_bob.id]
 
+
+def test_no_link_diversity_names_each_accounts_posts_and_reposter_mark(app, admins):
+    domain = Domain(name='one.example')
+    db.session.add(domain)
+    db.session.commit()
+    post = make_post(make_community('links'), admins.first_bob, f'https://{FIRST}/post/link', title='link')
+    post.type, post.domain_id = POST_TYPE_LINK, domain.id
+    admins.first_bob.post_count, admins.first_bob.post_reply_count = 201, 0
+    admins.first_bob.reposter = True
+    admins.first_bob.last_seen = utcnow() - timedelta(days=1)
+    db.session.commit()
+
+    html = Visitor(app, admins.first_bob, FIRST).get('/admin/no_link_diversity').get_data(as_text=True)
+
+    row = BeautifulSoup(html, 'html.parser').find('a', string=admins.first_bob.user_name).find_parent('tr')
+    assert '201' in row.get_text() and 'reposter' in row.get_text().lower()

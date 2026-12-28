@@ -236,7 +236,7 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
         create['@context'] = default_context()
     for recipient in recipients:
         if recipient.instance.domain not in domains_sent_to:
-            if followers_only and not can_deliver_to(user, recipient.instance):
+            if not can_deliver_to(user, recipient.instance):
                 continue
             send_post_request(recipient.instance.inbox, create, user.private_key, user.public_url() + '#main-key')
             domains_sent_to.append(recipient.instance.domain)     # two people on one host get one delivery

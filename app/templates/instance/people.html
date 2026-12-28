@@ -28,7 +28,7 @@
 
         {% if people %}
             {%- from '_filter_nav.html' import filter_nav %}
-            {%- set domain = request.view_args.instance_domain %}
+            {%- set domain = request.view_args.instance_domain or 'all' %}
             <div class="d-flex gap-2">
                 <form class="flex-grow-1"><input type="search" placeholder="{{ _('Search') }}" name="q" class="form-control" value="{{ q if q else '' }}">
                     {%- if filter %}<input type="hidden" name="filter" value="{{ filter }}">{% endif %}</form>
@@ -88,7 +88,7 @@
                     </div>
                 {% else %}
                     <div class="w-100">
-                        <p>{{ _('No people found. Perhaps %(domain)s does not know about them yet? Try adding them.', domain=instance_domain) }}</p>
+                        <p>{{ _('No people found. Perhaps %(domain)s does not know about them yet? Try adding them.', domain=instance.domain) if instance else _('No people to show') }}</p>
                         <p><a href="/instance/add_people" class="btn btn-primary">{{ _('Add remote people') }}</a></p>
                     </div>
                 {% endfor %}

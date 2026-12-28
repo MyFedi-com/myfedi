@@ -4,7 +4,7 @@
 {% from 'ui/modern/_components/people.html' import avatar with context %}
 {% from 'ui/modern/_components/directory.html' import crumbs with context %}
 {% block app_content %}
-{% set domain = request.view_args.instance_domain %}
+{% set domain = request.view_args.instance_domain or 'all' %}
 <div class="m-page">
   <div class="m-column m-column-full">
     {{ crumbs([('/', _('Home'))] + ([('/instances', _('Instances')), ('/instance/' ~ instance.domain, instance.domain)] if instance else []), title) }}
@@ -33,7 +33,7 @@
     </ul>
     {{ pager(prev_url, next_url) }}
     {% else -%}
-    <p class="m-empty">{{ _('No people found. Perhaps %(domain)s does not know about them yet? Try adding them.', domain=instance_domain) }} <a href="/instance/add_people">{{ _('Add remote people') }}</a></p>
+    <p class="m-empty">{{ _('No people found. Perhaps %(domain)s does not know about them yet? Try adding them.', domain=instance.domain) if instance else _('No people to show') }} <a href="/instance/add_people">{{ _('Add remote people') }}</a></p>
     {% endif -%}
     {% include 'ui/modern/discovery/_fallback.html' %}
     {% else -%}

@@ -65,7 +65,7 @@ def do_subscribe(actor, user_id, admin_preload=False, joined_via_feed=False):
                         if not existing_membership:
                             member = CommunityMember(user_id=user.id, community_id=community.id, joined_via_feed=joined_via_feed)
                             db.session.add(member)
-                            community.subscriptions_count += 1
+                            community.count_subscriber(user, 1)
                             db.session.commit()
                             cache.delete_memoized(community_membership, user, community)
 

@@ -329,8 +329,8 @@ def test_a_communitys_content_flags_are_forced_on(app, community_add_post_poster
 
     form = render.call_args.kwargs['form']
     assert getattr(form, field).data is True
-    assert getattr(form, field).render_kw == {'disabled': True} or \
-        form.nsfw.render_kw == {'disabled': True}
+    flags = ('nsfw', 'nsfl', 'ai_generated')
+    assert [flag for flag in flags if (getattr(form, flag).render_kw or {}).get('disabled')] == [field]
 
 
 def test_a_community_with_flair_offers_it(app, community_add_post_poster):

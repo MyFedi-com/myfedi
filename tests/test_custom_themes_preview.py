@@ -5,10 +5,12 @@ domain's default, while they still manage the domain's themes and the theme stil
 so a preview is started from the domain it is for.
 """
 import pytest
+from bs4 import BeautifulSoup
 
 from app import db
 from app.custom_themes import THEME_PREVIEW, custom_identifier, theme_version
-from app.models import role_grant
+from app.models import default_config, role_grant
+from app.storefront import clear_domain_cache
 from app.tables.themes import CustomTheme
 from tests.conftest import forget_login
 from tests.test_custom_themes_admin import BASE, Actor, themes_url
@@ -131,3 +133,23 @@ def test_another_domains_theme_cannot_be_previewed(custom_themes_admin_world):
     response = custom_themes_admin_world['admin'].post(themes_url(custom_themes_admin_world['default'], f'/{custom_themes_admin_world["night"].id}/preview'))
     assert response.status_code == 404
     assert custom_themes_admin_world['holder'].post(themes_url(custom_themes_admin_world['default'], f'/{custom_themes_admin_world["day"].id}/preview')).status_code == 403
+
+
+def test_the_modern_ui_says_it_too(app, custom_themes_admin_world):
+    """On its own pages, and once on a classic page shown inside it."""
+    default_config().default_ui = 'modern'
+    db.session.commit()
+    clear_domain_cache()
+    admin, day = custom_themes_admin_world['admin'], custom_themes_admin_world['day']
+    assert BANNER not in admin.get('/keyboard_shortcuts').get_data(as_text=True)
+
+    start(custom_themes_admin_world, day)
+    page = BeautifulSoup(admin.get('/keyboard_shortcuts').get_data(as_text=True), 'html.parser')
+    notice = page.select_one('main .m-notice[role=status]')
+
+    assert page.find('meta', {'name': 'pf-ui'})['content'] == 'modern'
+    assert f'{BANNER} Daylight' in notice.get_text()
+    form = notice.find('form', method='post')
+    assert form['action'] == '/admin/theme-preview/stop' and form.find('input', {'name': 'csrf_token'})['value']
+    admin.post('/admin/theme-preview/stop')
+    assert BANNER not in admin.get('/keyboard_shortcuts').get_data(as_text=True)

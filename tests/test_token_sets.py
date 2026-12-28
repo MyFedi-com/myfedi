@@ -246,3 +246,23 @@ class TestSecurityReviewP5:
             sets.publish('community', world['community'].id, world['mod'], data={})
             db.session.commit()
         assert [entry.public for entry in ModLog.query.order_by(ModLog.id)] == [True, False]
+
+    def test_a_set_made_again_has_an_address_of_its_own(self, app, world):
+        """Its first version is version 1 again, and a browser keeps what it fetched for a year."""
+        cid = world['community'].id
+        addresses = []
+        with app.test_request_context():
+            for size in (1, 1.1):
+                assert sets.publish('community', cid, world['mod'],
+                                    data={'density': {'$type': 'number', '$value': size}}) == []
+                db.session.commit()
+                assert sets.row_of('community', cid).version == 1
+                addresses += token_stylesheets(('community', cid))
+                if size == 1:
+                    assert sets.remove('community', cid, world['mod']) is True
+                    db.session.commit()
+        old, new = addresses
+
+        assert old != new
+        assert app.test_client().get(old).headers['Location'].endswith(new)
+        assert app.test_client().get(new).status_code == 200

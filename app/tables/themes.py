@@ -12,9 +12,9 @@ class TokenSet(db.Model):
     """A design token set of the modern UI: a domain's (owner_id its instance row), a local community's, a profile's or
     a user's own.
 
-    `published` is the set as validated JSON (None while only a draft exists), and `version`, which rises with every
-    change, is in the stylesheet's URL. `draft` is checked for types and bounds but not yet contrast. TokenSetVersion
-    keeps the last published versions for rollback.
+    `published` is the set as validated JSON (None while only a draft exists), and `version` rises with every change.
+    Both the row and the version are in the stylesheet's URL (`cache_key`). `draft` is checked for types and bounds but
+    not yet contrast. TokenSetVersion keeps the last published versions for rollback.
     """
     __tablename__ = 'token_set'
     __table_args__ = (db.UniqueConstraint('owner_kind', 'owner_id', name='uq_token_set_owner'),)
@@ -27,6 +27,12 @@ class TokenSet(db.Model):
     draft = db.Column(JSONB)
     draft_updated_at = db.Column(db.DateTime)
     published_by_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'))
+
+    @property
+    def cache_key(self) -> str:
+        """The `v` of the stylesheet's URL, cached for good. The id is in it because a set removed and made again is a new
+        row that counts its versions from 1 again."""
+        return f'{self.id}-{self.version}'
 
 
 class TokenAsset(db.Model):

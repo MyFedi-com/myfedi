@@ -687,3 +687,8 @@ def test_a_refresh_keeps_the_scope_it_had_when_the_answer_names_none(app, bsky, 
     http_mock.post(f'{PDS}/oauth/token').respond(200, json=answer)
     with app.test_request_context():
         assert bsky.service.refresh(tokens(scope='kept'))['scope'] == 'kept'
+
+
+def test_a_did_whose_address_does_not_parse_is_refused(app, bsky):
+    with pytest.raises(Permanent):
+        did_document('did:web:a:b')

@@ -2463,6 +2463,26 @@ Residues of earlier fixes, found after the register was closed:
   pictures of posts and replies, one request each. It purges nothing now, and with the purge asked for it makes one
   for all of it. A ban through the API or the mass ban page, where there is no choice to make, always purges.
 - **Removing a community's icon or banner deleted its file twice**, and purged the CDN twice.
+- **A round of small fixes** (2026-12-28):
+  - Subscriber counts drifted. Joining by an app, a topic, "join then post", an ownership transfer or being made a
+    moderator, and leaving by an app or being removed, did not change them; a follower on another server was added to
+    the count of subscribers here and never taken off; leaving took one from a total that joining had not added to,
+    and withdrawing a join request took one too. The count of subscribers here no longer includes remote followers.
+  - A post or reply was sent to the server of a person it mentions even when that server was offline, had no inbox, or
+    was blocked by the author. It now follows the rule the author's followers' servers do.
+  - In an NSFL community the new-post form locked the NSFW box instead of the NSFL one.
+  - One damaged picture stopped a gallery's thumbnail, with an error; it is now left out.
+  - Next and previous links lost the search or filter: domains, tags, their banned lists, search results, the community
+    list's favourites, the admin lists of communities, and the flair or hashtag of a community, feed or topic.
+  - The tag cloud and its list put tags used equally often in no fixed order; they now go by name.
+  - The modern UI's own pages say that a theme is being previewed, as the others do.
+  - "Everyone" and "Galleries" on the Interesting people page led nowhere, and an empty list of people named no server.
+  - A theme look removed and made again kept the address of the old one, so browsers could show the old look.
+  - Joining a community that does not exist, or was deleted on its server, turned the button into Leave.
+  - Adding a remote community by its address refused one that starts with `HTTPS://` in capitals.
+  - A Bluesky account whose server address does not parse was an error (500); it is now not found.
+  - The admin Mastodon scan asked a banned server what it runs before refusing it.
+  - The admin page of accounts that post links to few sites left the number of posts and the reposter mark empty.
 
 ### Fixes in the feature tracks
 

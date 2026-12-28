@@ -710,3 +710,18 @@ def test_the_mastodon_scan_page_renders_without_a_submission(admin_client):
 
     assert response.status_code == 200
     assert render.call_args.args == ('admin/federation_mastodon_scan.html',)
+
+
+@pytest.mark.parametrize('address', ['https://mastodon.example', 'https://MASTODON.example/', 'https://mastodon.example:443/about'])
+def test_a_banned_mastodon_instance_is_not_even_asked_what_it_runs(admin_client, address):
+    client, token = admin_client
+    db.session.add(BannedInstances(domain='mastodon.example'))
+    db.session.commit()
+    cache.clear()
+
+    with patch('app.admin.routes.remote_instance_software', return_value='mastodon') as asked:
+        response, flashed, _render = _mastodon(client, token, mastodon_url=address)
+
+    assert response.status_code == 302
+    assert asked.call_args_list == []
+    assert 'is a banned instance' in ' '.join(_flashes(flashed))

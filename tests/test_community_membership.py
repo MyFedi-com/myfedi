@@ -1447,3 +1447,163 @@ def test_onboarding_does_not_join_a_gone_topic_community(app, world):
     assert joined == 1
     assert not _is_member(community, joiner)
     assert _is_member(live, joiner)
+
+
+@pytest.mark.parametrize('case', ['unknown', 'gone'])
+@pytest.mark.parametrize('data', [{}, {'reply': 'text'}])
+def test_joining_a_community_that_is_not_there_is_a_404_for_htmx_too(app, world, case, data):
+    """Otherwise the Join button turned into Leave, or the link into Joined, though nothing was joined."""
+    community, joiner, founder = world
+    joiner.private_key = 'a private key'
+    actor = 'nosuchcommunity'
+    if case == 'gone':
+        peer = instance('peer.example', 'lemmy')
+        remote = make_community('faraway', host='peer.example')
+        remote.ap_id, remote.instance_id = 'faraway@peer.example', peer.id
+        remote.ap_deleted_at = utcnow()
+        actor = remote.ap_id
+    db.session.commit()
+    client = app.test_client()
+    login(client, joiner)
+
+    response = client.post(url(app, 'community.subscribe', actor=actor),
+                           data={'csrf_token': csrf(app, client), **data}, headers={'HX-Request': 'true'})
+
+    assert response.status_code == 404
+    assert CommunityMember.query.filter_by(user_id=joiner.id).count() == 0
+
+
+def _counts(community):
+    """(local subscribers, all subscribers), read afresh."""
+    db.session.expire_all()
+    fresh = db.session.get(Community, community.id)
+    return fresh.subscriptions_count, fresh.total_subscriptions_count
+
+
+def _counted(community, local, total):
+    community.subscriptions_count, community.total_subscriptions_count = local, total
+    db.session.commit()
+
+
+class TestTheSubscriberCounts:
+    """`subscriptions_count` is the members with an account here, `total_subscriptions_count` everyone's. Each way in
+    or out changes them once, and only when a membership was really made or removed.
+    """
+
+    @pytest.mark.parametrize('remote_user, remote_community, change, before, after', [
+        (False, False, 1, (3, 5), (4, 6)), (False, False, -1, (3, 5), (2, 4)),
+        (True, False, 1, (3, 5), (3, 6)), (True, False, -1, (3, 5), (3, 4)),
+        (False, True, 1, (3, 500), (4, 500)),              # its server tells us the total
+        (True, True, 1, (3, 500), (3, 500)),
+        (False, False, -1, (0, 0), (0, 0)),                # never below none
+        (False, False, 1, (1, 0), (2, 2)),                 # a total not counted yet starts from the local count
+        (False, False, 1, (None, None), (1, 1)), (True, False, -1, (None, None), (None, 0))])
+    def test_one_member_more_or_fewer(self, world, remote_user, remote_community, change, before, after):
+        community, joiner, founder = world
+        peer = instance('peer.example', 'lemmy')
+        user = make_user(peer, 'theirs') if remote_user else joiner
+        if remote_community:
+            community = make_community('faraway', host='peer.example')
+            community.ap_id = 'faraway@peer.example'
+        _counted(community, *before)
+
+        community.count_subscriber(user, change)
+        db.session.commit()
+
+        assert _counts(community) == after
+
+    def test_joining_and_leaving_on_the_web(self, app, world):
+        community, joiner, founder = world
+        joiner.private_key = 'a private key'
+        _counted(community, 3, 5)
+        client = app.test_client()
+        login(client, joiner)
+        token = csrf(app, client)
+
+        client.post(url(app, 'community.subscribe', actor=community.name), data={'csrf_token': token})
+        assert _is_member(community, joiner) and _counts(community) == (4, 6)
+        client.post(url(app, 'community.unsubscribe', actor=community.name), data={'csrf_token': token})
+        assert not _is_member(community, joiner) and _counts(community) == (3, 5)
+
+    def test_withdrawing_a_request_that_was_never_a_membership(self, app, world):
+        community, joiner, founder = world
+        db.session.add(CommunityJoinRequest(user_id=joiner.id, community_id=community.id))
+        _counted(community, 3, 5)
+        client = app.test_client()
+        login(client, joiner)
+
+        client.post(url(app, 'community.unsubscribe', actor=community.name), data={'csrf_token': csrf(app, client)})
+
+        assert CommunityJoinRequest.query.count() == 0
+        assert _counts(community) == (3, 5)
+
+    def test_joining_and_leaving_through_the_shared_functions(self, app, world):
+        from app.constants import SRC_PLD, SRC_WEB
+        from app.shared.community import join_community, leave_community
+        community, joiner, founder = world
+        _counted(community, 3, 5)
+
+        with app.test_request_context():
+            login_user(joiner)
+            with patch('app.shared.community.task_selector', return_value=True):
+                join_community(community.id, SRC_PLD, user_id=joiner.id)
+                join_community(community.id, SRC_PLD, user_id=joiner.id)   # a member already
+                assert _counts(community) == (4, 6)
+                leave_community(community.id, SRC_WEB, bulk_leave=True)
+                leave_community(community.id, SRC_WEB, bulk_leave=True)
+        assert _counts(community) == (3, 5)
+
+    def test_joining_on_the_way_to_a_new_post(self, app, world):
+        community, joiner, founder = world
+        joiner.private_key = 'a private key'
+        _counted(community, 3, 5)
+        client = app.test_client()
+        login(client, joiner)
+        token = csrf(app, client)
+
+        for _turn in range(2):
+            client.post(url(app, 'community.join_then_add', actor=community.name), data={'csrf_token': token})
+
+        assert _is_member(community, joiner) and _counts(community) == (4, 6)
+
+    def test_joining_a_topic(self, app, world):
+        community, joiner, founder = world
+        topic = Topic(name='Fediverse', machine_name='fediverse', num_communities=1)
+        db.session.add(topic)
+        db.session.commit()
+        community.topic_id = topic.id
+        _counted(community, 3, 5)
+
+        with app.test_request_context():
+            login_user(joiner)
+            assert join_topic(topic.id) == 1
+            assert join_topic(topic.id) == 0
+
+        assert _counts(community) == (4, 6)
+
+    def test_being_kicked_out(self, app, world):
+        community, joiner, founder = world
+        make_community_member(joiner, community)
+        _counted(community, 3, 5)
+        client = app.test_client()
+        login(client, founder)
+        token = csrf(app, client)
+
+        for _turn in range(2):   # the second finds no member to remove
+            client.post(url(app, 'community.community_kick_user', community_id=community.id, user_id=joiner.id),
+                        data={'csrf_token': token})
+
+        assert not _is_member(community, joiner) and _counts(community) == (2, 4)
+
+    def test_a_moderator_who_was_not_a_member_becomes_one(self, app, world):
+        from app.constants import SRC_WEB
+        from app.shared.community import add_mod_to_community
+        community, joiner, founder = world
+        _counted(community, 3, 5)
+
+        with app.test_request_context():
+            login_user(founder)
+            for _turn in range(2):
+                add_mod_to_community(community.id, joiner.id, SRC_WEB)
+
+        assert _is_member(community, joiner) and _counts(community) == (4, 6)

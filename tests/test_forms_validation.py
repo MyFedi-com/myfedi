@@ -70,7 +70,9 @@ class TestSearchingForARemoteCommunity:
         assert 'This field is required.' in errors(form.address)
 
     @pytest.mark.parametrize('address', ['https://remote.test/c/faraway',
-                                         'http://remote.test/c/faraway'])
+                                         'http://remote.test/c/faraway',
+                                         'HTTPS://remote.test/c/faraway',
+                                         ' Http://remote.test/c/faraway'])
     def test_a_url_is_accepted_as_it_stands(self, env, address):
         form, valid = self.form(env.app, address)
         assert valid is True

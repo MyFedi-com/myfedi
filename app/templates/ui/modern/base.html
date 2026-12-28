@@ -74,6 +74,7 @@
     {% block content -%}
       <main id="m-main" class="m-main" tabindex="-1">
         {% include 'ui/modern/_flashes.html' %}
+        {%- if theme_preview_name() %}{% include 'ui/modern/_theme_preview.html' %}{% endif %}
         {% block app_content %}{% endblock %}
       </main>
     {% endblock -%}

@@ -5,7 +5,7 @@ may do each.
 - **Publishing** checks it whole, contrast included, and changes nothing when it fails: the failures name each pair.
 - Every publish keeps a version (the last HISTORY_KEPT); **rollback** publishes one again, checked again as a publish
   is, since the rules may have grown stricter since.
-- Each publish and rollback raises `TokenSet.version`, which names the stylesheet's URL.
+- Each publish and rollback raises `TokenSet.version`, which is in the stylesheet's URL (`TokenSet.cache_key`).
 - A community's publish, rollback and removal are entered in its moderation log.
 
 Who may edit is `may_edit`'s to answer, and the routes ask it on every request: the functions that change a set do not.

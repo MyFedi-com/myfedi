@@ -237,7 +237,7 @@ class SearchRemoteCommunity(FlaskForm):
     def validate(self, extra_validators=None):
         if not super().validate():
             return False
-        if self.address.data.strip().startswith('https://') or self.address.data.strip().startswith('http://'):
+        if self.address.data.strip().lower().startswith(('https://', 'http://')):
             return True
         else:
             if not self.address.data.strip().startswith('!'):

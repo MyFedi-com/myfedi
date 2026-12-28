@@ -195,8 +195,8 @@ def domains():
     if user_access('manage blocklists', current_user.get_id()):
         ban_visibility_permission = True
 
-    next_url = url_for('domain.domains', page=domains.next_num) if domains.has_next else None
-    prev_url = url_for('domain.domains', page=domains.prev_num) if domains.has_prev and page != 1 else None
+    next_url = url_for('domain.domains', page=domains.next_num, search=search or None) if domains.has_next else None
+    prev_url = url_for('domain.domains', page=domains.prev_num, search=search or None) if domains.has_prev and page != 1 else None
 
     return render_template('domain/domains.html', title='All known domains', domains=domains,
                            next_url=next_url, prev_url=prev_url, search=search,
@@ -218,8 +218,8 @@ def domains_blocked_list():
     domains = domains.order_by(Domain.name)
     domains = domains.paginate(page=page, per_page=5000, error_out=False)
 
-    next_url = url_for('domain.domains_blocked_list', page=domains.next_num) if domains.has_next else None
-    prev_url = url_for('domain.domains_blocked_list', page=domains.prev_num) if domains.has_prev and page != 1 else None
+    next_url = url_for('domain.domains_blocked_list', page=domains.next_num, search=search or None) if domains.has_next else None
+    prev_url = url_for('domain.domains_blocked_list', page=domains.prev_num, search=search or None) if domains.has_prev and page != 1 else None
 
     return render_template('domain/domains_blocked.html', title='Domains blocked on this instance', domains=domains,
                            next_url=next_url, prev_url=prev_url, search=search)

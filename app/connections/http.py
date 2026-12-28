@@ -130,6 +130,8 @@ def fetch(method: str, url: str, max_bytes: int = MAX_BYTES, seconds: float = DE
                     raw += chunk
                 else:
                     inflater.feed(chunk)
+    except httpx.InvalidURL:
+        raise Permanent('That is not a web address.') from None
     except NOT_SENT as failure:
         raise Transient(f'Could not reach the service ({type(failure).__name__}).') from None
     except httpx.TransportError as failure:

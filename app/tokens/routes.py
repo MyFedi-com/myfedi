@@ -1,8 +1,8 @@
 """The token routes: the stylesheets of stored sets and of the shipped classic counterparts, uploaded fonts and images,
 the customizer's previews and the schema. The token set API (app.tokens.api) registers on the same blueprint.
 
-`GET /tokens/<kind>/<owner_id>.css?v=<version>` is a stored set compiled into its cascade layer. The version is the
-cache key: the current one is cached for good, and any other value (or none) redirects to it.
+`GET /tokens/<kind>/<owner_id>.css?v=<key>` is a stored set compiled into its cascade layer. The key is
+`TokenSet.cache_key`: the current one is cached for good, and any other value (or none) redirects to it.
 
 Who may load a set is app.tokens.access's to decide (its editors may also load uploads not yet published), and every
 refusal is the same 404, so a probe cannot tell "no such owner" from "not for you".
@@ -45,8 +45,8 @@ def stylesheet(kind, owner_id):
     if row is None or row.published is None:
         abort(404)
     layer = _counterpart_layer() if kind == 'theme' else None
-    if request.args.get('v') != str(row.version):
-        return redirect(url_for('tokens.stylesheet', kind=kind, owner_id=owner_id, v=row.version,
+    if request.args.get('v') != row.cache_key:
+        return redirect(url_for('tokens.stylesheet', kind=kind, owner_id=owner_id, v=row.cache_key,
                                 **({'layer': layer} if layer not in (None, 'context') else {})))
     response = Response(compiled(row, layer), mimetype='text/css')
     response.headers['X-Content-Type-Options'] = 'nosniff'

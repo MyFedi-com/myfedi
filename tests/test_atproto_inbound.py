@@ -558,3 +558,11 @@ def test_a_login_only_account_and_its_replies_are_hidden_from_strangers(inbound,
     db.session.expire_all()
     assert not author.requires_login and not reply.local_only and labelled.local_only and not own.local_only
     assert not under.local_only and member_reply.local_only  # a member's stamp stays, as every such stamp does
+
+
+def test_an_actor_whose_addresses_do_not_parse_is_not_made(inbound, monkeypatch):
+    """The did:web gives `https://a:b/…`; the other names a server of its own at an address that is none."""
+    assert actors.find('did:web:a:b', True) is None
+    monkeypatch.setattr(actors, 'pds_of', lambda document: 'https://a:b')
+    assert actors.find(inbound.bob, True) is None
+    assert User.query.filter_by(ap_domain='bsky.app').count() == 0

@@ -75,6 +75,9 @@ def run_search():
         posts = None
         wider_videos = []
         next_url = prev_url = None
+        asked = {'community': community or None, 'community_id': community_id or None, 'language': language_id or None,
+                 'type': type or None, 'software': software or None, 'user_id': user_id or None,
+                 'sort_by': sort_by or None, 'nsfw': nsfw or None, 'minimum_upvote': minimum_upvote or None}
         db.session.execute(text("SET work_mem = '100MB';"))
         if search_for == 'posts':
             posts = without_local_only(Post.query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
@@ -144,9 +147,9 @@ def run_search():
                                    per_page=100 if current_user.is_authenticated and not low_bandwidth else 50,
                                    error_out=False)
 
-            flags = {'media': '1' if media else None, 'external': '1' if external else None}
-            next_url = url_for('search.run_search', page=posts.next_num, q=q, **flags) if posts.has_next else None
-            prev_url = url_for('search.run_search', page=posts.prev_num, q=q, **flags) if posts.has_prev and page != 1 else None
+            asked |= {'media': '1' if media else None, 'external': '1' if external else None}
+            next_url = url_for('search.run_search', page=posts.next_num, q=q, **asked) if posts.has_next else None
+            prev_url = url_for('search.run_search', page=posts.prev_num, q=q, **asked) if posts.has_prev and page != 1 else None
             if external and q and page == 1:
                 wider_videos = search_videos(q, allow_nsfw=viewer_allows_nsfw(current_user, g.site))
 
@@ -205,9 +208,9 @@ def run_search():
                                        error_out=False)
 
             next_url = url_for('search.run_search', page=replies.next_num, q=q,
-                               search_for=search_for) if replies.has_next else None
+                               search_for=search_for, **asked) if replies.has_next else None
             prev_url = url_for('search.run_search', page=replies.prev_num, q=q,
-                               search_for=search_for) if replies.has_prev and page != 1 else None
+                               search_for=search_for, **asked) if replies.has_prev and page != 1 else None
 
         communities = None
         if search_for == 'communities':

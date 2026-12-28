@@ -449,6 +449,17 @@ class TestMovingACommunityHere:
         assert membership.is_owner is True
         assert membership.is_moderator is True
 
+    @pytest.mark.parametrize('already_a_member', [False, True])
+    def test_the_new_owner_is_counted_once(self, env, incoming, already_a_member):
+        if already_a_member:
+            make_community_member(incoming.owner, incoming.community)
+        incoming.community.subscriptions_count = 3
+        db.session.commit()
+        client = client_for(env, 'change instance settings')
+        self.move(env, client, incoming)
+        db.session.expire_all()
+        assert db.session.get(Community, incoming.community.id).subscriptions_count == (3 if already_a_member else 4)
+
     def test_and_shows_up_as_a_moderator(self, env, incoming):
         client = client_for(env, 'change instance settings')
         self.move(env, client, incoming)

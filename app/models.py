@@ -1400,6 +1400,20 @@ class Community(db.Model):
         else:
             return f"{current_app.config['SERVER_URL']}/c/{self.ap_id}"
 
+    def count_subscriber(self, user, change: int):
+        """Add `change` to the subscriber counts for `user`: 1 when the caller has just made their membership row, and
+        minus the number of rows its delete removed, so 0 changes nothing. Call it before the commit. Someone with an
+        account here counts in subscriptions_count. A local community's total counts everyone, starting from the local
+        count while it is 0, as humanize_subscribers reads it; a remote one's comes from its own server. The nightly
+        update_community_stats counts afresh, but only for communities active lately."""
+        if change == 0:
+            return
+        if self.is_local():
+            total = self.total_subscriptions_count or self.subscriptions_count or 0
+            self.total_subscriptions_count = max(total + change, 0)
+        if user.ap_id is None:
+            self.subscriptions_count = max((self.subscriptions_count or 0) + change, 0)
+
     def humanize_subscribers(self, total=True, **kwargs):
         """Return an abbreviated, human readable number of followers (e.g. 1.2k instead of 1215)"""
 

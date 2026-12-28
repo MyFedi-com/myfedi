@@ -706,6 +706,7 @@ def list_communities():
     args_dict["nsfw"] = nsfw
     args_dict["instance"] = instance
     args_dict["platform"] = platform
+    args_dict["faves"] = faves or None
 
     microblogs = None
     view_rows = None

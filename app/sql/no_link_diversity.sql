@@ -1,4 +1,4 @@
-SELECT COUNT(DISTINCT p.domain_id) as num_domains, u.ap_id, u.user_name
+SELECT COUNT(DISTINCT p.domain_id) as num_domains, u.ap_id, u.user_name, u.post_count, u.reposter, u.reposter_override
 FROM "user" u
 INNER JOIN "post" p ON p.user_id = u.id
 WHERE p.domain_id IS NOT null and u.post_count > 200 and u.post_reply_count < 20 and

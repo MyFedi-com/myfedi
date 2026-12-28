@@ -1555,7 +1555,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                             if not existing_member:
                                 member = CommunityMember(user_id=user.id, community_id=community.id)
                                 session.add(member)
-                                community.subscriptions_count += 1
+                                community.count_subscriber(user, 1)
                                 community.last_active = utcnow()
                                 user.last_seen = utcnow()
                                 session.commit()
@@ -2376,12 +2376,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                                                                                 community_id=community.id).first()
                             if member:
                                 session.delete(member)
-                                # Only decrement subscriptions_count for local users (ap_id == None)
-                                if user.ap_id is None:
-                                    community.subscriptions_count -= 1
-                                # Only decrement total_subscriptions_count for local communities
-                                if community.is_local():
-                                    community.total_subscriptions_count -= 1
+                                community.count_subscriber(user, -1)
                                 community.last_active = utcnow()
                                 user.last_seen = utcnow()
                             if join_request:
@@ -4800,6 +4795,7 @@ def process_add(core_activity, user, community, feed, announced, id, saved_json,
                     new_membership = CommunityMember(community_id=community.id, user_id=new_mod.id,
                                                      is_moderator=True)
                     session.add(new_membership)
+                    community.count_subscriber(new_mod, 1)
                 add_to_modlog('add_mod', actor=user, target_user=new_mod, community=community,
                               link_text=new_mod.display_name(), link=new_mod.link())
                 session.commit()
@@ -4875,16 +4871,11 @@ def process_remove(core_activity, user, community, feed, announced, id, saved_js
                                                   fm_user.private_key, fm_user.public_url() + '#main-key',
                                                   timeout=10)
 
-                        session.query(CommunityMember).filter_by(user_id=fm_user.id,
-                                                                 community_id=community_to_remove.id).delete()
+                        removed = session.query(CommunityMember).filter_by(user_id=fm_user.id,
+                                                                           community_id=community_to_remove.id).delete()
+                        community_to_remove.count_subscriber(fm_user, -removed)
                         session.query(CommunityJoinRequest).filter_by(user_id=fm_user.id,
                                                                       community_id=community_to_remove.id).delete()
-                        # Only decrement subscriptions_count for local users (ap_id == None)
-                        if fm_user.ap_id is None:
-                            community_to_remove.subscriptions_count -= 1
-                        # Only decrement total_subscriptions_count for local communities
-                        if community_to_remove.is_local():
-                            community_to_remove.total_subscriptions_count -= 1
                         session.commit()
                         log_incoming_ap(id, APLOG_REMOVE, APLOG_SUCCESS, saved_json,
                                         f'{fm_user.user_name} auto-unfollowed {community_to_remove.ap_public_url} during a feed/remove')

@@ -104,7 +104,7 @@ class TestTheStylesheet:
     def test_served_on_its_domain_in_the_layer_it_is_linked_into(self, app, world):
         row = published(world['day'].id)
         client = app.test_client()
-        path = f'/tokens/theme/{world["day"].id}.css?v={row.version}'
+        path = f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}'
         response = client.get(path, base_url=BASE)
         assert response.status_code == 200 and response.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
         assert '@layer tokens.context' in response.get_data(as_text=True)
@@ -117,13 +117,13 @@ class TestTheStylesheet:
         row = published(world['day'].id)
         client = app.test_client()
         moved = client.get(f'/tokens/theme/{world["day"].id}.css?v=0&layer=user', base_url=BASE)
-        assert moved.headers['Location'].endswith(f'v={row.version}&layer=user')
+        assert moved.headers['Location'].endswith(f'v={row.id}-{row.version}&layer=user')
         plain = client.get(f'/tokens/theme/{world["day"].id}.css?v=0', base_url=BASE)
-        assert plain.headers['Location'].endswith(f'v={row.version}')
+        assert plain.headers['Location'].endswith(f'v={row.id}-{row.version}')
 
     def test_another_domains_is_a_404(self, app, world):
         row = published(world['night'].id)
-        response = app.test_client().get(f'/tokens/theme/{world["night"].id}.css?v={row.version}', base_url=BASE)
+        response = app.test_client().get(f'/tokens/theme/{world["night"].id}.css?v={row.id}-{row.version}', base_url=BASE)
         assert response.status_code == 404
 
     def test_a_shipped_counterpart_in_any_layer(self, app, world):
@@ -151,7 +151,7 @@ class TestTheLayersFallBack:
         row = published(world['day'].id)
         theme_default(world['default'], custom_identifier(world['day'].id))
         with primary_request(app):
-            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.version}&layer=domain']
+            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}&layer=domain']
 
     def test_a_shipped_default_theme_and_piefed(self, app, world):
         theme_default(world['default'], 'forest')
@@ -188,7 +188,7 @@ class TestTheLayersFallBack:
         db.session.commit()
         with primary_request(app):
             assert token_stylesheets(('community', community.id)) == \
-                [f'/tokens/theme/{world["day"].id}.css?v={row.version}']
+                [f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}']
             community.theme = 'forest'
             assert token_stylesheets(('community', community.id)) == \
                 [f'/tokens/classic/forest.css?v={classic_set("forest")[1]}']
@@ -211,7 +211,7 @@ class TestTheLayersFallBack:
         db.session.commit()
         with primary_request(app):
             login_user(user)
-            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.version}&layer=user']
+            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}&layer=user']
             assert sets.publish('user', user.id, None, data=default_data()) == []
             db.session.commit()
             assert [href.split('?')[0] for href in token_stylesheets(None)] == [f'/tokens/user/{user.id}.css']
@@ -223,9 +223,9 @@ class TestTheLayersFallBack:
             login_user(admin)
             from flask import session
             session[THEME_PREVIEW] = {'domain_id': world['default'].id, 'theme': custom_identifier(world['day'].id)}
-            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.version}&layer=user']
+            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}&layer=user']
             admin.theme = custom_identifier(world['day'].id)   # the same theme: linked once
-            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.version}&layer=user']
+            assert token_stylesheets(None) == [f'/tokens/theme/{world["day"].id}.css?v={row.id}-{row.version}&layer=user']
 
 
 class TestTheSwatch:

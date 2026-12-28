@@ -478,7 +478,7 @@ def send_post(post_id, edit=False, session=None):
     if not community.local_only:  # pragma: no branch -- see proof in test_shared_tasks_send_post.py
         for recipient in recipients:
             if recipient.instance.domain not in domains_sent_to:
-                if followers_only and not can_deliver_to(user, recipient.instance):
+                if not can_deliver_to(user, recipient.instance):
                     continue
                 send_post_request(recipient.instance.inbox, create, user.private_key, user.public_url() + '#main-key')
                 domains_sent_to.append(recipient.instance.domain)
