@@ -342,7 +342,7 @@ MINIMAL_ACTOR_FIELDS = ('@context', 'id', 'type', 'preferredUsername', 'inbox', 
                         'followingTimeline', 'localTimeline', 'federatedTimeline', 'communitiesTimeline',
                         'tubeTrending', 'tubeRecent', 'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search',
                         'tagPosts', 'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
-                        'feeds', 'feedDirectory', 'topics', 'reviewQueue', 'settings', 'publicKey',
+                        'feeds', 'feedDirectory', 'topics', 'reviewQueue', 'settings', 'reactionEmoji', 'publicKey',
                         'alsoKnownAs')
 # The endpoints a minimal document keeps, none of which tells anything about the actor: the shared inbox, and what a C2S
 # client needs
@@ -366,7 +366,8 @@ BEARER_READ_ENDPOINTS = ('activitypub.user_outbox', 'activitypub.read_user_inbox
                          'activitypub.user_feed_posts', 'activitypub.user_topics', 'activitypub.user_topic_posts',
                          'activitypub.user_mutes', 'activitypub.user_filter',
                          'activitypub.user_community_reports', 'activitypub.user_community_bans',
-                         'activitypub.user_review_queue', 'activitypub.user_settings')
+                         'activitypub.user_review_queue', 'activitypub.user_settings',
+                         'activitypub.user_reaction_emoji')
 
 # In the WSGI environ, which is per request; g is not, while a test keeps an app context pushed
 _MINIMAL_ACTOR_FLAG = 'pyfedi.minimal_actor_document'

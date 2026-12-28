@@ -96,7 +96,8 @@ def account_pages(user: User) -> dict:
     """The website's pages for what stays there, on the owner's own domain."""
     base = domain_base_url(owner_domain(user))
     return {'profile': f'{base}/u/{user.user_name}/profile', 'twoFactor': f'{base}/user/totp/setup',
-            'export': f'{base}/user/settings/import_export', 'delete': f'{base}/delete_account'}
+            'export': f'{base}/user/settings/import_export', 'delete': f'{base}/delete_account',
+            'emoji': f'{base}/user/settings/emoji'}
 
 
 def _languages() -> list[dict]:

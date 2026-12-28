@@ -9,6 +9,9 @@ from app.storefront import hosted_instance_ids
 from app.utils import unfiltered_emoji
 
 FAVOURITE_EMOJI_MAX = 20
+# The reaction picker's popular Unicode emoji, in order: the modern website's picker and the C2S picker read (stage 33)
+POPULAR_REACTIONS = ('👍', '🎉', '❤️', '🚀', '💯', '🙏', '👀', '😆', '🤣', '🥰', '🤩', '🤔', '😎', '🥳', '🤯', '😢', '😠', '💀', '🤡',
+                     '👏', '🍿', '🎯', '‼️', '🚩')
 EMOJI_SEARCH_LIMIT = 48
 EMOJI_SEARCH_CANDIDATES = 500
 QUERY_MAX = 48

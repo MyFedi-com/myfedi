@@ -104,6 +104,8 @@ reader's view of each item's reactions with "me" (Pleroma's `me`), but without t
   the website's `_query`; limited as the website's search (120 a minute, the same key, so the two share it).
 - Choosing favourites stays on the website's emoji settings page (`/user/settings/emoji`); the settings document's
   `accountPages` gains `emoji`, that page's address, so the client can open it.
+- **Amendment (2026-12-28, found while building the client's rows):** the client does not keep the settings document
+  (it loads it when Settings opens), so the picker document also names the page, as `favouritesPage`.
 
 ### E5. Federation
 

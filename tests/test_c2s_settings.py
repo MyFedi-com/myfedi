@@ -117,7 +117,8 @@ def test_the_owner_reads_their_settings(world):
     assert document['accountPages'] == {'profile': f'{BASE}/u/{me.user_name}/profile',
                                         'twoFactor': f'{BASE}/user/totp/setup',
                                         'export': f'{BASE}/user/settings/import_export',
-                                        'delete': f'{BASE}/delete_account'}
+                                        'delete': f'{BASE}/delete_account',
+                                        'emoji': f'{BASE}/user/settings/emoji'}
 
 
 def test_a_new_account_reads_as_the_site_treats_it(world):

@@ -69,6 +69,9 @@ ONION_SESSION_EXEMPT: frozenset[str] = frozenset({
     # Keyed by the logged-in user's id (their own key_func), not by session; anonymous callers are sent to log in.
     'user.user_feedback',
     'user.user_favourite_emoji', 'user.emoji_search',
+    # The C2S picker's search: keyed by the Bearer token's member, sharing the website search's key; apps keep no
+    # cookies
+    'activitypub.user_reaction_emoji',
     'main.home_live_posts',
     'main.sidebar_live_posts',
     'community.live_posts_fragment',

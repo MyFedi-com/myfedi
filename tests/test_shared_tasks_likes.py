@@ -272,6 +272,35 @@ def test_an_emoji_vote_carries_its_content(db_session, http_mock):
     assert announce['object']['content'] == '\N{PARTY POPPER}'
 
 
+def test_a_custom_emoji_vote_carries_its_emoji_tag(db_session, http_mock):
+    """FEP-c0e0: a peer that does not hold the emoji can draw it (C2S stage 33, E5)."""
+    from app.models import Emoji
+    s = _seed(with_keys=True)
+    _make_deliverable(s)
+    route, _inst = _follower(s, http_mock)
+    db.session.add(Emoji(token=':blobcat:',  # noqa: S106 - an emoji's shortcode, not a secret
+                         url='https://emoji.example/blobcat.png', category='custom', aliases='', instance_id=1))
+    db.session.commit()
+
+    vote_for_post(None, s.user.id, s.post.id, None, 'upvote', emoji=':blobcat:')
+
+    liked = _sent_activity(route)['object']
+    assert liked['content'] == ':blobcat:'
+    assert liked['tag'] == [{'type': 'Emoji', 'name': ':blobcat:',
+                             'icon': {'type': 'Image', 'mediaType': 'image/png',
+                                      'url': 'https://emoji.example/blobcat.png'}}]
+
+
+def test_an_unknown_custom_emoji_vote_carries_no_tag(db_session, http_mock):
+    s = _seed(with_keys=True)
+    _make_deliverable(s)
+    route, _inst = _follower(s, http_mock)
+
+    vote_for_post(None, s.user.id, s.post.id, None, 'upvote', emoji=':nosuch:')
+
+    assert 'tag' not in _sent_activity(route)['object']
+
+
 def test_a_vote_without_an_emoji_omits_content(db_session, http_mock):
     s = _seed(with_keys=True)
     _make_deliverable(s)

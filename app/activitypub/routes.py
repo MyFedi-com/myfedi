@@ -20,16 +20,16 @@ from app.extensions import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
 from app.activitypub import bp
 from app.activitypub import c2s
-from app.oauth_server.protect import require_oauth
+from app.oauth_server.protect import bearer_token, require_oauth
 from app.onion import KEEP, apply_audit, audit_field, is_onion_request
 from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, c2s_settings, \
-    reader_media
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, \
+    c2s_reactions, c2s_settings, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
-from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
+from app.activitypub.person import c2s_terms, comments_url, reaction_emoji_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
     MUTES_TERMS, mutes_url, blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url, feeds_url, feed_directory_url, \
@@ -3425,6 +3425,31 @@ def user_settings(actor):
     if (refused := c2s_reading.owner_reader_refused(user, 'write:accounts', 'settings')) is not None:
         return refused
     return _owner_collection({"@context": default_context() + [c2s_terms(user)], **c2s_settings.document(user)})
+
+
+def _emoji_search_key() -> str:
+    """The emoji search's rate-limit key: the member the request's token is for, sharing the website search's limit,
+    else the client's address."""
+    token = bearer_token()
+    return f'emoji-search:{token.user_id}' if token is not None else f'emoji-search-anonymous:{request.remote_addr}'
+
+
+@bp.route('/u/<actor>/emoji', methods=['GET'])
+@limiter.limit('120 per minute', key_func=_emoji_search_key)
+def user_reaction_emoji(actor):
+    """The owner's reaction picker (C2S stage 33, E4), under read:favourites: the popular emoji, their favourites and
+    the search's address; with `q`, the emoji the search finds."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.owner_reader_refused(user, 'read:favourites', 'reaction emoji')) is not None:
+        return refused
+    if 'q' in request.args:
+        found = c2s_reactions.search(request.args['q'])
+    else:
+        found = {'id': reaction_emoji_url(user), **c2s_reactions.picker(user)}
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], **found})
 
 
 @bp.route('/u/<actor>/review', methods=['GET'])

@@ -60,8 +60,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                     'federatedTimeline', 'communitiesTimeline', 'tubeTrending', 'tubeRecent',
                                     'tubeSubscriptions', 'tubeLocal', 'bookmarks', 'search', 'tagPosts',
                                     'blockedCommunities', 'blockedServers', 'blockedWebsites', 'muted', 'filters',
-                                    'feeds', 'feedDirectory', 'topics', 'reviewQueue', 'settings', 'publicKey',
-                                    'alsoKnownAs')
+                                    'feeds', 'feedDirectory', 'topics', 'reviewQueue', 'settings', 'reactionEmoji',
+                                    'publicKey', 'alsoKnownAs')
     assert BEARER_READ_ENDPOINTS == ('activitypub.user_outbox', 'activitypub.read_user_inbox', 'activitypub.user_liked',
                                      'activitypub.user_following', 'activitypub.user_notifications',
                                      'activitypub.user_communities', 'activitypub.user_community_directory',
@@ -77,7 +77,8 @@ def test_the_exempt_and_ap_only_lists_are_pinned():
                                      'activitypub.user_topics', 'activitypub.user_topic_posts',
                                      'activitypub.user_mutes', 'activitypub.user_filter',
                                      'activitypub.user_community_reports', 'activitypub.user_community_bans',
-                                     'activitypub.user_review_queue', 'activitypub.user_settings')
+                                     'activitypub.user_review_queue', 'activitypub.user_settings',
+                                     'activitypub.user_reaction_emoji')
 
 
 def _refusal(app, path='/post/1', method='GET', accept=AP_ACCEPT, secure=True):
@@ -334,7 +335,7 @@ def _minimal_keys(kind: str) -> set:
                                   'communitiesTimeline', 'tubeTrending', 'tubeRecent', 'tubeSubscriptions',
                                   'tubeLocal', 'person', 'bookmarks', 'search', 'tagPosts', 'blockedCommunities',
                                   'blockedServers', 'blockedWebsites', 'muted', 'filters', 'feeds', 'feedDirectory',
-                                  'topics', 'reviewQueue', 'settings'}
+                                  'topics', 'reviewQueue', 'settings', 'reactionEmoji'}
                                  if kind == 'user' else set())
 
 
@@ -578,6 +579,6 @@ def test_secure_mode_lets_the_moderation_reads_reach_their_route(app, secure_out
     """Past secure mode, each answers as the route does: here 404 or 403, the owner moderating nothing."""
     me = secure_outbox.me.user_name
     for path in (f'/u/{me}/communities/1/reports', f'/u/{me}/communities/1/bans', f'/u/{me}/review',
-                 f'/u/{me}/settings'):
+                 f'/u/{me}/settings', f'/u/{me}/emoji'):
         response = _bearer_get(app, path, secure_outbox.mine)
         assert response.headers.get('WWW-Authenticate') != 'Signature', path

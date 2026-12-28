@@ -6,14 +6,15 @@ one. They are stored under the author's instance, and remote content is drawn wi
 import re
 import time
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 
 import app.extensions as app_pkg
 from app.extensions import db
 from app.models import Emoji, Instance
-from app.storefront import hosted_instance_ids
+from app.model_helpers import guess_mime_type
+from app.storefront import PRIMARY_INSTANCE_ID, hosted_instance_ids, link_on
 from app.utils import emoji_url_filtered, forget_emoji, instance_emoji, get_setting, instance_allowed, \
-    instance_banned
+    instance_banned, unfiltered_emoji
 
 EMOJI_TAGS_MAX = 64
 EMOJI_PER_INSTANCE_MAX = 2000
@@ -115,6 +116,23 @@ def remote_emoji(obj, instance_id, session=None) -> dict:
     known = dict(instance_emoji(instance_id))
     known.update(learn_emoji(obj, instance_id, session))
     return known
+
+
+def reaction_emoji(user, token: str, session=None) -> Emoji | None:
+    """The custom emoji a member's reaction `token` (':name:', any case) is drawn with, as `reaction_rows` picks one:
+    the member's instance's, else ours, else any instance's; only one with an https image the admin's emoji filter
+    allows. None when this server holds no such emoji, so a client's reaction with it is refused (C2S stage 33, E2)."""
+    query = (session or db.session).query(Emoji).filter(func.lower(Emoji.token) == token.lower(),
+                                                        Emoji.url.like('https://%'))
+    first = case((Emoji.instance_id == user.instance_id, 0), (Emoji.instance_id == PRIMARY_INSTANCE_ID, 1), else_=2)
+    return unfiltered_emoji(query).order_by(first, Emoji.instance_id, Emoji.id).first()
+
+
+def reaction_tag(emoji: Emoji, base: str) -> dict:
+    """The `Emoji` tag a reaction with a custom emoji carries (FEP-c0e0), so a peer that does not hold it can draw it;
+    our own files named on `base`, the origin the reaction's object federates from."""
+    return {'type': 'Emoji', 'name': emoji.token,
+            'icon': {'type': 'Image', 'mediaType': guess_mime_type(emoji.url), 'url': link_on(emoji.url, base)}}
 
 
 def _relayed_fetch_key(relay_host, instance_id) -> str:

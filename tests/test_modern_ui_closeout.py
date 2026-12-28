@@ -490,6 +490,8 @@ class TestReactions:
         assert response.status_code == 302 and response.headers['Location'].endswith(f"/post/{world['post'].id}")
         classic = client.post(url, data={'csrf_token': token, 'emoji': '👍'}, headers=CLASSIC).get_data(as_text=True)
         assert 'message_reactions' in classic
+        mine = BeautifulSoup(classic, 'html.parser').find('div', class_='message_reaction')
+        assert 'reacted' in mine['class']
 
     def test_the_favourite_emoji_list(self, app, world):
         """The picker's fragment is the member's favourites, not every emoji."""

@@ -1393,6 +1393,16 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   account, which stay on the website. An `Update` of the `Settings` in the outbox changes what it names, with the
   website's choices and side effects (posts' `indexable`, the restricted-country rule for NSFW, the caches), all or
   nothing; the log keeps only its address (spec `2026-12-28-c2s-settings-design.md`).
+- **C2S emoji reactions.** A read post or comment carries its `reactions` (each emoji, its count, a custom one's
+  image), `reacted` (the reader's own) and `reactable`; a `Like` with the emoji in `content` reacts, as the website's
+  reaction does (the member's upvote carrying it: set over a plain upvote, replaced by another, over a downvote the
+  upvote), and its `Undo` takes the reaction and the vote back. Only one Unicode emoji (the `emoji` package) or a
+  custom emoji this server holds an allowed https image of is taken; a `Dislike` with one is refused. Every actor
+  names `reactionEmoji`, the owner's picker under `read:favourites`: the website's popular emoji (one list for both),
+  the owner's favourites and the website's search; the settings' `accountPages` names the favourites page. Also fixed:
+  a vote taken back without an emoji left its reaction shown; a custom emoji's reaction went out without its `Emoji`
+  tag, so peers without it showed the bare `:token:`; the classic interface never marked the member's own reaction
+  (spec `2026-12-28-c2s-reactions-design.md`).
 - **A banned author may not restore their content.** An author banned from a community may no longer restore a post
   or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
   deleted already instead of overwriting who deleted it. Over federation, an author's Undo no longer restores a

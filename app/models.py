@@ -3269,6 +3269,7 @@ class Post(db.Model):
                 return None
         with vote_lock(self):
             existing_vote = PostVote.query.filter_by(user_id=user.id, post_id=self.id).first()
+            had_emoji = existing_vote is not None and existing_vote.emoji is not None
             if vote_direction == 'reversal':
                 if existing_vote:  # api receives '1' for upvote, '-1' for downvote, and '0' for reversal
                     if existing_vote.effect == 1:
@@ -3354,7 +3355,7 @@ class Post(db.Model):
 
                 count_vote_cast(user.id)   # keep track of how many votes this user has cast today
 
-            if emoji or emoji == '-1':
+            if emoji or emoji == '-1' or had_emoji:
                 db.session.commit()
                 self.update_reaction_cache()
 
@@ -3641,6 +3642,7 @@ class PostReply(db.Model):
                 return None
         with vote_lock(self):
             existing_vote = db.session.query(PostReplyVote).filter_by(user_id=user.id, post_reply_id=self.id).first()
+            had_emoji = existing_vote is not None and existing_vote.emoji is not None
             if vote_direction == 'reversal':  # api sends '1' for upvote, '-1' for downvote, and '0' for reversal
                 if existing_vote:
                     if existing_vote.effect == 1:
@@ -3722,7 +3724,7 @@ class PostReply(db.Model):
 
                 count_vote_cast(user.id)   # keep track of how many votes this user has cast today
 
-            if emoji or emoji == '-1':
+            if emoji or emoji == '-1' or had_emoji:
                 db.session.commit()
                 self.update_reaction_cache()
 
