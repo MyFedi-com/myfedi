@@ -10,9 +10,9 @@ import pytest
 
 from app import db
 from app.activitypub import routes as activitypub_routes
-from app.models import ActivityPubLog, ChatMessage, utcnow
+from app.models import ActivityPubLog, ChatMessage, InstanceRole, PostReply, utcnow
 from tests.factories import (inbox_activity, make_chat_message, make_community,
-                             make_instance, make_post, make_post_reply, make_user,
+                             make_community_member, make_instance, make_post, make_post_reply, make_user,
                              seed_community_owner)
 from tests.test_inbox_dispatch_lock_delete import record_moderation
 from tests.test_inbox_dispatch_preamble import dispatch
@@ -334,6 +334,61 @@ def test_undo_choose_answer_clears_the_answer_flag(app, db_session, monkeypatch)
     assert db.session.get(type(reply), reply_id).answer is False
     log = ActivityPubLog.query.one()
     assert log.result == 'success'
+
+
+def _chosen_answer(monkeypatch):
+    """A chosen answer by `answerer` to a post by `asker`, both on peer.example. Returns (instance, reply)."""
+    install_lock_only_redis(monkeypatch)
+    instance = seed_community_owner('peer.example')
+    community = make_community(host='peer.example')
+    community.instance_id = instance.id
+    post = make_post(community, make_user(instance, 'asker'), 'https://peer.example/post/1')
+    reply = make_post_reply(post, make_user(instance, 'answerer'))
+    reply.ap_id = 'https://peer.example/comment/1'
+    reply.answer = True
+    db.session.commit()
+    return instance, reply
+
+
+@pytest.mark.parametrize('sender', ['stranger', "the reply's author", 'an admin of another server'])
+def test_undo_choose_answer_is_refused_to_who_may_not_choose(app, db_session, monkeypatch, sender):
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    instance, reply = _chosen_answer(monkeypatch)
+    actor = reply.author
+    if sender == 'stranger':
+        actor = make_user(instance, 'stranger')
+    elif sender == 'an admin of another server':
+        elsewhere = make_instance('elsewhere.example')
+        actor = make_user(elsewhere, 'boss')
+        db.session.add(InstanceRole(instance_id=elsewhere.id, user_id=actor.id, role='admin'))
+    db.session.commit()
+    reply_id = reply.id
+
+    dispatch(undo_activity(actor, 'ChooseAnswer', 'https://peer.example/comment/1'))
+
+    db.session.expire_all()
+    assert db.session.get(PostReply, reply_id).answer is True
+    log = ActivityPubLog.query.one()
+    assert (log.result, log.exception_message) == ('ignored', 'Cannot unset answer')
+
+
+@pytest.mark.parametrize('sender', ['asker', 'moderator', "an admin of the community's server"])
+def test_undo_choose_answer_is_accepted_from_who_may_choose(app, db_session, monkeypatch, sender):
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    instance, reply = _chosen_answer(monkeypatch)
+    actor = reply.post.author if sender == 'asker' else make_user(instance, 'staff')
+    if sender == 'moderator':
+        make_community_member(actor, reply.community, is_moderator=True)
+    elif sender != 'asker':
+        db.session.add(InstanceRole(instance_id=instance.id, user_id=actor.id, role='admin'))
+    db.session.commit()
+    reply_id = reply.id
+
+    dispatch(undo_activity(actor, 'ChooseAnswer', 'https://peer.example/comment/1'))
+
+    db.session.expire_all()
+    assert db.session.get(PostReply, reply_id).answer is False
+    assert ActivityPubLog.query.one().result == 'success'
 
 
 def test_undo_choose_answer_for_an_unknown_reply_logs_nothing(app, db_session, monkeypatch):

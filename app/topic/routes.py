@@ -297,7 +297,7 @@ def topic_create_post(topic_name):
                            )
 
 
-@bp.route('/topic/<int:topic_id>/notification', methods=['GET', 'POST'])
+@bp.route('/topic/<int:topic_id>/notification', methods=['POST'])
 @fragment_or_back(to_topic)
 @login_required
 def topic_notification(topic_id: int):

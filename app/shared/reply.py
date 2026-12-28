@@ -22,7 +22,8 @@ from app.shared.tasks import task_selector
 from app.utils import recipients_for
 from app.utils import render_template, authorise_api_user, shorten_string, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, add_to_modlog, can_create_post_reply, \
-    can_upvote, can_downvote, may_take_back_vote, get_recipient_language, user_ip_banned, ip_address, can_moderate
+    can_upvote, can_downvote, may_take_back_vote, get_recipient_language, user_ip_banned, ip_address, can_moderate, \
+    may_choose_answer
 
 
 def vote_for_reply(reply_id: int, vote_direction, federate: bool, emoji: str | None, src, auth=None):
@@ -624,7 +625,7 @@ def set_collapse_post_reply(post_reply_id, collapsible, src, auth=None):
 
 def _refuse_unless_answer_chooser(post_reply, user, src):
     """The question's author or a moderator chooses its answer, not the reply's author."""
-    if post_reply.post.user_id == user.id or can_moderate(post_reply.community, user):
+    if may_choose_answer(post_reply, user):
         return
     if src == SRC_API:
         raise Exception('Does not have permission')

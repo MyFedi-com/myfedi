@@ -47,10 +47,9 @@ KNOWN_GET_MUTATORS = {
     'dev.tools', 'post.add_reply_inline',
     'search.run_search', 'user.notifications', 'user.user_files',
 
-    # Not safe: these change something at the caller's direction on a bare GET. Each entry goes when its route is fixed.
-    'community.community_wiki_revert_revision',
-    'topic.topic_notification',
-    'user.notification_goto', 'user.notification_delete',
+    # The write is gated by what kind of request it is (app.utils.opened_as_a_page): opening a notification's link marks
+    # it read, and a page that loads the address as a picture, a frame or a fetch does not.
+    'user.notification_goto',
 }
 
 MUTATIONS = ('db.session.add(', 'db.session.delete(', 'db.session.commit()',
@@ -176,7 +175,10 @@ def test_the_routes_this_campaign_fixed_are_not_in_the_set():
                      'user.remove_avatar', 'user.remove_cover',
                      'user.notifications_all_read',
                      'feed.subscribe',
-                     'user.user_notification'):
+                     'user.user_notification',
+                     'community.community_wiki_revert_revision',
+                     'topic.topic_notification',
+                     'user.notification_delete'):
         assert endpoint not in found, (
             f'{endpoint} mutates on a GET again; it was fixed once already')
 

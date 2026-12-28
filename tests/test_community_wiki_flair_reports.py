@@ -5,14 +5,16 @@ act on a report or report a community.
 
 The `render_template` patches keep the tests off the templates.
 """
+import re
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 
 from app import db
 from app.models import (CommunityFlair, CommunityWikiPage,
-                        CommunityWikiPageRevision, Report, User)
-from tests.factories import (make_community, make_community_member,
+                        CommunityWikiPageRevision, Report, User, utcnow)
+from tests.factories import (ban_user_from_community, make_community, make_community_member,
                              make_instance, make_user)
 
 pytestmark = pytest.mark.usefixtures('site')
@@ -413,9 +415,10 @@ def test_a_revision_from_another_page_cannot_be_reverted_into_this_one(
     other_page = _wiki_page(theirs, slug='theirs-guide')
     other_revision = _revision(other_page, theirs, body='their secret draft')
 
-    response = client.get(url(app, 'community.community_wiki_revert_revision',
-                              actor=mine.name, slug='guide',
-                              revision_id=other_revision.id))
+    response = client.post(url(app, 'community.community_wiki_revert_revision',
+                               actor=mine.name, slug='guide',
+                               revision_id=other_revision.id),
+                           data={'csrf_token': token})
 
     assert response.status_code == 404
     db.session.expire_all()
@@ -435,15 +438,51 @@ def test_a_revision_of_this_page_can_be_viewed_and_reverted(app,
         viewed = client.get(url(app, 'community.community_wiki_view_revision',
                                 actor=mine.name, slug='guide',
                                 revision_id=revision.id))
-    reverted = client.get(url(app, 'community.community_wiki_revert_revision',
-                              actor=mine.name, slug='guide',
-                              revision_id=revision.id))
+    reverted = client.post(url(app, 'community.community_wiki_revert_revision',
+                               actor=mine.name, slug='guide',
+                               revision_id=revision.id),
+                           data={'csrf_token': token})
 
     assert viewed.status_code == 200
     assert reverted.status_code == 302
     db.session.expire_all()
     assert db.session.get(CommunityWikiPage, page.id).body == 'the old text'
     assert CommunityWikiPageRevision.query.filter_by(wiki_page_id=page.id).count() == 2
+
+
+def test_reverting_by_get_or_without_a_token_is_refused(app, two_communities, mod_client):
+    """A link or picture pointing at the revert address must not change the page."""
+    mine, theirs, moderator, outsider = two_communities
+    client, token = mod_client
+    page = _wiki_page(mine, slug='guide', body='current')
+    revision = _revision(page, mine, body='the old text')
+    address = url(app, 'community.community_wiki_revert_revision', actor=mine.name, slug='guide',
+                  revision_id=revision.id)
+
+    assert client.get(address).status_code == 405
+    assert client.post(address).status_code == 400
+    db.session.expire_all()
+    assert db.session.get(CommunityWikiPage, page.id).body == 'current'
+
+
+def test_the_classic_revert_is_a_form_carrying_the_token_and_asks_first(app, two_communities, mod_client):
+    """A form, so it works without JavaScript; only an older revision has one."""
+    mine, theirs, moderator, outsider = two_communities
+    client, token = mod_client
+    page = _wiki_page(mine, slug='guide')
+    older = _revision(page, mine, body='first')
+    older.edited_at = utcnow() - timedelta(days=1)
+    db.session.commit()
+    newest = _revision(page, mine, body='second')
+
+    html = client.get(url(app, 'community.community_wiki_revisions', actor=mine.name, page_id=page.id)).get_data(as_text=True)
+
+    form = re.search(rf'<form method="post" action="[^"]*/wiki/guide/{older.id}/revert[^"]*".*?</form>', html, re.S)
+    assert form is not None
+    assert 'name="csrf_token"' in form[0] and 'confirm_first' in form[0]
+    assert 'data-confirm="Put Guide back to this revision?"' in form[0]
+    assert f'/{newest.id}/revert' not in html
+    assert not re.search(r'href="[^"]*/revert', html)
 
 
 def test_a_missing_page_is_a_404(app, two_communities, mod_client):
@@ -499,6 +538,48 @@ def test_a_banned_moderator_cannot_edit_a_wiki_page(app, two_communities):
     assert db.session.get(CommunityWikiPage, page.id).body == 'original'
 
 
+def test_a_banned_moderator_cannot_delete_a_wiki_page(app, two_communities):
+    mine, theirs, moderator, outsider = two_communities
+    page = _wiki_page(mine)
+    moderator.banned = True
+    db.session.commit()
+    client = app.test_client()
+    login(client, moderator)
+    token = csrf(app, client)
+
+    response = client.post(url(app, 'community.community_wiki_delete', actor=mine.name, page_id=page.id),
+                           data={'csrf_token': token})
+
+    assert (response.status_code, response.headers['Location']) == (302, url(app, 'main.index'))
+    db.session.expire_all()
+    assert db.session.get(CommunityWikiPage, page.id) is not None
+
+
+@pytest.mark.parametrize('banned', [False, True])
+@pytest.mark.parametrize('who_can_edit', [2, 3])
+def test_someone_banned_from_the_community_changes_none_of_its_wiki(app, two_communities, banned, who_can_edit):
+    """The setting lets members (2) or everyone (3) edit; a ban from the community overrides it."""
+    mine, theirs, moderator, outsider = two_communities
+    page = _wiki_page(mine, body='current', who_can_edit=who_can_edit)
+    revision = _revision(page, mine, body='the old text')
+    make_community_member(outsider, mine)
+    if banned:
+        ban_user_from_community(outsider, mine)
+    db.session.commit()
+    page_id, client = page.id, app.test_client()
+    login(client, outsider)
+    data = {'csrf_token': csrf(app, client)}
+
+    client.post(url(app, 'community.community_wiki_revert_revision', actor=mine.name, slug='guide',
+                    revision_id=revision.id), data=data)
+    db.session.expire_all()
+    assert db.session.get(CommunityWikiPage, page_id).body == ('current' if banned else 'the old text')
+
+    client.post(url(app, 'community.community_wiki_delete', actor=mine.name, page_id=page_id), data=data)
+    db.session.expire_all()
+    assert (db.session.get(CommunityWikiPage, page_id) is not None) == banned
+
+
 def test_a_banned_moderator_cannot_revert_a_wiki_page(app, two_communities):
     mine, theirs, moderator, outsider = two_communities
     page = _wiki_page(mine, slug='guide', body='current')
@@ -507,9 +588,11 @@ def test_a_banned_moderator_cannot_revert_a_wiki_page(app, two_communities):
     db.session.commit()
     client = app.test_client()
     login(client, moderator)
+    token = csrf(app, client)
 
-    client.get(url(app, 'community.community_wiki_revert_revision',
-                   actor=mine.name, slug='guide', revision_id=revision.id))
+    client.post(url(app, 'community.community_wiki_revert_revision',
+                    actor=mine.name, slug='guide', revision_id=revision.id),
+                data={'csrf_token': token})
 
     db.session.expire_all()
     assert db.session.get(CommunityWikiPage, page.id).body == 'current'
@@ -1270,10 +1353,12 @@ def test_reverting_refuses_somebody_who_cannot_edit(app, two_communities):
     revision = _revision(page, mine, body='the old text')
     client = app.test_client()
     login(client, outsider)
+    token = csrf(app, client)
 
-    response = client.get(url(app, 'community.community_wiki_revert_revision',
-                              actor=mine.name, slug='guide',
-                              revision_id=revision.id))
+    response = client.post(url(app, 'community.community_wiki_revert_revision',
+                               actor=mine.name, slug='guide',
+                               revision_id=revision.id),
+                           data={'csrf_token': token})
 
     assert response.status_code == 401
     db.session.expire_all()

@@ -186,7 +186,7 @@ def press(app, user, url, **data):
     return client.post(url, data={'csrf_token': token, **data}, headers={'Referer': f"http://{app.config['SERVER_NAME']}/here"})
 
 
-@pytest.mark.parametrize('name', ['moderators', 'flair', 'wiki', 'reports', 'subscribers', 'settings'])
+@pytest.mark.parametrize('name', ['moderators', 'flair', 'wiki', 'revisions', 'reports', 'subscribers', 'settings'])
 def test_what_cannot_be_undone_by_a_slip_asks_first(app, world, name):
     """Every button on a moderation page that ends something is in a disclosure with its question."""
     user, path = address(world, name)

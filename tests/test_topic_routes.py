@@ -7,7 +7,8 @@ separate test.
 import pytest
 from unittest.mock import patch
 
-from flask import session
+from flask import render_template, session
+from flask_login import login_user
 from flask_wtf.csrf import generate_csrf
 
 from app import db
@@ -760,19 +761,45 @@ def test_the_notification_toggle_subscribes_and_unsubscribes(app, db_session):
         assert NotificationSubscription.query.count() == 0
 
 
-def test_the_notification_toggle_fires_on_a_GET_as_well(app, db_session):
-    """The route changes state on a GET, for a browser without JavaScript that follows the link. The cost is that an
-    <img src> pointing here toggles a logged-in reader's subscription.
-    """
+def test_the_notification_toggle_by_get_or_without_a_token_is_refused(app, db_session):
+    """A picture pointing at the toggle must not change a signed-in reader's subscription. The GET is a 404, not a 405:
+    the topic page's own route takes any path under /topic/, and there is no topic of that name."""
     instance, alice, bob = _seed()
     topic = _topic()
     client = app.test_client()
     login(client, alice)
 
-    with patch('app.topic.routes.render_template', return_value='rendered'):
-        response = client.get(f'/topic/{topic.id}/notification')
+    assert client.get(f'/topic/{topic.id}/notification').status_code == 404
+    assert client.post(f'/topic/{topic.id}/notification').status_code == 400
+    assert NotificationSubscription.query.count() == 0
 
-    assert response.status_code == 200
+
+def test_the_notification_bell_is_a_form_carrying_the_token(app, db_session):
+    instance, alice, bob = _seed()
+    topic = _topic()
+    with app.test_request_context('/'):
+        login_user(alice)
+        bell = render_template('topic/_notification_toggle.html', topic=topic)
+
+    assert f'<form method="post" action="/topic/{topic.id}/notification"' in bell
+    assert f'hx-post="/topic/{topic.id}/notification"' in bell
+    assert 'name="csrf_token"' in bell
+    assert 'href=' not in bell
+
+
+def test_the_notification_bell_goes_back_to_the_page_without_scripts(app, db_session):
+    instance, alice, bob = _seed()
+    topic = _topic()
+    client = app.test_client()
+    login(client, alice)
+    data = {'csrf_token': csrf(app, client), 'back': '1'}
+    with app.test_request_context('/'):
+        login_user(alice)
+        assert 'name="back" value="1"' in render_template('topic/_notification_toggle.html', topic=topic)
+
+    response = client.post(f'/topic/{topic.id}/notification', data=data)
+
+    assert (response.status_code, response.headers['Location']) == (302, '/topics')
     assert NotificationSubscription.query.count() == 1
 
 
@@ -781,7 +808,7 @@ def test_a_notification_for_an_unknown_topic_is_a_404(app, db_session):
     client = app.test_client()
     login(client, alice)
 
-    assert client.get('/topic/9999/notification').status_code == 404
+    assert client.post('/topic/9999/notification', data={'csrf_token': csrf(app, client)}).status_code == 404
 
 
 def test_a_suggestion_is_sent_to_the_site_contact(app, db_session):

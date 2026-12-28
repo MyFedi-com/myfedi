@@ -2254,6 +2254,12 @@ def can_moderate(community, user, permission: str = 'moderate all communities') 
     return community.is_moderator(user) or user_access(permission, user.id, on=community)
 
 
+def may_choose_answer(post_reply, user) -> bool:
+    """Whether `user` may choose `post_reply` as its question's answer, or take that back: the question's author or a
+    moderator, not the reply's author. The website, the API and the inbox ask it."""
+    return post_reply.post.user_id == user.id or can_moderate(post_reply.community, user)
+
+
 def can_moderate_at_all(community, user) -> bool:
     """Whether `user` may take any of the moderation actions here, so may reach content they could not otherwise view in
     order to act on it."""
@@ -2916,6 +2922,15 @@ def fetched_by_hand() -> bool:
     Sec-Fetch-Site (scanners and bots). Logging page-made requests for fail2ban would let any web page get its
     visitors' addresses banned."""
     return request.headers.get('Sec-Fetch-Site', 'none') == 'none'
+
+
+def opened_as_a_page() -> bool:
+    """False for an address that a page loads as a picture, a frame or a script's fetch; true for one opened in a tab,
+    by a link, a mail or a typed address. For a GET that must write when a member follows it, where a picture in
+    somebody's post could name the same address. A browser that sends no Sec-Fetch-Dest (an old one, or over plain
+    HTTP) is known only by asking for a picture."""
+    return request.headers.get('Sec-Fetch-Dest', 'document') == 'document' \
+        and not request.headers.get('Accept', '').startswith('image/')
 
 
 def log_login_failure(client: str | None = None):

@@ -86,7 +86,7 @@ from app.utils import render_template, markdown_to_html, user_access, markdown_t
     permission_required, check_anoobis, sql_file, calculate_rss_cache_timeout, safe_redirect_target, show_ban_message, refuse_if_private_instance, as_rss_reader
 from app.rss_extras import RSSFeed
 import app.api.alpha.views as alpha_views
-from app.utils import user_filters_languages
+from app.utils import opened_as_a_page, user_filters_languages
 from app.hidden_routes import hidden_notifications, notification_hidden, off_this_host, path_hidden_here, unread_shown
 from app.local_names import local_clause, local_named, named_by_actor, notification_href
 from app.storefront import current_storefront, domain_for_host, hosted_instance_ids, is_local_host, path_name, storefront_query_cache_key, \
@@ -1510,6 +1510,8 @@ def notification_template(notification) -> str:
 @bp.route('/notification/<int:notification_id>/goto', methods=['GET', 'POST'])
 @login_required
 def notification_goto(notification_id):
+    """Open a notification: mark it read and go to what it is about. A GET, so that its link works in a new tab, from a
+    mail and without scripts; one that a page loaded, not a member, goes to the same place and marks nothing."""
     notification = db.session.get(Notification, notification_id) or abort(404)
     if notification.user_id == current_user.id:
         href = notification_href(notification)
@@ -1517,10 +1519,11 @@ def notification_goto(notification_id):
             abort(404)   # what its page would answer, with no Location to spell its name
         if off_this_host(href):
             href = None   # never sent off this host from here: to the notifications, as for one with no link
-        if not notification.read:
-            current_user.unread_notifications -= 1
-        notification.read = True
-        db.session.commit()
+        if request.method == 'POST' or opened_as_a_page():
+            if not notification.read:
+                current_user.unread_notifications -= 1
+            notification.read = True
+            db.session.commit()
 
         if notification.url == "/admin/reports" and notification.targets and "report_id" in notification.targets:
             dest_url = notification.url + f"#report_{notification.targets['report_id']}"
@@ -1532,7 +1535,7 @@ def notification_goto(notification_id):
         abort(403)
 
 
-@bp.route('/notification/<int:notification_id>/delete', methods=['GET', 'POST'])
+@bp.route('/notification/<int:notification_id>/delete', methods=['POST'])
 @login_required
 def notification_delete(notification_id):
     notification = db.session.get(Notification, notification_id) or abort(404)

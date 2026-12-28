@@ -2549,7 +2549,7 @@ def community_wiki_view_revision(actor, slug, revision_id):
                                    )
 
 
-@bp.route('/<actor>/wiki/<slug>/<int:revision_id>/revert', methods=['GET'])
+@bp.route('/<actor>/wiki/<slug>/<int:revision_id>/revert', methods=['POST'])
 @login_required
 def community_wiki_revert_revision(actor, slug, revision_id):
     if current_user.banned:
@@ -2661,6 +2661,9 @@ def community_wiki_revisions(actor, page_id):
 @bp.route('/<actor>/moderate/wiki/<int:page_id>/delete', methods=['POST'])
 @login_required
 def community_wiki_delete(actor, page_id):
+    if current_user.banned:
+        return show_ban_message()
+
     community = actor_to_community(actor)
 
     if community is not None:

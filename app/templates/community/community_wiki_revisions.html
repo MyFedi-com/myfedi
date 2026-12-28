@@ -45,9 +45,8 @@
                                   </button>
                                   <ul class="dropdown-menu">
                                       <li><a class="dropdown-item" href="{{ url_for('community.community_wiki_view_revision', actor=community.link(), slug=page.slug, revision_id=revision.id) }}">{{ _('View') }}</a></li>
-                                      {% if revision.id != most_recent_revision %}<li><a class="dropdown-item confirm_first" data-confirm="{{ _('Put %(title)s back to this revision?', title=page.title) }}"
-                                           href="{{ url_for('community.community_wiki_revert_revision', actor=community.link(), slug=page.slug, revision_id=revision.id, return='list') }}">
-                                        {{ _('Revert') }}</a></li>{% endif %}
+                                      {% if revision.id != most_recent_revision %}<li><form method="post" action="{{ url_for('community.community_wiki_revert_revision', actor=community.link(), slug=page.slug, revision_id=revision.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="dropdown-item confirm_first" data-confirm="{{ _('Put %(title)s back to this revision?', title=page.title) }}">{{ _('Revert') }}</button></form></li>{% endif %}
                                   </ul>
                                 </div>
                                 {% endif %}

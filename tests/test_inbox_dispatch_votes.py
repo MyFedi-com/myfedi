@@ -529,11 +529,12 @@ def test_a_poll_vote_without_choice_text_is_refused(app, db_session, monkeypatch
     assert row.exception_message == 'Poll vote has no choice_text'
 
 
-def _seed_qa_scenario(host='peer.example', same_author=False, local_reply_author=True):
+def _seed_qa_scenario(host='peer.example', same_author=False, local_reply_author=True, asks=False):
     """A user and a comment on a post in a local community. Returns (acting_user, reply).
 
     By default nothing lets the user choose the comment as the answer: post and comment have different authors, and
-    nobody is a moderator or an admin. With `same_author` one person wrote both, which does allow it.
+    nobody is a moderator or an admin. With `asks` the acting user wrote the post, which does allow it. With
+    `same_author` somebody else wrote both, which does not.
     `local_reply_author` says whether the comment's author is ours, since only a local author is notified.
     """
     make_site()
@@ -544,7 +545,7 @@ def _seed_qa_scenario(host='peer.example', same_author=False, local_reply_author
     post_author = make_user(instance, 'post_author', local=(local_reply_author if same_author else False))
     reply_author = post_author if same_author else make_user(instance, 'reply_author', local=local_reply_author)
     acting_user = make_user(instance, 'acting_user')
-    post = make_post(community, post_author, ap_id=f'https://{host}/objects/1')
+    post = make_post(community, acting_user if asks else post_author, ap_id=f'https://{host}/objects/1')
     reply = make_post_reply(post, reply_author)
     reply.ap_id = f'https://{host}/objects/1/comment/1'
     db.session.commit()
@@ -568,7 +569,7 @@ def test_question_answer_of_an_unfound_reply_logs_failure(app, db_session, monke
 
 def test_question_answer_success_sets_answer_notifies_and_announces(app, db_session, monkeypatch, redis_lock_only_double):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
-    user, reply = _seed_qa_scenario(same_author=True)
+    user, reply = _seed_qa_scenario(asks=True)
 
     calls = []
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers',
@@ -597,7 +598,7 @@ def test_question_answer_success_sets_answer_notifies_and_announces(app, db_sess
 
 def test_question_answer_skips_notification_for_a_remote_reply_author(app, db_session, monkeypatch, redis_lock_only_double):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
-    user, reply = _seed_qa_scenario(same_author=True, local_reply_author=False)
+    user, reply = _seed_qa_scenario(asks=True, local_reply_author=False)
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *a, **k: None)
 
     request_json = {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}
@@ -624,21 +625,45 @@ def test_question_answer_refused_by_default_logs_cannot_set_answer(app, db_sessi
     assert row.exception_message == 'Cannot set answer'
 
 
-def test_question_answer_granted_by_alternative_one_same_author(app, db_session, monkeypatch, redis_lock_only_double):
-    """The comment and the post have the same author. Nothing compares either with the acting user."""
+def test_question_answer_refused_when_only_the_reply_author_asked_the_question(app, db_session, monkeypatch,
+                                                                              redis_lock_only_double):
+    """The comment and the post have the same author, but somebody else sent the activity."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user, reply = _seed_qa_scenario(same_author=True)
+
+    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}, False)
+
+    assert db.session.get(PostReply, reply.id).answer is False
+    assert Notification.query.count() == 0
+    assert ActivityPubLog.query.one().exception_message == 'Cannot set answer'
+
+
+def test_question_answer_refused_for_the_replys_own_author(app, db_session, monkeypatch, redis_lock_only_double):
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    _user, reply = _seed_qa_scenario()
+
+    process_question_answer(reply.author, True, {'id': 'https://peer.example/activities/1', 'object': reply.ap_id},
+                            False)
+
+    assert db.session.get(PostReply, reply.id).answer is False
+    assert ActivityPubLog.query.one().exception_message == 'Cannot set answer'
+
+
+@pytest.mark.parametrize('announced', [False, True], ids=['direct', 'announced'])
+def test_question_answer_granted_to_the_questions_author(app, db_session, monkeypatch, redis_lock_only_double,
+                                                         announced):
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    user, reply = _seed_qa_scenario(asks=True)
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *a, **k: None)
+    target = {'object': reply.ap_id} if announced else reply.ap_id
 
-    request_json = {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}
-
-    process_question_answer(user, True, request_json, False)
+    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': target}, announced)
 
     assert db.session.get(PostReply, reply.id).answer is True
     assert ActivityPubLog.query.one().result == 'success'
 
 
-def test_question_answer_granted_by_alternative_two_moderator(app, db_session, monkeypatch, redis_lock_only_double):
+def test_question_answer_granted_to_a_moderator(app, db_session, monkeypatch, redis_lock_only_double):
     """The acting user moderates the community."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user, reply = _seed_qa_scenario()
@@ -653,27 +678,43 @@ def test_question_answer_granted_by_alternative_two_moderator(app, db_session, m
     assert ActivityPubLog.query.one().result == 'success'
 
 
-def test_question_answer_granted_by_alternative_three_reply_author_is_admin(app, db_session, monkeypatch,
-                                                                            redis_lock_only_double):
+def test_question_answer_refused_when_only_the_reply_author_is_an_admin(app, db_session, monkeypatch,
+                                                                       redis_lock_only_double):
     """The comment's author, not the acting user, is an admin of their own instance."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     user, reply = _seed_qa_scenario()
     db.session.add(InstanceRole(instance_id=reply.author.instance_id, user_id=reply.author.id, role='admin'))
     db.session.commit()
+
+    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}, False)
+
+    assert db.session.get(PostReply, reply.id).answer is False
+    assert ActivityPubLog.query.one().exception_message == 'Cannot set answer'
+
+
+@pytest.mark.parametrize('of_the_community, chosen', [(True, True), (False, False)],
+                         ids=["the community's server", 'another server'])
+def test_question_answer_by_an_instance_admin(app, db_session, monkeypatch, redis_lock_only_double, of_the_community,
+                                              chosen):
+    """An admin of the community's own server is its staff; an admin of any other server is not."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    user, reply = _seed_qa_scenario()
+    elsewhere = make_instance('elsewhere.example')
+    reply.community.instance_id = user.instance_id if of_the_community else elsewhere.id
+    db.session.add(InstanceRole(instance_id=user.instance_id, user_id=user.id, role='admin'))
+    db.session.commit()
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *a, **k: None)
 
-    request_json = {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}
+    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': reply.ap_id}, False)
 
-    process_question_answer(user, True, request_json, False)
-
-    assert db.session.get(PostReply, reply.id).answer is True
-    assert ActivityPubLog.query.one().result == 'success'
+    assert db.session.get(PostReply, reply.id).answer is chosen
+    assert ActivityPubLog.query.one().result == ('success' if chosen else 'ignored')
 
 
-def test_question_answer_refused_for_a_banned_instance_despite_alternative_one(app, db_session, monkeypatch):
-    """Post and comment have the same author, which would be allowed if the instance were not banned."""
+def test_question_answer_refused_for_a_banned_instance(app, db_session, monkeypatch):
+    """The sender asked the question, which would be allowed if their instance were not banned."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
-    user, reply = _seed_qa_scenario(same_author=True)
+    user, reply = _seed_qa_scenario(asks=True)
     db.session.add(BannedInstances(domain=user.instance.domain))
     db.session.commit()
 

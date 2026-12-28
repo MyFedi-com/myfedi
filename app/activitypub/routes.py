@@ -133,7 +133,7 @@ from app.utils import banned_ip_addresses, user_banned_from_community, gibberish
     orjson_response, moderating_communities, joined_communities, moderating_communities_ids, \
     moderating_communities_ids_all_users, publish_sse_event, blocked_users, block_honey_pot, instance_allowed, \
     requestor_domain, markdown_to_html, allowlist_html, blocklist_membership, activity_is_type, admin_required, \
-    login_required, community_membership_private, invitation_needed
+    login_required, community_membership_private, invitation_needed, may_choose_answer
 from app.media_ranges import accepted_media_ranges
 from app.url_checks import url_host
 from app.capped_fetch import FETCH_MAX_BYTES
@@ -2635,6 +2635,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         target_ap_id = core_activity['object']['object']
                         post_reply = PostReply.get_by_ap_id(target_ap_id)
                         if post_reply:
+                            if not may_choose_answer_from_afar(post_reply, user):
+                                log_incoming_ap(id, APLOG_QA, APLOG_IGNORED, saved_json, 'Cannot unset answer')
+                                return
                             with app_pkg.redis_client.lock(f"lock:post_reply:{post_reply.id}", timeout=10, blocking_timeout=6):
                                 post_reply.answer = False
                                 session.commit()
@@ -4560,6 +4563,12 @@ def process_poll_vote(user, store_ap_json, request_json, announced):
         log_incoming_ap(id, APLOG_RATE, APLOG_IGNORED, saved_json, 'Cannot rate this')
 
 
+def may_choose_answer_from_afar(post_reply: PostReply, actor) -> bool:
+    """The authority an inbound ChooseAnswer, or an Undo of one, asks of its actor: what the website asks
+    (may_choose_answer), or being an admin of the community's instance, who is its staff there."""
+    return may_choose_answer(post_reply, actor) or post_reply.community.is_instance_admin(actor)
+
+
 def process_question_answer(user, store_ap_json, request_json, announced):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
@@ -4571,7 +4580,7 @@ def process_question_answer(user, store_ap_json, request_json, announced):
     if post_reply is None:
         log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
         return
-    if (not instance_banned(user.instance.domain)) and (post_reply.user_id == post_reply.post.user_id or post_reply.community.is_moderator(user) or post_reply.author.is_instance_admin()):
+    if (not instance_banned(user.instance.domain)) and may_choose_answer_from_afar(post_reply, user):
         with app_pkg.redis_client.lock(f"lock:post_reply:{post_reply.id}", timeout=10, blocking_timeout=6):
             post_reply.answer = True
             if post_reply.author.is_local():

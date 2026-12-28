@@ -568,7 +568,8 @@ form, and the htmx variants post the same form.
 - Adding a community to a feed (`db7046ce`), joining a feed (`7e38e67d`),
   leaving a feed (`476c3745`).
 - The notification bells: feed (`a595e044`), post and comment
-  (`a14c2617`), profile (`f9c79194`).
+  (`a14c2617`), profile (`f9c79194`), topic.
+- Reverting a wiki page to an old revision, and deleting a notification.
 - The feed dropdown's dead "None" item (a link to the removed
   `/feed/remove_community`) is gone.
 
@@ -2175,6 +2176,17 @@ A passive web scan of a test instance found:
 - **Some public microblogs were missing** from the home feeds, search, tag, domain and server pages. Upstream's
   `Post.private`, set from how the delivering activity was addressed, hid them there although the post was public.
   `Post.visibility` alone now decides, and the column is no longer read or written.
+- **A banned moderator could still delete a community's wiki pages.** Adding, editing and reverting one already refused
+  a banned account; deleting does now. Someone banned from the community alone could do all of these on a page whose
+  "Who can edit" setting let them in; `can_edit()` now refuses them.
+- **Another server could choose, or take back, the answer to a question without the right to.** An incoming
+  `ChooseAnswer` was judged by who wrote the reply, not by who sent it, and its Undo by nothing. Both now ask of the
+  sender what the website asks, being the question's author or a moderator (`may_choose_answer()`, `app/utils.py`), or an
+  admin of the community's server. A question's author on another server, refused before, can now choose.
+- **A picture in a post could mark a reader's notification read, or delete it, switch a topic's bell, or put a wiki page
+  back to an old version**, as each was done by a GET. The last three are now POST-only with a CSRF token. Opening a
+  notification is still a link, but marks it read only when it is opened as a page (`opened_as_a_page()`,
+  `app/utils.py`).
 - **An OAuth sign-up whose name was taken** could be given a random name that was taken as well; it is checked now.
 
 ## 4. Other fixes by area

@@ -202,6 +202,59 @@ def test_following_a_notification_marks_it_read(app, user_files_notifications_en
     assert owner.unread_notifications == 0
 
 
+@pytest.mark.parametrize('headers', [
+    {'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'same-origin'},   # a click, in this tab or a new one
+    {'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Site': 'cross-site'},    # the link in a mail read on the web
+    {'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8'},           # a browser that sends no Sec-Fetch-Dest
+], ids=['click', 'mail', 'old browser'])
+def test_opening_a_notification_as_a_page_marks_it_read(app, user_files_notifications_env, headers):
+    client, owner, other = user_files_notifications_env
+    notification = a_notification(owner, url='/post/7')
+    owner.unread_notifications = 1
+    db.session.commit()
+
+    response = client.get(f'/notification/{notification.id}/goto', headers=headers)
+
+    assert (response.status_code, response.headers['Location']) == (302, '/post/7')
+    db.session.refresh(notification)
+    db.session.refresh(owner)
+    assert notification.read is True
+    assert owner.unread_notifications == 0
+
+
+@pytest.mark.parametrize('headers', [
+    {'Sec-Fetch-Dest': 'image', 'Sec-Fetch-Site': 'same-origin'},   # a picture in somebody's post
+    {'Sec-Fetch-Dest': 'iframe'}, {'Sec-Fetch-Dest': 'empty'},
+    {'Accept': 'image/webp,image/png,image/*;q=0.8,*/*;q=0.5'},     # a picture, in a browser without Sec-Fetch-Dest
+], ids=['image', 'iframe', 'script', 'old browser image'])
+def test_a_page_that_loads_a_notifications_address_does_not_mark_it_read(app, user_files_notifications_env, headers):
+    client, owner, other = user_files_notifications_env
+    notification = a_notification(owner, url='/post/7')
+    owner.unread_notifications = 1
+    db.session.commit()
+
+    response = client.get(f'/notification/{notification.id}/goto', headers=headers)
+
+    assert (response.status_code, response.headers['Location']) == (302, '/post/7')
+    db.session.refresh(notification)
+    db.session.refresh(owner)
+    assert notification.read is False
+    assert owner.unread_notifications == 1
+
+
+def test_a_posted_goto_marks_it_read_whatever_sent_it(app, user_files_notifications_env):
+    """A POST carries the CSRF token, so a script's counts as the member's own."""
+    client, owner, other = user_files_notifications_env
+    notification = a_notification(owner, url='/post/7')
+
+    response = client.post(f'/notification/{notification.id}/goto', data={'csrf_token': csrf(app, client)},
+                           headers={'Sec-Fetch-Dest': 'empty'})
+
+    assert (response.status_code, response.headers['Location']) == (302, '/post/7')
+    db.session.refresh(notification)
+    assert notification.read is True
+
+
 def test_following_an_already_read_notification_does_not_go_negative(app, user_files_notifications_env):
     """The unread counter is kept by hand, so following the same link twice must not take two off."""
     client, owner, other = user_files_notifications_env
@@ -231,7 +284,7 @@ def test_deleting_a_notification(app, user_files_notifications_env):
     owner.unread_notifications = 1
     db.session.commit()
 
-    response = client.get(f'/notification/{notification.id}/delete')
+    response = client.post(f'/notification/{notification.id}/delete', data={'csrf_token': csrf(app, client)})
 
     assert response.status_code == 302
     assert Notification.query.count() == 0
@@ -244,8 +297,8 @@ def test_deleting_a_notification_from_htmx_returns_nothing(app, user_files_notif
     client, owner, other = user_files_notifications_env
     notification = a_notification(owner)
 
-    response = client.get(f'/notification/{notification.id}/delete',
-                          headers={'HX-Request': 'true'})
+    response = client.post(f'/notification/{notification.id}/delete',
+                           headers={'HX-Request': 'true', 'X-CSRFToken': csrf(app, client)})
 
     assert response.status_code == 200
     assert response.data == b''
@@ -256,9 +309,18 @@ def test_you_cannot_delete_somebody_elses_notification(app, user_files_notificat
     client, owner, other = user_files_notifications_env
     theirs = a_notification(other)
 
-    response = client.get(f'/notification/{theirs.id}/delete')
+    response = client.post(f'/notification/{theirs.id}/delete', data={'csrf_token': csrf(app, client)})
 
     assert response.status_code == 302
+    assert Notification.query.count() == 1
+
+
+def test_deleting_a_notification_by_get_or_without_a_token_is_refused(app, user_files_notifications_env):
+    client, owner, other = user_files_notifications_env
+    notification = a_notification(owner)
+
+    assert client.get(f'/notification/{notification.id}/delete').status_code == 405
+    assert client.post(f'/notification/{notification.id}/delete').status_code == 400
     assert Notification.query.count() == 1
 
 
