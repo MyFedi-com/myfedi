@@ -2481,10 +2481,10 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
 def _may_restore(restorer, to_restore) -> bool:
     """Whether a federated Undo of a Delete by `restorer` may bring `to_restore` back. A moderator of its community or an
     admin of the community's instance may. Otherwise nothing comes back while the author or the restorer is banned
-    from the community, or while the author is banned or deleted site-wide (whose purge records no deleter). The author
-    may undo only their own delete, or one from before the deleter was recorded; an admin of the author's instance only
-    the author's own delete or one by someone of that instance who holds no authority over the community, so that
-    neither undoes a community moderator's removal."""
+    from the community, or while the author is banned or deleted site-wide. The author may undo only a delete recorded
+    as their own, and an admin of the author's instance only one recorded as the author's or their own: a row with no
+    recorded deleter (a site-wide purge records none) stays deleted, and no current role is taken as evidence of who
+    removed it."""
     community = to_restore.community
     if community.is_moderator(restorer) or community.is_instance_admin(restorer):
         return True
@@ -2494,13 +2494,9 @@ def _may_restore(restorer, to_restore) -> bool:
         return False
     deleted_by = to_restore.deleted_by
     if author.id == restorer.id:
-        return deleted_by in (None, author.id)
+        return deleted_by == author.id
     if restorer.instance_id == author.instance_id and restorer.is_instance_admin():
-        if deleted_by == author.id:
-            return True
-        deleter = db.session.get(User, deleted_by) if deleted_by and deleted_by > 0 else None
-        return deleter is not None and deleter.instance_id == restorer.instance_id and \
-            not community.is_moderator(deleter) and not community.is_instance_admin(deleter)
+        return deleted_by in (author.id, restorer.id)
     return False
 
 

@@ -12,7 +12,7 @@ import pytest
 from app import db
 from app.activitypub import util as ap_util
 from app.constants import NOTIF_MODERATION, NOTIF_REPORT, NOTIF_USER, POST_STATUS_PUBLISHED
-from app.models import (CommunityBan, CommunityMember, File, InstanceBan, InstanceRole, ModLog,
+from app.models import (CommunityBan, CommunityMember, File, Instance, InstanceBan, InstanceRole, ModLog,
                         Notification, Post, PostReply, User)
 from tests.factories import (make_community, make_community_ban, make_community_member,
                              make_instance, make_instance_ban, make_post, make_post_reply,
@@ -988,12 +988,14 @@ def test_an_author_may_not_undo_a_moderators_removal_over_federation(app, db_ses
     assert _undo(author, _deleted_post(community, author, moderator)) is True
 
 
-@pytest.mark.parametrize('deleted_by, restored', [('moderator', False), ('author', True), ('peer admin', True)])
+@pytest.mark.parametrize('deleted_by, restored', [('moderator', False), ('author', True), ('peer admin', True),
+                                                   ('peer member', False)])
 def test_the_authors_instance_admin_undoes_only_a_delete_from_that_instance(
         app, db_session, redis_lock_only_double, deleted_by, restored):
     site, instance, community, author, moderator = seed_moderation_scene()
     admin = _peer_admin(author)
-    deleter = {'moderator': moderator, 'author': author, 'peer admin': admin}[deleted_by]
+    member = make_user(db.session.get(Instance, admin.instance_id), 'peermember', local=False)
+    deleter = {'moderator': moderator, 'author': author, 'peer admin': admin, 'peer member': member}[deleted_by]
     assert _undo(admin, _deleted_post(community, author, deleter)) is (not restored)
 
 
@@ -1015,18 +1017,21 @@ def test_the_authors_instance_admin_may_not_undo_a_removal_by_a_moderator_of_tha
     assert _undo(admin, _deleted_post(community, author, moderator)) is True
 
 
-def test_a_row_without_a_recorded_deleter(app, db_session, redis_lock_only_double):
-    """The author may restore one (deleted before deleters were recorded); their instance admin may not; and nothing
-    comes back while the author is banned site-wide, whose purge records no deleter."""
+def test_a_row_without_a_recorded_deleter_stays_deleted(app, db_session, redis_lock_only_double):
+    """A site-wide purge records no deleter: neither the author, unbanned later, nor their instance admin brings it
+    back."""
     site, instance, community, author, moderator = seed_moderation_scene()
     admin = _peer_admin(author)
     post = make_post(community, author, None, title='a post')
     post.deleted = True
     db.session.commit()
     assert _undo(admin, post) is True
+    assert _undo(author, post) is True
+
+
+def test_nothing_comes_back_for_an_author_banned_site_wide(app, db_session, redis_lock_only_double):
+    site, instance, community, author, moderator = seed_moderation_scene()
+    post = _deleted_post(community, author, author)
     author.banned = True
     db.session.commit()
     assert _undo(author, post) is True
-    author.banned = False
-    db.session.commit()
-    assert _undo(author, post) is False
