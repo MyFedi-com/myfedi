@@ -11,6 +11,7 @@ from sqlalchemy.orm.exc import NoResultFound
 import jwt
 from datetime import datetime
 
+from app.community_access import in_readable_community_clause
 from app.extensions import db, cache
 from app.rfc3339 import utc_z
 from app.bearer import bearer_credentials
@@ -237,7 +238,8 @@ def get_user_replies(auth, data, mentions=False):
                     read_comment_ids.append(result[0]['comment_id'])
 
     replies = without_hidden_here(PostReply.query.filter(PostReply.id.in_(all_comment_ids),
-                                                         visible_to_clause(PostReply, user_id)),
+                                                         visible_to_clause(PostReply, user_id),
+                                                         in_readable_community_clause(PostReply, user_id)),
                                   PostReply, True)
     if sort == "Hot":
         replies = replies.order_by(desc(PostReply.ranking)).order_by(desc(PostReply.posted_at))
@@ -1173,7 +1175,8 @@ def get_user_activity_alerts(auth, data):
             entities = Post.query.filter_by(deleted=False). \
                 join(NotificationSubscription, NotificationSubscription.entity_id == Post.id). \
                 filter_by(type=NOTIF_POST, user_id=user_id)
-        entities = without_hidden_here(entities.filter(visible_to_clause(Post, user_id)), Post, True)
+        entities = without_hidden_here(entities.filter(
+            visible_to_clause(Post, user_id), in_readable_community_clause(Post, user_id)), Post, True)
 
     elif type_ == "Users":
         entities = User.query.filter_by(deleted=False). \
@@ -1226,7 +1229,8 @@ def get_user_activity_alerts(auth, data):
             entities = PostReply.query.filter_by(deleted=False). \
                 join(NotificationSubscription, NotificationSubscription.entity_id == PostReply.id). \
                 filter_by(type=NOTIF_REPLY, user_id=user_id)
-        entities = without_hidden_here(entities.filter(visible_to_clause(PostReply, user_id)), PostReply, True)
+        entities = without_hidden_here(entities.filter(
+            visible_to_clause(PostReply, user_id), in_readable_community_clause(PostReply, user_id)), PostReply, True)
 
     if sort == "Old":
         entities = entities.order_by(asc(NotificationSubscription.created_at))

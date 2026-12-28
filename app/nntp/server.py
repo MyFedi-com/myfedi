@@ -49,6 +49,7 @@ from .nntpserver import (
 import logging
 from app.auth.util import reached_by_email, split_handle
 from app.shared.auth import second_factor_refusal
+from app.community_access import in_readable_community_clause
 from app.models import Post, PostReply, User, utcnow, Site, Community, dummy_password_hash, verify_password_hash
 from sqlalchemy.orm import load_only
 from app.local_names import local_named
@@ -81,8 +82,10 @@ def _authenticated() -> bool:
 
 
 def _readable(model, db_id: int):
-    """The undeleted, open Post or PostReply `db_id`, or None, local-only ones only for an authenticated reader."""
-    query = model.query.filter_by(id=db_id, deleted=False).filter(visible_to_clause(model, None))
+    """The undeleted, open Post or PostReply `db_id`, or None, local-only ones only for an authenticated reader. A
+    private community's are none: no newsgroup carries them, for a member either."""
+    query = model.query.filter_by(id=db_id, deleted=False).filter(visible_to_clause(model, None),
+                                                                  in_readable_community_clause(model, None))
     return without_local_only(query, model, visible=_authenticated()).first()
 
 

@@ -27,7 +27,7 @@ from app.shared.tasks import task_selector
 from app.visibility import can_view
 from app.utils import user_banned_from_community, authorise_api_user, communities_banned_from_all_users, moderating_communities_ids, \
     blocked_or_banned_instances
-from app.utils import post_labels, record_label_change, communities_banned_from, blocked_instances, blocked_communities, shorten_string, \
+from app.utils import post_labels, record_label_change, community_membership_private, communities_banned_from, blocked_instances, blocked_communities, shorten_string, \
     joined_communities, moderating_communities, expand_hex_color, community_membership, subscribed_feeds, \
     feed_membership, add_to_modlog
 
@@ -527,6 +527,7 @@ def post_community_moderate_ban(auth, data):
     if community_membership_record:
         community_membership_record.is_banned = True
     db.session.commit()
+    cache.delete_memoized(community_membership_private, blocked.id)
 
     # federate the ban
     task_selector('ban_from_community', user_id=user_id, mod_id=blocker.id, community_id=community.id, expiry=ban_until,

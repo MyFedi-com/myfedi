@@ -27,6 +27,7 @@ from app.shared.post_images import make_image_sizes, make_image_sizes_async
 from app.activitypub.actor_lookup import find_actor_by_url, validate_remote_actor
 from app.rfc3339 import utc_z
 from app import plugins
+from app.community_access import can_read
 from app.extensions import db, cache, celery
 from app.atproto import actors as atproto_actors
 from app.custom_themes import federated_theme, received_theme
@@ -71,11 +72,11 @@ import app.activitypub.serializers.podcast as podcast_serializer   # likewise
 import app.activitypub.featured_collections as featured_collections   # likewise
 import urllib.parse
 from app.permissions import shown_as_admin_ids
-from app.utils import recipients_for, holds_blocked_phrase, link_refused
+from app.utils import community_membership_private, recipients_for, holds_blocked_phrase, link_refused
 from app.activitypub.custom_emoji import remote_emoji, learn_emoji, relayed_fetch_waiting, _learns_for, \
     _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
 from app.utils import captcha_enabled, random_chars, site_language_id, is_hex_color, domain_refused
-from app.visibility import OPEN_VISIBILITIES, can_view, is_open, post_served_to_any_peer, post_withheld_from_peers
+from app.visibility import OPEN_VISIBILITIES, is_open, post_served_to_any_peer, post_withheld_from_peers
 from app.mentions import stored_mentioned_users
 from app.discovery.podcast import ensure_podcast_community, podcast_twin_named_by_other
 from app.interop.workarounds import is_castopod_podcast
@@ -2711,6 +2712,7 @@ def ban_user(blocker, blocked, community, core_activity):
             if community_membership_record:
                 community_membership_record.is_banned = True
             db.session.commit()
+            cache.delete_memoized(community_membership_private, blocked.id)
 
             if blocked.is_local():
                 db.session.query(CommunityJoinRequest).filter(CommunityJoinRequest.community_id == community.id,
@@ -2944,7 +2946,7 @@ def create_post_reply(store_ap_json, community: Community, in_reply_to, request_
                 db.session.commit()
             for lutn in local_users_to_notify:
                 recipient = db.session.query(User).filter_by(ap_profile_id=lutn, ap_id=None).first()
-                if not recipient or not can_view(post_reply, recipient.id):
+                if not recipient or not can_read(post_reply, recipient.id):
                     continue
                 if post_reply.instance.software == 'mbin' or post_reply.instance.software in MICROBLOG_APPS:
                     # ignore Mention of post author from microblog apps
@@ -3209,7 +3211,7 @@ def update_post_reply_from_activity(reply: PostReply, request_json: dict):
                             reply_parent = reply.post
                         if reply_parent and profile_id != reply_parent.author.ap_profile_id:
                             recipient = User.query.filter_by(ap_profile_id=profile_id, ap_id=None).first()
-                            if recipient and can_view(reply, recipient.id):
+                            if recipient and can_read(reply, recipient.id):
                                 if reply.instance.software == 'mbin' or reply.instance.software in MICROBLOG_APPS:
                                     # ignore Mention of post author
                                     if recipient.id == reply.post.user_id:
@@ -3428,7 +3430,7 @@ def update_post_from_activity(post: Post, request_json: dict):
                             recipient = User.query.filter_by(ap_profile_id=profile_id, ap_id=None).first()
                             # the reply path's suppression rules that mean anything on a post: the author mentioning
                             # themselves, a block, and a notification already sent
-                            if recipient and recipient.id != post.user_id and can_view(post, recipient.id):
+                            if recipient and recipient.id != post.user_id and can_read(post, recipient.id):
                                 blocked_senders = blocked_users(recipient.id)
                                 if post.user_id not in blocked_senders and post.instance_id not in blocked_or_banned_instances(recipient.id):
                                     existing_notification = Notification.query.filter(Notification.user_id == recipient.id,

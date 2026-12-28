@@ -27,7 +27,7 @@ from app.shared.upload import process_upload, refuse_non_http_images
 from app.local_names import actor_handle, local_named
 from app.storefront import acting_domain, acting_for, canonical_link, domain_authority, domain_base_url, \
     instance_id_of
-from app.utils import authorise_api_user, feed_membership, get_request, menu_subscribed_feeds, joined_communities, \
+from app.utils import authorise_api_user, community_membership_private, feed_membership, get_request, menu_subscribed_feeds, joined_communities, \
     community_membership, gibberish, get_task_session, instance_banned, menu_instance_feeds, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, is_image_url, render_template, feed_readable_by
 from app.community.util import search_for_community
@@ -665,6 +665,7 @@ def _feed_remove_community(community_id: int, current_feed_id: int):
 
                 cache.delete_memoized(community_membership, user, community)
                 cache.delete_memoized(joined_communities, user.id)
+                cache.delete_memoized(community_membership_private, user.id)
 
     # announce the change to any potential subscribers
     if current_feed.public:

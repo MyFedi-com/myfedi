@@ -20,6 +20,7 @@ from ics import Calendar, Event, DisplayAlarm
 import app.shared.community_flair as shared_flair
 from app.community.subscribe import do_subscribe
 from app import plugins, ui
+from app.community_access import in_readable_community_clause
 from app.extensions import db, cache, celery, limiter
 from app.branding import current_branding
 from app.activitypub.signature import RsaKeys, send_post_request
@@ -69,7 +70,7 @@ from app.local_only import community_local_only, content_local_only, found_here,
 from app.visibility import is_open, listable_clause, visible_to_clause
 from app.ui_actions import fragment_or_back, to_community
 from app.page_meta import community_context, community_text, page_description
-from app.utils import etag_stamp, in_readable_community_clause, max_album_images, quoted_etag
+from app.utils import etag_stamp, max_album_images, quoted_etag
 from app.utils import user_banned_from_community, back, get_setting, render_template, markdown_to_html, \
     validation_required, can_moderate, shorten_string, community_membership, request_etag_matches, return_304, \
     can_upvote, can_downvote, user_filters_posts, joined_communities, moderating_communities, \
@@ -1217,6 +1218,7 @@ def unsubscribe(actor):
                 if community.is_local():
                     community.total_subscriptions_count -= 1
                 db.session.commit()
+                cache.delete_memoized(community_membership_private, current_user.id)
 
                 if not request.headers.get('HX-Request'):
                     flash(Markup(_('You left %(community_name)s',
@@ -1934,6 +1936,7 @@ def community_ban_user(community_id: int, user_id: int):
             if community_membership_record:
                 community_membership_record.is_banned = True
                 db.session.commit()
+                cache.delete_memoized(community_membership_private, user.id)
 
             flash(_('%(name)s has been banned.', name=user.display_name()))
 
@@ -2371,6 +2374,7 @@ def community_kick_user(community_id: int, user_id: int):
     if user_access('administer all communities', current_user.get_id(), on=community):
         db.session.query(CommunityMember).filter_by(user_id=user.id, community_id=community.id).delete()
         db.session.commit()
+        cache.delete_memoized(community_membership_private, user.id)
     else:
         abort(401)
 
@@ -3102,7 +3106,7 @@ def check_url_already_posted():
         url = remove_tracking_from_link(url.strip())
         posts = Post.query.filter(Post.url == url, Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
                                   Post.microblog == False, Post.from_bot == False, Post.from_reposter == False,
-                                  visible_to_clause(Post, current_user.id), in_readable_community_clause(Post)).all()
+                                  visible_to_clause(Post, current_user.id), in_readable_community_clause(Post, current_user.get_id())).all()
         title, description, image = retrieve_metadata_of_url(url)
         return render_template('community/check_url_posted.html', posts=posts,
                                      title=title, description=description, image=image)

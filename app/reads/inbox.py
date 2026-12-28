@@ -2,6 +2,7 @@
 posts read or hidden. Model rows and queries only: views and paging stay with the caller."""
 from sqlalchemy import and_, desc, or_, text
 
+from app.community_access import in_readable_community_clause
 from app.extensions import db
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_MENTION, NOTIF_POST, NOTIF_REPLY, NOTIF_TOPIC, \
     NOTIF_USER, POST_STATUS_REVIEWING
@@ -60,11 +61,12 @@ def received_messages(user_id: int, unread_only: bool, creator_id: int | None, b
 
 
 def _own_posts(table, column, user_id: int):
-    """Posts in the person's `table` (read or hidden) they may still see: published, not deleted, visible to them and
-    not hidden here, the latest marked first."""
+    """Posts in the person's `table` (read or hidden) they may still see: published, not deleted, visible to them, in no
+    private community they are not a member of, and not hidden here, the latest marked first."""
     query = Post.query.join(table, column == Post.id).filter(table.c.user_id == user_id, Post.deleted.is_(False),
                                                              Post.status > POST_STATUS_REVIEWING,
-                                                             visible_to_clause(Post, user_id))
+                                                             visible_to_clause(Post, user_id),
+                                                             in_readable_community_clause(Post, user_id))
     return without_hidden_here(query, Post, True).order_by(desc(Post.id))
 
 

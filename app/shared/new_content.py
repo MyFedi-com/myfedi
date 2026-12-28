@@ -18,7 +18,7 @@ import app.extensions as app_pkg
 import app.local_only as local_only
 import app.storefront as storefront
 from app import constants
-from app.activitypub.util import can_view, fetch_castopod_episode_audio, find_flair_or_create, find_licence_or_create, \
+from app.activitypub.util import fetch_castopod_episode_audio, find_flair_or_create, find_licence_or_create, \
     object_language, remote_emoji
 from app.activitypub.castopod_episodes import castopod_episode_url, podcast_episode_title
 from app.activitypub.galleries import gallery_attachments, gallery_image_is_blocked, set_post_gallery
@@ -31,6 +31,7 @@ from app.shared.post_notices import notify_about_post, notify_about_post_reply
 from app.clock import utcnow
 from app.constants import AUTOMATED_REPORTER, NOTIF_MENTION, NOTIF_REPLY, NOTIF_REPORT, POST_STATUS_PUBLISHED, \
     VISIBILITY_FOLLOWERS, VISIBILITY_PUBLIC
+from app.community_access import can_read
 from app.extensions import cache, db
 from app.models import ai_verdict, Community, Event, File, mark_audio_attachment, markdown_source, Notification, \
     NotificationSubscription, Poll, PollChoice, Post, post_stored_hooks, PostReply, PostReplyValidationError, \
@@ -458,7 +459,7 @@ def new_post(user: User, community: Community, request_json: dict, announce_id=N
                         profile_id = profile_id.lower()
                         recipient = User.query.filter_by(ap_profile_id=profile_id, ap_id=None).first()
                         # A mention must not hand a followers-only body to a recipient who may not view it
-                        if recipient and can_view(post, recipient.id):
+                        if recipient and can_read(post, recipient.id):
                             blocked_senders = blocked_users(recipient.id)
                             if post.user_id not in blocked_senders and \
                                     post.instance_id not in blocked_or_banned_instances(recipient.id):

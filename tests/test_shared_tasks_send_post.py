@@ -268,7 +268,7 @@ def test_a_local_only_or_private_community_stops_before_the_builder(db_session, 
     s = _seed(body='hello @mentioned@test.piefed.local')
     mentioned = make_user(s.instance, 'mentioned', local=True)
     setattr(s.community, flag, True)
-    db.session.commit()
+    make_community_member(mentioned, s.community)   # a private community's posts are told to its members only
 
     _send(s.post)
 

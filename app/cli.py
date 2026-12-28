@@ -30,6 +30,7 @@ from sqlalchemy import or_, desc, text, create_engine
 from pwinput import pwinput
 
 from app import delivery_health, outage_resend, plugins
+from app.community_access import readable_title
 from app.extensions import db
 from app.activitypub.signature import RsaKeys, send_post_request, default_context
 from app.activitypub.objects import extract_domain_and_actor, host_of
@@ -62,7 +63,7 @@ from app.models import CmsPage, CronJobLog, Settings, BannedInstances, Role, Use
 from app.tables.delivery import ErrorCount
 from app.media_paths import media_of
 from app.shared.tasks import task_selector
-from app.visibility import listable_clause, post_title_for
+from app.visibility import listable_clause
 from app.media_cap import evict_old_post_media, remove_post_orphans, remove_user_orphans
 from app.shared.tasks.maintenance import add_remote_communities, remove_old_bot_content, pwn_bots
 from app.shared.post import feature_published_post, make_post
@@ -1388,13 +1389,13 @@ def register(app):
             with force_locale(get_recipient_language(pending_reminder.user_id)):
                 if pending_reminder.reminder_type == 1:
                     post = db.session.get(Post, pending_reminder.reminder_destination)
-                    title = _('Reminder: %(title)s', title=post_title_for(post, pending_reminder.user_id))
+                    title = _('Reminder: %(title)s', title=readable_title(post, pending_reminder.user_id))
                     url = f'/post/{post.id}'
                     targets_data['post_id'] = post.id
                 elif pending_reminder.reminder_type == 2:
                     post_reply = db.session.get(PostReply, pending_reminder.reminder_destination)
                     title = _('Reminder: comment on %(title)s',
-                              title=post_title_for(post_reply.post, pending_reminder.user_id))
+                              title=readable_title(post_reply.post, pending_reminder.user_id))
                     url = f'/post/{post_reply.post.id}/comment/{post_reply.id}'
                     targets_data['comment_id'] = post_reply.id
                 else:
@@ -2157,7 +2158,7 @@ def register(app):
             for reply in post_replies:
                 new_notification = NotificationSubscription(
                     name=shorten_string(_('Replies to my comment on %(post_title)s',
-                                          post_title=post_title_for(reply.post, reply.user_id))),
+                                          post_title=readable_title(reply.post, reply.user_id))),
                     user_id=reply.user_id, entity_id=reply.id,
                     type=NOTIF_REPLY)
                 db.session.add(new_notification)

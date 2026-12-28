@@ -1,5 +1,6 @@
 import json
 from zoneinfo import ZoneInfo
+from app.community_access import can_read
 from app.extensions import celery, db
 from app.activitypub.serializers import (episode_attachment, gallery_documents, link_mentions, loops_video, microblog_note,
                                          peertube_video,
@@ -17,7 +18,7 @@ from app.microblog_feed import post_in_feed
 from app.shared.media import media_of
 from app.storefront import hosted_instance_ids
 from app.user.utils import search_for_user
-from app.visibility import can_view, follower_instances, followers_only_addressing, is_open
+from app.visibility import follower_instances, followers_only_addressing, is_open
 from app.utils import user_banned_from_community, instance_banned, ap_datetime, get_recipient_language, get_task_session, \
     patch_db_session, TaskError
 
@@ -236,7 +237,7 @@ def send_post(post_id, edit=False, session=None):
 
     # Notify any local users that have been Mentioned
     for recipient in recipients:
-        if recipient.is_local() and can_view(post, recipient.id):
+        if recipient.is_local() and can_read(post, recipient.id):
             if edit:
                 existing_notification = session.query(Notification).filter(Notification.user_id == recipient.id, Notification.url == f"{current_app.config['SERVER_URL']}/post/{post.id}").first()
             else:

@@ -8,6 +8,7 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from app.permissions import user_access
 import app.extensions as app_pkg
+from app.community_access import readable_title
 from app.extensions import db, limiter
 from app.atproto import identity as atproto_identity
 from app.constants import *
@@ -18,7 +19,6 @@ from app.onion import apply_audit
 from app.onion_account import audit_ip
 from app.shared.new_content import new_reply
 from app.shared.tasks import task_selector
-from app.visibility import post_title_for
 from app.utils import recipients_for
 from app.utils import render_template, authorise_api_user, shorten_string, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, add_to_modlog, can_create_post_reply, \
@@ -156,7 +156,7 @@ def subscribe_reply(reply_id: int, subscribe, src, auth=None):
                 flash(_(msg))
         else:
             new_notification = NotificationSubscription(name=shorten_string(_('Replies to my comment on %(post_title)s',
-                                                                              post_title=post_title_for(reply.post, user_id))),
+                                                                              post_title=readable_title(reply.post, user_id))),
                                                         user_id=user_id, entity_id=reply_id,
                                                         type=NOTIF_REPLY)
             db.session.add(new_notification)
@@ -641,7 +641,7 @@ def choose_answer(post_reply_id, src, auth=None):
     _refuse_unless_answer_chooser(post_reply, user, src)
     post_reply.answer = True
     with force_locale(get_recipient_language(post_reply.user_id)):
-        post_title = shorten_string(post_title_for(post_reply.post, post_reply.user_id), 100)
+        post_title = shorten_string(readable_title(post_reply.post, post_reply.user_id), 100)
         title = _('Your answer was chosen as an answer to %(post_title)s', post_title=post_title)
     targets_data = {'gen': '0',
                     'post_id': post_reply.post_id,

@@ -20,8 +20,6 @@ from app.lemmy.settings import link_metadata
 from app.lemmy.v4 import bp, names, paging, shapes
 from app.lemmy.v4.answers import answer, success
 from app.reads import inbox as reads_inbox
-from app.reads import post as reads_post
-from app.reads.viewer import Restrictions
 from app.models import ThreadMute
 from app.shared.post import mute_thread
 from app.utils import authorise_api_user
@@ -256,18 +254,12 @@ def list_liked():
 
 
 def _own_posts(query):
-    """PagedResponse<PostView> of the person's read or hidden posts, as alpha's view; one they may no longer read, such
-    as a private community's they left, is skipped."""
+    """PagedResponse<PostView> of the person's read or hidden posts, as alpha's view. `query` (app.reads.inbox) leaves out
+    those they may no longer read, such as a private community's they left."""
     user_id = authorise_api_user(arguments.auth())
     page, limit = paging.page(), paging.limit(DEFAULT_LIMIT)
     rows = query(user_id).limit(limit + 1).offset((page - 1) * limit).all()
-    restrictions, items = Restrictions(user_id), []
-    for post in rows[:limit]:
-        try:
-            reads_post.refuse_unreadable_post(post, user_id, restrictions)
-        except Exception:   # a private community's post they no longer belong to
-            continue
-        items.append(shapes.post_view(post_view(post=post, variant=2, user_id=user_id)))
+    items = [shapes.post_view(post_view(post=post, variant=2, user_id=user_id)) for post in rows[:limit]]
     return answer(paging.paged(items, len(rows) > limit))
 
 

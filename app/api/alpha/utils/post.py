@@ -6,6 +6,7 @@ from sqlakeyset import InvalidPage, get_page
 from sqlalchemy.exc import IntegrityError
 
 from app import plugins
+from app.community_access import in_readable_community_clause
 from app.extensions import db, cache
 from app.api.alpha.views import post_view, post_report_view, reply_view, community_view, user_view, scheduled_post_view, reply_stub_view, post_removal_ack_view, galleries_for_posts
 from app.activitypub.objects import normalise_actor_string
@@ -37,12 +38,15 @@ from app.reads.viewer import Restrictions
 
 def a_visible_post(post_id, auth):
     """a_post for an action: a post the caller may not see, or one not yet published that is not theirs to see
-    (`reads_post.unpublished_refused`), is `post not found`, as if nobody held the id. Checked before the action runs.
-    Moderators get no exemption."""
+    (`reads_post.unpublished_refused`), is `post not found`, as if nobody held the id. One in a private community the
+    caller is no member of is refused by name (`reads_post.refuse_private_thread`), unless they wrote it: someone who
+    left may still delete what they posted. Checked before the action runs. Moderators get no exemption."""
     post = a_post(post_id)
     user_id = authorise_api_user(auth) if auth else None
     if not can_view(post, user_id) or reads_post.unpublished_refused(post, user_id):
         raise Exception('post not found')
+    if user_id is None or post.user_id != user_id:
+        reads_post.refuse_private_thread(post.community, user_id)
     return post
 
 
@@ -1120,7 +1124,8 @@ def post_post_mark_as_read(auth, data):
     else:
         # A batch skips ids nobody holds or the caller may not see, so one of them neither fails the rest nor tells the
         # two cases apart
-        posts = without_hidden_here(Post.query.filter(Post.id.in_(data['post_ids']), visible_to_clause(Post, user_id)),
+        posts = without_hidden_here(Post.query.filter(Post.id.in_(data['post_ids']), visible_to_clause(Post, user_id),
+                                                       in_readable_community_clause(Post, user_id)),
                                     Post, True)
         post_ids = [post.id for post in posts]
     try:

@@ -27,6 +27,7 @@ from slugify import slugify
 from wtforms.fields import Label
 
 from app import constants
+from app.community_access import in_readable_community_clause, may_read_community, readable_title
 from app.extensions import db, cache, limiter, get_locale
 from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
@@ -49,7 +50,7 @@ from app.models import Post, PostReply, PostReplyValidationError, \
     Reminder, Emoji, post_file
 from app.local_only import without_local_only, without_local_only_actors, hidden_here, shown_here
 from app.post import bp
-from app.visibility import can_view, is_open, post_title_for, visible_to_clause
+from app.visibility import can_view, is_open, visible_to_clause
 from app.post.forms import NewReplyForm, ReportPostForm, MeaCulpaForm, CrossPostForm, ConfirmationForm, \
     ConfirmationMultiDeleteForm, EditReplyForm, FlairPostForm, DeleteConfirmationForm, NewReminderForm, \
     ShareMastodonForm, ChooseEmojiForm, MovePostForm, SiteHideForm
@@ -77,7 +78,7 @@ from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
 from app.page_meta import page_description, post_context
-from app.utils import can_moderate_at_all, etag_stamp, in_readable_community_clause, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
+from app.utils import can_moderate_at_all, etag_stamp, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
     shorten_string, markdown_to_text, ap_datetime, return_304, \
     request_etag_matches, ip_address, instance_banned, \
@@ -111,10 +112,7 @@ def can_view_private(community):
     """Whether the current user may see `community`'s posts: `refuse_private_community` as a predicate, for
     fragments that answer with their own "could not be found" body.
     """
-    if not community.private:
-        return True
-    return current_user.is_authenticated and \
-        community.id in community_membership_private(current_user.id)
+    return may_read_community(community, current_user.get_id())
 
 
 def refuse_private_community(post):
@@ -123,11 +121,20 @@ def refuse_private_community(post):
         abort(403)
 
 
-def refuse_invisible(obj):
+def refuse_unseen(obj):
     """404 for followers-only content, to anyone but the author's accepted local followers, and for
-    content hidden here (`hidden_here`). Not 403, which would confirm that the object exists."""
+    content hidden here (`hidden_here`). Not 403, which would confirm that the object exists. Part of
+    `refuse_invisible`, which a route asks instead: this leaves out the private community."""
     if hidden_here(obj) or not can_view(obj, current_user.get_id()):
         abort(404)
+
+
+def refuse_invisible(obj):
+    """The refusals of anything done to one post or comment: `refuse_unseen`, then 403 for a private community's,
+    unless the reader is a member, or wrote it: someone who left may still delete what they posted."""
+    refuse_unseen(obj)
+    if current_user.is_anonymous or obj.user_id != current_user.id:
+        refuse_private_community(obj)
 
 
 def refuse_local_only_comment(comment):
@@ -159,11 +166,15 @@ def refuse_invisible_ids(post_id=None, reply_id=None):
 def post_and_reply_or_404(post_id: int, reply_id: int, moderating: bool = False) -> tuple[Post, PostReply]:
     """The post and the comment a URL names, each past `refuse_invisible` (with `moderating`, past
     `refuse_invisible_unless_moderating`), and 404 when the comment is another post's: routes test permissions against
-    the post and its community, which would mean nothing for an unrelated comment."""
+    the post and its community, which would mean nothing for an unrelated comment. With `moderating`, someone's own comment
+    is reachable under the post of a private community they left, so they can still delete it."""
     refuse = refuse_invisible_unless_moderating if moderating else refuse_invisible
     post = db.session.get(Post, post_id) or abort(404)
-    refuse(post)
     post_reply = db.session.get(PostReply, reply_id) or abort(404)
+    if moderating and post_reply.user_id == current_user.id:
+        refuse_unseen(post)
+    else:
+        refuse(post)
     refuse(post_reply)
     if post_reply.post_id != post.id:
         abort(404)
@@ -291,7 +302,7 @@ def show_post(post_id: int, sort, low_bandwidth, autoplay):
                     viewer_id = current_user.id if current_user.is_authenticated else None
                     for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
                                                                                   visible_to_clause(Post, viewer_id),
-                                                                                  in_readable_community_clause(Post)),
+                                                                                  in_readable_community_clause(Post, current_user.get_id())),
                                                                 Post):
                         if cross_posted_post.community_id not in cbf \
                                 and cross_posted_post.community_id not in bc \
@@ -545,7 +556,7 @@ def post_lazy_replies(post_id, nonce):
         viewer_id = user.id if user else None
         for cross_posted_post in without_local_only(Post.query.filter(Post.id.in_(post.cross_posts),
                                                                       visible_to_clause(Post, viewer_id),
-                                                                      in_readable_community_clause(Post)), Post):
+                                                                      in_readable_community_clause(Post, current_user.get_id())), Post):
             if cross_posted_post.community_id not in cbf \
                     and cross_posted_post.community_id not in bc \
                     and cross_posted_post.community.instance_id not in bi:
@@ -1090,11 +1101,10 @@ def add_reply(post_id: int, comment_id: int):
         return redirect(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post_id))
 
     in_reply_to = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(in_reply_to)
-
     # Permissions are tested against the post, so the parent must be in the same conversation.
     if in_reply_to.post_id != post.id:
         abort(404)
+    refuse_invisible(in_reply_to)
 
     mods = post.community.moderators()
     is_moderator = current_user.is_authenticated and any(mod.user_id == current_user.id for mod in mods)
@@ -1159,11 +1169,10 @@ def add_reply_inline(post_id: int, comment_id: int, nonce):
         return _('Comments have been disabled.')
 
     in_reply_to = db.session.get(PostReply, comment_id) or abort(404)
-    refuse_invisible(in_reply_to)
-
     # Permissions are tested against `post.community`, so the parent must be in the same conversation.
     if in_reply_to.post_id != post.id:
         abort(404)
+    refuse_invisible(in_reply_to)
 
     if in_reply_to.author.has_blocked_user(current_user.id):
         return _('You cannot reply to %(name)s', name=in_reply_to.author.display_name())
@@ -1732,7 +1741,7 @@ def post_reply_reminder(post_reply_id: int):
         return render_template('generic_form.html',
                                title=_('Creating a reminder about comment by %(author)s on "%(post_title)s"',
                                        author=post_reply.author.display_name(),
-                                       post_title=post_title_for(post_reply.post, current_user.id)),
+                                       post_title=readable_title(post_reply.post, current_user.id)),
                                form=form)
 
 
@@ -1975,9 +1984,9 @@ def post_sticky(post_id: int, mode):
     if post.community.is_moderator(current_user) or user_access('moderate all communities', current_user.get_id(), on=post):
         shared_post.sticky_post(post.id, mode == 'yes', SRC_WEB)
     if mode == 'yes':
-        flash(_('%(name)s has been stickied.', name=post_title_for(post, current_user.id)))
+        flash(_('%(name)s has been stickied.', name=readable_title(post, current_user.id)))
     else:
-        flash(_('%(name)s has been un-stickied.', name=post_title_for(post, current_user.id)))
+        flash(_('%(name)s has been un-stickied.', name=readable_title(post, current_user.id)))
     return redirect(referrer(post.slug if post.slug else url_for('activitypub.post_ap', post_id=post.id)))
 
 
@@ -1991,10 +2000,10 @@ def post_instance_sticky(post_id: int, mode):
     if user_access('feature instance-wide', current_user.get_id()):
         if mode == 'yes':
             post.instance_sticky = True
-            flash(_('%(name)s has been stickied to the instance.', name=post_title_for(post, current_user.id)))
+            flash(_('%(name)s has been stickied to the instance.', name=readable_title(post, current_user.id)))
         else:
             post.instance_sticky = False
-            flash(_('%(name)s has been un-stickied from the instance.', name=post_title_for(post, current_user.id)))
+            flash(_('%(name)s has been un-stickied from the instance.', name=readable_title(post, current_user.id)))
         
         cache.delete_memoized(instance_sticky_posts)
         cache.delete_memoized(instance_sticky_post_ids)
@@ -2672,7 +2681,7 @@ def post_cross_posts(post_id: int):
     refuse_invisible(post)
     if post.cross_posts:
         cross_posts = without_local_only(Post.query.filter(Post.id.in_(post.cross_posts), visible_to_clause(
-            Post, current_user.id if current_user.is_authenticated else None), in_readable_community_clause(Post)), Post)
+            Post, current_user.id if current_user.is_authenticated else None), in_readable_community_clause(Post, current_user.get_id())), Post)
         return render_template('post/post_cross_posts.html', cross_posts=cross_posts)
     else:
         abort(404)
@@ -2692,7 +2701,7 @@ def post_block_image(post_id: int):
                 file_name = str(furl(post.url).path).split('/')
                 file_name = file_name[-1]
                 blocked_image = BlockedImage(hash=hash, file_name=file_name,
-                                             note=shorten_string(post_title_for(post, current_user.id)))
+                                             note=shorten_string(readable_title(post, current_user.id)))
                 db.session.add(blocked_image)
                 db.session.commit()
 

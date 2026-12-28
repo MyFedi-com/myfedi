@@ -13,6 +13,7 @@ from flask_login import logout_user, current_user
 from markupsafe import Markup
 from sqlalchemy import desc, or_, text, asc
 
+from app.community_access import in_readable_community_clause
 from app.extensions import db, cache, celery, limiter
 from app.connections.bluesky_hosted import profile_changed as bluesky_profile_changed
 from app.profiles import style_of, with_style
@@ -2187,7 +2188,8 @@ def user_bookmarks():
     page = request.args.get('page', 1, type=int)
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
-    posts = Post.query.filter(Post.status > POST_STATUS_REVIEWING, visible_to_clause(Post, current_user.id)). \
+    posts = Post.query.filter(Post.status > POST_STATUS_REVIEWING, visible_to_clause(Post, current_user.id),
+                              in_readable_community_clause(Post, current_user.id)). \
         join(PostBookmark, PostBookmark.post_id == Post.id). \
         filter(PostBookmark.user_id == current_user.id)
     posts = without_local_only(posts, Post).order_by(desc(PostBookmark.created_at))
@@ -2213,7 +2215,8 @@ def user_bookmarks_comments():
     page = request.args.get('page', 1, type=int)
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
-    post_replies = PostReply.query.filter(PostReply.deleted == False, visible_to_clause(PostReply, current_user.id)).join(PostReplyBookmark,
+    post_replies = PostReply.query.filter(PostReply.deleted == False, visible_to_clause(PostReply, current_user.id),
+                                          in_readable_community_clause(PostReply, current_user.id)).join(PostReplyBookmark,
                                                                            PostReplyBookmark.post_reply_id == PostReply.id). \
         filter(PostReplyBookmark.user_id == current_user.id)
     post_replies = without_local_only(post_replies, PostReply).order_by(desc(PostReplyBookmark.created_at))
@@ -2262,7 +2265,8 @@ def user_alerts(type='posts', filter='all'):
             entities = PostReply.query.filter_by(deleted=False). \
                 join(NotificationSubscription, NotificationSubscription.entity_id == PostReply.id). \
                 filter_by(type=NOTIF_REPLY, user_id=current_user.id).order_by(desc(NotificationSubscription.created_at))
-        entities = entities.filter(visible_to_clause(PostReply, current_user.id))
+        entities = entities.filter(visible_to_clause(PostReply, current_user.id),
+                                   in_readable_community_clause(PostReply, current_user.id))
         title = _('Reply Alerts')
 
     elif type == 'communities':
@@ -2323,7 +2327,8 @@ def user_alerts(type='posts', filter='all'):
             entities = Post.query.filter_by(deleted=False). \
                 join(NotificationSubscription, NotificationSubscription.entity_id == Post.id). \
                 filter_by(type=NOTIF_POST, user_id=current_user.id).order_by(desc(NotificationSubscription.created_at))
-        entities = entities.filter(visible_to_clause(Post, current_user.id))
+        entities = entities.filter(visible_to_clause(Post, current_user.id),
+                                   in_readable_community_clause(Post, current_user.id))
         title = _('Post Alerts')
 
     entities = entities.paginate(page=page, per_page=100 if not low_bandwidth else 50, error_out=False)
@@ -2358,7 +2363,8 @@ def user_hidden_posts():
     post_ids = db.session.execute(text('SELECT hidden_post_id FROM "hidden_posts" WHERE user_id = :user_id'),
                                {"user_id": current_user.id}).all()
     post_ids = [post_id[0] for post_id in post_ids]
-    posts = Post.query.filter(Post.id.in_(post_ids), visible_to_clause(Post, current_user.id))
+    posts = Post.query.filter(Post.id.in_(post_ids), visible_to_clause(Post, current_user.id),
+                              in_readable_community_clause(Post, current_user.id))
 
     posts = posts.paginate(page=page, per_page=100, error_out=False)
     next_url = url_for('user.user_hidden_posts', page=posts.next_num) if posts.has_next else None
@@ -2417,7 +2423,8 @@ def user_read_posts(sort=None):
     low_bandwidth = request.cookies.get('low_bandwidth', '0') == '1'
 
     posts = without_local_only(Post.query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                                 visible_to_clause(Post, current_user.id)), Post)
+                                                 visible_to_clause(Post, current_user.id),
+                                                 in_readable_community_clause(Post, current_user.id)), Post)
 
     if current_user.ignore_bots == 1:
         posts = posts.filter(Post.from_bot == False)

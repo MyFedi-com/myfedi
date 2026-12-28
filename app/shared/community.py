@@ -97,6 +97,7 @@ def leave_community(community_id: int, src, auth=None, bulk_leave=False):
         db.session.query(CommunityFlairBlock).filter_by(user_id=user_id, community_id=community_id).delete()
 
         db.session.commit()
+        cache.delete_memoized(community_membership_private, user_id)
 
         if src == SRC_WEB and not bulk_leave:
             flash(_('You have left the community'))

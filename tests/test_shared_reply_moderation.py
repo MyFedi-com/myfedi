@@ -41,6 +41,8 @@ def _seed_moderated_reply(*, private=True, community_name='moderation'):
     community = make_community(community_name)
     community.private = private
     db.session.commit()
+    for member in (author, actor):   # a private community is its members' alone
+        make_community_member(member, community)
     post = make_post(community, author, 'https://local.example/p/1')
     reply = make_post_reply(post, author)
     db.session.commit()
@@ -825,6 +827,7 @@ class TestChooseAnswer:
     def test_an_unrelated_api_user_may_not_mark_a_comment_as_the_answer(self, db_session):
         s = _seed_moderated_reply()
         stranger = make_user(s.instance, 'stranger', local=True)
+        make_community_member(stranger, s.community)
         s.reply.answer = False
         db.session.commit()
 

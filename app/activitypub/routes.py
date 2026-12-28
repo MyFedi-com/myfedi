@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, desc, exists, not_, or_, text, func, select, union_all, literal_column
 
 import app.community.subscribe as community_subscribe
+from app.community_access import readable_title
 from app.extensions import db, cache, celery, limiter
 from app.atproto import actors as atproto_actors
 from app.activitypub import bp
@@ -111,7 +112,7 @@ from app.models import User, Community, CommunityJoinRequest, CommunityMember, A
 # The module, not the names: app.post.routes reaches this file through
 # app.activitypub.signature before they are defined (import cycle: post.routes)
 import app.post.routes as post_routes
-from app.visibility import OPEN_VISIBILITIES, followers_only_addressing, is_open, listable_clause, post_title_for, \
+from app.visibility import OPEN_VISIBILITIES, followers_only_addressing, is_open, listable_clause, \
     post_withheld_from_peers, visible_to_clause
 from app.shared.tasks import task_selector
 import app.shared.user as shared_user   # the module: app.shared.user reaches this one through app.user (cycle)
@@ -4578,7 +4579,7 @@ def process_question_answer(user, store_ap_json, request_json, announced):
                                 'post_id': post_reply.post_id,
                                 'requestor_id': user.id,
                                 'author_user_name': post_reply.author.display_name(),
-                                'post_title': shorten_string(post_title_for(post_reply.post, post_reply.user_id), 100)}
+                                'post_title': shorten_string(readable_title(post_reply.post, post_reply.user_id), 100)}
                 notify = Notification(title='Answer was chosen', url=post_reply.post.slug,
                                       user_id=post_reply.user_id,
                                       author_id=user.id, notif_type=NOTIF_ANSWER,

@@ -6,11 +6,11 @@ from typing import Union
 
 import app.extensions as app_pkg
 from app.constants import NOTIF_COMMUNITY, NOTIF_FEED, NOTIF_POST, NOTIF_REPLY, NOTIF_TOPIC, NOTIF_USER
+from app.community_access import can_read, readable_title
 from app.extensions import celery, db
 from app.models import Community, Feed, FeedItem, Notification, Post, PostReply, ThreadMute, Topic, User
 from app.utils import blocked_communities, blocked_or_banned_instances, blocked_users, feed_open_to, \
     get_recipient_language, get_task_session, notification_subscribers, patch_db_session, shorten_string
-from app.visibility import can_view, post_title_for
 
 
 def notify_about_post(post: Post):
@@ -49,7 +49,7 @@ def notify_about_post_task(post_id):
                         post.user_id not in blocked_senders and \
                         post.community_id not in blocked_comms and \
                         post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
+                        can_read(post, notify_id):
                     targets_data = {'gen': '0',
                                     'post_id': post.id,
                                     'post_title': post.title,
@@ -77,7 +77,7 @@ def notify_about_post_task(post_id):
                 if notify_id != post.user_id and notify_id not in notifications_sent_to and \
                         post.user_id not in blocked_senders and post.community_id not in blocked_comms and \
                         post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
+                        can_read(post, notify_id):
                     targets_data = {'gen': '0',
                                     'post_id': post.id,
                                     'post_title': post.title,
@@ -107,7 +107,7 @@ def notify_about_post_task(post_id):
                         post.user_id not in blocked_senders and \
                         post.community_id not in blocked_comms and \
                         post.instance_id not in blocked_ints and \
-                        can_view(post, notify_id):
+                        can_read(post, notify_id):
                     targets_data = {'gen': '0',
                                     'post_id': post.id,
                                     'post_title': post.title,
@@ -142,7 +142,7 @@ def notify_about_post_task(post_id):
                             post.user_id not in blocked_senders and \
                             post.community_id not in blocked_comms and \
                             post.instance_id not in blocked_ints and \
-                            can_view(post, notify_id) and \
+                            can_read(post, notify_id) and \
                             feed_open_to(feed, notify_id):   # not one who may no longer read it
                         targets_data = {'gen': '0',
                                         'post_id': post.id,
@@ -191,8 +191,8 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
         community = db.session.get(Community, post.community_id)
         author = db.session.get(User, new_reply.user_id)
         for notify_id in send_notifs_to:
-            if new_reply.user_id != notify_id and can_view(new_reply, notify_id):
-                post_title = post_title_for(post, notify_id)  # the reply may be visible where its post is not
+            if new_reply.user_id != notify_id and can_read(new_reply, notify_id):
+                post_title = readable_title(post, notify_id)  # the reply may be visible where its post is not
                 targets_data = {'gen': '0',
                                 'post_id': new_reply.post.id,
                                 'post_title': post_title,
@@ -230,12 +230,12 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
 
         send_notifs_to = _thread_unmuted(notification_subscribers(parent_reply.id, NOTIF_REPLY), new_reply.post_id)
         for notify_id in send_notifs_to:
-            if new_reply.user_id != notify_id and can_view(new_reply, notify_id):
+            if new_reply.user_id != notify_id and can_read(new_reply, notify_id):
                 author = db.session.get(User, new_reply.user_id)
                 targets_data = {'gen': '0',
                                 'post_id': parent_reply.post.id,
                                 'parent_comment_id': new_reply.parent_id,
-                                'parent_reply_body': parent_reply.body if can_view(parent_reply, notify_id) else '',
+                                'parent_reply_body': parent_reply.body if can_read(parent_reply, notify_id) else '',
                                 'comment_id': new_reply.id,
                                 'comment_body': new_reply.body,
                                 'author_id': new_reply.user_id,
@@ -243,7 +243,7 @@ def notify_about_post_reply(parent_reply: Union[PostReply, None], new_reply: Pos
                 with force_locale(get_recipient_language(notify_id)):
                     new_notification = Notification(
                         title=shorten_string(gettext('Reply to comment on %(post_title)s',
-                                                     post_title=post_title_for(parent_reply.post, notify_id)), 150),
+                                                     post_title=readable_title(parent_reply.post, notify_id)), 150),
                         url=f"/post/{parent_reply.post.id}/comment/{new_reply.parent_id}#comment_{new_reply.id}",
                         user_id=notify_id, author_id=new_reply.user_id,
                         notif_type=NOTIF_REPLY,

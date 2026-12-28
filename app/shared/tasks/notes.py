@@ -1,4 +1,5 @@
 import json
+from app.community_access import can_read
 from app.extensions import cache, celery, db
 from app.activitypub.serializers import link_mentions
 from app.activitypub.signature import default_context, post_request, send_post_request
@@ -9,7 +10,7 @@ from app.microblog_feed import shows_replies
 from app.models import Community, CommunityJoinRequest, CommunityMember, Notification, Post, ThreadMute, \
     PostReply, utcnow, User
 from app.shared.tasks.pages import can_deliver_to, reply_recipients
-from app.visibility import can_view, follower_instances, followers_only_addressing, is_open
+from app.visibility import follower_instances, followers_only_addressing, is_open
 from app.utils import user_banned_from_community, community_membership, joined_communities, instance_banned, ap_datetime, \
     recently_upvoted_posts, recently_downvoted_posts, recently_upvoted_post_replies, \
     recently_downvoted_post_replies, get_recipient_language, get_task_session, patch_db_session
@@ -92,7 +93,7 @@ def send_reply(reply_id, parent_id, edit=False, session=None):
 
     # Notify any local users that have been Mentioned
     for recipient in recipients:
-        if recipient.is_local() and recipient.id != parent.author.id and can_view(reply, recipient.id) and \
+        if recipient.is_local() and recipient.id != parent.author.id and can_read(reply, recipient.id) and \
                 not ThreadMute.muted(recipient.id, reply.post_id):
             if edit:
                 existing_notification = session.query(Notification).filter(Notification.user_id == recipient.id, Notification.url == f"{current_app.config['SERVER_URL']}/comment/{reply.id}").first()

@@ -18,6 +18,7 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from app.permissions import user_access
 from app import plugins
+from app.community_access import readable_title
 from app.extensions import db, cache, limiter
 from app.activitypub.serializers.microblog import body_hashtags
 from app.activitypub.objects import find_hashtag_or_create, host_of, record_boost, remove_boost
@@ -44,7 +45,7 @@ from app.shared.tasks import task_selector
 import app.shared.tasks.s3 as s3_tasks
 import app.shared.tasks.boosts as boosts_task   # the module: it reaches this one through app.activitypub (cycle)
 from app.shared.upload import open_uploaded_image
-from app.visibility import is_open, post_title_for
+from app.visibility import is_open
 from app.constants import EVENT_LINK_MAX
 from app.url_checks import url_is_storable
 from app.utils import domain_name_from_url, link_refused
@@ -1454,11 +1455,11 @@ def lock_post(post_id: int, locked, src, auth=None):
 
         if locked:
             if src == SRC_WEB:
-                flash(_('%(name)s has been locked.', name=post_title_for(post, user.id)))
+                flash(_('%(name)s has been locked.', name=readable_title(post, user.id)))
             task_selector('lock_post', user_id=user.id, post_id=post_id)
         else:
             if src == SRC_WEB:
-                flash(_('%(name)s has been unlocked.', name=post_title_for(post, user.id)))
+                flash(_('%(name)s has been unlocked.', name=readable_title(post, user.id)))
             task_selector('unlock_post', user_id=user.id, post_id=post_id)
     elif src == SRC_API:
         raise Exception('Does not have permission')

@@ -3,8 +3,9 @@ import time
 
 from flask import current_app
 from flask_login import current_user
-from sqlalchemy import text, desc, or_, func, exists
+from sqlalchemy import text, desc, or_, func
 
+from app.community_access import in_readable_community_clause
 from app.extensions import celery, db
 from app.payments.core import end_subscriptions_of
 from app.activitypub.signature import signed_get_request, send_post_request
@@ -254,16 +255,6 @@ def _not_in_ids(column, ids):
     return or_(column.is_(None), column.not_in(ids))
 
 
-def _outside_private_communities(model, viewer_id):
-    """Rows in no private community, save the private communities the viewer belongs to (and is not banned from),
-    as the API's person listings allow. NOT EXISTS keeps a row that has no community at all."""
-    hidden = [Community.id == model.community_id, Community.private.is_(True)]
-    member_of = community_membership_private(viewer_id) if viewer_id else []
-    if member_of:
-        hidden.append(Community.id.not_in(member_of))
-    return ~exists().where(*hidden)
-
-
 def _get_user_posts(user, post_page):
     """Get posts for a user based on current user's permissions."""
     # no role exempts the viewer from the audience of a post
@@ -284,7 +275,7 @@ def _get_user_posts(user, post_page):
     else:
         # none in a private community the viewer does not belong to
         query = base_query.filter(Post.deleted == False, Post.status > POST_STATUS_REVIEWING,
-                                  _outside_private_communities(Post, viewer_id)).order_by(desc(Post.posted_at))
+                                  in_readable_community_clause(Post, viewer_id)).order_by(desc(Post.posted_at))
     
     if (hidden := profile_privacy.hidden_posts_clause(user, viewer_id)) is not None:
         query = query.filter(hidden)
@@ -326,7 +317,7 @@ def _get_user_post_replies(user, replies_page):
     else:
         # none in a private community the viewer does not belong to
         query = base_query.filter(PostReply.deleted == False,
-                                  _outside_private_communities(PostReply, viewer_id)).order_by(desc(PostReply.posted_at))
+                                  in_readable_community_clause(PostReply, viewer_id)).order_by(desc(PostReply.posted_at))
     
     if (hidden := profile_privacy.hidden_replies_clause(user, viewer_id)) is not None:
         query = query.filter(hidden)
@@ -463,7 +454,8 @@ def _get_user_upvoted_posts(user):
         
         # Get all post IDs first, then fetch posts and map vote creation times
         post_ids = [row.post_id for row in result]
-        posts = without_local_only(Post.query.filter(Post.id.in_(post_ids)), Post).all()
+        posts = without_local_only(Post.query.filter(Post.id.in_(post_ids), visible_to_clause(Post, current_user.id),
+                                                     in_readable_community_clause(Post, current_user.id)), Post).all()
         
         # Create a mapping from post_id to vote_created_at
         vote_time_map = {row.post_id: row.vote_created_at for row in result}

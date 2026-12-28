@@ -1,6 +1,7 @@
 from flask import g, current_app
 from sqlalchemy import text, or_
 
+from app.community_access import can_read
 from app.extensions import db
 from app.api.alpha.views import reply_view, reply_stub_view, reply_removal_ack_view, reply_report_view, post_view, community_view, user_view
 from app.constants import *
@@ -17,6 +18,7 @@ from app.visibility import can_view
 from app.utils import can_moderate_at_all, authorise_api_user, site_language_id, \
     communities_banned_from, in_sorted_list, user_access, reachable_community_ids, \
     can_moderate
+import app.reads.post as reads_post
 import app.reads.replies as reads_replies
 from app.reads.viewer import Restrictions
 
@@ -189,13 +191,25 @@ def get_reply_list(auth, data, user_details=None):
 
 
 def a_visible_reply(reply_id, auth):
-    """a_reply for an action: a comment the caller may not see is `comment not found`, as if nobody held the id.
-    Checked before the action runs. Moderators get no exemption."""
+    """a_reply for an action: a comment the caller may not see is `comment not found`, as if nobody held the id, and one
+    in a private community they are no member of is refused by name (`reads_post.refuse_private_thread`). Checked before
+    the action runs. Moderators get no exemption."""
     reply = a_reply(reply_id)
     user_id = authorise_api_user(auth) if auth else None
     if not can_view(reply, user_id):
         raise Exception('comment not found')
+    reads_post.refuse_private_thread(reply.community, user_id)
     return reply
+
+
+def an_own_reply(reply_id, auth):
+    """a_visible_reply for an author's own delete or restore: someone who left a private community may still delete the
+    comments they wrote there. Answer with reply_removal_ack_view when `can_read` refuses them, since a comment's view
+    carries its post."""
+    reply = a_reply(reply_id)
+    if auth and reply.user_id == authorise_api_user(auth):
+        return reply
+    return a_visible_reply(reply_id, auth)
 
 
 def a_moderatable_reply(reply_id, auth):
@@ -301,7 +315,7 @@ def put_reply(auth, data):
 
 
 def post_reply_delete(auth, data):
-    reply_id = a_visible_reply(data['comment_id'], auth).id
+    reply_id = an_own_reply(data['comment_id'], auth).id
     deleted = data['deleted']
 
     if deleted == True:
@@ -309,6 +323,8 @@ def post_reply_delete(auth, data):
     else:
         user_id, reply = restore_reply(reply_id, SRC_API, auth)
 
+    if not can_read(reply, user_id):
+        return {'comment_view': reply_removal_ack_view(reply)}
     reply_json = reply_view(reply=reply, variant=4, user_id=user_id)
     return reply_json
 

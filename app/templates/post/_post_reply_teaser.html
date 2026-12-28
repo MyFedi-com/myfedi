@@ -28,7 +28,7 @@
     <div class="row">
         <div class="col-12 hidable">
             {% if not parent_visible -%}
-                {{ _('reply to') }}: {{ _('a followers-only post') }}
+                {{ _('reply to') }}: {{ _('a private post') if post_reply.community.private else _('a followers-only post') }}
             {% elif post_reply.post.deleted: -%}
                 {{ _('reply to') }}: <a href="{{ url_for('activitypub.post_ap', post_id=post_reply.post.id, _anchor='comment_' + str(post_reply.id)) }}">[{{ _('deleted post') }}]</a>
             {% else -%}

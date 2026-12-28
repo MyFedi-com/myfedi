@@ -2166,7 +2166,12 @@ A passive web scan of a test instance found:
   tells their followers.
 - **A private community's posts and comments were shown to people who are not in it**, signed out or in, by search, a
   server's page, the share page, the "already posted" check and the comments and list of a post's cross-posts (in
-  the API too). The pages now ask `in_readable_community_clause()` (`app/utils.py`).
+  the API too). The pages now ask `in_readable_community_clause()`
+  (`app/community_access.py`). So could anyone who knew a post's or comment's number, on the pages and in the API
+  actions that take one (reply, report, share, bookmark, vote and others) and from the news server; and people who had
+  left, or followed the author, a topic or a feed, in notifications, reminders, and their own bookmarks, alerts, hidden,
+  read and upvoted lists. Someone who left can still delete what they wrote there, and leaving or a ban now takes effect
+  at once instead of within 100 seconds.
 - **Some public microblogs were missing** from the home feeds, search, tag, domain and server pages. Upstream's
   `Post.private`, set from how the delivering activity was addressed, hid them there although the post was public.
   `Post.visibility` alone now decides, and the column is no longer read or written.

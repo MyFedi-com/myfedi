@@ -10,6 +10,7 @@ from flask_babel import get_locale, ngettext
 from flask_login import current_user
 from flask_wtf.csrf import generate_csrf
 
+from app.community_access import can_read
 from app.extensions import db
 from app import plain_names
 from app.cms import cms_nav_links, plans_page_url
@@ -63,7 +64,6 @@ from app.utils import name_emoji, can_moderate, getmtime, gibberish, shorten_str
     PROBE_PATH_RE, fetched_by_hand, log_probe_refused, log_register_attempt
 from app.quotes import prime_quotes, quote_state
 from app.variants import shown, switch_url
-from app.visibility import can_view
 
 MEDIA_UPLOAD_SLACK = 1024 * 1024   # the form fields around the file
 
@@ -88,8 +88,8 @@ PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=
 
 
 def viewer_can_view(obj) -> bool:
-    """can_view for the request's viewer, for templates that show one object inside another."""
-    return can_view(obj, current_user.get_id())
+    """can_read for the request's viewer, for templates that show one object inside another."""
+    return can_read(obj, current_user.get_id())
 
 
 class OnUse:

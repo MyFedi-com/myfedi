@@ -35,7 +35,7 @@
     <summary class="m-comment-toggle"><span class="m-visually-hidden">{{ _('Show or hide this comment and its replies') }}</span></summary>
   {%- if teaser %}
   <p class="m-comment-context">
-    {%- if not parent_visible %}{{ _('Reply to a followers-only post') }}
+    {%- if not parent_visible %}{{ _('Reply to a private post') if post_reply.community.private else _('Reply to a followers-only post') }}
     {%- elif post_reply.post.deleted %}{{ _('Reply to') }} <a href="{{ url_for('activitypub.post_ap', post_id=post_reply.post.id, _anchor='comment_' ~ post_reply.id) }}">{{ _('a deleted post') }}</a>
     {%- else %}{{ _('Reply to') }} <a href="{{ url_for('activitypub.post_ap', post_id=post_reply.post.id, _anchor='comment_' ~ post_reply.id) }}">{{ post_reply.post.title | truncate(80, True) }}</a>{% endif %}
     {{ _('in') }} {{ community_link(post_reply.post.community) }}
