@@ -110,6 +110,11 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
   - The bans read takes `read:blocks`, the scope of the owner's own blocked list.
   - The website's tests of the moved ban, unban and approve code patch the shared modules' names now; their
     behaviour is unchanged.
+  - From the security review of the first commit: a ban with `removePosts` or `removeComments` takes
+    `write:statuses` besides `write:blocks` (it removes content); an `Undo` restores only a moderator's removal
+    (`deleted_by` someone other than the author, or -1), never content hidden under another negative marker, such as
+    the posts of a Bluesky account gone inactive (-2). The website's restore has no such check: a pre-existing gap, left
+    to the Owner.
 
 ## 6. Tests
 

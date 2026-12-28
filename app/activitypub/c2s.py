@@ -1185,8 +1185,9 @@ _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _foll
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
-    """The OAuth scope an activity needs, with the activity an Undo takes back (None otherwise). It depends on the
-    object as well as the type, matching the scope the Mastodon API asks for the same act."""
+    """The OAuth scopes an activity needs, space-separated (each must be granted), with the activity an Undo takes back
+    (None otherwise). They depend on the object as well as the type, matching the scope the Mastodon API asks for the
+    same act; a ban that also removes the person's posts or comments takes `write:statuses` besides `write:blocks`."""
     kind = activity.get('type')
     if kind == 'Undo':
         undone = _undone(activity, owner)
@@ -1207,6 +1208,8 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
         return 'write:statuses', None
     if kind == 'Accept' and c2s_moderation.names_report(_url(obj), owner):
         return 'write:reports', None
+    if kind == 'Block' and c2s_moderation.names_community(activity) and c2s_moderation.removes_content(activity):
+        return 'write:blocks write:statuses', None
     return SCOPES[kind], None
 
 
@@ -1236,9 +1239,9 @@ def post_outbox(owner: User, render):
     auth = Authorised(owner)
     try:
         activity = as_activity(body, owner)
-        scope, undone = _scope_of(activity, owner)
-        if not covers(g.oauth_token.scope, scope):
-            return insufficient_scope(scope)
+        scopes, undone = _scope_of(activity, owner)
+        if (missing := next((scope for scope in scopes.split() if not covers(g.oauth_token.scope, scope)), None)):
+            return insufficient_scope(missing)
         done = _undo(activity, undone, owner, auth) if undone is not None else \
             _HANDLERS[activity['type']](activity, owner, auth)
     except Refused as refused:

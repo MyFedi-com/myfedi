@@ -152,7 +152,7 @@ def restore(undone: dict, owner: User, auth: Authorised) -> str:
     """M2: the Undo of a removal: the post or comment restored, returning its address. Refused for something of the
     owner's own or deleted by its author (the outbox never undoes a member's own delete), and for one not removed."""
     row = _target(_url_of(undone.get('object')), owner)
-    if row is None or row.user_id == owner.id or not row.deleted or row.deleted_by == row.user_id:
+    if row is None or row.user_id == owner.id or not row.deleted or not _removed_by_moderator(row):
         raise _unknown()
     if not _grants(row.community, owner)['remove']:
         raise Refused(NOT_A_MODERATOR, 403)
@@ -162,6 +162,14 @@ def restore(undone: dict, owner: User, auth: Authorised) -> str:
     else:
         shared_reply.mod_restore_reply(row.id, reason, SRC_API, auth)
     return row.ap_id
+
+
+def _removed_by_moderator(row) -> bool:
+    """Whether `row` was deleted by a moderator's removal: `deleted_by` names someone other than its author, or is -1,
+    a moderator's removal of their own comment. Never its author's own delete, nor content hidden for another reason
+    under a negative marker (such as a Bluesky account gone inactive), which a restore must not bring back."""
+    return row.deleted_by == -1 or (row.deleted_by is not None and row.deleted_by > 0 and
+                                    row.deleted_by != row.user_id)
 
 
 def lock(url, locked: bool, owner: User, auth: Authorised) -> str:
@@ -248,6 +256,12 @@ def _flag_value(activity: dict, name: str) -> bool:
     if not isinstance(value, bool):
         raise Refused(f'{name} is not true or false')
     return value
+
+
+def removes_content(activity: dict) -> bool:
+    """Whether a ban asks for the person's posts or comments to be removed too, which takes the scope a removal takes.
+    """
+    return activity.get('removePosts') is True or activity.get('removeComments') is True
 
 
 def names_community(activity: dict) -> bool:

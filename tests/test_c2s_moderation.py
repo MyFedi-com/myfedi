@@ -588,3 +588,27 @@ def test_the_moderation_reads_redirect_a_browser_and_refuse_a_stranger(world, pa
     address = f"/u/{world['me'].user_name}" + path.format(id=world['community'].id)
     assert world['client'].get(address).status_code == 302
     assert world['client'].get(address, headers={'Accept': AS}).status_code == 401
+
+
+def test_content_hidden_under_another_marker_is_not_restored(world):
+    post = _post(world)
+    post.deleted, post.deleted_by = True, -2
+    reply = _comment(world, _post(world))
+    reply.deleted, reply.deleted_by = True, -1
+    db.session.commit()
+    _refused(_send(world, {'type': 'Undo', 'object': {'type': 'Delete', 'object': post.ap_id}}), 422, 'unknown object')
+    _ok(_send(world, {'type': 'Undo', 'object': {'type': 'Delete', 'object': reply.ap_id}}))
+    db.session.refresh(post)
+    db.session.refresh(reply)
+    assert post.deleted and not reply.deleted
+
+
+def test_a_ban_that_removes_content_also_takes_write_statuses(world):
+    blocks, _refresh = tokens.issue_token(world['app'], world['me'], 'write:blocks')
+    response = _send(
+        world, {'type': 'Block', 'object': world['other'].public_url(), 'target': world['community'].public_url(),
+                'summary': 'Spamming', 'removeComments': True}, token=blocks)
+    assert response.status_code == 403 and 'write:statuses' in response.headers['WWW-Authenticate']
+    assert CommunityBan.query.filter_by(community_id=world['community'].id).count() == 0
+    _ok(_send(world, {'type': 'Block', 'object': world['other'].public_url(),
+                      'target': world['community'].public_url(), 'summary': 'Spamming'}, token=blocks))
