@@ -657,10 +657,28 @@ def test_question_answer_granted_to_the_questions_author(app, db_session, monkey
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *a, **k: None)
     target = {'object': reply.ap_id} if announced else reply.ap_id
 
-    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': target}, announced)
+    process_question_answer(user, True, {'id': 'https://peer.example/activities/1', 'object': target}, announced,
+                            community=reply.community if announced else None)
 
     assert db.session.get(PostReply, reply.id).answer is True
     assert ActivityPubLog.query.one().result == 'success'
+
+
+@pytest.mark.parametrize('announcer', ['another community', 'no community'])
+def test_question_answer_announced_by_another_community_is_refused(app, db_session, monkeypatch, redis_lock_only_double,
+                                                                   announcer):
+    """The actor inside an Announce is only the announcer's word, here the asker's name on another community's."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    user, reply = _seed_qa_scenario(asks=True)
+    other = make_community('elsewhere', host='elsewhere.example') if announcer == 'another community' else None
+
+    process_question_answer(user, True, {'id': 'https://elsewhere.example/activities/1',
+                                         'object': {'object': reply.ap_id}}, True, community=other)
+
+    assert db.session.get(PostReply, reply.id).answer is False
+    assert Notification.query.count() == 0
+    log = ActivityPubLog.query.one()
+    assert (log.result, log.exception_message) == ('failure', 'Answer: Announced by a different community')
 
 
 def test_question_answer_granted_to_a_moderator(app, db_session, monkeypatch, redis_lock_only_double):

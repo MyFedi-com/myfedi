@@ -38,6 +38,8 @@ from app.local_names import hidden_note_text
 from app.local_only import hidden_here, hidden_here_clause, hidden_here_sql, hides_nothing, reporter_hidden_here, \
     shown_here, without_local_only_actors
 from app.feed_domains import shown_community_count, shown_feed_communities
+from app.community_access import can_read
+from app.reads.post import refuse_private_thread
 from app.visibility import can_view, visible_to_sql
 
 
@@ -70,11 +72,13 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
             raise NoResultFound
 
     # a followers-only post answers exactly as one that does not exist
-    if variant in (3, 4) and not can_view(post, user_id):
-        raise Exception('post not found')
+    if variant in (3, 4):
+        if not can_view(post, user_id):
+            raise Exception('post not found')
+        refuse_private_thread(post.community, user_id)
     # Embedded in something the viewer may see (a reply's parent, a cross-post, a modlog entry), a post they may not see
     # is a stub. The report queue is the one exemption, for the reported post itself.
-    if variant in (1, 2) and not report_queue and not can_view(post, user_id):
+    if variant in (1, 2) and not report_queue and not can_read(post, user_id):
         return _neutral_post(post) if variant == 1 else _neutral_post_view(post)
 
     # Variant 1 - models/post/post.dart
@@ -377,14 +381,10 @@ def post_view(post: Post | int, variant, stub=False, user_id=None, my_vote=0, co
         if post.cross_posts:
             for xp_id in post.cross_posts:
                 xp = db.session.get(Post, xp_id)
-                if xp is None or not can_view(xp, user_id) or \
-                        (xp.community.private and xp.community_id not in community_membership_private(user_id)):
+                if xp is None or not can_read(xp, user_id):
                     continue
                 xplist.append(post_view(post=xp, variant=2, stub=True, user_id=user_id,
                                         communities_moderating=communities_moderating))
-
-        if post.community.private and post.community_id not in community_membership_private(user_id):
-            raise Exception('Private community - membership required')
 
         v3 = {'post_view': post_view(post=post, variant=2, user_id=user_id, communities_moderating=communities_moderating),
               'community_view': community_view(community=post.community, variant=2, user_id=user_id),
@@ -875,8 +875,10 @@ def reply_view(reply: PostReply | int, variant: int, user_id=None,
             raise NoResultFound
 
     # Variant 3 stays open: the reply lists use it, and turn hidden replies into stubs themselves.
-    if variant == 4 and not can_view(reply, user_id):
-        raise Exception('comment not found')
+    if variant == 4:
+        if not can_view(reply, user_id):
+            raise Exception('comment not found')
+        refuse_private_thread(reply.community, user_id)
 
     if read_comment_ids is None:
         read_comment_ids = []

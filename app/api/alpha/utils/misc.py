@@ -28,6 +28,7 @@ from app.storefront import current_storefront, primary_domain, domain_authority,
 from app.user.utils import search_for_user
 from app.feed_domains import feed_shown_here
 from app.local_only import hidden_here, without_hidden_here, without_local_only_actors
+from app.community_access import can_read, may_read_community
 from app.visibility import can_view, is_open, modlog_domain_clause, modlog_local_only_clause, modlog_open_clause, \
     visible_to_clause
 from app.feed.util import search_for_feed
@@ -694,7 +695,7 @@ def get_modlog(auth, data):
     viewer_id = user.id if user else None
 
     def names_hidden_content(entry):
-        return any(obj is not None and not is_open(obj)
+        return any(obj is not None and not (is_open(obj) and may_read_community(obj.community, viewer_id))
                    for obj in (entry.post, entry.reply, entry.reply.post if entry.reply else None))
 
     def build_removed_posts(entries):
@@ -763,7 +764,7 @@ def get_modlog(auth, data):
                     'when_': utc_z(entry.created_at, 'microseconds'),
                 },
                 'moderator': user_view(entry.author, variant=1) if entry.author else None,
-                'comment': (reply_view(entry.reply, variant=1) if can_view(entry.reply, viewer_id)
+                'comment': (reply_view(entry.reply, variant=1) if can_read(entry.reply, viewer_id)
                             else reply_removal_ack_view(entry.reply)['comment']) if entry.reply else None,
                 # admins see who; anyone else, not for an entry about content that is not open
                 'commenter': (user_view(entry.reply.user_id, variant=1)

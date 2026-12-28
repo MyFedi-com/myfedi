@@ -27,7 +27,7 @@ from slugify import slugify
 from wtforms.fields import Label
 
 from app import constants
-from app.community_access import in_readable_community_clause, may_read_community, readable_title
+from app.community_access import can_read, in_readable_community_clause, may_read_community, readable_title
 from app.extensions import db, cache, limiter, get_locale
 from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
@@ -131,10 +131,9 @@ def refuse_unseen(obj):
 
 def refuse_invisible(obj):
     """The refusals of anything done to one post or comment: `refuse_unseen`, then 403 for a private community's,
-    unless the reader is a member, or wrote it: someone who left may still delete what they posted."""
+    unless the reader is a member. Its author is no exception: the pages about a post show what others wrote."""
     refuse_unseen(obj)
-    if current_user.is_anonymous or obj.user_id != current_user.id:
-        refuse_private_community(obj)
+    refuse_private_community(obj)
 
 
 def refuse_local_only_comment(comment):
@@ -146,11 +145,15 @@ def refuse_local_only_comment(comment):
 
 def refuse_invisible_unless_moderating(obj):
     """refuse_invisible for a moderation action (removal, restore, lock, sticky, purge, image block). A moderator or
-    admin of the content's community may act on a followers-only object they cannot view, so a report can be actioned.
-    What the route then shows them must stay neutral."""
+    admin of the content's community may act on a followers-only object they cannot view, so a report can be actioned, and
+    someone who left a private community may delete what they posted there. What the route then shows them must stay
+    neutral."""
     if hidden_here(obj):  # no exception for a moderator or an admin
         abort(404)
     if current_user.is_authenticated and can_moderate_at_all(obj.community, current_user):
+        return
+    if current_user.is_authenticated and obj.user_id == current_user.id:
+        refuse_unseen(obj)
         return
     refuse_invisible(obj)
 
@@ -175,9 +178,9 @@ def post_and_reply_or_404(post_id: int, reply_id: int, moderating: bool = False)
         refuse_unseen(post)
     else:
         refuse(post)
-    refuse(post_reply)
     if post_reply.post_id != post.id:
         abort(404)
+    refuse(post_reply)
     return post, post_reply
 
 
@@ -1565,7 +1568,7 @@ def post_delete(post_id: int):
         else:
             form.referrer.data = referrer(url_for('activitypub.community_profile',
                                                   actor=community.link()))
-            if can_view(post, current_user.id):
+            if post.user_id == current_user.id or can_read(post, current_user.id):
                 title = _('Are you sure you want to delete the post "%(post_title)s"?', post_title=post.title)
             else:  # a moderator acting on a post they may not see is not told what it says
                 title = _('Are you sure you want to delete this post?')
@@ -1604,7 +1607,7 @@ def post_purge(post_id: int):
     else:
         abort(401)
 
-    if not can_view(post, current_user.id):  # a moderator who may not see the post is not shown who wrote it
+    if not can_read(post, current_user.id):  # a moderator who may not see the post is not shown who wrote it
         return redirect(url_for('activitypub.community_profile',
                                 actor=post.community.link()))
     return redirect(url_for('user.show_profile_by_id', user_id=post.user_id))
@@ -2745,7 +2748,7 @@ def post_block_image_purge_posts(post_id: int):
     # an admin may act on a followers-only post they cannot view, but the page (its <head>'s oEmbed link names the
     # post's title) does not describe it to them
     return render_template('post/post_block_image_purge_posts.html',
-                           post=post if can_view(post, current_user.id) else None, posts=posts,
+                           post=post if can_read(post, current_user.id) else None, posts=posts,
                            title=_('Posts containing blocked images'),
                            referrer=request.args.get('referrer'))
 

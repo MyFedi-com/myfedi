@@ -6,7 +6,7 @@ from sqlakeyset import InvalidPage, get_page
 from sqlalchemy.exc import IntegrityError
 
 from app import plugins
-from app.community_access import in_readable_community_clause
+from app.community_access import can_read, in_readable_community_clause
 from app.extensions import db, cache
 from app.api.alpha.views import post_view, post_report_view, reply_view, community_view, user_view, scheduled_post_view, reply_stub_view, post_removal_ack_view, galleries_for_posts
 from app.activitypub.objects import normalise_actor_string
@@ -39,15 +39,23 @@ from app.reads.viewer import Restrictions
 def a_visible_post(post_id, auth):
     """a_post for an action: a post the caller may not see, or one not yet published that is not theirs to see
     (`reads_post.unpublished_refused`), is `post not found`, as if nobody held the id. One in a private community the
-    caller is no member of is refused by name (`reads_post.refuse_private_thread`), unless they wrote it: someone who
-    left may still delete what they posted. Checked before the action runs. Moderators get no exemption."""
+    caller is no member of is refused by name (`reads_post.refuse_private_thread`). Checked before the action
+    runs. Moderators get no exemption."""
     post = a_post(post_id)
     user_id = authorise_api_user(auth) if auth else None
     if not can_view(post, user_id) or reads_post.unpublished_refused(post, user_id):
         raise Exception('post not found')
-    if user_id is None or post.user_id != user_id:
-        reads_post.refuse_private_thread(post.community, user_id)
+    reads_post.refuse_private_thread(post.community, user_id)
     return post
+
+
+def an_own_post(post_id, auth):
+    """a_visible_post for an author's own delete or restore: someone who left a private community may still delete what
+    they posted there. Answer with post_removal_ack_view when `can_read` refuses them."""
+    post = a_post(post_id)
+    if auth and post.user_id == authorise_api_user(auth):
+        return post
+    return a_visible_post(post_id, auth)
 
 
 def a_moderatable_post(post_id, auth):
@@ -927,7 +935,7 @@ def put_post(auth, data):
 
 
 def post_post_delete(auth, data):
-    post_id = a_visible_post(data['post_id'], auth).id
+    post_id = an_own_post(data['post_id'], auth).id
     deleted = data['deleted']
 
     if deleted:
@@ -935,6 +943,8 @@ def post_post_delete(auth, data):
     else:
         user_id, post = shared_post.restore_post(post_id, SRC_API, auth)
 
+    if not can_read(post, user_id):
+        return {'post_view': post_removal_ack_view(post)}
     if post.status == POST_STATUS_SCHEDULED:
         post_json = scheduled_post_view(post=post, variant=2, user_id=user_id)
     else:
@@ -1051,7 +1061,7 @@ def post_post_lock(auth, data):
 
     user_id, post = shared_post.lock_post(post_id, locked, SRC_API, auth)
 
-    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
+    if not can_read(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json
@@ -1091,7 +1101,7 @@ def post_post_feature(auth, data):
         else:
             raise Exception('Only admin users can feature a post locally')
 
-    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
+    if not can_read(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json
@@ -1108,7 +1118,7 @@ def post_post_remove(auth, data):
         reason = data['reason'] if 'reason' in data else 'Restored by mod'
         user_id, post = shared_post.mod_restore_post(post_id, reason, SRC_API, auth)
 
-    if not can_view(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
+    if not can_read(post, user_id):  # a moderator who may not see the post gets an acknowledgement, not its content
         return {'post_view': post_removal_ack_view(post)}
     post_json = post_view(post=post, variant=4, user_id=user_id)
     return post_json

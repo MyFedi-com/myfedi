@@ -224,7 +224,7 @@ def a_moderatable_reply(reply_id, auth):
 
 def get_reply(auth, data):
     id = int(data['id'])
-    a_reply(id)
+    a_visible_reply(id, auth)
 
     user_id = authorise_api_user(auth) if auth else None
 
@@ -440,7 +440,7 @@ def post_reply_remove(auth, data):
         reason = data['reason'] if 'reason' in data else 'Restored by mod'
         user_id, reply = mod_restore_reply(reply_id, reason, SRC_API, auth)
 
-    if not can_view(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
+    if not can_read(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
         return {'comment_view': reply_removal_ack_view(reply)}
     reply_json = reply_view(reply=reply, variant=4, user_id=user_id)
     return reply_json
@@ -558,7 +558,7 @@ def post_reply_lock(auth, data):
 
     user_id, reply = lock_post_reply(comment_id, locked, SRC_API, auth)
 
-    if not can_view(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
+    if not can_read(reply, user_id):  # a moderator who may not see the reply gets an acknowledgement, not its content
         return {'comment_view': reply_removal_ack_view(reply)}
     reply_json = reply_view(reply=reply, variant=4, user_id=user_id)
     return reply_json

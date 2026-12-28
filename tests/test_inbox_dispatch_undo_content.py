@@ -391,6 +391,31 @@ def test_undo_choose_answer_is_accepted_from_who_may_choose(app, db_session, mon
     assert ActivityPubLog.query.one().result == 'success'
 
 
+@pytest.mark.parametrize('undo', [False, True], ids=['choose', 'undo'])
+@pytest.mark.parametrize('own', [False, True], ids=['another community', 'its own community'])
+def test_an_announced_answer_is_taken_only_from_the_questions_community(app, db_session, monkeypatch, own, undo):
+    """An Announce names the asker as the inner actor, which only the question's own community can vouch for."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    instance, reply = _chosen_answer(monkeypatch)
+    reply.answer = undo
+    asker = reply.post.author
+    announcer = reply.community if own else make_community('elsewhere', host='elsewhere.example')
+    announcer.ap_fetched_at = asker.ap_fetched_at = utcnow()
+    db.session.commit()
+    reply_id = reply.id
+    inner = undo_activity(asker, 'ChooseAnswer', reply.ap_id) if undo else \
+        inbox_activity(asker, activity_type='ChooseAnswer', object=reply.ap_id)
+
+    dispatch(inbox_activity(announcer, activity_type='Announce', object=inner))
+
+    db.session.expire_all()
+    assert db.session.get(PostReply, reply_id).answer is (undo != own)
+    log = ActivityPubLog.query.one()
+    assert log.result == ('success' if own else 'failure')
+    if not own:
+        assert log.exception_message == 'Answer: Announced by a different community'
+
+
 def test_undo_choose_answer_for_an_unknown_reply_logs_nothing(app, db_session, monkeypatch):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     install_lock_only_redis(monkeypatch)

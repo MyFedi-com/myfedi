@@ -11,9 +11,10 @@ from flask import g
 import app as app_pkg
 from app import db
 from app.api.alpha.utils import post as api_post, reply as api_reply, user as api_user
+from app.api.alpha.views import post_view, reply_view
 from app.community_access import can_read, may_read_community, readable_title
-from app.constants import NOTIF_POST, NOTIF_REPLY, NOTIF_USER, POST_STATUS_PUBLISHED, SRC_API
-from app.models import Community, CommunityMember, Notification, Post, PostBookmark, PostReply, Site
+from app.constants import NOTIF_POST, NOTIF_REPLY, NOTIF_USER, POST_STATUS_PUBLISHED, SRC_API, VISIBILITY_FOLLOWERS
+from app.models import Community, CommunityMember, Notification, Post, PostBookmark, PostReply, Site, User
 from app.nntp import server as nntp
 from app.reads.inbox import hidden_posts_of, read_posts_of
 from app.shared.community import leave_community
@@ -124,6 +125,22 @@ def test_no_page_of_one_post_or_comment_serves_someone_who_is_no_member(world, w
     assert answers.count(400) < 10   # a request refused as malformed proves nothing of the page
 
 
+def test_someone_who_left_is_shown_nothing_others_wrote_under_their_own_post(world):
+    """Being its author lets them delete the post, and opens no page about it."""
+    world.post, world.comment = world.own_post, make_post_reply(world.own_post, world.member, body=REMARK)
+    db.session.commit()
+    opened = []
+    for method, path in dict.fromkeys(_requests(world)):
+        response = _client(world, world.leaver).open(path, method=method, headers={'HX-Request': 'true'})
+        assert REMARK not in response.get_data(as_text=True), path
+        if response.status_code == 200:
+            opened.append((method, path))
+        db.session.rollback()
+
+    assert ('GET', f'/post/{world.own_post.id}/delete') in opened
+    assert ('GET', f'/post/{world.own_post.id}/edit') not in opened
+
+
 @pytest.mark.parametrize('path', ['/post/{post}/report', '/post/{post}/comment/{comment}/reply', '/post/{post}/reminder',
                                   '/post/{post}/cross_posts', '/post/{post}/share_mastodon',
                                   '/post/{post}/comment/{comment}/report'])
@@ -205,6 +222,34 @@ def test_the_api_lets_someone_who_left_delete_their_own_without_showing_them_the
     assert PHRASE not in str(deleted)
     assert deleted['comment_view']['comment']['id'] == world.own_comment.id
     assert world.own_comment.deleted and world.own_post.deleted
+
+
+def test_the_api_does_not_let_someone_who_left_edit_or_reopen_their_own_post(world):
+    with _as_api(world, world.leaver) as auth:
+        for refused in (api_post.put_post_subscribe, api_post.post_post_hide, api_post.put_post_save):
+            with pytest.raises(Exception, match='Private community - membership required'):
+                refused(auth, {'post_id': world.own_post.id, 'subscribe': True, 'hidden': True, 'save': True})
+
+
+@pytest.mark.parametrize('action, data', [
+    (api_post.post_post_lock, {'locked': True}), (api_post.post_post_remove, {'removed': True, 'reason': 'spam'})])
+def test_a_moderation_answer_tells_an_admin_who_is_no_member_nothing_of_the_post(world, action, data):
+    """User 1, the site's admin, may act on it, and has not joined."""
+    with _as_api(world, db.session.get(User, 1)) as auth:
+        answer = action(auth, {'post_id': world.post.id, **data})
+
+    assert answer['post_view']['post']['id'] == world.post.id
+    assert PHRASE not in str(answer)
+
+
+@pytest.mark.parametrize('action, data', [
+    (api_reply.post_reply_lock, {'locked': True}), (api_reply.post_reply_remove, {'removed': True, 'reason': 'spam'})])
+def test_nor_of_the_comment(world, action, data):
+    with _as_api(world, db.session.get(User, 1)) as auth:
+        answer = action(auth, {'comment_id': world.comment.id, **data})
+
+    assert answer['comment_view']['comment']['id'] == world.comment.id
+    assert PHRASE not in str(answer)
 
 
 # -- a person's own lists ----------------------------------------------------
@@ -344,3 +389,98 @@ def test_leaving_ends_the_reading_at_once(world, monkeypatch):
         leave_community(world.community.id, SRC_API, auth)
 
     assert (community_membership_private, world.member.id) in cleared
+
+
+# -- reading through the APIs ------------------------------------------------
+
+# each API's addresses, and whether its token is a JWT or an OAuth token
+APIS = {'alpha': ('/api/alpha/', 'jwt'), 'lemmy3': ('/api/v3/', 'jwt'), 'lemmy4': ('/api/v4/', 'jwt'),
+        'mastodon': (('/api/v1/', '/api/v2/', '/api/v1.1/', '/api/pixelfed/'), 'oauth'),
+        'activitypub': (('/post/', '/comment/', '/u/', '/c/', '/activities/'), 'oauth')}
+
+
+def _api_reads(world, api):
+    """Every GET address of `api`, asked with each way of naming the private post, its comment, author or
+    community, or of searching for its words."""
+    from app.mastodon import ids
+    post, comment = world.post, world.comment
+    starts = APIS[api][0]
+    numbers = (post.id, comment.id)   # each id is also a community's and a person's here
+    queries = [{}, {'id': post.id}, {'id': comment.id}, {'post_id': post.id}, {'comment_id': comment.id},
+               {'parent_id': comment.id}, {'community_id': world.community.id}, {'person_id': world.author.id},
+               {'q': PHRASE}, {'q': PHRASE, 'type_': 'Posts'}, {'q': PHRASE, 'type_': 'Comments'}]
+    if api == 'mastodon':   # its own ids, and no such arguments
+        numbers = (ids.status_id(post), ids.status_id(comment), world.author.id)
+        queries = [query for query in queries if not query or 'q' in query]
+    adapter = world.app.url_map.bind('test.piefed.local')
+    for rule in world.app.url_map.iter_rules():
+        if 'GET' not in rule.methods or not rule.rule.startswith(starts):
+            continue
+        for number in numbers if rule.arguments else (None,):
+            values = {name: number if name.endswith('_id') else OTHER_ARGS.get(name, 'author') for name in rule.arguments}
+            try:
+                path = adapter.build(rule.endpoint, values, method='GET')
+            except Exception:   # noqa: BLE001, S112  a converter that takes none of these values
+                continue
+            for query in ({},) if rule.arguments else queries:
+                yield path, tuple(query.items())
+
+
+def _api_answers(world, api, person):
+    """{(path, query): (status, whether the answer holds the private words)} of each of _api_reads asked by `person`."""
+    from app.oauth_server import tokens
+    headers = {'Accept': 'application/activity+json'} if api == 'activitypub' else {}
+    if person is not None:
+        token = person.encode_jwt_token()
+        if APIS[api][1] == 'oauth':
+            registered, _secret = tokens.register_app('Reader', ['https://app.example/cb'], 'read write follow', None)
+            token, _refresh = tokens.issue_token(registered, person, 'read')
+        headers['Authorization'] = f'Bearer {token}'
+    db.session.commit()
+    answers = {}
+    for path, query in dict.fromkeys(_api_reads(world, api)):
+        response = world.app.test_client().get(path, query_string=dict(query), headers=headers)
+        told = response.get_data(as_text=True)
+        answers[path, query] = response.status_code, any(words in told for words in (TITLE, BODY, REMARK))
+        db.session.rollback()
+    return answers
+
+
+@pytest.mark.parametrize('api', APIS)
+@pytest.mark.parametrize('who', [None, 'outsider', 'leaver'])
+def test_no_api_address_tells_someone_who_is_no_member(world, monkeypatch, who, api):
+    """Every address that reads, so a new one cannot leave the check out."""
+    monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
+    answers = _api_answers(world, api, who and getattr(world, who))
+
+    assert [asked for asked, (_status, told) in answers.items() if told] == []
+    assert len(answers) > 10
+
+
+@pytest.mark.parametrize('api', APIS)
+def test_the_same_api_addresses_tell_a_member(world, monkeypatch, api):
+    """Else the test above would pass on requests that never reach the content."""
+    monkeypatch.setitem(world.app.config, 'ENABLE_ALPHA_API', 'true')
+    telling = {path for (path, _query), (_status, told) in _api_answers(world, api, world.member).items() if told}
+
+    expected = {'alpha': {'/api/alpha/post', '/api/alpha/comment', '/api/alpha/post/list', '/api/alpha/comment/list'},
+                'lemmy3': {'/api/v3/post', '/api/v3/comment', '/api/v3/post/list', '/api/v3/comment/list'},
+                'lemmy4': {'/api/v4/post', '/api/v4/comment', '/api/v4/post/list', '/api/v4/comment/list'},
+                'mastodon': {'/api/v2/search', '/api/v1/timelines/public'}, 'activitypub': set()}
+    assert expected[api] <= telling
+
+
+@pytest.mark.parametrize('variant', [3, 4])
+def test_a_view_refuses_a_followers_only_post_as_unknown(world, variant):
+    """The API's callers ask first; a view built without asking still tells nothing."""
+    world.post.visibility = VISIBILITY_FOLLOWERS
+    db.session.commit()
+    with _as_api(world, world.member), pytest.raises(Exception, match='^post not found$'):
+        post_view(post=world.post, variant=variant, user_id=world.member.id)
+
+
+def test_a_view_refuses_a_followers_only_comment_as_unknown(world):
+    world.comment.visibility = VISIBILITY_FOLLOWERS
+    db.session.commit()
+    with _as_api(world, world.member), pytest.raises(Exception, match='^comment not found$'):
+        reply_view(reply=world.comment, variant=4, user_id=world.member.id)

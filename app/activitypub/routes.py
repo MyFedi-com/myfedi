@@ -2106,7 +2106,7 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     return
 
                 if core_activity['type'] == 'ChooseAnswer': # Set the answer to a question
-                    process_question_answer(user, store_ap_json, request_json, announced)
+                    process_question_answer(user, store_ap_json, request_json, announced, community=community)
                     return
 
                 if core_activity['type'] == 'Flag':  # Reported content
@@ -2635,6 +2635,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         target_ap_id = core_activity['object']['object']
                         post_reply = PostReply.get_by_ap_id(target_ap_id)
                         if post_reply:
+                            if announced and (community is None or post_reply.community_id != community.id):
+                                log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Answer: Announced by a different community')
+                                return
                             if not may_choose_answer_from_afar(post_reply, user):
                                 log_incoming_ap(id, APLOG_QA, APLOG_IGNORED, saved_json, 'Cannot unset answer')
                                 return
@@ -4569,7 +4572,10 @@ def may_choose_answer_from_afar(post_reply: PostReply, actor) -> bool:
     return may_choose_answer(post_reply, actor) or post_reply.community.is_instance_admin(actor)
 
 
-def process_question_answer(user, store_ap_json, request_json, announced):
+def process_question_answer(user, store_ap_json, request_json, announced, community=None):
+    """Mark a reply as its question's answer for an inbound ChooseAnswer by `user`, and tell a local reply author.
+    When `announced`, `user` is only the announcer's word, so `community`, the one that announced it, must be the
+    question's own."""
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     ap_id = request_json['object'] if not announced else request_json['object']['object']
@@ -4579,6 +4585,9 @@ def process_question_answer(user, store_ap_json, request_json, announced):
     post_reply = PostReply.get_by_ap_id(ap_id)
     if post_reply is None:
         log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Unfound object ' + ap_id)
+        return
+    if announced and (community is None or post_reply.community_id != community.id):
+        log_incoming_ap(id, APLOG_QA, APLOG_FAILURE, saved_json, 'Answer: Announced by a different community')
         return
     if (not instance_banned(user.instance.domain)) and may_choose_answer_from_afar(post_reply, user):
         with app_pkg.redis_client.lock(f"lock:post_reply:{post_reply.id}", timeout=10, blocking_timeout=6):

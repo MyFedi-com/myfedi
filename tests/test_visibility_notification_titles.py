@@ -143,7 +143,8 @@ def test_a_federated_chosen_answer_names_a_hidden_post_neutrally(world):
     reply = _public_reply_on_hidden_post(w, w.stranger)
     make_community_member(w.author, w.community, is_moderator=True)
 
-    process_question_answer(w.author, False, {'id': 'https://m.example/a/1', 'object': {'object': reply.ap_id}}, True)
+    process_question_answer(w.author, False, {'id': 'https://m.example/a/1', 'object': {'object': reply.ap_id}}, True,
+                            community=w.community)
 
     assert _only_notification(w.stranger).targets['post_title'] == NEUTRAL
 
