@@ -15,6 +15,8 @@ from tests.app_source import APP, app_trees
 ALLOWED = {
     # (path under the repo, enclosing function): reason
     ('app/cli.py', 'register.init_db'): 'federation id of the first admin, on SERVER_URL: the primary domain',
+    ('app/activitypub/c2s_settings.py', 'account_pages'): "the owner's own profile page, on their own home domain's "
+                                                          'origin (a full URL, where the bare name is that row)',
     ('app/utils.py', 'finalize_user_setup'): "federation ids, on the row's own home domain's origin (a full URL, so "
                                              'the host names the domain)',
     ('app/models.py', 'Community.profile_id'): 'federation id fallback on SERVER_URL for a row with none stored; '

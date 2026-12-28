@@ -26,7 +26,8 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, reader_media
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, c2s_settings, \
+    reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
@@ -3411,6 +3412,19 @@ def user_community_bans(actor, community_id):
     return _owner_collection({"@context": default_context() + [c2s_terms(user)], "type": "OrderedCollection",
                               "id": c2s_moderation.bans_url(user, community), "totalItems": len(items),
                               "orderedItems": items})
+
+
+@bp.route('/u/<actor>/settings', methods=['GET'])
+def user_settings(actor):
+    """The owner's account settings (C2S stage 32, S1), under write:accounts: a token that may change them may read
+    them."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.owner_reader_refused(user, 'write:accounts', 'settings')) is not None:
+        return refused
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], **c2s_settings.document(user)})
 
 
 @bp.route('/u/<actor>/review', methods=['GET'])
