@@ -126,6 +126,10 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
     themselves; a report about someone above them, such as the owner, may still go to the admins. The outbox's reason
     follows the reporter's description (the website's form starts from it), cut to the column's 256 characters. The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
     to the Owner.
+  - Found by the live test, in secure mode (`cb1aeef98`): the three moderation reads (reports, bans, the review
+    queue) answered 401 to a client's unsigned Bearer read, and the minimal actor document left `reviewQueue` out, so
+    a client could not find it. The reads now take the owner's Bearer token as the other owner reads do, the minimal
+    actor names `reviewQueue`, and a test holds every owner read an actor names to that list.
 
 ## 6. Tests
 
