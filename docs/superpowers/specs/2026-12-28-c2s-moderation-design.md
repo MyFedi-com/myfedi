@@ -116,7 +116,10 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
     the posts of a Bluesky account gone inactive (-2). A ban that removes content leaves what is deleted already, so that it never
     overwrites such a marker (the website's ban did; fixed in the shared code, so for both). In its place, an author banned from the
     community may not restore their own post or comment there (the website's, the API's and a federated Undo), as a
-    ban had made sure by overwriting the marker; a moderator's restore is unchanged. The website's restore has no such check: a pre-existing gap, left
+    ban had made sure by overwriting the marker; a moderator's restore is unchanged. A federated Undo of a Delete now follows one rule: a moderator or the
+    community's instance admin may; else nothing while the author or the restorer is banned; the author undoes only
+    their own delete and the author's instance admin only a delete from that instance, never a community moderator's
+    removal (both had been allowed). The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
     to the Owner.
 
 ## 6. Tests

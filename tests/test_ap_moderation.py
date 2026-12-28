@@ -956,3 +956,51 @@ def test_a_banned_author_may_not_restore_their_own_post(app, db_session, redis_l
     ap_util.restore_post_or_comment(author, post, False, {'id': 'https://peer.example/activities/undo/2'}, '')
 
     assert post.deleted is True
+
+
+def _deleted_post(community, author, deleted_by):
+    post = make_post(community, author, None, title='a post')
+    post.deleted = True
+    post.deleted_by = deleted_by.id
+    db.session.commit()
+    return post
+
+
+def _peer_admin(author):
+    """An admin of the author's own instance, which is moved off the community's, so that the admin is not also an
+    admin of the community's instance."""
+    home = make_instance('authorhome.example')
+    author.instance_id = home.id
+    admin = make_user(home, 'peeradmin', local=False)
+    instance = home
+    db.session.add(InstanceRole(instance_id=instance.id, user_id=admin.id, role='admin'))
+    db.session.commit()
+    return admin
+
+
+def _undo(restorer, post):
+    ap_util.restore_post_or_comment(restorer, post, False, {'id': 'https://peer.example/activities/undo/3'}, '')
+    return post.deleted
+
+
+def test_an_author_may_not_undo_a_moderators_removal_over_federation(app, db_session, redis_lock_only_double):
+    site, instance, community, author, moderator = seed_moderation_scene()
+    assert _undo(author, _deleted_post(community, author, moderator)) is True
+
+
+@pytest.mark.parametrize('deleted_by, restored', [('moderator', False), ('author', True), ('peer admin', True)])
+def test_the_authors_instance_admin_undoes_only_a_delete_from_that_instance(
+        app, db_session, redis_lock_only_double, deleted_by, restored):
+    site, instance, community, author, moderator = seed_moderation_scene()
+    admin = _peer_admin(author)
+    deleter = {'moderator': moderator, 'author': author, 'peer admin': admin}[deleted_by]
+    assert _undo(admin, _deleted_post(community, author, deleter)) is (not restored)
+
+
+def test_nothing_comes_back_over_federation_while_the_author_is_banned(app, db_session, redis_lock_only_double):
+    site, instance, community, author, moderator = seed_moderation_scene()
+    admin = _peer_admin(author)
+    post = _deleted_post(community, author, author)
+    make_community_ban(author, community, moderator)
+    assert _undo(admin, post) is True
+    assert _undo(moderator, post) is False

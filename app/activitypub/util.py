@@ -2478,14 +2478,32 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
         return False
 
 
+def _may_restore(restorer, to_restore) -> bool:
+    """Whether a federated Undo of a Delete by `restorer` may bring `to_restore` back. A moderator of its community or an
+    admin of the community's instance may. Otherwise nothing comes back while the author or the restorer is banned
+    from the community; the author may undo only their own delete, and an admin of the author's instance only a delete
+    by someone of that instance, so that neither undoes a community moderator's removal. A row deleted before the
+    deleter was recorded counts as the author's own."""
+    community = to_restore.community
+    if community.is_moderator(restorer) or community.is_instance_admin(restorer):
+        return True
+    if user_banned_from_community(to_restore.user_id, community.id) or \
+            user_banned_from_community(restorer.id, community.id):
+        return False
+    deleted_by = to_restore.deleted_by
+    if to_restore.user_id == restorer.id:
+        return deleted_by in (None, to_restore.user_id)
+    if restorer.instance_id == to_restore.author.instance_id and restorer.is_instance_admin():
+        deleter = db.session.get(User, deleted_by) if deleted_by and deleted_by > 0 else None
+        return deleted_by is None or (deleter is not None and deleter.instance_id == restorer.instance_id)
+    return False
+
+
 def restore_post_or_comment(restorer, to_restore, store_ap_json, request_json, reason):
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     community = to_restore.community
-    if ((to_restore.user_id == restorer.id and not user_banned_from_community(restorer.id, community.id)) or
-            (restorer.instance_id == to_restore.author.instance_id and restorer.is_instance_admin()) or
-            community.is_moderator(restorer) or
-            community.is_instance_admin(restorer)):
+    if _may_restore(restorer, to_restore):
         # The same locks delete_post_or_comment takes around the same counters
         if isinstance(to_restore, Post):
             with app_pkg.redis_client.lock(f"lock:post:{to_restore.id}", timeout=10, blocking_timeout=6):

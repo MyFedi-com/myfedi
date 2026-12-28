@@ -1607,3 +1607,11 @@ class TestTheSubscriberCounts:
                 add_mod_to_community(community.id, joiner.id, SRC_WEB)
 
         assert _is_member(community, joiner) and _counts(community) == (4, 6)
+
+
+def test_the_helper_sees_an_instance_ban_the_cached_list_has_not(app, world):
+    community, joiner, founder = world
+    _instance_ban(community, joiner)
+
+    with patch('app.utils.communities_banned_from', return_value=[]):
+        assert user_banned_from_community(joiner.id, community.id) is True
