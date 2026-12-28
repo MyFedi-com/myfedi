@@ -2186,6 +2186,10 @@ A passive web scan of a test instance found:
 - **Another community's server could vote in anyone's name**, or take their vote back, by passing on a made-up vote in
   an `Announce`. A vote, poll vote or Undo passed on is taken from the post's own community only
   (`announced_from_elsewhere()`, `app/activitypub/routes.py`), as a chosen answer is.
+- **Another community's server could speak for anyone** in an `Announce`: ban a person from their whole site in its
+  admin's name, block, unfollow or take back a boost for someone, move a post or report one. What a person or a site says
+  for itself is refused there (`only_its_actor_may_send()`), and a move or a report is taken from the post's community.
+- A deleted private community's entries in the public moderation log stay with the staff.
 - **A banned moderator could still delete a community's wiki pages.** Adding, editing and reverting one already refused
   a banned account; deleting does now. Someone banned from the community alone could do all of these on a page whose
   "Who can edit" setting let them in; `can_edit()` now refuses them.

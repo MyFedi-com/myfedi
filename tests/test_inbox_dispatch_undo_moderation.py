@@ -454,12 +454,10 @@ def test_undo_block_when_announced_empties_both_cc_lists(app, db_session, monkey
     unblocker.ap_fetched_at = utcnow()
     db.session.add(InstanceRole(instance_id=instance.id, user_id=unblocker.id, role='admin'))
     victim = make_user(instance, 'victim')
-    victim.banned = True
-    victim.banned_until = utcnow()
     db.session.commit()
 
     inner_undo = undo_block_activity(unblocker, victim.ap_profile_id,
-                                     f'https://{instance.domain}')
+                                     community.ap_profile_id)
     inner_undo['cc'] = ['https://peer.example/a/very/long/list/of/instances']
     inner_undo['object']['cc'] = ['https://peer.example/another/long/list']
 

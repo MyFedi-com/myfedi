@@ -1507,6 +1507,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                     # core_activity is checked for its Type, but the original request_json is sometimes passed to any other functions
                     announced = True
                     core_activity = request_json['object']
+                    if only_its_actor_may_send(core_activity, community):
+                        log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_FAILURE, saved_json, ANNOUNCED_FOR_ITS_ACTOR)
+                        return
                 else:
                     announced = False
                     core_activity = request_json
@@ -2111,6 +2114,10 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
 
                 if core_activity['type'] == 'Flag':  # Reported content
                     reported = find_reported_object(core_activity['object'])
+                    if announced and reported and (not isinstance(reported, (Post, PostReply)) or
+                                                   announced_from_elsewhere(announced, community, reported)):
+                        log_incoming_ap(id, APLOG_REPORT, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
+                        return
                     if reported:
                         # process_report records only some kinds of target
                         if process_report(user, reported, core_activity, session):
@@ -2199,6 +2206,10 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                 if core_activity['type'] == 'Move':
                     origin_community: Community = find_actor_or_create_cached(core_activity['origin'], community_only=True)
                     target_community = find_actor_or_create_cached(core_activity['target'], community_only=True)
+                    if announced and (community is None or origin_community is None or
+                                      community.id != origin_community.id):
+                        log_incoming_ap(id, APLOG_MOVE, APLOG_FAILURE, saved_json, ANNOUNCED_FROM_ELSEWHERE)
+                        return
                     post = Post.get_by_ap_id(core_activity['object'])
                     if post is None and origin_community and target_community:
                         # retrieve post from remote instance
@@ -2354,6 +2365,9 @@ def process_inbox_request(request_json, store_ap_json, relay_id=None, announce_v
                         core_activity['object'] = undone
                     if not isinstance(core_activity['object'], dict) or 'type' not in core_activity['object']:
                         log_incoming_ap(id, APLOG_NOTYPE, APLOG_FAILURE, saved_json, 'Undo object is not an activity with a type')
+                        return
+                    if announced and only_its_actor_may_send(core_activity, community):   # its object is known only now
+                        log_incoming_ap(id, APLOG_ANNOUNCE, APLOG_FAILURE, saved_json, ANNOUNCED_FOR_ITS_ACTOR)
                         return
                     if core_activity['object']['type'] == 'Follow':  # Unsubscribe from a community or user
                         target_ap_id = core_activity['object']['object']
@@ -4472,6 +4486,25 @@ def announced_from_elsewhere(announced: bool, community: Community | None, targe
 
 
 ANNOUNCED_FROM_ELSEWHERE = 'Announced by a different community'
+ANNOUNCED_FOR_ITS_ACTOR = 'Announced activity refused: only its own actor may send it'
+# What a person or an admin says for themselves, about no community's content
+OWN_ACTIVITY_TYPES = ('Follow', 'Accept', 'Reject', 'Announce', 'QuoteRequest')
+
+
+def only_its_actor_may_send(activity: dict, community: Community | None) -> bool:
+    """Whether an activity inside an Announce, or the one it undoes, is no community's to pass on: a follow or its
+    answer, a boost, a quote request, a personal block or a site ban. Ask it before any arm acts, as those arms take
+    `user` for the proven sender. A Block is a community's own only when it names a community as its target and
+    `community`, the announcer, is one; Lemmy and PieFed send a site ban directly, never announced. An Undo that names
+    its object by id is answered once the object is looked up."""
+    if activity['type'] == 'Undo':
+        undone = activity.get('object')
+        return isinstance(undone, dict) and undone.get('type') != 'Undo' and 'type' in undone and \
+            only_its_actor_may_send(undone, community)
+    if activity['type'] == 'Block':
+        target = activity.get('target')
+        return community is None or not isinstance(target, str) or target.count('/') < 4
+    return activity['type'] in OWN_ACTIVITY_TYPES
 
 
 def process_upvote(user, store_ap_json, request_json, announced, community=None):

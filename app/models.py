@@ -1549,7 +1549,9 @@ class Community(db.Model):
         db.session.query(CommunityFavorite).filter(CommunityFavorite.community_id == self.id).delete()
         db.session.query(Report).filter(Report.suspect_community_id == self.id).delete()
         db.session.query(UserFlair).filter(UserFlair.community_id == self.id).delete()
-        db.session.query(ModLog).filter(ModLog.community_id == self.id).update({ModLog.community_id: None})
+        # the entries outlive the community, and with it who may read them: a private one's stay with the staff
+        db.session.query(ModLog).filter(ModLog.community_id == self.id).update(
+            {ModLog.community_id: None} | ({ModLog.public: False} if self.private else {}))
         db.session.query(ActivityBatch).filter(ActivityBatch.community_id == self.id).delete()
         db.session.query(CommunityThemeAllowed).filter(CommunityThemeAllowed.community_id == self.id).delete()
         db.session.commit()
