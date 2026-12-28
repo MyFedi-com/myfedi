@@ -14,7 +14,7 @@ from app.models import (CommunityBlock, DomainBlock, Instance, InstanceBlock,
                         Language, Post, PostReply, Report, Site, User,
                         UserBlock)
 from app.utils import utcnow
-from tests.factories import (grant_permission, make_community, make_community_member,
+from tests.factories import (grant_permission, make_community, make_community_ban, make_community_member,
                              make_domain, make_instance, make_post,
                              make_post_reply, make_user)
 
@@ -1134,3 +1134,35 @@ def test_an_unknown_post_cannot_be_reported(app, env):
 
     assert as_user(app, outsider).get(
         '/post/999999/report').status_code == 404
+
+
+def test_a_banned_author_may_not_restore_their_own_post(app, env):
+    """A ban that removes content leaves what the author deleted already; the author may not bring it back."""
+    anon, community, post, mod, author, outsider = env
+    post.deleted = True
+    post.deleted_by = author.id
+    make_community_ban(author, community, mod)
+    client = as_user(app, author)
+    token = csrf(app, client)
+
+    response = client.post(f'/post/{post.id}/restore', data={'csrf_token': token})
+
+    assert response.status_code == 403
+    db.session.refresh(post)
+    assert post.deleted is True
+
+
+def test_a_banned_author_may_not_restore_their_own_comment(app, env):
+    anon, community, post, mod, author, outsider = env
+    reply = make_post_reply(post, author)
+    reply.deleted = True
+    reply.deleted_by = author.id
+    make_community_ban(author, community, mod)
+    client = as_user(app, author)
+    token = csrf(app, client)
+
+    response = client.post(f'/post/{post.id}/comment/{reply.id}/restore', data={'csrf_token': token})
+
+    assert response.status_code == 403
+    db.session.refresh(reply)
+    assert reply.deleted is True

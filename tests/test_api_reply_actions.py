@@ -13,7 +13,7 @@ from app import db
 from app.models import (Community, CommunityMember, Language, Notification,
                         Post, PostReply, PostReplyVote, Report, Role,
                         RolePermission, Site, User, role_grant)
-from tests.factories import (staff_role, make_community_member, make_post_reply,
+from tests.factories import (staff_role, make_community_ban, make_community_member, make_post_reply,
                              make_post_reply_vote, make_user)
 
 
@@ -899,3 +899,17 @@ def test_a_stranger_reads_no_reports_for_a_community_they_do_not_moderate(app,
         get_reply_report_list(token(stranger), {'community_id': community.id})
 
     assert str(refused.value) == 'incorrect login'
+
+
+def test_a_banned_author_may_not_restore_their_own_comment(app, env):
+    from app.api.alpha.utils.reply import post_reply_delete
+
+    author, stranger, community, post, reply, baseline = env
+    post_reply_delete(token(author), {'comment_id': reply.id, 'deleted': True})
+    make_community_ban(author, community)
+
+    with pytest.raises(Exception):
+        post_reply_delete(token(author), {'comment_id': reply.id, 'deleted': False})
+
+    db.session.refresh(reply)
+    assert reply.deleted is True

@@ -79,6 +79,7 @@ from app.storefront import current_storefront, storefront_url
 from app.ui_actions import fragment_or_back, to_comment, to_post, to_reply
 from app.emoji_favourites import favourite_emoji
 from app.page_meta import page_description, post_context
+from app.utils import user_banned_from_community
 from app.utils import can_moderate_at_all, etag_stamp, unfiltered_emoji, max_album_images, may_see_removed, post_labels, record_label_change, quoted_etag
 from app.utils import clean_ap_url, can_moderate, is_local_microblogs, render_template, markdown_to_html, validation_required, \
     shorten_string, markdown_to_text, ap_datetime, return_304, \
@@ -2531,7 +2532,8 @@ def post_reply_restore(post_id: int, comment_id: int):
     post, post_reply = post_and_reply_or_404(post_id, comment_id, moderating=True)
 
     if post_reply.user_id == current_user.id or shared_post.can_mod_post(post, current_user, 'remove and restore content'):
-        if post_reply.deleted_by == post_reply.user_id:
+        if post_reply.deleted_by == post_reply.user_id and \
+                not user_banned_from_community(post_reply.user_id, post_reply.community_id):
             was_mod_deletion = False
         elif shared_post.can_mod_post(post, current_user, 'remove and restore content'):
             was_mod_deletion = True

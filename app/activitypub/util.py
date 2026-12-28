@@ -72,6 +72,7 @@ import app.activitypub.serializers.podcast as podcast_serializer   # likewise
 import app.activitypub.featured_collections as featured_collections   # likewise
 import urllib.parse
 from app.permissions import shown_as_admin_ids
+from app.utils import user_banned_from_community
 from app.utils import community_membership_private, recipients_for, holds_blocked_phrase, link_refused
 from app.activitypub.custom_emoji import remote_emoji, learn_emoji, relayed_fetch_waiting, _learns_for, \
     _relayed_fetch_failed, _relayed_fetch_key, _SHORTCODE_RE
@@ -2481,7 +2482,7 @@ def restore_post_or_comment(restorer, to_restore, store_ap_json, request_json, r
     saved_json = request_json if store_ap_json else None
     id = request_json['id']
     community = to_restore.community
-    if (to_restore.user_id == restorer.id or
+    if ((to_restore.user_id == restorer.id and not user_banned_from_community(restorer.id, community.id)) or
             (restorer.instance_id == to_restore.author.instance_id and restorer.is_instance_admin()) or
             community.is_moderator(restorer) or
             community.is_instance_admin(restorer)):

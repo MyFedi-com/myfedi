@@ -1382,6 +1382,9 @@ podcast apps that sync through gpodder.net, can now sign in to a PieFed account.
   who may approve. Each act keeps the website's permission check and goes through the code the website uses: its ban
   and unban, approve and escalate moved into `app/shared/community_bans.py`, `app/shared/post_review.py` and
   `app/shared/report.py` (spec `2026-12-28-c2s-moderation-design.md`).
+- **A banned author may not restore their content.** An author banned from a community may no longer restore a post
+  or comment they deleted there (website, API, or a federated Undo); a ban that removes content now leaves what is
+  deleted already instead of overwriting who deleted it.
 - **Polls are listed, and close for every caller.** The shared keyset listing lists polls, so the C2S reads, a
   Mastodon app's timelines and the website's lists show them; only the alpha API's `get_post_list2` still leaves
   them out, and events stay out (the Owner, 2026-12-26). A poll that has ended takes no vote from the website's

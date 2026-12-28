@@ -19,7 +19,7 @@ from app.onion import apply_audit
 from app.onion_account import audit_ip
 from app.shared.new_content import new_reply
 from app.shared.tasks import task_selector
-from app.utils import recipients_for
+from app.utils import recipients_for, user_banned_from_community
 from app.utils import render_template, authorise_api_user, shorten_string, \
     piefed_markdown_to_lemmy_markdown, markdown_to_html, add_to_modlog, can_create_post_reply, \
     can_upvote, can_downvote, may_take_back_vote, get_recipient_language, user_ip_banned, ip_address, can_moderate, \
@@ -334,7 +334,8 @@ def restore_reply(reply_id, src, auth):
     if not reply.deleted:  # not deleted: nothing to restore or federate
         return (user_id, reply) if src == SRC_API else None
 
-    if reply.deleted_by != reply.user_id:  # an author may not undo a moderator's removal
+    if reply.deleted_by != reply.user_id or user_banned_from_community(reply.user_id, reply.community_id):
+        # an author may not undo a moderator's removal, nor bring a comment back into a community that banned them
         if src == SRC_API:
             raise Exception('Does not have permission')
         abort(403)

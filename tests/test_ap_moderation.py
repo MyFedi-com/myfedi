@@ -943,3 +943,16 @@ def test_a_non_bots_reply_still_moves_the_community_counter(
 
     assert community.post_reply_count == 5
     assert post.reply_count == 5
+
+
+def test_a_banned_author_may_not_restore_their_own_post(app, db_session, redis_lock_only_double):
+    """A ban that removes content leaves what the author deleted already, so the author's Undo is refused."""
+    site, instance, community, author, moderator = seed_moderation_scene()
+    post = make_post(community, author, None, title='a post')
+    post.deleted = True
+    post.deleted_by = author.id
+    make_community_ban(author, community, moderator)
+
+    ap_util.restore_post_or_comment(author, post, False, {'id': 'https://peer.example/activities/undo/2'}, '')
+
+    assert post.deleted is True

@@ -1295,7 +1295,8 @@ def restore_post(post_id: int, src, auth):
         post = db.session.get(Post, post_id) or abort(404)
         if not post.deleted:  # not deleted: nothing to restore or federate
             return (user_id, post) if src == SRC_API else None
-        if post.deleted_by != post.user_id:  # an author may not undo a moderator's removal
+        if post.deleted_by != post.user_id or user_banned_from_community(post.user_id, post.community_id):
+            # an author may not undo a moderator's removal, nor bring a post back into a community that banned them
             if src == SRC_API:
                 raise Exception('Does not have permission')
             abort(403)
