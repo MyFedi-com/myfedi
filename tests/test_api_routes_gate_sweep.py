@@ -132,15 +132,10 @@ class TestEveryRouteRefusesWhenTheApiIsOff:
         # has to name a row; and POST /post/scheduled, whose made-up date is not in the future.
         assert len(unreached) == 6, unreached
 
-    # Left out with the API on. It is swept with the API off above, and has its own tests in test_api_post_list2.py.
-    NOISY = {'/api/alpha/post/list2'}
-
     def test_and_none_of_them_says_so_when_it_is_on(self, env, monkeypatch):
         monkeypatch.setitem(current_app.config, 'ENABLE_ALPHA_API', 'true')
         still_refusing = []
         for method, path, parameters in documented_routes(env.app):
-            if path in self.NOISY:
-                continue
             response = send(env.client, method, path, parameters)
             body = response.get_json(silent=True) or {}
             if body.get('message') == GATE:

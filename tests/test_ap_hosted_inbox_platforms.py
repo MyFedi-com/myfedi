@@ -16,9 +16,9 @@ from app.models import User
 from app.utils import set_setting
 from tests.factories import peer_actor_json, peer_instance
 
-BLOG = 'blog.altstore.io'
+BLOG = 'blog.example.org'
 ACTOR_ID = f'https://{BLOG}/activitypub/adam'
-MICRO_INBOX = 'https://micro.blog/activitypub/groosh/inbox'
+MICRO_INBOX = 'https://micro.blog/activitypub/bob/inbox'
 MICRO_SHARED = 'https://micro.blog/activitypub/shared/inbox'
 ELSEWHERE_INBOX = 'https://elsewhere.example/inbox'
 

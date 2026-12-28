@@ -97,7 +97,7 @@ class TestCreation:
 
         assert_identity_is_consistent(feed)
 
-    def test_the_two_spellings_D1371_produced(self, env):
+    def test_a_name_typed_in_capitals_gives_one_lower_case_url(self, env):
         """A peer treats an `id` and a `url` that differ only in case as two different actors."""
         feed = created(env, 'MyFeed')
 

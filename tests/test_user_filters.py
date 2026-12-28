@@ -357,17 +357,17 @@ def test_a_note_cannot_be_used_to_send_somebody_off_site(app, env):
 
 def follow_payload(token, **overrides):
     """A complete submission of the remote-follow form."""
-    data = {'instance_url': 'mastodon.social', 'instance_type': 'mastodon',
+    data = {'instance_url': 'mastodon.example', 'instance_type': 'mastodon',
             'submit': 'View profile on remote instance', 'csrf_token': token}
     data.update(overrides)
     return data
 
 
 @pytest.mark.parametrize('kind, expected', [
-    ('mastodon', 'https://mastodon.social/@viewer@test.piefed.local'),
-    ('friendica', 'https://mastodon.social/search?q=viewer@test.piefed.local'),
-    ('hubzilla', 'https://mastodon.social/search?q=viewer@test.piefed.local'),
-    ('pixelfed', 'https://mastodon.social/i/results?q=viewer@test.piefed.local'),
+    ('mastodon', 'https://mastodon.example/@viewer@test.piefed.local'),
+    ('friendica', 'https://mastodon.example/search?q=viewer@test.piefed.local'),
+    ('hubzilla', 'https://mastodon.example/search?q=viewer@test.piefed.local'),
+    ('pixelfed', 'https://mastodon.example/i/results?q=viewer@test.piefed.local'),
 ])
 def test_each_remote_software_gets_its_own_url(app, env, kind, expected):
     """Each software has its own shape of URL."""
@@ -405,19 +405,19 @@ def test_the_remote_instance_is_remembered(app, env):
                            data=follow_payload(token))
 
     cookies = ' '.join(response.headers.getlist('Set-Cookie'))
-    assert 'remote_instance_url=mastodon.social' in cookies
+    assert 'remote_instance_url=mastodon.example' in cookies
 
 
 def test_the_remembered_instance_pre_fills_the_form(app, env):
     client, viewer, other = env
-    client.set_cookie('remote_instance_url', 'mastodon.social',
+    client.set_cookie('remote_instance_url', 'mastodon.example',
                       domain='test.piefed.local')
 
     with patch('app.user.routes.render_template',
                return_value='rendered') as render:
         client.get('/u/viewer/fediverse_redirect')
 
-    assert render.call_args.kwargs['form'].instance_url.data == 'mastodon.social'
+    assert render.call_args.kwargs['form'].instance_url.data == 'mastodon.example'
 
 
 @pytest.mark.parametrize('typed', [

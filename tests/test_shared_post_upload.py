@@ -8,7 +8,6 @@ no GET route is needed.
 """
 
 import os
-import sys
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -374,23 +373,15 @@ def test_heic_extension_registers_the_heif_opener(db_session, chdir_upload, http
     monkeypatch.setattr(post_module, 'sanitize_svg',
                         lambda path: (svg_spy_calls.append(path), True)[1])
 
-    had_pillow_avif = sys.modules.pop('pillow_avif', None)
-    try:
-        http_mock.head(url__regex=r'.*').respond(200, headers={'Content-Type': 'image/png'})
-        s = _seed()
-        edit_post(_api_input(), s.post, POST_TYPE_IMAGE, SRC_API, user=s.user,
-                  uploaded_file=make_upload(filename='pic.heic', fmt='PNG'))
+    http_mock.head(url__regex=r'.*').respond(200, headers={'Content-Type': 'image/png'})
+    s = _seed()
+    edit_post(_api_input(), s.post, POST_TYPE_IMAGE, SRC_API, user=s.user,
+              uploaded_file=make_upload(filename='pic.heic', fmt='PNG'))
 
-        assert heif_spy_calls == [True]
-        assert svg_spy_calls == []
-        assert 'pillow_avif' not in sys.modules
-        written = list(chdir_upload.rglob('app/static/media/posts/*/*/*'))
-        assert len(written) == 1
-    finally:
-        if had_pillow_avif is not None:
-            sys.modules['pillow_avif'] = had_pillow_avif
-        else:
-            sys.modules.pop('pillow_avif', None)
+    assert heif_spy_calls == [True]
+    assert svg_spy_calls == []
+    written = list(chdir_upload.rglob('app/static/media/posts/*/*/*'))
+    assert len(written) == 1
 
 
 def test_svg_extension_is_sanitized_successfully(db_session, chdir_upload, http_mock, monkeypatch):

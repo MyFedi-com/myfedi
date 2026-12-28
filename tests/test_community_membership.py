@@ -103,10 +103,9 @@ def test_a_banned_user_cannot_join_even_when_the_cached_list_is_stale(app,
     community, joiner, founder = world
     _ban(community, joiner, founder)
 
-    with patch('app.community.routes.communities_banned_from', return_value=[]):
-        with patch('app.community.routes.flash'):
-            with pytest.raises(Unauthorized):
-                do_subscribe(community.name, joiner.id)
+    with patch('app.utils.communities_banned_from', return_value=[]):
+        with pytest.raises(Unauthorized):
+            do_subscribe(community.name, joiner.id)
 
     assert not _is_member(community, joiner)
 
@@ -135,7 +134,7 @@ def test_an_admin_preload_reports_the_ban_instead_of_raising(app, world):
     community, joiner, founder = world
     _ban(community, joiner, founder)
 
-    with patch('app.community.routes.communities_banned_from', return_value=[]):
+    with patch('app.utils.communities_banned_from', return_value=[]):
         message = do_subscribe(community.name, joiner.id, admin_preload=True)
 
     assert message == {'community': community.ap_id, 'user_banned': True}
@@ -420,10 +419,9 @@ def test_joining_a_remote_community_on_a_dead_instance_sends_nothing(app,
 
     from app.community.subscribe import do_subscribe
 
-    with patch('app.community.routes.send_post_request') as send:
+    with patch('app.community.subscribe.send_post_request') as send:
         with patch.object(Instance, 'online', return_value=False):
-            with patch('app.community.routes.flash'):
-                do_subscribe('theirs@remote.example', joiner.id)
+            do_subscribe('theirs@remote.example', joiner.id)
 
     assert send.call_args_list == []
     assert _is_member(remote, joiner)
@@ -1075,7 +1073,7 @@ def test_a_banned_user_joining_themselves_is_told_why(app, world):
     with app.test_request_context():
         from flask_login import login_user
         login_user(joiner)
-        with patch('app.community.routes.communities_banned_from', return_value=[]):
+        with patch('app.utils.communities_banned_from', return_value=[]):
             with patch('app.community.subscribe.flash') as flashed:
                 with pytest.raises(Unauthorized):
                     do_subscribe(community.name, joiner.id)
@@ -1447,6 +1445,23 @@ def test_onboarding_does_not_join_a_gone_topic_community(app, world):
     assert joined == 1
     assert not _is_member(community, joiner)
     assert _is_member(live, joiner)
+
+
+def test_a_post_teasers_join_link_becomes_a_word(app, world):
+    """The link asks for text, and gets no Leave button in its place. A key is what an approved
+    account has."""
+    community, joiner, founder = world
+    joiner.verified = True
+    joiner.private_key = 'a key'
+    db.session.commit()
+    client = app.test_client()
+    login(client, joiner)
+
+    response = client.post(url(app, 'community.subscribe', actor=community.name),
+                           data={'csrf_token': csrf(app, client), 'reply': 'text'}, headers={'HX-Request': 'true'})
+
+    assert response.status_code == 200 and response.get_data(as_text=True) == 'Joined'
+    assert _is_member(community, joiner)
 
 
 @pytest.mark.parametrize('case', ['unknown', 'gone'])

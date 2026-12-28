@@ -25,7 +25,7 @@ def scene(app, db_session):
     return SimpleNamespace(instance=instance, owner=owner, feed=feed)
 
 
-def a_remote_member(scene, name, domain='remote.example', inbox=None, online=True,
+def a_remote_member(scene, name, domain='remote.example', inbox=None,
                     dormant=False, gone=False):
     """Subscribe a new remote user on `domain` to the scene's feed, setting that instance's inbox and health."""
     instance = (scene.instance if domain == 'remote.example'

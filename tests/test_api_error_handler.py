@@ -87,11 +87,13 @@ class TestTheDeliberateRefusals:
 
     @pytest.mark.parametrize('message', ['incorrect_login', 'No object found.'])
     def test_the_two_quiet_ones_are_not_logged(self, app, message):
-        """These two are too common to be worth a log entry."""
-        with patch.object(current_app.logger, 'exception') as logged:
+        """These two are too common to be worth a log entry, which other refusals get at info."""
+        with patch.object(current_app.logger, 'info') as info, \
+                patch.object(current_app.logger, 'exception') as stack_trace:
             handled(app, Exception(message))
 
-        assert not logged.called
+        assert not info.called
+        assert not stack_trace.called
 
     @pytest.mark.parametrize('refusal', [
         Exception('access_denied'), Exception('Does not have permission'),

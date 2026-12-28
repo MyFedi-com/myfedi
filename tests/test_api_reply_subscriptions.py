@@ -2,9 +2,11 @@
 import pytest
 from flask import g
 from sqlalchemy import text
+from sqlalchemy.exc import NoResultFound
 
 from app import db
-from app.models import Post, PostReply, User
+from app.constants import NOTIF_REPLY
+from app.models import NotificationSubscription, PostReply, User
 
 
 def test_api_reply_subscriptions(app, api_baseline):
@@ -38,43 +40,38 @@ def test_api_reply_subscriptions(app, api_baseline):
         put_reply_subscribe(auth, data)
     assert str(ex.value) == 'A subscription for this comment did not exist.'
 
-    existing_subs = db.session.execute(
-        text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_subs), PostReply.deleted == False).first()
-    if reply:
-        data = {"comment_id": reply.id, "subscribe": True}
-        with pytest.raises(Exception) as ex:
-            put_reply_subscribe(auth, data)
-        assert str(ex.value) == 'A subscription for this comment already existed.'
 
-    reply = PostReply.query.filter(PostReply.deleted == True).first()
-    if reply:
-        data = {"comment_id": reply.id, "subscribe": True}
-        with pytest.raises(Exception):
-            result = put_reply_subscribe(auth, data)
-    reply = PostReply.query.filter_by(deleted=True).join(Post, Post.id == PostReply.post_id).filter_by(
-        deleted=True).first()
-    if reply:
-        data = {"comment_id": reply.id, "subscribe": True}
-        with pytest.raises(Exception):
-            result = put_reply_subscribe(auth, data)
+def test_subscribing_twice_is_refused(app, api_baseline):
+    from app.api.alpha.utils.reply import put_reply_subscribe
 
-    existing_subs = db.session.execute(
-        text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_subs), PostReply.deleted == True).first()
-    if reply:
-        data = {"comment_id": reply.id, "subscribe": False}
-        with pytest.raises(Exception):
-            result = put_reply_subscribe(auth, data)
-    existing_subs = db.session.execute(
-        text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 4'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_subs), PostReply.deleted == True).join(Post,
-                                                                                                    Post.id == PostReply.post_id).filter_by(
-        deleted=True).first()
-    if reply:
-        data = {"comment_id": reply.id, "subscribe": False}
-        with pytest.raises(Exception):
-            result = put_reply_subscribe(auth, data)
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    data = {'comment_id': api_baseline.reply1.id, 'subscribe': True}
+    put_reply_subscribe(auth, data)
+
+    with pytest.raises(Exception) as ex:
+        put_reply_subscribe(auth, data)
+
+    assert str(ex.value) == 'A subscription for this comment already existed.'
+
+
+@pytest.mark.parametrize('deleted', ['reply1', 'post1'])
+@pytest.mark.parametrize('subscribe', [True, False])
+def test_a_deleted_comments_subscription_cannot_be_changed(app, api_baseline, subscribe, deleted):
+    """Neither made nor ended, whether the comment is deleted or the post it is on."""
+    from app.api.alpha.utils.reply import put_reply_subscribe
+
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    reply = api_baseline.reply1
+    if not subscribe:
+        put_reply_subscribe(auth, {'comment_id': reply.id, 'subscribe': True})
+    getattr(api_baseline, deleted).deleted = True
+    db.session.commit()
+
+    with pytest.raises(NoResultFound):
+        put_reply_subscribe(auth, {'comment_id': reply.id, 'subscribe': subscribe})
+
+    held = NotificationSubscription.query.filter_by(user_id=api_baseline.user1.id, entity_id=reply.id,
+                                                    type=NOTIF_REPLY)
+    assert held.count() == (0 if subscribe else 1)

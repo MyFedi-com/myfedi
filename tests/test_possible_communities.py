@@ -7,6 +7,7 @@ only get 'Others'.
 from flask_login import login_user
 
 from app import db
+from app.models import CommunityFavorite
 from app.utils import possible_communities
 from tests.factories import (make_community, make_community_member, make_instance, make_instance_ban,
                              make_user)
@@ -109,6 +110,33 @@ class TestGrouping:
         result = anon(app)
 
         assert result == {}
+
+
+class TestFavorites:
+    """The communities a reader marked as favorites come first, under a heading of their own."""
+
+    def test_a_favorite_appears_under_favorites_and_nowhere_else(self, app, db_session):
+        """It is also joined, which would list it again further down."""
+        make_instance('favorites.example')
+        viewer = make_user(None, 'favoritesviewer', local=True)
+        viewer.hide_nsfw = 0
+        viewer.hide_nsfl = 0
+        db.session.commit()
+        second, first = make_community('favoritezebra'), make_community('favoriteapple')
+        second.title, first.title = 'Zebra', 'Apple'
+        joined = make_community('justjoined')
+        for community in (second, first, joined):
+            make_community_member(viewer, community)
+        db.session.add_all([CommunityFavorite(user_id=viewer.id, community_id=community.id)
+                            for community in (second, first)])
+        db.session.commit()
+
+        result = as_user(app, viewer)
+
+        assert next(iter(result)) == 'Favorites'
+        assert ids_in(result['Favorites']) == [first.id, second.id]
+        assert ids_in(result['Joined communities']) == [joined.id]
+        assert not {first.id, second.id} & set(ids_in(result.get('Others', [])))
 
 
 class TestDedup:

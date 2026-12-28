@@ -95,29 +95,29 @@ class TestServerViewSelect:
         assert list(view_rows(app, live, blocked_instance_ids=[live.remote.id])) == ['microblogs@other.example']
 
     @pytest.mark.parametrize('search, expected', [
-        ('microblogs', {'microblogs@mastodon.example', 'microblogs@infosec.exchange'}),
-        ('InfoSec', {'microblogs@infosec.exchange'}),
+        ('microblogs', {'microblogs@mastodon.example', 'microblogs@security.example'}),
+        ('Security', {'microblogs@security.example'}),
         ('%', set()),
         ('_', set()),
     ])
     def test_search_matches_the_title_literally(self, app, live, search, expected):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
         assert set(view_rows(app, live, search=search)) == expected
 
     def test_the_instance_filter_picks_one_host(self, app, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
-        assert list(view_rows(app, live, host='InfoSec.Exchange')) == ['microblogs@infosec.exchange']
+        assert list(view_rows(app, live, host='Security.Example')) == ['microblogs@security.example']
 
     def test_excluded_keywords_hide_matching_titles(self, app, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
         assert list(view_rows(app, live, exclude_keywords=('MASTODON', ' ', '', '_'))) == \
-            ['microblogs@infosec.exchange']
+            ['microblogs@security.example']
 
     def test_hosts_differing_only_by_case_are_one_row(self, app, live):
         server(live, 'Dup.example')
@@ -281,19 +281,19 @@ class TestTheList:
 
     def test_search_microblogs_lists_every_server_view(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
         html = microblog_live_client.get('/communities?search=microblogs').get_data(as_text=True)
 
-        assert VIEW_LINK in html and 'href="/c/microblogs@infosec.exchange"' in html
+        assert VIEW_LINK in html and 'href="/c/microblogs@security.example"' in html
 
     def test_a_host_search_finds_its_view(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
-        html = microblog_live_client.get('/communities?search=infosec').get_data(as_text=True)
+        html = microblog_live_client.get('/communities?search=security').get_data(as_text=True)
 
-        assert 'href="/c/microblogs@infosec.exchange"' in html and VIEW_LINK not in html
+        assert 'href="/c/microblogs@security.example"' in html and VIEW_LINK not in html
 
     def test_the_unfiltered_list_includes_views(self, microblog_live_client, live):
         live.toot()
@@ -326,23 +326,23 @@ class TestTheList:
 
     def test_subscribed_lists_the_server_views_the_viewer_joined_and_no_others(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
         join_server_view(live.viewer.id, live.remote)
         login(microblog_live_client, live.viewer)
 
         html = microblog_live_client.get('/communities?subscribe_select=subscribed').get_data(as_text=True)
 
-        assert VIEW_LINK in html and 'href="/c/microblogs@infosec.exchange"' not in html
+        assert VIEW_LINK in html and 'href="/c/microblogs@security.example"' not in html
 
     def test_not_subscribed_lists_the_server_views_the_viewer_has_not_joined(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
         join_server_view(live.viewer.id, live.remote)
         login(microblog_live_client, live.viewer)
 
         html = microblog_live_client.get('/communities?subscribe_select=not_subscribed').get_data(as_text=True)
 
-        assert VIEW_LINK not in html and 'href="/c/microblogs@infosec.exchange"' in html
+        assert VIEW_LINK not in html and 'href="/c/microblogs@security.example"' in html
 
     def test_subscribed_lists_no_server_view_for_a_viewer_who_joined_none(self, microblog_live_client, live):
         live.toot()
@@ -404,14 +404,14 @@ class TestTheList:
 
     def test_a_keyword_filter_hides_matching_views_only(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
         live.viewer.community_keyword_filter = 'mastodon.example'
         db.session.commit()
         login(microblog_live_client, live.viewer)
 
         html = microblog_live_client.get('/communities?search=microblogs').get_data(as_text=True)
 
-        assert VIEW_LINK not in html and 'href="/c/microblogs@infosec.exchange"' in html
+        assert VIEW_LINK not in html and 'href="/c/microblogs@security.example"' in html
 
     def test_a_filtered_out_microblogs_community_hides_the_views(self, microblog_live_client, live):
         live.toot()
@@ -427,7 +427,7 @@ class TestWithoutInstanceDetails:
 
     def test_a_visitor_sees_no_server_view(self, microblog_live_client, live):
         live.toot()
-        server(live, 'infosec.exchange')
+        server(live, 'security.example')
 
         html = microblog_live_client.get('/communities?search=microblogs').get_data(as_text=True)
 

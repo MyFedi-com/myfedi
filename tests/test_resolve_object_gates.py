@@ -273,10 +273,6 @@ def _get(app, user, url):
                                  headers={'Authorization': f'Bearer {user.encode_jwt_token()}'})
 
 
-def _onion(post_or_reply):
-    post_or_reply.local_only = True
-
-
 def _refused_cases(app, world):
     """(kind, why) -> the url of a stored object this caller may not open, for every kind of object."""
     onion = domain_for_host('abc.onion')

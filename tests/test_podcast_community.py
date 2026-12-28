@@ -238,6 +238,15 @@ def test_a_resync_cleans_the_document_as_creation_does(app, db_session):
     assert community.ap_outbox_url == f'{ACTOR}/outbox'   # a document's bad outbox does not erase a good one
 
 
+def test_a_summary_in_plain_text_becomes_a_paragraph(app, db_session):
+    peer_instance(PEER)
+    user = actor_json_to_model(podcast_document(), 'mypodcast', PEER)
+
+    ensure_podcast_community(user, podcast_document(summary='Two people talk'))
+
+    assert Community.query.one().description_html == '<p>Two people talk</p>'
+
+
 def test_a_resync_leaves_the_ban_alone(app, db_session):
     peer_instance(PEER)
     user = actor_json_to_model(podcast_document(), 'mypodcast', PEER)
@@ -278,48 +287,48 @@ def test_a_community_created_concurrently_is_handed_out_after_the_insert_fails(a
     assert Community.query.count() == 1
 
 
-KALIMERA_HOST = 'pirate.mxtthxw.art'
-KALIMERA = f'https://{KALIMERA_HOST}/@thekalimerashow'
+MORNING_HOST = 'podcasts.example'
+MORNING = f'https://{MORNING_HOST}/@themorningshow'
 
 
-def kalimera_document():
-    return peer_actor_json('Person', name='thekalimerashow', server=KALIMERA_HOST,
-                           fields={'id': KALIMERA, 'type': 'Podcast', 'name': 'The Kalimera Show',
-                                   'inbox': f'{KALIMERA}/inbox', 'outbox': f'{KALIMERA}/outbox'})
+def morning_show_document():
+    return peer_actor_json('Person', name='themorningshow', server=MORNING_HOST,
+                           fields={'id': MORNING, 'type': 'Podcast', 'name': 'The Morning Show',
+                                   'inbox': f'{MORNING}/inbox', 'outbox': f'{MORNING}/outbox'})
 
 
 def test_a_twin_gets_a_remote_groups_ap_id_not_the_users(app, db_session):
     """A podcast found by its handle is stored with a User ap_id of '@name@host'; its twin is 'name@host', as
     actor_json_to_model stores every other remote community."""
-    peer_instance(KALIMERA_HOST)
+    peer_instance(MORNING_HOST)
 
-    user = actor_json_to_model(kalimera_document(), '@thekalimerashow', KALIMERA_HOST)
+    user = actor_json_to_model(morning_show_document(), '@themorningshow', MORNING_HOST)
 
     community = Community.query.one()
-    assert user.ap_id == '@thekalimerashow@pirate.mxtthxw.art'
-    assert community.ap_id == 'thekalimerashow@pirate.mxtthxw.art'
+    assert user.ap_id == '@themorningshow@podcasts.example'
+    assert community.ap_id == 'themorningshow@podcasts.example'
 
 
 def test_a_twin_stored_with_the_old_at_prefixed_ap_id_is_corrected_on_resync(app, db_session):
-    peer_instance(KALIMERA_HOST)
-    actor_json_to_model(kalimera_document(), '@thekalimerashow', KALIMERA_HOST)
+    peer_instance(MORNING_HOST)
+    actor_json_to_model(morning_show_document(), '@themorningshow', MORNING_HOST)
     community = Community.query.one()
-    community.ap_id = '@thekalimerashow@pirate.mxtthxw.art'
+    community.ap_id = '@themorningshow@podcasts.example'
     db.session.commit()
 
-    actor_json_to_model(kalimera_document(), '@thekalimerashow', KALIMERA_HOST)
+    actor_json_to_model(morning_show_document(), '@themorningshow', MORNING_HOST)
 
-    assert Community.query.one().ap_id == 'thekalimerashow@pirate.mxtthxw.art'
+    assert Community.query.one().ap_id == 'themorningshow@podcasts.example'
 
 
 def test_the_twins_link_and_url_have_no_at_prefix_and_resolve_to_it(app, db_session):
-    peer_instance(KALIMERA_HOST)
-    actor_json_to_model(kalimera_document(), '@thekalimerashow', KALIMERA_HOST)
+    peer_instance(MORNING_HOST)
+    actor_json_to_model(morning_show_document(), '@themorningshow', MORNING_HOST)
     community = Community.query.one()
 
     with app.test_request_context():
         url = url_for('activitypub.community_profile', actor=community.link())
 
-    assert community.link() == 'thekalimerashow@pirate.mxtthxw.art'
-    assert url == '/c/thekalimerashow@pirate.mxtthxw.art'
+    assert community.link() == 'themorningshow@podcasts.example'
+    assert url == '/c/themorningshow@podcasts.example'
     assert Community.query.filter_by(ap_id=community.link(), banned=False).one().id == community.id

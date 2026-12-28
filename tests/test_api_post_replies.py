@@ -284,9 +284,25 @@ class TestTheReadersOwnState:
 
 class TestSorts:
     """The order of the top-level comments."""
-    @pytest.mark.parametrize('sort', ['New', 'Old', 'Top', 'Hot', 'Nonsense'])
-    def test_every_sort_answers(self, env, sort):
+    @pytest.mark.parametrize('sort, first', [('Old', 'oldest'), ('Hot', 'hottest'), ('Top', 'best'), ('New', 'newest')])
+    def test_every_sort_puts_its_own_thread_first(self, env, sort, first):
+        from datetime import timedelta
+
+        from app.models import utcnow
+        now = utcnow()
+        env.top.ranking = env.top.score = 0
+        for body, age, ranking, score in (('oldest', 40, 2, 2), ('hottest', 30, 9, 3), ('best', 20, 3, 9),
+                                          ('newest', -5, 1, 1)):
+            thread = make_post_reply(env.post, env.author, body=body)
+            thread.path, thread.depth = [0, thread.id], 0
+            thread.posted_at, thread.ranking, thread.score = now - timedelta(minutes=age), ranking, score
+        db.session.commit()
         res = get_post_replies(None, {'post_id': env.post.id, 'sort': sort})
+        assert res['comments'][0]['comment']['body'] == first
+        assert len(res['comments']) == 5
+
+    def test_an_unknown_sort_still_answers(self, env):
+        res = get_post_replies(None, {'post_id': env.post.id, 'sort': 'Nonsense'})
         assert flatten(res['comments']) == ['top', 'child', 'grand']
 
     def test_the_new_sort_puts_the_newest_thread_first(self, env):

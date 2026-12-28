@@ -1,4 +1,6 @@
 """app/media_captions.py: WebVTT taken apart and written again, transcripts and chapters."""
+import time
+
 import pytest
 
 from app.media_captions import (MAX_CAPTIONS, CaptionError, Cue, chapters_from_peertube, chapters_of, chapters_text,
@@ -113,7 +115,6 @@ class TestSecurityReview:
     """Hostile caption and chapter text is refused or parsed in linear time, and never writes a cue of its own."""
 
     def test_a_line_of_angle_brackets_is_linear(self):
-        import time
         started = time.monotonic()
         cues = parse_vtt('WEBVTT\n\n00:00.000 --> 00:01.000\n' + '<' * 4000 + '\n')
         assert cues == [Cue(0, 1000, '<' * 500)]   # kept as text (no tag closes), cut to the cue cap
@@ -138,10 +139,11 @@ class TestSecurityReview:
             clean_vtt('WEBVTT\n\n' + cues)   # about 510 KB sent, 2.5 MB once each & is &amp;
 
     def test_a_chapter_line_of_spaces_is_linear(self):
-        import time
+        """A pattern that backtracked over the spaces would take minutes on the longest line allowed."""
         started = time.monotonic()
-        assert parse_chapters('0:00 a' + ' ' * 19990 + 'b') == [] if False else True
-        with pytest.raises(CaptionError):
-            parse_chapters('0:00 a' + ' ' * 19990 + 'b')   # past the line cap
         assert parse_chapters('0:00 a' + ' ' * 4000 + 'b') == [{'start_s': 0, 'title': 'a b'}]
         assert time.monotonic() - started < 1
+
+    def test_a_chapter_line_past_the_cap_is_refused(self):
+        with pytest.raises(CaptionError):
+            parse_chapters('0:00 a' + ' ' * 19990 + 'b')

@@ -55,7 +55,7 @@ def test_custom_emojis_are_this_instances_own(world):
 @pytest.mark.parametrize('path, expected', [('/api/v1/filters', []), ('/api/v2/filters', []),
                                             ('/api/v1/followed_tags', []), ('/api/v1/markers', {})],
                          ids=['filters-v1', 'filters-v2', 'followed-tags', 'markers'])
-def test_what_piefed_keeps_no_copy_of_is_empty(world, path, expected):
+def test_a_new_account_has_no_filters_followed_tags_or_markers(world, path, expected):
     response = _get(world, path)
     assert response.status_code == 200 and response.get_json() == expected
     assert _get(world, path, token=False).status_code == 401

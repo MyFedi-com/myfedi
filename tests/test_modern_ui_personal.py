@@ -360,7 +360,7 @@ class TestPagesOfAService:
                                 member=False, prepaid=set(), complimentary=False, currency_name=None)
         assert modern.select('.m-person a[href^="/auth/login"]') and posting(classic) == posting(modern) == set()
 
-    def test_choosing_an_account_and_the_password_shown_once(self, shown, world):
+    def test_choosing_an_account(self, shown, world):
         service = SimpleNamespace(name='bluesky', variant_label=lambda variant: 'Bluesky')
         classic, modern = shown('user/connection_choose.html', title='Connected accounts', service=service, variant='', names=['ana', 'bo'])
         assert posting(classic) == posting(modern) and named(classic) == named(modern) == {'account'}

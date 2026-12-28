@@ -189,12 +189,6 @@ class TestWhatTheCallerGetsBack:
                 return_value=httpx.Response(503))
             assert send(app, keypair, activity).status_code == 503
 
-    def test_nothing_in_the_source_raises_on_a_status_any_more(self):
-        from pathlib import Path
-        source = Path('app/activitypub/signature.py').read_text(encoding='utf8')
-        assert 'raise ValueError(' not in source or \
-            'POST error to' not in source
-
     def test_async_sending_returns_the_pieces_instead_of_sending(self, app,
                                                                  keypair,
                                                                  activity):

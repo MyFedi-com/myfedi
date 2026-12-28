@@ -2,13 +2,14 @@
 browser is banned, is refused with the same answer as a wrong password. User 1 is exempt from every ban.
 """
 import contextlib
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 
 import app.shared.auth as auth_module
 from app import db
-from app.models import Instance, IpBan, User
+from app.models import Instance, IpBan, User, utcnow
 from app.shared.auth import api_log_user_in
 from tests.factories import make_instance, make_user
 
@@ -187,8 +188,10 @@ def test_only_the_id_1_account_is_ban_exempt(app, db_session):
 
 
 def test_log_user_in_stamps_last_seen_and_ip(app, db_session, monkeypatch):
-    """The address proves the stamp. `last_seen` does not: the column has a default, so it is set either way."""
+    """`last_seen` starts a month old, as the column has a default that would look like a stamp."""
     s = _seed_login_user()
+    s.user.last_seen = utcnow() - timedelta(days=30)
+    db.session.commit()
     assert s.user.ip_address is None
 
     with app.test_request_context('/'):
@@ -198,7 +201,7 @@ def test_log_user_in_stamps_last_seen_and_ip(app, db_session, monkeypatch):
     db.session.expire_all()
     stored = db.session.get(User, s.user.id)
     assert stored.ip_address == '198.51.100.9'
-    assert stored.last_seen is not None
+    assert utcnow() - stored.last_seen < timedelta(minutes=5)
 
 
 def test_log_user_in_survives_a_failing_ldap_sync(app, db_session, monkeypatch):

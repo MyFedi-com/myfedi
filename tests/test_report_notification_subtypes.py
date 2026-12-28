@@ -115,16 +115,15 @@ class TestEachBranchTellsEveryoneTheSameThing:
 class TestTheSubtypeChoosesWhatIsShown:
     """The template's side: the keys each block reads, and that producers supply them."""
 
-    def test_every_subtype_a_producer_raises_has_a_template_block(self):
-        """A subtype with no block shows the recipient an empty notification."""
-        blocks = set(template_blocks())
-        # `blocks` has only the subtypes whose block reads targets; one that reads none is fine
-        known = {'user_reported', 'post_reported', 'comment_reported',
-                 'post_from_suspicious_domain', 'post_with_suspicious_image',
-                 'post_mention', 'comment_mention'}
-        assert known <= blocks | (known - blocks), 'sanity'
-        for subtype in known & blocks:
-            assert template_blocks()[subtype], subtype
+    def test_every_report_subtype_but_one_has_a_template_block(self):
+        """A report with no block shows the recipient an empty notification. `community_reported` has none: a fault of
+        the app, asserted as it is. When it gets its block, the last line must expect an empty set.
+        """
+        raised = {subtype for _path, _line, subtype, _keys in producers() if subtype.endswith('_reported')}
+        handled = set(re.findall(r'if notification\.subtype\s*==\s*"([^"]+)"', TEMPLATE.read_text()))
+
+        assert {'user_reported', 'post_reported', 'comment_reported'} <= raised
+        assert raised - handled == {'community_reported'}
 
     @pytest.mark.parametrize('subtype', ['post_reported', 'comment_reported'])
     def test_the_report_blocks_read_the_keys_a_report_dict_has(self, subtype):

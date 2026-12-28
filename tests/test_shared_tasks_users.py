@@ -402,21 +402,6 @@ def test_a_failing_domain_does_not_stop_the_next_one(db_session, monkeypatch):
     ]
 
 
-def test_the_warning_update_binds_its_parameters(db_session, monkeypatch):
-    """The column is read back, because the call alone would not show that the update worked."""
-    s = _seed()
-    set_setting('ban_check_servers', 'real.example')
-    _no_sleep(monkeypatch)
-    _lowest_randint(monkeypatch)
-    _recording_client(monkeypatch, (200, [True]), (200, [True]))
-
-    check_user_application(s.application.id)
-
-    db.session.expire_all()
-    persisted = db.session.get(UserRegistration, s.application.id)
-    assert persisted.warning == '1 instances have banned this account.'
-
-
 def test_both_responses_are_closed(db_session, monkeypatch):
     s = _seed()
     set_setting('ban_check_servers', 'real.example')

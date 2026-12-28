@@ -917,11 +917,8 @@ def test_blocking_twice_does_not_add_a_second_row(app, community_world):
                                           community_id=community.id).count() == 1
 
 
-def test_blocking_from_a_post_page_redirects_the_htmx_caller(app,
-                                                             community_world):
-    """Despite its name, the request comes from the home page (`HX-Current-Url: /`), and the reader is sent there
-    again.
-    """
+def test_blocking_from_the_home_page_sends_the_htmx_caller_there_again(app, community_world):
+    """`HX-Current-Url` is the page the button was on."""
     community, moderator, second, member = community_world
     client = app.test_client()
     login(client, member)

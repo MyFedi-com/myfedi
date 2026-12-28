@@ -226,13 +226,17 @@ class TestTheRecipientFilter:
         assert 'https://mod-host.test/inbox' in sent
 
     def test_an_instance_that_is_gone_forever_is_skipped(self, env):
-        """Both `following_instances` and `online()` refuse such an instance; this shows only that they agree."""
+        """Both `following_instances` and `online()` refuse such an instance. Each is asked by itself, as the send alone
+        cannot show that one of them stopped."""
         env.plain_host.gone_forever = True
         db.session.commit()
 
         sent, _, _ = _announce(env)
 
         assert 'https://plain-host.test/inbox' not in sent
+        assert 'https://mod-host.test/inbox' in sent
+        assert env.plain_host not in env.community.following_instances(include_dormant=True)
+        assert not env.plain_host.online()
 
     def test_a_dormant_instance_is_in_the_list_and_skipped_by_online(self, env):
         """Dormant hosts are listed so that one can be woken; `online()` still keeps this one out of the send."""

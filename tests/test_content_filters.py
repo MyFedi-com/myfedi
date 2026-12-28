@@ -27,18 +27,21 @@ def env(app, api_baseline):
 SPOILERS = {'spoilers': ['ass']}
 
 
-def post_says(env, title, filters=SPOILERS, viewer=None):
+SOMEBODY_ELSE = object()   # env.viewer; None is a viewer too, the anonymous one
+
+
+def post_says(env, title, filters=SPOILERS, viewer=SOMEBODY_ELSE):
     env.post.title = title
     db.session.commit()
     return env.post.blocked_by_content_filter(
-        filters, env.viewer if viewer is None else viewer)
+        filters, env.viewer if viewer is SOMEBODY_ELSE else viewer)
 
 
-def reply_says(env, body, filters=SPOILERS, viewer=None):
+def reply_says(env, body, filters=SPOILERS, viewer=SOMEBODY_ELSE):
     env.reply.body = body
     db.session.commit()
     return env.reply.blocked_by_content_filter(
-        filters, env.viewer if viewer is None else viewer)
+        filters, env.viewer if viewer is SOMEBODY_ELSE else viewer)
 
 
 class TestWhatAFilterMatches:
@@ -93,11 +96,12 @@ class TestWhatAFilterMatches:
         assert post_says(env, 'the ending', filters) == 'spoilers'
         assert reply_says(env, 'the football', filters) == 'sport'
 
-    def test_the_first_matching_filter_wins(self, env):
-        filters = {'a': ['word'], 'b': ['word']}
+    @pytest.mark.parametrize('first, second', [('a', 'b'), ('b', 'a')])
+    def test_the_first_matching_filter_wins(self, env, first, second):
+        filters = {'no match': ['other'], first: ['word'], second: ['word']}
 
-        assert post_says(env, 'word', filters) in ('a', 'b')
-        assert reply_says(env, 'word', filters) in ('a', 'b')
+        assert post_says(env, 'word', filters) == first
+        assert reply_says(env, 'word', filters) == first
 
     @pytest.mark.parametrize('filters', [None, {}, {'empty': []}])
     def test_no_filters_means_nothing_is_hidden(self, env, filters):

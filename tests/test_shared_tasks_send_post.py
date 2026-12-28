@@ -240,8 +240,11 @@ def test_the_mention_notification_uses_ap_id_when_the_author_has_one(db_session)
 
 
 def test_a_dormant_community_instance_stops_before_the_builder(db_session):
-    """The notification shows that `send_post` ran. It is written before this check."""
-    s = _seed(body='hello @mentioned@test.piefed.local')
+    """The notification shows that `send_post` ran: it is written before this check. The community has a follower
+    elsewhere, and a send to it would store a log row even though its inbox has no route.
+    """
+    s = _seed(body='hello @mentioned@test.piefed.local', with_keys=True)
+    _community_follower(s)
     mentioned = make_user(s.instance, 'mentioned', local=True)
     s.instance.dormant = True
     db.session.commit()
@@ -249,11 +252,13 @@ def test_a_dormant_community_instance_stops_before_the_builder(db_session):
     _send(s.post)
 
     assert Notification.query.filter_by(user_id=mentioned.id).count() == 1
+    assert ActivityPubLog.query.count() == 0
 
 
 def test_a_gone_forever_instance_also_stops(db_session):
     """`dormant` and `gone_forever` each take an instance offline, so each has its own test."""
-    s = _seed(body='hello @mentioned@test.piefed.local')
+    s = _seed(body='hello @mentioned@test.piefed.local', with_keys=True)
+    _community_follower(s)
     mentioned = make_user(s.instance, 'mentioned', local=True)
     s.instance.gone_forever = True
     db.session.commit()
@@ -261,11 +266,13 @@ def test_a_gone_forever_instance_also_stops(db_session):
     _send(s.post)
 
     assert Notification.query.filter_by(user_id=mentioned.id).count() == 1
+    assert ActivityPubLog.query.count() == 0
 
 
 @pytest.mark.parametrize('flag', ['local_only', 'private'])
 def test_a_local_only_or_private_community_stops_before_the_builder(db_session, flag):
-    s = _seed(body='hello @mentioned@test.piefed.local')
+    s = _seed(body='hello @mentioned@test.piefed.local', with_keys=True)
+    _community_follower(s)
     mentioned = make_user(s.instance, 'mentioned', local=True)
     setattr(s.community, flag, True)
     make_community_member(mentioned, s.community)   # a private community's posts are told to its members only
@@ -273,10 +280,12 @@ def test_a_local_only_or_private_community_stops_before_the_builder(db_session, 
     _send(s.post)
 
     assert Notification.query.filter_by(user_id=mentioned.id).count() == 1
+    assert ActivityPubLog.query.count() == 0
 
 
 def test_a_banned_author_stops_before_the_builder(db_session):
-    s = _seed(body='hello @mentioned@test.piefed.local')
+    s = _seed(body='hello @mentioned@test.piefed.local', with_keys=True)
+    _community_follower(s)
     mentioned = make_user(s.instance, 'mentioned', local=True)
     db.session.add(CommunityBan(user_id=s.user.id, community_id=s.community.id))
     db.session.commit()
@@ -284,6 +293,7 @@ def test_a_banned_author_stops_before_the_builder(db_session):
     _send(s.post)
 
     assert Notification.query.filter_by(user_id=mentioned.id).count() == 1
+    assert ActivityPubLog.query.count() == 0
 
 
 def test_a_remote_community_on_a_blocked_instance_stops(db_session):

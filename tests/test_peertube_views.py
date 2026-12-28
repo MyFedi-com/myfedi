@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import inspect
+from sqlalchemy import event, inspect, text
 
 from app import cache, db
 from app.constants import POST_TYPE_VIDEO
@@ -168,12 +168,27 @@ def test_the_count_is_the_videos_views_its_sort_and_the_servers(world):
 
 
 def test_two_viewers_at_once_are_both_counted(world):
-    """The count is one UPDATE that adds one, not a read and a write, so no view is lost to another."""
+    """The count is one UPDATE that adds one, not a read and a write, so no view is lost to another. The second view is
+    committed on a connection of its own just before the first one's UPDATE runs, which is too late for a read.
+    """
     post = _video(world)
-    with patch.object(views, '_add_one', wraps=views._add_one) as added:
+    post_id = post.id
+    others = []
+
+    def another_view(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith('UPDATE post ') and not others:
+            others.append(statement)
+            with db.engine.begin() as connection:
+                connection.execute(text('UPDATE post SET view_count = view_count + 1 WHERE id = :id'), {'id': post_id})
+
+    event.listen(db.engine, 'before_cursor_execute', another_view)
+    try:
         _watch(world, post, world['person'], 30)
-        _watch(world, post, world['other'], 30)
-    assert added.call_count == 2 and _views(post) == 2
+    finally:
+        event.remove(db.engine, 'before_cursor_execute', another_view)
+
+    assert len(others) == 1
+    assert _views(post) == 2
 
 
 def test_a_videos_player_settings_take_what_already_holds(world):

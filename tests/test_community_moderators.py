@@ -842,8 +842,8 @@ def test_the_last_owner_cannot_stand_down(app, env):
     assert 'must have one or more owners' in messages
 
 
-def test_an_owner_can_remove_another_owner(app, env):
-    """Despite its name: an ordinary owner cannot remove a co-owner, only themselves."""
+def test_an_owner_cannot_remove_another_owner(app, env):
+    """An ordinary owner may only remove themselves."""
     client, first, second, owner, member = env
     make_owner(member, first)
     token = csrf(app, client)

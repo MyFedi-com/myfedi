@@ -155,12 +155,15 @@ def _all(results: list[tuple[list[str], list[str]]]) -> tuple[list[str], list[st
 
 
 def _struct(value, fields: list[dict], model: dict, path: str, bound: dict, name: str) -> tuple[list, list]:
-    """check() for a struct's fields. A flattened field is skipped, so nothing checks what it holds."""
+    """check() for a struct's fields. A flattened field of any keys and values refuses nothing, so it is skipped; one of
+    another type is not modelled here, and its contract is refused as incomplete rather than passed unchecked."""
     if not isinstance(value, dict):
         return [f'{path}: not an object (a {name}): {json.dumps(value)[:60]}'], []
     refusals, losses = [], []
     for field in fields:
         if field['flatten']:
+            if field['type'] not in ('Map<String,Value>', 'HashMap<String,Value>', 'BTreeMap<String,Value>'):
+                raise Incomplete(f'{name}.{field["key"]} flattens a {field["type"]}, which is not checked (at {path})')
             continue
         where = f"{path}.{field['key']}"
         present = [key for key in [field['key']] + field['aliases'] if key in value]

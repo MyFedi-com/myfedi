@@ -298,10 +298,8 @@ def test_a_local_only_reply_whose_path_cannot_be_read_is_hidden_off_the_onion(ap
 def test_a_local_only_reply_whose_ancestor_was_purged_is_hidden_off_the_onion(app, world):
     """Nothing can say whose thread it was, so it fails closed."""
     deeper = reply_to(world.first_post, world.first_under_onion_reply, world.first_bob)
-    gone = world.onion_under_first.id
     world.first_under_onion_reply.path = [0, 2 ** 30, world.first_under_onion_reply.id]   # an ancestor nobody holds
     db.session.commit()
-    assert gone   # the chain's own onion reply still stands; the purged id is the one in the path
     rows = {'reply': world.first_under_onion_reply, 'deeper': deeper}
     assert hidden(app, FIRST, True, rows) == {'reply', 'deeper'}
     assert hidden(app, ONION, True, rows) == set()

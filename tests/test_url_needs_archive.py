@@ -11,8 +11,7 @@ class TestHostIsNotMangled:
         """Removing the interior 'www.' would make this host 'nytimes.com'."""
         assert url_needs_archive('https://nywww.times.com/x') is False
 
-    def test_an_interior_www_does_not_produce_a_false_negative(self):
-        """This does not detect the mangling by itself: 'anytimes.com', the mangled host, is not on the list either."""
+    def test_a_subdomain_of_a_listed_site_is_not_the_listed_site(self):
         assert url_needs_archive('https://awww.nytimes.com/x') is False
 
 

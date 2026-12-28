@@ -152,8 +152,9 @@ class TestOnAnInstanceThatHasNeverSavedTheSetting:
     def test_the_admin_page_says_the_same(self, env):
         assert _misc_form(env).captcha_enabled.data is True
 
-    def test_the_nodeinfo_document_says_the_same(self, env):
-        assert get_setting('captcha_enabled', True) is True
+    def test_the_lemmy_site_document_says_the_same(self, env):
+        document = env.app.test_client().get('/api/v3/site').get_json()
+        assert document['site_view']['local_site']['captcha_enabled'] is True
 
     def test_saving_the_page_unchanged_leaves_the_captcha_on(self, env):
         """The box is posted back as it was rendered, and the captcha must survive."""

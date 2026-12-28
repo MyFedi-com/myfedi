@@ -298,30 +298,41 @@ class TestRefreshingAFeed:
 
 class TestTheHandReadingIsGone:
     def test_no_code_indexes_into_an_icon_or_image_by_hand(self):
-        """Every reader of an actor's icon or image must go through image_url_from. Scans the lines of app/ for the
-        subscripts, leaving out comments and the lines of string literals."""
-        import ast
-        from pathlib import Path
-
-        def prose_lines(tree):
-            """Every line that a string literal covers. Docstrings may quote the pattern."""
-            held = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    held.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-            return held
-
-        offenders = []
-        for path, source, tree in app_trees():
-            prose = prose_lines(tree)
-            for number, line in enumerate(source.splitlines(), start=1):
-                stripped = line.strip()
-                if stripped.startswith('#') or number in prose:
-                    continue
-                for key in ("['icon']", "['image']"):
-                    if f"{key}[-1]" in stripped or f"{key}[0]" in stripped:
-                        offenders.append(f'{path}:{number}: {stripped}')
+        """Every reader of an actor's icon or image must go through image_url_from. Scans the parsed app/, so prose that
+        quotes the pattern is not counted."""
+        offenders = [f'{path}:{number}' for path, _source, tree in app_trees() for number in self.by_hand(tree)]
         assert offenders == []
+
+    def by_hand(self, tree):
+        """The line of every `x['icon'][...]` or `x['image'][...]` whose index is a number, in a parsed module."""
+        import ast
+
+        found = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Subscript) or not isinstance(node.value, ast.Subscript):
+                continue
+            key = node.value.slice
+            if not isinstance(key, ast.Constant) or key.value not in ('icon', 'image'):
+                continue
+            try:
+                index = ast.literal_eval(node.slice)
+            except ValueError:
+                continue
+            if isinstance(index, int):
+                found.append(node.lineno)
+        return found
+
+    @pytest.mark.parametrize('line, lines', [
+        ("url = actor['icon'][-1]['url']", [1]),
+        ("url = actor['image'][0]", [1]),
+        ("url = actor['image']['url']", []),
+        ("'actor[\"icon\"][-1]'", []),
+    ])
+    def test_the_scan_sees_an_index_and_not_prose(self, line, lines):
+        """A scan that finds nothing anywhere would pass the test above as well."""
+        import ast
+
+        assert self.by_hand(ast.parse(line)) == lines
 
 
 class TestAnActorBecomingARowForTheFirstTime:

@@ -145,9 +145,9 @@ class TestWhoIsTrusted:
 
 
 def test_every_api_limit_exempts_a_trusted_caller():
-    """Reads the source, so that a `with limiter.limit(...)` in the alpha routes without the exemption fails here. The
-    two that guard a password check, 20/hour and 6/hour, must be among them. Shared limits (`limiter.shared_limit`) are
-    not checked.
+    """Reads the source, so that a `with limiter.limit(...)` or `with limiter.shared_limit(...)` in the alpha routes
+    without the exemption fails here. The two that guard a password check, 20/hour and 6/hour, must be among them, and
+    so must the six buckets shared with Lemmy's API.
     """
     import ast
     import inspect
@@ -161,7 +161,7 @@ def test_every_api_limit_exempts_a_trusted_caller():
         if not isinstance(node, ast.With):
             continue
         node = node.items[0].context_expr
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'limit'
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ('limit', 'shared_limit')
                 and isinstance(node.func.value, ast.Name) and node.func.value.id == 'limiter'):
             continue
         is_exempt = any(isinstance(kw.value, ast.Name) and kw.value.id == 'is_trusted_request'
@@ -170,3 +170,5 @@ def test_every_api_limit_exempts_a_trusted_caller():
 
     assert plain == []
     assert {"'20/hour'", "'6/hour'"} <= set(exempt)
+    assert {'COMMUNITY_LIMIT', 'METADATA_LIMIT', 'POST_LIMIT', 'COMMENT_LIMIT', 'MESSAGE_LIMIT', 'UPLOAD_LIMIT'} \
+        <= set(exempt)

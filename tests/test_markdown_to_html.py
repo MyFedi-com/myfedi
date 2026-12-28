@@ -810,7 +810,8 @@ class TestQuadraticConstructs(unittest.TestCase):
 
     def test_bare_urls_past_the_autolink_limit_stay_text(self):
         result = markdown_to_html(pump('http://a.b ', 25_000), test_env=E)
-        self.assertLess(0, result.count('<a '), 25_000 // 11)
+        self.assertGreater(result.count('<a '), 0)
+        self.assertLess(result.count('<a '), 25_000 // 11)
         few = 'see http://a.example and www.b.example and [c](https://c.example/x) and http://d.example.'
         self.assertEqual(markdown_to_html(few, test_env=E).count('<a '), 4)
 

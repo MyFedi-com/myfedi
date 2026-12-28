@@ -333,24 +333,20 @@ class TestImportingABanList:
             content_type='multipart/form-data')
         assert response.status_code == 400
 
-    def test_a_list_that_names_instances_to_ban(self, env):
-        """Asserts only that the upload is accepted: the import runs in a task. Its effects are tested in
-        test_admin_federation.py."""
-        import glob
+    def test_a_list_that_names_instances_to_ban(self, env, monkeypatch):
+        """The import runs in a task, called here in its place."""
+        from app.admin.routes import import_bans_task
         an_admin(env, 'change instance settings')
-        before = set(glob.glob('app/static/media/*.json'))
         token = csrf(env.app, env.client)
+        monkeypatch.setattr(import_bans_task, 'delay', import_bans_task)
         payload = json.dumps({'banned_instances': ['nasty.test']}).encode()
-        try:
-            response = env.client.post(
-                '/admin/federation/ban_lists',
-                data={'import_submit': 'Import', 'csrf_token': token,
-                      'import_file': (io.BytesIO(payload), 'bans.json')},
-                content_type='multipart/form-data')
-            assert response.status_code in (200, 302)
-        finally:
-            for path in set(glob.glob('app/static/media/*.json')) - before:
-                os.unlink(path)
+        response = env.client.post(
+            '/admin/federation/ban_lists',
+            data={'import_submit': 'Import', 'csrf_token': token,
+                  'import_file': (io.BytesIO(payload), 'bans.json')},
+            content_type='multipart/form-data')
+        assert response.status_code == 302
+        assert [row.domain for row in BannedInstances.query.all()] == ['nasty.test']
 
     def test_exporting_gives_a_file_back(self, env):
         an_admin(env, 'change instance settings')

@@ -162,17 +162,17 @@ def test_an_actor_string_with_no_host_at_all_is_refused(app, db_session):
 
 
 def test_a_handle_resolves_its_host_before_the_instance_gate(app, db_session):
-    """urlparse finds no host in a handle, so it comes from normalise_actor_string."""
-    from app.models import Instance
+    """urlparse finds no host in a handle, so it comes from normalise_actor_string: a banned instance's handle is
+    refused, as its URLs are."""
+    from app.models import BannedInstances
     _seed()
-    peer = make_instance('remote.example', software='lemmy')
 
     with app.test_request_context('/'):
         assert validate_remote_actor('alice@remote.example') is True
 
-    db.session.get(Instance, peer.id).dormant = False
-    db.session.query(Instance).filter_by(id=peer.id).update({'gone_forever': False})
-    db.session.commit()
+        db.session.add(BannedInstances(domain='remote.example'))
+        db.session.commit()
+        assert validate_remote_actor('alice@remote.example') is False
 
 
 def test_a_banned_instance_is_refused(app, db_session):
@@ -736,6 +736,8 @@ def test_only_the_housekeeping_celery_tasks_ask_for_a_retry(app, db_session):
     assert {name for name, asks in seen.items() if True in asks} == retrying
     assert all(seen[name] == {True} for name in retrying)
 
+
+def test_a_bare_name_is_never_looked_up_by_webfinger(app, db_session):
     """normalise_actor_string returns ('', '') for a string with no '@', and
     the guard on that empty address is what stops a webfinger request to a
     server named ''.

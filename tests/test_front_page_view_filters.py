@@ -262,13 +262,13 @@ class TestTheModeratingFilter:
         assert 'post in remote_open' in titles
 
 
-def test_the_private_gate_in_each_fragment_is_belt_and_braces(app, front_page_view_filters_env):
-    """`get_deduped_post_ids` gates private communities whatever the filter. So the gates that `local` and `popular`
-    carry themselves are a second layer, and no test can see one of them missing.
+def test_a_private_community_shown_in_all_is_absent_for_a_stranger(app, front_page_view_filters_env):
+    """The `all` filter has no gate of its own, so this is the one get_deduped_post_ids applies whatever the filter.
+    `local` and `popular` carry their own as well, a second layer that no test can see missing.
     """
     front_page_view_filters_env.communities['local_private'].show_all = True
     db.session.commit()
 
-    through_the_unconditional_gate_only = _titles(front_page_view_filters_env, 'all', user=front_page_view_filters_env.stranger)
+    titles = _titles(front_page_view_filters_env, 'all', user=front_page_view_filters_env.stranger)
 
-    assert 'post in local_private' not in through_the_unconditional_gate_only
+    assert 'post in local_private' not in titles

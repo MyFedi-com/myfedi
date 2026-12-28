@@ -341,6 +341,14 @@ class TestCaptions:
         client, token = signed_in(app, world['member'])
         assert client.post(f'/post/{second.id}/captions/{caption.id}/delete', data={'csrf_token': token}).status_code == 404
 
+    def test_the_transcript_of_an_unreadable_caption_is_empty(self):
+        """Captions are stored cleaned, so only a row edited by hand is unreadable. It must not break the page."""
+        from app.modern_globals import transcript_of
+        from app.models import MediaCaption
+
+        assert transcript_of(MediaCaption(vtt='WEBVTT\n\n00:01.000 --> 00:02.000\nhello\n')) == [(1, 'hello')]
+        assert transcript_of(MediaCaption(vtt='not a caption file')) == []
+
     def test_the_classic_page(self, app, world):
         configure(default_ui='classic')
         post = self.video(world)

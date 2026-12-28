@@ -75,19 +75,14 @@ class TestWhatIsAccepted:
         assert 'Wrong Captcha text.' in errors
 
     def test_the_answer_is_case_insensitive(self, env, redis_double):
-        """The generated code is digits only, so this shows that an upper-cased answer passes, not that letters compare
-        equal.
-        """
+        """A minted code is digits only, so one with letters is stored in its place."""
         captcha = create_captcha()
-        stored = redis_double.get('captcha_' + captcha['uuid'])
-        code = stored.decode() if isinstance(stored, bytes) else stored
+        redis_double.set('captcha_' + captcha['uuid'], 'aBc4')
+        answer = {'captcha': 'AbC4', 'captcha_uuid': captcha['uuid']}
 
-        with env.test_request_context(
-                '/', method='POST',
-                data={'captcha': code.upper(), 'captcha_uuid': captcha['uuid']}):
+        with env.test_request_context('/', method='POST', data=answer):
             from werkzeug.datastructures import MultiDict
-            form = _CaptchaOnly(formdata=MultiDict(
-                {'captcha': code.upper(), 'captcha_uuid': captcha['uuid']}))
+            form = _CaptchaOnly(formdata=MultiDict(answer))
             assert form.validate() is True, form.captcha.errors
 
     def test_a_solved_captcha_cannot_be_used_twice(self, env, redis_double):

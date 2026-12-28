@@ -729,7 +729,7 @@ def test_the_page_shows_the_newest_post_first(app, db_session):
     assert _titles(render) == ['newer post', 'older post']
 
 
-def test_the_feed_is_built_from_the_newest_posts_and_prints_them_oldest_first(app, db_session):
+def test_the_feed_holds_the_newest_twenty_posts_newest_first(app, db_session):
     """The feed takes the newest twenty posts and lists them newest first."""
     instance, alice, bob = _seed()
     tag = _tag()

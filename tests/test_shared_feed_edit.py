@@ -293,7 +293,7 @@ def test_edit_feed_sets_parent_feed_id_only_when_one_is_given(app, db_session, p
         assert edited.parent_feed_id is None
 
 
-def test_edit_feed_renaming_leaves_the_activitypub_identity_behind(app, db_session):
+def test_renaming_a_remote_feed_leaves_its_activitypub_urls_alone(app, db_session):
     """The seeded feed is a remote one (its host is not this server), and a remote feed's URLs are its own server's.
     tests/test_shared_feed_identity.py covers the local feed, whose URLs follow the rename.
     """

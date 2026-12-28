@@ -620,7 +620,7 @@ def test_an_ldap_account_on_a_warning_instance_sees_everything(app, env):
 
 
 def register(client, **overrides):
-    data = {'user_name': 'newperson', 'email': '',
+    data = {'user_name': 'newperson', 'hp_field': '',
             'real_email': 'new@example.com', 'password': 'a-good-password',
             'password2': 'a-good-password', 'timezone': 'UTC',
             'submit': 'Register'}

@@ -349,8 +349,8 @@ def test_an_expired_grant_on_the_page_reads_as_its_date(env):
         (utcnow() + timedelta(days=2)).date().isoformat() in page(env, f'/admin/roles/{role.id}')
 
 
-def flashed_after(env, path):
-    """The messages waiting in the session. `path` is unused."""
+def flashed(env):
+    """The messages waiting in the session."""
     with env.client.session_transaction() as session:
         return [message for _, message in session.get('_flashes', [])]
 
@@ -370,13 +370,13 @@ def test_an_edit_form_with_no_name_is_shown_again(env):
 def test_a_grant_form_that_cannot_be_read_is_reported(env):
     role = a_role('Helpers')
     post(env, f'/admin/roles/{role.id}/grants', **{'grant-user': 'holder', 'grant-expires': 'not a date'})
-    assert any('could not be read' in message for message in flashed_after(env, ''))
+    assert any('could not be read' in message for message in flashed(env))
     assert RoleGrant.query.filter_by(role_id=role.id).count() == 0
 
 
 def test_a_user_grant_with_no_role_is_reported(env):
     post(env, f'/admin/user/{env.holder.id}/grants', **{'grant-role': '987654'})
-    assert 'Choose a role to grant.' in flashed_after(env, '')
+    assert 'Choose a role to grant.' in flashed(env)
 
 
 def test_an_expiry_in_the_past_or_unreadable_is_reported(env):
@@ -384,9 +384,9 @@ def test_an_expiry_in_the_past_or_unreadable_is_reported(env):
     grant_role(env.holder, role)
     grant = RoleGrant.query.filter_by(role_id=role.id).one()
     post(env, f'/admin/grants/{grant.id}/expiry', **{f'grant{grant.id}-expires': '2001-01-01'})
-    assert 'An expiry must be in the future.' in flashed_after(env, '')
+    assert 'An expiry must be in the future.' in flashed(env)
     post(env, f'/admin/grants/{grant.id}/expiry', **{f'grant{grant.id}-expires': 'not a date'})
-    assert 'The expiry could not be read.' in flashed_after(env, '')
+    assert 'The expiry could not be read.' in flashed(env)
     assert RoleGrant.query.filter_by(role_id=role.id).one().expires_at is None
 
 

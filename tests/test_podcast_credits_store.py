@@ -274,6 +274,18 @@ def test_a_profile_vouches_when_it_links_the_podcast(world, http_mock, fields, e
     assert credit_vouches(ann.id, world.podcast) is expected
 
 
+def test_a_local_account_that_does_not_link_the_podcast_does_not_vouch(world, monkeypatch):
+    """It has no document elsewhere to read, so nothing is fetched."""
+    fetched = []
+    monkeypatch.setattr(credits, 'fetch_actor_document', fetched.append)
+    local = make_user(None, 'localann', local=True)
+    local.ap_profile_id = 'https://test.piefed.local/u/localann'
+    db.session.commit()
+
+    assert credit_vouches(local.id, world.podcast) is False
+    assert fetched == []
+
+
 def test_a_failed_vouch_fetch_is_not_a_vouch(world, http_mock):
     ann = ann_user({})
     http_mock.get(ann.ap_profile_id).respond(500)

@@ -4,6 +4,7 @@ rendered by their real routes with the modern UI on.
 Pages are checked for their landmarks, one h1 and controls, as the visitors and members who may see them, and for being
 the modern template, not the compatibility shell. `build_world`, `fetch` and `is_ported` are shared with other tests.
 """
+import gzip
 import re
 from pathlib import Path
 
@@ -256,10 +257,25 @@ class TestPost:
         link = summary.find('a', href='#body')
         assert link and soup.find('textarea', id='body')['aria-invalid'] == 'true'
 
-    def test_comments_disabled_and_archived(self, app, world):
+    def test_comments_disabled(self, app, world):
         world['post'].comments_enabled = False
         db.session.commit()
-        assert fetch(app, self.path(world), world['member'])[1].find(string='Comments are disabled.')
+        box = fetch(app, self.path(world), world['member'])[1].find('section', class_='m-reply-box')
+        assert box.find(string='Comments are disabled.')
+        assert not box.find('textarea')
+
+    def test_an_archived_post_takes_no_comments(self, app, world, tmp_path):
+        """Its body comes from the archive file, and the reply box says why there is no form."""
+        archive = tmp_path / 'post.json.gz'
+        archive.write_bytes(gzip.compress(b'{"body_html": "<p>kept in the archive</p>", "replies": []}'))
+        world['post'].archived = str(archive)
+        db.session.commit()
+        response, soup = fetch(app, self.path(world), world['member'])
+        assert response.status_code == 200
+        box = soup.find('section', class_='m-reply-box')
+        assert box.find(id='post_archived_notice') and not box.find('textarea')
+        assert not box.find(string='Comments are disabled.')
+        assert 'kept in the archive' in soup.get_text()
 
     def test_a_post_deleted_by_its_author(self, app, world):
         world['post'].deleted = True

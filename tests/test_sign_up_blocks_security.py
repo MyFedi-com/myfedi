@@ -107,12 +107,13 @@ def test_mastodon_answers_the_hierarchy_refusal(world):
 
 
 def test_a_unicode_address_meets_its_punycode_block_and_the_reverse(world):
+    """IDNA2008 keeps ß, so strasse is another domain than straße."""
     sign_up_blocks.add_email_domain_block(world.blocker, 'xn--bcher-kva.example.test')
     assert sign_up_blocks.email_blocked('a@bücher.example.test')
     assert sign_up_blocks.email_blocked('a@BÜCHER.example.test')
     sign_up_blocks.add_email_domain_block(world.blocker, 'straße.example.test')
-    assert sign_up_blocks.email_blocked('a@xn--strae-oqa.example.test') or \
-        sign_up_blocks.email_blocked('a@strasse.example.test')
+    assert sign_up_blocks.email_blocked('a@xn--strae-oqa.example.test')
+    assert not sign_up_blocks.email_blocked('a@strasse.example.test')
     sign_up_blocks.add_email_block(world.blocker, email='someone@ñandú.example.test')
     assert sign_up_blocks.email_blocked('Some.One@xn--and-6ma2c.example.test')
 

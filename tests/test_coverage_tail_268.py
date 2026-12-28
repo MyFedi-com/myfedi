@@ -433,8 +433,10 @@ class TestNobodyCatchesThePsycopg2IntegrityError:
         assert offenders == [], \
             f'psycopg2.IntegrityError cannot catch what SQLAlchemy raises: {offenders}'
 
-    def test_a_duplicate_accept_logs_success_rather_than_raising(self, env):
-        """Checks only the class the routes module catches, not the race itself."""
+    def test_the_inbox_catches_the_one_sqlalchemy_raises(self, env):
+        """The lost race itself is in test_inbox_dispatch_accept_reject.py."""
+        import sqlalchemy.exc
+
         import app.activitypub.routes as ap_routes
 
-        assert ap_routes.IntegrityError.__module__.startswith('sqlalchemy')
+        assert ap_routes.IntegrityError is sqlalchemy.exc.IntegrityError

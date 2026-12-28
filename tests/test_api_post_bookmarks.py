@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 from app import db
 from app.constants import POST_STATUS_REVIEWING
-from app.models import Post, User
+from app.models import Post, PostBookmark, User
 
 
 def test_api_post_bookmarks(app, api_baseline):
@@ -40,26 +40,32 @@ def test_api_post_bookmarks(app, api_baseline):
         put_post_save(auth, data)
     assert str(ex.value) == 'This post was not bookmarked.'
 
-    existing_bookmarks = db.session.execute(text('SELECT post_id FROM "post_bookmark" WHERE user_id = :user_id'),
-                                            {"user_id": user_id}).scalars()
-    post = Post.query.filter(Post.id.in_(existing_bookmarks), Post.deleted == False,
-                             Post.status > POST_STATUS_REVIEWING).first()
-    if post:
-        data = {"post_id": post.id, "save": True}
-        with pytest.raises(Exception) as ex:
-            put_post_save(auth, data)
-        assert str(ex.value) == 'This post has already been bookmarked.'
 
-    post = Post.query.filter(Post.deleted == True).first()
-    if post:
-        data = {"post_id": post.id, "save": True}
-        with pytest.raises(Exception):
-            result = put_post_save(auth, data)
+def test_saving_a_saved_post_again_is_refused(app, api_baseline):
+    from app.api.alpha.utils.post import put_post_save
 
-    existing_bookmarks = db.session.execute(text('SELECT post_id FROM "post_bookmark" WHERE user_id = :user_id'),
-                                            {"user_id": user_id}).scalars()
-    post = Post.query.filter(Post.id.in_(existing_bookmarks), Post.deleted == True).first()
-    if post:
-        data = {"post_id": post.id, "save": False}
-        with pytest.raises(Exception):
-            result = put_post_save(auth, data)
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    data = {'post_id': api_baseline.post1.id, 'save': True}
+    put_post_save(auth, data)
+
+    with pytest.raises(Exception) as ex:
+        put_post_save(auth, data)
+
+    assert str(ex.value) == 'This post has already been bookmarked.'
+    assert PostBookmark.query.filter_by(post_id=api_baseline.post1.id).count() == 1
+
+
+def test_a_deleted_post_can_be_saved_and_unsaved(app, api_baseline):
+    """Records what happens today: unlike a subscription, a bookmark does not ask whether the post is deleted."""
+    from app.api.alpha.utils.post import put_post_save
+
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    api_baseline.post1.deleted = True
+    db.session.commit()
+
+    for save in (True, False):
+        result = put_post_save(auth, {'post_id': api_baseline.post1.id, 'save': save})
+        assert result['post_view']['saved'] is save
+        assert PostBookmark.query.filter_by(post_id=api_baseline.post1.id).count() == int(save)

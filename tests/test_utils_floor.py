@@ -50,7 +50,7 @@ def test_a_markdown_link_that_only_looks_like_a_mention_is_left_alone():
 
 
 def test_a_lemmy_autocomplete_feed_link_is_flattened_to_the_handle():
-    assert handle_lemmy_autocomplete('[~tech@lemmy.world](https://lemmy.world/f/tech)') == '~tech@lemmy.world'
+    assert handle_lemmy_autocomplete('[~tech@lemmy.example](https://lemmy.example/f/tech)') == '~tech@lemmy.example'
 
 
 def _view():

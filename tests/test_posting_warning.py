@@ -9,9 +9,10 @@ from flask import g
 
 from app import db
 from app.activitypub.util import actor_json_to_model, refresh_community_profile_task
-from app.models import Community, Site
+from app.models import Community, Language, Site
 from app.utils import sanitise_posting_warning
-from tests.factories import peer_actor_json, peer_instance
+from tests.factories import make_community, peer_actor_json, peer_instance
+from tests.test_admin_federation import csrf, login
 from tests.test_ap_refresh_profiles import (PEER, _group_document,
                                             _remote_community, _serve)
 
@@ -159,22 +160,6 @@ class TestTheWarningAPeerPublishes:
 class TestTheLocalWriters:
     """The forms: a community moderator is not a site admin, and every member who opens a post there gets this value."""
 
-    def _edit_community(self, app, user, community, warning):
-        """A client signed in as `user`, with a CSRF token its session accepts."""
-        from flask import session as flask_session
-        from flask_wtf.csrf import generate_csrf
-
-        client = app.test_client()
-        with client.session_transaction() as sess:
-            sess['_user_id'] = str(user.id)
-            sess['_fresh'] = True
-        with app.test_request_context():
-            token = generate_csrf()
-            raw = flask_session['csrf_token']
-        with client.session_transaction() as sess:
-            sess['csrf_token'] = raw
-        return client, token, raw
-
     def test_the_helper_is_what_every_writer_calls(self, app, env):
         """A source scan, so that a new assignment to `posting_warning` can't skip the helper."""
         import re
@@ -192,14 +177,28 @@ class TestTheLocalWriters:
 
         assert not offenders, offenders
 
+    @pytest.mark.parametrize('field', ['posting_warning', 'posting_warning_override'])
     @pytest.mark.parametrize('payload', SCRIPTS)
-    def test_the_admin_community_form_sanitises(self, app, env, payload):
-        """Checks the helper that the form uses, not the form itself, which tests/test_admin_community_listings.py
-        covers.
-        """
-        cleaned = sanitise_posting_warning(payload)
+    def test_the_admin_community_form_sanitises(self, app, env, api_baseline, field, payload):
+        """Both warnings are rendered with |safe. The form is posted as an admin would; the text before the script shows
+        that the warning was stored. Saving a community needs the undetermined language."""
+        db.session.add(Language(code='und', name='Undetermined'))
+        community = make_community('warned')
+        community.ap_id = None
+        db.session.commit()
+        client = app.test_client()
+        login(client, api_baseline.user1)
 
-        assert '<script' not in cleaned and 'onerror' not in cleaned
+        response = client.post(f'/admin/community/{community.id}/edit', data={
+            'csrf_token': csrf(app, client), 'url': community.name, 'title': 'A Title', 'description': '', 'rules': '',
+            'content_retention': -1, 'topic': -1, 'default_layout': '', 'downvote_accept_mode': 0,
+            field: 'Read the rules. ' + payload})
+
+        assert response.status_code == 302
+        db.session.refresh(community)
+        stored = getattr(community, field)
+        assert 'Read the rules.' in stored
+        assert '<script' not in stored and 'onerror' not in stored
 
     def test_the_stored_value_is_what_the_page_would_render(self, app, env,
                                                            http_mock):

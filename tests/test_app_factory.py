@@ -5,6 +5,7 @@ requests `restores_the_shared_logger`: an SMTPHandler left on it would try a rea
 and MAIL_SUPPRESS_SEND does not stop it, because the handler uses smtplib and not Flask-Mail.
 """
 import logging
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
@@ -18,16 +19,25 @@ from tests.factories import make_instance, make_user
 pytestmark = pytest.mark.usefixtures('site')
 
 
-@pytest.fixture
-def restores_the_shared_logger():
-    """Put the 'app' logger back as it was found, even when the test fails."""
+@contextmanager
+def the_shared_logger_restored():
+    """Put the 'app' logger back as it was found, even when the block fails."""
     logger = logging.getLogger('app')
     before = list(logger.handlers)
-    yield
-    for handler in list(logger.handlers):
-        if handler not in before:
-            logger.removeHandler(handler)
-            handler.close()
+    try:
+        yield
+    finally:
+        for handler in list(logger.handlers):
+            if handler not in before:
+                logger.removeHandler(handler)
+                handler.close()
+
+
+@pytest.fixture
+def restores_the_shared_logger():
+    """`the_shared_logger_restored` around a whole test: for every test that builds an app."""
+    with the_shared_logger_restored():
+        yield
 
 
 def _config(**overrides):
@@ -292,28 +302,19 @@ def test_several_error_recipients_become_several_addresses(
     assert _mail_handlers(built)[0].toaddrs == ['a@x.example', 'b@x.example']
 
 
-def test_the_shared_logger_is_left_as_it_was_found(restores_the_shared_logger):
-    """Shows that building an app does leave a handler on the shared logger. The next test checks that the fixture
-    removed it.
-    """
+def test_the_shared_logger_is_left_as_it_was_found():
+    """Building an app does leave a handler on the shared logger, and what the fixture wraps each test in takes it
+    off."""
     from logging.handlers import SMTPHandler
 
     logger = logging.getLogger('app')
     before = list(logger.handlers)
 
-    create_app(_config(MAIL_SERVER='smtp.example', ERRORS_TO='e@example.com'))
+    with the_shared_logger_restored():
+        create_app(_config(MAIL_SERVER='smtp.example', ERRORS_TO='e@example.com'))
+        assert any(isinstance(h, SMTPHandler) for h in logger.handlers)
 
-    assert any(isinstance(h, SMTPHandler) for h in logger.handlers)
-    assert logger is logging.getLogger('app')
-    assert len(logger.handlers) > len(before)
-
-
-def test_no_mail_handler_survives_the_previous_row(restores_the_shared_logger):
-    """Must stay after the test above: it checks that the fixture's teardown ran."""
-    from logging.handlers import SMTPHandler
-
-    assert [h for h in logging.getLogger('app').handlers
-            if isinstance(h, SMTPHandler)] == []
+    assert logger.handlers == before
 
 
 def test_a_site_with_no_language_list_still_answers_a_locale(app, db_session):

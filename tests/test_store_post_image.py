@@ -7,6 +7,7 @@ hashing is on, the hash.
 """
 import io
 import os
+from unittest.mock import patch
 
 import boto3
 import pytest
@@ -16,6 +17,7 @@ from pillow_heif import register_heif_opener
 from werkzeug.datastructures import FileStorage
 
 from app.shared.post import store_post_image
+from app.utils import save_image_without_metadata
 from tests.factories import make_community, make_instance, make_post, make_user
 
 pytestmark = pytest.mark.usefixtures('private_static_tree')
@@ -150,7 +152,11 @@ def test_without_a_quality_or_bucket_options_the_defaults_apply(app, post, s3_bu
                        ('S3_STORAGE_CLASS', ''), ('S3_PUBLIC_ACL', '')):
         monkeypatch.setitem(current_app.config, key, value)
 
-    url, name, hash = store_post_image(post, upload('photo.png'))
+    with patch('app.shared.post.save_image_without_metadata', wraps=save_image_without_metadata) as saved:
+        url, name, hash = store_post_image(post, upload('photo.png'))
 
-    head = boto3.client('s3', region_name='us-east-1').head_object(Bucket=s3_bucket, Key=url.split('.test/', 1)[1])
-    assert head.get('StorageClass', 'STANDARD') == 'STANDARD'
+    assert 'quality' not in saved.call_args.kwargs
+    stored = {'Bucket': s3_bucket, 'Key': url.split('.test/', 1)[1]}
+    client = boto3.client('s3', region_name='us-east-1')
+    assert client.head_object(**stored).get('StorageClass', 'STANDARD') == 'STANDARD'
+    assert [grant['Grantee'].get('URI') for grant in client.get_object_acl(**stored)['Grants']] == [None]

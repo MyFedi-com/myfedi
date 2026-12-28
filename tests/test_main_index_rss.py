@@ -57,10 +57,12 @@ class TestTheFeedAnyoneCanRead:
     def test_an_unknown_feed_type_is_a_404(self, env):
         assert env.client.get('/index/feed/FOO').status_code == 404
 
-    def test_a_feed_type_that_looks_like_markup_is_escaped(self, env):
-        response = env.client.get('/index/feed/%3Cb%3Ex%3C/b%3E')
+    def test_a_feed_type_that_looks_like_markup_is_a_404(self, env):
+        """The feed's title names its type, so a type that is not on the list must not reach a page."""
+        response = env.client.get('/index/feed/%3Cb%3Ex%3Cb%3E')
 
-        assert '<b>x</b></title>' not in response.text
+        assert response.status_code == 404
+        assert '<b>x<b>' not in response.text
 
     def test_the_etag_is_offered(self, env):
         response = env.client.get('/index/feed')

@@ -9,8 +9,8 @@ import pytest
 from flask import g
 
 from app import db
-from app.models import Community, File, Post, Site, User
-from tests.factories import (make_community, make_community_member, make_instance, make_post,
+from app.models import Community, File, Post, Site, Topic, User
+from tests.factories import (make_community, make_community_member, make_instance, make_local_feed, make_post,
                              make_user)
 
 
@@ -44,14 +44,17 @@ class TestAskingForSomethingThatIsNotThere:
 
     def test_an_unknown_topic_is_a_404(self, env, client):
         """Without the refusal the page would render with no topic and answer 500, which says the instance is broken."""
-        response = client.get('/topic/no-such-topic-at-all')
+        db.session.add(Topic(name='Here', machine_name='here'))
+        db.session.commit()
 
-        assert response.status_code == 404
+        assert client.get('/topic/here').status_code == 200
+        assert client.get('/topic/no-such-topic-at-all').status_code == 404
 
     def test_an_unknown_feed_is_a_404(self, env, client):
-        response = client.get('/f/no-such-feed-at-all')
+        make_local_feed('here', public=True, user=env.author)
 
-        assert response.status_code == 404
+        assert client.get('/f/here').status_code == 200
+        assert client.get('/f/no-such-feed-at-all').status_code == 404
 
     def test_a_topic_that_exists_is_a_page(self, env, client):
         """The control: a real path is a page."""

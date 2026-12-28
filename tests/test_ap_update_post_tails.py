@@ -486,7 +486,7 @@ class TestQuestionEditPath:
         assert PollChoiceVote.query.count() == 1
         assert post.url == f'https://{PEER}/post/1'
 
-    def test_the_end_time_string_is_cast_by_postgres_to_a_naive_datetime(
+    def test_the_end_time_is_stored_as_naive_utc(
             self, app, db_session, redis_lock_only_double):
         """The deadline is stored as naive UTC, whatever offset the peer used. The second Update names the same
         wall-clock time at another offset, so it must store another value.
@@ -1756,7 +1756,7 @@ class TestSuspiciousDomainTargetsSerialisation:
     post's old domain. The failure came at commit and left the Update half applied.
     """
 
-    def test_the_moderator_row_cannot_be_serialised_for_a_post_with_a_domain(
+    def test_the_moderator_row_is_serialised_for_a_post_with_a_domain(
             self, app, db_session, http_mock, redis_lock_only_double):
         """Every write of the Update is asserted, not only the notification."""
         post = _seed_suspicious_post()
@@ -1785,7 +1785,7 @@ class TestSuspiciousDomainTargetsSerialisation:
         assert 'suspect_user_user_name' in targets
 
 
-    def test_the_admin_row_cannot_be_serialised_for_a_post_with_a_domain(
+    def test_the_admin_row_is_serialised_for_a_post_with_a_domain(
             self, app, db_session, http_mock, redis_lock_only_double):
         post = _seed_suspicious_post()
         admin = make_user(post.author.instance, 'the_admin')

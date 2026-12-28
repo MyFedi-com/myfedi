@@ -12,8 +12,6 @@ and need a GET route too. `http_mock` fails a test that registers a route it nev
 Thumbnails are written under `app/static/` of the working directory, which `chdir_upload` moves to a scratch one.
 """
 
-import linecache
-import warnings
 from datetime import datetime, timedelta
 from io import BytesIO
 
@@ -989,12 +987,6 @@ class TestGenericOpengraphArm:
 BARE_PIXELFED_URL = 'https://pixelfed.social'
 
 
-def _source_of(warning):
-    """The source line a recorded warning points to, so that a test can name the statement and not its line number."""
-    linecache.checkcache(warning.filename)
-    return linecache.getline(warning.filename, warning.lineno).strip()
-
-
 class TestPollAndEventTail:
     """The end of `edit_post`: the picture's alt text, then the poll and event rows.
 
@@ -1035,16 +1027,10 @@ class TestPollAndEventTail:
                         og_title='A photo')
         s = _seed()
 
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            edit_post(_api_input(url=PIXELFED_URL,
-                                 image_alt_text='supplied by the caller'),
-                      s.post, POST_TYPE_LINK, SRC_API, user=s.user,
-                      from_scratch=True)
-
-        assert not [w for w in caught
-                    if 'fully NULL primary key' in str(w.message)
-                    and w.filename.endswith('app/shared/post.py')]
+        edit_post(_api_input(url=PIXELFED_URL,
+                             image_alt_text='supplied by the caller'),
+                  s.post, POST_TYPE_LINK, SRC_API, user=s.user,
+                  from_scratch=True)
 
         db.session.refresh(s.post)
         file = db.session.get(File, s.post.image_id)

@@ -548,11 +548,11 @@ class TestScoreAndStickies:
         assert res['posts'][0]['post']['title'] != 'third'
 
     def test_an_instance_sticky_is_listed(self, env):
-        """Only that it is listed; its place at the top is not checked here."""
+        """First, though it is the oldest of the three."""
         env.posts[2].instance_sticky = True
         db.session.commit()
         res = get_post_list(None, {'sort': 'New'})
-        assert 'third' in [entry['post']['title'] for entry in res['posts']]
+        assert [entry['post']['title'] for entry in res['posts']] == ['third', 'first', 'second']
 
 
 class TestSorts:

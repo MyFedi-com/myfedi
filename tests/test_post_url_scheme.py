@@ -200,12 +200,10 @@ def test_the_templates_still_link_post_url_with_no_guard_of_their_own():
     from pathlib import Path
 
     templates = Path(__file__).resolve().parent.parent / 'app' / 'templates' / 'post'
-    found = sum(t.read_text().count('href="{{ post.url }}"')
-                for t in [templates / '_post_full.html',
-                          templates / 'post_teaser' / '_macros.html',
-                          templates / '_post_teaser_masonry.html'])
-
-    assert found >= 9
+    for name in ('_post_full.html', 'post_teaser/_macros.html', '_post_teaser_masonry.html'):
+        source = (templates / name).read_text()
+        assert 'href="{{ post.url }}"' in source, name
+        assert 'unsafe_url_scheme' not in source, name
 
 
 def test_a_dropped_url_is_not_federated_back_out(podcast_env):

@@ -102,7 +102,7 @@ class TestTheSearchBox:
 
         assert b'value="ECHOED"' in page(client, search='ECHOED').data
 
-    def test_a_term_with_a_wildcard_is_not_a_wildcard(self, app, admin_client):
+    def test_a_percent_sign_in_the_term_is_a_wildcard(self, app, admin_client):
         """Records what happens today: `%` acts as `ilike`'s wildcard and matches every report. Harmless on an
         admin-only page."""
         client = admin_client[0]

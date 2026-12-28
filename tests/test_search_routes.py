@@ -899,18 +899,15 @@ def test_a_reader_with_no_preferences_and_nothing_blocked_skips_every_optional_f
     assert found == [expected]
 
 
-def test_the_query_can_never_be_none(app, db_session):
-    """`q` is a string whatever the request holds, so the routes' `if q is not None` guards are always true."""
+@pytest.mark.parametrize('path', ['/search', '/search?q=', '/search?q=%20%20'])
+def test_a_search_for_nothing_shows_the_search_form(app, db_session, path):
+    """No `q`, an empty one and one of spaces are all the empty string to the route."""
     instance, alice, bob = _seed()
 
-    with app.test_request_context('/search'):
-        from flask import request
-        assert request.args.get('q') is None
-        assert isinstance((request.args.get('q') or '').strip(), str)
+    with patch('app.search.routes.render_template', return_value='rendered') as render:
+        assert app.test_client().get(path).status_code == 200
 
-    with app.test_request_context('/search?q='):
-        from flask import request
-        assert (request.args.get('q') or '').strip() == ''
+    assert render.call_args.args[0] == 'search/start.html'
 
 
 def test_an_nsfw_parameter_nobody_defined_is_ignored_too(app, db_session):

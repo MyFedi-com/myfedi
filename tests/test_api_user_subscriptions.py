@@ -46,31 +46,15 @@ def test_api_user_subscriptions(app, api_baseline):
         {"user_id": user_id}).scalars()
     person = User.query.filter(User.id.in_(existing_subs), User.banned == False).first()
     assert person is not None and hasattr(user, 'id')
-    if user:
-        data = {"person_id": person.id, "subscribe": True}
-        with pytest.raises(Exception) as ex:
-            put_user_subscribe(auth, data)
-        assert str(ex.value) == 'A subscription for this user already existed.'
-
-    person = User.query.filter(User.banned == True).first()
-    assert person is not None
-    if person:
-        data = {"person_id": person.id, "subscribe": True}
-        with pytest.raises(Exception):
-            result = put_user_subscribe(auth, data)
-
-    existing_subs = db.session.execute(
-        text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 0'),
-        {"user_id": user_id}).scalars()
-    person = User.query.filter(User.id.in_(existing_subs), User.banned == True).first()
-    if person:
-        data = {"person_id": person.id, "subscribe": False}
-        with pytest.raises(Exception):
-            result = put_user_subscribe(auth, data)
+    data = {"person_id": person.id, "subscribe": True}
+    with pytest.raises(Exception) as ex:
+        put_user_subscribe(auth, data)
+    assert str(ex.value) == 'A subscription for this user already existed.'
 
     data = {"person_id": user_id, "subscribe": True}
-    with pytest.raises(Exception):
-        result = put_user_subscribe(auth, data)
+    with pytest.raises(Exception) as ex:
+        put_user_subscribe(auth, data)
+    assert str(ex.value) == 'Target must be a another user.'
 
     existing_bans = db.session.execute(text('SELECT blocker_id FROM "user_block" WHERE blocked_id = :user_id'),
                                        {"user_id": user_id}).scalars()
@@ -121,3 +105,22 @@ def test_web_user_subscribe_blocked_does_not_create_subscription(app, api_baseli
     created = NotificationSubscription.query.filter_by(entity_id=user4.id, user_id=user1.id,
                                                         type=NOTIF_USER).first()
     assert created is None
+
+
+@pytest.mark.parametrize('subscribe', [True, False])
+def test_a_banned_persons_subscription_cannot_be_changed(app, api_baseline, subscribe):
+    """Neither made nor ended: to the subscriber a banned account is one nobody holds."""
+    from werkzeug.exceptions import NotFound
+
+    from app.api.alpha.utils.user import put_user_subscribe
+
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    person = api_baseline.user3 if subscribe else api_baseline.user2
+    person.banned = True
+    db.session.commit()
+
+    with pytest.raises(NotFound):
+        put_user_subscribe(auth, {'person_id': person.id, 'subscribe': subscribe})
+
+    held = NotificationSubscription.query.filter_by(user_id=api_baseline.user1.id, entity_id=person.id, type=NOTIF_USER)
+    assert held.count() == (0 if subscribe else 1)

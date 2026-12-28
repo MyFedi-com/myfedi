@@ -396,7 +396,8 @@ def test_an_instance_without_an_inbox_is_skipped_and_the_loop_continues(
 
 def test_a_blocked_instance_is_skipped_and_the_loop_continues(
         db_session, http_mock):
-    """The blocked instance is created first, for the reason given in
+    """The row count shows that nothing was tried at the blocked instance: `http_mock` records no request that has no
+    route, but the attempt stores a row. The blocked instance is created first, for the reason given in
     `test_an_instance_without_an_inbox_is_skipped_and_the_loop_continues`.
     """
     s = _seed(with_keys=True)
@@ -413,6 +414,7 @@ def test_a_blocked_instance_is_skipped_and_the_loop_continues(
     lock_post(None, s.user.id, s.post.id)
 
     assert _delivered_inboxes(route) == {OTHER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_a_banned_instance_is_skipped_and_the_loop_continues(
@@ -434,6 +436,7 @@ def test_a_banned_instance_is_skipped_and_the_loop_continues(
     lock_post(None, s.user.id, s.post.id)
 
     assert _delivered_inboxes(route) == {OTHER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_two_followers_both_receive_the_announce(db_session, http_mock):

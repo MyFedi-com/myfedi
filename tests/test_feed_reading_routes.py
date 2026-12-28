@@ -385,7 +385,7 @@ def test_a_feed_includes_its_childrens_posts_only_when_asked(app, db_session,
         assert names == {'ownpostcommunity'}
 
 
-def test_show_feeds_final_abort_is_unreachable(app, db_session):
+def test_show_feed_without_a_feed_is_a_404(app, db_session):
     """show_feed is called with whatever the lookup found, so None must be a 404 and not an AttributeError."""
     from app.feed.routes import show_feed
     instance, owner, snooper = _seed()

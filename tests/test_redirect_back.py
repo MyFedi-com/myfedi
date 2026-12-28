@@ -50,7 +50,7 @@ def make_feed(user, name='a-feed'):
 
 class TestBack:
     """The function itself."""
-    def test_the_referrer_is_where_the_user_goes(self, app):
+    def test_without_a_referrer_it_falls_back(self, app):
         with app.test_request_context('/here'):
             response = back('/fallback')
         assert response.status_code == 302

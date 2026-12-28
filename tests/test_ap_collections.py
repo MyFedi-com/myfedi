@@ -858,7 +858,7 @@ def test_the_feed_outbox_lists_a_community_by_its_public_url(app, db_session):
     assert response.json['orderedItems'] != [None]
 
 
-def test_the_feed_outbox_malformed_join_is_masked_by_orm_deduplication(app, db_session):
+def test_the_feed_outbox_lists_an_item_once_whatever_other_feeds_there_are(app, db_session):
     """With two feeds on the instance, an item must be listed once, not once per feed."""
     seed_actors()
     feed = _seed_local_feed('news', public=True)
@@ -940,7 +940,7 @@ def test_feed_following_skips_private_communities(app, db_session):
     assert response.json['items'] == []
 
 
-def test_the_feed_following_malformed_join_is_masked_by_orm_deduplication(app, db_session):
+def test_the_feed_following_lists_an_item_once_whatever_other_feeds_there_are(app, db_session):
     """As for the outbox: an item must be listed once, not once per feed."""
     seed_actors()
     feed = _seed_local_feed('news', public=True)

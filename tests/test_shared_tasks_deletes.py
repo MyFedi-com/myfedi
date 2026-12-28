@@ -20,7 +20,7 @@ import respx
 
 from app import db
 from app.constants import NOTIF_REPORT
-from app.models import ActivityPubLog, File, Notification, SiteDomain, UserFollower
+from app.models import ActivityPubLog, Community, File, Notification, SiteDomain, UserFollower
 from app.storefront import clear_domain_cache
 from app.shared.tasks.deletes import (
     delete_community, delete_pm, delete_post, delete_posts_with_blocked_images,
@@ -142,9 +142,9 @@ def test_a_following_instance_without_an_inbox_is_skipped(db_session, http_mock)
     assert db.session.query(ActivityPubLog).count() == 1
 
 
-def test_a_dormant_following_instance_is_skipped(db_session, http_mock):
-    """`following_instances()` already leaves the dormant one out, so this doesn't show whether the loop's own
-    `online()` check works.
+def test_a_dormant_following_instance_is_skipped(db_session, http_mock, monkeypatch):
+    """`following_instances()` leaves dormant ones out itself, so here it is made to include them: an instance can go
+    dormant while the loop runs, and only the loop's own `online()` check stops that send.
     """
     s = _seed(with_keys=True)
     _make_deliverable(s)
@@ -154,9 +154,18 @@ def test_a_dormant_following_instance_is_skipped(db_session, http_mock):
     make_community_member(make_user(dormant, 'member_dormant'), s.community)
     db.session.commit()
     route, _good = _follower(s, http_mock)
+    real_following_instances = Community.following_instances
+    listed = []
+
+    def following_instances(community):
+        listed.extend(real_following_instances(community, include_dormant=True))
+        return listed
+
+    monkeypatch.setattr(Community, 'following_instances', following_instances)
 
     delete_post(None, s.user.id, s.post.id)
 
+    assert 'dormant.example' in [instance.domain for instance in listed]
     assert _delivered_inboxes(route) == {PEER_INBOX}
     assert db.session.query(ActivityPubLog).count() == 1
 
@@ -334,7 +343,9 @@ def _following_instance_without_a_mocked_route(s, inbox=PEER_INBOX, domain='foll
 
 
 def test_a_local_only_community_sends_no_reply_delete(db_session, http_mock):
-    """The community has a follower and so has the author, so there is somewhere to send it."""
+    """The community has a follower and so has the author, so there is somewhere to send it. Two checks stop it, the
+    early return for a reply and the one on the community's own branch: either is enough.
+    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     _following_instance_without_a_mocked_route(s)
@@ -350,7 +361,9 @@ def test_a_local_only_community_sends_no_reply_delete(db_session, http_mock):
 
 def test_a_local_only_community_sends_no_post_delete_without_followers(
         db_session, http_mock):
-    """The community has a follower, so there is somewhere to send it."""
+    """The community has a follower, so there is somewhere to send it. Two checks stop it, the early return for a post
+    whose author has no followers and the one on the community's own branch: either is enough.
+    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     _following_instance_without_a_mocked_route(s)

@@ -11,7 +11,7 @@ import app.activitypub.routes as ap_routes
 from app import db
 from app.activitypub.routes import readers_create
 from app.constants import COMMUNITY_KIND_MICROBLOGS, POST_STATUS_REVIEWING, VISIBILITY_FOLLOWERS
-from app.models import CommunityMember, Post, PostReply
+from app.models import Post, PostReply
 from app.oauth_server import tokens
 from tests.factories import make_community, make_community_member, make_post, make_post_reply, make_user
 
@@ -162,7 +162,9 @@ def test_a_private_community_only_while_they_are_a_member_who_is_not_banned(worl
     member.is_banned = True
     db.session.commit()
     assert _items(_outbox(world)) == {}, 'banned there'
-    assert CommunityMember.query.count() >= 1
+    member.is_banned = False
+    db.session.commit()
+    assert set(_items(_outbox(world))) == {post.ap_id, reply.ap_id}, 'unbanned'
 
 
 def test_what_this_storefront_hides_from_a_signed_in_reader_stays_out(world, monkeypatch):

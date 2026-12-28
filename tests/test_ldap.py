@@ -10,7 +10,7 @@ import pytest
 from ldap3.core.exceptions import LDAPBindError, LDAPException
 
 from app import db
-from app.auth.util import (can_be_a_local_user_name, validate_user_ldap_login,
+from app.auth.util import (can_be_a_local_user_name, invalid_login_message, validate_user_ldap_login,
                            validate_user_login)
 from app.auth.forms import LoginForm
 # Imported under another name, or pytest would collect the production function `test_ldap_connection` as a test.
@@ -535,16 +535,22 @@ def test_a_directory_that_refuses_falls_through_to_the_local_password(app, env):
 
 
 def test_a_local_login_still_refuses_a_banned_account(app, env):
+    """The ban is told only to somebody who knows the password. A wrong one gets the answer of any failed login, or the
+    message would show which accounts exist and are banned.
+    """
     client, person = env
     person.banned = True
     db.session.commit()
 
     with app.test_request_context('/'):
-        with patch('app.auth.util.flash'):
+        with patch('app.auth.util.flash') as flashed:
             assert validate_user_login(person, 'a-good-password',
                                        '127.0.0.1') is False
+        assert [call.args[0] for call in flashed.call_args_list] == ['You have been banned.']
+        with patch('app.auth.util.flash') as flashed:
             assert validate_user_login(person, 'the-wrong-password',
                                        '127.0.0.1') is False
+        assert [call.args[0] for call in flashed.call_args_list] == [invalid_login_message()]
 
 
 def test_a_local_login_still_works(app, env):

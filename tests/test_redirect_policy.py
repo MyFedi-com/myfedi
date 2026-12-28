@@ -12,8 +12,10 @@ on it: TestParsingDefencesHoldInEveryMode and TestTheRealHostIsWhatIsMatched che
 """
 
 import pytest
+from cachelib import SimpleCache
 from flask import session
 from flask_wtf.csrf import generate_csrf
+from sqlalchemy import event
 
 from app import cache, db
 from app.admin.forms import SiteMiscForm
@@ -452,16 +454,25 @@ class TestAdminFormRoundTrip:
 
 class TestTheHelperIsMemoized:
     """The look-up of a host in the instances table."""
-    def test_the_instance_lookup_goes_through_the_cache(self, app, peers, policy):
-        """Only the answers are checked. cache.delete_memoized makes the test start without cached ones; it accepts a
-        function that is not memoized too, so this does not prove that the look-up is cached.
-        """
-        cache.delete_memoized(instance_redirect_allowed)
-        with app.test_request_context('/'):
-            assert instance_redirect_allowed('trusted.example', True) is True
-            assert instance_redirect_allowed('federated.example', True) is False
-            assert instance_redirect_allowed('federated.example', False) is True
-            assert instance_redirect_allowed('unknown.example', False) is False
+    def test_the_instance_lookup_goes_through_the_cache(self, app, peers, policy, monkeypatch):
+        """With a real cache, a host asked about again costs no query. The two policies keep separate answers."""
+        monkeypatch.setitem(app.extensions['cache'], cache, SimpleCache())
+        queries = []
+
+        def count(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        event.listen(db.engine, 'before_cursor_execute', count)
+        try:
+            with app.test_request_context('/'):
+                for _again in range(2):
+                    assert instance_redirect_allowed('trusted.example', True) is True
+                    assert instance_redirect_allowed('federated.example', True) is False
+                    assert instance_redirect_allowed('federated.example', False) is True
+                    assert instance_redirect_allowed('unknown.example', False) is False
+        finally:
+            event.remove(db.engine, 'before_cursor_execute', count)
+        assert len([statement for statement in queries if 'FROM instance' in statement]) == 4
 
 
 class TestNoInstanceRowsAtAll:

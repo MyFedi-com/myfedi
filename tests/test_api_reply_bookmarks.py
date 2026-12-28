@@ -4,7 +4,7 @@ from flask import g
 from sqlalchemy import text
 
 from app import db
-from app.models import Post, PostReply, User
+from app.models import PostReply, PostReplyBookmark, User
 
 
 def test_api_reply_bookmarks(app, api_baseline):
@@ -38,43 +38,32 @@ def test_api_reply_bookmarks(app, api_baseline):
         put_reply_save(auth, data)
     assert str(ex.value) == 'This comment was not bookmarked.'
 
-    existing_bookmarks = db.session.execute(
-        text('SELECT post_reply_id FROM "post_reply_bookmark" WHERE user_id = :user_id'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_bookmarks), PostReply.deleted == False).first()
-    if reply:
-        data = {"comment_id": reply.id, "save": True}
-        with pytest.raises(Exception) as ex:
-            put_reply_save(auth, data)
-        assert str(ex.value) == 'This comment has already been bookmarked.'
 
-    reply = PostReply.query.filter(PostReply.deleted == True).first()
-    if reply:
-        data = {"comment_id": reply.id, "save": True}
-        with pytest.raises(Exception):
-            result = put_reply_save(auth, data)
-    reply = PostReply.query.filter_by(deleted=True).join(Post, Post.id == PostReply.post_id).filter_by(
-        deleted=True).first()
-    if reply:
-        data = {"comment_id": reply.id, "save": True}
-        with pytest.raises(Exception):
-            result = put_reply_save(auth, data)
+def test_saving_a_saved_comment_again_is_refused(app, api_baseline):
+    from app.api.alpha.utils.reply import put_reply_save
 
-    existing_bookmarks = db.session.execute(
-        text('SELECT post_reply_id FROM "post_reply_bookmark" WHERE user_id = :user_id'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_bookmarks), PostReply.deleted == True).first()
-    if reply:
-        data = {"comment_id": reply.id, "save": False}
-        with pytest.raises(Exception):
-            result = put_reply_save(auth, data)
-    existing_bookmarks = db.session.execute(
-        text('SELECT post_reply_id FROM "post_reply_bookmark" WHERE user_id = :user_id'),
-        {"user_id": user_id}).scalars()
-    reply = PostReply.query.filter(PostReply.id.in_(existing_bookmarks), PostReply.deleted == True).join(Post,
-                                                                                                         Post.id == PostReply.post_id).filter_by(
-        deleted=True).first()
-    if reply:
-        data = {"comment_id": reply.id, "save": False}
-        with pytest.raises(Exception):
-            result = put_reply_save(auth, data)
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    data = {'comment_id': api_baseline.reply1.id, 'save': True}
+    put_reply_save(auth, data)
+
+    with pytest.raises(Exception) as ex:
+        put_reply_save(auth, data)
+
+    assert str(ex.value) == 'This comment has already been bookmarked.'
+    assert PostReplyBookmark.query.filter_by(post_reply_id=api_baseline.reply1.id).count() == 1
+
+
+def test_a_deleted_comment_can_be_saved_and_unsaved(app, api_baseline):
+    """Records what happens today: unlike a subscription, a bookmark does not ask whether the comment is deleted."""
+    from app.api.alpha.utils.reply import put_reply_save
+
+    g.admin_ids = []
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    api_baseline.reply1.deleted = True
+    db.session.commit()
+
+    for save in (True, False):
+        result = put_reply_save(auth, {'comment_id': api_baseline.reply1.id, 'save': save})
+        assert result['comment_view']['saved'] is save
+        assert PostReplyBookmark.query.filter_by(post_reply_id=api_baseline.reply1.id).count() == int(save)

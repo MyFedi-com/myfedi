@@ -614,7 +614,7 @@ class TestHeadersThatCarryANewline:
             service.send_all(close_connection=False)
 
 
-HARD_NAMES = ['Zoë Café', 'MyFedi, LLC', 'Say "hi"', 'Zoë, Café', 'a <b@c.example>', 'Probeland']
+HARD_NAMES = ['Zoë Café', 'Example, LLC', 'Say "hi"', 'Zoë, Café', 'a <b@c.example>', 'Probeland']
 
 
 def the_one_mailbox(header: str):
@@ -659,7 +659,7 @@ class TestTheFromHeader:
         lambda user: send_prepaid_reminder(user, 'Supporter', datetime(2026, 1, 2), 3),
         lambda user: send_topic_suggestion([], user, 'admin@probeland.test', 'New topic suggestion', 'Gardening'),
     ])
-    @pytest.mark.parametrize('name', ['Zoë, Café', 'MyFedi, LLC'])
+    @pytest.mark.parametrize('name', ['Zoë, Café', 'Example, LLC'])
     def test_every_message_is_from_the_site_by_its_whole_name(self, env, send, name):
         env.user.verification_token = 'a-token'
         g.site.name = name

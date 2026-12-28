@@ -2,7 +2,7 @@
 `list_communities` in app/main/routes.py. Covers the filters, who sees private entries, and private instances.
 """
 import pytest
-from flask import g
+from flask import current_app, g
 
 from app import db
 from app.models import Instance, ModLog, Site
@@ -97,10 +97,14 @@ class TestTheModlog:
         assert entries(response) == 1
 
     def test_a_name_written_with_this_instances_domain(self, env):
-        """`someone@this.instance` is the same account as `someone`."""
-        handle = f"{env.moderator.user_name}@{env.site.name or 'x'}"
+        """`someone@this.instance` is the same account as `someone`: the filter finds that moderator's one entry, and
+        the page shows the name back without the domain.
+        """
+        handle = f"{env.moderator.user_name}@{current_app.config['SERVER_NAME']}"
         response = env.client.get(f'/modlog?user_name={handle}')
         assert response.status_code == 200
+        assert entries(response) == 1
+        assert handle not in response.get_data(as_text=True)
 
     def test_a_private_entry_is_hidden_from_a_reader_with_no_account(self, env):
         db.session.add(ModLog(user_id=env.moderator.id,

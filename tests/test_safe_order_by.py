@@ -6,7 +6,7 @@ processes, so an arbitrary element would sort the same page differently in each 
 import pytest
 from sqlalchemy import asc, desc
 
-from app.models import Community, Instance, User
+from app.models import Community, User
 from app.utils import safe_order_by
 
 DIRECTORY_FIELDS = {'title', 'subscriptions_count', 'post_count',
@@ -93,15 +93,6 @@ class TestTheDefaultIsTheSameEveryTime:
         allowed = {'title', 'post_count', 'subscriptions_count'}
         assert clause('nonsense', Community, allowed) == \
             str(desc(Community.post_count))
-
-    def test_every_call_site_agrees_with_itself(self, app):
-        for model, allowed in (
-                (Community, DIRECTORY_FIELDS),
-                (User, {'user_name', 'banned', 'created', 'last_seen'}),
-                (Instance, {'domain', 'software', 'version', 'last_seen'})):
-            assert clause('nonsense', model, allowed) == \
-                clause('nonsense', model, allowed)
-
 
 class TestAnAllowedFieldTheModelDoesNotHave:
     """A name in the allowed set that the model lacks must not raise."""

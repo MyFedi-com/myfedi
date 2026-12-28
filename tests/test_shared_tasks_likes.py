@@ -467,7 +467,8 @@ def test_a_follower_without_an_inbox_is_skipped_and_the_loop_continues(
 
 def test_a_blocked_follower_is_skipped_and_the_loop_continues(
         db_session, http_mock):
-    """The blocked instance is created first, for the reason given in
+    """The row count shows that nothing was tried at the blocked instance: `http_mock` records no request that has no
+    route, but the attempt stores a row. The blocked instance is created first, for the reason given in
     `test_a_follower_without_an_inbox_is_skipped_and_the_loop_continues`.
     """
     s = _seed(with_keys=True)
@@ -484,6 +485,7 @@ def test_a_blocked_follower_is_skipped_and_the_loop_continues(
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
     assert _delivered_inboxes(route) == {OTHER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_a_poll_vote_announces_to_a_following_instance(db_session, http_mock):
@@ -739,6 +741,7 @@ def test_a_banned_follower_is_skipped_and_the_loop_continues(
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
     assert _delivered_inboxes(route) == {OTHER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def _stored_vote(s, reply=False, effect=1.0):
@@ -881,6 +884,9 @@ def test_a_remote_author_gets_the_vote_and_the_community_followers_still_get_the
 
 
 def test_a_local_author_gets_no_direct_vote(db_session, http_mock):
+    """The one row is the follower's. This and the tests below count rows, not requests: a direct vote without a route
+    makes no request that `http_mock` records, but the attempt stores a row.
+    """
     s = _seed(with_keys=True)
     _make_deliverable(s)
     follower_route, _inst = _follower(s, http_mock)
@@ -888,7 +894,7 @@ def test_a_local_author_gets_no_direct_vote(db_session, http_mock):
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
     assert _delivered_inboxes(follower_route) == {PEER_INBOX}
-    assert len(http_mock.calls) == 1
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 @pytest.mark.parametrize('flag', ['dormant', 'gone_forever'])
@@ -898,7 +904,8 @@ def test_an_offline_author_instance_gets_no_direct_vote(db_session, http_mock, f
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert _delivered_inboxes(follower_route) == {PEER_INBOX} and len(http_mock.calls) == 1
+    assert _delivered_inboxes(follower_route) == {PEER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_an_author_without_an_instance_row_gets_no_direct_vote_and_the_task_still_succeeds(db_session, http_mock):
@@ -909,7 +916,8 @@ def test_an_author_without_an_instance_row_gets_no_direct_vote_and_the_task_stil
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert _delivered_inboxes(follower_route) == {PEER_INBOX} and len(http_mock.calls) == 1
+    assert _delivered_inboxes(follower_route) == {PEER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 @pytest.mark.parametrize('hide', ['followers_only', 'private', 'local_only'])
@@ -924,7 +932,7 @@ def test_a_remote_authors_hidden_content_gets_no_direct_vote(db_session, http_mo
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert len(http_mock.calls) == 0
+    assert db.session.query(ActivityPubLog).count() == 0
 
 
 def test_a_banned_author_domain_gets_no_direct_vote(db_session, http_mock):
@@ -934,7 +942,8 @@ def test_a_banned_author_domain_gets_no_direct_vote(db_session, http_mock):
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert _delivered_inboxes(follower_route) == {PEER_INBOX} and len(http_mock.calls) == 1
+    assert _delivered_inboxes(follower_route) == {PEER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_an_author_instance_the_voter_blocked_gets_no_direct_vote(db_session, http_mock):
@@ -944,7 +953,8 @@ def test_an_author_instance_the_voter_blocked_gets_no_direct_vote(db_session, ht
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert _delivered_inboxes(follower_route) == {PEER_INBOX} and len(http_mock.calls) == 1
+    assert _delivered_inboxes(follower_route) == {PEER_INBOX}
+    assert db.session.query(ActivityPubLog).count() == 1
 
 
 def test_a_notif_server_publishes_the_direct_vote_too(db_session, http_mock, monkeypatch):
@@ -964,7 +974,7 @@ def test_a_notif_server_publishes_the_direct_vote_too(db_session, http_mock, mon
 
     vote_for_post(None, s.user.id, s.post.id, None, 'upvote')
 
-    assert len(http_mock.calls) == 0
+    assert db.session.query(ActivityPubLog).count() == 0
     assert [channel for channel, _payload in published] == ['http_posts:activity']
     body = json.loads(published[0][1])
     assert body['urls'] == [AUTHOR_INBOX]

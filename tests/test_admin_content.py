@@ -6,7 +6,10 @@
 
 The tests assert which content appears and not only the status code.
 """
+import html
+import re
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import g
@@ -101,12 +104,24 @@ class TestAnUnrecognisedShow:
 
     @pytest.mark.parametrize('show', ['bogus', 'TRASH'])
     def test_the_pagination_links_do_not_carry_it(self, app, env, show):
-        """The links are built from the view shown, not from the value in the address."""
-        client = env[0]
+        """The links are built from the view shown, not from the value in the address. Enough downvoted posts and replies
+        are added for a second page of each."""
+        client, downvoted = env[0], env[1]
+        for number in range(101):
+            post = make_post(downvoted.community, downvoted.author, f'https://test.piefed.local/p/more{number}',
+                             title=f'MORE{number}')
+            post.down_votes, post.score = 5, -4
+            reply = make_post_reply(downvoted, downvoted.author, body=f'MOREREPLY{number}')
+            reply.down_votes, reply.score = 5, -4
+        db.session.commit()
 
-        body = page(client, show=show).data
+        body = page(client, show=show).get_data(as_text=True)
 
-        assert show.encode() not in body or show == 'TRASH'
+        links = [html.unescape(link) for link in re.findall(r'href="(/admin/content\?[^"]*)"', body)]
+        links = [link for link in links if 'page=2' in link]
+        assert len(links) == 2, links
+        for link in links:
+            assert parse_qs(urlsplit(link).query)['show'] == ['trash']
 
 
 class TestTheTrashView:

@@ -43,10 +43,13 @@ def test_a_default_domain_community_opens_by_id_on_the_onion(app, two_domains, p
     """The link stays on the domain the viewer is on and still names the one community."""
     first, onion = two_domains.domains
     community = two_domains.local_community('alpha', first)
-    two_domains.local_community('alpha', onion)  # a namesake, which is what /c/alpha means on the onion
+    namesake = two_domains.local_community('alpha', onion)  # what /c/alpha means on the onion
+    community.title, namesake.title = 'Alpha of the default domain', 'Alpha of the onion'
+    db.session.commit()
     response = on_onion(app.test_client(), f'/community/{community.id}')
     assert response.status_code == 200
-    assert b'alpha' in response.data
+    assert b'Alpha of the default domain' in response.data
+    assert b'Alpha of the onion' not in response.data
 
 
 def test_an_onion_community_is_hidden_from_a_visitor_who_is_not_logged_in(app, two_domains, public):

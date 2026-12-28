@@ -351,15 +351,11 @@ DOCUMENTED_EXEMPTIONS = {
             occurrences=1,
             reason=("/anoobis does not call redirect(). It renders anoobis.html, "
                     "whose script sets location.href once the proof-of-work "
-                    "finishes, and it applies its own furl-based host check "
-                    "first. Left alone deliberately: routing it through "
-                    "safe_redirect_target would turn a raise-on-hostile-host "
-                    "into a silent fallback, which is a behaviour change on an "
-                    "unauthenticated anti-bot route rather than a security fix. "
-                    "Its separate defect -- furl('http://[') raises ValueError, "
-                    "so ?next=http://[ is a 500 -- is reported in the final "
-                    "review and left for its own change. RE-CHECK THIS REASON "
-                    "if anoobis() ever gains a redirect(): the scan cannot."),
+                    "finishes, and it answers 403 first for a target that "
+                    "is_safe_redirect_target refuses. safe_redirect_target "
+                    "would turn that refusal into a silent fallback. RE-CHECK "
+                    "THIS REASON if anoobis() ever gains a redirect(): the "
+                    "scan cannot."),
         ),
     ],
     'app/onion_guard.py': [

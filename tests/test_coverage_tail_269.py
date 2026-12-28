@@ -197,18 +197,14 @@ class TestLoggingACronRun:
         assert len(rows) == 1
         assert rows[0].last_run > stale
 
-    def test_a_failure_is_logged_rather_than_raised(self, env):
-        """Failing to open the session is raised, unlike a failure of the write itself (the next test)."""
-        logged = []
-
-        with patch('app.utils.get_task_session',
-                   side_effect=lambda: (_ for _ in ()).throw(
-                       RuntimeError('no database'))):
-            with pytest.raises(RuntimeError):
+    def test_a_failure_to_open_the_session_is_raised(self, env):
+        """The handler covers only the write (the next test)."""
+        with patch('app.utils.get_task_session', side_effect=RuntimeError('no database')), \
+                patch('app.utils.logger.error') as logged:
+            with pytest.raises(RuntimeError, match='no database'):
                 log_cron_task_to_db('a-task')
 
-        # The handler does not cover opening the session.
-        assert logged == []
+        assert logged.call_count == 0
 
     def test_a_commit_failure_is_swallowed(self, env):
         """The log must not be what makes a cron task fail."""

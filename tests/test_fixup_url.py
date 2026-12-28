@@ -185,7 +185,7 @@ class TestPeertubeErrorSwallowing:
         assert (thumbnail, embed) == (url, url)
         assert waited.call_count == 0
 
-    def test_a_read_failure_on_both_attempts_is_swallowed(self, app, db_session, http_mock):
+    def test_a_read_failure_is_swallowed_and_not_retried(self, app, db_session, http_mock):
         """httpx.ReadError has an arm of its own in get_request. fixup_url asks for no retry, so there is one attempt
         and no wait.
         """

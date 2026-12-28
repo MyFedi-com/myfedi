@@ -104,17 +104,6 @@ def test_a_common_password_is_refused(app, db_session, password):
     assert _password_error(app, password) == 'This password is too common.'
 
 
-def test_the_common_password_check_appears_once(app, db_session):
-    """The check was once written twice, and the second copy could never fire. Only the source can show such a
-    duplicate, so the test counts in it.
-    """
-    import inspect
-
-    source = inspect.getsource(RegistrationForm.validate_password)
-
-    assert source.count("_l('This password is too common.')") == 1
-
-
 @pytest.mark.parametrize('password, rejected', [
     ('aaaaaaaa', True),
     ('11111111', True),

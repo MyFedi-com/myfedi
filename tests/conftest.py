@@ -758,8 +758,7 @@ def api_baseline(app, db_session):
     - `post1` (no subscription) and `post2` (user1 subscribes to it), both in community1; `reply1` on post1.
     - Every local user shows their community posts and comments on their profile.
 
-    No post or reply is deleted. Several tests act on deleted content only if they find some and expect an error,
-    which the subscribe endpoints give and the bookmark endpoints do not.
+    No post or reply is deleted.
     """
     from types import SimpleNamespace
 

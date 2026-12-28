@@ -859,13 +859,9 @@ def test_edit_community_with_no_undetermined_language_row_still_saves(
     """No 'und' row is made, and the lookup is replaced so that it finds none whatever the table holds."""
     s = _seed()
     make_community_member(s.user, s.community, is_moderator=True)
-    real_query = Language.query
 
     class _NoUndeterminedQuery:
         """Stands in for Language.query, with no 'und' row to find."""
-
-        def get(self, ident):
-            return real_query.get(ident)
 
         def filter(self, *a, **kw):
             class _EmptyResult:

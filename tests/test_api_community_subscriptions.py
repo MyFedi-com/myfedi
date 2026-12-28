@@ -6,9 +6,11 @@ order, depending on the join it picks from its statistics.
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import NoResultFound
 
 from app import db
-from app.models import Community, CommunityBan, User
+from app.constants import NOTIF_COMMUNITY
+from app.models import Community, CommunityBan, NotificationSubscription, User
 
 
 def _subscribable_community(user_id):
@@ -57,27 +59,10 @@ def test_api_community_subscriptions(app, api_baseline):
     community = Community.query.filter(Community.id.in_(existing_subs),
                                        Community.banned == False).order_by(Community.id).first()
     assert community is not None and hasattr(community, 'id')
-    if community:
-        data = {"community_id": community.id, "subscribe": True}
-        with pytest.raises(Exception) as ex:
-            put_community_subscribe(auth, data)
-        assert str(ex.value) == 'A subscription for this community already existed.'
-
-    community = Community.query.filter(Community.banned == True).order_by(Community.id).first()
-    if community:
-        data = {"community_id": community.id, "subscribe": True}
-        with pytest.raises(Exception):
-            result = put_community_subscribe(auth, data)
-
-    existing_subs = db.session.execute(
-        text('SELECT entity_id FROM "notification_subscription" WHERE user_id = :user_id AND type = 1'),
-        {"user_id": user_id}).scalars().all()
-    community = Community.query.filter(Community.id.in_(existing_subs),
-                                       Community.banned == True).order_by(Community.id).first()
-    if community:
-        data = {"community_id": community.id, "subscribe": False}
-        with pytest.raises(Exception):
-            result = put_community_subscribe(auth, data)
+    data = {"community_id": community.id, "subscribe": True}
+    with pytest.raises(Exception) as ex:
+        put_community_subscribe(auth, data)
+    assert str(ex.value) == 'A subscription for this community already existed.'
 
     existing_bans = db.session.execute(text('SELECT community_id FROM "community_ban" WHERE user_id = :user_id'),
                                        {"user_id": user_id}).scalars().all()
@@ -87,11 +72,10 @@ def test_api_community_subscriptions(app, api_baseline):
     community = Community.query.filter(Community.id.in_(existing_bans), Community.id.not_in(existing_subs),
                                        Community.banned == False).order_by(Community.id).first()
     assert community is not None and hasattr(community, 'id')
-    if community:
-        data = {"community_id": community.id, "subscribe": True}
-        with pytest.raises(Exception) as ex:
-            result = put_community_subscribe(auth, data)
-        assert str(ex.value) == 'You are banned from this community.'
+    data = {"community_id": community.id, "subscribe": True}
+    with pytest.raises(Exception) as ex:
+        result = put_community_subscribe(auth, data)
+    assert str(ex.value) == 'You are banned from this community.'
 
 
 def test_the_subscribable_community_is_the_same_under_either_join_plan(app, api_baseline):
@@ -130,3 +114,21 @@ def test_the_candidate_query_skips_a_community_the_user_is_banned_from(app, api_
         'bannedcommunity (banned) as the only other rows, so banning user1 from community1 '
         f'must exhaust the candidates -- got community id {remaining.id if remaining else None}'
     )
+
+
+@pytest.mark.parametrize('subscribe', [True, False])
+def test_a_banned_communitys_subscription_cannot_be_changed(app, api_baseline, subscribe):
+    """Neither made, nor ended, on community2, whose notifications user1 gets."""
+    from app.api.alpha.utils.community import put_community_subscribe
+
+    auth = f'Bearer {api_baseline.user1.encode_jwt_token()}'
+    community = api_baseline.banned_community if subscribe else api_baseline.community2
+    community.banned = True
+    db.session.commit()
+
+    with pytest.raises(NoResultFound):
+        put_community_subscribe(auth, {'community_id': community.id, 'subscribe': subscribe})
+
+    held = NotificationSubscription.query.filter_by(user_id=api_baseline.user1.id, entity_id=community.id,
+                                                    type=NOTIF_COMMUNITY)
+    assert held.count() == (0 if subscribe else 1)

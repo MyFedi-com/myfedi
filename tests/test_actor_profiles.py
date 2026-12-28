@@ -1151,11 +1151,11 @@ def test_a_user_without_extra_fields_has_no_attachment_key(app, db_session, monk
 
 
 def test_the_same_user_resolves_identically_on_two_successive_requests(app, db_session, monkeypatch):
-    """The document depends on the URL and the database only.
-    Both requests are in fact anonymous, so this says nothing about admins: Flask-Login caches the loaded user on the
-    application context, which the session-scoped `app` fixture keeps open, so the second request reads the first one's
-    anonymous user and ignores the login."""
+    """The document depends on the URL and the database only: a visitor and a signed-in admin get the same one. The
+    second request's caller is checked, as Flask-Login would otherwise keep the first one's."""
+    from flask_login import current_user
     from app.models import User
+    from tests.conftest import forget_login
 
     site, instance = seed_actors()
     make_user(instance, 'alice', local=True)
@@ -1168,11 +1168,13 @@ def test_the_same_user_resolves_identically_on_two_successive_requests(app, db_s
     assert admin.id == 1
     assert admin.is_admin()
 
+    forget_login()
     with app.test_client() as client:
         with client.session_transaction() as sess:
             sess['_user_id'] = str(admin.id)
             sess['_fresh'] = True
         second = client.get('/u/alice', headers={'Accept': AP_ACCEPT})
+        assert current_user.id == admin.id
 
     assert second.status_code == 200
     assert second.json == first.json

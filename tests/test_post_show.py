@@ -452,7 +452,7 @@ def test_a_logged_in_reader_gets_no_304(app, env):
                return_value=rendered(app)):
         first = client.get(f'/post/{post.id}')
         second = client.get(f'/post/{post.id}',
-                            headers={'If-None-Match': f'{post.id}hot_0'})
+                            headers={'If-None-Match': f'"{post.id}hot_{etag_stamp(post.last_active)}"'})
 
     assert 'ETag' not in first.headers
     assert second.status_code == 200

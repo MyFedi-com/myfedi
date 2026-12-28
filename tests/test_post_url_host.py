@@ -9,7 +9,6 @@ banned.example's ban ever being consulted.
 `url_is_storable` refuses such urls for http, https, ws, wss and ftp. It also refuses a label that IDNA itself refuses,
 rather than guess at it. Other schemes (`magnet:`, `file:`, `mailto:`) have no host that a ban applies to.
 """
-import contextlib
 from types import SimpleNamespace
 
 import pytest
@@ -141,21 +140,6 @@ def env(app, db_session):
     domain.banned = True
     db.session.commit()
     return SimpleNamespace(author=author, community=community)
-
-
-@pytest.fixture
-def redis_lock_only_double(monkeypatch):
-    class _Lock:
-        def lock(self, *args, **kwargs):
-            return contextlib.nullcontext()
-
-        def set(self, *args, **kwargs):   # mark_site_active: new content stamps the site's ETag clock
-            return True
-
-        def get(self, *args, **kwargs):
-            return None
-
-    monkeypatch.setattr('app.redis_client', _Lock())
 
 
 def _create(env, url, slug):

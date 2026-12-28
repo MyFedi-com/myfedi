@@ -10,7 +10,7 @@ from app import db
 from app.constants import REPORT_STATE_DISCARDED, REPORT_STATE_NEW, REPORT_STATE_RESOLVED, REPORT_TYPE_POST, \
     REPORT_TYPE_REPLY, REPORT_TYPE_USER
 from app.mastodon import ids
-from app.models import AllowedInstances, BannedInstances, ModLog, Report, Role, RolePermission, RolePermissionDomain, \
+from app.models import AllowedInstances, BannedInstances, DefederationSubscription, ModLog, Report, Role, RolePermission, RolePermissionDomain, \
     SiteDomain, User, UserRegistration
 from app.oauth_server import admin_scopes, tokens
 from app.shared import admin as shared_admin
@@ -376,9 +376,23 @@ def test_a_block_piefed_cannot_make_is_refused(world, body):
 
 
 def test_a_subscriptions_block_is_not_the_admins_to_change(world):
-    db.session.add(BannedInstances(domain='subscribed.example.test', subscription_id=None))
+    """The list a site subscribes to made it, so it is neither listed nor found; the admin's own beside it is."""
+    subscription = DefederationSubscription(domain='blocklist.example.test')
+    db.session.add(subscription)
+    db.session.flush()
+    theirs = BannedInstances(domain='subscribed.example.test', reason='listed', subscription_id=subscription.id)
+    db.session.add_all([theirs, BannedInstances(domain='own.example.test', subscription_id=None)])
     db.session.commit()
-    assert len(_get(world, '/api/v1/admin/domain_blocks').get_json()) == 1
+    path = f'/api/v1/admin/domain_blocks/{theirs.id}'
+
+    listed = _get(world, '/api/v1/admin/domain_blocks').get_json()
+    assert [entry['domain'] for entry in listed] == ['own.example.test']
+    assert _get(world, path).status_code == 404
+    assert _call(world, 'put', path, json={'public_comment': 'mine now'}).status_code == 404
+    assert _call(world, 'delete', path).status_code == 404
+
+    db.session.refresh(theirs)
+    assert (theirs.domain, theirs.reason) == ('subscribed.example.test', 'listed')
 
 
 def test_a_domain_allow_is_the_federation_pages(world):

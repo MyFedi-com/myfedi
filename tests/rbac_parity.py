@@ -129,17 +129,6 @@ def build_world():
         actors={'anon': None, 'user': plain, 'staff': staff, 'admin': admin, 'founder': founder})
 
 
-class Probe:
-    """What one row does as one caller. `run` returns True for allowed and False for denied."""
-
-    def __init__(self, ctx):
-        self.ctx = ctx
-
-    @property
-    def w(self):
-        return self.ctx.world
-
-
 _LAST = {}
 
 

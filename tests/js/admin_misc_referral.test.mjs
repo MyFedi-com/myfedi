@@ -38,7 +38,10 @@ test('other modes leave the question alone, and it stays editable afterwards', (
     mode.value = REFERRAL_MODE;
     mode.listeners.change();
     question.value = 'Your invite code, please';
+    mode.value = 'Closed';
+    mode.listeners.change();
     assert.equal(question.value, 'Your invite code, please');
+    assert.deepEqual(question.listeners, {});
 });
 
 test('a page without the fields or the prompt is left alone', () => {

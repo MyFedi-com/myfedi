@@ -124,13 +124,19 @@ class TestAskingTheRemoteInstance:
             side_effect=httpx.ConnectError('no route'))
         assert search_for_community('!unknown@remote.test') is None
 
-    def test_a_webfinger_that_answers_on_the_second_try(self, env, http_mock,
-                                                        monkeypatch):
+    def test_a_webfinger_that_answers_after_a_failed_lookup(self, env, http_mock, monkeypatch):
+        """Only a Celery caller passes `retry`, and it looks up twice; get_request itself tries each lookup twice. The
+        answer comes to the second lookup, and the request for the profile shows that it was used.
+        """
         monkeypatch.setattr('app.community.util.sleep', lambda seconds: None)
-        http_mock.get('https://remote.test/.well-known/webfinger').mock(
-            side_effect=[httpx.ConnectError('no route'),
-                         httpx.Response(404)])
-        assert search_for_community('!unknown@remote.test') is None
+        monkeypatch.setattr('app.utils.sleep', lambda seconds: None)
+        webfinger = http_mock.get('https://remote.test/.well-known/webfinger').mock(
+            side_effect=[httpx.ConnectError('no route'), httpx.ConnectError('no route'),
+                         httpx.Response(200, json={'links': [{'rel': 'self', 'type': 'application/activity+json',
+                                                              'href': 'https://remote.test/c/unknown'}]})])
+        http_mock.get('https://remote.test/c/unknown').respond(404)
+        assert search_for_community('!unknown@remote.test', retry=True) is None
+        assert webfinger.call_count == 3
 
     def test_a_webfinger_with_no_self_link(self, env, http_mock):
         http_mock.get('https://remote.test/.well-known/webfinger').mock(

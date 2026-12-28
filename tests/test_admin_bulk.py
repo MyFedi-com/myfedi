@@ -361,13 +361,24 @@ def test_a_bulk_ban_purges_nothing(admin, monkeypatch):
     assert purged == []
 
 
-def test_a_bulk_ban_skips_the_actor_and_the_ban_exempt(admin, monkeypatch):
+def test_a_bulk_ban_skips_the_actor_and_the_ban_exempt(admin, app, monkeypatch):
+    """The actor is an admin other than user 1, whom the list never offers. An account beside them is banned."""
+    from tests.conftest import forget_login
+    from tests.factories import grant_permissions
     client, local = admin
-    user = make_user(local, 'exempt', local=True)
-    monkeypatch.setattr(User, 'is_ban_exempt', lambda self: self.id == user.id)
-    _post(client, '/admin/users/bulk', [user.id], 'ban', True, reason='x')
+    actor = make_user(local, 'actor', local=True)
+    grant_permissions(actor, 'administer all users', 'ban users')
+    exempt = make_user(local, 'exempt', local=True)
+    ordinary = make_user(local, 'ordinary', local=True)
+    monkeypatch.setattr(User, 'is_ban_exempt', lambda self: self.id == exempt.id)
+    with client.session_transaction() as session:
+        session['_user_id'] = str(actor.id)
+    forget_login()
+
+    _post(client, '/admin/users/bulk', [actor.id, exempt.id, ordinary.id], 'ban', True, reason='x')
+
     db.session.expire_all()
-    assert not db.session.get(User, user.id).banned
+    assert [db.session.get(User, user.id).banned for user in (actor, exempt, ordinary)] == [False, False, True]
 
 
 def test_marking_several_verified(admin, monkeypatch):

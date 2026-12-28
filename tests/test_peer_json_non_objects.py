@@ -232,13 +232,9 @@ class TestTheTagArray:
 
         assert 'edited' in ingest.reply.body_html
 
-    def test_a_real_mention_is_still_read_past_a_string_tag(self, ingest):
+    def test_a_real_hashtag_is_still_read_past_a_string_tag(self, ingest):
         """A peer must not be able to suppress the tags behind one junk entry."""
         from app.activitypub.util import update_post_from_activity
-        local = make_user(db.session.get(type(ingest.instance), 1), 'localreader',
-                          local=True)
-        local.ap_profile_id = f'https://test.piefed.local/u/{local.user_name}'
-        db.session.commit()
 
         update_post_from_activity(ingest.post, {'object': {
             'id': ingest.post.ap_id, 'name': 'a new title',

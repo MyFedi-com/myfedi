@@ -131,8 +131,9 @@ class TestTheAppearancePage:
         assert client.post(url, data={'csrf_token': token, 'op': 'up', 'box': 'community_feeds'}).status_code == 302
         assert client.post(url, data={'csrf_token': token, 'op': 'toggle', 'box': 'about_community'}).status_code == 302
         db.session.expire_all()
-        assert look.sidebar_of(world['community'])[2:4] == [('community_feeds', True), ('about_community', False)] or \
-            ('about_community', False) in look.sidebar_of(world['community'])
+        assert look.sidebar_of(world['community']) == [
+            ('about_community', False), ('upcoming_events', True), ('community_feeds', True),
+            ('related_communities', True), ('microblog_servers', True)]
         for bad in ({'op': 'jump', 'box': 'about_community'}, {'op': 'up', 'box': 'actions'}, {}):
             assert client.post(url, data=dict(bad, csrf_token=token)).status_code == 400
         shown = page(client.get(self.url(world)))
@@ -195,7 +196,7 @@ class TestTheCommunityPage:
         client, _token = signed_in(app, world['member'])
         shown = page(client.get(f'/c/{community.name}'))
         assert shown.find('ol', class_='m-timeline') is not None
-        assert shown.find('a', attrs={'aria-current': True}, string='New') or 'sort=new' in str(shown.find(class_='m-toolbar'))
+        assert shown.find('a', attrs={'aria-current': True}, string='New')
         community.default_mode = 'tube'
         db.session.commit()
         assert page(client.get(f'/c/{community.name}')).find('ol', class_='m-tube-grid') is not None

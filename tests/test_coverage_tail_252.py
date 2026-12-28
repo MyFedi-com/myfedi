@@ -50,12 +50,12 @@ class TestTheHotRanking:
         assert env.post.post_ranking(-10, now) < env.post.post_ranking(10, now)
 
     def test_a_score_of_zero_is_ranked_by_age_alone(self, env):
+        """As a score of one is, whose logarithm is zero. An hour is worth 3600/45000, whatever the score."""
         now = utcnow()
 
-        assert env.post.post_ranking(0, now) == pytest.approx(
-            env.post.post_ranking(0, now), abs=1e-9)
-        assert env.post.post_ranking(0, now) > \
-            env.post.post_ranking(0, now - timedelta(hours=1))
+        assert env.post.post_ranking(0, now) == env.post.post_ranking(1, now)
+        assert env.post.post_ranking(0, now) - env.post.post_ranking(0, now - timedelta(hours=1)) == \
+            pytest.approx(3600 / 45000, abs=1e-6)
 
     def test_a_null_score_is_treated_as_one(self, env):
         """The column is nullable, and an exception here would break the sort of every listing."""

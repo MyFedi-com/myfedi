@@ -775,6 +775,15 @@ class TestReadingStyle:
         db.session.refresh(member)
         assert member.reading_style == 'calm'
 
+    def test_the_settings_page_saves_how_profiles_are_shown(self, app, world):
+        """The modern page's other select. A value it does not offer changes nothing."""
+        member = world['member']
+        client, token = signed_in(app, member)
+        for sent, kept in (('grid', 'grid'), ('tiles', 'grid'), ('', '')):
+            client.post('/user/settings', data=settings_payload(token, profiles_layout=sent))
+            db.session.refresh(member)
+            assert member.profiles_layout == kept, sent
+
     def test_the_classic_settings_page_does_not_offer_it(self, app):
         # The page is checked as source, as it cannot render here with CSRF off in tests.
         source = (Path(app.root_path) / 'templates' / 'user' / 'edit_settings.html').read_text()

@@ -75,7 +75,7 @@ class TestPwnBots:
 
         db.session.expire_all()
         refreshed = db.session.get(User, user.id)
-        assert (refreshed.reposter, refreshed.reposter_override) == (True, True)
+        assert (refreshed.reposter, refreshed.reposter_override, refreshed.suppress_crossposts) == (True, True, True)
         assert db.session.get(BotChallenge, challenge.id).is_a_bot is True
 
     def test_a_challenge_inside_the_cutoff_is_left_alone(self, db_session):
@@ -88,7 +88,10 @@ class TestPwnBots:
         pwn_bots()
 
         db.session.expire_all()
-        assert db.session.get(User, user.id).bot is not True
+        refreshed = db.session.get(User, user.id)
+        assert not refreshed.reposter
+        assert not refreshed.reposter_override
+        assert not refreshed.suppress_crossposts
         assert db.session.get(BotChallenge, challenge.id).is_a_bot is None
 
     def test_an_answered_challenge_is_left_alone(self, db_session):
@@ -102,7 +105,10 @@ class TestPwnBots:
         pwn_bots()
 
         db.session.expire_all()
-        assert db.session.get(User, user.id).bot is not True
+        refreshed = db.session.get(User, user.id)
+        assert not refreshed.reposter
+        assert not refreshed.reposter_override
+        assert not refreshed.suppress_crossposts
         assert db.session.get(BotChallenge, challenge.id).is_a_bot is False
 
     def test_a_failure_inside_the_task_propagates(self, db_session, monkeypatch):
@@ -340,13 +346,19 @@ class TestRemoveOldCommunityContent:
         recorder = _Recorder()
         monkeypatch.setattr('app.shared.tasks.maintenance.delete_post', recorder)
         instance, user, community, post = _seed()
-        community.content_retention = 7
-        post.posted_at = utcnow() - timedelta(days=8)
+        remote = make_community('elsewhere')
+        remote.ap_id = 'elsewhere@peer.example'
+        remote.ap_profile_id = 'https://peer.example/c/elsewhere'
+        remote_post = make_post(remote, user, 'https://peer.example/p/2')
+        for each in (community, remote):
+            each.content_retention = 7
+        for each in (post, remote_post):
+            each.posted_at = utcnow() - timedelta(days=8)
         db.session.commit()
 
         remove_old_community_content()
 
-        assert recorder.calls[0][1] is community.is_local()
+        assert {call[0]: call[1] for call in recorder.calls} == {post.id: True, remote_post.id: False}
 
     def test_a_failure_inside_the_task_propagates(self, db_session, monkeypatch):
         """The clock is read once per community, so there has to be one with a retention."""
@@ -628,8 +640,6 @@ class TestDeleteOldSoftDeletedContent:
 class _GhostReplySession:
     """A task session that does not find one chosen reply, as if another session had deleted it in the meantime.
     Everything else goes to the real session.
-
-    It covers both `session.get(PostReply, id)` and `session.query(PostReply).get(id)`.
     """
 
     def __init__(self, real_session, ghost_id):
@@ -643,28 +653,6 @@ class _GhostReplySession:
         if entity is PostReply and ident == self._ghost_id:
             return None
         return self._real.get(entity, ident, *args, **kwargs)
-
-    def query(self, *entities, **kwargs):
-        real_query = self._real.query(*entities, **kwargs)
-        if entities and entities[0] is PostReply:
-            return _GhostQuery(real_query, self._ghost_id)
-        return real_query
-
-
-class _GhostQuery:
-    """A query whose `get` does not find the chosen id."""
-
-    def __init__(self, real_query, ghost_id):
-        self._real = real_query
-        self._ghost_id = ghost_id
-
-    def __getattr__(self, name):
-        return getattr(self._real, name)
-
-    def get(self, ident):
-        if ident == self._ghost_id:
-            return None
-        return self._real.get(ident)
 
 
 class TestDeleteOldSoftDeletedContentReplyRace:

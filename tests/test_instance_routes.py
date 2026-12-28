@@ -274,7 +274,7 @@ def test_a_state_filter_beside_allowed_or_blocked_is_dropped_with_a_warning(app,
     assert f'filters={mode}' in response.headers['Location']
     assert 'trusted' not in response.headers['Location']
     assert flashed.call_count == 1
-    assert 'disables filters other than search' in str(flashed.call_args.args[0])
+    assert str(flashed.call_args.args[0]) == f'Limiting results to {mode} instances disables filters other than search'
 
 
 def test_asking_for_allowed_and_blocked_at_once_gives_nothing(app, db_session):
@@ -996,16 +996,19 @@ def test_an_admin_asking_for_everyone_gets_no_instance_filter(app, db_session):
     assert 'remote' in names and 'alice' in names
 
 
-def test_the_warning_about_disabled_filters_always_names_one_of_the_two(app, db_session):
-    """The route flashes a warning for 'blocked' or else for 'allowed', and cannot reach the point where neither is set.
-    This list is a copy of the route's `filters_to_remove`: neither name is in it, so neither is removed before the
-    warning.
-    """
-    filters_to_remove = ['online', 'trusted', 'silenced', 'dormant', 'gone_forever',
-                         'federated']
+def test_the_warning_for_allowed_and_blocked_together_names_blocked(app, db_session):
+    """Asking for both is an empty list, with one warning."""
+    instance, alice, bob = _seed()
+    db.session.add_all([AllowedInstances(domain='news.example'), BannedInstances(domain='sport.example')])
+    db.session.commit()
 
-    assert 'allowed' not in filters_to_remove
-    assert 'blocked' not in filters_to_remove
+    with patch('app.instance.routes.render_template', return_value='rendered') as render, \
+         patch('app.instance.routes.flash') as flashed:
+        app.test_client().get('/instances?filters=allowed&filters=blocked')
+
+    assert _domains(render) == []
+    assert [str(call.args[0]) for call in flashed.call_args_list] == \
+        ['Limiting results to blocked instances disables filters other than search']
 
 
 def test_a_logged_in_reader_who_is_not_an_admin_takes_the_ordinary_branch(app, db_session):

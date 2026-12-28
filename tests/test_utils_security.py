@@ -1159,17 +1159,6 @@ class TestARemoteServerDoesNotChooseTheFileExtension:
             assert extension == extension.lower()
             assert extension not in ('.html', '.htm', '.php', '.js', '.xhtml')
 
-    def test_the_extension_is_never_taken_from_the_content_type_verbatim(self):
-        from pathlib import Path
-
-        import app.utils
-        source = Path(app.utils.__file__).read_text(encoding='utf8')
-        for line in source.splitlines():
-            stripped = line.strip()
-            if stripped.startswith('#'):
-                continue
-            assert "file_extension = '.' + content_type_parts[-1]" not in stripped
-
     def test_the_name_the_bytes_are_written_under(self, app, http_mock, monkeypatch):
         """The clean-up would hide a wrong extension by removing the file. The path given to `Image.open` shows the
         name the bytes really had on disk.

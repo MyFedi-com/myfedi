@@ -401,9 +401,18 @@ def test_deleting_is_the_users_pages_delete(world):
 
 
 def test_the_first_account_and_an_admin_are_not_deleted(world):
-    response = _post(world, '/api/admin/users/action', {'action': 'delete', 'id': 1})
-    assert response.status_code == 400 and response.get_json()['error'] == 'Cannot moderate admin accounts'
-    assert db.session.get(User, 1).banned is not True
+    """A staffer may not delete an admin. An admin may delete another admin, but nobody the first account."""
+    admin = make_admin(make_user(None, 'pfadmin', local=True))
+    assert admin.id != 1
+    for spared in (admin.id, 1):
+        if spared == 1:
+            make_admin(world['staffer'])
+        response = _post(world, '/api/admin/users/action', {'action': 'delete', 'id': spared})
+        assert response.status_code == 400, spared
+        assert response.get_json()['error'] == 'Cannot moderate admin accounts'
+        person = db.session.get(User, spared)
+        db.session.refresh(person)
+        assert not person.banned and not person.deleted
 
 
 @pytest.mark.parametrize('action', ['no_autolink', 'refresh_stats'])
@@ -474,6 +483,7 @@ def test_the_profiles_are_every_account_the_users_page_lists(world):
     data = _get(world, '/api/admin/profiles/list').get_json()['data']
     by_name = {entry['username']: entry for entry in data}
     assert 'pffaraway' in by_name and 'member' in by_name and 'pfbanned' not in by_name
+    assert by_name['pffaraway']['id'] == str(far.id)
     assert by_name['pffaraway']['domain'] == 'far.example.test' and by_name['member']['domain'] is None
     assert by_name['member']['limits'] == {'exist': False, 'autocw': False, 'unlisted': False, 'no_autolink': False,
                                            'banned': False}
@@ -489,7 +499,6 @@ def test_the_profiles_are_every_account_the_users_page_lists(world):
     assert ascending == sorted(ascending)
     for bad in ('sort=up', 'sort_by=size', 'filter=odd', 'q=' + 'x' * 121):
         assert _get(world, f'/api/admin/profiles/list?{bad}').status_code == 422
-    assert far.id
 
 
 def test_one_profile_and_its_reports(world):

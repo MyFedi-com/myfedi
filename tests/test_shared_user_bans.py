@@ -363,7 +363,7 @@ def test_ban_user_purging_passes_remove_data_true_for_a_local_target(
     assert kwargs['remove_data'] is True
 
 
-def test_ban_user_purging_a_remote_target_takes_the_local_deletion_path(
+def test_ban_user_purging_a_remote_target_runs_the_remote_accounts_purge(
         app, db_session, no_real_purge, redis_lock_only_double):
     """A remote account has a purge task of its own, which runs for real here and marks the account deleted. The empty
     `no_real_purge` shows that the local accounts' task was not used.

@@ -11,7 +11,7 @@ from app.constants import ALLOWLIST_STRONG
 from app.models import Relay, Site, utcnow
 from app.relays import RELAY_ACCEPTED, RELAY_PENDING, STYLE_MASTODON
 from app.relays.subscribe import RelayError
-from app.utils import get_setting
+from app.utils import get_setting, set_setting
 from tests.discovery_fixtures import fresh_cache
 from tests.factories import make_community, make_instance, make_post, make_user
 from tests.test_admin_federation import csrf, login
@@ -206,9 +206,11 @@ def test_saving_the_retention_setting_stores_it(discovery_admin):
 def test_an_invalid_retention_is_not_stored(discovery_admin):
     client, token = discovery_admin
 
+    set_setting('relay_retention_days', 14)
+
     client.post(PAGE, data={'relay_retention': '9999', 'relay_settings_save': 'go', 'csrf_token': token})
 
-    assert get_setting('relay_retention_days') != 9999
+    assert int(get_setting('relay_retention_days')) == 14
 
 
 def test_a_post_with_no_known_button_just_redirects(discovery_admin, calls):

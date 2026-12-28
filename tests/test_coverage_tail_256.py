@@ -270,20 +270,21 @@ class TestWhoTheirServerSaysModeratesIt:
         assert rows[0].is_moderator is True
 
     def test_an_account_no_longer_named_stops_moderating(self, env, http_mock):
-        """Otherwise a demoted moderator could keep deleting content."""
-        former = make_user(env.instance, 'former_mod')
-        former.ap_profile_id = f'https://{PEER}/u/former_mod'
-        former.ap_public_url = f'https://{PEER}/u/former_mod'
-        db.session.add(CommunityMember(community_id=env.community.id,
-                                       user_id=former.id, is_moderator=True))
+        """Otherwise a demoted moderator could keep deleting content. Their membership goes with the role; the one the
+        collection still names keeps both.
+        """
+        former, still = make_user(env.instance, 'former_mod'), make_user(env.instance, 'their_mod')
+        for user in (former, still):
+            user.ap_profile_id = user.ap_public_url = f'https://{PEER}/u/{user.user_name}'
+            db.session.add(CommunityMember(community_id=env.community.id, user_id=user.id, is_moderator=True))
         db.session.commit()
 
-        self._refresh_with_mods(env, http_mock, [])
+        self._refresh_with_mods(env, http_mock, [still.ap_profile_id])
 
         db.session.expire_all()
-        membership = CommunityMember.query.filter_by(
-            community_id=env.community.id, user_id=former.id).first()
-        assert membership is None or membership.is_moderator is False
+        rows = CommunityMember.query.filter_by(community_id=env.community.id).all()
+        assert [(row.user_id, row.is_moderator) for row in rows if row.user_id in (former.id, still.id)] == \
+            [(still.id, True)]
 
     def test_an_entry_given_as_an_object_is_read_by_its_id(self, env, http_mock):
         """Some servers send objects instead of strings."""

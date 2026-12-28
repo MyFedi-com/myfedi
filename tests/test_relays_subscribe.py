@@ -316,43 +316,43 @@ class TestFollowersListing:
 # Relay by Loops' actor as it serves it (key cut): an Application whose inbox is /actor/inbox, with /inbox as its
 # sharedInbox. Its root URL is an HTML landing page, so an admin enters /actor.
 LOOPS_RELAY = {'@context': ['https://www.w3.org/ns/activitystreams', 'https://w3id.org/security/v1'],
-               'id': 'https://relay.loopsplatform.com/actor', 'type': 'Application', 'preferredUsername': 'relay',
-               'name': 'Loops Relay', 'summary': 'A content discovery service, created by https://joinloops.org.',
-               'inbox': 'https://relay.loopsplatform.com/actor/inbox',
-               'outbox': 'https://relay.loopsplatform.com/actor/outbox',
-               'followers': 'https://relay.loopsplatform.com/actor/followers',
-               'following': 'https://relay.loopsplatform.com/actor/following',
-               'url': 'https://relay.loopsplatform.com/actor',
-               'endpoints': {'sharedInbox': 'https://relay.loopsplatform.com/inbox'},
-               'publicKey': {'id': 'https://relay.loopsplatform.com/actor#main-key',
-                             'owner': 'https://relay.loopsplatform.com/actor', 'publicKeyPem': 'LOOPSPEM'}}
+               'id': 'https://relay.loops.example/actor', 'type': 'Application', 'preferredUsername': 'relay',
+               'name': 'Loops Relay', 'summary': 'A content discovery service, created by https://loops.example.',
+               'inbox': 'https://relay.loops.example/actor/inbox',
+               'outbox': 'https://relay.loops.example/actor/outbox',
+               'followers': 'https://relay.loops.example/actor/followers',
+               'following': 'https://relay.loops.example/actor/following',
+               'url': 'https://relay.loops.example/actor',
+               'endpoints': {'sharedInbox': 'https://relay.loops.example/inbox'},
+               'publicKey': {'id': 'https://relay.loops.example/actor#main-key',
+                             'owner': 'https://relay.loops.example/actor', 'publicKeyPem': 'LOOPSPEM'}}
 
 
 class TestRelayByLoops:
     """The relay Loops runs, as detect_relay and add_relay see it."""
 
     def test_its_actor_url_is_litepub_style_with_the_actor_inbox(self, app, net):
-        net['documents']['https://relay.loopsplatform.com/actor'] = LOOPS_RELAY
+        net['documents']['https://relay.loops.example/actor'] = LOOPS_RELAY
         with app.test_request_context():
-            found = subscribe.detect_relay('https://relay.loopsplatform.com/actor')
-        assert found == {'style': STYLE_LITEPUB, 'inbox_url': 'https://relay.loopsplatform.com/actor/inbox',
-                         'actor_id': 'https://relay.loopsplatform.com/actor', 'public_key': 'LOOPSPEM'}
+            found = subscribe.detect_relay('https://relay.loops.example/actor')
+        assert found == {'style': STYLE_LITEPUB, 'inbox_url': 'https://relay.loops.example/actor/inbox',
+                         'actor_id': 'https://relay.loops.example/actor', 'public_key': 'LOOPSPEM'}
 
     def test_its_inbox_url_is_mastodon_style_with_its_actor_found(self, app, net):
-        net['documents']['https://relay.loopsplatform.com/actor'] = LOOPS_RELAY
+        net['documents']['https://relay.loops.example/actor'] = LOOPS_RELAY
         with app.test_request_context():
-            found = subscribe.detect_relay('https://relay.loopsplatform.com/inbox')
-        assert found == {'style': STYLE_MASTODON, 'inbox_url': 'https://relay.loopsplatform.com/inbox',
-                         'actor_id': 'https://relay.loopsplatform.com/actor', 'public_key': 'LOOPSPEM'}
+            found = subscribe.detect_relay('https://relay.loops.example/inbox')
+        assert found == {'style': STYLE_MASTODON, 'inbox_url': 'https://relay.loops.example/inbox',
+                         'actor_id': 'https://relay.loops.example/actor', 'public_key': 'LOOPSPEM'}
 
     def test_its_landing_page_is_not_a_relay(self, app, net):
         with app.test_request_context(), pytest.raises(subscribe.RelayError):
-            subscribe.detect_relay('https://relay.loopsplatform.com')
+            subscribe.detect_relay('https://relay.loops.example')
 
     def test_its_litepub_follow_names_its_actor(self, app, net):
-        net['documents']['https://relay.loopsplatform.com/actor'] = LOOPS_RELAY
+        net['documents']['https://relay.loops.example/actor'] = LOOPS_RELAY
         with app.test_request_context():
-            relay = subscribe.add_relay('https://relay.loopsplatform.com/actor')
+            relay = subscribe.add_relay('https://relay.loops.example/actor')
         uri, body, _ = net['post'][-1]
-        assert uri == 'https://relay.loopsplatform.com/actor/inbox'
+        assert uri == 'https://relay.loops.example/actor/inbox'
         assert body['type'] == 'Follow' and body['object'] == relay.actor_id == LOOPS_RELAY['id']

@@ -230,10 +230,10 @@ class TestNothingLeaksConfigIntoLaterTests:
     """
 
     KNOWN = {
-        'test_activitypub_signature.py': 2, 'test_ap_create_reply.py': 2,
+        'test_ap_create_reply.py': 2,
         'test_ap_notify_post.py': 2, 'test_app_factory.py': 1,
         'test_client_ip.py': 2, 'test_community_show.py': 4,
-        'test_community_syndication.py': 3, 'test_error_handlers.py': 2,
+        'test_error_handlers.py': 2,
         'test_feed_display_preferences.py': 4,
         'test_form_validate_guards_super.py': 2, 'test_instance_stickies.py': 2,
         'test_redirect_policy.py': 2, 'test_safe_redirect_target.py': 4,

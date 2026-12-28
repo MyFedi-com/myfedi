@@ -198,17 +198,27 @@ class TestTheBoundaries:
         assert post.ap_id == f'https://{HOST}/p/ok'
 
 
-def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url():
-    """The backfill builds replies from a Lemmy API response, which never passes through the inbox. The source
-    is read instead of driving the fetch, which sits in three levels of pagination.
-    """
-    from pathlib import Path
+def test_a_fetched_comment_tree_skips_a_reply_whose_id_is_not_an_http_url(db_session):
+    """The backfill stores the replies of a collection it fetched, which never pass through the inbox. The id names the
+    community's own host, as the backfill drops any other for that alone; the good reply beside it is stored."""
+    from tests.test_community_backfill_body import backfill, a_reply, an_announce, a_post, outbox, replies
 
-    source = (Path(__file__).resolve().parent.parent / 'app' / 'community'
-              / 'backfill.py').read_text()
+    make_site()
+    seed_community_owner('test.piefed.local')
+    community = make_community('faraway', host='remote.test')
+    community.ap_id = 'faraway@remote.test'
+    community.ap_outbox_url = 'https://remote.test/c/faraway/outbox'
+    community.ap_moderators_url = community.ap_featured_url = None
+    author = make_user(community.instance, 'someone')
+    author.ap_profile_id = 'https://remote.test/u/someone'
+    author.ap_fetched_at = utcnow()
+    db.session.commit()
+    collection = 'https://remote.test/p/1/replies'
 
-    assert "if _as_url(reply_data.get('id')) is None:" in source
-    assert source.count("reply_data['object'] = {'id': reply_data['id']}") == 1
+    backfill(community, {community.ap_outbox_url: outbox(an_announce(a_post(replies=collection))),
+                         collection: replies(a_reply('ftp://remote.test/r/1'), a_reply('https://remote.test/r/2'))})
+
+    assert [reply.ap_id for reply in PostReply.query.all()] == ['https://remote.test/r/2']
 
 
 def test_the_templates_still_render_ap_id_as_an_href():

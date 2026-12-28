@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pyotp
 import pytest
 from werkzeug.exceptions import TooManyRequests
-from flask import g
+from flask import g, url_for
 
 from app import db
 from app.models import Site, User, UserTotpSecret, UserTrustedDevice
@@ -134,10 +134,15 @@ def test_a_malformed_code_redisplays_the_setup_page(app, person):
 
 
 def test_the_security_page_lists_secrets_and_trusted_devices(app, person):
-    add_secret(person)
-    add_device(person)
+    row, _secret = add_secret(person)
+    device = add_device(person)
     response = logged_in(app, person).get('/user/passkeys')
     assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    with app.test_request_context():
+        assert f'href="{url_for("user.user_totp_delete", totp_id=row.id)}"' in page
+        assert f'data-url="{url_for("user.user_trusted_device_delete", device_id=device.id)}"' in page
+    assert 'title="Mozilla iPhone"' in page
 
 
 def test_deleting_your_own_secret_removes_it(app, person):

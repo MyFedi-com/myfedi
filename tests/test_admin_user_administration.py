@@ -1298,26 +1298,26 @@ def test_a_community_on_a_dead_instance_is_not_contacted(app, db_session):
 
 def test_the_deletion_is_not_sent_to_this_instance_or_to_dormant_peers(
         app, db_session):
+    """Nor to one with no inbox or one gone for good. A reachable peer beside them does get it."""
     from app.admin.util import unsubscribe_from_everything_then_delete_task
-    from app.models import Instance
 
     instance = _instance()
     instance.inbox = 'https://test.piefed.local/inbox'
     make_user(instance, 'owner', local=True)
     user = make_user(instance, 'victim', local=True)
     user.private_key = 'a private key'
-    offline = _instance('offline.example', 'lemmy')
-    offline.inbox = 'https://offline.example/inbox'
-    inboxless = _instance('inboxless.example', 'lemmy')
-    inboxless.inbox = None
+    for domain, columns in (('reachable.example', {}), ('dormant.example', {'dormant': True}),
+                            ('gone.example', {'gone_forever': True}), ('inboxless.example', {'inbox': None})):
+        peer = _instance(domain, 'lemmy')
+        peer.inbox = f'https://{domain}/inbox'
+        for column, value in columns.items():
+            setattr(peer, column, value)
     db.session.commit()
-    user_id = user.id
 
     with patch('app.admin.util.send_post_request') as send:
-        with patch.object(Instance, 'online', return_value=False):
-            unsubscribe_from_everything_then_delete_task(user_id)
+        unsubscribe_from_everything_then_delete_task(user.id)
 
-    assert send.call_args_list == []
+    assert [call.args[0] for call in send.call_args_list] == ['https://reachable.example/inbox']
 
 
 def test_this_instance_is_never_sent_its_own_delete(app, db_session):

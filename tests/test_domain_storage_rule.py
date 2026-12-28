@@ -203,6 +203,17 @@ def test_an_upload_is_read_for_chan_screenshots_on_a_domain_that_asks_for_it(app
             assert is_chan_screenshot(chan_upload()) is False
 
 
+def test_with_a_detection_endpoint_the_upload_is_not_read_here(app, db_session, monkeypatch):
+    """The endpoint is asked about the stored image later, so the OCR is not run at all."""
+    settings(enable_chan_image_filter=True)
+    monkeypatch.setitem(app.config, 'CHAN_DETECTION_ENDPOINT', 'https://detect.example/chan')
+    with patch('app.community.forms.Image.open'), \
+            patch('app.community.forms.pytesseract.image_to_string', return_value='Anonymous No.12345') as ocr:
+        with request_on(app, domain_for_host(app.config['SERVER_NAME'])):
+            assert is_chan_screenshot(chan_upload()) is False
+    ocr.assert_not_called()
+
+
 def test_each_domain_declines_the_referrers_it_names(app, sister):
     settings(auto_decline_referrers='spam.example')
     settings(sister, auto_decline_referrers='other.example\n\nmore.example')

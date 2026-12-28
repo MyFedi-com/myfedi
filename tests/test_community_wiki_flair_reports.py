@@ -993,11 +993,9 @@ def test_the_report_form_renders_on_a_get(app, two_communities):
     assert render.call_args.kwargs['form'] is not None
 
 
-def test_reporting_a_remote_community_can_forward_the_report(app,
-                                                             two_communities):
-    """Forwarding is not implemented yet, so this only checks that ticking the box on a remote community does not
-    raise.
-    """
+def test_asking_to_forward_a_report_of_a_remote_community_only_files_it_here(
+        app, two_communities):
+    """Forwarding is not implemented yet: the ticked box changes nothing, and the report is filed here."""
     mine, theirs, moderator, outsider = two_communities
     remote_community = make_community('remote_one', host='remote.example')
     # An ap_id is what makes a community remote, not its instance_id.
@@ -1017,7 +1015,9 @@ def test_reporting_a_remote_community_can_forward_the_report(app,
                                      'csrf_token': token})
 
     assert response.status_code == 302
-    assert Report.query.count() == 1
+    report = Report.query.one()
+    assert (report.suspect_community_id, report.reporter_id, report.description) == \
+        (remote_community.id, outsider.id, 'spam')
 
 
 def test_reporting_a_community_that_does_not_exist_is_a_404(app,

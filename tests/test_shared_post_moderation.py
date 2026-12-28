@@ -455,8 +455,8 @@ def test_a_site_admin_may_sticky_a_post(db_session):
 
 
 def test_an_unprivileged_user_does_not_federate_a_sticky(db_session):
-    """The API raises before anything can be sent, so the empty list proves little here.
-    test_an_unprivileged_web_sticky_does_not_federate is the test for that.
+    """The API raises, and it does so before anything is set or sent.
+    test_an_unprivileged_web_sticky_does_not_federate covers the web, which returns quietly.
     """
     s = seed_post_context(community_name='moderation')
 
@@ -638,18 +638,28 @@ def test_removal_with_no_notifications_takes_the_loops_zero_exit(db_session):
 
 
 def test_removing_a_post_with_a_url_recalculates_cross_posts(db_session):
-    """Shows only that a post with a url can be removed; test_removal_unlinks_the_post_from_its_cross_posts checks the
-    links.
+    """Only the removed post leaves the lists: the two others with the same url stay linked to each other.
+    test_removal_unlinks_the_post_from_its_cross_posts has just one other post.
     """
     s = seed_post_context(community_name='moderation')
     seed_moderator(s)
-    s.post.url = 'https://example.com/article'
+    first = make_post(s.community, s.author, 'https://local.example/p/2')
+    second = make_post(s.community, s.author, 'https://local.example/p/3')
+    for post in (s.post, first, second):
+        post.url = 'https://example.com/article'
+    s.post.cross_posts = [first.id, second.id]
+    first.cross_posts = [s.post.id, second.id]
+    second.cross_posts = [s.post.id, first.id]
     db.session.commit()
 
     mod_remove_post(s.post.id, 'spam', SRC_API, bearer(s.voter))
 
-    db.session.refresh(s.post)
+    for post in (s.post, first, second):
+        db.session.refresh(post)
     assert s.post.deleted is True
+    assert s.post.cross_posts == []
+    assert first.cross_posts == [second.id]
+    assert second.cross_posts == [first.id]
 
 
 def test_the_web_arm_returns_none(db_session, app):
@@ -734,19 +744,31 @@ def test_restoration_writes_the_reason_to_the_modlog(db_session):
 
 
 def test_restoring_a_post_with_a_url_recalculates_cross_posts(db_session):
-    """Shows only that a post with a url can be restored; test_restoration_relinks_the_post_to_its_cross_posts checks
-    the links.
+    """The restored post joins the two others that stayed linked to each other, and a deleted post with the same url is
+    left out. test_restoration_relinks_the_post_to_its_cross_posts has just one other post.
     """
     s = seed_post_context(community_name='moderation')
     seed_moderator(s)
-    s.post.url = 'https://example.com/article'
+    first = make_post(s.community, s.author, 'https://local.example/p/2')
+    second = make_post(s.community, s.author, 'https://local.example/p/3')
+    gone = make_post(s.community, s.author, 'https://local.example/p/4')
+    for post in (s.post, first, second, gone):
+        post.url = 'https://example.com/article'
+    first.cross_posts = [second.id]
+    second.cross_posts = [first.id]
+    gone.deleted = True
     s.post.deleted = True
     db.session.commit()
 
     mod_restore_post(s.post.id, 'appealed', SRC_API, bearer(s.voter))
 
-    db.session.refresh(s.post)
+    for post in (s.post, first, second, gone):
+        db.session.refresh(post)
     assert s.post.deleted is False
+    assert s.post.cross_posts == [second.id, first.id]
+    assert first.cross_posts == [second.id, s.post.id]
+    assert second.cross_posts == [first.id, s.post.id]
+    assert not gone.cross_posts
 
 
 def test_the_web_arm_returns_none_when_restoring(db_session, app):

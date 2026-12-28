@@ -57,6 +57,26 @@ def test_a_press_changes_the_domain_its_form_names_whatever_was_picked_since(adm
 
 
 def test_a_branding_holder_elsewhere_is_turned_away(app, admin_domain_branding_domains):
+    """Someone who may edit one domain's branding opens their own page, and a save for another domain is refused."""
+    from tests.factories import grant_permission, limit_role, make_user
+    from tests.test_admin_site_profile import csrf, login
+    shop, first = admin_domain_branding_domains['shop'], admin_domain_branding_domains['first']
+    user = make_user(admin_domain_branding_domains['instance'], 'shopkeeper', local=True)
+    limit_role(grant_permission(user, 'edit domain branding'), shop)
+    client = app.test_client()
+    login(client, user)
+    before = default_config().home_sidebar
+    token = csrf(app, client)
+
+    assert client.get('/admin/sidebar').status_code == 200
+    response = client.post('/admin/sidebar', data={'csrf_token': token, 'domain': str(first.id),
+                                                   'action': 'home:toggle:about'})
+
+    assert response.status_code == 302 and '/auth/permission_denied' in response.headers['Location']
+    assert default_config().home_sidebar == before
+
+
+def test_someone_who_may_edit_no_domain_is_turned_away(app, admin_domain_branding_domains):
     from tests.factories import make_user
     from tests.test_admin_site_profile import login
     user = make_user(admin_domain_branding_domains['instance'], 'nobodyhere', local=True)

@@ -79,7 +79,7 @@ class TestNoUser:
     def test_replies(self, env):
         assert reported_post_replies(None) == []
 
-    def test_a_missing_user_claiming_admin_is_still_answered_first(self, env):
+    def test_a_missing_user_is_shown_no_reported_content(self, env):
         """Reported content must exist, or the answer would be empty even without the guard for a missing user."""
         a_reported_post(env, env.community)
         a_reported_reply(env, env.community)

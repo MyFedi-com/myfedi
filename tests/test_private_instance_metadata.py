@@ -112,24 +112,14 @@ class TestAPublicInstance:
         assert BIO in body
 
 
-def test_the_two_that_needed_nothing_are_stricter_still():
-    """A user's own feed list needs a session on a public instance too. Swapping its `@login_required` for the weaker
-    decorator would be a loss.
-    """
-    import ast
-    import pathlib
+def test_a_persons_own_feed_list_needs_a_session_on_a_public_instance_too(app, seeded):
+    """Swapping its `@login_required` for the weaker decorator would be a loss."""
+    seeded.site.private_instance = False
+    db.session.commit()
 
-    root = pathlib.Path(__file__).resolve().parent.parent
-    for path, name in [('app/user/routes.py', 'user_myfeeds'),
-                       ('app/feed/routes.py', 'feeds')]:
-        tree = ast.parse((root / path).read_text())
-        fn = next((n for n in ast.walk(tree)
-                   if isinstance(n, ast.FunctionDef) and n.name == name), None)
-        if fn is None:
-            continue
-        decorators = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
+    response = app.test_client().get('/u/author/myfeeds')
 
-        assert 'login_required' in decorators, f'{path}:{name}'
+    assert response.status_code == 302 and '/auth/login' in response.headers['Location']
 
 
 def test_the_five_routes_carry_the_decorator():

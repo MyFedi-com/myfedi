@@ -9,6 +9,7 @@ from sqlalchemy.orm.exc import NoResultFound
 from app import db
 from app.api.alpha import views
 from app.models import Site
+from app.storefront import domain_for_host
 
 MISSING = 999999
 
@@ -60,6 +61,29 @@ class TestAnIdNobodyHolds:
             views.topic_view(MISSING, 1, **arguments)
 
 
+class TestAnAccountHiddenHere:
+    """An account of a domain that does not federate answers as a missing one off that domain, and there too to a
+    reader who is not signed in."""
+
+    @pytest.mark.parametrize('here, signed_in, shown', [
+        ('test.piefed.local', False, False), ('test.piefed.local', True, False),
+        ('abc.onion', False, False), ('abc.onion', True, True)])
+    def test_its_profile_is_no_result_found(self, app, local_only_invisible_world, here, signed_in, shown):
+        world = local_only_invisible_world
+        g.admin_ids = []
+        reader = world.bob.id if signed_in else None
+
+        with app.test_request_context('/'):
+            g.storefront = domain_for_host(here)
+            assert views.user_view(world.alice, variant=3, user_id=reader)['person_view']['person']['id'] == world.alice.id
+            if shown:
+                view = views.user_view(world.onionite, variant=3, user_id=reader)
+                assert view['person_view']['person']['id'] == world.onionite.id
+            else:
+                with pytest.raises(NoResultFound):
+                    views.user_view(world.onionite, variant=3, user_id=reader)
+
+
 class TestTheErrorThatReachesTheClient:
     """Why NoResultFound and no other exception."""
 
@@ -73,14 +97,14 @@ class TestTheErrorThatReachesTheClient:
         assert response.get_json()['status'] == 'Not found'
 
     def test_an_attribute_error_is_not_mapped(self, app):
-        """The handler does not take an AttributeError for a missing row."""
+        """The handler does not take an AttributeError for a missing row: it is a 500."""
         from app.api.alpha import shared_error_handler
 
         with app.test_request_context():
-            result = shared_error_handler(
+            _response, status = shared_error_handler(
                 AttributeError("'NoneType' object has no attribute '__table__'"))
 
-        assert result is None or getattr(result, 'status_code', None) != 400
+        assert status == 500
 
 
 class TestAModelStillWorks:

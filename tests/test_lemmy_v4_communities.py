@@ -11,9 +11,10 @@ import pytest
 from app.models import utcnow
 from app import db, limiter
 from app.constants import DOWNVOTE_ACCEPT_INSTANCE, DOWNVOTE_ACCEPT_TRUSTED, REPORT_STATE_NEW, REPORT_STATE_RESOLVED
-from app.models import Community, CommunityDeletion, CommunityFlair, CommunityMember, NotificationSubscription, \
+from app.models import Community, CommunityDeletion, CommunityFlair, CommunityMember, File, NotificationSubscription, \
     ModLog, Report
-from tests.factories import a_keypair, grant_permission, make_community, make_community_flair, make_feed_item, make_local_feed, make_user
+from tests.factories import a_keypair, grant_permission, make_community, make_community_flair, make_feed_item, make_file, \
+    make_local_feed, make_user
 from tests.lemmy_v4_client import bearer, call, refused
 
 
@@ -227,9 +228,17 @@ def test_the_icon_and_banner_are_set_and_removed(world, path, field, monkeypatch
 
 
 def test_the_community_edit_really_clears_an_icon(world):
+    """The request goes through the real edit, which the parametrized test above replaces."""
     community = world['community']
+    icon = make_file(source_url='https://example.com/icon.png')
+    community.icon_id = icon.id
+    db.session.commit()
+
     call(world, 'delete', '/community/icon', {'id': community.id})
+
+    db.session.refresh(community)
     assert community.icon_id is None
+    assert db.session.get(File, icon.id) is None
 
 
 def test_pending_follows_are_none(world):

@@ -412,14 +412,19 @@ def test_leave_feed_accepts_a_feed_id_as_well_as_a_feed(app, db_session):
     assert db.session.get(Feed, s.feed.id).subscriptions_count == 6
 
 
-def test_leave_feed_rejects_an_argument_that_is_neither_a_feed_nor_an_int(app, db_session):
-    """Neither branch sets `feed_id`, so the function fails on an unset name. No caller does this; the test records
-    what happens.
+def test_leave_feed_fails_on_an_argument_that_is_neither_a_feed_nor_an_int(app, db_session):
+    """This is no designed refusal: neither branch sets `feed_id`, so the function fails on an unset name. No caller
+    does this. What matters is that nobody loses a membership by it.
     """
     s = _seed()
+    make_feed_member(s.member, s.feed)
+    before = FeedMember.query.count()
     with web_ctx(app, s.member):
         with pytest.raises(UnboundLocalError):
             leave_feed('lifecyclefeed', SRC_WEB)
+
+    assert before > 0
+    assert FeedMember.query.count() == before
 
 
 def test_leave_feed_refuses_the_owner_on_the_api_path(app, db_session):

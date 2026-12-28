@@ -124,9 +124,7 @@ class TestTheStamp:
 
 
 class TestWhatItAuthorises:
-    """Which quoted objects the endpoint vouches for. The first three refusals have no quote recorded, so the check for
-    a recorded one would refuse them too.
-    """
+    """Which quoted objects the endpoint vouches for."""
     def test_a_post_this_instance_does_not_host_is_refused(self, env):
         response = _auth(env, f'https://evil.test/p/1;https://{PEER}/p/2')
 
@@ -141,6 +139,7 @@ class TestWhatItAuthorises:
         """The post is in a local community but its author is remote. `process_quote_boost` never accepts a quote of
         such a post, so the endpoint must not vouch for one.
         """
+        _approve(env.remote_post, f'https://{PEER}/p/2')
         response = _auth(env, f'{env.remote_post.profile_id()};https://{PEER}/p/2')
 
         assert response.status_code == 404

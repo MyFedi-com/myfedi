@@ -82,7 +82,7 @@ def test_an_announce_from_a_known_community_resolves_it_as_the_community(
     assert calls[0][1] is not None and calls[0][1].id == community.id
 
 
-def test_an_announce_from_a_feed_falls_through_to_the_feed_lookup(
+def test_a_bare_uri_announced_by_a_feed_is_passed_on_with_no_community(
         app, db_session, monkeypatch):
     """Only a community is passed on for a bare URI, so None shows that something other than a community was found.
     test_inbox_dispatch_announce.py shows that it was found as a feed.

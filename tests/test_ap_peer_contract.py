@@ -133,6 +133,13 @@ def test_a_flattened_field_and_unknown_fields_are_ignored():
     assert check(dict(ACTOR, other=1, anything={'x': 1}), 'Actor', MODEL) == ([], [])
 
 
+def test_a_flattened_field_of_named_keys_is_an_incomplete_contract_not_a_pass():
+    flat = {'key': 'rest', 'aliases': [], 'type': 'Image', 'required': False, 'with': None, 'flatten': True}
+    model = dict(MODEL, types=dict(MODEL['types'], Flat={'kind': 'struct', 'fields': [flat]}))
+    with pytest.raises(ap_peer_contract.Incomplete, match='Flat.rest flattens a Image'):
+        check({'url': 5}, 'Flat', model)
+
+
 def test_an_untagged_generic_enum_tries_each_variant_and_names_the_closest():
     assert check(dict(ACTOR, object='https://b.example/i'), 'Actor', MODEL) == ([], [])
     assert check(dict(ACTOR, object={'url': 'https://b.example/i.png'}), 'Actor', MODEL) == ([], [])

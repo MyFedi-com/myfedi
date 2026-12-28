@@ -394,13 +394,6 @@ def test_an_unknown_post_has_no_lazy_thread(app, env):
     assert anon.get('/post/999999/lazy_replies/abc').status_code == 404
 
 
-def ai_says(result='ai', confidence=0.9):
-    patcher = patch('app.post.routes.get_request')
-    patcher.start()
-    patcher.stop()   # its own patcher only: patch.stopall() would stop respx's session-wide mock too
-    return result, confidence
-
-
 def test_the_ai_check_reports_what_the_detector_said(app, env):
     anon, community, post, mod, author, outsider = env
     client = as_user(app, author)
@@ -1015,13 +1008,14 @@ def test_an_admin_still_reads_a_deleted_posts_source(app, env):
     assert b'the body in markdown' in response.data
 
 
-@pytest.mark.parametrize('body, escaped', [
-    ('plain text', True),
-    ('```\nfenced\n```', True),
-    ('````\ndouble fenced\n````', True),
+@pytest.mark.parametrize('body, shown', [
+    ('plain text', 'plain text'),
+    ('```\nfenced\n```', '```\nfenced\n```'),
+    ('````\ndouble fenced\n````', '````\ndouble fenced\n````'),
+    ('</code></pre><b>out</b>', '&lt;/code&gt;&lt;/pre&gt;&lt;b&gt;out&lt;/b&gt;'),
 ])
-def test_source_rendering_survives_its_own_fences(app, env, body, escaped):
-    """The source is escaped into a literal `<pre><code>`, so no fence in the body can break out of it."""
+def test_source_rendering_survives_its_own_fences(app, env, body, shown):
+    """The source is escaped into a literal `<pre><code>`, so neither a fence nor a tag in the body can break out."""
     anon, community, post, mod, author, outsider = env
     post.body = body
     db.session.commit()
@@ -1029,8 +1023,7 @@ def test_source_rendering_survives_its_own_fences(app, env, body, escaped):
     response = as_user(app, author).get(
         f'/post/{post.id}/source/show', headers={'HX-Request': 'true'})
 
-    assert body.splitlines()[-1].encode() in response.data
-    assert (b'<pre><code>' in response.data) is escaped
+    assert f'<pre><code>{shown}</code></pre>' in response.get_data(as_text=True)
 
 
 def test_the_source_of_a_comment(app, env):
@@ -1108,13 +1101,13 @@ def test_an_admin_still_reads_a_deleted_comments_source(app, env):
     assert b'comment markdown' in response.data
 
 
-@pytest.mark.parametrize('body, escaped', [
-    ('plain text', True),
-    ('```\nfenced\n```', True),
-    ('````\ndouble fenced\n````', True),
+@pytest.mark.parametrize('body, shown', [
+    ('plain text', 'plain text'),
+    ('```\nfenced\n```', '```\nfenced\n```'),
+    ('````\ndouble fenced\n````', '````\ndouble fenced\n````'),
+    ('</code></pre><b>out</b>', '&lt;/code&gt;&lt;/pre&gt;&lt;b&gt;out&lt;/b&gt;'),
 ])
-def test_comment_source_rendering_survives_its_own_fences(app, env, body,
-                                                          escaped):
+def test_comment_source_rendering_survives_its_own_fences(app, env, body, shown):
     anon, community, post, mod, author, outsider = env
     reply = a_reply(post, author, body=body)
 
@@ -1122,4 +1115,4 @@ def test_comment_source_rendering_survives_its_own_fences(app, env, body,
         f'/post/{post.id}/comment/{reply.id}/source/show',
         headers={'HX-Request': 'true'})
 
-    assert (b'<pre><code>' in response.data) is escaped
+    assert f'<pre><code>{shown}</code></pre>' in response.get_data(as_text=True)

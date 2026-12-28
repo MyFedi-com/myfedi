@@ -9,7 +9,7 @@ import pytest
 from app import db
 from app.constants import REPORT_STATE_NEW, REPORT_TYPE_POST
 from app.mastodon import ids
-from app.models import Instance, ModLog, Post, Report, SiteDomain, User, utcnow
+from app.models import Instance, ModLog, Post, Report, SiteDomain, utcnow
 from app.oauth_server import admin_scopes
 from app.storefront import clear_domain_cache
 from app.utils import set_setting
@@ -273,6 +273,9 @@ def test_the_weeks_graphs(world, posts):
 
 
 def test_the_graphs_show_only_what_the_person_may_see(world):
+    """The staffer's own graphs come first: they count something, so the zeros after them are a refusal."""
+    everything = _get(world, '/api/admin/instance/stats').get_json()
+    assert all(everything[graph]['total'] > 0 for graph in ('users', 'posts', 'instances'))
     narrow = _role('Narrow', 'ban users')
     set_setting(admin_scopes.SETTING, narrow.id)
     holder = make_user(None, 'pfnarrow', local=True)
@@ -280,7 +283,6 @@ def test_the_graphs_show_only_what_the_person_may_see(world):
     body = _get(world, '/api/admin/instance/stats', world['token'](holder)).get_json()
     assert body['users']['total'] == body['posts']['total'] == body['instances']['total'] == 0
     assert _get(world, '/api/admin/instance/stats', world['token'](world['nobody'])).status_code == 404
-    assert User.query.count() and EVERYTHING
 
 
 def _mapped_to(world, *permissions) -> str:

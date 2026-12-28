@@ -17,10 +17,10 @@ from app.constants import (
     POST_TYPE_LINK, POST_TYPE_POLL, POST_TYPE_VIDEO, SRC_API, SRC_WEB,
 )
 from app.models import Event, File, Notification, Poll, PollChoice, Role
-from app.shared.post import edit_post
+from app.shared.post import EVENT_LINK_MAX, edit_post
 from tests.factories import (
     make_community, make_community_flair, make_community_member, make_domain,
-    make_instance, make_post, make_user,
+    make_instance, make_post, make_post_flair, make_user,
 )
 
 from types import SimpleNamespace
@@ -285,8 +285,9 @@ def test_api_branch_drops_flair_ids_that_match_no_row(db_session):
 
 
 def test_api_branch_leaves_flair_empty_when_flair_id_is_falsy(db_session):
-    """An empty list and a missing key give the same result, so this cannot tell their two paths apart."""
+    """The post has a flair before the edit, so the empty list has to clear it."""
     s = _seed()
+    make_post_flair(s.post)
     edit_post(_api_input(flair_id=[]), s.post, POST_TYPE_ARTICLE, SRC_API, user=s.user)
 
     db.session.expire(s.post)
@@ -294,7 +295,9 @@ def test_api_branch_leaves_flair_empty_when_flair_id_is_falsy(db_session):
 
 
 def test_api_branch_leaves_flair_empty_when_neither_key_is_present(db_session):
+    """An edit replaces the flair, so leaving both keys out clears what the post had."""
     s = _seed()
+    make_post_flair(s.post)
     edit_post(_api_input(), s.post, POST_TYPE_ARTICLE, SRC_API, user=s.user)
 
     db.session.expire(s.post)
@@ -647,10 +650,15 @@ def test_web_branch_leaves_the_poll_end_unset_when_finish_in_is_absent(db_sessio
 
 
 def test_web_branch_leaves_poll_data_none_for_a_non_poll_type(db_session):
+    """The form carries filled-in choices all the same, as it does when the author changes the type after typing them."""
     s = _seed()
-    edit_post(_web_form(), s.post, POST_TYPE_ARTICLE, SRC_WEB, user=s.user)
+    edit_post(_web_form(title='an article now', choice_1='first', choice_2='second'), s.post, POST_TYPE_ARTICLE,
+              SRC_WEB, user=s.user)
 
+    assert s.post.title == 'an article now'
+    assert s.post.type != POST_TYPE_POLL
     assert Poll.query.filter_by(post_id=s.post.id).first() is None
+    assert PollChoice.query.count() == 0
 
 
 def test_web_branch_converts_event_times_from_the_forms_timezone_to_utc(db_session):
@@ -695,9 +703,15 @@ def test_web_branch_stores_the_more_info_url(db_session, submitted, stored):
 
 
 def test_web_branch_leaves_event_data_none_for_a_non_event_type(db_session):
+    """The form's event fields are filled in, and one holds a link too long for an event, which would refuse the edit:
+    none of them is read.
+    """
     s = _seed()
-    edit_post(_web_form(), s.post, POST_TYPE_ARTICLE, SRC_WEB, user=s.user)
+    edit_post(_web_form(title='an article now', online=True, online_link='https://meet.example/' + 'x' * EVENT_LINK_MAX),
+              s.post, POST_TYPE_ARTICLE, SRC_WEB, user=s.user)
 
+    assert s.post.title == 'an article now'
+    assert s.post.type != POST_TYPE_EVENT
     assert Event.query.filter_by(post_id=s.post.id).first() is None
 
 

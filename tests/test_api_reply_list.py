@@ -108,18 +108,27 @@ def test_a_depth_first_query_from_a_parent_that_is_not_the_root(app, env):
     assert grandchild.id in [c['comment']['id'] for c in answer['comments']]
 
 
-@pytest.mark.parametrize('sort', ['Hot', 'Top', 'Old', 'New'])
-def test_a_depth_first_query_sorts(app, env, sort):
+@pytest.mark.parametrize('sort, first', [('Old', 'the oldest'), ('Hot', 'the hottest'), ('Top', 'the best'),
+                                         ('New', 'the newest')])
+def test_a_depth_first_query_sorts(app, env, sort, first):
+    """The sort decides which threads are on a page, and a page here holds one."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
-    a_child(reply, author)
+    now = utcnow()
+    PostReply.query.update({'posted_at': now - timedelta(hours=2, minutes=30), 'ranking': 0, 'up_votes': 0})
+    for body, age, ranking, up_votes in (('the oldest', 4, 2, 1), ('the hottest', 3, 9, 2), ('the best', 2, 3, 8),
+                                         ('the newest', 1, 1, 0)):
+        top = make_post_reply(post, author, body=body)
+        top.path, top.root_id = [0, top.id], top.id
+        top.posted_at, top.ranking, top.up_votes, top.down_votes = now - timedelta(hours=age), ranking, up_votes, 0
+    db.session.commit()
 
     answer = get_reply_list(token(reader), {'post_id': post.id,
                                             'depth_first': True,
-                                            'sort': sort})
+                                            'sort': sort, 'limit': 1})
 
-    assert answer['comments'] != []
+    assert [c['comment']['body'] for c in answer['comments']] == [first]
 
 
 def test_a_depth_first_query_pages(app, env):
@@ -328,12 +337,11 @@ def test_a_search(app, env):
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
-    reply.search_vector = None
-    db.session.commit()
+    make_post_reply(post, author, body='something else')
 
     answer = get_reply_list(token(reader), {'q': 'comment'})
 
-    assert isinstance(answer['comments'], list)
+    assert [c['comment']['id'] for c in answer['comments']] == [reply.id]
 
 
 def test_every_comment_when_nothing_narrows_it(app, env):
@@ -636,10 +644,27 @@ def test_a_search_narrowed_by_a_person(app, env):
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
+    make_post_reply(post, reader, body='the first comment by somebody else')
+    make_post_reply(post, author, body='something else')
+
+    answer = get_reply_list(token(reader), {'person_id': author.id, 'q': 'first'})
+
+    assert [c['comment']['id'] for c in answer['comments']] == [reply.id]
+
+
+def test_a_search_of_what_the_reader_liked(app, env):
+    from app.api.alpha.utils.reply import get_reply_list
+
+    reader, author, community, post, reply, baseline = env
+    make_post_reply(post, author, body='the first comment, not liked')
+    unmatched = make_post_reply(post, author, body='something else')
+    for liked in (reply, unmatched):
+        make_post_reply_vote(reader, liked, effect=1)
+    db.session.commit()
 
     answer = get_reply_list(token(reader), {'liked_only': True, 'q': 'first'})
 
-    assert isinstance(answer['comments'], list)
+    assert [c['comment']['id'] for c in answer['comments']] == [reply.id]
 
 
 def test_a_person_narrowed_by_something_else(app, env):
@@ -719,15 +744,21 @@ def test_a_blocked_instances_thread_is_left_out_too(app, env):
 
 
 def test_the_relevance_sort_is_the_searchs_own_order(app, env):
-    """The search orders its own results, so this sort adds nothing."""
+    """The best match is first, though it is the older one, which the default sort puts last."""
     from app.api.alpha.utils.reply import get_reply_list
 
     reader, author, community, post, reply, baseline = env
+    best = make_post_reply(post, author, body='comment comment comment')
+    best.posted_at = utcnow() - timedelta(hours=1)
+    weak = make_post_reply(post, author, body='one comment among a great many other words that say nothing of it')
+    db.session.delete(reply)
+    db.session.commit()
 
-    answer = get_reply_list(token(reader), {'q': 'comment',
-                                            'sort': 'Relevance'})
+    def found(**sort):
+        return [c['comment']['id'] for c in get_reply_list(token(reader), {'q': 'comment', **sort})['comments']]
 
-    assert isinstance(answer['comments'], list)
+    assert found() == [weak.id, best.id]
+    assert found(sort='Relevance') == [best.id, weak.id]
 
 
 def test_a_row_carries_an_upvote_in_a_liked_only_list(app, env):

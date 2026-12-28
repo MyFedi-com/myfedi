@@ -3,6 +3,7 @@
 `env` gives a client signed in as `viewer`, `viewer` itself and `subject`, whose profile is shown. Most tests replace
 `render_template` and look at what the page was given.
 """
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -11,7 +12,7 @@ from app import db
 from app.constants import NOTIF_COMMUNITY, NOTIF_DEFAULT, NOTIF_REPLY
 from app.models import (Community, CommunityMember, Feed, Instance,
                         Notification, NotificationSubscription, Post,
-                        PostReply, Site, User, UserFollower)
+                        PostReply, Site, User, UserFollower, utcnow)
 from tests.factories import (make_community, make_community_member,
                              make_instance, make_post, make_post_reply,
                              make_user)
@@ -207,15 +208,18 @@ def test_the_profile_shows_posting_patterns_to_a_logged_in_visitor(app, env):
     db.session.commit()
     post = make_post(community, subject, 'https://test.piefed.local/p/1',
                      title='a post')
-    make_post_reply(post, subject, body='a reply')
+    reply = make_post_reply(post, subject, body='a reply')
+    yesterday = (utcnow() - timedelta(days=1)).replace(minute=30)
+    post.created_at, reply.created_at = yesterday.replace(hour=4), yesterday.replace(hour=17)
     db.session.commit()
 
     _response, render = show(app, client)
 
     context = render.call_args.kwargs
-    assert context['posting_pattern_labels'] != [] or context['posting_pattern_values'] == []
-    assert isinstance(context['posting_pattern_labels'], list)
-    assert isinstance(context['comment_pattern_labels'], list)
+    assert [int(hour) for hour in context['posting_pattern_labels']] == list(range(24))
+    assert context['posting_pattern_values'] == [1 if hour == 4 else 0 for hour in range(24)]
+    assert [int(hour) for hour in context['comment_pattern_labels']] == list(range(24))
+    assert context['comment_pattern_values'] == [1 if hour == 17 else 0 for hour in range(24)]
 
 
 def test_an_anonymous_visitor_gets_no_patterns_and_no_quota(app, env):
@@ -723,12 +727,16 @@ def test_a_banned_account_they_follow_is_not_listed(app, env):
     db.session.commit()
     db.session.add(UserFollower(local_user_id=subject.id,
                                 remote_user_id=followed.id,
-                                is_inward=False))
+                                is_inward=False, is_accepted=True))
+    db.session.commit()
+
+    _response, render = show(app, client)
+    assert [person.id for person in render.call_args.kwargs['following']] == [followed.id]
+
     followed.banned = True
     db.session.commit()
 
     _response, render = show(app, client)
-
     assert render.call_args.kwargs['following'] == []
 
 

@@ -656,8 +656,11 @@ class TestTheCommunityTheme:
 
 class TestOddsAndEnds:
     def test_an_actor_string_becomes_a_community(self, env):
-        found = actor_to_community(f'!probeland@{env.community.ap_domain}')
-        assert found == env.community or found is None
+        assert actor_to_community(f' probeland@{env.community.ap_domain} ') == env.community
+        assert actor_to_community('probeland@elsewhere.example') is None
+        env.community.banned = True
+        db.session.commit()
+        assert actor_to_community(f'probeland@{env.community.ap_domain}') is None
 
     def test_whether_a_community_is_in_a_list_of_tuples(self):
         assert community_in_list(2, [(1, 'a'), (2, 'b')]) is True

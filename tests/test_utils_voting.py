@@ -3,12 +3,13 @@
 Most refusals have a test in which only that condition differs. `make_community` belongs to the instance and the user
 with id 1, so every test makes those first.
 """
+import pytest
 from flask import g
 
 from app.constants import (DOWNVOTE_ACCEPT_ALL, DOWNVOTE_ACCEPT_INSTANCE,
                            DOWNVOTE_ACCEPT_MEMBERS, DOWNVOTE_ACCEPT_NONE,
                            DOWNVOTE_ACCEPT_TRUSTED)
-from app.models import Site
+from app.models import Site, utcnow
 from app.utils import can_downvote, can_upvote
 from tests.factories import (ban_user_from_community, make_community, make_community_member,
                              make_instance, make_site, make_user)
@@ -67,6 +68,33 @@ class TestCanUpvote:
         community = make_community('voteland7')
         ban_user_from_community(user, community)
         assert can_upvote(user, community, communities_banned_from_list=[]) is True
+
+
+@pytest.mark.parametrize('may_vote', [can_upvote, can_downvote])
+class TestRefusalsOfBoth:
+    """Refusals that `can_upvote` and `can_downvote` each check. The vote is allowed first, so only the change refuses
+    it."""
+
+    @pytest.fixture
+    def pair(self, app, db_session):
+        """A person and a community they may vote in."""
+        make_site()
+        make_instance('test.piefed.local', software='piefed')
+        user = make_user(None, 'bothvoter', local=True)
+        return user, make_community('bothvotes')
+
+    @pytest.mark.parametrize('flag', ['bot_override', 'ban_votes'])
+    def test_a_flagged_user_is_refused(self, may_vote, pair, flag):
+        user, community = pair
+        assert may_vote(user, community) is True
+        setattr(user, flag, True)
+        assert may_vote(user, community) is False
+
+    def test_a_community_that_is_gone_is_refused(self, may_vote, pair):
+        user, community = pair
+        assert may_vote(user, community) is True
+        community.ap_deleted_at = utcnow()
+        assert may_vote(user, community) is False
 
 
 class TestCanDownvoteBasics:

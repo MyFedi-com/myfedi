@@ -3,6 +3,7 @@ the startup check against SERVER_NAME, and the migration that seeds the first ro
 """
 import importlib.util
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -116,8 +117,8 @@ def load_migration(name: str = '*_site_domain.py'):
     return module
 
 
-@pytest.fixture
-def seed_schema(db_session):
+@contextmanager
+def the_schema_of_the_seed():
     """site_domain as it was when the seeding migration wrote into it. Puts the current schema back afterwards."""
     per_domain_instance = load_migration('c8f4d2a6b9e1_per_domain_instance.py')
     configs = DomainConfigMigrations()   # the seed wrote site_domain's registration column
@@ -140,6 +141,12 @@ def seed_schema(db_session):
             per_domain_instance.upgrade()
             configs.upgrade()
         db.session.commit()
+
+
+@pytest.fixture
+def seed_schema(db_session):
+    with the_schema_of_the_seed():
+        yield
 
 
 def seeded_rows():
@@ -213,11 +220,19 @@ def test_server_name_is_served_when_no_row_names_it(app, db_session, site, rows)
     assert response.status_code == 200
 
 
-def test_the_seed_schema_puts_back_the_check_it_found(db_session):
-    """Means something only after a test using seed_schema has run on this worker: the schema is the newest again, with
-    no registration check left behind and a domain's members able to pay.
-    """
-    check = db.session.execute(text("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                                    "WHERE conname = 'ck_domain_config_registration'")).scalar()
-    assert check is None
-    assert 'paid_membership' in {column['name'] for column in inspect(db.session.connection()).get_columns('domain_config')}
+def test_the_seed_schema_is_put_back_as_it_was(db_session):
+    """Later tests on this worker need the newest schema: no registration check left behind, and a domain's members able
+    to pay."""
+    def schema():
+        """The registration checks, and the columns of each table there is."""
+        checks = db.session.execute(text("SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
+                                         "WHERE conname LIKE 'ck_%_registration'")).all()
+        inspector = inspect(db.session.connection())
+        return dict(checks), {table: {column['name'] for column in inspector.get_columns(table)}
+                              for table in ('site_domain', 'domain_config') if inspector.has_table(table)}
+
+    newest = schema()
+    assert newest[0] == {} and 'paid_membership' in newest[1]['domain_config']
+    with the_schema_of_the_seed():
+        assert 'registration' in schema()[1]['site_domain']
+    assert schema() == newest

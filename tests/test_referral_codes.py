@@ -852,26 +852,29 @@ def test_the_mastodon_email_step_without_a_code_makes_no_account(app, people):
     assert User.query.filter_by(email='tooter@example.com').count() == 0
 
 
-@pytest.mark.parametrize('with_code', [False, True])
-def test_api_register_never_creates_an_account_in_referral_mode(app, people, monkeypatch, with_code):
-    """The API must not be a way round referral mode: without a code there is no account, and an account made with one
-    has its Referral row.
-    """
+def _api_register(app, monkeypatch, code):
+    """Register `apiperson` through the alpha API with `code` as the answer; the response."""
     monkeypatch.setitem(app.config, 'ENABLE_ALPHA_API', 'true')
-    code = _code(people['admin']) if with_code else ''
+    with patch('app.auth.util.send_email_verification'), patch('app.auth.util.sync_user_with_ldap'), \
+            patch('app.auth.util.captcha_enabled', return_value=False):
+        return app.test_client().post('/api/alpha/user/register', json={
+            'username': 'apiperson', 'password': 'a-good-password', 'password_verify': 'a-good-password',
+            'email': 'apiperson@example.com', 'answer': code})
+
+
+def test_api_register_without_a_code_makes_no_account_in_referral_mode(app, people, monkeypatch):
+    """The API must not be a way round referral mode."""
     before = User.query.count()
-    response = app.test_client().post('/api/alpha/user/register', json={
-        'username': 'apiperson', 'password': 'a-good-password', 'password_verify': 'a-good-password',
-        'email': 'apiperson@example.com', 'answer': code})
-    created = User.query.filter_by(user_name='apiperson').first()
-    assert response.status_code != 404   # a 404 would pass every check below
-    if not with_code:
-        assert created is None and User.query.count() == before
-        assert response.status_code >= 400
-    elif created is not None:   # a valid code may create the account, but only as a referral
-        assert Referral.query.filter_by(referred_id=created.id).one().referrer_id == people['admin'].id
-    else:
-        assert response.status_code >= 400
+    response = _api_register(app, monkeypatch, 'not-a-code')
+    assert response.status_code == 400 and 'invalid_referral_code' in response.get_data(as_text=True)
+    assert User.query.count() == before
+
+
+def test_api_register_with_a_code_makes_an_account_with_its_referral(app, people, monkeypatch):
+    response = _api_register(app, monkeypatch, _code(people['admin']))
+    assert response.status_code == 200
+    created = User.query.filter_by(user_name='apiperson').one()
+    assert Referral.query.filter_by(referred_id=created.id).one().referrer_id == people['admin'].id
 
 
 def test_misc_saves_the_role_for_apps_admin_scopes(app, admin_client):

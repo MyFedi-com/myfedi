@@ -219,14 +219,23 @@ def test_subscribing_by_get_is_refused(app, db_session):
 
 
 def test_every_feed_subscribe_control_is_a_form_carrying_the_token():
+    """In the source of every template, as no one page shows them all: each address that joins or leaves a feed is the
+    action of a POST form, and the token is the first thing in that form."""
     import pathlib
-    templates = pathlib.Path(__file__).resolve().parent.parent / 'app' / 'templates' / 'feed'
-    for name in ('add_remote.html', 'lookup_remote.html', 'public_feeds.html',
-                 '_feed_table_row.html', 'show_feed.html', '_feed_nav.html'):
-        html = (templates / name).read_text()
-        assert 'href="/feed/{{ new_feed.link() }}/subscribe"' not in html
-        assert 'href="/feed/{{ feed.link() }}/subscribe"' not in html
-        assert "href=\"{{ url_for('feed.subscribe'" not in html, name
+    import re
+    templates = pathlib.Path(__file__).resolve().parent.parent / 'app' / 'templates'
+    address = re.compile(r"/feed/\{\{[^}]*\}\}/(?:un)?subscribe|url_for\('feed\.(?:subscribe|feed_unsubscribe)'")
+    form = re.compile(r'<form method="post" action="(?:\{\{ )?(?:' + address.pattern + r')[^>]*>\s*'
+                      r'<input type="hidden" name="csrf_token" value="\{\{ csrf_token\(\) \}\}"')
+    holders = set()
+    for path in templates.rglob('*.html'):
+        html = path.read_text()
+        controls = len(address.findall(html))
+        assert len(form.findall(html)) == controls, path
+        if controls:
+            holders.add(path.name)
+    assert holders >= {'add_remote.html', 'lookup_remote.html', 'public_feeds.html', '_feed_table_row.html',
+                       'show_feed.html', '_feed_nav.html'}
 
 
 def test_every_feed_unsubscribe_control_is_a_form_carrying_the_token():

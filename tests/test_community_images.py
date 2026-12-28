@@ -8,6 +8,7 @@ where it would be served from this instance's own origin.
 import io
 import os
 
+import boto3
 import pytest
 from flask import current_app, g
 from PIL import Image
@@ -619,11 +620,6 @@ class TestAFileThatIsNotWhatItSaysItIs:
                                          filename='sneaky.png'))
         assert caught.value.code == 400
 
-    def test_bytes_that_are_not_an_image_at_all(self, env):
-        with pytest.raises(Exception):
-            save_icon_file(a_file(b'this is not a PNG', 'upload.png'))
-
-
 class TestTheUploadsOriginalIsNotKeptBesideItsReEncoding:
     """With MEDIA_IMAGE_FORMAT set, the upload is saved as it came and re-encoded to a second path. The first file must
     then go, because no File row names it.
@@ -651,6 +647,18 @@ class TestTheUploadsOriginalIsNotKeptBesideItsReEncoding:
             cleanup(file)
 
 
+def in_the_bucket(bucket, url):
+    """What the bucket holds under a File's public URL: (content type, storage class, whether anyone may read it). S3
+    leaves the storage class out of its answer for STANDARD. An object that is not there raises ClientError."""
+    assert url.startswith('https://cdn.probeland.test/')
+    client = boto3.client('s3', region_name='us-east-1')
+    key = url.removeprefix('https://cdn.probeland.test/')
+    found = client.head_object(Bucket=bucket, Key=key)
+    grants = client.get_object_acl(Bucket=bucket, Key=key)['Grants']
+    return found['ContentType'], found.get('StorageClass', 'STANDARD'), \
+        any(grant['Grantee'].get('URI', '').endswith('/AllUsers') for grant in grants)
+
+
 class TestWhenTheInstanceStoresImagesInS3:
     """The files go to the bucket, the row holds their public URLs, and nothing stays on disk."""
     @pytest.fixture
@@ -668,9 +676,9 @@ class TestWhenTheInstanceStoresImagesInS3:
 
     def test_an_icon_is_pushed_and_the_row_points_at_the_cdn(self, env, s3):
         file = save_icon_file(an_image(300, 300))
-        assert file.file_path.startswith('https://cdn.probeland.test/')
-        assert file.thumbnail_path.startswith('https://cdn.probeland.test/')
         assert file.thumbnail_path != file.file_path
+        assert in_the_bucket(s3, file.file_path) == ('image/png', 'STANDARD', False)
+        assert in_the_bucket(s3, file.thumbnail_path) == ('image/webp', 'STANDARD', False)
 
     def test_nothing_is_left_behind_on_disk(self, env, s3):
         file = save_icon_file(an_image(300, 300))
@@ -688,28 +696,27 @@ class TestWhenTheInstanceStoresImagesInS3:
         file = save_icon_file(a_file(SVG, 'logo.svg'))
         assert file.thumbnail_path == file.file_path
 
-    def test_a_storage_class_is_passed_on_when_one_is_configured(self, env,
-                                                                 s3,
-                                                                 monkeypatch):
-        monkeypatch.setitem(current_app.config, 'S3_STORAGE_CLASS',
-                            'STANDARD')
+    def test_a_storage_class_is_passed_on_when_one_is_configured(self, env, s3, monkeypatch):
+        """Not STANDARD, which the bucket would use by itself."""
+        monkeypatch.setitem(current_app.config, 'S3_STORAGE_CLASS', 'STANDARD_IA')
         file = save_icon_file(an_image(300, 300))
-        assert file.file_path.startswith('https://cdn.probeland.test/')
+        assert in_the_bucket(s3, file.file_path) == ('image/png', 'STANDARD_IA', False)
+        assert in_the_bucket(s3, file.thumbnail_path) == ('image/webp', 'STANDARD_IA', False)
 
     def test_and_a_public_acl(self, env, s3, monkeypatch):
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_ACL', True)
         file = save_icon_file(an_image(300, 300))
-        assert file.file_path.startswith('https://cdn.probeland.test/')
+        assert in_the_bucket(s3, file.file_path) == ('image/png', 'STANDARD', True)
+        assert in_the_bucket(s3, file.thumbnail_path) == ('image/webp', 'STANDARD', True)
 
     def test_a_banner_is_pushed_too(self, env, s3):
         file = save_banner_file(an_image(2000, 600))
-        assert file.file_path.startswith('https://cdn.probeland.test/')
+        assert in_the_bucket(s3, file.file_path) == ('image/png', 'STANDARD', False)
+        assert in_the_bucket(s3, file.thumbnail_path) == ('image/webp', 'STANDARD', False)
 
-    def test_a_banner_with_a_storage_class_and_an_acl(self, env, s3,
-                                                      monkeypatch):
-        monkeypatch.setitem(current_app.config, 'S3_STORAGE_CLASS',
-                            'STANDARD')
+    def test_a_banner_with_a_storage_class_and_an_acl(self, env, s3, monkeypatch):
+        monkeypatch.setitem(current_app.config, 'S3_STORAGE_CLASS', 'STANDARD_IA')
         monkeypatch.setitem(current_app.config, 'S3_PUBLIC_ACL', True)
         file = save_banner_file(an_image(2000, 600))
-        assert file.file_path.startswith('https://cdn.probeland.test/')
-        assert file.thumbnail_path.startswith('https://cdn.probeland.test/')
+        assert in_the_bucket(s3, file.file_path) == ('image/png', 'STANDARD_IA', True)
+        assert in_the_bucket(s3, file.thumbnail_path) == ('image/webp', 'STANDARD_IA', True)

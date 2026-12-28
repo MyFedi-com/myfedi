@@ -210,15 +210,22 @@ def test_the_landing_directory_lists_this_domains_findable_people(world):
 
 
 def test_the_landing_directory_pages_by_position(world, monkeypatch):
+    """Following the cursors to the end shows everybody who may be listed once, newest account first."""
     monkeypatch.setattr('app.mastodon.pixelfed_more.DIRECTORY_PAGE', 1)
     for person in (world['me'], world['author']):
         person.searchable = True
     db.session.commit()
-    first = _call(world, 'get', '/api/landing/v1/directory', headers=None).get_json()
-    following = first['meta']['next_cursor']
-    assert following is not None and first['links']['next'].endswith(f'cursor={following}')
-    second = _call(world, 'get', f'/api/landing/v1/directory?cursor={following}', headers=None).get_json()
-    assert second['data'][0]['id'] < int(following) or second['data'][0]['id'] < first['data'][0]['id']
+    path = '/api/landing/v1/directory'
+    pages, cursor = [], ''
+    while cursor is not None:
+        page = _call(world, 'get', path + cursor, headers=None).get_json()
+        assert len(page['data']) == 1 and len(pages) < 20
+        pages.append(page['data'][0]['id'])
+        following = page['meta']['next_cursor']
+        cursor = None if following is None else f'?cursor={following}'
+        assert page['links']['next'] is None if cursor is None else page['links']['next'].endswith(path + cursor)
+    assert {world['me'].id, world['author'].id} <= set(pages)
+    assert pages == sorted(set(pages), reverse=True)
     assert _call(world, 'get', '/api/landing/v1/directory?cursor=abc', headers=None).status_code == 400
 
 

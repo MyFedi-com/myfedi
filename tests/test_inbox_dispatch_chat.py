@@ -551,10 +551,8 @@ def test_a_chat_message_whose_id_is_not_a_string_is_refused(app, db_session, mon
     assert db_session.query(ChatMessage).count() == 0
 
 
-def test_the_inner_is_local_check_can_never_be_false(app, db_session, monkeypatch):
-    """Every accepted message publishes the live event and notifies. The recipient is known to be local by then, so no
-    second check of that can stop it.
-    """
+def test_an_accepted_message_publishes_the_live_event_and_notifies_once(app, db_session, monkeypatch):
+    """The recipient is known to be local by then."""
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     instance, sender, recipient = seed_chat_pair()
     sender.created = utcnow() - timedelta(days=2)

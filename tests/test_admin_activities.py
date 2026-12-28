@@ -186,13 +186,17 @@ class TestTheActivitiesListing:
 
     @pytest.mark.parametrize('result', ['success', 'failure', 'ignored'])
     def test_the_result_filter(self, app, admin_client, result):
-        logged(json.dumps({'type': 'A'}), result='success')
-        logged(json.dumps({'type': 'B'}), result='failure')
+        for outcome in ('success', 'failure'):
+            logged(json.dumps({'type': 'A'}), result=outcome).activity_id = f'https://peer.example/a/{outcome}'
+        db.session.commit()
 
         response = admin_client.get('/admin/activities',
                                     query_string={'result': result})
 
         assert response.status_code == 200
+        for outcome in ('success', 'failure'):
+            listed = f'<td>https://peer.example/a/{outcome}</td>'.encode() in response.data
+            assert listed == (outcome == result)
 
     def test_the_result_filter_excludes_other_results(self, app, admin_client):
         logged(json.dumps({'type': 'A'}), result='failure')

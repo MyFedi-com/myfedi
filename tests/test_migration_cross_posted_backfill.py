@@ -2,7 +2,11 @@
 The column was added nullable with no default, and the model's `default=0` applies only to rows the ORM inserts. The
 decrements in app/shared/reply.py skip a NULL, but its increments (restoring a reply) would still raise on one.
 """
-import pytest
+import importlib.util
+from pathlib import Path
+
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import text
 
 from app import db
@@ -14,8 +18,14 @@ from tests.factories import (bearer, make_community, make_community_member,
                              make_user)
 
 
-BACKFILL_SQL = ('UPDATE post SET reply_count_cross_posted = reply_count '
-                'WHERE reply_count_cross_posted IS NULL')
+def upgrade():
+    """Run the migration's own `upgrade` on the test's session, so that the SQL under test is the file's."""
+    path = next(Path(__file__).parent.parent.glob('migrations/versions/9e99070afe06_*.py'))
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with Operations.context(MigrationContext.configure(db.session.connection())):
+        migration.upgrade()
 
 
 def _seed_removable_reply():
@@ -60,7 +70,7 @@ def test_the_backfill_sql_repairs_a_null_row_to_reply_count(app, db_session):
                        {'id': post.id})
     db.session.commit()
 
-    db.session.execute(text(BACKFILL_SQL))
+    upgrade()
     db.session.commit()
     db.session.expire_all()
 
@@ -87,7 +97,7 @@ def test_the_backfill_leaves_a_non_null_row_alone(app, db_session):
                        {'id': post.id})
     db.session.commit()
 
-    db.session.execute(text(BACKFILL_SQL))
+    upgrade()
     db.session.commit()
 
     untouched = db.session.execute(

@@ -146,9 +146,15 @@ class TestSigningIn:
         assert env.client.post('/api/alpha/user/logout', headers=headers, json={}).status_code == 200
         assert env.client.get('/api/alpha/user/unread_count', headers=headers).status_code != 200
 
-    def test_a_captcha(self, env):
+    @pytest.mark.parametrize('enabled', [True, False])
+    def test_a_captcha(self, env, monkeypatch, enabled):
+        """The picture, its sound and the id to answer under; null when the instance asks for none."""
+        monkeypatch.setattr('app.api.alpha.utils.user.captcha_enabled', lambda: enabled)
+        monkeypatch.setattr('app.api.alpha.utils.user.create_captcha', lambda: {
+            'image': 'data:image/jpeg;base64,cGlj', 'audio': 'data:audio/wav;base64,c25k', 'uuid': 'an-id'})
         response = env.client.get('/api/alpha/user/get_captcha')
-        assert response.status_code in (200, 400)
+        assert response.status_code == 200
+        assert response.get_json() == {'ok': {'png': 'cGlj', 'wav': 'c25k', 'uuid': 'an-id'} if enabled else None}
 
 
 class TestNotifications:
@@ -340,5 +346,3 @@ class TestAdministering:
                                          'reason': 'spam'})
         assert response.status_code == 400
         assert db.session.get(User, env.other.id).banned is False
-
-

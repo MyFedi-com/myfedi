@@ -258,7 +258,7 @@ def test_a_note_on_an_account(world):
 
 
 @pytest.mark.parametrize('action', ['endorse', 'pin'])
-def test_featuring_an_account_is_refused(world, action):
+def test_featuring_an_account_they_do_not_follow_is_refused(world, action):
     response = _call(world, 'post', f'/api/v1/accounts/{world["other"].id}/{action}')
     assert response.status_code == 422 and response.get_json()['error'].startswith('Validation failed')
     assert _call(world, 'post', f'/api/v1/accounts/99999999/{action}').status_code == 404

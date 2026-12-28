@@ -141,7 +141,7 @@ class TestTheBioCheck:
 
         assert actor_profile_contains_blocked_words(actor) is True
 
-    def test_it_matches_inside_markup(self, app, actor):
+    def test_a_word_split_by_a_tag_is_not_matched(self, app, actor):
         """The check runs over the raw HTML, so a word split by a tag is not found. This records what happens now, not
         what would be best.
         """

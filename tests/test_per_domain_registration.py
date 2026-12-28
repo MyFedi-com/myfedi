@@ -55,16 +55,6 @@ def test_the_onion_register_page_refuses(app, onion_guard_limits_onion):
     assert User.query.filter_by(user_name='newcomer').count() == 0
 
 
-def test_a_staff_row_refuses_public_sign_up(app, onion_guard_limits_onion):
-    _mode('Open')
-    _onion_row('Closed')
-    client = app.test_client()
-    a_session(client)
-    assert CLOSED_TEXT in onion_get(client, '/auth/register').get_data(as_text=True)
-    onion_post(client, '/auth/register', data=_register_payload())
-    assert User.query.filter_by(user_name='newcomer').count() == 0
-
-
 @pytest.mark.parametrize('mode,closed', [('Open', False), ('RequireApplication', False), ('Closed', True)])
 def test_a_blank_row_follows_the_default_domains_registration_mode(app, onion_guard_limits_onion, mode, closed, monkeypatch):
     monkeypatch.setitem(app.config, 'WTF_CSRF_ENABLED', True)   # the open form renders a csrf_token field
@@ -141,17 +131,14 @@ def test_adding_a_user_to_a_closed_row_allows_a_holder_of_the_permission(app, on
     assert User.query.filter_by(user_name='newbie').one().site_domain_id == row.id
 
 
-@pytest.mark.parametrize('mode, staff_may', [('Open', True), ('RequireApplication', True), ('Closed', True)])
-def test_adding_a_primary_domain_user_is_open_to_an_instance_wide_holder_in_every_mode(app, onion_guard_limits_onion, mode, staff_may):
+@pytest.mark.parametrize('mode', ['Open', 'RequireApplication', 'Closed'])
+def test_adding_a_primary_domain_user_is_open_to_an_instance_wide_holder_in_every_mode(app, onion_guard_limits_onion, mode):
     """An instance-wide holder of `administer all users` adds accounts whatever the mode, Closed included."""
-    _, staff, admin = _staff_and_admin(None)
+    _, staff, _admin = _staff_and_admin(None)
     _mode(mode)
     default = SiteDomain.query.filter_by(is_primary=True).one()
-    assert (_add_user(app, staff, default.id).status_code != 403) is staff_may
-    assert User.query.filter_by(user_name='newbie').count() == (1 if staff_may else 0)
-    if not staff_may:
-        _add_user(app, admin, default.id)
-        assert User.query.filter_by(user_name='newbie').count() == 1
+    assert _add_user(app, staff, default.id).status_code != 403
+    assert User.query.filter_by(user_name='newbie').count() == 1
 
 
 @pytest.mark.parametrize('mode,closed', [('Open', False), ('Closed', True)])

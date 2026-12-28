@@ -188,11 +188,15 @@ class TestTheChanImageFilter:
 
         assert valid is True
 
-    def test_an_avif_upload_survives_it_too(self, filtering):
-        """An AVIF is let through unread: it may be animated."""
-        form, valid = _image_form(filtering, filename='photo.avif')
+    @pytest.mark.parametrize('filename, read', [('photo.avif', False), ('photo.png', True)])
+    def test_an_avif_upload_is_let_through_unread(self, filtering, filename, read):
+        """It may be animated. The PNG is the control: the same text in it is refused."""
+        with patch('app.community.forms.pytesseract.image_to_string',
+                   return_value='Anonymous 12/01/26 No.12345') as ocr:
+            form, valid = _image_form(filtering, filename=filename)
 
-        assert valid is True
+        assert ocr.called is read
+        assert valid is not read
 
     def test_the_filter_is_off_by_default_which_is_why_nobody_hit_this(self, image_env):
         site = make_site()

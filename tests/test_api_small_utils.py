@@ -361,10 +361,10 @@ def test_deleting_an_image_with_no_token_uses_the_session(app, db_session, api_b
 
 def test_deleting_an_image_with_no_credentials_is_refused(app, db_session,
                                                           api_baseline):
+    """Neither a token nor a session."""
     with app.test_request_context('/'):
         with patch('app.api.alpha.utils.upload.process_file_delete') as delete:
             with pytest.raises(Exception, match='incorrect_login'):
-                post_image_delete('Bearer not-a-real-token',
-                                  {'file': 'https://cdn.example/a.png'})
+                post_image_delete(None, {'file': 'https://cdn.example/a.png'})
 
         assert delete.call_args_list == []

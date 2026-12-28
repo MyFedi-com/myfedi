@@ -9,12 +9,13 @@ rows, so no test refreshes them.
 import contextlib
 
 import pytest
+from sqlalchemy import event
 
 from app import db
 from app.activitypub.util import (update_post_from_activity,
                                   update_post_reply_from_activity)
 from app.constants import NOTIF_MENTION
-from app.models import Language, Notification, PostReply, User
+from app.models import Language, Notification, Post, PostReply, User
 from app.utils import utcnow
 from tests.factories import (make_community, make_instance, make_post,
                              make_post_flair, make_post_reply, make_site,
@@ -1363,22 +1364,29 @@ def test_a_post_language_that_is_not_a_dict_is_ignored(app, db_session, redis_lo
 
 
 def test_an_unchanged_post_language_is_not_reassigned(app, db_session, redis_lock_only_double):
-    """Assigning the same row again would be invisible in `language_id`, so this also checks that no second row was
-    created for the code.
-    """
+    """Assigning the same row again would be invisible in `language_id`, so the assignments themselves are recorded.
+    Another language shows that they are."""
     post = _seed_post()
     german = Language(code='de', name='German')
     db.session.add(german)
     db.session.commit()
     post.language_id = german.id
     db.session.commit()
-    first = post.language_id
+    assigned = []
 
-    update_post_from_activity(post, _update(
-        name='t2', content='x', language={'identifier': 'de', 'name': 'German'}, type='Note',
-    ))
+    def record(_post, language, _old, _initiator):
+        assigned.append(language.code)
 
-    assert post.language_id == first
+    event.listen(Post.language, 'set', record)
+    try:
+        for code, name in (('de', 'German'), ('fr', 'French')):
+            update_post_from_activity(post, _update(
+                name='t2', content='x', language={'identifier': code, 'name': name}, type='Note',
+            ))
+    finally:
+        event.remove(Post.language, 'set', record)
+
+    assert assigned == ['fr']
     assert db.session.query(Language).filter_by(code='de').count() == 1
 
 

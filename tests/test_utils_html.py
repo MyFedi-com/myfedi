@@ -121,7 +121,7 @@ class TestLinksWithParens:
     """An unbalanced ')' at the end of a link is moved into or out of it, in the href and in the text."""
 
     def test_trailing_paren_outside_the_link_is_pulled_in(self):
-        html = '<a href="https://en.wikipedia.org/wiki/Foo_(bar">Foo_(bar</a>)'
+        html = '<a href="https://wiki.example/wiki/Foo_(bar">Foo_(bar</a>)'
         result = links_with_parens(html)
         assert 'Foo_(bar)"' in result or 'Foo_(bar)' in result
 
@@ -183,20 +183,20 @@ class TestActorLinkHelpers:
     """
 
     def test_community_link_uses_the_configured_server_name(self, app):
-        result = community_link_to_href('!news@lemmy.world')
-        assert 'test.piefed.local/community/lookup/news/lemmy.world' in result
+        result = community_link_to_href('!news@lemmy.example')
+        assert 'test.piefed.local/community/lookup/news/lemmy.example' in result
 
     def test_community_link_honours_the_override(self, app):
-        result = community_link_to_href('!news@lemmy.world', server_name_override='other.example')
+        result = community_link_to_href('!news@lemmy.example', server_name_override='other.example')
         assert 'other.example/community/lookup/' in result
 
     def test_feed_link_uses_the_configured_server_name(self, app):
-        result = feed_link_to_href('~tech@lemmy.world')
-        assert 'test.piefed.local/feed/lookup/tech/lemmy.world' in result
+        result = feed_link_to_href('~tech@lemmy.example')
+        assert 'test.piefed.local/feed/lookup/tech/lemmy.example' in result
 
     def test_person_link_uses_the_configured_server_name(self, app):
-        result = person_link_to_href('@bob@lemmy.world')
-        assert 'test.piefed.local/user/lookup/bob/lemmy.world' in result
+        result = person_link_to_href('@bob@lemmy.example')
+        assert 'test.piefed.local/user/lookup/bob/lemmy.example' in result
 
 
 class TestActorLinksLeaveTagsAlone:
@@ -212,9 +212,9 @@ class TestActorLinksLeaveTagsAlone:
             assert function(self.HTML, server_name_override='s.example') == self.HTML
 
     def test_a_handle_beside_the_tag_is_still_linked(self):
-        result = person_link_to_href(self.HTML + '<p>@bob@lemmy.world</p>', server_name_override='s.example')
-        assert result == self.HTML + ('<p><a href="https://s.example/user/lookup/bob/lemmy.world" '
-                                      'rel="nofollow noindex">@bob@lemmy.world</a></p>')
+        result = person_link_to_href(self.HTML + '<p>@bob@lemmy.example</p>', server_name_override='s.example')
+        assert result == self.HTML + ('<p><a href="https://s.example/user/lookup/bob/lemmy.example" '
+                                      'rel="nofollow noindex">@bob@lemmy.example</a></p>')
         result = community_link_to_href('<b>!c@h.example</b>', server_name_override='s.example')
         assert result == '<b><a href="https://s.example/community/lookup/c/h.example">!c@h.example</a></b>'
         result = feed_link_to_href('<i title="~g@h.example">~f@h.example</i>', server_name_override='s.example')
@@ -238,17 +238,17 @@ class TestActorLinksNeverNestALink:
             assert function(self.HTML, server_name_override='s.example') == self.HTML
 
     def test_handles_outside_them_are_still_linked(self):
-        result = person_link_to_href(self.HTML + '<p>@bob@lemmy.world</p>', server_name_override='s.example')
-        assert result.endswith('<p><a href="https://s.example/user/lookup/bob/lemmy.world" '
-                               'rel="nofollow noindex">@bob@lemmy.world</a></p>')
+        result = person_link_to_href(self.HTML + '<p>@bob@lemmy.example</p>', server_name_override='s.example')
+        assert result.endswith('<p><a href="https://s.example/user/lookup/bob/lemmy.example" '
+                               'rel="nofollow noindex">@bob@lemmy.example</a></p>')
 
     def test_a_handle_right_before_a_link_or_code_keeps_both(self):
         """A stashed link or code is replaced by letters and digits, which must not be read as the end of the handle's
         host.
         """
-        result = person_link_to_href('<p>@bob@lemmy.world<code>x</code></p>', server_name_override='s.example')
-        assert result == ('<p><a href="https://s.example/user/lookup/bob/lemmy.world" rel="nofollow noindex">'
-                          '@bob@lemmy.world</a><code>x</code></p>')
+        result = person_link_to_href('<p>@bob@lemmy.example<code>x</code></p>', server_name_override='s.example')
+        assert result == ('<p><a href="https://s.example/user/lookup/bob/lemmy.example" rel="nofollow noindex">'
+                          '@bob@lemmy.example</a><code>x</code></p>')
         result = community_link_to_href('<p>!c@h.example<a href="https://x.example/">y</a></p>',
                                         server_name_override='s.example')
         assert result == ('<p><a href="https://s.example/community/lookup/c/h.example">!c@h.example</a>'
@@ -269,12 +269,12 @@ class TestHandleLemmyAutocomplete:
     """Lemmy's autocomplete writes a markdown link, which becomes the bare handle."""
 
     def test_autocompleted_community_link_becomes_bare_handle(self):
-        text = '[!news@lemmy.world](https://lemmy.world/c/news)'
-        assert handle_lemmy_autocomplete(text) == '!news@lemmy.world'
+        text = '[!news@lemmy.example](https://lemmy.example/c/news)'
+        assert handle_lemmy_autocomplete(text) == '!news@lemmy.example'
 
     def test_autocompleted_person_link_becomes_bare_handle(self):
-        text = '[@bob@lemmy.world](https://lemmy.world/u/bob)'
-        assert handle_lemmy_autocomplete(text) == '@bob@lemmy.world'
+        text = '[@bob@lemmy.example](https://lemmy.example/u/bob)'
+        assert handle_lemmy_autocomplete(text) == '@bob@lemmy.example'
 
     def test_an_ordinary_markdown_link_is_left_alone(self):
         text = '[example](https://example.com)'

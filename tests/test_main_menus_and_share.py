@@ -163,8 +163,9 @@ class TestTheBotChallenge:
         assert response.status_code == 403
 
     def test_a_next_with_a_scheme_that_is_not_http(self, env):
+        """The challenge page puts `next` in `location.href`, where a javascript: address would run."""
         response = env.client.get('/anoobis?next=javascript:alert(1)')
-        assert response.status_code in (200, 403)
+        assert response.status_code == 403
 
     def test_a_challenge_result_nobody_asked_for(self, env):
         response = env.client.get('/bot_challenge/not-a-real-uuid')

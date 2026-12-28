@@ -178,7 +178,7 @@ def test_every_extension_sniffing_predicate_checks_the_scheme_first():
         + '; '.join(f'{p}:{line} {name}' for p, line, name, _ in unguarded))
 
 
-def test_the_sweep_finds_the_three_predicates_it_is_about():
+def test_the_sweep_finds_the_predicates_this_file_is_about():
     """A sweep that found nothing would make the test above pass for the wrong reason."""
     names = {(p, name) for p, _, name, _ in _extension_sniffing_functions()}
 

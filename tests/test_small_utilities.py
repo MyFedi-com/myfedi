@@ -452,14 +452,6 @@ def test_a_trailing_comma_makes_an_empty_full_size_url():
     assert '<a href=' not in result
 
 
-def test_the_comma_split_always_yields_two_parts():
-    """Why the extra needs no check on the number of urls: splitting a string that contains a comma, once, always gives
-    two.
-    """
-    for value in ['cat.jpg,', ',', 'a,b', 'a,b,c', ',,']:
-        assert len(value.split(',', 1)) == 2
-
-
 def test_a_thumbnail_with_a_full_size_url_is_wrapped_in_an_anchor():
     """The positive control for the tests above that expect no anchor."""
     result = _markdown_with_enhanced_images(

@@ -9,6 +9,7 @@ from flask import g
 
 from app import db
 from app.models import Site
+from tests.conftest import forget_login
 from tests.factories import (grant_permission, make_community, make_community_member,
                              make_post, make_post_vote, make_user)
 
@@ -167,19 +168,29 @@ class TestWhatTheFrontPageDefaultsTo:
         assert 'an unpopular post' not in body
 
     def test_a_site_with_no_default_filter_falls_back_by_viewer(self, env):
-        """`Site.default_filter` is nullable: popular for a visitor, subscribed for an account."""
+        """`Site.default_filter` is nullable: popular for a visitor, subscribed for an account. The community the reader
+        joined is not a popular one, so each page shows the one post that the other lacks.
+        """
         env.site.default_filter = None
         db.session.commit()
+        author = make_user(env.baseline.instance_local, 'defaultauthor', local=True)
         reader = make_user(env.baseline.instance_local, 'defaultreader', local=True)
         reader.verified = True
         reader.default_filter = None
+        popular, joined = make_community('everyoneshere'), make_community('mineonly')
+        popular.show_popular, joined.show_popular = True, False
+        make_community_member(reader, joined)
+        db.session.commit()
+        make_post(popular, author, ap_id='https://test.piefed.local/pf/1', title='a popular post')
+        make_post(joined, author, ap_id='https://test.piefed.local/pf/2', title='a joined post')
         db.session.commit()
 
-        anonymous = env.anonymous.get('/')
-        signed_in = signed_in_client(env.app, reader).get('/')
+        anonymous = env.anonymous.get('/').get_data(as_text=True)
+        forget_login()
+        signed_in = signed_in_client(env.app, reader).get('/').get_data(as_text=True)
 
-        assert anonymous.status_code == 200
-        assert signed_in.status_code == 200
+        assert 'a popular post' in anonymous and 'a joined post' not in anonymous
+        assert 'a joined post' in signed_in and 'a popular post' not in signed_in
 
     @pytest.fixture
     def a_long_list(self, env):

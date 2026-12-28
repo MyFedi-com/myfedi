@@ -1292,7 +1292,7 @@ def test_importing_user_notes(app, env):
     assert note.body == 'a note about them'
 
 
-def test_importing_a_user_note_under_the_key_the_export_writes(app, env):
+def test_a_user_note_is_read_from_note_before_body(app, env):
     """'note' is read first, and 'body' only when 'note' is absent."""
     from app.models import UserNote
 
@@ -1528,18 +1528,22 @@ def test_a_community_with_no_subscriber_counts_is_still_joinable(app, env):
 
 
 def test_an_import_that_fails_rolls_back(app, env):
-    """The failure is raised again, so the worker records it."""
+    """The failure is raised again, so the worker records it. The block made before it is not kept."""
+    from app.models import UserBlock
     from app.user.routes import import_settings_task
 
     client, viewer, other = env
 
     with patch('app.user.routes.json.loads',
-               return_value={'blocked_users': ['https://other.example/u/x']}):
+               return_value={'blocked_users': [other.ap_profile_id, 'https://other.example/u/x']}):
         with patch('app.redis_client'):
             with patch('app.user.routes.find_actor_or_create',
-                       side_effect=RuntimeError('lookup failed')):
+                       side_effect=[other, RuntimeError('lookup failed')]) as lookup:
                 with pytest.raises(RuntimeError):
                     import_settings_task(viewer.id, 'a-redis-key')
+
+    assert lookup.call_count == 2
+    assert UserBlock.query.filter_by(blocker_id=viewer.id).count() == 0
 
 
 def test_backfilling_runs_inline_in_debug(app, env):

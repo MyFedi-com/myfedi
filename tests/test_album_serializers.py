@@ -37,9 +37,8 @@ def test_the_pictures_are_the_gallery_without_the_thumbnail_or_blocked_rows(db_s
     assert [file.source_url for file in post.album_images()] == [f'{OURS}/a.png', f'{OURS}/b.png', f'{OURS}/c.png']
 
 
-def test_an_image_post_has_its_one_picture(db_session):
-    post = _local(post_type=POST_TYPE_IMAGE)
-    assert post.album_images() == ([post.image] if post.image is not None else [])
+def test_an_image_post_with_no_image_has_no_pictures(db_session):
+    assert _local(post_type=POST_TYPE_IMAGE).album_images() == []
 
 
 def test_an_image_post_with_its_image_has_that_one_picture(db_session):

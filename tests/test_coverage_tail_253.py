@@ -106,11 +106,19 @@ class TestTheDescriptionAFeedPublishes:
         assert '<strong>by them</strong>' in feed.description_html
 
     def test_without_a_source_the_text_is_derived_from_the_html(self, env, http_mock):
-        """The description fills an edit box, so it has to be text a person can edit."""
+        """The description fills an edit box, so the tags go and the words stay."""
+        feed = self._refresh(env, http_mock, {'summary': '<p>rendered <strong>only</strong></p>'})
+
+        assert feed.description == 'rendered only'
+        assert feed.description_html == '<p>rendered <strong>only</strong></p>'
+
+    def test_the_words_inside_a_tag_the_sanitiser_refuses_are_lost(self, env, http_mock):
+        """The present behaviour, and a fault: allowlist_html drops a tag it does not know with what is in it, and `b`
+        is one of those, so a peer's bold words go missing.
+        """
         feed = self._refresh(env, http_mock, {'summary': '<p>rendered <b>only</b></p>'})
 
-        assert feed.description == 'rendered **only**' or 'rendered' in feed.description
-        assert feed.description_html.startswith('<p>')
+        assert feed.description == 'rendered '
 
     def test_a_feed_with_no_summary_keeps_an_empty_description(self, env, http_mock):
         feed = self._refresh(env, http_mock, {})

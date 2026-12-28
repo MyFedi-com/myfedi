@@ -95,6 +95,15 @@ def test_the_credited_account_belongs_to_its_own_hosts_instance_not_instance_1(a
     assert credited.instance_id not in (1, local.id)
 
 
+def test_an_instance_already_known_is_used_as_it_is(app, db_session, http_mock):
+    known = make_instance('pod.example', software='castopod')
+
+    seed_from_fixtures()
+
+    assert Instance.query.filter_by(domain='pod.example').one().id == known.id
+    assert Community.query.filter_by(ap_profile_id='https://pod.example/@mypodcast').one().instance_id == known.id
+
+
 def test_the_help_names_everything_the_command_creates(app, db_session):
     cli.register(app)
 

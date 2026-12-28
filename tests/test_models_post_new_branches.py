@@ -589,6 +589,9 @@ class TestTheAuthorTheNotificationNames:
         assert Notification.query.filter_by(user_id=models_post_new_branches_env.local.id).count() == 0
 
 
+LONG_URL = 'https://example.com/' + 'z' * 4000
+
+
 class TestAnEventFromAPeer:
     """Which Events a peer's document makes, and what each field becomes when it is missing or unusable. All but
     `startTime` are optional.
@@ -727,25 +730,22 @@ class TestAnEventFromAPeer:
         assert Event.query.filter_by(post_id=post.id).one().location == \
             [{'type': 'Place'}]
 
-    @pytest.mark.parametrize('key,limit', [('timezone', 30),
-                                           ('onlineLink', 1024),
-                                           ('externalParticipationUrl', 1024),
-                                           ('buyTicketsLink', 1024),
-                                           ('feeCurrency', 4),
-                                           ('joinMode', 10)])
-    def test_a_value_longer_than_its_column(self, models_post_new_branches_env, key, limit):
+    @pytest.mark.parametrize('key, column, value, limit', [
+        ('timezone', 'timezone', 'z' * 4000, 30),
+        ('onlineLink', 'online_link', LONG_URL, 1024),
+        ('externalParticipationUrl', 'external_participation_url', LONG_URL, 1024),
+        ('buyTicketsLink', 'buy_tickets_link', LONG_URL, 1024),
+        ('feeCurrency', 'event_fee_currency', 'z' * 4000, 4),
+        ('joinMode', 'join_mode', 'z' * 4000, 10)])
+    def test_a_value_longer_than_its_column(self, models_post_new_branches_env, key, column, value, limit):
         """Each string is cut to the width of its column: a longer one would be an error at the commit."""
         from app.models import Event
 
-        post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z',
-                   **{key: 'z' * 4000})
+        post = new(models_post_new_branches_env, type='Event', startTime='2026-06-01T18:00:00Z', **{key: value})
         assert post is not None
         event = Event.query.filter_by(post_id=post.id).one()
-        for value in (event.timezone, event.online_link,
-                      event.external_participation_url, event.buy_tickets_link,
-                      event.event_fee_currency, event.join_mode):
-            if value is not None:
-                assert len(value) <= 1024
+        assert getattr(event, column) == value[:limit]
+        assert Event.__table__.c[column].type.length == limit
 
     def test_a_timezone_that_is_not_text(self, models_post_new_branches_env):
         """A dict here is psycopg2's "can't adapt type", a different error from a string that is too long."""

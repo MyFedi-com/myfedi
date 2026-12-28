@@ -1,10 +1,12 @@
 """app/domain/routes.py: the domain page, its feed, the two listings, and blocking, unblocking, banning and unbanning.
 About half the tests patch render_template and read what the page was given.
 """
+import re
+
 import pytest
 from unittest.mock import patch
 
-from flask import abort, session
+from flask import session
 from flask_wtf.csrf import generate_csrf
 
 from app import db
@@ -590,9 +592,8 @@ def test_a_feed_entry_links_to_the_posts_slug_or_its_id(app, db_session):
     assert f'https://test.piefed.local/post/{plain.id}' in body
 
 
-def test_a_feed_entry_encloses_media_but_not_a_web_page_or_an_unknown_type(app, db_session):
-    """Every url is media:content, typed when its path names a type, and never an <enclosure>. The unknown extension is
-    there because mimetype_from_url answers None for it.
+def test_a_feed_entry_carries_every_url_as_media_content_and_never_as_an_enclosure(app, db_session):
+    """Typed when its path names a type. The unknown extension is there because mimetype_from_url answers None for it.
     """
     instance, alice, bob = _seed()
     domain = _domain()
@@ -604,8 +605,9 @@ def test_a_feed_entry_encloses_media_but_not_a_web_page_or_an_unknown_type(app, 
     body = app.test_client().get(f'/d/{domain.id}/feed').get_data(as_text=True)
 
     assert body.count('<enclosure') == 0
-    assert '<media:content url="https://example.test/p.jpg" type="image/jpeg"' in body
-    assert 'p.jpg' in body
+    media = dict(re.findall(r'<media:content url="([^"]*)"(?: type="([^"]*)")?', body))
+    assert media == {'https://example.test/p.jpg': 'image/jpeg', 'https://example.test/a.html': 'text/html',
+                     'https://example.test/x.zzz': ''}
 
 
 def test_a_post_with_no_url_still_gets_an_entry(app, db_session):
@@ -707,7 +709,8 @@ def test_the_banned_list_can_be_searched(app, db_session):
 
 @pytest.mark.parametrize('path', ['/domains', '/domains/banned'])
 def test_a_second_page_of_domains_links_back(app, db_session, path):
-    """Asked for directly, because the banned list would need thousands of rows to fill a first page. The links are read
+    """And the first page does not. The second is asked for directly, because the banned list would need thousands of
+    rows to fill a first page. The links are read
     from an empty page 2.
     """
     instance, alice, bob = _seed()
@@ -720,7 +723,11 @@ def test_a_second_page_of_domains_links_back(app, db_session, path):
 
     assert response.status_code == 200
     assert render.call_args.kwargs['next_url'] is None
-    assert render.call_args.kwargs['prev_url'] is not None
+    assert 'page=1' in render.call_args.kwargs['prev_url']
+
+    with patch('app.domain.routes.render_template', return_value='rendered') as render:
+        client.get(f'{path}?page=1')
+    assert render.call_args.kwargs['prev_url'] is None
 
 
 def test_blocking_a_domain_records_it_for_that_reader(app, db_session):
@@ -836,7 +843,7 @@ def test_unbanning_a_domain_makes_it_visible_again(app, db_session):
 
 
 @pytest.mark.parametrize('path', ['ban', 'unban'])
-def test_banning_needs_the_manage_users_permission(app, db_session, path):
+def test_banning_needs_the_manage_blocklists_permission(app, db_session, path):
     instance, alice, bob = _seed()
     domain = _domain()
     client = app.test_client()
@@ -870,7 +877,7 @@ def test_unban_all_clears_every_ban_at_once(app, db_session):
     assert Domain.query.filter_by(banned=True).count() == 0
 
 
-def test_unban_all_needs_the_manage_users_permission(app, db_session):
+def test_unban_all_needs_the_manage_blocklists_permission(app, db_session):
     instance, alice, bob = _seed()
     _domain('one.test', banned=True)
     client = app.test_client()
@@ -884,18 +891,15 @@ def test_unban_all_needs_the_manage_users_permission(app, db_session):
     assert Domain.query.filter_by(banned=True).count() == 1
 
 
-def test_the_guards_after_get_or_404_can_never_be_false(app, db_session):
-    """Why domain_ban and domain_unban need no check after `... or abort(404)`: a missing row raises NotFound and a real
-    one is truthy. This runs the expression itself, not the routes.
-    """
-    from werkzeug.exceptions import NotFound
+@pytest.mark.parametrize('path', ['ban', 'unban'])
+def test_banning_an_unknown_domain_is_a_404(app, db_session, path):
     instance, alice, bob = _seed()
-    domain = _domain()
+    grant_permission(alice, 'manage blocklists')
+    client = app.test_client()
+    login(client, alice)
+    token = csrf(app, client)
 
-    with app.test_request_context('/'):
-        with pytest.raises(NotFound):
-            db.session.get(Domain, 9999) or abort(404)
-        assert bool(db.session.get(Domain, domain.id) or abort(404)) is True
+    assert client.post(f'/d/9999/{path}', data={'csrf_token': token}).status_code == 404
 
 
 def test_an_ordinary_reader_does_not_see_the_ban_controls(app, db_session):
@@ -910,20 +914,3 @@ def test_an_ordinary_reader_does_not_see_the_ban_controls(app, db_session):
         client.get('/domains')
 
     assert render.call_args.kwargs['ban_visibility_permission'] is False
-
-
-def test_the_page_one_guard_on_the_previous_link_is_redundant(app, db_session):
-    """Three listings build the previous link `if ... has_prev and page != 1`. flask-sqlalchemy's paginator is 1-based,
-    so has_prev already says it and no request can show the second half deciding. Asserted on the paginator for that
-    reason.
-    """
-    instance, alice, bob = _seed()
-    for index in range(101):
-        _domain(f'domain{index}.test')
-
-    with app.test_request_context('/'):
-        first = Domain.query.paginate(page=1, per_page=100, error_out=False)
-        second = Domain.query.paginate(page=2, per_page=100, error_out=False)
-
-    assert first.has_prev is False
-    assert second.has_prev is True

@@ -479,10 +479,8 @@ def test_sending_a_first_message_creates_the_conversation(app, db_session):
     assert membership.member(conversation.id, alice.id).state == membership.ACTIVE
 
 
-def test_a_recipient_who_has_left_still_takes_the_redirect(app, db_session):
-    """Despite the name, the sender gets the form: find_existing_conversation ignores `joined`, but the redirect needs
-    both members still joined.
-    """
+def test_a_recipient_who_has_left_gets_the_sender_the_form(app, db_session):
+    """find_existing_conversation ignores `joined`, but the redirect needs both members still joined."""
     instance, alice, bob, carol = _seed()
     _aged(alice)
     conversation = make_conversation(alice, bob)
@@ -1269,10 +1267,8 @@ def test_the_template_stubs_render(app, db_session, path, template):
     assert render.call_args.args[0] == template
 
 
-def test_the_report_loops_already_notified_set_can_never_be_true(app, db_session):
-    """Three admins get exactly one notification each. The set in the name is gone; the recipients come from a query
-    that lists each user once.
-    """
+def test_a_report_notifies_each_admin_once(app, db_session):
+    """With three admins. The recipients come from a query that lists each user once."""
     instance, alice, bob, carol = _seed()
     conversation = make_conversation(alice, bob)
     _make_admin(carol)

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.usefixtures('site')
 
 TEMPLATES = Path(__file__).resolve().parent.parent / 'app' / 'templates'
 TAG = re.compile(r'<(a|button|input)\b((?:[^>{]|\{\{.*?\}\}|\{%.*?%\})*?)>', re.S)
-CONFIRM = re.compile(r'''class=["'][^"']*\bconfirm_first\b''')
+CONFIRM = re.compile(r'''class=(["'])(?:\{\{.*?\}\}|\{%.*?%\}|(?!\1).)*?\bconfirm_first\b''', re.S)
 
 
 def confirm_tags():

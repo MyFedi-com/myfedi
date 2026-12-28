@@ -36,7 +36,7 @@ def env(app, api_baseline):
 class TestWhoMayPostInACommunity:
     """`can_create_post` for a community on an instance the account is banned from."""
 
-    def test_somebody_who_banned_the_communitys_instance_may_not_post(self, env):
+    def test_somebody_banned_by_the_communitys_instance_may_not_post(self, env):
         """Two checks in `can_create_post` refuse this: the account's banned communities already include every community
         on a banned instance, and the instance is then checked by itself. The test cannot tell which one answered.
         """
@@ -49,10 +49,12 @@ class TestWhoMayPostInACommunity:
         remote_community = make_community('faraway', host='banned-by-me.example')
         remote_community.instance_id = peer.id
         db.session.commit()
-        # `InstanceBan` is one account's list. `BannedInstances` is the instance-wide one that an admin keeps.
-        db.session.add(InstanceBan(user_id=env.author.id, instance_id=peer.id))
         env.author.verified = True
         env.author.private_key = '-----BEGIN PRIVATE KEY-----x'
+        db.session.commit()
+        assert can_create_post(env.author, remote_community) is True
+
+        db.session.add(InstanceBan(user_id=env.author.id, instance_id=peer.id))
         db.session.commit()
         cache.delete_memoized(banned_instances, env.author.id)
 

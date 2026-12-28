@@ -321,21 +321,21 @@ def test_a_banned_instance_still_refuses_the_podcast_in_its_twin(world, monkeypa
 # A real episode Note, trimmed. The owner's ruling: in the twin it is titled with the episode link's text, not with the
 # text up to its first period, which would be "208".
 
-BA = 'casto.bitcoinaudible.de'
-BA_ACTOR = f'https://{BA}/@BitcoinAudibleDE'
-BA_EPISODE = f'{BA_ACTOR}/episodes/208-martin-connor-bitcoin-das-ultimative-kollateral'
-BA_NOTE = {'@context': 'https://www.w3.org/ns/activitystreams',
-           'id': f'{BA_ACTOR}/posts/34e64381-eebb-4b68-b5af-7f97691c389c', 'type': 'Note',
-           'content': f'<a href="{BA_EPISODE}">208. Martin Connor - Bitcoin, das ultimative Kollateral</a><br/>',
-           'published': '2026-02-04T10:40:24+00:00', 'to': [PUBLIC], 'cc': [f'{BA_ACTOR}/followers'],
-           'attributedTo': BA_ACTOR}
+FUNK = 'funk.example'
+FUNK_ACTOR = f'https://{FUNK}/@BeispielFunkDE'
+FUNK_EPISODE = f'{FUNK_ACTOR}/episodes/208-alex-beispiel-katzen-das-ultimative-haustier'
+FUNK_NOTE = {'@context': 'https://www.w3.org/ns/activitystreams',
+           'id': f'{FUNK_ACTOR}/posts/34e64381-eebb-4b68-b5af-7f97691c389c', 'type': 'Note',
+           'content': f'<a href="{FUNK_EPISODE}">208. Alex Beispiel - Katzen, das ultimative Haustier</a><br/>',
+           'published': '2026-02-04T10:40:24+00:00', 'to': [PUBLIC], 'cc': [f'{FUNK_ACTOR}/followers'],
+           'attributedTo': FUNK_ACTOR}
 
 
 @pytest.fixture
-def bitcoin_audible(world):
-    """The podcast that published BA_NOTE, stored with its twin."""
-    make_instance(BA, 'castopod')
-    return actor_json_to_model(castopod_person(name='BitcoinAudibleDE', server=BA), 'BitcoinAudibleDE', BA)
+def german_podcast(world):
+    """The podcast that published FUNK_NOTE, stored with its twin."""
+    make_instance(FUNK, 'castopod')
+    return actor_json_to_model(castopod_person(name='BeispielFunkDE', server=FUNK), 'BeispielFunkDE', FUNK)
 
 
 def deliver(author, note):
@@ -347,55 +347,55 @@ def deliver(author, note):
     return Post.query.filter_by(ap_id=note['id']).one()
 
 
-def test_a_podcast_episode_is_titled_with_its_episode_link_text(bitcoin_audible, http_mock):
-    http_mock.get(BA_EPISODE).respond(404)  # the audio fetch from the episode's page
+def test_a_podcast_episode_is_titled_with_its_episode_link_text(german_podcast, http_mock):
+    http_mock.get(FUNK_EPISODE).respond(404)  # the audio fetch from the episode's page
 
-    post = deliver(bitcoin_audible, BA_NOTE)
+    post = deliver(german_podcast, FUNK_NOTE)
 
-    assert post.community_id == podcast_community_for(bitcoin_audible).id
-    assert post.title == '208. Martin Connor - Bitcoin, das ultimative Kollateral'
+    assert post.community_id == podcast_community_for(german_podcast).id
+    assert post.title == '208. Alex Beispiel - Katzen, das ultimative Haustier'
 
 
-def test_the_episode_link_may_be_the_notes_url_and_its_text_is_collapsed_and_capped(bitcoin_audible):
-    page = f'https://{BA}/somewhere/else'
-    note = dict(BA_NOTE, id=f'{BA_ACTOR}/posts/2', url=page,
-                content=f'<p><a href="https://{BA}/other">Not. This</a> <a href="{page}">  Folge\n 209.  '
+def test_the_episode_link_may_be_the_notes_url_and_its_text_is_collapsed_and_capped(german_podcast):
+    page = f'https://{FUNK}/somewhere/else'
+    note = dict(FUNK_NOTE, id=f'{FUNK_ACTOR}/posts/2', url=page,
+                content=f'<p><a href="https://{FUNK}/other">Not. This</a> <a href="{page}">  Folge\n 209.  '
                         + 'x' * 300 + '</a></p>')
 
-    post = deliver(bitcoin_audible, note)
+    post = deliver(german_podcast, note)
 
     from app.utils import shorten_string
     assert post.title == shorten_string('Folge 209. ' + 'x' * 300, 255)  # capped as new_post caps a warning title
 
 
-def test_a_podcast_note_without_an_episode_link_keeps_todays_title(bitcoin_audible):
-    note = dict(BA_NOTE, id=f'{BA_ACTOR}/posts/3',
-                content=f'<p><a href="https://{BA}/@BitcoinAudibleDE/about">208. About us</a> and more</p>')
+def test_a_podcast_note_without_an_episode_link_keeps_todays_title(german_podcast):
+    note = dict(FUNK_NOTE, id=f'{FUNK_ACTOR}/posts/3',
+                content=f'<p><a href="https://{FUNK}/@BeispielFunkDE/about">208. About us</a> and more</p>')
 
-    assert deliver(bitcoin_audible, note).title == '208'
+    assert deliver(german_podcast, note).title == '208'
 
 
 def test_a_persons_note_with_the_same_shape_keeps_todays_title(world, http_mock):
     alice = actor_json_to_model(castopod_person(name='alice', server=MASTO), 'alice', MASTO)
     episode_page = f'https://{MASTO}/@alice/episodes/208-x'
     http_mock.get(episode_page).respond(404)  # the audio fetch looks at any author's own-host episode link
-    note = dict(BA_NOTE, id=f'https://{MASTO}/@alice/posts/1',
-                content=f'<a href="{episode_page}">208. Martin Connor - Bitcoin</a><br/>')
+    note = dict(FUNK_NOTE, id=f'https://{MASTO}/@alice/posts/1',
+                content=f'<a href="{episode_page}">208. Alex Beispiel - Katzen</a><br/>')
 
     post = deliver(alice, note)
 
     assert post.community.name == 'microblogs' and post.title == '208'
 
 
-def test_an_update_of_a_podcast_episode_keeps_the_episode_title(bitcoin_audible, http_mock):
+def test_an_update_of_a_podcast_episode_keeps_the_episode_title(german_podcast, http_mock):
     from app.activitypub.util import update_post_from_activity
-    http_mock.get(BA_EPISODE).respond(404)
-    post = deliver(bitcoin_audible, BA_NOTE)
+    http_mock.get(FUNK_EPISODE).respond(404)
+    post = deliver(german_podcast, FUNK_NOTE)
 
-    update_post_from_activity(post, {'id': f"{BA_NOTE['id']}/update", 'type': 'Update',
-                                     'object': dict(BA_NOTE, attributedTo=bitcoin_audible.ap_profile_id)})
+    update_post_from_activity(post, {'id': f"{FUNK_NOTE['id']}/update", 'type': 'Update',
+                                     'object': dict(FUNK_NOTE, attributedTo=german_podcast.ap_profile_id)})
 
-    assert post.title == '208. Martin Connor - Bitcoin, das ultimative Kollateral'
+    assert post.title == '208. Alex Beispiel - Katzen, das ultimative Haustier'
 
 
 def _listed(host, platform='castopod'):

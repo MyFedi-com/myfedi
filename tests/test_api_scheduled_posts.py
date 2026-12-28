@@ -91,6 +91,17 @@ def test_the_list_narrows_to_one_community(api_post_actions_env):
         get_scheduled_post_list(token(api_post_actions_env.author), {'community_name': 'nowhere'})
 
 
+def test_a_community_hidden_here_is_not_found(app, local_only_invisible_world):
+    """The onion's community, asked for on the primary domain, answers as one that does not exist, even to its owner."""
+    world = local_only_invisible_world
+    auth = token(world.alice)
+
+    with app.test_request_context('/'):
+        assert get_scheduled_post_list(auth, {'community_id': world.clearnet.id})['scheduled_posts'] == []
+        with pytest.raises(Exception, match='Community not found$'):
+            get_scheduled_post_list(auth, {'community_id': world.hidden.id})
+
+
 def test_the_list_can_be_searched(api_post_actions_env):
     schedule(api_post_actions_env, 'about otters', 1)
     schedule(api_post_actions_env, 'about badgers', 2)

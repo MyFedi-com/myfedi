@@ -111,6 +111,28 @@ class TestModRemoveReply:
         assert s.reply.deleted is True
         assert s.reply.deleted_by == s.actor.id
 
+    def test_removing_and_restoring_a_nested_reply_moves_every_counter(self, db_session):
+        """The reply's parent, post, community and author each count it."""
+        s = _seed_moderated_reply()
+        seed_moderator(s)
+        nested = make_post_reply(s.post, s.author)
+        nested.parent_id, nested.path = s.reply.id, [0, s.reply.id, nested.id]
+        s.reply.path, s.reply.child_count = [0, s.reply.id], 3
+        s.post.reply_count, s.post.reply_count_cross_posted = 5, 6
+        s.community.post_reply_count, s.author.post_reply_count = 7, 8
+        db.session.commit()
+
+        def counters():
+            db.session.expire_all()
+            return (s.reply.child_count, s.post.reply_count, s.post.reply_count_cross_posted,
+                    s.community.post_reply_count, s.author.post_reply_count)
+
+        mod_remove_reply(nested.id, 'spam', SRC_API, auth=bearer(s.actor))
+        assert counters() == (2, 4, 5, 6, 7)
+
+        mod_restore_reply(nested.id, 'a mistake', SRC_API, auth=bearer(s.actor))
+        assert counters() == (3, 5, 6, 7, 8)
+
     def test_an_unprivileged_user_is_refused_and_changes_nothing(self, db_session):
         s = _seed_moderated_reply()
 

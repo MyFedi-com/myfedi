@@ -169,6 +169,22 @@ def test_a_conversation_report_variant_one_returns_before_loading_the_conversati
     assert 'conversation' not in v1
 
 
+def test_a_conversation_report_can_be_named_by_its_id(env):
+    from app.api.alpha.views import conversation_report_view
+
+    from app.models import Conversation
+
+    conversation = Conversation(user_id=env.author.id)
+    db.session.add(conversation)
+    db.session.commit()
+    report = Report(reasons='abuse', type=4, reporter_id=env.author.id, suspect_conversation_id=conversation.id,
+                    created_at=utcnow())
+    db.session.add(report)
+    db.session.commit()
+
+    assert conversation_report_view(report.id, variant=1) == conversation_report_view(report, variant=1)
+
+
 class TestTheFederatedInstancesView:
     """One document holds three lists: every known instance, the allowed ones and the banned ones."""
 

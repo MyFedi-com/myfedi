@@ -322,12 +322,20 @@ class TestTheSitesLanguage:
         assert site_language_id() == language.id
         assert site_language_code() == 'fr'
 
-    def test_an_instance_with_no_language_falls_back(self, env):
-        """Both columns can be empty when a post arrives without a language of its own."""
+    def test_an_instance_with_no_language_falls_back_to_english(self, env):
+        """The column can be empty when a post arrives without a language of its own. With no English row either there is
+        no language to give.
+        """
         env.site.language_id = None
+        Language.query.filter_by(code='en').delete()
+        db.session.add(Language(code='fr', name='French'))
         db.session.commit()
+        assert site_language_id() is None
 
-        assert site_language_id() is None or isinstance(site_language_id(), int)
+        english = Language(code='en', name='English')
+        db.session.add(english)
+        db.session.commit()
+        assert site_language_id() == english.id
 
 
 class TestSteppingToTheNextMonth:

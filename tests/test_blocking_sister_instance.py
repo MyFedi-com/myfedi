@@ -62,6 +62,7 @@ def test_an_onion_user_blocks_the_default_domains_instance_on_the_web(app, world
     assert visitor.post(f'/instance/{world.instances[FIRST]}/block').status_code == 302
     assert blocked(viewer) == {world.instances[FIRST]}
     assert feed(viewer, world.communities[FIRST]) == []
+    assert len(feed(viewer, world.communities[ONION])) == 1
     page = visitor.get('/communities').get_data(as_text=True)
     assert 'First community' not in page
     assert 'Onion community' in page
@@ -91,15 +92,6 @@ def test_blocking_ones_own_instance_is_refused_through_the_api(app, world, host)
         post_site_block(bearer(world.viewers[host]), {'instance_id': world.instances[host], 'block': True})
     assert str(refused.value) == OWN
     assert blocked(world.viewers[host]) == set()
-
-
-def test_an_onion_user_blocks_default_domains_instance(app, world):
-    viewer = world.viewers[ONION]
-    assert len(feed(viewer, world.communities[FIRST])) == 1
-    assert Visitor(app, viewer, ONION).post('/instance/1/block').status_code == 302
-    assert blocked(viewer) == {1}
-    assert feed(viewer, world.communities[FIRST]) == []
-    assert len(feed(viewer, world.communities[ONION])) == 1
 
 
 def test_the_onion_user_may_block_first_through_the_api(app, world):

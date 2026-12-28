@@ -484,7 +484,7 @@ class TestOnlyWhatWeWroteIsUnlinked:
         '{base}//static//media/probe_longname_owned.png',
         '{base}/static/./media/./probe_longname_owned.png',
         '{base}/static/media/%2e/probe_longname_owned.png',
-        '{base}/static/media/probe%5fowned.png',
+        '{base}/static/media/probe%5flongname_owned.png',
         '{base}/static/media/x/../probe_longname_owned.png',
     ])
     @pytest.mark.parametrize('purge', [False, True])

@@ -537,7 +537,7 @@ class TestReportReply:
         assert row.targets['suspect_user_user_name'] == remote_author.ap_id
         assert row.targets['source_instance_id'] == s.remote_instance.id
 
-    def test_the_community_guard_compares_the_wrong_id_space(self, db_session):
+    def test_a_remote_communitys_instance_is_told_when_reporting_remotely(self, db_session):
         """The community's instance is told. Its id differs from the community's own, and `is_local()` needs a remote
         `ap_id` and profile URL.
         """
@@ -547,8 +547,7 @@ class TestReportReply:
         s.community.ap_profile_id = 'https://remote.example/c/reports'
         db.session.commit()
         assert s.community.id != s.community.instance_id, (
-            'this test needs the community id and its instance id to differ, '
-            'or :394\'s operand swap is invisible'
+            'the community id and its instance id must differ, or sending the wrong one would not show'
         )
         payload = {'reason': 'spam', 'description': 'd', 'report_remote': True}
 

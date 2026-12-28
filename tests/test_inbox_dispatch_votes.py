@@ -782,6 +782,25 @@ def test_an_upvote_with_a_new_emoji_still_changes_the_emoji(app, db_session, mon
     assert (vote.effect, vote.emoji) == (1, '🎉')
 
 
+def test_only_a_like_that_changed_the_vote_is_marked_accepted(app, db_session, monkeypatch, redis_lock_only_double):
+    """A second delivery of one Like, handled at the same time, can take the first one's vote back. Doubling `vote` to
+    do nothing leaves the state such a race does: no vote of theirs, so nothing for an Undo to release."""
+    monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
+    monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *args, **kwargs: None)
+    marked = []
+    monkeypatch.setattr(activitypub_routes, 'mark_accepted', lambda activity, announced: marked.append(activity['id']))
+    voter, post = _seed_vote_scenario()
+    first, second = 'https://peer.example/activities/1', 'https://peer.example/activities/2'
+    with monkeypatch.context() as patched:
+        patched.setattr('app.models.Post.vote', lambda *args: None)
+        process_upvote(voter, False, {'id': first, 'object': post.ap_id}, False)
+    assert marked == []
+
+    process_upvote(voter, False, {'id': second, 'object': post.ap_id}, False)
+    assert marked == [second]
+    assert [row.result for row in ActivityPubLog.query] == ['success', 'success']
+
+
 def test_the_same_emoji_again_changes_nothing(app, db_session, monkeypatch, redis_lock_only_double):
     monkeypatch.setitem(app.config, 'LOG_ACTIVITYPUB_TO_DB', True)
     monkeypatch.setattr(activitypub_routes, 'announce_activity_to_followers', lambda *args, **kwargs: None)
