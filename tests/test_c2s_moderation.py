@@ -612,3 +612,14 @@ def test_a_ban_that_removes_content_also_takes_write_statuses(world):
     assert CommunityBan.query.filter_by(community_id=world['community'].id).count() == 0
     _ok(_send(world, {'type': 'Block', 'object': world['other'].public_url(),
                       'target': world['community'].public_url(), 'summary': 'Spamming'}, token=blocks))
+
+
+def test_a_ban_that_removes_content_leaves_what_is_deleted_already(world):
+    own = _post(world, deleted=True, deleted_by=world['other'].id)
+    hidden = _post(world, deleted=True, deleted_by=-2)
+    reply = _comment(world, _post(world, deleted=True, deleted_by=world['other'].id))
+    reply.deleted, reply.deleted_by = True, world['other'].id
+    db.session.commit()
+    _ok(_ban(world, removePosts=True, removeComments=True))
+    assert world['deleted'] == []
+    assert [(own.deleted_by, hidden.deleted_by, reply.deleted_by)] == [(world['other'].id, -2, world['other'].id)]

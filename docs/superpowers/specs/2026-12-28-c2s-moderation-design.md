@@ -113,7 +113,8 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
   - From the security review of the first commit: a ban with `removePosts` or `removeComments` takes
     `write:statuses` besides `write:blocks` (it removes content); an `Undo` restores only a moderator's removal
     (`deleted_by` someone other than the author, or -1), never content hidden under another negative marker, such as
-    the posts of a Bluesky account gone inactive (-2). The website's restore has no such check: a pre-existing gap, left
+    the posts of a Bluesky account gone inactive (-2). A ban that removes content leaves what is deleted already, so that it never
+    overwrites such a marker (the website's ban did; fixed in the shared code, so for both). The website's restore has no such check: a pre-existing gap, left
     to the Owner.
 
 ## 6. Tests

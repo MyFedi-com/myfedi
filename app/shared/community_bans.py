@@ -32,7 +32,8 @@ def ban_from_community(community: Community, person: User, mod: User, reason: st
                        delete_posts: bool, delete_comments: bool) -> tuple[bool, bool]:
     """Bans `person` from `community` as `mod` (the caller has asked `may_ban`): the ban, with `ban_until` kept only
     when after today; their membership marked banned; with `delete_posts` or `delete_comments`, their posts or comments
-    there deleted; the ban federated; a local person notified; the caches and their notification subscription
+    there deleted (only those not deleted already, so that an author's own delete, or
+    content hidden for another reason, keeps its marker and a restore never brings it back); the ban federated; a local person notified; the caches and their notification subscription
     cleared; the modlog. A second ban keeps the first ban's reason and end. Returns whether posts and whether comments
     were deleted, which the website tells."""
     if not is_banned(community, person):
@@ -46,11 +47,13 @@ def ban_from_community(community: Community, person: User, mod: User, reason: st
         membership.is_banned = True
         db.session.commit()
         cache.delete_memoized(community_membership_private, person.id)
-    posts = Post.query.filter(Post.user_id == person.id, Post.community_id == community.id).all() \
+    posts = Post.query.filter(Post.user_id == person.id, Post.community_id == community.id,
+                              Post.deleted.is_(False)).all() \
         if delete_posts else []
     for post in posts:
         delete_post_from_community(post.id, mod.id)
-    comments = PostReply.query.filter(PostReply.user_id == person.id, PostReply.community_id == community.id).all() \
+    comments = PostReply.query.filter(PostReply.user_id == person.id, PostReply.community_id == community.id,
+                                     PostReply.deleted.is_(False)).all() \
         if delete_comments else []
     for comment in comments:
         delete_post_reply_from_community(comment.id, mod.id)
