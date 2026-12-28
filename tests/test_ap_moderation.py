@@ -1004,3 +1004,29 @@ def test_nothing_comes_back_over_federation_while_the_author_is_banned(app, db_s
     make_community_ban(author, community, moderator)
     assert _undo(admin, post) is True
     assert _undo(moderator, post) is False
+
+
+def test_the_authors_instance_admin_may_not_undo_a_removal_by_a_moderator_of_that_instance(
+        app, db_session, redis_lock_only_double):
+    site, instance, community, author, moderator = seed_moderation_scene()
+    admin = _peer_admin(author)
+    moderator.instance_id = admin.instance_id
+    db.session.commit()
+    assert _undo(admin, _deleted_post(community, author, moderator)) is True
+
+
+def test_a_row_without_a_recorded_deleter(app, db_session, redis_lock_only_double):
+    """The author may restore one (deleted before deleters were recorded); their instance admin may not; and nothing
+    comes back while the author is banned site-wide, whose purge records no deleter."""
+    site, instance, community, author, moderator = seed_moderation_scene()
+    admin = _peer_admin(author)
+    post = make_post(community, author, None, title='a post')
+    post.deleted = True
+    db.session.commit()
+    assert _undo(admin, post) is True
+    author.banned = True
+    db.session.commit()
+    assert _undo(author, post) is True
+    author.banned = False
+    db.session.commit()
+    assert _undo(author, post) is False

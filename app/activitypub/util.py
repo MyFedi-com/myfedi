@@ -2481,21 +2481,26 @@ def delete_post_or_comment(deletor, to_delete, store_ap_json, request_json, reas
 def _may_restore(restorer, to_restore) -> bool:
     """Whether a federated Undo of a Delete by `restorer` may bring `to_restore` back. A moderator of its community or an
     admin of the community's instance may. Otherwise nothing comes back while the author or the restorer is banned
-    from the community; the author may undo only their own delete, and an admin of the author's instance only a delete
-    by someone of that instance, so that neither undoes a community moderator's removal. A row deleted before the
-    deleter was recorded counts as the author's own."""
+    from the community, or while the author is banned or deleted site-wide (whose purge records no deleter). The author
+    may undo only their own delete, or one from before the deleter was recorded; an admin of the author's instance only
+    the author's own delete or one by someone of that instance who holds no authority over the community, so that
+    neither undoes a community moderator's removal."""
     community = to_restore.community
     if community.is_moderator(restorer) or community.is_instance_admin(restorer):
         return True
-    if user_banned_from_community(to_restore.user_id, community.id) or \
+    author = to_restore.author
+    if author.banned or author.deleted or user_banned_from_community(author.id, community.id) or \
             user_banned_from_community(restorer.id, community.id):
         return False
     deleted_by = to_restore.deleted_by
-    if to_restore.user_id == restorer.id:
-        return deleted_by in (None, to_restore.user_id)
-    if restorer.instance_id == to_restore.author.instance_id and restorer.is_instance_admin():
+    if author.id == restorer.id:
+        return deleted_by in (None, author.id)
+    if restorer.instance_id == author.instance_id and restorer.is_instance_admin():
+        if deleted_by == author.id:
+            return True
         deleter = db.session.get(User, deleted_by) if deleted_by and deleted_by > 0 else None
-        return deleted_by is None or (deleter is not None and deleter.instance_id == restorer.instance_id)
+        return deleter is not None and deleter.instance_id == restorer.instance_id and \
+            not community.is_moderator(deleter) and not community.is_instance_admin(deleter)
     return False
 
 

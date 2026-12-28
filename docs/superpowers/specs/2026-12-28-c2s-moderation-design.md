@@ -119,7 +119,10 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
     ban had made sure by overwriting the marker; a moderator's restore is unchanged. A federated Undo of a Delete now follows one rule: a moderator or the
     community's instance admin may; else nothing while the author or the restorer is banned; the author undoes only
     their own delete and the author's instance admin only a delete from that instance, never a community moderator's
-    removal (both had been allowed). The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
+    removal (both had been allowed). The instance admin's case excludes a deleter who moderates the community or
+    administers its instance, even one on the author's instance; a row with no recorded deleter is the author's
+    alone to restore, and nothing comes back for an author banned or deleted site-wide (whose purge records no
+    deleter). A moderator who later steps down is no longer told apart: accepted, as the website records no more. The ban check also reads instance bans directly, not only the day-long cache. The website's restore has no such check: a pre-existing gap, left
     to the Owner.
 
 ## 6. Tests
