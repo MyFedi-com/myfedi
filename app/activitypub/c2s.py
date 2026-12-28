@@ -16,7 +16,7 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.activitypub import actor_lookup as activitypub_actor
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_mutes, c2s_polls
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_polls
 from app.activitypub.c2s_refusal import Refused
 from app.activitypub.person import bookmarks_url, conversations_url, feed_posts_url, notification_url
 from app.activitypub.signature import default_context
@@ -74,8 +74,9 @@ SCOPES = {'Create': 'write:statuses', 'Delete': 'write:statuses', 'Like': 'write
           'Dislike': 'write:favourites', 'Follow': 'write:follows', 'Read': 'write:statuses',
           'Update': 'write:statuses', 'Accept': 'write:statuses', 'Ignore': 'write:statuses',
           'Block': 'write:blocks', 'Flag': 'write:reports',
-          'Announce': 'write:statuses', 'Add': 'write:bookmarks', 'Remove': 'write:bookmarks'}
-UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce', 'Ignore'))
+          'Announce': 'write:statuses', 'Add': 'write:bookmarks', 'Remove': 'write:bookmarks',
+          'Lock': 'write:statuses', 'Reject': 'write:reports'}
+UNDOABLE = frozenset(('Like', 'Dislike', 'Follow', 'Block', 'Announce', 'Ignore', 'Delete', 'Lock'))
 _DIRECTIONS = {'Like': 'upvote', 'Dislike': 'downvote'}
 
 
@@ -458,13 +459,21 @@ def _undone(activity: dict, owner: User) -> dict:
 
 
 def _undo(activity: dict, undone: dict, owner: User, auth: Authorised) -> dict:
-    """`undone` (from `_undone`) taken back. Logged with the Undo's addressing, but for a mute's or a block's, which
-    has none."""
+    """`undone` (from `_undone`) taken back: a moderator's removal, lock and ban among them. Logged with the Undo's
+    addressing, but for a mute's or a block's, which has none."""
     if undone['type'] == 'Ignore':   # only a mute is undone, of someone muted or whom a mute may name
         return _undone_unaddressed(undone, c2s_mutes.unmute(undone.get('object'), owner), owner)
+    if undone['type'] == 'Block' and c2s_moderation.names_community(undone):
+        served = _served(activity, None)
+        served['object'] = {'type': 'Block', 'actor': owner.public_url(), **c2s_moderation.unban(undone, owner)}
+        return _logged(served)
     if undone['type'] == 'Block':
         return _undone_unaddressed(undone, _unblock(undone.get('object'), owner, auth), owner)
-    if undone['type'] == 'Follow':
+    if undone['type'] == 'Delete':
+        named = c2s_moderation.restore(undone, owner, auth)
+    elif undone['type'] == 'Lock':
+        named = c2s_moderation.lock(_url(undone.get('object')), False, owner, auth)
+    elif undone['type'] == 'Follow':
         named = _unfollow(_url(undone.get('object')), owner, auth)
     elif undone['type'] == 'Announce':
         post = _boosted_post(_url(undone.get('object')), owner)
@@ -516,7 +525,8 @@ def _unvote(undone: dict, owner: User, auth: Authorised) -> str:
 
 
 def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
-    """Deletes the owner's own filter, feed, direct message, post or comment, whichever the object names. A direct
+    """Deletes the owner's own filter, feed, direct message, post or comment, whichever the object names, or removes
+    someone else's post or comment as a moderator, with the reason in `summary` (`c2s_moderation.remove`). A direct
     message's Delete is addressed to its recipient alone."""
     if (row := c2s_mutes.own_filter(owner, activity.get('object'))) is not None:
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': c2s_mutes.delete_filter(row, owner)})
@@ -532,6 +542,9 @@ def _delete(activity: dict, owner: User, auth: Authorised) -> dict:
         recipient = db.session.get(User, message.recipient_id) if message.recipient_id else None
         return _logged({'type': 'Delete', 'actor': activity['actor'], 'object': message.ap_id,
                         'to': [recipient.public_url()] if recipient is not None else []})
+    removed = c2s_moderation.remove(_url(activity.get('object')), activity.get('summary'), owner, auth)
+    if removed is not None:
+        return _logged({**_served(activity, removed), 'summary': c2s_moderation.plain(activity.get('summary'))})
     row = _seen_object(_url(activity.get('object')), owner)
     if row.user_id != owner.id:
         raise Refused('This action is not allowed', 403)
@@ -605,8 +618,29 @@ def _read_messages(activity: dict, named: str, owner: User) -> dict:
 
 
 def _accept(activity: dict, owner: User, auth: Authorised) -> dict:
-    """A message request accepted."""
+    """One of a community's reports resolved (`c2s_moderation.resolve`), a held post approved
+    (`c2s_moderation.approve`), else a message request accepted."""
+    named = _url(activity.get('object'))
+    if c2s_moderation.names_report(named, owner):
+        return _logged({'type': 'Accept', 'actor': activity['actor'],
+                        'object': c2s_moderation.resolve({**activity, 'object': named}, owner)})
+    if (held := c2s_moderation.held_post(named, owner)) is not None:
+        return _logged(_served(activity, c2s_moderation.approve(held)))
     return _member_state(activity, owner, state=membership.ACTIVE)
+
+
+def _reject(activity: dict, owner: User, auth: Authorised) -> dict:
+    """One of a community's reports ignored (`c2s_moderation.ignore`); a Reject of anything else is not taken."""
+    named = _url(activity.get('object'))
+    if not c2s_moderation.names_report(named, owner):
+        raise Refused('unsupported activity')
+    return _logged({'type': 'Reject', 'actor': activity['actor'],
+                    'object': c2s_moderation.ignore({**activity, 'object': named}, owner)})
+
+
+def _lock(activity: dict, owner: User, auth: Authorised) -> dict:
+    """A post's thread, or one comment's answers, locked by a moderator (`c2s_moderation.lock`)."""
+    return _logged(_served(activity, c2s_moderation.lock(_url(activity.get('object')), True, owner, auth)))
 
 
 def _ignore(activity: dict, owner: User, auth: Authorised) -> dict:
@@ -640,7 +674,10 @@ def _named_person(url: str | None, owner: User) -> User:
 
 def _block(activity: dict, owner: User, auth: Authorised) -> dict:
     """The person the object names, blocked, or the community, server or website. Nobody is told of it, as ActivityPub
-    §6.9 asks."""
+    §6.9 asks. With a community as `target` it is a moderator's ban from it instead (`c2s_moderation.ban`), logged with
+    its addressing."""
+    if c2s_moderation.names_community(activity):
+        return _logged({**_served(activity, None), **c2s_moderation.ban(activity, owner)})
     if c2s_mutes.blocks_other(activity.get('object')):
         return _logged({'type': 'Block', 'actor': activity['actor'],
                         'object': c2s_mutes.block(activity.get('object'), owner)})
@@ -666,14 +703,17 @@ def _blocked_person(url: str | None, owner: User) -> User:
 
 def _flag(activity: dict, owner: User, auth: Authorised) -> dict:
     """A report: of a post, a comment, a person, a community, or a conversation of the owner's, with the reasons in
-    `summary` and a note in `content`."""
+    `summary` and a note in `content`. A Flag of one of a community's reports escalates it (`c2s_moderation.escalate`).
+    """
+    if c2s_moderation.names_report(named := _url(activity.get('object')), owner):
+        return _logged({'type': 'Flag', 'actor': activity['actor'],
+                        'object': c2s_moderation.escalate({**activity, 'object': named}, owner)})
     reasons, note = (' '.join(html_to_text(value).split()) if isinstance(value, str) else ''
                      for value in (activity.get('summary'), activity.get('content')))
     if not reasons:
         raise Refused('Say why in summary')
     if len(note) > _NOTE_MAX:
         raise Refused(f'The note is over {_NOTE_MAX} characters')
-    named = _url(activity.get('object'))
     _report(named, reasons[:_REASONS_MAX], note, activity, owner, auth)
     return _logged({'type': 'Flag', 'actor': activity['actor'], 'object': named})
 
@@ -1002,9 +1042,21 @@ def _filled(activity: dict, owner: User) -> dict | None:
                     'target': feed.public_url()})
 
 
+def _pinned(activity: dict, owner: User, auth: Authorised) -> dict | None:
+    """An Add or Remove of a post with its community's featured collection as `target`: pinned or unpinned by a
+    moderator (`c2s_moderation.pin`); None for any other target."""
+    named = c2s_moderation.pin(_url(activity.get('object')), _url(activity.get('target')), activity['type'] == 'Add',
+                               owner, auth)
+    if named is None:
+        return None
+    return _logged({**_served(activity, named), 'target': _url(activity.get('target'))})
+
+
 def _add(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner saves a post or comment (a second save changes nothing), or puts a community into a feed (`_filled`).
-    """
+    """The owner saves a post or comment (a second save changes nothing), puts a community into a feed (`_filled`), or
+    pins a post as a moderator (`_pinned`)."""
+    if (pinned := _pinned(activity, owner, auth)) is not None:
+        return pinned
     if (filled := _filled(activity, owner)) is not None:
         return filled
     row = _saved_row(activity, owner)
@@ -1017,8 +1069,10 @@ def _add(activity: dict, owner: User, auth: Authorised) -> dict:
 
 
 def _remove(activity: dict, owner: User, auth: Authorised) -> dict:
-    """The owner unsaves a post or comment (one not saved changes nothing), or takes a community out of a feed
-    (`_filled`)."""
+    """The owner unsaves a post or comment (one not saved changes nothing), takes a community out of a feed
+    (`_filled`), or unpins a post as a moderator (`_pinned`)."""
+    if (pinned := _pinned(activity, owner, auth)) is not None:
+        return pinned
     if (filled := _filled(activity, owner)) is not None:
         return filled
     row = _saved_row(activity, owner)
@@ -1039,7 +1093,8 @@ def _is_saved(row, owner: User) -> bool:
 
 def reader_state(obj, owner: User) -> dict:
     """What the owner may do with a post or comment they read, and has done: `downvotable`, `downvoted` and `saved`; for
-    a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and `localOnly`."""
+    a post also `boostable` and `boosted`, and for a poll `voted`, `votable` and `localOnly`; and `moderation`, the
+    moderation acts they may take on it, when any (`c2s_moderation.acts`)."""
     post = obj if isinstance(obj, Post) else obj.post
     banned = _banned_from(owner)
     state = {'downvotable': can_downvote(owner, post.community, banned), 'downvoted': _vote_effect(obj, owner) == -1,
@@ -1048,6 +1103,8 @@ def reader_state(obj, owner: User) -> dict:
         state['boostable'] = shared_post.may_boost(owner, obj)
         state['boosted'] = db.session.query(PostBoost.id).filter_by(user_id=owner.id, post_id=obj.id).first() is not None
         state.update(c2s_polls.poll_state(obj, owner))
+    if moderation := c2s_moderation.acts(obj, owner):
+        state['moderation'] = moderation
     return state
 
 
@@ -1124,7 +1181,7 @@ def _poll_vote(activity: dict, obj: dict, post: Post, owner: User, auth: Authori
 
 _HANDLERS = {'Create': _create, 'Like': _vote, 'Dislike': _vote, 'Follow': _follow, 'Delete': _delete, 'Read': _read,
              'Update': _update, 'Accept': _accept, 'Ignore': _ignore, 'Block': _block, 'Flag': _flag,
-             'Announce': _announce, 'Add': _add, 'Remove': _remove}
+             'Announce': _announce, 'Add': _add, 'Remove': _remove, 'Lock': _lock, 'Reject': _reject}
 
 
 def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
@@ -1148,6 +1205,8 @@ def _scope_of(activity: dict, owner: User) -> tuple[str, dict | None]:
         return 'write:accounts', None
     if kind in ('Add', 'Remove') and _url(activity.get('target')) != bookmarks_url(owner):
         return 'write:statuses', None
+    if kind == 'Accept' and c2s_moderation.names_report(_url(obj), owner):
+        return 'write:reports', None
     return SCOPES[kind], None
 
 

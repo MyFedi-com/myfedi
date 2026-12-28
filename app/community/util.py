@@ -196,11 +196,13 @@ def delete_community_task(community_id, user_id):
             session.close()
 
 
-def delete_post_from_community(post_id):
+def delete_post_from_community(post_id, user_id=None):
+    """Deletes a post from its community as a moderator, `user_id` (the signed-in person when None), in a task."""
+    user_id = current_user.id if user_id is None else user_id
     if current_app.debug:
-        delete_post_from_community_task(post_id, current_user.id)
+        delete_post_from_community_task(post_id, user_id)
     else:
-        delete_post_from_community_task.delay(post_id, current_user.id)
+        delete_post_from_community_task.delay(post_id, user_id)
 
 
 @celery.task

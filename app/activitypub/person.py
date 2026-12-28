@@ -58,7 +58,11 @@ def c2s_terms(user) -> dict:
             'localOnly': {'@id': 'c2s:localOnly', '@type': 'xsd:boolean'}, 'voted': {'@id': 'c2s:voted'},
             'feeds': {'@id': 'c2s:feeds', '@type': '@id'}, 'feedDirectory': {'@id': 'c2s:feedDirectory', '@type': '@id'},
             'topics': {'@id': 'c2s:topics', '@type': '@id'}, 'Feed': 'c2s:Feed', 'children': {'@id': 'c2s:children'},
-            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in ('subscribed', 'owned', 'public', 'nsfl')}}
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'} for term in ('subscribed', 'owned', 'public', 'nsfl')},
+            'moderation': {'@id': 'c2s:moderation'}, 'reportKind': {'@id': 'c2s:reportKind'},
+            **{term: {'@id': f'c2s:{term}', '@type': '@id'} for term in ('reports', 'bans', 'reviewQueue')},
+            **{term: {'@id': f'c2s:{term}', '@type': 'xsd:boolean'}
+               for term in ('removePosts', 'removeComments', 'alsoResolveOthers')}}
 
 
 MUTES_TERMS = {'blockedCommunities': 'blocked/communities', 'blockedServers': 'blocked/servers',
@@ -101,6 +105,12 @@ def notifications_url(user) -> str:
 def notification_url(user, notification_id: int) -> str:
     """One notification row's address, the read position a Read names."""
     return f'{notifications_url(user)}#{notification_id}'
+
+
+def review_url(user) -> str:
+    """The owner's review queue, the held posts they may approve (C2S stage 31). Every actor names it, as naming it
+    only for those who may approve would tell everyone who they are; the read refuses everyone else."""
+    return f'{user.public_url()}/review'
 
 
 def communities_url(user) -> str:
@@ -243,6 +253,7 @@ def person_document(user) -> dict:
     actor['feeds'] = feeds_url(user)
     actor['feedDirectory'] = feed_directory_url(user)
     actor['topics'] = topics_url(user)
+    actor['reviewQueue'] = review_url(user)
     actor['streams'] = [notifications_url(user), communities_url(user), directory_url(user), conversations_url(user),
                         feeds_url(user), feed_directory_url(user), topics_url(user)]
     if user.also_known_as:

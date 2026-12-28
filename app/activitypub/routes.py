@@ -26,13 +26,13 @@ from app.project_links import project_links
 from app.onion_store import onion_store_optional
 from app.activitypub.actor_lookup import find_actor_by_url
 from app.activitypub import featured_collections
-from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_mutes, c2s_proxy, reader_media
+from app.activitypub import c2s_feeds, c2s_flair_events, c2s_media, c2s_moderation, c2s_mutes, c2s_proxy, reader_media
 from app.activitypub.featured_collections import FEATURED_CONTEXT_TERMS
 from app.activitypub.person import c2s_terms, comments_url, communities_url, community_posts_url, \
     person_comments_url, person_posts_url, \
     MUTES_TERMS, mutes_url, blocked_url, bookmarks_url, conversation_url, conversations_url, directory_url, search_url, tag_posts_url, \
     notifications_url, notification_url, person_document, timeline_url, tube_url, feeds_url, feed_directory_url, \
-    feed_posts_url, topics_url, topic_posts_url
+    feed_posts_url, topics_url, topic_posts_url, review_url
 from app.activitypub.entitlement import PRIVATE_HEADERS, actor_document, addressees_of, audience_entitles, bearer_read_refused, signed_requester_actor, \
     without_blind_addressing
 from app.activitypub.signature import POST_REQUIRED, HttpSignature, publish_async_posts, signed_at, VerificationError, VerificationFormatError, default_context, LDSignature, \
@@ -104,7 +104,7 @@ import app.feed.routes as feed_routes
 from app.feed.util import actor_to_feed
 from app.feed_domains import federating_feed_clause, feed_local_only
 from app.mastodon.kinds import KINDS as NOTIFICATION_KIND_NAMES
-from app.models import User, Community, CommunityJoinRequest, CommunityMember, ActivityPubLog, Post, \
+from app.models import User, Community, Report, CommunityJoinRequest, CommunityMember, ActivityPubLog, Post, \
     PostReply, Instance, AllowedInstances, BannedInstances, utcnow, Site, Notification, \
     ChatMessage, Conversation, UserFollower, UserBlock, Poll, PollChoice, Feed, FeedItem, FeedMember, FeedJoinRequest, \
     IpBan, ActivityBatch, InstanceBan, UserFollowRequest, votes_cast_today, QuoteAuthorization, \
@@ -3270,6 +3270,7 @@ def community_item(user, community, joined: bool) -> dict:
         item['summary'] = community.description_html
     if flairs := c2s_flair_events.community_flairs(community):
         item['lemmy:tagsForPosts'] = flairs
+    item.update(c2s_moderation.community_moderation(community, user))
     if (icon := reader_media.reader_image(community.icon if community.icon_id is not None else None,
                                           reader_media.reader_base(user))) is not None:
         item['icon'] = icon
@@ -3355,6 +3356,92 @@ def user_community_posts(actor, community_id):
                 "partOf": f"{address}?{narrowed}".rstrip('?&'), "orderedItems": _listed(user, 'posts', rows, flair_id)}
     if more:
         document['next'] = f"{address}?{narrowed}page=true&max_id={status_id(rows[-1])}"
+    return _owner_collection(document)
+
+
+def _moderated_community(user, community_id: int, allowed) -> Community:
+    """The community `community_id` for one of the owner's moderation reads: one `allowed(community, user)` admits,
+    else 404, so a member who may not work it cannot tell it from one unknown."""
+    community = db.session.get(Community, community_id) if 0 < community_id <= c2s_reading._PG_INT_MAX else None
+    if community is None or community.banned or not allowed(community, user):
+        abort(404)
+    return community
+
+
+@bp.route('/u/<actor>/communities/<int:community_id>/reports', methods=['GET'])
+def user_community_reports(actor, community_id):
+    """A community's open reports, newest first, for an owner who may work them (C2S stage 31, M7): each a Flag with
+    its own address, which an Accept (resolve), Reject (ignore) or Flag (escalate) names."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.communities_reader_refused(user, 'read:statuses')) is not None:
+        return refused
+    community = _moderated_community(user, community_id, c2s_moderation.may_work_reports)
+    address = c2s_moderation.reports_url(user, community)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    query = c2s_moderation.open_reports(community)
+    after = c2s_reading._int_arg('max_id')
+    if after is not None:
+        query = query.filter(Report.id < after)
+    rows = query.limit(OUTBOX_PAGE_SIZE + 1).all()
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={after}" if after is not None else ''), "partOf": address,
+                "orderedItems": [c2s_moderation.report_item(row, user) for row in rows[:OUTBOX_PAGE_SIZE]]}
+    if len(rows) > OUTBOX_PAGE_SIZE:
+        document['next'] = f"{address}?page=true&max_id={rows[OUTBOX_PAGE_SIZE - 1].id}"
+    return _owner_collection(document)
+
+
+@bp.route('/u/<actor>/communities/<int:community_id>/bans', methods=['GET'])
+def user_community_bans(actor, community_id):
+    """The people banned from a community, for an owner who may ban there (C2S stage 31, M5): each a Block with the
+    person, the reason and the end, which its Undo names to lift the ban. One list, as the website shows it."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.communities_reader_refused(user, 'read:blocks')) is not None:
+        return refused
+    community = _moderated_community(user, community_id, c2s_moderation.may_ban)
+    items = c2s_moderation.ban_items(community)
+    return _owner_collection({"@context": default_context() + [c2s_terms(user)], "type": "OrderedCollection",
+                              "id": c2s_moderation.bans_url(user, community), "totalItems": len(items),
+                              "orderedItems": items})
+
+
+@bp.route('/u/<actor>/review', methods=['GET'])
+def user_review_queue(actor):
+    """The held posts the owner may approve, oldest first, as the website's approval list shows them (C2S stage 31,
+    M6); 403 for an owner who may approve none."""
+    actor = actor.strip()
+    if not is_activitypub_request():
+        return redirect(url_for('activitypub.user_profile', actor=actor))
+    user = local_actor_user(actor)
+    if (refused := c2s_reading.communities_reader_refused(user, 'read:statuses')) is not None:
+        return refused
+    domains = c2s_moderation.review_domains(user)
+    if domains is False:
+        return jsonify({'error': 'You may not approve posts'}), 403
+    address = review_url(user)
+    context = default_context() + [c2s_terms(user)]
+    if 'page' not in request.args:
+        return _owner_collection({"@context": context, "type": "OrderedCollection", "id": address,
+                                  "first": f"{address}?page=true"})
+    query = c2s_moderation.held_posts(domains)
+    after = c2s_reading._int_arg('max_id')
+    if after is not None:
+        query = query.filter(Post.id > after)
+    rows = query.limit(OUTBOX_PAGE_SIZE + 1).all()
+    document = {"@context": context, "type": "OrderedCollectionPage",
+                "id": f"{address}?page=true" + (f"&max_id={after}" if after is not None else ''), "partOf": address,
+                "orderedItems": [readers_create(row, user) for row in rows[:OUTBOX_PAGE_SIZE]]}
+    if len(rows) > OUTBOX_PAGE_SIZE:
+        document['next'] = f"{address}?page=true&max_id={rows[OUTBOX_PAGE_SIZE - 1].id}"
     return _owner_collection(document)
 
 

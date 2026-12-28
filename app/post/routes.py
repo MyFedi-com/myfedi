@@ -33,6 +33,7 @@ from app.branding import current_branding
 from app.activitypub.signature import default_context, send_post_request
 from app.activitypub.util import update_post_from_activity
 from app.shared.post_notices import notify_about_post
+from app.shared import post_review
 from app.community.forms import CreateLinkForm, CreateDiscussionForm, CreateVideoForm, CreatePollForm, EditImageForm, \
     CreateEventForm, CreateGalleryForm, gallery_form_pictures
 from app.community.util import hashtags_used_in_community, search_for_community, send_to_remote_instance
@@ -2137,23 +2138,12 @@ def post_flair_list(post_id):
 @login_required
 def post_approve(post_id):
     post = db.session.get(Post, post_id) or abort(404)
-    if not user_access('moderate all communities', current_user.get_id(), on=post):
+    if not post_review.may_approve(post, current_user):
         return redirect(url_for('auth.permission_denied'))
     refuse_invisible_unless_moderating(post)
-    # only a post held for review is published here: one already published, or deleted, would be federated again
-    if post.deleted or post.status != POST_STATUS_REVIEWING:
+    if not post_review.is_held(post):
         abort(404)
-    post.status = POST_STATUS_PUBLISHED
-    post.posted_at = utcnow()
-    post.author.ban_posts = False
-    db.session.commit()
-
-    # Federate post
-    task_selector('make_post', post_id=post.id)
-
-    notify_about_post(post)
-    post_published(post)
-
+    post_review.approve_post(post)
     return _('Done')
 
 

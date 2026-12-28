@@ -35,8 +35,8 @@ def held(app, db_session, monkeypatch):
     post.status = POST_STATUS_REVIEWING
     db.session.commit()
     federated, notified = [], []
-    monkeypatch.setattr('app.post.routes.task_selector', lambda name, **kwargs: federated.append((name, kwargs)))
-    monkeypatch.setattr('app.post.routes.notify_about_post', lambda post: notified.append(post.id))
+    monkeypatch.setattr('app.shared.post_review.task_selector', lambda name, **kwargs: federated.append((name, kwargs)))
+    monkeypatch.setattr('app.shared.post_review.notify_about_post', lambda post: notified.append(post.id))
     forget_login()
     return admin, author, community, post, federated, notified
 

@@ -40,6 +40,7 @@ from app.community.forms import SearchRemoteCommunity, CreateDiscussionForm, Cre
     CreateGalleryForm
 from app import timeline_live
 from app.community.live import is_live_community, live_feed_key, live_posts, live_available, LIVE_COMMUNITY, microblog_server_view, busiest_microblog_servers, join_server_view, leave_server_view
+from app.shared import community_bans
 from app.community.util import search_for_community, actor_to_community, \
     save_icon_file, save_banner_file, \
     delete_post_from_community, delete_post_reply_from_community, \
@@ -90,7 +91,7 @@ import app.shared.post as shared_post
 from app.shared.media import MediaRefused, can_upload_media, episode_form_wanted, media_kind_for, upload_byte_limit, \
     uploaded_size
 from app.connections.dispatch import offered_connections
-from app.shared.report import ignore_report, moderator_refusal, resolve_report
+from app.shared.report import escalate_report, ignore_report, moderator_refusal, resolve_report
 from app.shared.tasks import task_selector
 # The module, not the names: app.shared.feed reaches this file through a blueprint package before they are defined.
 import app.shared.feed as shared_feed
@@ -1915,74 +1916,17 @@ def community_ban_user(community_id: int, user_id: int):
 
     community = db.session.get(Community, community_id) or abort(404)
     user = db.session.get(User, user_id) or abort(404)
-    existing = CommunityBan.query.filter_by(community_id=community.id, user_id=user.id).first()
-
-    if (community.is_moderator() or user_access('moderate all communities', current_user.get_id(), on=community)) and not community.is_moderator(user):
+    if community_bans.may_ban(community, current_user, user):
         form = BanUserCommunityForm()
         if form.validate_on_submit():
-            # Both CommunityBan and CommunityMember need to be updated. CommunityBan is under the control of moderators while
-            # CommunityMember can be cleared by the user by leaving the group and rejoining. CommunityMember.is_banned stops
-            # posts from the community from showing up in the banned person's home feed.
-            if not existing:
-                new_ban = CommunityBan(community_id=community_id, user_id=user.id, banned_by=current_user.id,
-                                       reason=form.reason.data)
-                if form.ban_until.data is not None and form.ban_until.data > utcnow().date():
-                    new_ban.ban_until = form.ban_until.data
-                db.session.add(new_ban)
-                db.session.commit()
-
-            community_membership_record = CommunityMember.query.filter_by(community_id=community.id, user_id=user.id).first()
-            if community_membership_record:
-                community_membership_record.is_banned = True
-                db.session.commit()
-                cache.delete_memoized(community_membership_private, user.id)
-
+            posts_deleted, comments_deleted = community_bans.ban_from_community(
+                community, user, current_user, form.reason.data, form.ban_until.data, form.delete_posts.data,
+                form.delete_post_replies.data)
             flash(_('%(name)s has been banned.', name=user.display_name()))
-
-            if form.delete_posts.data:
-                posts = Post.query.filter(Post.user_id == user.id, Post.community_id == community.id).all()
-                for post in posts:
-                    delete_post_from_community(post.id)
-                if posts:
-                    flash(_('Posts by %(name)s have been deleted.', name=user.display_name()))
-            if form.delete_post_replies.data:
-                post_replies = PostReply.query.filter(PostReply.user_id == user.id, PostReply.community_id == community.id).all()
-                for post_reply in post_replies:
-                    delete_post_reply_from_community(post_reply.id, current_user.id)
-                if post_replies:
-                    flash(_('Comments by %(name)s have been deleted.', name=user.display_name()))
-
-            # federate ban to post author instance
-            task_selector('ban_from_community', user_id=user_id, mod_id=current_user.id, community_id=community.id,
-                          expiry=form.ban_until.data, reason=form.reason.data)
-
-            # Notify banned person
-            if user.is_local():
-
-                cache.delete_memoized(joined_communities, user.id)
-                cache.delete_memoized(moderating_communities, user.id)
-                targets_data = {'gen': '0', 'community_id': community.id}
-                notify = Notification(title=shorten_string('You have been banned from ' + community.title),
-                                      url='/notifications', user_id=user.id,
-                                      author_id=1, notif_type=NOTIF_BAN,
-                                      subtype='user_banned_from_community',
-                                      targets=targets_data)
-                db.session.add(notify)
-                user.unread_notifications += 1
-                db.session.commit()
-            else:
-                ...
-                # todo: send chatmessage to remote user and federate it
-            cache.delete_memoized(communities_banned_from, user.id)
-            cache.delete_memoized(communities_banned_from_all_users)
-
-            # Remove their notification subscription,  if any
-            db.session.query(NotificationSubscription).filter(NotificationSubscription.entity_id == community.id,
-                                                              NotificationSubscription.user_id == user.id,
-                                                              NotificationSubscription.type == NOTIF_COMMUNITY).delete()
-
-            add_to_modlog('ban_user', actor=current_user, target_user=user, community=community, link_text=user.display_name(), link=user.link())
-
+            if posts_deleted:
+                flash(_('Posts by %(name)s have been deleted.', name=user.display_name()))
+            if comments_deleted:
+                flash(_('Comments by %(name)s have been deleted.', name=user.display_name()))
             return redirect(community.local_url())
         else:
             return render_template('community/community_ban_user.html', title=_('Ban from community'), form=form,
@@ -2004,45 +1948,9 @@ def community_unban_user(community_id: int, user_id: int):
     community = db.session.get(Community, community_id) or abort(404)
     user = db.session.get(User, user_id) or abort(404)
 
-    if (community.is_moderator() or user_access('moderate all communities', current_user.get_id(), on=community)) and not community.is_moderator(user):
-        existing_ban = CommunityBan.query.filter_by(community_id=community.id, user_id=user.id).first()
-        if existing_ban:
-            db.session.delete(existing_ban)
-            db.session.commit()
-
-        community_membership_record = CommunityMember.query.filter_by(community_id=community.id, user_id=user.id).first()
-        if community_membership_record:
-            community_membership_record.is_banned = False
-            db.session.commit()
-
+    if community_bans.may_ban(community, current_user, user):
+        community_bans.unban_from_community(community, user, current_user)
         flash(_('%(name)s has been unbanned.', name=user.display_name()))
-
-        # federate ban to post author instance
-        task_selector('unban_from_community', user_id=user_id, mod_id=current_user.id, community_id=community.id,
-                      expiry=utcnow(), reason='Un-banned')
-
-        # notify banned person
-        if user.is_local():
-            cache.delete_memoized(joined_communities, user.id)
-            cache.delete_memoized(moderating_communities, user.id)
-            targets_data = {'gen': '0', 'community_id': community.id}
-            notify = Notification(title=shorten_string('You have been un-banned from ' + community.title),
-                                  url='/notifications', user_id=user.id,
-                                  author_id=1, notif_type=NOTIF_UNBAN,
-                                  subtype='user_unbanned_from_community',
-                                  targets=targets_data)
-            db.session.add(notify)
-            user.unread_notifications += 1
-            db.session.commit()
-        else:
-            ...
-            # todo: send chatmessage to remote user and federate it
-
-        cache.delete_memoized(communities_banned_from, user.id)
-        cache.delete_memoized(communities_banned_from_all_users)
-
-        add_to_modlog('unban_user', actor=current_user, target_user=user, community=community, link_text=user.display_name(), link=user.link())
-
         return redirect(url_for('community.community_moderate_subscribers', actor=community.link()))
     else:
         abort(403)
@@ -2728,15 +2636,7 @@ def community_moderate_report_escalate(community_id, report_id):
         if report:
             form = EscalateReportForm()
             if form.validate_on_submit():
-                targets_data = {'gen': '0', 'community_id': community.id, 'report_id': report_id}
-                notify = Notification(title='Escalated report', url='/admin/reports', user_id=1,
-                                      author_id=current_user.id, notif_type=NOTIF_REPORT_ESCALATION,
-                                      subtype='report_escalation_from_community_mod',
-                                      targets=targets_data)
-                db.session.add(notify)
-                report.description = form.reason.data
-                report.status = REPORT_STATE_ESCALATED
-                db.session.commit()
+                escalate_report(report, current_user, form.reason.data)
                 flash(_('Admin has been notified about this report.'))
                 # todo: remove unread notifications about this report
                 # todo: append to mod log

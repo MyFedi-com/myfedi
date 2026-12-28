@@ -98,6 +98,19 @@ site roles (`may_see_removed`) can find removed content; the client restores wit
   `write:blocks`; working reports `write:reports`; the reads take the scope of the read they are part of
   (`read:statuses`). No new scope, so signed-in clients keep their tokens (the Owner, 2026-12-28).
 
+- **Amendments (2026-12-28, found while building).**
+  - The actor document is public, so it names `reviewQueue` for every member, never only for those who may approve
+    (that would tell everyone who they are); the read answers 403 "You may not approve posts" to the others.
+  - A community item names `reports` and `bans` directly (two terms), not inside a `moderation` object: `moderation`
+    is the items' list of acts, and one term may not mean both.
+  - `restore` is not in an item's list: the reads never list removed content, so a client restores with the `Undo`
+    of its own removal, as the design's section 4 says.
+  - The report acts take open reports only (status new), the ones the read lists; the website's resolve and ignore
+    also take a closed one, which a client never sees.
+  - The bans read takes `read:blocks`, the scope of the owner's own blocked list.
+  - The website's tests of the moved ban, unban and approve code patch the shared modules' names now; their
+    behaviour is unchanged.
+
 ## 6. Tests
 
 `tests/test_c2s_moderation.py`: each act by a moderator, an owner, an admin with the website's permission, and a
